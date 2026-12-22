@@ -27,6 +27,7 @@ jobs:
       contents: read
     outputs:
       pro: ${{ steps.areas.outputs.pro }}
+      rv1106: ${{ steps.areas.outputs.rv1106 }}
       web: ${{ steps.areas.outputs.web }}
       rustdesk: ${{ steps.areas.outputs.rustdesk }}
       assembly: ${{ steps.areas.outputs.assembly }}
@@ -56,6 +57,7 @@ jobs:
           changed() { grep -zqP "$all|$1" "$files" && echo true || echo false; }
           {
             echo "pro=$(changed '^soc/ax630c/|^soc/sg2002/(llvm/(release|fetch$)|support/|modules/aic8800/|rootfs/|scripts/|tpu/models/|tpu/helpers/ocr-script[.]hpp$|sources[.]lock)|^platform/|^server-cpp/|^devices/|^web/|^firmware/(alpine|services|probes/edid120)/|^kvmapp/(system/|zeroclaw/instructions[.]md$)|^addons/(rustdesk/|host-sensors/addon[.]json$)|^[.]github/actions/(firmware-runner|llvm-fetch)/|^scripts/(check-upstream|build-serial-console-disk|device-boards)[.]py$')"
+            echo "rv1106=$(changed '^soc/rv1106/|^soc/sg2002/llvm/(release|fetch$)|^platform/(kernel/|sources[.]lock$)|^[.]github/actions/(firmware-runner|llvm-fetch)/')"
             echo "web=$(changed '^web/|^\.nvmrc$')"
             echo "rustdesk=$(changed '^addons/rustdesk/')"
             echo "assembly=$(changed '^soc/sg2002/(cpu/go-crypto-c906|crypto/openssl-c906)/|^addons/rustdesk/src/(poly1305|salsa20)_c906[.]S$|^soc/sg2002/kernel/[0-9]+-crypto-')"
@@ -122,6 +124,25 @@ jobs:
             ${{ runner.temp }}/pro/bundle/nanokvm_pro_*
             ${{ runner.temp }}/pro/packages/release/apk
           retention-days: 7
+
+  rv1106:
+    name: PicoKVM Lite kernel
+    needs: changes
+    if: needs.changes.outputs.rv1106 == 'true' && !startsWith(github.base_ref || github.ref_name, 'release/4.')
+    runs-on: ubuntu-26.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/firmware-runner
+      - uses: ./.github/actions/llvm-fetch
+      - name: Build the kernel with nanokvm-llvm
+        run: |
+          # nanokvm-llvm compiles and links; the SDK has the tools it does not rebuild.
+          export PATH="$RUNNER_TEMP/llvm/c906/tool/bin:$LLVM_ROOT/bin:$PATH"
+          read -r _ url _ < <(grep -E '^linux[[:space:]]' platform/sources.lock)
+          soc/rv1106/build-kernel.sh -o "$RUNNER_TEMP/rv1106" -l "$RUNNER_TEMP/llvm/downloads/${url##*/}"
 
   test-budget:
     name: Test budget

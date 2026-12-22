@@ -12,7 +12,7 @@ the board.
 
 | Path | Contents |
 |---|---|
-| `kernel/` | Patches for the [pinned Linux kernel](../../platform/sources.lock) (applied after `platform/kernel/`) and the kernel `defconfig` |
+| `kernel/` | Patches for the [pinned Linux kernel](../../platform/sources.lock) (applied after `platform/kernel/`) and the kernel `config` |
 | `build-kernel.sh` | Builds `zImage`, the dtb and the modules |
 
 ## Kernel
@@ -36,7 +36,12 @@ SARADC. The patches add what a KVM needs on top:
 - `0005` adds the RV1106 to the Innosilicon CSI-2 D-PHY driver: the RK3568's
   PHY with its control bits in the VI block of the GRF, a GRF bit that hands
   the lanes to the MIPI host and a register that selects MIPI on the lanes'
-  path. No node uses it yet.
+  path.
+- `0006` adds the RV1106 to `rkcif`. Its VICAP has the register layout of the
+  RK3588's, with one MIPI interface. The frame sizes and line counts that
+  the driver programs are untested on this chip.
+- `0007` adds the D-PHY, the CSI-2 host (the RK3568's `dw-mipi-csi2rx`) and
+  the VICAP to `rv1106.dtsi`, and connects the board's TC358743 to them.
 
 The board file turns on the console (UART2, 115200), the microSD slot,
 Ethernet, the USB device port, I2C3 (expansion connector) and I2C4, the three
@@ -47,10 +52,12 @@ LEDs, the CST816 touch controller, the SARADC and the watchdog. It reserves
 soc/rv1106/build-kernel.sh -o /abs/path/out
 ```
 
-The script checks that every line of `kernel/defconfig` survives
-`olddefconfig`. The other SoCs commit the configuration Clang resolves and
-compare it whole; this one will too once the build runs under the
-[LLVM builder](../sg2002/llvm/README.md).
+The compiler is [nanokvm-llvm](../sg2002/llvm/README.md), as for the other
+SoCs: put its `clang`, `ld.lld` and `llvm-*` first in `PATH`, then the LLVM
+release it is built on. It changes the RISC-V and AArch64 code generators;
+the ARM one is the release's. `kernel/config` is the configuration that
+compiler resolves, and the script fails if `olddefconfig` changes a line of
+it. CI builds the kernel in the `PicoKVM Lite kernel` job.
 
 ## Sources
 
@@ -67,16 +74,15 @@ published as binaries and assembly only. NanoKVM OS uses neither.
 
 ## Status
 
-- [x] Kernel 7.4 builds with Clang for ARMv7 (Thumb-2), without warnings
+- [x] Kernel 7.4 builds with nanokvm-llvm for ARMv7 (Thumb-2), without warnings
 - [x] Device tree compiles without `W=1` warnings
 - [ ] First boot to the serial console
 - [ ] microSD, Ethernet, USB gadget, I2C, LEDs, watchdog on hardware
 - [ ] Boot chain: the DDR initialisation blob, SPL and U-Boot for the SD card,
       and the layout of the card
 - [ ] armv7 build of NanoKVM-Server and the Alpine root file system
-- [x] CSI-2 D-PHY driver compiles (no node yet)
-- [ ] TC358743 capture: the CSI-2 host node and the RV1106 variant of `rkcif`. Its VICAP has the
-      register layout of the RK3588's generation, not the RK3568's
+- [x] Capture path compiles: TC358743, CSI-2 D-PHY, CSI-2 host, `rkcif`
+- [ ] A frame from the TC358743 on hardware
 - [ ] VEPU540C driver for H.264, H.265 and JPEG
 - [ ] HDMI audio over I2S
 - [ ] ST7789V panel and touch on the Lite
@@ -87,9 +93,12 @@ Known gaps in what is here:
 
 - The Ethernet PHY has the ID of the RK630. No mainline driver takes it for
   this SoC, so the generic PHY driver runs it without Rockchip's calibration.
-- The HDMI receiver's node is disabled: `tc358743` does not probe without a
-  CSI-2 endpoint. Luckfox's tree gives the bridge four data lanes and the
-  D-PHY two; which is right has to be read from the board.
+- The capture path uses four CSI-2 data lanes, which 1920×1080 at 60 Hz
+  needs at the bridge's 594 Mbit/s a lane. Luckfox's tree gives the bridge
+  four data lanes and the D-PHY two; the count has to be confirmed on the
+  board.
+- The TC358743's interrupt line is not described (Luckfox's tree calls its
+  pull resistor wrong), so the driver polls the bridge.
 - Luckfox's code also names the RK628 as a receiver. Only the TC358743 is
   described.
 - No OTP, TRNG, crypto engine, thermal sensor, RTC or CPU frequency scaling:

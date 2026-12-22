@@ -42,6 +42,14 @@ SARADC. The patches add what a KVM needs on top:
   the driver programs are untested on this chip.
 - `0007` adds the D-PHY, the CSI-2 host (the RK3568's `dw-mipi-csi2rx`) and
   the VICAP to `rv1106.dtsi`, and connects the board's TC358743 to them.
+- `0008` adds `rockchip-vepu540c`, a V4L2 memory-to-memory driver for the
+  SoC's video encoder. It encodes baseline 4:2:0 JPEG from UYVY (what the
+  TC358743 delivers), YUYV, NV12 or NV16, with
+  `V4L2_CID_JPEG_COMPRESSION_QUALITY`. The driver writes the JPEG header and
+  the hardware appends the scan. The registers are those of the `vepu540c`
+  HAL of Rockchip's MPP, which names the RK3528 and RK3562; that the
+  RV1106's block matches it is an assumption until a frame comes out.
+- `0009` adds the encoder's node and turns it on for the board.
 
 The board file turns on the console (UART2, 115200), the microSD slot,
 Ethernet, the USB device port, I2C3 (expansion connector) and I2C4, the three
@@ -83,7 +91,9 @@ published as binaries and assembly only. NanoKVM OS uses neither.
 - [ ] armv7 build of NanoKVM-Server and the Alpine root file system
 - [x] Capture path compiles: TC358743, CSI-2 D-PHY, CSI-2 host, `rkcif`
 - [ ] A frame from the TC358743 on hardware
-- [ ] VEPU540C driver for H.264, H.265 and JPEG
+- [x] VEPU540C driver compiles: JPEG
+- [ ] A JPEG frame from the encoder on hardware
+- [ ] VEPU540C: H.264 and H.265
 - [ ] HDMI audio over I2S
 - [ ] ST7789V panel and touch on the Lite
 - [ ] Power and reset lines of the PicoKVM Ext board

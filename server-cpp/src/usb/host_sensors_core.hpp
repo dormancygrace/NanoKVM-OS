@@ -1,9 +1,10 @@
 #pragma once
 
 // What the managed computer reports about itself, as the Go server's hostsensors package: temperatures, voltages,
-// fan speeds and the like, read there by an agent (nanokvm-sensors) and sent over the USB serial port or the USB
-// network. The computer is not trusted: a report is bounded and checked before anything of it is kept, and only the
-// last one is kept. Also the page's choice of readings (View). Any thread (the store locks itself).
+// fan speeds and the like, and what it is (System: its model, firmware, processor, memory, addresses, time since
+// boot), read there by an agent (nanokvm-sensors) and sent over the USB serial port or the USB network. The computer
+// is not trusted: a report is bounded and checked before anything of it is kept, and only the last one is kept. Also
+// the page's choice of readings and the overview's (View). Any thread (the store locks itself).
 
 #include <cstdint>
 #include <functional>
@@ -20,10 +21,23 @@ inline constexpr int version = 1;
 inline constexpr std::size_t max_report_bytes = 256 << 10;
 inline constexpr std::size_t max_sensors = 1024;
 inline constexpr std::size_t max_view_entries = 4096;
+inline constexpr std::size_t max_addresses = 16;
+// The readings the overview's card holds.
+inline constexpr std::size_t max_pinned = 12;
 
 struct Sensor {
 	std::string hw, type, name, kind;
 	double value = 0;
+};
+
+// What the computer is, as its agent read it; every part is optional (an older agent sends none, and a computer does
+// not name all of them). memory is bytes, uptime seconds since the system started; addresses are the computer's own
+// IP addresses on its networks, not the NanoKVM's USB network.
+struct System {
+	std::string vendor, model, board, serial, bios, cpu, arch;
+	long long cores = 0, threads = 0, memory = 0, uptime = 0;
+	std::vector<std::string> addresses;
+	bool empty() const;
 };
 
 struct Report {
@@ -31,6 +45,7 @@ struct Report {
 	std::string host, os, agent;
 	long long interval = 0;
 	bool limited = false;
+	System system;
 	std::vector<Sensor> sensors;
 };
 
@@ -86,9 +101,11 @@ struct Network {
 };
 bool from_network(const std::string &peer, const std::vector<Network> &networks);
 
-// The page's choice of readings: exceptions by key.
+// The page's choice of readings: exceptions by key. pinned: the readings of the overview's card, in its order; none
+// leaves the choice to the page.
 struct View {
 	std::map<std::string, bool> overrides;
+	std::vector<std::string> pinned;
 };
 std::string key(const Sensor &s);
 bool parse_view(std::string_view data, View &out, std::string &error);

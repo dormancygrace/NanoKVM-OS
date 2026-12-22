@@ -339,7 +339,13 @@ void switching(const std::string &sw_path, const std::string &chip_path)
 	std::atomic<int> revokes{0};
 	std::atomic<int> notices{0};
 	hooks.revoke_input = [&] { revokes++; };
-	hooks.status_changed = [&](const std::string &) { notices++; };
+	std::atomic<bool> held_on_switch_to_one{false};
+	hooks.status_changed = [&](const std::string &s) {
+		notices++;
+		if (s.find("\"switching\":\"switching\"") != std::string::npos &&
+		    s.find("\"target\":0,\"inputHeld\":true,\"pending\":1,") != std::string::npos)
+			held_on_switch_to_one = true;
+	};
 	std::atomic<int> by_hand{0};
 	std::mutex hand_mutex;
 	std::string hand_log;
@@ -446,11 +452,13 @@ void switching(const std::string &sw_path, const std::string &chip_path)
 	// Input that arrives while a switch is made is refused, not queued for the next computer.
 	{
 		unit.with([&] { unit.apply_delay_ms = 400; });
+		held_on_switch_to_one = false;
 		auto sw = std::async(std::launch::async, [&] { return select(1); });
 		CHECK(eventually([&] { return hid::input_blocked(); }));
 		auto late = keyboard(lane, key(7));
 		CHECK(late.wait() == O::refused);
 		CHECK(sw.get().empty());
+		CHECK(held_on_switch_to_one);
 		CHECK(unit.active() == 1);
 		// A change asked for here: the one made by hand is no longer the news.
 		CHECK(status_json().find("\"manual\":null") != std::string::npos);

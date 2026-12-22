@@ -11,6 +11,8 @@
 #include "system/hardware.hpp"
 #include "usb/composition.hpp"
 #include "video/hdmi.hpp"
+#include "video/audio.hpp"
+#include "common/arch.hpp"
 
 #include <format>
 #include <sys/stat.h>
@@ -48,7 +50,8 @@ void add_live_status_route(http::Router &router)
 		auto f = input::hid::input_functions();
 		std::string input_json = std::format(R"({{"absolute":{},"available":{},"keyboard":{},"relative":{}}})", f.absolute,
 		                                f.keyboard || f.relative || f.absolute, f.keyboard, f.relative);
-		std::string audio = std::format(R"({{"audio":{},"bitrate":192000,"complexity":3}})", audio_enabled());
+		std::string audio = std::format(R"({{"audio":{},"hdmi":{},"bitrate":192000,"complexity":3}})", audio_enabled(),
+		                                std::string_view(alpine_arch) == "aarch64" && video::audio::hdmi_enabled());
 		std::string data = std::format(R"({{"recovery":{},"hdmi":{},"gpio":{},"input":{},"hostOs":{},"audio":{},"usb":{},"atx":{},"atxLeds":{},"powerOn":{}}})",
 		                               failsafe::status_json(), video::hdmi::state_json(), gpio, input_json,
 		                               api::quote(input::media::host_os_name(input::media::host_os())), audio,

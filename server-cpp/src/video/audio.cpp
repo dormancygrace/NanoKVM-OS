@@ -38,15 +38,20 @@ const char *const helper = "/kvmapp/system/bin/usb-audio-capture";
 
 int sessions = 0;
 
-std::optional<std::string> capture_card();
+std::optional<std::string> capture_card(const char *card_id);
 
 // Whether the input can be heard, and the helper's arguments for it: the gadget's ALSA card, or --mic with the
 // camera's card and capture device.
-bool available(Input input) { return input == Input::gadget ? enabled() : camera::microphone().has_value(); }
+bool available(Input input)
+{
+	if (input == Input::hdmi) return hdmi_enabled();
+	return input == Input::gadget ? enabled() : camera::microphone().has_value();
+}
 std::optional<std::vector<std::string>> helper_args(Input input)
 {
-	if (input == Input::gadget) {
-		auto card = capture_card();
+	if (input != Input::camera) {
+		auto card = capture_card(input == Input::hdmi ? "Lt6911UXC" : "UAC1Gadget");
+		if (card && input == Input::hdmi) return std::vector<std::string>{"--mic", *card, "0"};
 		if (!card) return std::nullopt;
 		return std::vector<std::string>{*card};
 	}
@@ -75,10 +80,13 @@ struct Hub {
 	void helper_gone(const std::string &why);
 	void end_run();
 };
-Hub gadget_hub{Input::gadget}, camera_hub{Input::camera};
-Hub &hub_of(Input input) { return input == Input::gadget ? gadget_hub : camera_hub; }
+Hub gadget_hub{Input::gadget}, camera_hub{Input::camera}, hdmi_hub{Input::hdmi};
+Hub &hub_of(Input input) {
+	if (input == Input::hdmi) return hdmi_hub;
+	return input == Input::gadget ? gadget_hub : camera_hub;
+}
 
-std::optional<std::string> capture_card()
+std::optional<std::string> capture_card(const char *card_id)
 {
 	DIR *d = ::opendir("/sys/class/sound");
 	if (!d) return std::nullopt;
@@ -90,7 +98,7 @@ std::optional<std::string> capture_card()
 		std::string id;
 		std::getline(f, id);
 		while (!id.empty() && (id.back() == ' ' || id.back() == '\n' || id.back() == '\t')) id.pop_back();
-		if (id != "UAC1Gadget") continue;
+		if (id != card_id) continue;
 		std::string number = name.substr(4);
 		// The speaker captures; a card with the webcam's microphone alone only plays.
 		struct stat st{};
@@ -426,6 +434,7 @@ void Standalone::rtc_offer(const std::string &raw)
 			if (!pt) return finish();
 			std::uint32_t ssrc = rtc_common::random_u32();
 			rtc_common::trim_to(reciprocated, *pt, std::string(opus_fmtp), ssrc, "audio",
+			                    input == Input::hdmi ? "nanokvm-hdmi-audio" :
 			                    input == Input::camera ? "nanokvm-camera-audio" : "nanokvm-usb-audio");
 			track = pc->addTrack(reciprocated);
 			rtp = std::make_shared<rtc::RtpPacketizationConfig>(ssrc, "audio", static_cast<std::uint8_t>(*pt), sample_rate);
@@ -468,6 +477,8 @@ Listener::~Listener()
 	if (hub.listeners.empty() && hub.running) hub.end_run();
 }
 
+bool hdmi_enabled() { return capture_card("Lt6911UXC").has_value(); }
+
 bool enabled()
 {
 	struct stat st{};
@@ -477,7 +488,8 @@ bool enabled()
 std::unique_ptr<Listener> listen(std::string &error, Input input)
 {
 	if (!available(input)) {
-		error = input == Input::gadget ? "USB audio is disabled" : "the camera has no microphone";
+		error = input == Input::hdmi ? "HDMI audio unavailable" :
+		        input == Input::gadget ? "USB audio is disabled" : "the camera has no microphone";
 		return nullptr;
 	}
 	Hub &hub = hub_of(input);
@@ -522,7 +534,7 @@ std::chrono::nanoseconds pause_gap(std::chrono::nanoseconds elapsed, std::uint64
 
 void stop()
 {
-	for (Hub *hub : {&gadget_hub, &camera_hub})
+	for (Hub *hub : {&gadget_hub, &camera_hub, &hdmi_hub})
 		if (hub->running || hub->pid > 0) hub->end_run();
 }
 
@@ -548,19 +560,24 @@ void resume()
 
 void add_routes(http::Router &router)
 {
-	router.ws("/api/stream/audio", auth::guarded_ws([](http::Request &req, http::Response &res) -> std::shared_ptr<http::WsHandler> {
-		if (!enabled()) {
-			res.text(409, "USB audio is disabled");
-			return nullptr;
-		}
-		if (!acquire_session()) {
-			res.text(503, "too many audio sessions");
-			return nullptr;
-		}
-		auto s = std::make_shared<Standalone>();
-		s->bind_address = rtc_common::local_address(req);
-		return s;
-	}, auth::viewer_guard()));
+	auto stream = [&router](const char *path, Input source) {
+		router.ws(path, auth::guarded_ws([source](http::Request &req, http::Response &res) -> std::shared_ptr<http::WsHandler> {
+			if (!available(source)) {
+				res.text(409, source == Input::hdmi ? "HDMI audio unavailable" : "USB audio is disabled");
+				return nullptr;
+			}
+			if (!acquire_session()) {
+				res.text(503, "too many audio sessions");
+				return nullptr;
+			}
+			auto s = std::make_shared<Standalone>();
+			s->input = source;
+			s->bind_address = rtc_common::local_address(req);
+			return s;
+		}, auth::viewer_guard()));
+	};
+	stream("/api/stream/audio", Input::gadget);
+	stream("/api/stream/hdmi-audio", Input::hdmi);
 
 	router.ws("/api/camera/audio", auth::guarded_ws([](http::Request &req, http::Response &res) -> std::shared_ptr<http::WsHandler> {
 		if (!available(Input::camera)) {

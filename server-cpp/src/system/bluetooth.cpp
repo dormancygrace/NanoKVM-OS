@@ -68,7 +68,10 @@ bool available()
 {
 	if (!module_loaded(wifi_module)) return false;
 	std::string release = kernel_release();
-	return !release.empty() && exists("/lib/modules/" + release + "/extra/" + bt_module + ".ko");
+	if (release.empty()) return false;
+	const std::string modules = "/lib/modules/" + release;
+	return exists(modules + "/extra/" + bt_module + ".ko") ||
+	       exists(modules + "/updates/aic8800_fdrv/" + bt_module + ".ko");
 }
 
 bool conf_owned()

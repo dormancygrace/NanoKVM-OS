@@ -142,6 +142,9 @@ printf '%s\n' 'cfgfile="/etc/chrony.conf"' > "$r/etc/conf.d/chronyd"
 install -D -m 0755 "$repo/firmware/alpine/compat/nanokvm-import-ssh-config" "$r/usr/libexec/nanokvm/import-ssh-config"
 install -D -m 0755 "$repo/firmware/alpine/compat/S49chronyd" "$r/usr/libexec/nanokvm/legacy/S49chronyd"
 ln -s /usr/libexec/nanokvm/legacy/S49chronyd "$r/etc/init.d/S49chronyd"
+install -m 0755 "$repo/firmware/alpine/openrc/nanokvm-ssh" "$r/etc/init.d/nanokvm-ssh"
+install -m 0755 "$repo/firmware/alpine/compat/S50sshd" "$r/usr/libexec/nanokvm/legacy/S50sshd"
+ln -s /usr/libexec/nanokvm/legacy/S50sshd "$r/etc/init.d/S50sshd"
 chmod 0755 "$r"/etc/init.d/nkos-*
 install -m 0755 "$out/nkos-boot-ok" "$out/nkos-shutdown" "$out/nanokvm_update_edid" "$r/usr/sbin/"
 profiles=$r/usr/share/nanokvm/edid
@@ -154,6 +157,7 @@ mkdir -p "$r/media/stock"
 cp -r "$modules/lib/." "$r/lib/"
 # The server where the SG2002 system has it, with the capture library and the
 # web UI.
+install -m 0755 "$server/server-out/nkos-update" "$server/server-out/nkos-standby" "$r/usr/sbin/"
 install -D -m 0755 "$server/server-out/NanoKVM-Server" "$r/kvmapp/server/NanoKVM-Server"
 install -D -m 0755 "$server/native/libkvm.so" "$r/kvmapp/server/dl_lib/libkvm.so"
 install -D -m 0755 "$server/native/usb-audio-capture" "$r/kvmapp/system/bin/usb-audio-capture"
@@ -187,6 +191,7 @@ install -m 0755 "$repo/kvmapp/system/init.d/usb-uvc" "$r/usr/libexec/nanokvm/usb
 install -D -m 0755 "$repo/firmware/alpine/compat/S30usbnet" "$r/usr/libexec/nanokvm/legacy/S30usbnet"
 ln -s /usr/libexec/nanokvm/legacy/S30usbnet "$r/etc/init.d/S30usbnet"
 install -m 0755 "$repo/firmware/alpine/openrc/nanokvm-usb-internet" "$r/etc/init.d/nanokvm-usb-internet"
+install -m 0755 "$repo/firmware/alpine/compat/S10uuid" "$r/usr/libexec/nanokvm/legacy/S10uuid"
 install -m 0755 "$here/rootfs/usb-role" "$r/usr/libexec/nanokvm/usb-role"
 # The USB gadget script of the SG2002 system, where the server runs it; the
 # USB settings live in /etc/kvm/usb.
@@ -295,7 +300,7 @@ for s in devfs dmesg sysfs; do ln -s "/etc/init.d/$s" "$r/etc/runlevels/sysinit/
 for s in nkos-state nkos-ssh-state swclock hostname bootmisc sysctl seedrng syslog; do ln -s "/etc/init.d/$s" "$r/etc/runlevels/boot/$s"; done
 # nanokvm-network in default, as on the SG2002: after sysctl (boot), so the
 # interfaces it brings up get the default qdisc of sysctl.d.
-for s in nanokvm-network chronyd sshd nanokvm-mdns nkos-policy nkos-data nkos-boot-ok nkos-watchdog nkos-usb nanokvm-usb-internet nkos-video nkos-npu nkos-server nkos-display crond; do ln -s "/etc/init.d/$s" "$r/etc/runlevels/default/$s"; done
+for s in nanokvm-network chronyd nanokvm-ssh nanokvm-mdns nkos-policy nkos-data nkos-boot-ok nkos-watchdog nkos-usb nanokvm-usb-internet nkos-video nkos-npu nkos-server nkos-display crond; do ln -s "/etc/init.d/$s" "$r/etc/runlevels/default/$s"; done
 for s in killprocs savecache mount-ro; do ln -s "/etc/init.d/$s" "$r/etc/runlevels/shutdown/$s"; done
 for l in "$r"/etc/runlevels/*/*; do
     [ -e "$r/etc/init.d/${l##*/}" ] || { echo "rootfs: no service ${l##*/}" >&2; exit 1; }

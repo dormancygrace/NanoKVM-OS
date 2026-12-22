@@ -17,7 +17,6 @@ namespace nkos::video {
 
 namespace {
 
-constexpr int mjpeg_max_long_side = 2560;
 
 struct ModeCapability {
 	std::uint16_t id = 0, height = 0, width = 0;
@@ -143,8 +142,8 @@ std::string capabilities()
 	bool h264_ok = h264_allowed_for(iw, ih, screen().height);
 	std::string mjpeg = std::format(R"({{"available":{}{},"maxSide":{},"tiles":true}})", mjpeg_ok,
 	                                mjpeg_ok ? "" : R"(,"reason":"mjpeg-4k")", mjpeg_max_long_side);
-	std::string h264 = std::format(R"({{"available":{}{},"maxLongSide":2560,"maxHeight":1920}})", h264_ok,
-	                               h264_ok ? "" : R"(,"reason":"h264-4k")");
+	std::string h264 = std::format(R"({{"available":{}{},"maxLongSide":{},"maxHeight":{}}})", h264_ok,
+	                               h264_ok ? "" : R"(,"reason":"h264-4k")", h264_max_long_side, h264_max_height);
 	// gin.H: keys in sorted order at every level.
 	std::string input = std::format(R"({{"fps":{},"height":{},"maxFps":{},"receiver":{},"width":{}}})",
 	                                read_video_value("/run/nanokvm/input_fps"), ih, capture_rate_limit(iw, ih),
@@ -160,7 +159,6 @@ std::string capabilities()
 	std::string stream = std::format(
 		R"({{"h264":{},"limits":{},"maxFps":120,"minFps":10,"mjpeg":{},"rateTiers":{},"transport":{}}})", h264,
 		json(limits), mjpeg, json(tiers), api::quote(stream_transport()));
-	// The CPU encodes the AX630C's MJPEG and nothing encodes H.264 or H.265 there yet.
 	const char *video_codecs = pool.mjpeg_only ? "[]" : R"(["h264","h265"])";
 	return std::format(
 		R"({{"input":{},"mjpegChromaSelectable":{},"monitor":{},"stream":{},"transports":{{"direct":{},"mjpeg":["mjpeg"],"webrtc":{}}},"videoMemoryMiB":{}}})",

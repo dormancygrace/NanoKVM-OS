@@ -13,6 +13,7 @@ export const CPUFrequency = () => {
   const { t } = useTranslation();
   const [state, setState] = useState<{
     supported: boolean;
+    ceiling?: boolean;
     throttled?: boolean;
     running: number;
     target: number;
@@ -52,6 +53,7 @@ export const CPUFrequency = () => {
   async function update(target: number) {
     const applyAtBoot = !!state?.applyAtBoot;
     if (
+      !state?.ceiling &&
       target > 1000 &&
       !(await confirmAction({
         title: t('settings.device.cpuFrequency.confirmOverclock', { mhz: target }),
@@ -74,6 +76,7 @@ export const CPUFrequency = () => {
     // At stock or below there is nothing to warn about at startup.
     if (
       applyAtBoot &&
+      !state.ceiling &&
       state.target > 1000 &&
       !(await confirmAction({
         title: t('settings.device.cpuFrequency.confirmBoot'),
@@ -84,7 +87,8 @@ export const CPUFrequency = () => {
       return;
     await save(state.target, applyAtBoot);
   }
-  const overclocked = !!state?.supported && Math.max(state.target, state.running) > 1000;
+  const overclocked =
+    !!state?.supported && !state.ceiling && Math.max(state.target, state.running) > 1000;
   // Opens by itself while anything here is off stock, but never closes
   // under the user's hand.
   const [open, setOpen] = useState(false);
@@ -116,7 +120,7 @@ export const CPUFrequency = () => {
           </summary>
           <div className="space-y-2 px-4 pb-4">
             <SettingRow
-              label={t('settings.device.cpuFrequency.title')}
+              label={state?.ceiling ? 'CPU ≤' : t('settings.device.cpuFrequency.title')}
               description={
                 state?.supported
                   ? t('settings.device.cpuFrequency.running', { mhz: state.running })
@@ -133,7 +137,9 @@ export const CPUFrequency = () => {
                 value={state?.supported ? state.target : undefined}
                 options={state?.options.map((value) => ({
                   value,
-                  label: `${value} MHz — ${t(`settings.device.cpuFrequency.${value === 850 ? 'eco' : value === 1000 ? 'stock' : value <= 1100 ? 'moderate' : 'sampleDependent'}`)}`
+                  label: state?.ceiling
+                    ? `${value} MHz`
+                    : `${value} MHz — ${t(`settings.device.cpuFrequency.${value === 850 ? 'eco' : value === 1000 ? 'stock' : value <= 1100 ? 'moderate' : 'sampleDependent'}`)}`
                 }))}
                 onChange={update}
               />
@@ -144,20 +150,22 @@ export const CPUFrequency = () => {
                   checked={!!state.applyAtBoot}
                   disabled={loading}
                   aria-describedby={
-                    state.target > 1000 ? 'device-cpu-frequency-boot-description' : undefined
+                    !state.ceiling && state.target > 1000
+                      ? 'device-cpu-frequency-boot-description'
+                      : undefined
                   }
                   onChange={(e) => void toggleBoot(e.target.checked)}
                 >
                   {t('settings.device.cpuFrequency.applyAtBoot')}
                 </Checkbox>
-                {state.target > 1000 && (
+                {!state.ceiling && state.target > 1000 && (
                   <div id="device-cpu-frequency-boot-description" className="text-danger text-xs">
                     {t('settings.device.cpuFrequency.bootWarning')}
                   </div>
                 )}
               </div>
             )}
-            {state?.supported && (
+            {state?.supported && !state.ceiling && (
               <div className="text-fg-muted text-xs">
                 {t(
                   state.applyAtBoot

@@ -156,7 +156,12 @@ The existing MCP and Redfish virtual-media interfaces address Drive 1.
 The keyboard keeps an interrupt OUT endpoint for lock LED reports. The relative
 and absolute pointers use only IN endpoints.
 
-The budget is 6 IN / 7 OUT, so everything at once (HID + network + storage +
+The server reads the first UDC's `endpoint_budget` attribute (IN, OUT and
+total assignable slots, excluding EP0). A bidirectional slot counts only once
+towards the total. On older kernels and while the UDC is absent in host mode
+the server uses the board limits. SG2002 has a qualified budget of 6 IN / 7 OUT
+and Pro has 7 IN / 7 OUT. These limits do not guarantee FIFO space or bandwidth.
+On both boards, everything at once (HID + network + storage +
 ACM, 8 IN) does not fit: every preset gives something up, and its description
 says what. A fresh install (`usb.dev` and an empty `usb.disk0`) runs the first
 preset.
@@ -192,7 +197,7 @@ network + storage + serial uses 6 IN / 4 OUT.
 Enable **Printer** in **Settings > USB > Mode** and apply the gadget composition.
 The computer sees a USB printer named **NanoKVM Printer**. Its two independent
 IPP-over-USB interfaces use two bulk IN and two bulk OUT endpoints in total.
-The default KVM preset plus the printer uses 6 IN / 6 OUT. The USB network
+The default KVM preset plus the printer uses 6 IN / 4 OUT. The USB network
 interface is optional. The host sends the document over USB and NanoKVM delivers it through the browser session.
 
 - On macOS, add the USB printer in **Printers & Scanners** and select **AirPrint**.
@@ -483,8 +488,8 @@ not included below.
 | Function | IN | OUT | Notes |
 | --- | ---: | ---: | --- |
 | Keyboard | 1 | 1 | Boot-compatible HID keyboard and LED output report |
-| Relative mouse | 1 | 1 | Signed movement deltas; browser pointer lock |
-| Absolute pointer | 1 | 1 | Direct 0..32767 X/Y mapping |
+| Relative mouse | 1 | 0 | Signed movement deltas; browser pointer lock |
+| Absolute pointer | 1 | 0 | Direct 0..32767 X/Y mapping |
 | RNDIS or NCM network | 2 | 1 | Bulk data plus notification IN endpoint |
 | Mass storage | 1 | 1 | Bulk-only transport |
 | CDC ACM serial | 2 | 1 | Bulk data plus notification IN endpoint |
@@ -492,10 +497,10 @@ not included below.
 | USB audio (UAC1) | 0 | 1 | Adaptive speaker, host volume and mute on endpoint zero |
 | Webcam (UVC + UAC1 microphone) | 2 | 0 | Isochronous MJPEG or H.264 stream, one 1024-byte packet every 250 µs (4 MB/s), no interrupt endpoint, controls on endpoint zero; adaptive isochronous 48 kHz mono microphone in the audio function, no controls |
 
-The normal HID + network + disk composition consumes `6 IN / 5 OUT` and is
-already at the configured IN-FIFO limit. HID + disk + serial also consumes
-`6 IN / 5 OUT` and is valid. HID + network + disk + serial would consume
-`8 IN / 6 OUT` and is rejected before the gadget is touched.
+The normal HID + network + disk composition consumes `6 IN / 3 OUT` and is
+at the SG2002 IN limit. HID + disk + serial also consumes
+`6 IN / 3 OUT` and is valid. HID + network + disk + serial would consume
+`8 IN / 4 OUT` and is rejected before the gadget is touched.
 
 Other NanoKVM menus call the absolute pointer a “touchpad”, but its USB descriptor is
 an ordinary single-pointer Mouse application with absolute axes. It is not a

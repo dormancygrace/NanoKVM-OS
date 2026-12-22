@@ -8,6 +8,9 @@ check() {
     test -s "$server/$2"
     read_file "$1" | cmp - "$server/$2"
 }
+for helper in nkos-update nkos-standby; do
+    check "/usr/sbin/$helper" "server-out/$helper"
+done
 check /kvmapp/server/NanoKVM-Server server-out/NanoKVM-Server
 check /kvmapp/server/web/index.html images/web/index.html
 check /kvmapp/server/dl_lib/libkvm.so native/libkvm.so

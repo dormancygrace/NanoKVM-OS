@@ -272,7 +272,7 @@ bool h264_allowed_for(int input_width, int input_height, std::uint16_t stream_he
 {
 	if (input_width <= 0 || input_height <= 0) return true;
 	auto [w, h] = h264_output_size(input_width, input_height, stream_height);
-	return std::max(w, h) <= 2560 && h <= 1920;
+	return std::max(w, h) <= h264_max_long_side && h <= h264_max_height;
 }
 
 bool stream_scaled(int input_width, int input_height, std::uint16_t stream_height)

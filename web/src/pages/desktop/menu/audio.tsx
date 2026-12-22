@@ -1,4 +1,4 @@
-import { Button, Slider, Switch } from 'antd';
+import { Button, Segmented, Slider, Switch } from 'antd';
 import { Volume2Icon, VolumeXIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
@@ -21,10 +21,10 @@ export const AudioMenu = ({ audio }: { audio: ReturnType<typeof useUsbAudio> }) 
     start,
     stop
   } = audio;
-  if (!available) return null;
+  if (!audio.usb && !audio.hasHdmi) return null;
   return (
     <MenuItem
-      title={t('audio.title')}
+      title={audio.hasHdmi ? 'HDMI / USB' : t('audio.title')}
       icon={
         playing && volume > 0 ? (
           <Volume2Icon size={22} className="text-active" />
@@ -34,9 +34,22 @@ export const AudioMenu = ({ audio }: { audio: ReturnType<typeof useUsbAudio> }) 
       }
       content={
         <div className="w-56">
+          {(audio.hasHdmi || audio.hdmi) && (
+            <Segmented
+              block
+              className="mb-3"
+              value={audio.hdmi ? 'HDMI' : 'USB'}
+              options={[
+                { label: 'HDMI', disabled: !audio.hasHdmi, value: 'HDMI' },
+                { label: 'USB', disabled: !audio.usb, value: 'USB' }
+              ]}
+              onChange={(value) => audio.selectHdmi(value === 'HDMI')}
+            />
+          )}
           <div className="flex items-center justify-between gap-4">
             <span>{t('audio.listen')}</span>
             <Switch
+              disabled={!available}
               checked={wanted}
               loading={busy}
               onChange={(on) => (on ? void start() : stop())}

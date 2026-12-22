@@ -8,6 +8,7 @@
 #include "api/response.hpp"
 #include "auth/session.hpp"
 #include "common/fs.hpp"
+#include "common/arch.hpp"
 #include "common/log.hpp"
 #include "common/loop.hpp"
 
@@ -42,9 +43,12 @@ constexpr auto boot_settle = std::chrono::minutes(2);
 
 std::mutex mutex;
 
+constexpr bool pro = std::string_view(alpine_arch) == "aarch64";
+
 struct State {
+	bool ceiling = pro;
 	bool supported = false, throttled = false;
-	int running = 0, target = 1000;
+	int running = 0, target = pro ? 1200 : 1000;
 	std::vector<int> options;
 	bool applyAtBoot = false, bootFallback = false;
 };
@@ -100,7 +104,7 @@ bool thermal_limited()
 {
 	for (const auto &zone : glob_dir(thermal_root, "thermal_zone", false)) {
 		auto kind = read_trimmed(zone + "/type");
-		if (!kind || (*kind != "nanokvm-cpu" && *kind != "sg2002-cpu")) continue;
+		if (!kind || (pro ? *kind != "soc-thermal" : (*kind != "nanokvm-cpu" && *kind != "sg2002-cpu"))) continue;
 		for (const auto &device : glob_dir(zone, "cdev", true)) {
 			auto dkind = read_trimmed(device + "/type");
 			if (!dkind || *dkind != "cpufreq-cpu0") continue;
@@ -110,12 +114,16 @@ bool thermal_limited()
 	return false;
 }
 
-bool valid(int mhz) { return mhz == 850 || mhz == 1000 || mhz == 1050 || mhz == 1075 || mhz == 1100 || mhz == 1125 || mhz == 1150; }
+bool valid(int mhz)
+{
+	if constexpr (pro) return mhz == 208 || mhz == 500 || mhz == 800 || mhz == 1200;
+	return mhz == 850 || mhz == 1000 || mhz == 1050 || mhz == 1075 || mhz == 1100 || mhz == 1125 || mhz == 1150;
+}
 
 std::vector<int> options()
 {
 	auto available = read_policy("scaling_available_frequencies");
-	if (!available) return {850, 1000};
+	if (!available) return pro ? std::vector<int>{} : std::vector<int>{850, 1000};
 	std::vector<int> out;
 	std::istringstream in(*available);
 	for (std::string v; in >> v;)
@@ -128,17 +136,17 @@ State state()
 	State s;
 	s.applyAtBoot = exists(boot_flag);
 	s.bootFallback = exists(boot_failed);
-	if (auto n = parse_int(read_trimmed(preference_file)); n && (*n == 850 || *n == 1000 || (s.applyAtBoot && valid(*n))))
+	if (auto n = parse_int(read_trimmed(preference_file)); n && valid(*n) && (s.applyAtBoot || (!pro && *n <= 1000)))
 		s.target = *n;
 	if (auto n = parse_int(read_trimmed(runtime_file)); n && valid(*n)) s.target = *n;
 	auto driver = read_policy("scaling_driver");
-	if (!driver || (*driver != "nanokvm-cpufreq" && *driver != "sg2002-cpufreq")) return s;
+	if (!driver || (pro ? *driver != "cpufreq-dt" : (*driver != "nanokvm-cpufreq" && *driver != "sg2002-cpufreq"))) return s;
 	auto khz = parse_int(read_policy("cpuinfo_cur_freq"));
 	if (!khz || *khz <= 0) return s;
 	s.running = *khz / 1000;
 	s.throttled = thermal_limited();
-	s.supported = true;
 	s.options = options();
+	s.supported = !s.options.empty();
 	return s;
 }
 
@@ -155,6 +163,17 @@ std::string set_runtime(int mhz)
 {
 	auto opts = options();
 	if (std::find(opts.begin(), opts.end(), mhz) == opts.end()) return "unsupported CPU frequency";
+	if constexpr (pro) {
+		// Leave schedutil and viewer QoS in control below the selected ceiling.
+		if (!write_sys(std::string(policy) + "/scaling_max_freq", std::to_string(mhz * 1000)))
+			return "scaling_max_freq: write failed";
+		for (int i = 0; i < 100; ++i) {
+			auto limit = parse_int(read_policy("scaling_max_freq"));
+			if (limit && (*limit == mhz * 1000 || (*limit < mhz * 1000 && thermal_limited()))) return "";
+			std::this_thread::sleep_for(10ms);
+		}
+		return "CPU frequency ceiling did not apply";
+	}
 	std::string minimum = "850000";
 	if (auto v = read_policy("cpuinfo_min_freq"); v && *v == "600000") minimum = *v;
 	int ceiling = std::max(1000, mhz);
@@ -206,7 +225,7 @@ bool persist_file(const std::string &path, int mhz)
 
 std::string persist(int mhz, bool apply_at_boot)
 {
-	int boot = std::min(mhz, 1000);
+	int boot = pro ? 1200 : std::min(mhz, 1000);
 	if (apply_at_boot) {
 		boot = mhz;
 		if (!persist_file(boot_flag, 1)) return "cannot save the boot setting";
@@ -226,7 +245,7 @@ std::string apply(int mhz, bool save, bool apply_at_boot)
 	if (!before.supported) return "qualified CPU frequency driver is unavailable";
 	std::string error = set_runtime(mhz);
 	if (error.empty() && save) error = persist(mhz, apply_at_boot);
-	int restore = before.throttled ? before.target : before.running;
+	int restore = (pro || before.throttled) ? before.target : before.running;
 	if (!error.empty() && valid(restore))
 		if (auto e = set_runtime(restore); !e.empty()) error += "\nrestore CPU clock: " + e;
 	return error;
@@ -254,7 +273,7 @@ void apply_saved_cpu_frequency()
 	State s = state();
 	if (!s.supported) return;
 	bool first_start = !exists(runtime_file);
-	if (first_start && s.target > 1000) {
+	if (!pro && first_start && s.target > 1000) {
 		if (exists(boot_pending)) {
 			log::error("previous start at {} MHz did not settle; starting at 1000 MHz and turning off overclock at boot", s.target);
 			const bool disabled = ::unlink(boot_flag) == 0 || errno == ENOENT;
@@ -301,7 +320,7 @@ void add_cpufreq_routes(http::Router &router)
 			target = params->integer("target", ok);
 			at_boot = params->boolean("applyAtBoot", ok);
 		}
-		if (!params || !ok || !valid(static_cast<int>(target.value_or(0)))) return api::err(res, -1, "invalid CPU frequency");
+		if (!params || !ok || !target || *target < 0 || *target > 1200 || !valid(static_cast<int>(*target))) return api::err(res, -1, "invalid CPU frequency");
 		int mhz = static_cast<int>(*target);
 		bool apply_at_boot = at_boot.value_or(exists(boot_flag));
 		http::defer(req, res, [mhz, apply_at_boot](http::Response &out) {

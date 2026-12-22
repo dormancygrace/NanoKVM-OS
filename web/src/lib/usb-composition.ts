@@ -50,7 +50,13 @@ export type UsbStatus = UsbComposition & {
   // image drives the computer sees; absent from servers with a fixed four
   imageDrives?: number;
   revision?: string;
-  budget: { inUsed: number; outUsed: number; inLimit: number; outLimit: number };
+  budget: {
+    inUsed: number;
+    outUsed: number;
+    inLimit: number;
+    outLimit: number;
+    totalLimit?: number;
+  };
   costs: Record<UsbDevice, EndpointCost>;
   identity?: UsbIdentity & { chipSerialNumber?: string; default?: boolean };
 };
@@ -132,7 +138,7 @@ const none = {
 /*
  * Starting points, in the order shown. The first one is what a fresh install
  * runs (three HID functions and the virtual disk without media), so a new
- * device starts on a preset. The budget is 6 IN / 7 OUT: everything at once
+ * device starts on a preset. The UDC reports the budget: everything at once
  * (HID + network + disk + serial = 8 IN) does not fit, so each preset gives
  * something up, and its description says what.
  */
@@ -231,7 +237,12 @@ export function endpointUsage(
 
 export function fitsBudget(composition: UsbComposition, status: UsbStatus) {
   const used = endpointUsage(composition, status.costs);
-  return used.in <= status.budget.inLimit && used.out <= status.budget.outLimit;
+  const { inLimit, outLimit, totalLimit } = status.budget;
+  return (
+    used.in <= inLimit &&
+    used.out <= outLimit &&
+    used.in + used.out <= (totalLimit ?? inLimit + outLimit)
+  );
 }
 
 export function toggleDevice(composition: UsbComposition, name: UsbDevice): UsbComposition {

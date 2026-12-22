@@ -5,6 +5,8 @@
 // encoder, which pictures H.264 can encode. As the Go server's common/screen.go, video_status.go, video_pool.go
 // and h264_policy.go. Loop thread only.
 
+#include "common/arch.hpp"
+
 #include <cstdint>
 #include <string>
 #include <string_view>
@@ -61,7 +63,12 @@ struct VideoPool {
 };
 VideoPool booted_video_pool();
 
-// H.264 runs up to 2560x1440 (1080x1920 in portrait) of encoded picture.
+// Pro has separate JENC and VENC cores. Limit AVC to the UHD picture
+// advertised by our Level 5.1 encoder, including its macroblock budget.
+inline constexpr bool axera_codecs = std::string_view(alpine_arch) == "aarch64";
+inline constexpr int mjpeg_max_long_side = axera_codecs ? 4096 : 2560;
+inline constexpr int h264_max_long_side = axera_codecs ? 3840 : 2560;
+inline constexpr int h264_max_height = axera_codecs ? 2160 : 1920;
 inline constexpr const char *h264_blocked_message =
 	"H.264 takes at most 2560x1440 (1080x1920 in portrait): use H.265 or a stream resolution of 1440 or lower "
 	"(1080 or lower in portrait)";

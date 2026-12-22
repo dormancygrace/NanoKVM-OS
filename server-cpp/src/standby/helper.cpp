@@ -6,6 +6,7 @@
 //   takeover       the new PID 1: release storage, protect the disks, serve the standby page, wake on request
 //   bound|renew|deconfig|nak|leasefail   the staged udhcpc's hooks
 
+#include "common/arch.hpp"
 #include "standby/core.hpp"
 #include "storage/go.hpp"
 
@@ -372,6 +373,13 @@ Error leave_storage()
 	for (std::string name : {"dev", "sys", "proc"})
 		if (::mount(("/nkos-oldroot/" + name).c_str(), ("/nkos-standby/root/" + name).c_str(), "", MS_MOVE, nullptr) != 0)
 			return errno_text(errno);
+	if constexpr (std::string_view(alpine_arch) == "aarch64") {
+		// The backing filesystem is mounted under the loop root. Move it
+		// alongside the old root so the latter can be unmounted first.
+		if (::mkdir("/nkos-carrier", 0700) != 0 ||
+		    ::mount("/nkos-oldroot/media/stock", "/nkos-carrier", "", MS_MOVE, nullptr) != 0)
+			return "move eMMC carrier: " + errno_text(errno);
+	}
 	if (Error e = read_mounts(mounts, "/nkos-standby/root/proc/self/mountinfo"); !e.empty()) return e;
 	std::stable_sort(mounts.begin(), mounts.end(), [](const Mount &a, const Mount &b) { return a.point.size() > b.point.size(); });
 	// LOOP_CLR_FD marks mounted loops autoclear; their backing files go when those mounts close.
@@ -392,6 +400,13 @@ Error leave_storage()
 		}
 		if (busy.size() == pending.size()) return "unmount " + busy[0].point + ": " + errno_text(EBUSY);
 		pending = busy;
+	}
+	if constexpr (std::string_view(alpine_arch) == "aarch64") {
+		// Loop autoclear can finish asynchronously after the last unmount.
+		for (int i = 0; ::umount2("/nkos-carrier", 0) != 0; ++i) {
+			if (errno != EBUSY || i >= 100) return "unmount eMMC carrier: " + errno_text(errno);
+			sleep_for(std::chrono::milliseconds(20));
+		}
 	}
 	// The whole namespace, before chroot hides mounts outside the helper's subtree.
 	if (Error e = read_mounts(mounts, "/nkos-standby/root/proc/self/mountinfo"); !e.empty()) return e;

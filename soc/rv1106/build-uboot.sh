@@ -59,7 +59,7 @@ fetch() {
     read -r _ url sha < <(grep -E "^$1[[:space:]]" "$2")
     [ -n "$sha" ] || { echo "$1 is not in $2" >&2; return 1; }
     file=${3:-$out/$1-${url##*/}}
-    if [ -z "$3" ] && ! echo "$sha  $file" | sha256sum -c --status 2>/dev/null; then
+    if [ -z "$3" ] && ! echo "$sha  $file" | sha256sum -c --status >/dev/null 2>&1; then
         curl -fL --retry 3 -o "$file.part" "$url" >&2
         mv -f "$file.part" "$file"
     fi

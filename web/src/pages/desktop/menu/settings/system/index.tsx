@@ -1,19 +1,25 @@
+import { useTranslation } from 'react-i18next';
+
 import { SettingsSection } from '@/components/ui/settings.tsx';
 
 import { CPUFrequency } from '../device/advanced/cpu-frequency.tsx';
-import { Atx } from '../device/atx.tsx';
 import { Oled } from '../device/oled.tsx';
-import { Shutdown } from './shutdown.tsx';
+import { Memory } from '../memory/index.tsx';
+import { DevicePower } from './shutdown.tsx';
 
-export const System = () => (
-  <div className="space-y-6">
-    <SettingsSection>
+// Settings > System > Device: the device's own screen, how fast it runs and
+// what it has of memory, and its power. What it does to the computer (the
+// ATX buttons) is Computer > Power.
+export const System = () => {
+  const { t } = useTranslation();
+  return (
+    <div className="space-y-6">
       <Oled />
-    </SettingsSection>
-    <SettingsSection>
-      <Atx />
-    </SettingsSection>
-    <CPUFrequency />
-    <Shutdown />
-  </div>
-);
+      <SettingsSection title={t('settings.system.performance')}>
+        <CPUFrequency />
+        <Memory />
+      </SettingsSection>
+      <DevicePower />
+    </div>
+  );
+};

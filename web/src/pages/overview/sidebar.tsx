@@ -3,6 +3,7 @@ import { Tooltip } from 'antd';
 import clsx from 'clsx';
 import { useAtomValue } from 'jotai';
 import {
+  ArrowLeftIcon,
   CableIcon,
   ChevronRightIcon,
   DiscIcon,
@@ -38,17 +39,21 @@ import { SearchField, SearchResults } from './settings-home.tsx';
 
 const row = 'box-border min-h-9 w-full rounded-lg px-3';
 
-// The navigation beside every page: the overview, the remote screen and what
-// is done to the host, then every page of the settings as one tree. An entry
-// is there whenever the device can do it and the account may: one that is
-// not set up yet is dimmed and says so, and its page leads to the setting.
-// What only shows a state (a UPS, a stream) is a card of the overview and a
-// page of the settings, not an entry here. active:
-// the settings page that is open, if one is; view: the page that is open
-// otherwise. collapsed: a strip of icons, which leaves the page (the remote
-// screen above all) the width.
+// The navigation beside every page, in one of two modes, so that neither
+// list is longer than the window. work: the overview, the remote screen and
+// what is done to the host, and a row that leads to the settings. settings:
+// the way back, the search and the settings as one tree, a group open at a
+// time. An entry is there whenever the device can do it and the account may:
+// one that is not set up yet is dimmed and says so, and its page leads to
+// the setting. What only shows a state (a UPS, a stream) is a card of the
+// overview and a page of the settings, not an entry here. active: the
+// settings page that is open, if one is; view: the page that is open
+// otherwise. collapsed: a strip of icons, the same in both modes, which
+// leaves the page (the remote screen above all) the width.
 export const Sidebar = ({
   frame,
+  mode,
+  back,
   active,
   view,
   terminal,
@@ -61,6 +66,9 @@ export const Sidebar = ({
   onOpen
 }: {
   frame: SettingsFrame;
+  mode: 'work' | 'settings';
+  // where the settings go back to: the page that was open before them
+  back: string;
   active?: string;
   view: 'overview' | 'status' | 'settings' | 'screen' | 'agent' | 'media' | 'terminal';
   // what the open terminal is attached to (shell, usb, serial), if the
@@ -225,9 +233,34 @@ export const Sidebar = ({
           {collapse}
         </div>
       )}
-      {!collapsed && (
-        <div className="px-3 pb-3">
-          <SearchField value={query} onChange={onQuery} />
+      {!collapsed && mode === 'settings' && (
+        <div className="space-y-2 px-2 pb-3">
+          <Link
+            to={back}
+            {...way.props}
+            className={clsx(
+              styles.item,
+              'text-fg-muted hover:text-fg flex items-center gap-3 text-sm no-underline',
+              row,
+              way.className
+            )}
+          >
+            <ArrowLeftIcon size={18} className="shrink-0" />
+            <span className="min-w-0 flex-1 truncate">{t('overview.backToWork')}</span>
+          </Link>
+          <Link
+            to="/settings"
+            {...way.props}
+            className={clsx(
+              'text-fg-strong block px-3 text-base font-semibold no-underline',
+              way.className
+            )}
+          >
+            {t('settings.title')}
+          </Link>
+          <div className="px-1">
+            <SearchField value={query} onChange={onQuery} />
+          </div>
         </div>
       )}
       <nav
@@ -237,8 +270,58 @@ export const Sidebar = ({
           collapsed ? 'flex flex-col items-center' : 'px-2'
         )}
       >
-        {query.trim() && !collapsed ? (
-          <SearchResults frame={frame} query={query} onOpen={onOpen} />
+        {!collapsed && mode === 'settings' ? (
+          query.trim() ? (
+            <SearchResults frame={frame} query={query} onOpen={onOpen} />
+          ) : (
+            frame.entries
+              .filter(
+                (entry) =>
+                  entry.id !== 'dashboard' &&
+                  !entry.hidden &&
+                  (!entry.group || frame.expanded.has(entry.group))
+              )
+              .map((entry) => {
+                const expanded = entry.isGroup
+                  ? frame.expanded.has(entry.id as SettingsGroup)
+                  : undefined;
+                const current =
+                  active !== undefined &&
+                  (active === entry.id || frame.collection === entry.id || frame.set === entry.id);
+                return (
+                  <button
+                    key={entry.id}
+                    type="button"
+                    disabled={locked}
+                    aria-current={current ? 'page' : undefined}
+                    aria-expanded={expanded}
+                    className={clsx(
+                      styles.item,
+                      'text-fg flex items-center gap-3 text-left text-sm',
+                      entry.group ? 'ml-5 min-h-9 w-[calc(100%-1.25rem)] rounded-lg px-3' : row
+                    )}
+                    onClick={() => frame.open(entry.id)}
+                  >
+                    <span className="relative flex size-[18px] shrink-0 items-center justify-center">
+                      {entry.icon}
+                      {entry.marked && (
+                        <span
+                          aria-hidden
+                          className="absolute -top-0.5 -right-0.5 size-2 rounded-full bg-blue-500"
+                        />
+                      )}
+                    </span>
+                    <span className="min-w-0 flex-1 truncate">{entry.title}</span>
+                    {expanded !== undefined && (
+                      <ChevronRightIcon
+                        size={12}
+                        className={clsx('shrink-0 transition-transform', expanded && 'rotate-90')}
+                      />
+                    )}
+                  </button>
+                );
+              })
+          )
         ) : (
           <>
             {link(
@@ -342,86 +425,44 @@ export const Sidebar = ({
                 t('settings.events.title'),
                 active === 'system-events'
               )}
-            {collapsed ? (
+            {collapsed &&
               link(
                 '/settings',
                 <SettingsIcon size={18} />,
                 t('settings.title'),
                 view === 'settings'
-              )
-            ) : (
-              <>
-                <Link
-                  to="/settings"
-                  {...way.props}
-                  className={clsx(
-                    'text-fg-muted hover:text-fg block px-3 pt-4 pb-1.5 text-xs font-semibold tracking-wide uppercase no-underline',
-                    way.className
-                  )}
-                >
-                  {t('settings.title')}
-                </Link>
-                {frame.entries
-                  .filter(
-                    (entry) =>
-                      entry.id !== 'dashboard' &&
-                      !entry.hidden &&
-                      (!entry.group || frame.expanded.has(entry.group))
-                  )
-                  .map((entry) => {
-                    const expanded = entry.isGroup
-                      ? frame.expanded.has(entry.id as SettingsGroup)
-                      : undefined;
-                    const current =
-                      active !== undefined &&
-                      (active === entry.id ||
-                        frame.collection === entry.id ||
-                        active === entry.page);
-                    return (
-                      <button
-                        key={entry.id}
-                        type="button"
-                        disabled={locked}
-                        aria-current={current ? 'page' : undefined}
-                        aria-expanded={expanded}
-                        className={clsx(
-                          styles.item,
-                          'text-fg flex items-center gap-3 text-left text-sm',
-                          entry.group ? 'ml-5 min-h-9 w-[calc(100%-1.25rem)] rounded-lg px-3' : row
-                        )}
-                        onClick={() => frame.open(entry.id)}
-                      >
-                        <span className="relative flex size-[18px] shrink-0 items-center justify-center">
-                          {entry.icon}
-                          {entry.marked && (
-                            <span
-                              aria-hidden
-                              className="absolute -top-0.5 -right-0.5 size-2 rounded-full bg-blue-500"
-                            />
-                          )}
-                        </span>
-                        <span className="min-w-0 flex-1 truncate">{entry.title}</span>
-                        {expanded !== undefined && (
-                          <ChevronRightIcon
-                            size={12}
-                            className={clsx(
-                              'shrink-0 transition-transform',
-                              expanded && 'rotate-90'
-                            )}
-                          />
-                        )}
-                      </button>
-                    );
-                  })}
-              </>
-            )}
+              )}
           </>
         )}
       </nav>
       {collapsed ? (
         <div className="pb-3">{collapse}</div>
       ) : (
-        <div className="px-2 pb-2">
+        <div className="space-y-0.5 px-2 pb-2">
+          {mode === 'work' && (
+            <Link
+              to="/settings"
+              {...way.props}
+              className={clsx(
+                styles.item,
+                'text-fg flex items-center gap-3 text-sm no-underline',
+                row,
+                way.className
+              )}
+            >
+              <span className="relative flex shrink-0">
+                <SettingsIcon size={18} />
+                {frame.entries.some((entry) => entry.marked) && (
+                  <span
+                    aria-hidden
+                    className="absolute -top-0.5 -right-0.5 size-2 rounded-full bg-blue-500"
+                  />
+                )}
+              </span>
+              <span className="min-w-0 flex-1 truncate">{t('settings.title')}</span>
+              <ChevronRightIcon size={12} className="shrink-0" />
+            </Link>
+          )}
           <SessionActions isAdmin={admin} disabled={locked} mobile={false} />
         </div>
       )}

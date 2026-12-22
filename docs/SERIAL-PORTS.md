@@ -25,7 +25,7 @@ The NUT driver runs outside the server. The server holds its port for it while t
 
 ## Where to see it
 
-`GET /api/serial/ports` (administrators) gives every known port, whether it exists, and its holder. The port lists in **Settings > KVM switch > Connection** offer the header's two UARTs, and the serial terminal's profiles and its port list show a port that a function holds greyed, with the name of that function; such a port cannot be connected to until the function is turned off. A port that is configured and not present stays selectable, so that a cable that is plugged in later is found.
+`GET /api/serial/ports` (administrators) gives every known port, whether it exists, and its holder. The port lists in **Settings > Computer > KVM switch > Connection** offer the header's two UARTs, and the serial terminal's profiles and its port list show a port that a function holds greyed, with the name of that function; such a port cannot be connected to until the function is turned off. A port that is configured and not present stays selectable, so that a cable that is plugged in later is found.
 
 ## What the tests check, and what they cannot
 

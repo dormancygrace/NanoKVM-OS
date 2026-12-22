@@ -1386,8 +1386,6 @@
         "3600": "1 Stunde",
         "failed": "OLED-Einstellungen konnten nicht aktualisiert werden",
         "-1": "Anzeige aus",
-        "title": "OLED",
-        "description": "Schalte OLED Bildschirm aus nach",
         "layout": "Bildschirmlayout",
         "layoutDescription": "Was die Hauptseite des Displays zeigt",
         "edit": "Bearbeiten",

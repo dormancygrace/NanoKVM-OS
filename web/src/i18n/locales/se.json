@@ -413,9 +413,7 @@
         "300": "5 min",
         "600": "10 min",
         "1800": "30 min",
-        "3600": "1 timme",
-        "title": "OLED",
-        "description": "Stäng av OLED-skärmen efter"
+        "3600": "1 timme"
       },
       "mouseJiggler": {
         "title": "Musvickare",

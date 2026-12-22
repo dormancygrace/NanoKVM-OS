@@ -6,7 +6,7 @@ import { useTranslation } from 'react-i18next';
 import * as api from '@/api/vm.ts';
 import { LatestValueQueue } from '@/lib/latest-value-queue.ts';
 import { showRequestError } from '@/lib/show-request-error.ts';
-import { SettingRow } from '@/components/ui/settings.tsx';
+import { Panel, SettingRow, SettingsSection } from '@/components/ui/settings.tsx';
 
 import { OledEditor } from './oled-editor.tsx';
 
@@ -31,10 +31,8 @@ function LCDInput({ input, initial }: { input: keyof api.LCDInputs; initial: boo
 
   return (
     <SettingRow
-      label={input === 'touch' ? t('settings.device.lcd.touch') : t('settings.device.lcd.knob')}
-      description={
-        input === 'touch' ? t('settings.device.lcd.touchHelp') : t('settings.device.lcd.knobHelp')
-      }
+      label={t(`settings.device.display.${input}`)}
+      description={t(`settings.device.display.${input}Help`)}
       htmlFor={id}
     >
       <Switch
@@ -48,6 +46,9 @@ function LCDInput({ input, initial }: { input: keyof api.LCDInputs; initial: boo
   );
 }
 
+// The device's own screen: an OLED with a layout that can be edited, or (Pro)
+// an LCD with a touch panel and a knob, which only wake it. Which one is
+// there is what the device says, not its model.
 export const Oled = () => {
   const { t } = useTranslation();
   const [isOLEDExist, setIsOLEDExist] = useState(false);
@@ -113,51 +114,59 @@ export const Oled = () => {
   if (isLoading) return null;
 
   return (
-    <div className="space-y-4">
-      <SettingRow label={lcd ? 'LCD' : t('settings.device.oled.title')} htmlFor="device-oled">
-        {isOLEDExist ? (
-          <Switch
-            id="device-oled"
-            checked={sleep >= 0}
-            onChange={(enabled) => update(enabled ? lastTimeout.current : -1)}
-          />
-        ) : (
-          <span className="text-fg-muted">
-            <ScreenShareOff size={16} />
-          </span>
+    <SettingsSection title={t('settings.device.display.title')}>
+      <Panel className="space-y-4">
+        <SettingRow
+          label={t('settings.device.display.enabled')}
+          description={
+            isOLEDExist
+              ? t(lcd ? 'settings.device.display.lcd' : 'settings.device.display.oled')
+              : t('settings.device.display.missing')
+          }
+          htmlFor="device-oled"
+        >
+          {isOLEDExist ? (
+            <Switch
+              id="device-oled"
+              aria-describedby="device-oled-description"
+              checked={sleep >= 0}
+              onChange={(enabled) => update(enabled ? lastTimeout.current : -1)}
+            />
+          ) : (
+            <span className="text-fg-muted">
+              <ScreenShareOff size={16} />
+            </span>
+          )}
+        </SettingRow>
+        {isOLEDExist && sleep >= 0 && (
+          <SettingRow label={t('settings.device.display.sleep')} htmlFor="device-oled-sleep">
+            <Select
+              id="device-oled-sleep"
+              style={{ width: 180 }}
+              value={sleep}
+              options={options}
+              onChange={update}
+            />
+          </SettingRow>
         )}
-      </SettingRow>
-      {isOLEDExist && !lcd && (
-        <SettingRow
-          label={t('settings.device.oled.layout')}
-          description={t('settings.device.oled.layoutDescription')}
-        >
-          <Button onClick={() => setEditing(true)}>{t('settings.device.oled.edit')}</Button>
-        </SettingRow>
-      )}
-      {editing && !lcd && (
-        <OledEditor open onClose={() => setEditing(false)} displayOff={sleep < 0} />
-      )}
-      {lcd && isOLEDExist && (
-        <>
-          <LCDInput input="touch" initial={lcd.touch} />
-          <LCDInput input="knob" initial={lcd.knob} />
-        </>
-      )}
-      {isOLEDExist && sleep >= 0 && (
-        <SettingRow
-          label={t(lcd ? 'settings.device.lcd.description' : 'settings.device.oled.description')}
-          htmlFor="device-oled-sleep"
-        >
-          <Select
-            id="device-oled-sleep"
-            style={{ width: 180 }}
-            value={sleep}
-            options={options}
-            onChange={update}
-          />
-        </SettingRow>
-      )}
-    </div>
+        {isOLEDExist && !lcd && (
+          <SettingRow
+            label={t('settings.device.oled.layout')}
+            description={t('settings.device.oled.layoutDescription')}
+          >
+            <Button onClick={() => setEditing(true)}>{t('settings.device.oled.edit')}</Button>
+          </SettingRow>
+        )}
+        {editing && !lcd && (
+          <OledEditor open onClose={() => setEditing(false)} displayOff={sleep < 0} />
+        )}
+        {lcd && isOLEDExist && (
+          <>
+            <LCDInput input="touch" initial={lcd.touch} />
+            <LCDInput input="knob" initial={lcd.knob} />
+          </>
+        )}
+      </Panel>
+    </SettingsSection>
   );
 };

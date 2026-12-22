@@ -34,7 +34,7 @@ private network. Relay session IDs are at most 64 letters, digits, `-` or `_`.
 After login, a controller's packets may be up to 64 KiB.
 
 The daemon accepts WebRTC whenever the installed add-on supports it, whatever
-the NanoKVM video transport (Settings > Video) is. The client chooses: a
+the NanoKVM video transport (Settings > Computer > Video) is. The client chooses: a
 request with a WebRTC offer is answered over WebRTC, one without over TCP or
 relay. WebRTC uses ICE/DTLS/SCTP through
 the server's WebRTC stack (libdatachannel) without decode/re-encode. SDP and ICE use authenticated
@@ -72,7 +72,7 @@ that was running; removal stops it and removes its runlevel entry.
 
 The package is part of every NanoKVM OS: `nanokvm-release` depends on it, and
 it updates with the other packages. It stays off until switched on in
-Services > RustDesk; until then the daemon does not run and the server keeps
+Remote access > RustDesk; until then the daemon does not run and the server keeps
 no bridge socket open. RustDesk has one management screen with its versions,
 ID, temporary password, service switch and password mode. Server and viewer
 settings are under Advanced settings. English and Russian labels are

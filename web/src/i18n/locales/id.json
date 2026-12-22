@@ -413,9 +413,7 @@
         "300": "5 min",
         "600": "10 min",
         "1800": "30 min",
-        "3600": "1 jam",
-        "title": "OLED",
-        "description": "OLED screen automatically sleep"
+        "3600": "1 jam"
       },
       "mouseJiggler": {
         "title": "Tikus Jiggler",

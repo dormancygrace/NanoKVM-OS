@@ -1,6 +1,6 @@
 # Computer sensors
 
-The NanoKVM can show the sensors of the computer it is plugged into: temperatures, voltages, fan speeds, power, and whatever else that computer measures. A program on the computer, the **agent** (`nanokvm-sensors`), reads them and sends a report every few seconds over the USB cable. The NanoKVM keeps the last report and shows it in **Settings > Services > Computer sensors**.
+The NanoKVM can show the sensors of the computer it is plugged into: temperatures, voltages, fan speeds, power, and whatever else that computer measures. A program on the computer, the **agent** (`nanokvm-sensors`), reads them and sends a report every few seconds over the USB cable. The NanoKVM keeps the last report and shows it in **Settings > Computer > Computer sensors**.
 
 The package `nanokvm-host-sensors`, part of every NanoKVM OS, carries the agents; it is built and published on its own, so a new agent reaches devices with the next package update. The feature is off until a connection is chosen: until then nothing of it runs, the serial port stays free, the report address refuses and no helper disk image is written.
 
@@ -8,7 +8,7 @@ Agents: Windows (64-bit, 10 and 11) and Linux (any with `/sys/class/hwmon`; a sy
 
 ## Setting up
 
-1. Open **Services > Computer sensors** and choose how the readings arrive:
+1. Open **Computer > Computer sensors** and choose how the readings arrive:
 
    | Mode | The NanoKVM needs | Notes |
    | --- | --- | --- |
@@ -80,7 +80,7 @@ The computer is not trusted. A report is one JSON object, a line on the serial p
 
 ## Host watchdog
 
-A server's BMC resets a host that hangs (iLO's ASR, IPMI's watchdog timer). The NanoKVM can do it with the agent's reports: Services > Computer sensors > Watchdog, off by default.
+A server's BMC resets a host that hangs (iLO's ASR, IPMI's watchdog timer). The NanoKVM can do it with the agent's reports: Computer > Computer sensors > Watchdog, off by default.
 
 | Setting | What happens when the watchdog decides the host hung |
 | --- | --- |

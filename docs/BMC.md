@@ -5,7 +5,7 @@ Data centre tools can switch the host on and off through the NanoKVM's ATX conne
 - **Redfish** (`fence_redfish`, Ansible's `community.general.redfish_*`).
 - **IPMI over LAN** (`ipmitool -I lanplus`, `fence_ipmilan`).
 
-Both are part of NanoKVM OS and off by default. They are set up in Services > Redfish and IPMI, each on its own switch, with one BMC account for both.
+Both are part of NanoKVM OS and off by default. They are set up in Remote access > Redfish and IPMI, each on its own switch, with one BMC account for both.
 
 While IPMI runs, its tab also shows the IPMI status: the UDP port, open sessions, clients locked out for too many logins, and the last power command with its time.
 
@@ -22,7 +22,7 @@ While IPMI runs, its tab also shows the IPMI status: the UDP port, open sessions
 | Power button | `PushPowerButton` | — | short press |
 
 - **"Unless the host is on/off"** uses the power LED; a press that changes nothing is skipped.
-- **ATX switches** (System > Device): with **Host power and reset buttons** off, every power request fails (Redfish answers `ActionNotSupported`); with **Host LEDs** off, the requests behave as with **Power LED connected** off below.
+- **ATX switches** (Computer > Power): with **Host power and reset buttons** off, every power request fails (Redfish answers `ActionNotSupported`); with **Host LEDs** off, the requests behave as with **Power LED connected** off below.
 - **Power LED connected** (on by default): turn it off when the NanoKVM's power LED header is not wired to the host. An unwired LED line reads "off" whatever the host does, so a forced power-off would be reported done without a press, and fencing would believe a running host is off. With the setting off, Redfish omits `PowerState`, IPMI answers Get Chassis Status with an error ("not in this state"; IPMI has no "unknown", and "on" would make a fence agent skip a power-on), and every power request presses; a forced power-off of a host that is already off holds the button, which leaves it off. Fence agents (`fence_redfish`, `fence_ipmilan`) read the state before acting, so with the setting off they refuse rather than act blindly; direct requests (`ipmitool chassis power off`, a Redfish `Reset`) press.
 - **The hold of a forced power-off** is the power menu's long press, 5 s, unless the settings page sets its own.
 - **A press that has started runs its full length** and then lets go of the button, also when the client disconnects or stops waiting; a press cut short would turn a forced power-off into a short press.
@@ -36,7 +36,7 @@ While IPMI runs, its tab also shows the IPMI status: the UDP port, open sessions
 
 ## The host's sensors through Redfish
 
-A BMC reads a board's sensors itself; the NanoKVM gets them from the Computer sensors agent, which runs in the host's system. While that feature is on (Services > Computer sensors), Redfish passes the readings on, without a switch of its own; with it off, these resources do not exist.
+A BMC reads a board's sensors itself; the NanoKVM gets them from the Computer sensors agent, which runs in the host's system. While that feature is on (Computer > Computer sensors), Redfish passes the readings on, without a switch of its own; with it off, these resources do not exist.
 
 | Resource | Holds |
 | --- | --- |

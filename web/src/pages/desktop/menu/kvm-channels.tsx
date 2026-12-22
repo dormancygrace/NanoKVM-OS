@@ -1,79 +1,26 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef } from 'react';
 import { Divider, Dropdown, message } from 'antd';
 import clsx from 'clsx';
 import { CheckIcon, ChevronDownIcon, TriangleAlertIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
-import { selectKvmChannel } from '@/api/kvm-switch.ts';
-import type { KvmSwitchStatus } from '@/api/kvm-switch.ts';
 import {
   channelSure,
   channelTitle,
   colorOf,
-  shownChannel,
-  useKvmSwitch
+  channelOffered as offered,
+  shownChannel
 } from '@/lib/kvm-switch.ts';
-import { confirmAction } from '@/components/ui/confirm.ts';
-
-const offered = (status: KvmSwitchStatus, channel: number) =>
-  channel >= 1 && channel <= status.channels && (status.channelEnabled[channel - 1] ?? true);
+import { useKvmChannelChoice } from '@/hooks/useKvmChannelChoice.ts';
 
 // The channels of the KVM switch in the console's toolbar: a list that shows the connected computer (its
 // mark, number and name) and opens to choose another. Alt with the channel's digit does the same from the
 // keyboard, and is then not sent to the computer. Nothing is shown while the switch is off.
 export const KvmChannels = ({ vertical = false }: { vertical?: boolean }) => {
   const { t } = useTranslation();
-  const { status, load, adopt } = useKvmSwitch();
-  const [pending, setPending] = useState(0);
-  const busy = useRef(false);
+  const { status, choose, pending } = useKvmChannelChoice();
   const latest = useRef(status);
   latest.current = status;
-
-  const choose = useCallback(
-    async (channel: number, force = false) => {
-      const current = latest.current;
-      if (!current || busy.current || current.switching !== '') return;
-      if (!offered(current, channel)) return;
-      busy.current = true;
-      setPending(channel);
-      // Shown at once: the server's own word of each step follows, and replaces this.
-      adopt({ ...current, switching: 'releasing', requested: channel });
-      let retry = false;
-      try {
-        const rsp = await selectKvmChannel(channel, force);
-        if (rsp.code === 0) {
-          adopt(rsp.data);
-          const result = rsp.data.result;
-          // (a switch that cannot say it followed: the screen asks which computer it shows)
-          if (result?.needsConfirmation) return;
-          if (result && !result.confirmed && !current.confirms)
-            void message.info(t('settings.kvmSwitch.notConfirmed'));
-          else if (result && !result.usbReady)
-            void message.warning(t('settings.kvmSwitch.usbNotReady'));
-        } else if (!force && rsp.msg?.includes('released')) {
-          // The keys held on the computer that is being left could not be lifted: the person decides.
-          adopt(current);
-          retry = await confirmAction({
-            title: t('settings.kvmSwitch.forceQuestion'),
-            content: rsp.msg,
-            okText: t('settings.hidBackend.force'),
-            danger: true
-          });
-        } else {
-          void message.error(rsp.msg || t('settings.kvmSwitch.failed'));
-          void load();
-        }
-      } catch {
-        void message.error(t('settings.kvmSwitch.failed'));
-        void load();
-      } finally {
-        busy.current = false;
-        setPending(0);
-      }
-      if (retry) void choose(channel, true);
-    },
-    [adopt, load, t]
-  );
 
   const enabled = status?.enabled ?? false;
   useEffect(() => {

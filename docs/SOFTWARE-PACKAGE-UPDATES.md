@@ -1,6 +1,6 @@
 # Software package indexes and packages released on their own
 
-Software > Packages can refresh APK indexes automatically once per day. The setting is off by default. Enable the checkbox, select a time, and save. Times use the device timezone, shown beside the field; the browser timezone is irrelevant.
+System > Updates and packages > Packages can refresh APK indexes automatically once per day. The setting is off by default. Enable the checkbox, select a time, and save. Times use the device timezone, shown beside the field; the browser timezone is irrelevant.
 
 This operation runs only `apk update`. It never installs, removes, or upgrades packages. The device must be running at the scheduled time. A missed run is not replayed after boot; users can refresh manually at any time.
 
@@ -28,7 +28,7 @@ installed package: a model that needs a later NanoKVM OS would otherwise
 update the whole OS as a side effect.
 
 ZeroTier (`nanokvm-zerotier`) is an optional add-on too, installed on request
-from Settings > VPN > ZeroTier and not part of `nanokvm-release`. Its own
+from Settings > Network > VPN > ZeroTier and not part of `nanokvm-release`. Its own
 workflow (`zerotier.yml`) builds it from ZeroTier's release archive pinned in
 its recipe; once installed, its new versions arrive with package updates.
 

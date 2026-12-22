@@ -308,7 +308,7 @@ export const Suggestions = ({ scenarios, locked }: { scenarios: Scenarios; locke
     // ATX not used at all: neither the host's buttons nor its LEDs.
     atx === false &&
       atxLeds === false && {
-        tab: 'system-general',
+        tab: 'host-power',
         icon: <PowerIcon size={16} />,
         title: t('settings.device.atx.title')
       }

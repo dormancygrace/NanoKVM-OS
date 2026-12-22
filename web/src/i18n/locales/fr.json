@@ -1386,8 +1386,6 @@
         "3600": "1 heure",
         "failed": "Impossible de modifier les paramètres OLED",
         "-1": "Écran éteint",
-        "title": "OLED",
-        "description": "Écran OLED s'éteint automatiquement",
         "layout": "Disposition de l'écran",
         "layoutDescription": "Ce qu'affiche la page principale de l'écran",
         "edit": "Modifier",

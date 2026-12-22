@@ -9,7 +9,7 @@ import { SettingRow } from '@/components/ui/settings.tsx';
 
 // Offered where the HDMI receiver captures audio (the Pro). Off hides HDMI in
 // the console's audio menu and ends its listeners.
-export const HdmiAudio = ({ admin }: { admin: boolean }) => {
+export const HdmiAudio = () => {
   const { t } = useTranslation();
   const [card, setCard] = useState(false);
   const [enabled, setEnabled] = useState(false);
@@ -52,7 +52,6 @@ export const HdmiAudio = ({ admin }: { admin: boolean }) => {
         id="video-hdmi-audio"
         aria-describedby="video-hdmi-audio-description"
         checked={enabled}
-        disabled={!admin}
         loading={loading}
         onChange={(on) => void change(on)}
       />

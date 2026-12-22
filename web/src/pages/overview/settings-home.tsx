@@ -8,7 +8,7 @@ import { useNavigate } from 'react-router-dom';
 
 import { keyboardLockAtom } from '@/jotai/keyboard.ts';
 import type { SettingsFrame, SettingsFrameEntry } from '@/pages/desktop/menu/settings';
-import { settingsParentOf } from '@/pages/desktop/menu/settings/tabs.ts';
+import { isSettingsSet, settingsParentOf } from '@/pages/desktop/menu/settings/tabs.ts';
 
 import { settingsGroupPath } from './paths.ts';
 
@@ -111,10 +111,14 @@ export const SearchResults = ({
     const parent = settingsParentOf(entry.id);
     return parent ? frame.title(parent) : '';
   };
+  // A row with tabs is found by its tabs: each is a page of its own.
   const rows = frame.entries
-    .filter((entry) => !entry.isGroup && entry.id !== 'dashboard')
-    .map((entry) => ({ id: entry.id, title: entry.title, sub: parentTitle(entry) }))
-    .filter((row) => `${row.title} ${row.sub}`.toLowerCase().includes(text));
+    .filter((entry) => !entry.isGroup && !isSettingsSet(entry.id) && entry.id !== 'dashboard')
+    .filter((entry) => {
+      const group = entry.group ? frame.title(entry.group) : '';
+      return `${entry.title} ${parentTitle(entry)} ${group}`.toLowerCase().includes(text);
+    })
+    .map((entry) => ({ id: entry.id, title: entry.title, sub: parentTitle(entry) }));
   return <PageList rows={rows} card={card} locked={frame.locked} onOpen={onOpen} />;
 };
 
@@ -146,9 +150,7 @@ export const SettingsHome = ({ frame, group }: { frame: SettingsFrame; group?: s
             disabled={frame.locked}
             className="border-line bg-surface text-fg hover:bg-tint/10 flex min-h-16 cursor-pointer items-center gap-3 rounded-xl border px-3.5 py-2.5 text-left disabled:cursor-not-allowed disabled:opacity-50"
             onClick={() =>
-              entry.isGroup && !entry.page
-                ? navigate(settingsGroupPath(entry.id))
-                : frame.open(entry.page ?? entry.id)
+              entry.isGroup ? navigate(settingsGroupPath(entry.id)) : frame.open(entry.id)
             }
           >
             <span className="text-info flex size-9 shrink-0 items-center justify-center rounded-lg bg-neutral-700/50">

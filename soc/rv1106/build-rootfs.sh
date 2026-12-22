@@ -131,6 +131,7 @@ cp -r "$kernel/modules/lib/." "$r/lib/"
 install -m 0755 "$server/server-out/nkos-update" "$server/server-out/nkos-standby" "$r/usr/sbin/"
 install -D -m 0755 "$server/server-out/NanoKVM-Server" "$r/kvmapp/server/NanoKVM-Server"
 install -D -m 0755 "$server/native/libkvm.so" "$r/kvmapp/server/dl_lib/libkvm.so"
+install -D -m 0755 "$server/native/usb-audio-capture" "$r/kvmapp/system/bin/usb-audio-capture"
 cp -r "$server/images/web" "$r/kvmapp/server/web"
 # The server's helpers: BitTorrent downloads of disk images, and the USB
 # network (its address, DHCP and DNS, internet sharing), which usb-network runs

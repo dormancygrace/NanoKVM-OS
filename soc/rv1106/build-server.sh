@@ -38,7 +38,7 @@ export img
 lock_files
 locks+=("$here_rv/sources.lock")
 fetch cups libwebsockets glaze rapidyaml libjpeg-turbo libspng live555 curl transmission \
-    libdatachannel libjuice libsrtp usrsctp plog alpine-armv7 node pnpm zlib-ng
+    libdatachannel libjuice libsrtp usrsctp plog alpine-armv7 node pnpm zlib-ng tinyalsa opus
 prepare_server
 # The web UI, as for the SG2002: OUT/images/web.
 web
@@ -128,6 +128,29 @@ mkdir -p "$out/native"
 # Capture through the VICAP and encode with the VEPU540C.
 "$sdk/cc" -O2 -Wall -Wextra -Werror -fPIC -shared -Wl,-soname,libkvm.so -Wl,-z,defs -Wl,--exclude-libs,ALL \
     -I"$repo/soc/sg2002/support/additional/kvm/include" -o "$out/native/libkvm.so" "$here/rootfs/kvm_rv1106.c"
+
+# The sound helper (/kvmapp/system/bin/usb-audio-capture), as on the AX630C:
+# Opus is encoded on the CPU, so it is built with NANOKVM_OPUS_CPU against
+# libopus with its NEON code. It reads the HDMI sound's ALSA card.
+read -r _ url _ < <(grep -E '^opus[[:space:]]' "$repo/platform/sources.lock")
+opus=$out/opus
+rm -rf "$opus"
+mkdir -p "$opus/src"
+tar -xzf "$dl/${url##*/}" -C "$opus/src" --strip-components=1
+cmake -S "$opus/src" -B "$opus/build" -G Ninja -DCMAKE_TOOLCHAIN_FILE="$sdk/toolchain.cmake" \
+    -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$opus/install" -DBUILD_SHARED_LIBS=OFF \
+    -DOPUS_BUILD_PROGRAMS=OFF -DOPUS_BUILD_TESTING=OFF -DOPUS_INSTALL_PKG_CONFIG_MODULE=OFF \
+    -DOPUS_INSTALL_CMAKE_CONFIG_MODULE=OFF >/dev/null
+cmake --build "$opus/build" >/dev/null
+cmake --install "$opus/build" >/dev/null
+tiny=$out/tinyalsa
+rm -rf "$tiny" "$tiny.git"
+unpack_git tinyalsa . "$tiny"
+"$sdk/cc" -O2 -Wall -Wextra -Werror -static -DNANOKVM_OPUS_CPU -I"$tiny/include" -I"$tiny/src" \
+    -I"$opus/install/include/opus" "$repo/soc/sg2002/support/usb-audio-capture/capture.c" \
+    "$tiny/src/"{pcm,pcm_hw,limits,snd_card_plugin}.c "$opus/install/lib/libopus.a" -lm \
+    -o "$out/native/usb-audio-capture"
+llvm-strip "$out/native/usb-audio-capture"
 
 # The USB printer: server-cpp/build-ipp.sh with this compiler (it calls the C
 # compiler bb-clang, the name of the SG2002 build's), into OUT/ipp.

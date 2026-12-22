@@ -20,6 +20,9 @@ start() {
     fi
     # The scaler. Without it every stream has the size of the HDMI input.
     modprobe -q rockchip-rga
+    # The HDMI sound: the I2S controller, the receiver that stands for the
+    # bridge, and the card of the two.
+    modprobe -q -a snd-soc-rockchip-i2s-tdm snd-soc-spdif-rx snd-soc-simple-card
     # The bridge probes on I2C and joins the capture device asynchronously.
     local tries=0
     until /usr/sbin/nanokvm_update_edid --boot 2> /dev/null; do

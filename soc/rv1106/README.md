@@ -106,6 +106,12 @@ SARADC. The patches add what a KVM needs on top:
   capture delivers. Two of the patches are fixes the RV1106 needs and the
   other SoCs get too: chroma addresses that were left unset, and the full
   range matrix for full range input.
+- `0029` to `0031` are the HDMI sound. The TC358743 sends it over I2S and
+  drives both clocks; mainline's driver for the bridge already turns that
+  output on. The patches give the SoC's I2S controller its own compatible
+  (it needs none of the RV1126's registers outside its own) and describe a
+  sound card of the controller and a receiver without controls that stands
+  for the bridge, as Luckfox's tree does. Its ALSA name is `TC358743`.
 
 The board file turns on the console (UART2, 115200), the microSD slot,
 Ethernet, the USB device port, I2C3 (expansion connector) and I2C4, the three
@@ -277,6 +283,11 @@ server loads:
   which the library takes apart into planes. These are the only pictures
   the CPU reads. A side under 34 pixels or a reduction beyond 16 times is
   refused.
+- The HDMI sound reaches the browser the way it does on the AX630C: the
+  server starts `usb-audio-capture` on the bridge's ALSA card, which
+  encodes Opus on the CPU. The helper opens the card at 48 kHz; a source
+  that sends another rate is heard at the wrong pitch, since the card does
+  not report the rate.
 - There is no watermark and no change map for tiled MJPEG, and the H.264
   stream is High profile. H.265 is refused.
 
@@ -393,7 +404,7 @@ published as binaries and assembly only. NanoKVM OS uses neither.
 - [x] VEPU540C driver compiles: H.264, registers equal to MPP's
 - [ ] An H.264 stream from the encoder on hardware
 - [ ] VEPU540C: H.265
-- [ ] HDMI audio over I2S
+- [ ] HDMI audio over I2S (described and built, not heard)
 - [ ] ST7789V panel and touch on the Lite
 - [ ] Power and reset lines of the PicoKVM Ext board
 - [ ] eMMC variants (PicoKVM and PicoKVM Base)
@@ -413,6 +424,9 @@ Known gaps in what is here:
 - Linux starts in the secure state, without PSCI or a trusted firmware.
 - U-Boot has no Ethernet or USB driver for this SoC: it boots from the card
   only.
+- The HDMI sound has not been heard: which of the SoC's I2S data pins the
+  bridge is wired to is taken from Luckfox's device tree, and so are the
+  32-bit slots.
 - The thermal sensor, the OTP, the real time clock and the changes of the
   CPU's clock are written from Rockchip's sources and have not run on a
   board. Nothing reads the OTP's cells yet: the Ethernet address still

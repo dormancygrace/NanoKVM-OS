@@ -1,9 +1,10 @@
 #!/bin/bash
 # Assemble the NanoKVM Pro (AX630C) full eMMC image: every partition of the
 # stock layout, for the recovery methods that write the whole eMMC (USB disk
-# mode, Etcher, dd).
+# mode, Etcher, dd), and with -f the same partitions as an AXDL bundle for
+# the boot ROM's USB download mode.
 #
-#   soc/ax630c/build-image.sh -o OUT -b BOOT -u UBOOT -k KERNEL -r ROOTFS
+#   soc/ax630c/build-image.sh -o OUT -b BOOT -u UBOOT -k KERNEL -r ROOTFS [-f FDL]
 #
 #   -o OUT      output directory: new, empty, or one this script made before
 #               (it holds .ax630c-image)
@@ -11,24 +12,26 @@
 #   -u UBOOT    output of build-uboot.sh -k (uboot.img)
 #   -k KERNEL   output of build-kernel.sh -k (kernel.img, dtb.img)
 #   -r ROOTFS   output of build-rootfs.sh (rootfs.img)
+#   -f FDL      output of build-fdl.sh (fdl1.img, fdl2.img, eip.bin)
 #
 # Both slots get the same images. The root partition becomes a carrier file
 # system with the root file system image, as on the stock partition; it grows
 # to the end of the eMMC on the first boot. Needs e2fsprogs and xz. Outputs in
-# OUT: nanokvm-pro-emmc.img.xz, SHA256SUMS.
+# OUT: nanokvm-pro-emmc.img.xz, nanokvm-pro.axp (with -f), SHA256SUMS.
 set -eo pipefail
 
-usage() { sed -n 2,19p "$0"; exit 2; }
+usage() { sed -n 2,20p "$0"; exit 2; }
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../.." && pwd)
-out= boot= uboot= kernel= rootfs=
-while getopts o:b:u:k:r: opt; do
+out= boot= uboot= kernel= rootfs= fdl=
+while getopts o:b:u:k:r:f: opt; do
     case $opt in
         o) out=$(realpath -m "$OPTARG") ;;
         b) boot=$(realpath -e "$OPTARG") ;;
         u) uboot=$(realpath -e "$OPTARG") ;;
         k) kernel=$(realpath -e "$OPTARG") ;;
         r) rootfs=$(realpath -e "$OPTARG") ;;
+        f) fdl=$(realpath -e "$OPTARG") ;;
         *) usage ;;
     esac
 done
@@ -42,14 +45,15 @@ if [ -e "$out" ] && [ ! -e "$out/$marker" ]; then
         { echo "cannot list $out" >&2; exit 1; }
     [ -z "$found" ] || { echo "$out is not empty and was not made by this script" >&2; exit 1; }
 fi
-for input in "$boot" "$uboot" "$kernel" "$rootfs" "$repo"; do
+for input in "$boot" "$uboot" "$kernel" "$rootfs" ${fdl:+"$fdl"} "$repo"; do
     if inside "$input" "$out" || inside "$out" "$input"; then
         echo "$input and the output directory $out overlap" >&2; exit 1
     fi
 done
 mkdir -p "$out"; touch "$out/$marker"
 img=$out/nanokvm-pro-emmc.img
-rm -f "$img" "$img.xz" "$out/SHA256SUMS"
+axp=$out/nanokvm-pro.axp
+rm -f "$img" "$img.xz" "$axp" "$out/SHA256SUMS"
 rm -rf "$out/carrier" "$out/carrier.img"
 
 # The stock layout (the blkdevparts= of U-Boot and the kernel): name, size in
@@ -110,10 +114,16 @@ for f in /nkos /nkos/rootfs.img /nkos/carrier /nkos/boot-once /data; do
 done | debugfs -w -f - "$fs" > /dev/null
 e2fsck -fn "$fs" > /dev/null
 dd if="$fs" of="$img" bs=64K oflag=seek_bytes seek=$((offset * 1024)) conv=notrunc,sparse status=none
+# The bundle names the same partitions and files: FDL2 takes the table from
+# it and writes each file to its partition.
+if [ -n "$fdl" ]; then
+    python3 "$here/tools/axp.py" pack "$axp" --fdl1 "$fdl/fdl1.img" --fdl2 "$fdl/fdl2.img" \
+        --eip "$fdl/eip.bin" "${layout[@]}" "rootfs:-:$fs"
+fi
 rm -f "$fs"
 # conv=sparse skips trailing zeros: the image ends where the partition does.
 truncate -s $(( (offset + rootkib) * 1024 )) "$img"
 
 xz -T0 -6 -k "$img"
 rm -f "$img"
-(cd "$out" && sha256sum nanokvm-pro-emmc.img.xz | tee SHA256SUMS)
+(cd "$out" && sha256sum nanokvm-pro-emmc.img.xz ${fdl:+nanokvm-pro.axp} | tee SHA256SUMS)

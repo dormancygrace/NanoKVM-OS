@@ -74,15 +74,15 @@ SARADC. The patches add what a KVM needs on top:
 - `0013` adds its node, and the caches of the Cortex-A7 as the datasheet
   gives them (32 KiB of instructions, 32 KiB of data, 128 KiB second level).
 - `0014` to `0016` are the binding, a driver (`rk3_crypto`) and the node for
-  the SoC's cipher engine. The driver offers AES in the ECB, CBC, CTR and
-  XTS modes and MD5, SHA-1, SHA-224 and SHA-256 with HMAC, as far as the
+  the SoC's cipher engine. The driver offers AES in the ECB, CBC, CTR, XTS
+  and GCM modes and MD5, SHA-1, SHA-224 and SHA-256 with HMAC, as far as the
   block's capability registers list them. A request whose buffers the block
   can address runs in place, any other one through a 64 KiB bounce buffer,
   and what the block cannot do goes to the software implementation. The
   registers and the order of the writes are those of Rockchip's driver in
   their 5.10 tree. On the host the driver was run against a model of the
-  block written from that same reading: 12000 random requests gave OpenSSL's
-  results, and the model checked every descriptor list. Whether the RV1106
+  block written from that same reading: some 20000 random requests gave
+  OpenSSL's results, GCM with forged tags among them, and the model checked every descriptor list. Whether the RV1106
   agrees is untested. The big number unit (RSA, ECC) has no driver yet.
 
 The board file turns on the console (UART2, 115200), the microSD slot,
@@ -108,6 +108,35 @@ the library ciphers WireGuard uses (ChaCha20, Poly1305, Curve25519) and the
 SHA and BLAKE2s code are the NEON or ARM assembly versions. Swap goes to
 zram with LZ4, as on the other boards. Frequency scaling is not used: it
 needs the CPU's operating points and supply.
+
+The SoC's decompressor (`decompress@ff520000` in Rockchip's tree, off by
+default there too) only unpacks: one gzip, zlib or deflate stream from one
+contiguous buffer into another. Rockchip uses it to unpack the kernel and
+the RAM disk at boot. Nothing here has such a stream at run time: zram
+needs both directions, the web server compresses, the root file system is
+ext4. It could shorten the boot by the fraction of a second the kernel
+takes to unpack itself, in U-Boot, and has no driver here.
+
+The cipher engine's driver is the module `rk3_crypto`. The image has no
+udev, so the `nkos-crypto` service loads it at boot, in the background. The
+kernel is built with the crypto self-tests, which run every algorithm the
+driver registers against the kernel's test vectors at that moment and take
+a failing one out of use; `dmesg` and `/proc/crypto` show the result.
+
+Who uses it:
+
+- OpenVPN's kernel data channel (`ovpn`, built as a module, as on the other
+  boards; `openvpn` is in the image). It asks the crypto API for `gcm(aes)`
+  and gets the engine's, which has the higher priority.
+- Kernel TLS (`tls`, a module). Alpine's OpenSSL is built with it, but a
+  program has to ask for it with `SSL_OP_ENABLE_KTLS`; NanoKVM-Server does
+  not yet, so its HTTPS still runs the cipher in user space.
+- `AF_ALG` sockets (`algif_skcipher`, `algif_hash`), which OpenSSL's `afalg`
+  engine uses for AES-CBC only, and which are the way to measure the block
+  against the NEON code.
+
+WireGuard and Tailscale use ChaCha20-Poly1305, which the engine does not
+have.
 
 The SoC's decompressor (`decompress@ff520000` in Rockchip's tree, off by
 default there too) only unpacks: one gzip, zlib or deflate stream from one

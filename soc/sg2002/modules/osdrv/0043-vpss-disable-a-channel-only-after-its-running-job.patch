@@ -40,7 +40,12 @@ The job must end, and end safely, in every case:
 A mutex serializes creating, starting, stopping, resetting and destroying
 groups, enabling and disabling channels and setting the wrap buffer, so
 none of them meets a disable that is waiting. The handler does not take
-it. Destroying a group stops it first.
+it.
+
+Destroying a group stops it first and then disables the outputs that are
+still enabled. The cleanup after the last close relies on that: a disable
+that gave up there, followed by a destroy that succeeded, freed the group
+and left the output's job queue behind for the next process.
 
 ---
 --- a/interdrv/vpss/chip/cv181x/scaler.c
@@ -259,11 +264,12 @@ it. Destroying a group stops it first.
  	ret = MOD_CHECK_NULL_PTR(CVI_ID_VPSS, pstGrpAttr);
  	if (ret != CVI_SUCCESS)
  		return ret;
-@@ -3428,18 +3492,26 @@
+@@ -3428,18 +3492,37 @@
  	return CVI_SUCCESS;
  }
  
 +static CVI_S32 _vpss_stop_grp(VPSS_GRP VpssGrp);
++static CVI_S32 _vpss_disable_chn(VPSS_GRP VpssGrp, VPSS_CHN VpssChn);
 +
  CVI_S32 vpss_destroy_grp(VPSS_GRP VpssGrp)
  {
@@ -283,31 +289,45 @@ it. Destroying a group stops it first.
 +	if (ret != CVI_SUCCESS)
 +		return ret;
 +
++	/*
++	 * Outputs that are still enabled own a job queue, its blocks and maybe
++	 * a wrap buffer. Nothing could release them once the group is gone.
++	 */
++	for (VpssChn = 0; VpssChn < vpssCtx[VpssGrp]->chnNum; ++VpssChn) {
++		ret = _vpss_disable_chn(VpssGrp, VpssChn);
++		if (ret != CVI_SUCCESS)
++			return ret;
++	}
++
  	// FIXME: free ion until dwa hardware stops
  	if (vpssCtx[VpssGrp]->isCreated) {
  		mutex_lock(&vpssCtx[VpssGrp]->lock);
-@@ -3481,6 +3553,7 @@
+@@ -3480,16 +3563,19 @@
+ void vpss_release_groups(void)
  {
  	VPSS_GRP VpssGrp;
- 	VPSS_CHN VpssChn;
+-	VPSS_CHN VpssChn;
 +	CVI_S32 ret;
  
  	for (VpssGrp = 0; VpssGrp < VPSS_MAX_GRP_NUM; ++VpssGrp) {
  		if (!vpssCtx[VpssGrp])
-@@ -3488,8 +3561,10 @@
+ 			continue;
  		pr_warn("vpss: Grp(%d) left by a process that ended\n", VpssGrp);
- 		for (VpssChn = 0; VpssChn < vpssCtx[VpssGrp]->chnNum; ++VpssChn)
- 			vpss_disable_chn(VpssGrp, VpssChn);
+-		for (VpssChn = 0; VpssChn < vpssCtx[VpssGrp]->chnNum; ++VpssChn)
+-			vpss_disable_chn(VpssGrp, VpssChn);
 -		vpss_stop_grp(VpssGrp);
 -		vpss_destroy_grp(VpssGrp);
-+		/* Stops the group; refused while a job of it still runs. */
++		/*
++		 * Stops the group and disables its channels. Refused while a job
++		 * of it still runs; the next opener or close tries again.
++		 */
 +		ret = vpss_destroy_grp(VpssGrp);
 +		if (ret != CVI_SUCCESS)
 +			pr_err("vpss: Grp(%d) kept, error %#x\n", VpssGrp, ret);
  	}
  }
  
-@@ -3519,6 +3594,8 @@
+@@ -3519,6 +3605,8 @@
  	CVI_U8 i;
  	unsigned long flags_job;
  
@@ -316,7 +336,7 @@ it. Destroying a group stops it first.
  	ret = CHECK_VPSS_GRP_VALID(VpssGrp);
  	if (ret != CVI_SUCCESS)
  		return ret;
-@@ -3570,7 +3647,7 @@
+@@ -3570,7 +3658,7 @@
  	return CVI_SUCCESS;
  }
  
@@ -325,7 +345,7 @@ it. Destroying a group stops it first.
  {
  	CVI_S32 ret;
  	CVI_U8 u8VpssDev;
-@@ -3595,6 +3672,19 @@
+@@ -3595,6 +3683,19 @@
  
  	mutex_lock(&vpssCtx[VpssGrp]->lock);
  	vpssCtx[VpssGrp]->isStarted = CVI_FALSE;
@@ -345,7 +365,7 @@ it. Destroying a group stops it first.
  	if (handler_ctx[u8VpssDev].online_from_isp)
  		handler_ctx[u8VpssDev].online_chkMask &= ~BIT(VpssGrp);
  
-@@ -3644,10 +3734,18 @@
+@@ -3644,10 +3745,18 @@
  	return CVI_SUCCESS;
  }
  
@@ -364,7 +384,7 @@ it. Destroying a group stops it first.
  	ret = CHECK_VPSS_GRP_VALID(VpssGrp);
  	if (ret != CVI_SUCCESS)
  		return ret;
-@@ -3656,7 +3754,9 @@
+@@ -3656,7 +3765,9 @@
  	if (ret != CVI_SUCCESS)
  		return ret;
  
@@ -375,7 +395,7 @@ it. Destroying a group stops it first.
  	mutex_lock(&vpssCtx[VpssGrp]->lock);
  	memset(vpssCtx[VpssGrp]->stChnCfgs, 0, sizeof(struct VPSS_CHN_CFG) * vpssCtx[VpssGrp]->chnNum);
  	memset(&vpssExtCtx[VpssGrp], 0, sizeof(vpssExtCtx[VpssGrp]));
-@@ -4003,6 +4103,8 @@
+@@ -4003,6 +4114,8 @@
  	CVI_S32 ret;
  	CVI_U8 u8VpssDev;
  
@@ -384,16 +404,16 @@ it. Destroying a group stops it first.
  	ret = CHECK_VPSS_GRP_VALID(VpssGrp);
  	if (ret != CVI_SUCCESS)
  		return ret;
-@@ -4047,6 +4149,8 @@
- 	CVI_U8 dev_idx = 0;
- 	struct VPSS_CHN_WORK_STATUS_S *pstChnStatus;
+@@ -4040,7 +4153,7 @@
+ 	return CVI_SUCCESS;
+ }
  
-+	guard(mutex)(&vpss_ctl_lock);
-+
- 	ret = CHECK_VPSS_GRP_VALID(VpssGrp);
- 	if (ret != CVI_SUCCESS)
- 		return ret;
-@@ -4081,6 +4185,22 @@
+-CVI_S32 vpss_disable_chn(VPSS_GRP VpssGrp, VPSS_CHN VpssChn)
++static CVI_S32 _vpss_disable_chn(VPSS_GRP VpssGrp, VPSS_CHN VpssChn)
+ {
+ 	MMF_CHN_S chn = {.enModId = CVI_ID_VPSS, .s32DevId = VpssGrp, .s32ChnId = VpssChn};
+ 	CVI_S32 ret;
+@@ -4081,6 +4194,22 @@
  
  	mutex_lock(&vpssCtx[VpssGrp]->lock);
  	vpssCtx[VpssGrp]->stChnCfgs[VpssChn].isEnabled = CVI_FALSE;
@@ -416,7 +436,20 @@ it. Destroying a group stops it first.
  	if (vpssCtx[VpssGrp]->stChnCfgs[VpssChn].bufWrapPhyAddr) {
  		sys_ion_free(vpssCtx[VpssGrp]->stChnCfgs[VpssChn].bufWrapPhyAddr);
  		vpssCtx[VpssGrp]->stChnCfgs[VpssChn].bufWrapPhyAddr = 0;
-@@ -5015,6 +5135,8 @@
+@@ -4098,6 +4227,12 @@
+ 	return CVI_SUCCESS;
+ }
+ 
++CVI_S32 vpss_disable_chn(VPSS_GRP VpssGrp, VPSS_CHN VpssChn)
++{
++	guard(mutex)(&vpss_ctl_lock);
++	return _vpss_disable_chn(VpssGrp, VpssChn);
++}
++
+ CVI_S32 vpss_set_chn_crop(VPSS_GRP VpssGrp, VPSS_CHN VpssChn, const VPSS_CROP_INFO_S *pstCropInfo)
+ {
+ 	CVI_S32 ret;
+@@ -5015,6 +5150,8 @@
  	CVI_U32 u32WrapBufferSize, u32BufWrapDepth, val;
  	char ion_name[64];
  

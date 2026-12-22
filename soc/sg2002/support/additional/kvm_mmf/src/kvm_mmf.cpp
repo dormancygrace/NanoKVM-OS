@@ -1268,11 +1268,15 @@ static void _mmf_vi_exit(void)
 	}
 }
 
+static bool _cam_release_left(void);
+
 static void _mmf_sys_down(void)
 {
 	if (cam_open) return;
 	// Refused as a second process: the system is the owner's, leave it.
 	if (sys_owner_fd < 0) return;
+	// A camera group VPSS still works for keeps SYS and VB up.
+	if (!_cam_release_left()) return;
 	nanokvm_vi_reset_buffering();
 	SAMPLE_COMM_SYS_Exit();
 	sys_up = false;
@@ -1391,22 +1395,34 @@ static void _mmf_vb_reset_stale(void);
  * disable its channels, which returns the queued blocks, then stop and
  * destroy its groups. VB inited in a process that has not inited it is the
  * sign of such an end; after an orderly exit nothing is asked of the driver.
+ *
+ * The driver refuses while a job of the group still runs: its scaler may be
+ * writing to those pools. The group then stays, and so must the pools; the
+ * caller fails and a later start tries again.
  */
-static void _mmf_vpss_release_stale(void)
+static CVI_S32 _mmf_vpss_release_stale(void)
 {
-	if (CVI_VB_IsInited() == CVI_FALSE) return;
+	if (CVI_VB_IsInited() == CVI_FALSE) return CVI_SUCCESS;
 	// The capture's group with its two outputs and the picture channel, and
 	// the camera's group with its one output.
 	const struct { VPSS_GRP grp; int channels; } left[] = {{0, MMF_PICTURE_CHN + 1}, {MMF_CAM_GRP, 1}};
 	for (const auto &g : left) {
 		VPSS_GRP_ATTR_S attr;
 		if (CVI_VPSS_GetGrpAttr(g.grp, &attr) != CVI_SUCCESS) continue; // not left behind
-		for (int ch = 0; ch < g.channels; ++ch) CVI_VPSS_DisableChn(g.grp, ch);
-		CVI_VPSS_StopGrp(g.grp);
-		CVI_VPSS_DestroyGrp(g.grp);
+		CVI_S32 result = CVI_SUCCESS;
+		for (int ch = 0; ch < g.channels && result == CVI_SUCCESS; ++ch) result = CVI_VPSS_DisableChn(g.grp, ch);
+		if (result == CVI_SUCCESS) result = CVI_VPSS_StopGrp(g.grp);
+		if (result == CVI_SUCCESS) result = CVI_VPSS_DestroyGrp(g.grp);
+		if (result != CVI_SUCCESS) {
+			fprintf(stderr, "[kvm_mmf] VPSS group %d left by a process that ended is not released: %#x\n",
+				(int)g.grp, (unsigned)result);
+			fflush(stderr);
+			return result;
+		}
 		fprintf(stderr, "[kvm_mmf] released VPSS group %d left by a process that ended\n", (int)g.grp);
 		fflush(stderr);
 	}
+	return CVI_SUCCESS;
 }
 
 // SYS and VB for the first of their users; nothing when they are up.
@@ -1421,7 +1437,11 @@ static CVI_S32 _mmf_sys_up(SIZE_S size)
 	 * the vendor calls would not reach the driver. VPSS does, and before
 	 * the VB reset: its queues hold blocks of the pools that reset frees.
 	 */
-	_mmf_vpss_release_stale();
+	if (_mmf_vpss_release_stale() != CVI_SUCCESS) {
+		// Not the owner any more: _mmf_sys_down must not exit SYS either.
+		_mmf_sys_disown();
+		return CVI_ERR_SYS_BUSY;
+	}
 	SAMPLE_COMM_SYS_Exit();
 	_mmf_vb_reset_stale();
 	// Use the SYS/VB lifecycle APIs; debug dumps do not prove buffer ownership.
@@ -4050,6 +4070,37 @@ static void _cam_jpg_end(void)
 	}
 }
 
+// Return the camera's VPSS group. The driver refuses while a job of it still
+// runs; the group stays then, and cam.vpss with it, for a later try.
+static bool _cam_vpss_release(void)
+{
+	if (!cam.vpss) return true;
+	CVI_S32 e = CVI_VPSS_DisableChn(MMF_CAM_GRP, cam_pch);
+	if (e == CVI_SUCCESS && cam.vpss_pool) {
+		CVI_VPSS_DetachVbPool(MMF_CAM_GRP, cam_pch);
+		cam.vpss_pool = false;
+	}
+	if (e == CVI_SUCCESS) e = CVI_VPSS_StopGrp(MMF_CAM_GRP);
+	if (e == CVI_SUCCESS) e = CVI_VPSS_DestroyGrp(MMF_CAM_GRP);
+	if (e != CVI_SUCCESS) {
+		fprintf(stderr, "[kvm_mmf] camera chain: VPSS group not released: %#x\n", (unsigned)e);
+		fflush(stderr);
+		return false;
+	}
+	cam.vpss = false;
+	return true;
+}
+
+// The group, then the pools its jobs use. Does nothing once they are gone.
+static bool _cam_release_left(void)
+{
+	if (!_cam_vpss_release()) return false;
+	if (cam.out_pool != VB_INVALID_POOLID) CVI_VB_DestroyPool(cam.out_pool);
+	if (cam.dec_pool != VB_INVALID_POOLID) CVI_VB_DestroyPool(cam.dec_pool);
+	cam.dec_pool = cam.out_pool = VB_INVALID_POOLID;
+	return true;
+}
+
 static void _cam_teardown(void)
 {
 	_cam_jpg_end();
@@ -4071,22 +4122,15 @@ static void _cam_teardown(void)
 		CVI_VENC_DestroyChn(MMF_CAM_VENC_CHN);
 	}
 	_wm_detach(MMF_CAM_WM_SLOT);
-	if (cam.vpss) {
-		CVI_VPSS_DisableChn(MMF_CAM_GRP, cam_pch);
-		if (cam.vpss_pool) CVI_VPSS_DetachVbPool(MMF_CAM_GRP, cam_pch);
-		CVI_VPSS_StopGrp(MMF_CAM_GRP);
-		CVI_VPSS_DestroyGrp(MMF_CAM_GRP);
-	}
+	const bool vpss_released = _cam_vpss_release();
 	if (cam.vdec) {
 		CVI_VDEC_StopRecvStream(MMF_CAM_VDEC_CHN);
 		CVI_VDEC_ResetChn(MMF_CAM_VDEC_CHN);
 		if (cam.vdec_pool) CVI_VDEC_DetachVbPool(MMF_CAM_VDEC_CHN);
 		CVI_VDEC_DestroyChn(MMF_CAM_VDEC_CHN);
 	}
-	if (cam.out_pool != VB_INVALID_POOLID) CVI_VB_DestroyPool(cam.out_pool);
-	if (cam.dec_pool != VB_INVALID_POOLID) CVI_VB_DestroyPool(cam.dec_pool);
-	cam.vdec = cam.vdec_pool = cam.vpss = cam.vpss_pool = cam.venc = cam.bound_in = cam.bound_out = false;
-	cam.dec_pool = cam.out_pool = VB_INVALID_POOLID;
+	if (vpss_released) _cam_release_left();
+	cam.vdec = cam.vdec_pool = cam.venc = cam.bound_in = cam.bound_out = false;
 }
 
 static int _cam_failed(const char *stage, CVI_S32 error)
@@ -4101,7 +4145,7 @@ static int _cam_failed(const char *stage, CVI_S32 error)
 
 int mmf_camera_open(const uint8_t *jpeg, uint32_t size, int out_w, int out_h, int kbps, int fps)
 {
-	if (cam_open) return -EBUSY;
+	if (cam_open || !_cam_release_left()) return -EBUSY;
 	uint32_t w, h;
 	if (!_cam_jpeg_420(jpeg, size, &w, &h)) return -EINVAL;
 	if (w < 64 || h < 64 || w > 2560 || h > 1440 || ((w | h) & 1)) return -EINVAL;

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Button, Modal } from 'antd';
 import clsx from 'clsx';
-import { ClapperboardIcon, HeartIcon, LanguagesIcon, PauseIcon, PlayIcon } from 'lucide-react';
+import { ClapperboardIcon, HeartIcon, LanguagesIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
 import { dialogWidth } from '@/components/ui/dialog.ts';
@@ -115,16 +115,34 @@ export const Credits = () => {
         destroyOnHidden
         onCancel={() => setOpen(false)}
         footer={
-          <div className="flex flex-wrap items-center justify-end gap-2">
-            <Button
-              icon={paused ? <PlayIcon size={16} /> : <PauseIcon size={16} />}
-              onClick={() => setPaused((value) => !value)}
-            >
-              {paused ? tr('resume') : tr('pause')}
-            </Button>
-            <Button type="primary" onClick={() => setOpen(false)}>
-              {tr('close')}
-            </Button>
+          // Two buttons of one size: equal columns, and no shadow, which made
+          // the filled one look taller than the outlined one. The first holds
+          // both of its labels, so that it does not change width with them.
+          <div className="flex justify-end">
+            <div className="grid auto-cols-fr grid-flow-col gap-2">
+              <Button className="min-w-24 shadow-none" onClick={() => setPaused((value) => !value)}>
+                <span className="grid">
+                  {[tr('pause'), tr('resume')].map((label, index) => (
+                    <span
+                      key={label}
+                      className={clsx(
+                        'col-start-1 row-start-1',
+                        (index === 1) !== paused && 'invisible'
+                      )}
+                    >
+                      {label}
+                    </span>
+                  ))}
+                </span>
+              </Button>
+              <Button
+                type="primary"
+                className="min-w-24 shadow-none"
+                onClick={() => setOpen(false)}
+              >
+                {tr('close')}
+              </Button>
+            </div>
           </div>
         }
       >

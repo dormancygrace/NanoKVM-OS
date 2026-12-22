@@ -50,6 +50,7 @@ import { Recorder } from './recorder';
 import { Screen } from './screen';
 import { Screenshot } from './screenshot';
 import { Settings } from './settings';
+import { Wol } from './wol';
 
 // Admin-only items come from one lazily loaded chunk (see admin-items.ts).
 const loadAdminItems = () => import('./admin-items.ts');
@@ -298,21 +299,12 @@ export const Menu = () => {
               : [])
           ]
         : [],
-      // The power of the computer: the ATX buttons and Wake-on-LAN, one button
-      // with whichever of the two is there.
-      canOperate && ((atxEnabled && isEnabled('power')) || isEnabled('wol'))
-        ? [
-            item(
-              'power',
-              <Power
-                key="power"
-                atx={atxEnabled === true && isEnabled('power')}
-                wol={isEnabled('wol')}
-                vertical={variant === 'side'}
-              />
-            )
-          ]
-        : [],
+      [
+        ...(canOperate && isEnabled('wol') ? [item('wol', <Wol key="wol" />)] : []),
+        ...(canOperate && atxEnabled && isEnabled('power')
+          ? [item('power', <Power key="power" vertical={variant === 'side'} />)]
+          : [])
+      ],
       isEnabled('theme') ? [item('theme', <ThemeToggle key="theme" bar />)] : []
     ];
     // A phone's bar ends with what the desktop bar has beside its items.

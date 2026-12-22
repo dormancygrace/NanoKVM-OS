@@ -51,6 +51,15 @@ body {
   line-height: 1.5;
 }
 
+/* Without the preflight a link with no colour of its own is the browser's
+ * blue, which is not a colour of either theme. A class on the link wins. */
+@layer base {
+  a:any-link {
+    color: var(--color-info);
+    text-underline-offset: 2px;
+  }
+}
+
 @layer components {
   /* The icon of a confirmation sits on the middle of the first line of its
    * title. The letters of that line are below the middle of their line box,

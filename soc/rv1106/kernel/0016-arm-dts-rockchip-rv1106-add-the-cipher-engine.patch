@@ -1,0 +1,37 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 21:58:15 +0000
+Subject: [PATCH] ARM: dts: rockchip: rv1106: add the cipher engine
+
+Describe the cipher engine and run its core and its big number unit at
+200 MHz, as Rockchip's tree does.
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01VK6fRBA8QpT971MxqMuXPw
+---
+ arch/arm/boot/dts/rockchip/rv1106.dtsi | 12 ++++++++++++
+ 1 file changed, 12 insertions(+)
+
+diff --git a/arch/arm/boot/dts/rockchip/rv1106.dtsi b/arch/arm/boot/dts/rockchip/rv1106.dtsi
+index 8f72b4b47..71a2bd824 100644
+--- a/arch/arm/boot/dts/rockchip/rv1106.dtsi
++++ b/arch/arm/boot/dts/rockchip/rv1106.dtsi
+@@ -363,6 +363,18 @@ dmac: dma-controller@ff420000 {
+ 		arm,pl330-periph-burst;
+ 	};
+ 
++	crypto: crypto@ff440000 {
++		compatible = "rockchip,rv1106-crypto";
++		reg = <0xff440000 0x2000>;
++		interrupts = <GIC_SPI 15 IRQ_TYPE_LEVEL_HIGH>;
++		clocks = <&cru ACLK_CRYPTO>, <&cru HCLK_CRYPTO>,
++			 <&cru CLK_CORE_CRYPTO>, <&cru CLK_PKA_CRYPTO>;
++		clock-names = "aclk", "hclk", "core", "pka";
++		assigned-clocks = <&cru CLK_CORE_CRYPTO>, <&cru CLK_PKA_CRYPTO>;
++		assigned-clock-rates = <200000000>, <200000000>;
++		resets = <&cru SRST_CORE_CRYPTO>;
++	};
++
+ 	rng: rng@ff448000 {
+ 		compatible = "rockchip,rv1106-rng";
+ 		reg = <0xff448000 0x200>;

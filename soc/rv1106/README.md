@@ -73,6 +73,17 @@ SARADC. The patches add what a KVM needs on top:
   compatible in `rockchip-rng`.
 - `0013` adds its node, and the caches of the Cortex-A7 as the datasheet
   gives them (32 KiB of instructions, 32 KiB of data, 128 KiB second level).
+- `0014` to `0016` are the binding, a driver (`rk3_crypto`) and the node for
+  the SoC's cipher engine. The driver offers AES in the ECB, CBC, CTR and
+  XTS modes and MD5, SHA-1, SHA-224 and SHA-256 with HMAC, as far as the
+  block's capability registers list them. A request whose buffers the block
+  can address runs in place, any other one through a 64 KiB bounce buffer,
+  and what the block cannot do goes to the software implementation. The
+  registers and the order of the writes are those of Rockchip's driver in
+  their 5.10 tree. On the host the driver was run against a model of the
+  block written from that same reading: 12000 random requests gave OpenSSL's
+  results, and the model checked every descriptor list. Whether the RV1106
+  agrees is untested. The big number unit (RSA, ECC) has no driver yet.
 
 The board file turns on the console (UART2, 115200), the microSD slot,
 Ethernet, the USB device port, I2C3 (expansion connector) and I2C4, the three
@@ -95,9 +106,19 @@ What the configuration does for speed on this chip: the kernel is Thumb-2
 at `-O2` tuned for the Cortex-A7, with VFP and NEON, also in kernel mode, so
 the library ciphers WireGuard uses (ChaCha20, Poly1305, Curve25519) and the
 SHA and BLAKE2s code are the NEON or ARM assembly versions. Swap goes to
-zram with LZ4, as on the other boards. The SoC's cipher engine and its
-gzip decompressor have no mainline driver and are not used; neither is
-frequency scaling, which needs the CPU's operating points and supply.
+zram with LZ4, as on the other boards. The SoC's gzip decompressor has no
+mainline driver and is not used; neither is frequency scaling, which needs
+the CPU's operating points and supply.
+
+The cipher engine's driver is the module `rk3_crypto`. The image has no
+udev and nothing in the kernel asks for AES or SHA from the crypto API, so
+the module is not loaded at boot: `modprobe rk3_crypto` loads it. The kernel
+is built with the crypto self-tests, which run every algorithm the driver
+registers against the kernel's test vectors at that moment and take a
+failing one out of use; `dmesg` and `/proc/crypto` show the result. The
+`algif_skcipher` and `algif_hash` modules give user space the algorithms
+through `AF_ALG` sockets, which is also how to measure the block against
+the NEON code.
 
 ## Boot loader
 
@@ -311,6 +332,6 @@ Known gaps in what is here:
 - Linux starts in the secure state, without PSCI or a trusted firmware.
 - U-Boot has no Ethernet or USB driver for this SoC: it boots from the card
   only.
-- No OTP, TRNG, crypto engine, thermal sensor, RTC or CPU frequency scaling:
-  mainline has no RV1106 driver for them. The CPU runs at the rate the CRU
+- No OTP, thermal sensor, RTC or CPU frequency scaling: mainline has no
+  RV1106 driver for them. The CPU runs at the rate the CRU
   node sets.

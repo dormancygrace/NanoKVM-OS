@@ -77,8 +77,11 @@ const groupRows: Record<SettingsGroup, readonly string[]> = {
     'system-health'
   ],
   ai: ['ai-screen-text', 'ai-agent', 'ai-mcp', 'ai-tools'],
-  interface: ['interface-appearance', 'interface-toolbar', 'interface-graphics', 'about']
+  interface: ['interface-appearance', 'interface-toolbar', 'interface-graphics']
 };
+
+// About is in no group: it is an entry of its own at the end of the
+// navigation, in reach whatever is open.
 
 // The navigation row a page is shown under: itself, the set it is a tab of,
 // or the collection it is an item of.

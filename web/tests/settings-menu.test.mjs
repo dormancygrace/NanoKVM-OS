@@ -17,7 +17,7 @@ import {
 const ids = builtinMenu.map((entry) => entry.id);
 const known = new Set(ids);
 // what is at the top of the navigation beside the groups
-const topLevel = new Set(['dashboard', 'account', 'files', 'camera']);
+const topLevel = new Set(['dashboard', 'account', 'files', 'camera', 'about']);
 
 test('every menu entry has one place in the navigation', () => {
   assert.equal(new Set(ids).size, ids.length, 'an id is listed twice');
@@ -96,5 +96,5 @@ test('addresses of pages that moved or merged still open one', () => {
   assert.equal(settingsGroupOf('services-ups'), 'monitoring');
   assert.equal(settingsGroupOf('software-packages'), 'system');
   assert.equal(settingsGroupOf('vpn-wireguard'), 'network');
-  assert.equal(settingsGroupOf('about-licenses'), 'interface');
+  assert.equal(settingsGroupOf('about-licenses'), undefined);
 });

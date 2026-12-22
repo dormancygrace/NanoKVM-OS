@@ -160,7 +160,8 @@ export const builtinMenu = [
     icon: 'video',
     title: { key: 'settings.appearance.graphics' }
   },
-  { id: 'about', order: 40, icon: 'info', title: { key: 'settings.about.title' } },
+  // after the groups and the account: the last entry of the navigation
+  { id: 'about', order: 120, icon: 'info', title: { key: 'settings.about.title' } },
   {
     id: 'about-licenses',
     order: 10,

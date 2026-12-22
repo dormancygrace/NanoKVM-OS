@@ -14,10 +14,14 @@ export function readSettings(
     value === 'webgpu' || value === 'webgl' || value === 'canvas' || value === 'native'
       ? value
       : 'auto';
+  // Nothing saved: high-quality scaling. An older smoothing choice still
+  // decides while it is all that is saved.
   return {
     backend,
     high:
-      quality === null ? !mode && (legacy === 'canvas' || legacy === 'webgl') : quality === 'high'
+      quality === null
+        ? legacy === null || (!mode && (legacy === 'canvas' || legacy === 'webgl'))
+        : quality === 'high'
   };
 }
 

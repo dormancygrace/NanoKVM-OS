@@ -1822,13 +1822,18 @@
         "title": "Device screen",
         "enabled": "Screen",
         "oled": "The OLED screen on the device.",
-        "lcd": "The LCD on the device. It shows status pages and has no menu.",
+        "lcd": "The LCD on the device. It shows the status and a menu that the knob drives.",
         "missing": "This device has no screen.",
         "sleep": "Turn off after",
         "touch": "Wake by touch",
         "touchHelp": "A touch switches the screen on again.",
-        "knob": "Wake by the knob",
-        "knobHelp": "Turning or pressing the knob switches the screen on again."
+        "knob": "Knob",
+        "knobHelp": "Turning or pressing the knob switches the screen on again and drives its menu.",
+        "code": "Code for the power buttons",
+        "codeHelp": "Four digits that open the computer's power and reset buttons in the menu on the screen. The buttons stay closed while no code is set.",
+        "codeIsSet": "A code is set",
+        "codeSave": "Save",
+        "codeRemove": "Remove the code"
       },
       "power": {
         "title": "NanoKVM power",

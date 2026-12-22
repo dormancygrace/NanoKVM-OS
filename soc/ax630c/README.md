@@ -764,25 +764,56 @@ Scheduled tasks run as on the SG2002: `/etc/crontabs` links to
 in `/etc/conf.d/nut-upsd`, the AI agent's instructions and the video state
 links in `/kvmapp/kvm`.
 
-The status screen on the mini-display is the SG2002's board service,
-`kvm_system`, built from its sources with `NKOS_PANEL_FB`. It draws the same
-128x64 one-bit pages, and `display/oled_panel.cpp` stands in for the SSD1306:
-it keeps the RAM the commands describe and shows it white on black at twice
-the size on the panel's 320x172 face (`/dev/fb0` is 172x320 portrait, mounted
-turned: face pixel (x, y) is framebuffer row 319 - x, column y). Display off
-and on switch the backlight. A press of the knob's button or a turn wakes
-the screen. The Pro build has none of the board service's I2C, factory reset
-or Wi-Fi setup code. After boot confirmation, `nkos-display` takes over
-the panel and runs the status service.
+The mini-display belongs to the SG2002's board service, `kvm_system`, built
+from its sources with `NKOS_PANEL_FB`. In place of the 128x64 one-bit pages
+it shows colour pictures of the panel's 320x172 face (`/dev/fb0` is 172x320
+portrait, mounted turned: face pixel (x, y) is framebuffer row 319 - x,
+column y), and writes the framebuffer only where a picture changed. Display
+off and on switch the backlight. The Pro build has none of the board
+service's I2C, factory reset or Wi-Fi setup code. After boot confirmation,
+`nkos-display` takes over the panel and runs the service.
 
-The U-Boot logo stays on the LCD until the first status frame.
+The U-Boot logo stays on the LCD until the first frame.
 
-Under **Settings → System**, the Pro shows LCD power, sleep time and
-two independent wake controls. The layout editor is hidden on Pro.
-The rotary knob is on by default. Turning it or pressing its button
-wakes the LCD. The touchscreen is off by default. When enabled, the
-first contact wakes the display. Neither input controls the attached
-computer or overrides an explicitly switched-off display.
+`display/` holds the screens: `panel_gfx.cpp` draws anti-aliased text, icons
+and rounded shapes, `panel_ui.cpp` is the status and the menu, and
+`panel_main.cpp` joins them to the board service. `panel_assets.cpp` is
+written by `panel-assets.py` (Inter glyphs and Lucide icons as four-bit
+coverage masks; it needs Pillow, `rsvg-convert` and Inter 4.0) and is
+committed, as the boot logo is.
+
+The status shows the device's name, its address, the HDMI mode and what is
+connected. The knob drives a menu: a turn selects a line or changes a value,
+a press opens or applies, a hold of the button goes back, and an action that
+cannot be taken back asks for a hold of two seconds on a screen of its own.
+After 30 seconds without the knob the status returns. The sections:
+
+- **Power**: the connected computer's power button, a forced power-off and
+  reset. A code of four digits opens it, entered with the knob; it is set
+  under **Settings → Device** and stays closed while none is set. Three wrong
+  codes lock it for a minute.
+- **KVM channel**: the channels of an XH-HK4401 switch, when one is set up.
+- **Network**: the addresses, the name, the MAC address and the web
+  interface's address as a QR code.
+- **Display**: brightness (`/etc/kvm/lcd_brightness`) and the time until
+  sleep (`/etc/kvm/oled_sleep`, the web interface's setting).
+- **System**: version, temperature, uptime, the menu's language (English or
+  Russian, `/etc/kvm/lcd_language`) and a restart of the NanoKVM.
+
+The menu itself changes only the display's own settings. For the computer's
+buttons and the KVM switch it asks the server over
+`/run/nanokvm/panel.sock`, a socket of the root user
+([panel.hpp](../../server-cpp/src/system/panel.hpp) lists the requests). The
+server checks the code (`/etc/kvm/lcd_code` holds its Argon2id hash) with
+every press and records the press in the journal.
+
+Under **Settings → Device**, the Pro shows LCD power, sleep time, the code
+for the power buttons and two switches. The layout editor is hidden on Pro.
+The rotary knob is on by default: it wakes the LCD and drives the menu, and
+the turn or press that wakes the LCD does nothing else. The touchscreen is
+off by default. When enabled, the first contact wakes the display. Neither
+input sends anything to the attached computer or overrides an explicitly
+switched-off display.
 
 The board service reads the knob as `REL_X` and `KEY_ENTER`. For the
 Desk Hynitron CST8xxT at I²C7 address 0x15, the driver uses GPIO 79 for

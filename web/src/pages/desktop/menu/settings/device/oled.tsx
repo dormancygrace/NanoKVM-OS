@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Alert, Button, Select, Switch } from 'antd';
+import { Alert, Button, Input, Select, Switch } from 'antd';
 import { ScreenShareOff } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
@@ -46,14 +46,73 @@ function LCDInput({ input, initial }: { input: keyof api.LCDInputs; initial: boo
   );
 }
 
+// The code that opens the computer's power buttons in the LCD's menu. It is
+// only ever sent, never read back: the device says whether one is set.
+function LCDCode({ initial }: { initial: boolean }) {
+  const { t } = useTranslation();
+  const [isSet, setIsSet] = useState(initial);
+  const [code, setCode] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  async function save(value: string) {
+    setSaving(true);
+    try {
+      const rsp = await api.setLCDCode(value);
+      if (rsp.code === 0) {
+        setIsSet(value !== '');
+        setCode('');
+      } else showRequestError(rsp, 'settings.device.lcd.failed');
+    } catch (err) {
+      showRequestError(err, 'settings.device.lcd.failed');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <SettingRow
+      label={t('settings.device.display.code')}
+      description={t('settings.device.display.codeHelp')}
+      htmlFor="device-lcd-code"
+    >
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        <Input.Password
+          id="device-lcd-code"
+          aria-describedby="device-lcd-code-description"
+          style={{ width: 110 }}
+          value={code}
+          maxLength={4}
+          inputMode="numeric"
+          autoComplete="off"
+          placeholder={isSet ? t('settings.device.display.codeIsSet') : undefined}
+          onChange={(event) => setCode(event.target.value.replace(/\D/g, ''))}
+        />
+        <Button
+          type="primary"
+          disabled={code.length !== 4}
+          loading={saving}
+          onClick={() => save(code)}
+        >
+          {t('settings.device.display.codeSave')}
+        </Button>
+        {isSet && (
+          <Button danger disabled={saving} onClick={() => save('')}>
+            {t('settings.device.display.codeRemove')}
+          </Button>
+        )}
+      </div>
+    </SettingRow>
+  );
+}
+
 // The device's own screen: an OLED with a layout that can be edited, or (Pro)
-// an LCD with a touch panel and a knob, which only wake it. Which one is
-// there is what the device says, not its model.
+// an LCD with a knob that drives its menu and a touch panel that wakes it.
+// Which one is there is what the device says, not its model.
 export const Oled = () => {
   const { t } = useTranslation();
   const [isOLEDExist, setIsOLEDExist] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
-  const [lcd, setLCD] = useState<api.LCDInputs>();
+  const [lcd, setLCD] = useState<api.LCDSettings>();
   const [sleep, setSleep] = useState(-1);
   const [loadError, setLoadError] = useState(false);
   const [editing, setEditing] = useState(false);
@@ -164,6 +223,7 @@ export const Oled = () => {
           <>
             <LCDInput input="touch" initial={lcd.touch} />
             <LCDInput input="knob" initial={lcd.knob} />
+            <LCDCode initial={lcd.code} />
           </>
         )}
       </Panel>

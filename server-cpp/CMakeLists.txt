@@ -222,6 +222,7 @@ add_executable(NanoKVM-Server
   src/system/memory.cpp
   src/system/oled.cpp
   src/system/oled_state.cpp
+  src/system/panel.cpp
   src/system/journal.cpp
   src/system/log_sanitize.cpp
   src/system/log_mask.cpp

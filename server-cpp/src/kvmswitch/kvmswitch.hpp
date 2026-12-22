@@ -101,6 +101,8 @@ std::string select(int channel, bool force = false, Outcome *outcome = nullptr);
 std::string confirm(int channel, std::uint64_t id);
 
 std::string status_json();
+// The channel the switch is on, as it reports it or was last told; 0 when that is not known.
+int channel_now();
 // GET /api/kvm-switch, POST /api/kvm-switch/select (signed-in accounts); POST /api/kvm-switch/settings
 // (administrators).
 void add_routes(http::Router &router);

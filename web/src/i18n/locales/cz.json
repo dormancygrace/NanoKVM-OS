@@ -1043,13 +1043,18 @@
         "title": "Displej zařízení",
         "enabled": "Displej",
         "oled": "OLED displej na těle zařízení.",
-        "lcd": "LCD displej na těle zařízení. Zobrazuje stavové stránky, nabídku nemá.",
+        "lcd": "LCD displej na těle zařízení. Zobrazuje stav a nabídku, kterou ovládá ovladač.",
         "missing": "Toto zařízení nemá displej.",
         "sleep": "Vypnout po uplynutí",
         "touch": "Probudit dotykem",
         "touchHelp": "Dotyk znovu zapne zhasnutý displej.",
-        "knob": "Probudit ovladačem",
-        "knobHelp": "Otočení nebo stisk ovladače znovu zapne zhasnutý displej."
+        "knob": "Ovladač",
+        "knobHelp": "Otočení nebo stisk ovladače znovu zapne zhasnutý displej a ovládá jeho nabídku.",
+        "code": "Kód pro tlačítka napájení",
+        "codeHelp": "Čtyři číslice, které v nabídce na displeji zpřístupní tlačítka napájení a resetu počítače. Dokud kód není nastaven, zůstávají tlačítka nepřístupná.",
+        "codeIsSet": "Kód je nastaven",
+        "codeSave": "Uložit",
+        "codeRemove": "Odebrat kód"
       },
       "power": {
         "title": "Napájení NanoKVM",

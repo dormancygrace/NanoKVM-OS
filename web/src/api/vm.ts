@@ -250,13 +250,20 @@ export function setManualRegions(
 }
 
 export type LCDInputs = { touch: boolean; knob: boolean };
+// The LCD's switches and whether the code for the power buttons is set.
+export type LCDSettings = LCDInputs & { code: boolean };
 
 export function setLCDInput(input: keyof LCDInputs, enabled: boolean) {
   return http.post('/api/vm/lcd/input', { input, enabled });
 }
 
+// Four digits, or '' to remove the code.
+export function setLCDCode(code: string) {
+  return http.post('/api/vm/lcd/code', { code });
+}
+
 export function getOLED() {
-  return http.get<{ exist: boolean; sleep: number; lcd?: LCDInputs }>('/api/vm/oled');
+  return http.get<{ exist: boolean; sleep: number; lcd?: LCDSettings }>('/api/vm/oled');
 }
 
 // set OLED configuration

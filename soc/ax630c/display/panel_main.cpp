@@ -7,7 +7,10 @@
 #include <mutex>
 #include <condition_variable>
 #include <chrono>
+#include <string>
+#include <sys/socket.h>
 #include <sys/sysinfo.h>
+#include <sys/un.h>
 #include <time.h>
 
 extern "C" {
@@ -21,6 +24,9 @@ namespace {
 const char brightness_file[] = "/etc/kvm/lcd_brightness";
 const char language_file[] = "/etc/kvm/lcd_language";
 const char sleep_file[] = "/etc/kvm/oled_sleep";
+// The server answers here for the computer's buttons and the KVM switch
+// (server-cpp/src/system/panel.hpp describes the requests).
+const char server_socket[] = "/run/nanokvm/panel.sock";
 
 // The knob's events, from the input thread to the display thread.
 struct Event {
@@ -114,6 +120,95 @@ int host_qr(const char *text, uint8_t *modules)
 	return made ? side : 0;
 }
 
+// The server's answer to one request, empty when it gave none in time.
+std::string ask(const std::string &request, int seconds)
+{
+	std::string reply;
+	const int fd = socket(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0);
+	if (fd < 0) return reply;
+	sockaddr_un addr = {};
+	addr.sun_family = AF_UNIX;
+	snprintf(addr.sun_path, sizeof(addr.sun_path), "%s", server_socket);
+	const timeval limit = {seconds, 0};
+	setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &limit, sizeof(limit));
+	setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &limit, sizeof(limit));
+	char text[1024];
+	if (connect(fd, reinterpret_cast<sockaddr *>(&addr), sizeof(addr)) == 0 &&
+	    send(fd, request.data(), request.size(), MSG_NOSIGNAL) == ssize_t(request.size())) {
+		const ssize_t length = recv(fd, text, sizeof(text), 0);
+		if (length > 0) reply.assign(text, size_t(length));
+	}
+	close(fd);
+	return reply;
+}
+
+panel::Reply reply_of(const std::string &reply, int *wait_seconds)
+{
+	if (reply == "ok") return panel::REPLY_OK;
+	if (reply == "wrong") return panel::REPLY_WRONG_CODE;
+	if (reply.compare(0, 7, "locked ") == 0) {
+		if (wait_seconds) *wait_seconds = atoi(reply.c_str() + 7);
+		return panel::REPLY_LOCKED;
+	}
+	if (!reply.empty()) fprintf(stderr, "panel: the server answered: %s\n", reply.c_str());
+	return panel::REPLY_FAILED;
+}
+
+// Asked for again at the next frame.
+bool computer_stale = true;
+
+panel::Reply host_unlock(const char *code, int *wait_seconds)
+{
+	return reply_of(ask(std::string("unlock ") + code, 5), wait_seconds);
+}
+
+panel::Reply host_press(panel::Button button, const char *code)
+{
+	const char *name = button == panel::BUTTON_RESET ? "reset" : button == panel::BUTTON_POWER_LONG ? "power-long" : "power";
+	computer_stale = true;
+	return reply_of(ask(std::string("press ") + name + " " + code, 12), nullptr);
+}
+
+panel::Reply host_channel(int channel)
+{
+	computer_stale = true;
+	return reply_of(ask("channel " + std::to_string(channel), 30), nullptr);
+}
+
+// What the server says of the computer; nothing of it while it does not answer.
+void computer(panel::Computer *out)
+{
+	static panel::Computer known = {};
+	static uint64_t asked_at = 0;
+	const uint64_t now = now_ms();
+	if (computer_stale || now - asked_at >= 1000) {
+		computer_stale = false;
+		asked_at = now;
+		known = panel::Computer();
+		known.power_led = -1;
+		const std::string reply = ask("status", 1);
+		int power = 0, code = 0, used = 0;
+		if (sscanf(reply.c_str(), "ok %d %d %d %d %d\n%n", &power, &code, &known.power_led, &known.channels, &known.channel,
+			   &used) >= 5 && used > 0) {
+			known.power = power;
+			known.code_set = code;
+			if (known.channels < 0 || known.channels > panel::max_channels) known.channels = 0;
+			size_t at = size_t(used);
+			for (int i = 0; i < known.channels && at < reply.size(); ++i) {
+				const size_t end = reply.find('\n', at);
+				const std::string line = reply.substr(at, end == std::string::npos ? end : end - at);
+				known.channel_on[i] = line[0] == '1';
+				if (line.size() > 2) snprintf(known.channel_name[i], sizeof(known.channel_name[i]), "%s", line.c_str() + 2);
+				if (end == std::string::npos) break;
+				at = end + 1;
+			}
+		} else {
+			known.channels = known.channel = 0;
+		}
+	}
+	*out = known;
+}
+
 void address(char *out, size_t size, const uint8_t *from)
 {
 	snprintf(out, size, "%.15s", reinterpret_cast<const char *>(from));
@@ -147,6 +242,7 @@ void status(panel::Status *s)
 	struct tm local = {};
 	localtime_r(&now, &local);
 	strftime(s->clock, sizeof(s->clock), "%H:%M", &local);
+	computer(&s->computer);
 }
 
 void push(const Event &event)
@@ -160,7 +256,8 @@ void push(const Event &event)
 
 void panel_start(void)
 {
-	static const panel::Host host = {host_brightness, host_sleep, host_language, host_reboot, host_qr};
+	static const panel::Host host = {host_brightness, host_sleep, host_language, host_reboot, host_qr,
+					 host_unlock, host_press, host_channel};
 	const panel::Settings saved = settings();
 	if (access(brightness_file, F_OK) == 0) panel_brightness(saved.brightness);
 	static panel::Menu the_menu(host, saved);

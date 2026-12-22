@@ -10,6 +10,7 @@
 #include "common/arch.hpp"
 #include "common/log.hpp"
 #include "config/config.hpp"
+#include "system/panel.hpp"
 
 #include <glaze/glaze.hpp>
 
@@ -373,8 +374,8 @@ void add_oled_routes(http::Router &router)
 		auto send = [&](bool present, long long sleep) {
 			std::string inputs;
 			if constexpr (lcd)
-				inputs = std::format(R"(,"lcd":{{"touch":{},"knob":{}}})",
-				                     ::access(touch_enabled, F_OK) == 0, ::access(knob_disabled, F_OK) != 0);
+				inputs = std::format(R"(,"lcd":{{"touch":{},"knob":{},"code":{}}})",
+				                     ::access(touch_enabled, F_OK) == 0, ::access(knob_disabled, F_OK) != 0, panel::code_set());
 			api::send(res, 0, "success", std::format(R"({{"exist":{},"sleep":{}{}}})", present, sleep, inputs));
 		};
 		if (::access(exist_file, F_OK) != 0) return send(false, 0);
@@ -421,6 +422,18 @@ void add_oled_routes(http::Router &router)
 				return api::err(res, -2, "failed to save LCD input");
 			}
 			api::ok(res);
+		}, admin));
+		// The code that opens the computer's power buttons in the display's menu: four digits, "" removes it.
+		router.add("POST", "/api/vm/lcd/code", auth::guarded([](http::Request &req, http::Response &res) {
+			auto params = api::Params::bind(req);
+			if (!params) return api::err(res, -1, "invalid arguments");
+			bool ok = true;
+			auto code = params->string("code", ok);
+			if (!ok || !code) return api::err(res, -1, "invalid LCD code");
+			http::defer(req, res, [code = *code](http::Response &out) {
+				if (auto error = panel::set_code(code); !error.empty()) return api::err(out, -2, error);
+				api::ok(out);
+			});
 		}, admin));
 	}
 	router.add("GET", "/api/vm/oled/layout", auth::guarded([](http::Request &, http::Response &res) {

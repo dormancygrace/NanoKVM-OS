@@ -646,6 +646,16 @@ std::string confirm(int channel, std::uint64_t id)
 	return "";
 }
 
+int channel_now()
+{
+	std::shared_ptr<xh_hk4401::Device> d;
+	{
+		std::lock_guard lock(state_mutex);
+		d = device;
+	}
+	return d ? d->status().channel : 0;
+}
+
 std::string status_json()
 {
 	Config c;

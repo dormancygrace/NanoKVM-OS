@@ -118,7 +118,6 @@ On top of them:
   WDT2, the peripheral DMA controller and the RTC. The SoC description leaves
   these nodes disabled. Patch 0056 enables I2C7 for Desk touch input.
   The UART DMA requests belong to the peripheral controller.
-  HDMI audio and panel SPI still use programmed I/O.
 - `0049` schedules LT6911 detection on `system_percpu_wq`. This keeps
   the per-CPU scheduling policy of the deprecated `system_wq`.
 - `0050` adds ten disabled blocks. The two I2C target ports need a
@@ -138,6 +137,15 @@ On top of them:
   heap pools with one reusable 256 MiB CMA area. VIN uses
   `vb2-dma-contig`. The client requests cached capture buffers with
   `V4L2_MEMORY_FLAG_NON_COHERENT` and exports them to the codecs.
+- `0058` enables the AX620E peripheral DMA controller. The Pro routes I2S
+  receive request 17 and SPI2 receive/transmit requests 13 and 12 to
+  three channels. UART stays on interrupts. The LCD uses a 110080-byte
+  RGB565 buffer so the driver sends a complete frame in one DMA transfer.
+  Short command transfers still use the SPI FIFO. Five full refreshes
+  completed with five DMA interrupts and no SPI errors or timeouts.
+  At 48 kHz, six separate stereo captures of 80 periods (1024 frames
+  per period) produced 480 DMA interrupts. The 750 Hz left and 1125 Hz
+  right test signals stayed on their respective channels.
 
 I saw no RTC counter progress in three 1.5-second samples with both
 clock gates open. The second register range overlaps the common clock

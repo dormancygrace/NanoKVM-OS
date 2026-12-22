@@ -1,4 +1,4 @@
-import { ChangeEvent, useRef, useState } from 'react';
+import { ChangeEvent, useEffect, useRef, useState } from 'react';
 import { useAuth } from '@/contexts/auth.ts';
 import { Button, Divider, Input, List, Select } from 'antd';
 import type { InputRef } from 'antd';
@@ -46,6 +46,15 @@ export const Wol = () => {
   const [macList, setMacList] = useState<MacItem[]>([]);
 
   const inputRef = useRef<InputRef>(null);
+
+  // The toolbar can unmount with the submenu or its name editor open.
+  useEffect(
+    () => () => {
+      setKeyboardLock({ source: 'wol-popover', locked: false });
+      setKeyboardLock({ source: 'wol-edit-input', locked: false });
+    },
+    [setKeyboardLock]
+  );
 
   function handleOpenChange(open: boolean) {
     if (open) {

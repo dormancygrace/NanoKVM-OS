@@ -1,4 +1,4 @@
-import { useState, useSyncExternalStore } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import { Radio } from 'antd';
 import { useAtomValue, useSetAtom } from 'jotai';
 import { useTranslation } from 'react-i18next';
@@ -33,6 +33,11 @@ export function HostOsControl() {
     client.subscribeControlStatus,
     client.getControlEnabled
   );
+  // The submenu can disappear without a close event when control is lost.
+  useEffect(() => {
+    if (!controlEnabled) return;
+    return () => setKeyboardLock({ source: 'host-os', locked: false });
+  }, [controlEnabled, setKeyboardLock]);
   if (!controlEnabled) return null;
 
   const { name, Icon } = systems[system];

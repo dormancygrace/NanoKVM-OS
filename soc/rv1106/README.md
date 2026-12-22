@@ -145,6 +145,26 @@ SARADC. The patches add what a KVM needs on top:
   VEPU511. In the host harness the region registers hold what that layout
   asks for, and without a region all registers are as before (equal to
   MPP's). Whether the encoder draws a region has not been seen.
+- `0035` to `0037` add what else the encoder does to a picture before it
+  codes it. Nothing in the image uses these yet; they are there for whoever
+  needs them, checked against MPP the way H.265 was.
+  - `0035`, regions of interest for H.264 and H.265: up to eight rectangles
+    with a quantiser of their own, absolute or relative, optionally coded
+    as intra blocks only. One driver control, six words a region. With the
+    two regions of MPP's encoder test the registers equal MPP's.
+  - `0036`, `V4L2_CID_HFLIP`, `V4L2_CID_VFLIP` and `V4L2_CID_ROTATE`. A
+    quarter turn exchanges the sides of the coded picture, so the rotation
+    changes only while no buffers are allocated. Registers and parameter
+    sets equal MPP's in 20 H.265 cases, and the H.264 registers MPP changes
+    for a turn were compared by hand. MPP does not mirror JPEG; the driver
+    sets the same bit there. That 90 turns clockwise is an assumption.
+  - `0037`, RGB input: `RGB24`, `BGR24`, `XBGR32`, `XRGB32`, `RGBX32` and
+    `BGRX32`, converted by the encoder to BT.601 or BT.709, limited or full
+    range, as the raw format says (a JPEG is always full range BT.601).
+    The H.265 registers equal MPP's in 18 cases; the byte order of each
+    format follows MPP's format table and has not met a real picture. The
+    TC358743 can send RGB, which would spare the 4:2:2 subsampling before
+    the encoder; the capture path here still asks it for UYVY.
 
 The board file turns on the console (UART2, 115200), the microSD slot,
 Ethernet, the USB device port, I2C3 (expansion connector) and I2C4, the three
@@ -449,6 +469,9 @@ published as binaries and assembly only. NanoKVM OS uses neither.
 - [x] VEPU540C driver compiles: on-screen display, and the watermark in
       libkvm on top of it
 - [ ] A watermark in a picture from the encoder on hardware
+- [x] VEPU540C driver compiles: regions of interest, mirroring, rotation
+      and RGB input, registers equal to MPP's
+- [ ] Any of those four on hardware
 - [ ] HDMI audio over I2S (described and built, not heard)
 - [ ] ST7789V panel and touch on the Lite
 - [ ] Power and reset lines of the PicoKVM Ext board

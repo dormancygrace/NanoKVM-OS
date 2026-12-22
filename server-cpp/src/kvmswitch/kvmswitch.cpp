@@ -50,6 +50,8 @@ int pending = 0;           // the channel asked for and not established; 0: none
 // Names the hold that is in force: another one with every switch that leaves the computer unknown, so that a
 // confirmation meant for an earlier one is told from one for this.
 std::uint64_t transition = 0;
+// A failed write restores the previous hold. Never issue the ID seen during that attempt again.
+std::uint64_t last_issued = 0;
 // The switch's reports that change something are dealt with on a thread of their own: the device's thread must go
 // on reading, and the work waits for whatever is changing the input now.
 bool reconcile_queued = false;
@@ -200,7 +202,7 @@ void hold_input(int asked)
 	std::lock_guard lock(state_mutex);
 	unknown = true;
 	pending = asked;
-	transition++;
+	transition = ++last_issued;
 }
 
 // The switch's own buttons chose channel: for the page and the journal.
@@ -502,7 +504,7 @@ std::string apply(const Config &next)
 		last_channel = 0;
 		manual_channel = 0;
 		unknown = unknown && next.enabled;
-		if (unknown) transition++;
+		if (unknown) transition = ++last_issued;
 		if (!unknown || pending > next.device.channels) pending = 0;
 		held = unknown;
 	}
@@ -546,10 +548,12 @@ std::string select(int channel, bool force, Outcome *outcome)
 	// could not be written changes nothing, and what was so before is so again.
 	bool was_unknown;
 	int was_pending;
+	std::uint64_t was_transition;
 	{
 		std::lock_guard lock(state_mutex);
 		was_unknown = unknown;
 		was_pending = pending;
+		was_transition = transition;
 	}
 	hold_input(channel);
 	set_phase("switching");
@@ -558,6 +562,7 @@ std::string select(int channel, bool force, Outcome *outcome)
 		std::lock_guard lock(state_mutex);
 		unknown = was_unknown;
 		pending = was_pending;
+		transition = was_transition;
 		return error;
 	}
 	out.switched = true;

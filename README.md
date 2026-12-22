@@ -7,7 +7,6 @@
 **Browser KVM, Internet over USB, remote access and a full Alpine system on NanoKVM hardware.**
 
 [![Latest NanoKVM OS](https://img.shields.io/github/v/release/dormancygrace/NanoKVM-OS?filter=v*&label=NanoKVM%20OS&color=blue)](https://github.com/dormancygrace/NanoKVM-OS/releases/latest)
-![Platform: SG2002 RISC-V](https://img.shields.io/badge/platform-SG2002%20RISC--V-6366f1)
 [![NanoKVM Pro Desk beta 2](https://img.shields.io/badge/NanoKVM%20Pro%20Desk-Beta%202-yellow)](https://github.com/dormancygrace/NanoKVM-OS/releases/tag/v5.4.0-beta.2)
 [![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-green)](LICENSE)
 [![Sponsor](https://img.shields.io/badge/Sponsor-%E2%9D%A4-ea4aaa)](https://github.com/sponsors/dormancygrace)

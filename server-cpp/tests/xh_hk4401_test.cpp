@@ -325,6 +325,14 @@ Config switch_config(const std::string &device, int variant = 3)
 	return c;
 }
 
+// pendingId of the status: the name of the hold in force.
+std::uint64_t pending_id()
+{
+	std::string j = status_json();
+	auto at = j.find("\"pendingId\":");
+	return at == std::string::npos ? 0 : std::stoull(j.substr(at + 12));
+}
+
 void switching(const std::string &sw_path, const std::string &chip_path)
 {
 	namespace hid = input::hid;
@@ -456,16 +464,20 @@ void switching(const std::string &sw_path, const std::string &chip_path)
 		unit.with([&] { unit.apply_delay_ms = 0; });
 	}
 
-	// A command the unit does not follow while it goes on reporting where it is: said, and the input goes on to
-	// the computer it says it is on.
+	// A command the unit does not follow while it goes on reporting where it is: a report from during the wait
+	// proves nothing, so the input is stopped; the report that comes after the wait says it stayed, and the input
+	// goes on to that computer without a change by hand being told.
 	{
 		int was = unit.active();
+		std::string hands = status_json().substr(status_json().find("\"manual\":"), 16);
 		unit.with([&] { unit.ignore_commands = true; });
 		auto e1 = select(4);
-		CHECK(e1.find("did not report channel 4") != std::string::npos && e1.find("the switch is on channel " + std::to_string(was)) != std::string::npos, e1);
-		CHECK(!hid::input_blocked() && status_json().find("\"inputHeld\":false") != std::string::npos);
-		CHECK(status_json().find("\"warning\":\"the XH-HK4401 did not") != std::string::npos);
-		CHECK(confirm(4) == "the connected computer is known; there is nothing to confirm");
+		CHECK(e1.find("did not report channel 4") != std::string::npos && e1.find("not known") != std::string::npos, e1);
+		CHECK(confirm(4, pending_id() + 1).find("changed again since") != std::string::npos);
+		CHECK(eventually([&] { return !hid::input_blocked(); }));
+		CHECK(status_json().find("\"target\":" + std::to_string(was) + ",\"inputHeld\":false") != std::string::npos, status_json());
+		CHECK(status_json().substr(status_json().find("\"manual\":"), 16) == hands);
+		CHECK(confirm(4, 1) == "the connected computer is known; there is nothing to confirm");
 		unit.with([&] { unit.ignore_commands = false; });
 	}
 	// A unit that says nothing after the command: which computer is connected is not known, and no input is taken
@@ -474,11 +486,20 @@ void switching(const std::string &sw_path, const std::string &chip_path)
 		unit.with([&] { unit.mute = true; });
 		auto e1 = select(4);
 		CHECK(e1.find("not known") != std::string::npos && hid::input_blocked(), e1);
-		CHECK(status_json().find("\"inputHeld\":true,\"pending\":4") != std::string::npos, status_json());
+		CHECK(status_json().find("\"target\":0,\"inputHeld\":true,\"pending\":4") != std::string::npos, status_json());
 		CHECK(keyboard(lane, key(9)).wait() == O::refused);
+		// A change of the setting that restarts the reader is no evidence of the computer: the hold stays.
+		{
+			auto id = pending_id();
+			auto longer = current();
+			longer.device.confirm_timeout_ms += 100;
+			CHECK(apply(longer).empty() && hid::input_blocked());
+			CHECK(status_json().find("\"inputHeld\":true,\"pending\":4") != std::string::npos && pending_id() > id, status_json());
+			CHECK(keyboard(lane, key(9)).wait() == O::refused);
+		}
 		unit.with([&] { unit.mute = false; });
 		CHECK(eventually([&] { return !hid::input_blocked(); }));
-		CHECK(status_json().find("\"target\":4,\"inputHeld\":false,\"pending\":0") != std::string::npos, status_json());
+		CHECK(eventually([&] { return status_json().find("\"target\":4,\"inputHeld\":false,\"pending\":0,\"pendingId\":0") != std::string::npos; }), status_json());
 		CHECK(keyboard(lane, key(9)).wait() == O::written && keyboard(lane, Bytes(8, 0)).wait() == O::written);
 	}
 	// A button of the unit pressed while the new computer settles is not lost: the switch ends on that channel,
@@ -497,6 +518,25 @@ void switching(const std::string &sw_path, const std::string &chip_path)
 		CHECK(e1 == "channel 2 was selected, and then channel 3 at the switch itself" && !o.confirmed, e1);
 		CHECK(status_json().find("\"manual\":{\"channel\":3,\"previous\":") != std::string::npos && status_json().find("\"target\":3") != std::string::npos, status_json());
 		CHECK(!hid::input_blocked());
+		hooks.usb_ready = [&]() -> std::optional<bool> { return usb_up.load(); };
+	}
+	// Buttons pressed again and again while it settles: after the last round nothing is taken for settled, the
+	// request does not say it worked, and the input opens only on the channel the switch ends on.
+	{
+		const int presses[] = {3, 4, 3, 2, 1};
+		std::atomic<int> next{0};
+		hooks.usb_ready = [&]() -> std::optional<bool> {
+			int i = next++;
+			if (i < 5) {
+				unit.press(presses[i]);
+				std::this_thread::sleep_for(250ms);
+			}
+			return true;
+		};
+		Outcome o;
+		auto e1 = select(2, false, &o);
+		CHECK(e1.find("went on changing its channel") != std::string::npos && !o.confirmed, e1);
+		CHECK(eventually([&] { return status_json().find("\"target\":1,\"inputHeld\":false") != std::string::npos && !hid::input_blocked(); }), status_json());
 		hooks.usb_ready = [&]() -> std::optional<bool> { return usb_up.load(); };
 	}
 	// A change of the HID transport asked for while a switch settles waits for it, and the input is open at the
@@ -531,9 +571,15 @@ void switching(const std::string &sw_path, const std::string &chip_path)
 		CHECK(select(2, false, &o).empty() && o.switched && !o.confirmed && o.needs_confirmation && !o.usb_ready);
 		CHECK(hid::input_blocked() && keyboard(lane, key(10)).wait() == O::refused);
 		CHECK(status_json().find("\"inputHeld\":true,\"pending\":2") != std::string::npos, status_json());
-		CHECK(confirm(9) == "the KVM switch has channels 1 to 4" && hid::input_blocked());
+		CHECK(confirm(9, pending_id()) == "the KVM switch has channels 1 to 4" && hid::input_blocked());
+		// A second switch while the first is unanswered: the answer to the first question is not taken for the
+		// second, whichever channel it names.
+		auto first = pending_id();
+		CHECK(select(3).empty() && pending_id() > first && hid::input_blocked());
+		CHECK(confirm(2, first).find("changed again since") != std::string::npos && hid::input_blocked());
+		CHECK(confirm(3, first).find("changed again since") != std::string::npos && hid::input_blocked());
 		// The person sees that it did not follow, and says where it is.
-		CHECK(confirm(1).empty() && !hid::input_blocked());
+		CHECK(confirm(1, pending_id()).empty() && !hid::input_blocked());
 		CHECK(status_json().find("\"target\":1,\"inputHeld\":false") != std::string::npos, status_json());
 		CHECK(keyboard(lane, key(10)).wait() == O::written && keyboard(lane, Bytes(8, 0)).wait() == O::written);
 		// Turning the switch off gives the input back too.

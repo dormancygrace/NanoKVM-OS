@@ -69,10 +69,11 @@ void add_routes(http::Router &router)
 		auto params = api::Params::bind(req);
 		if (!params) return api::err(res, -1, "invalid arguments");
 		auto channel = params->integer("channel", ok);
-		if (!ok || !channel || *channel < 1 || *channel > xh_hk4401::max_channels) return api::err(res, -1, "invalid arguments");
+		auto id = params->integer("id", ok);
+		if (!ok || !channel || !id || *id < 1 || *channel < 1 || *channel > xh_hk4401::max_channels) return api::err(res, -1, "invalid arguments");
 		std::string user = req.auth ? req.auth->username : std::string();
-		respond_later(req, res, [channel = static_cast<int>(*channel), user](std::string &) {
-			std::string error = confirm(channel);
+		respond_later(req, res, [channel = static_cast<int>(*channel), id = static_cast<std::uint64_t>(*id), user](std::string &) {
+			std::string error = confirm(channel, id);
 			if (error.empty()) log::info("KVM switch: channel {} confirmed as connected by {}", channel, user);
 			return error;
 		});

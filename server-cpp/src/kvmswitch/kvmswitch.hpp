@@ -31,6 +31,7 @@
 #include "kvmswitch/xh_hk4401.hpp"
 
 #include <array>
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -95,7 +96,9 @@ std::string select(int channel, bool force = false, Outcome *outcome = nullptr);
 
 // A person says that channel is the computer on the screen, when the switch could not: the input is given to it.
 // "" when done, else why not (also when there was nothing to confirm). Blocking for seconds.
-std::string confirm(int channel);
+// id: the name of the hold the person was asked about (pendingId of the status): a confirmation of an earlier one
+// is refused, since the switch was told something else since.
+std::string confirm(int channel, std::uint64_t id);
 
 std::string status_json();
 // GET /api/kvm-switch, POST /api/kvm-switch/select (signed-in accounts); POST /api/kvm-switch/settings

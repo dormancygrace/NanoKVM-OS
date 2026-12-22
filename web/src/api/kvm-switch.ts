@@ -41,6 +41,9 @@ export type KvmSwitchStatus = {
   inputHeld?: boolean;
   // the channel that was asked for when the input was stopped; 0: none
   pending?: number;
+  // names the hold in force: sent back with the confirmation, so that an answer to an earlier question is not
+  // taken for this one
+  pendingId?: number;
   ports?: SerialPort[];
 };
 
@@ -82,8 +85,8 @@ export function selectKvmChannel(channel: number, force = false) {
 }
 
 // A person says that channel is the computer on the screen, when the switch could not.
-export function confirmKvmChannel(channel: number) {
-  return http.post<KvmSwitchStatus>('/api/kvm-switch/confirm', { channel });
+export function confirmKvmChannel(channel: number, id: number) {
+  return http.post<KvmSwitchStatus>('/api/kvm-switch/confirm', { channel, id });
 }
 
 export function setKvmSwitch(settings: KvmSwitchSettings) {

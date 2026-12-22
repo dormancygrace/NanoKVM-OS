@@ -17,11 +17,12 @@ export const KvmSwitchFrame = () => {
   const [confirming, setConfirming] = useState(0);
   if (!status?.enabled) return null;
 
-  async function confirm(n: number) {
+  // id: the question that was on the screen when the person answered.
+  async function confirm(n: number, id: number) {
     if (confirming) return;
     setConfirming(n);
     try {
-      const rsp = await confirmKvmChannel(n);
+      const rsp = await confirmKvmChannel(n, id);
       if (rsp.code === 0) setStatus((previous) => ({ ports: previous?.ports, ...rsp.data }));
       else void message.error(rsp.msg || t('settings.kvmSwitch.failed'));
     } catch {
@@ -75,7 +76,7 @@ export const KvmSwitchFrame = () => {
                     type={n === status.pending ? 'primary' : 'default'}
                     loading={confirming === n}
                     disabled={confirming !== 0 && confirming !== n}
-                    onClick={() => void confirm(n)}
+                    onClick={() => void confirm(n, status.pendingId ?? 0)}
                   >
                     <span
                       aria-hidden="true"

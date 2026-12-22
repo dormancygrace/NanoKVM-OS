@@ -10,7 +10,8 @@ export function Display() {
       viewBox="0 0 960 540"
       role="img"
       aria-label={`Simulated console of ${host}`}
-      className="block w-full"
+      xmlns="http://www.w3.org/2000/svg"
+      className="block max-h-full w-full"
     >
       <defs>
         <linearGradient id="sky" x2="0" y2="1">
@@ -42,3 +43,4 @@ export function Display() {
     </svg>
   );
 }
+export { Display as Screen };

@@ -1,4 +1,4 @@
-import { atom, useAtom, useAtomValue } from 'jotai';
+import { atom, getDefaultStore } from 'jotai';
 
 import type { KvmSwitchStatus } from '@/api/kvm-switch.ts';
 import { sensorKey, type HostSensor, type HostSensorsStatus } from '@/lib/host-sensors.ts';
@@ -11,12 +11,12 @@ export const computers = [
 ];
 
 export const pinsAtom = atom([0, 1, 2, 3, 4, 5]);
-const channelAtom = atom(1);
+export const store = getDefaultStore();
+export const channelAtom = atom(1);
 export const computerAtom = atom((get) => computers[get(channelAtom) - 1]);
 
-// These hooks replace only the hardware-facing hooks in the static build.
-export function useKvmChannelChoice() {
-  const [channel, choose] = useAtom(channelAtom);
+export function switchStatus() {
+  const channel = store.get(channelAtom);
   const status: KvmSwitchStatus = {
     enabled: true,
     device: 'demo',
@@ -40,12 +40,12 @@ export function useKvmChannelChoice() {
     confirms: true,
     videoSignal: true
   };
-  return { status, choose, pending: 0 };
+  return status;
 }
 
-export function useHostSensors() {
-  const { host, os, cpu, ram } = useAtomValue(computerAtom);
-  const pins = useAtomValue(pinsAtom);
+export function sensors() {
+  const { host, os, cpu, ram } = store.get(computerAtom);
+  const pins = store.get(pinsAtom);
   const sensors: HostSensor[] = [
     { hw: cpu, type: 'cpu', name: 'CPU package', kind: 'temperature', value: 36 + ram / 4 },
     { hw: cpu, type: 'cpu', name: 'CPU load', kind: 'load', value: ram * 0.8 },
@@ -73,5 +73,5 @@ export function useHostSensors() {
     },
     view: { overrides: {}, pinned: pins.map((index) => sensorKey(sensors[index])) }
   };
-  return { state, lost: false };
+  return state;
 }

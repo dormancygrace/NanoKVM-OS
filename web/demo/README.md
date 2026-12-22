@@ -7,16 +7,22 @@ pnpm demo:build
 pnpm demo:preview
 ```
 
-Only `dist-demo/` is meant for static hosting. Copy its contents to a directory
-such as `/NanoKVM-OS/demo/` and serve the trailing slash URL. Relative assets
-and hash navigation work without a server rewrite. No deployment runs here.
+Sign in with **admin / admin**. The demo uses the application's login form,
+router, console, settings and translations. Switch between four simulated
+hosts, change the theme, try USB presets or mount a sample image. Type
+`help` in the simulated terminal. Reload, sign out or use **Reset** to
+discard the tab's changes.
 
-The English demo uses the overview's host, sensor and switch cards with
-in-memory hooks. Choose one of four computers, switch the theme, and change
-which readings appear on Overview. The HDMI picture is synthetic. Reloading
-resets the session. The console does not send keyboard or mouse input.
-The static build needs no API, service worker or device. Its content security
-policy blocks fetch and WebSocket connections.
+The demo build substitutes an in-memory API, preferences, synthetic HDMI
+display and terminal. No real input is forwarded. Hardware operations,
+network services, software installation and uploads are simulated or
+unavailable. Use sample data only. The static site's content security policy
+blocks fetch and WebSocket connections. Firmware builds use the normal entry
+point and do not import these adapters.
+
+The shared documentation build places `dist-demo/` under `docs/demo/` on
+Pages. Serve the trailing slash URL. Relative assets and hash navigation work
+without a server rewrite.
 
 ## Record the README tour locally
 

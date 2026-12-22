@@ -11,7 +11,7 @@
 [![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-green)](LICENSE)
 [![Sponsor](https://img.shields.io/badge/Sponsor-%E2%9D%A4-ea4aaa)](https://github.com/sponsors/dormancygrace)
 
-[🚀 Install](#install) · [📖 Documentation](https://dormancygrace.github.io/NanoKVM-OS/docs/) · [📦 Releases](https://github.com/dormancygrace/NanoKVM-OS/releases) · [💬 Discussions](https://github.com/dormancygrace/NanoKVM-OS/discussions) · [Discord](https://discord.gg/xzNUTF53E) · [💚 Sponsor](#-community-funded-hardware)
+[🚀 Install](#install) · [🖥️ Live Demo](https://dormancygrace.github.io/NanoKVM-OS/docs/demo/) · [📖 Documentation](https://dormancygrace.github.io/NanoKVM-OS/docs/) · [📦 Releases](https://github.com/dormancygrace/NanoKVM-OS/releases) · [💬 Discussions](https://github.com/dormancygrace/NanoKVM-OS/discussions) · [Discord](https://discord.gg/xzNUTF53E) · [💚 Sponsor](#-community-funded-hardware)
 
 </div>
 

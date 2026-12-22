@@ -733,11 +733,47 @@ std::string float_f(double f)
 	return buf;
 }
 
+#if !defined(__SIZEOF_INT128__)
+// value * 2^shift in decimal, for the targets without a 128-bit integer (armv7).
+std::string shifted_decimal(std::uint64_t value, int shift)
+{
+	std::string digits;  // least significant first
+	do {
+		digits += static_cast<char>('0' + static_cast<int>(value % 10));
+		value /= 10;
+	} while (value);
+	for (; shift > 0; shift--) {
+		int carry = 0;
+		for (char &d : digits) {
+			int v = (d - '0') * 2 + carry;
+			d = static_cast<char>('0' + v % 10);
+			carry = v / 10;
+		}
+		if (carry) digits += '1';
+	}
+	std::reverse(digits.begin(), digits.end());
+	return digits;
+}
+#endif
+
 std::string float_rat(double f)
 {
 	if (f == 0) return "0/1";
 	int exp;
 	double m = std::frexp(std::abs(f), &exp);  // f = m * 2^exp, m in [0.5, 1)
+#if !defined(__SIZEOF_INT128__)
+	// The same fraction and the same limits as below.
+	std::uint64_t mantissa = static_cast<std::uint64_t>(std::ldexp(m, 53));
+	int shift = exp - 53;
+	if (shift > 74) return float_v(f);
+	while (shift < 0 && (mantissa & 1) == 0) {
+		mantissa >>= 1;
+		shift++;
+	}
+	if (-shift > 126) return float_v(f);
+	return std::string(f < 0 ? "-" : "") + shifted_decimal(mantissa, shift > 0 ? shift : 0) + "/" +
+	       shifted_decimal(1, shift < 0 ? -shift : 0);
+#else
 	// 53-bit integer mantissa.
 	unsigned __int128 num = static_cast<unsigned __int128>(std::ldexp(m, 53));
 	int e = exp - 53;
@@ -764,6 +800,7 @@ std::string float_rat(double f)
 		return s;
 	};
 	return std::string(f < 0 ? "-" : "") + str(num) + "/" + str(den);
+#endif
 }
 
 std::string go_v(const Value &v)

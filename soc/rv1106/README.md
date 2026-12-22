@@ -149,6 +149,38 @@ It loads the `zImage` at 32 MiB and the device tree at 30 MiB; the kernel
 unpacks itself to 0x8000. The layout of the whole card comes with the root
 file system.
 
+## Server
+
+    soc/rv1106/build-server.sh -o OUT
+
+builds NanoKVM-Server and its helpers for armv7 with nanokvm-llvm
+(`userspace-target.sh`: Cortex-A7, NEON, Thumb-2, hard float) against an
+Alpine 3.25 armv7 sysroot that `apk.static` installs from the pinned
+release's keys (`alpine.sh`, `sources.lock`). OpenSSL, zlib and libcurl are
+Alpine's own packages, which the image will install too. The server's
+sources are the other boards'; they needed a name for the architecture and
+a replacement for one use of a 128-bit integer, which armv7 does not have.
+
+`rootfs/kvm_rv1106.c` is this board's `libkvm.so`, the capture library the
+server loads:
+
+- It finds the capture pipeline through the media controller of `rkcif`:
+  from the TC358743 along the enabled links to the video node. The mode of
+  the HDMI source is the bridge's detected DV timings; a capture start sets
+  them, puts UYVY at the source's size on every pad on the way and starts
+  the VICAP with four buffers.
+- The encoder (`rockchip-vepu540c`) reads those buffers over DMA-BUF. The
+  CPU does not copy or touch a picture. One open file of the encoder is the
+  MJPEG stream, another the H.264 stream.
+- The encoder does not scale, and one Cortex-A7 cannot: every stream has
+  the size of the HDMI input, whatever size the client asked for. For the
+  same reason there is no watermark, no change map for tiled MJPEG and no
+  picture for the screen reader (OCR), and the H.264 stream is High profile.
+  H.265 is refused.
+
+The server starts under `qemu-arm` with this library. Nothing of it has
+run on the board.
+
 ## Booting with the stock loader
 
 A stock card's loader (Rockchip's DDR binary and SPL, Luckfox's U-Boot) can
@@ -199,7 +231,10 @@ published as binaries and assembly only. NanoKVM OS uses neither.
 - [ ] The SPL and U-Boot start on hardware
 - [ ] An open DDR initialisation in place of Rockchip's binary
 - [ ] The layout of the whole card
-- [ ] armv7 build of NanoKVM-Server and the Alpine root file system
+- [x] NanoKVM-Server and its helpers build for armv7 and start under qemu
+- [x] `libkvm.so` for the RV1106 compiles: V4L2 capture into the encoder
+- [ ] A stream in the browser from the board
+- [ ] The Alpine root file system for armv7
 - [x] Capture path compiles: TC358743, CSI-2 D-PHY, CSI-2 host, `rkcif`
 - [ ] A frame from the TC358743 on hardware
 - [x] VEPU540C driver compiles: JPEG

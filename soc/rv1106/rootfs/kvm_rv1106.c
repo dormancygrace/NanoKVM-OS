@@ -6,10 +6,10 @@
  * capture's UYVY buffers over DMA-BUF: no picture is copied or touched by
  * the CPU.
  *
- * The encoder does not scale and nothing else on the chip is used for it:
- * every stream has the size of the HDMI input, whatever size was asked for.
- * There is no watermark, no change map and no picture for the screen
- * reader.
+ * A stream smaller than the HDMI input goes through the RGA2 (rockchip-rga)
+ * first, which reads the same buffers and writes a smaller NV12 picture for
+ * the encoder. The RGA2 also makes the BGR pictures of the screen reader,
+ * the only ones the CPU reads. There is no watermark and no change map.
  *
  * One mutex serializes the readers: they share the capture queue.
  */
@@ -30,6 +30,7 @@
 
 #define CAPTURE_DRIVER "rockchip-cif"
 #define ENCODER_DRIVER "rockchip-vepu540c"
+#define SCALER_DRIVER "rockchip-rga"
 #define BRIDGE_NAME "tc358743"
 #define NBUF 4
 /* What the TC358743 delivers at most, and the encoder's least */
@@ -46,6 +47,10 @@
 #define STALL_LIMIT 5
 /* The encoder takes a few milliseconds for a frame */
 #define ENCODE_TIMEOUT_MS 500
+#define SCALE_TIMEOUT_MS 500
+/* The RGA2's least width and height, and how far it scales in one pass */
+#define SCALE_MIN 34
+#define SCALE_FACTOR 16
 
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 
@@ -451,36 +456,75 @@ static int frame(int *index)
 	return 0;
 }
 
+/*
+ * One open file of the RGA2: the capture's picture in, one picture of
+ * another size or format out, in a buffer of its own.
+ */
+struct scaler {
+	int fd;
+	int width, height;
+	uint32_t format;
+	unsigned stride, size;
+	int dma;
+	void *map;	/* for the CPU, when asked for */
+	size_t map_len;
+};
+
 /* One open file of the encoder: a JPEG or an H.264 stream */
 struct session {
 	int fd;
 	bool h264;
 	unsigned fps, bitrate, quality;
+	int width, height;	/* of its pictures */
+	struct scaler scaler;	/* in use when they are not the capture's */
 	void *out;
 	size_t out_len;
 };
 
-static struct session video = { .fd = -1 }, jpeg = { .fd = -1 };
+#define NO_SCALER { .fd = -1, .dma = -1 }
+#define NO_SESSION { .fd = -1, .scaler = NO_SCALER }
+static struct session video = NO_SESSION, jpeg = NO_SESSION;
+/* The screen reader's pictures */
+static struct scaler reader = NO_SCALER;
+/*
+ * Set when the scaler did not start or did not answer: from then on the
+ * streams have the input's size, as they had before there was a scaler.
+ */
+static bool scaler_failed;
 static _Atomic bool force_key;
+
+static void stop_scaler(struct scaler *z)
+{
+	if (z->map)
+		munmap(z->map, z->map_len);
+	if (z->dma >= 0)
+		close(z->dma);
+	/* Closing the file stops both queues and frees their buffers */
+	if (z->fd >= 0)
+		close(z->fd);
+	*z = (struct scaler)NO_SCALER;
+}
 
 static void stop_session(struct session *s)
 {
 	if (s->fd >= 0) {
 		if (s->out)
 			munmap(s->out, s->out_len);
-		/* Closing the file stops both queues and frees their buffers */
+		/* As for the scaler. The encoder goes first: it holds the scaler's picture */
 		close(s->fd);
 	}
-	*s = (struct session){ .fd = -1 };
+	stop_scaler(&s->scaler);
+	*s = (struct session)NO_SESSION;
 }
 
 static void stop_encoders(void)
 {
 	stop_session(&video);
 	stop_session(&jpeg);
+	stop_scaler(&reader);
 }
 
-static int open_encoder(void)
+static int open_device(const char *driver)
 {
 	for (int i = 0; i < 16; i++) {
 		struct v4l2_capability c;
@@ -491,11 +535,161 @@ static int open_encoder(void)
 		fd = open(path, O_RDWR | O_CLOEXEC);
 		if (fd < 0)
 			continue;
-		if (!ioctl(fd, VIDIOC_QUERYCAP, &c) && !strcmp((char *)c.driver, ENCODER_DRIVER))
+		if (!ioctl(fd, VIDIOC_QUERYCAP, &c) && !strcmp((char *)c.driver, driver))
 			return fd;
 		close(fd);
 	}
 	return -1;
+}
+
+/*
+ * stream_size of the server: the input fitted into width x height, never
+ * enlarged. A smaller picture has a width the scaler and the encoder lay
+ * out alike (a multiple of 8) and is no smaller than either of them takes.
+ */
+static void output_size(int box_width, int box_height, int *width, int *height)
+{
+	int w = cap.width, h = cap.height;
+
+	*width = w;
+	*height = h;
+	if (scaler_failed || box_width <= 0 || box_height <= 0 || (w <= box_width && h <= box_height))
+		return;
+	if ((long)box_width * h <= (long)box_height * w) {
+		h = (int)((long)h * box_width / w);
+		w = box_width;
+	} else {
+		w = (int)((long)w * box_height / h);
+		h = box_height;
+	}
+	w &= ~7;
+	h &= ~1;
+	if (w < MIN_SIZE || h < MIN_SIZE || w * SCALE_FACTOR < cap.width || h * SCALE_FACTOR < cap.height)
+		return;
+	*width = w;
+	*height = h;
+}
+
+/* The scaler from the capture's size and format to this one */
+static int start_scaler(struct scaler *z, int width, int height, uint32_t format, bool map)
+{
+	struct v4l2_format in = { .type = V4L2_BUF_TYPE_VIDEO_OUTPUT_MPLANE };
+	struct v4l2_format out = { .type = V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE };
+	struct v4l2_requestbuffers req = {
+		.count = cap.count, .type = V4L2_BUF_TYPE_VIDEO_OUTPUT_MPLANE, .memory = V4L2_MEMORY_DMABUF,
+	};
+	struct v4l2_exportbuffer e = {
+		.type = V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE, .flags = O_CLOEXEC | O_RDWR,
+	};
+	struct v4l2_plane plane = { 0 };
+	struct v4l2_buffer b = {
+		.type = V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE, .memory = V4L2_MEMORY_MMAP,
+		.m.planes = &plane, .length = 1,
+	};
+	int type;
+
+	*z = (struct scaler)NO_SCALER;
+	z->fd = open_device(SCALER_DRIVER);
+	if (z->fd < 0)
+		return -1;
+	/*
+	 * The capture's rows as they are. Full range BT.601, as a JPEG decoder
+	 * reads the stream: the BGR pictures show what the viewers see.
+	 */
+	in.fmt.pix_mp.width = cap.width;
+	in.fmt.pix_mp.height = cap.height;
+	in.fmt.pix_mp.pixelformat = V4L2_PIX_FMT_UYVY;
+	in.fmt.pix_mp.field = V4L2_FIELD_NONE;
+	in.fmt.pix_mp.num_planes = 1;
+	in.fmt.pix_mp.colorspace = V4L2_COLORSPACE_JPEG;
+	in.fmt.pix_mp.ycbcr_enc = V4L2_YCBCR_ENC_601;
+	in.fmt.pix_mp.quantization = V4L2_QUANTIZATION_FULL_RANGE;
+	if (ioctl(z->fd, VIDIOC_S_FMT, &in) || (int)in.fmt.pix_mp.width != cap.width ||
+	    (int)in.fmt.pix_mp.height != cap.height ||
+	    in.fmt.pix_mp.pixelformat != V4L2_PIX_FMT_UYVY ||
+	    in.fmt.pix_mp.plane_fmt[0].bytesperline != cap.stride ||
+	    in.fmt.pix_mp.plane_fmt[0].sizeimage > cap.size)
+		goto fail;
+	out.fmt.pix_mp.width = width;
+	out.fmt.pix_mp.height = height;
+	out.fmt.pix_mp.pixelformat = format;
+	out.fmt.pix_mp.field = V4L2_FIELD_NONE;
+	out.fmt.pix_mp.num_planes = 1;
+	if (ioctl(z->fd, VIDIOC_S_FMT, &out) || (int)out.fmt.pix_mp.width != width ||
+	    (int)out.fmt.pix_mp.height != height || out.fmt.pix_mp.pixelformat != format ||
+	    out.fmt.pix_mp.num_planes != 1)
+		goto fail;
+	z->stride = out.fmt.pix_mp.plane_fmt[0].bytesperline;
+	z->size = out.fmt.pix_mp.plane_fmt[0].sizeimage;
+	/* A buffer for each of the capture's, which stays attached to it */
+	if (ioctl(z->fd, VIDIOC_REQBUFS, &req) || req.count < cap.count)
+		goto fail;
+	req = (struct v4l2_requestbuffers){
+		.count = 1, .type = V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE, .memory = V4L2_MEMORY_MMAP,
+	};
+	if (ioctl(z->fd, VIDIOC_REQBUFS, &req) || req.count < 1 || ioctl(z->fd, VIDIOC_EXPBUF, &e))
+		goto fail;
+	z->dma = e.fd;
+	if (map) {
+		if (ioctl(z->fd, VIDIOC_QUERYBUF, &b) || plane.length < z->size)
+			goto fail;
+		z->map = mmap(NULL, plane.length, PROT_READ, MAP_SHARED, z->fd, plane.m.mem_offset);
+		if (z->map == MAP_FAILED) {
+			z->map = NULL;
+			goto fail;
+		}
+		z->map_len = plane.length;
+	}
+	type = V4L2_BUF_TYPE_VIDEO_OUTPUT_MPLANE;
+	if (ioctl(z->fd, VIDIOC_STREAMON, &type))
+		goto fail;
+	type = V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE;
+	if (ioctl(z->fd, VIDIOC_STREAMON, &type))
+		goto fail;
+	z->width = width;
+	z->height = height;
+	z->format = format;
+	return 0;
+fail:
+	stop_scaler(z);
+	return -1;
+}
+
+/* The capture's frame into the scaler's picture */
+static int scale(struct scaler *z, int index)
+{
+	struct v4l2_plane plane = { .m.fd = cap.dma[index], .bytesused = cap.size, .length = cap.size };
+	struct v4l2_buffer b = {
+		.type = V4L2_BUF_TYPE_VIDEO_OUTPUT_MPLANE, .memory = V4L2_MEMORY_DMABUF,
+		.index = index, .m.planes = &plane, .length = 1, .field = V4L2_FIELD_NONE,
+	};
+	struct pollfd p = { .fd = z->fd, .events = POLLIN };
+
+	if (ioctl(z->fd, VIDIOC_QBUF, &b))
+		return -1;
+	plane = (struct v4l2_plane){ 0 };
+	b = (struct v4l2_buffer){
+		.type = V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE, .memory = V4L2_MEMORY_MMAP,
+		.m.planes = &plane, .length = 1,
+	};
+	if (ioctl(z->fd, VIDIOC_QBUF, &b) || poll(&p, 1, SCALE_TIMEOUT_MS) <= 0)
+		return -1;
+	/* The capture's frame back, then the picture */
+	plane = (struct v4l2_plane){ 0 };
+	b = (struct v4l2_buffer){
+		.type = V4L2_BUF_TYPE_VIDEO_OUTPUT_MPLANE, .memory = V4L2_MEMORY_DMABUF,
+		.m.planes = &plane, .length = 1,
+	};
+	if (ioctl(z->fd, VIDIOC_DQBUF, &b))
+		return -1;
+	plane = (struct v4l2_plane){ 0 };
+	b = (struct v4l2_buffer){
+		.type = V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE, .memory = V4L2_MEMORY_MMAP,
+		.m.planes = &plane, .length = 1,
+	};
+	if (ioctl(z->fd, VIDIOC_DQBUF, &b) || (b.flags & V4L2_BUF_FLAG_ERROR))
+		return -1;
+	return 0;
 }
 
 static int set_control(int fd, unsigned id, int value)
@@ -516,8 +710,11 @@ static int queue_coded(struct session *s)
 	return ioctl(s->fd, VIDIOC_QBUF, &b);
 }
 
-static int start_session(struct session *s, bool h264, unsigned fps, unsigned bitrate)
+static int start_session(struct session *s, bool h264, unsigned fps, unsigned bitrate, int width,
+			 int height)
 {
+	bool scaled = width != cap.width || height != cap.height;
+	unsigned stride = cap.stride, size = cap.size;
 	struct v4l2_format coded = { .type = V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE };
 	struct v4l2_format raw = { .type = V4L2_BUF_TYPE_VIDEO_OUTPUT_MPLANE };
 	struct v4l2_requestbuffers req = { .count = 1 };
@@ -527,28 +724,40 @@ static int start_session(struct session *s, bool h264, unsigned fps, unsigned bi
 		.type = V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE, .memory = V4L2_MEMORY_MMAP,
 		.m.planes = &plane, .length = 1,
 	};
+	uint32_t format;
 	int type;
 
-	*s = (struct session){ .fd = open_encoder(), .h264 = h264, .fps = fps, .bitrate = bitrate };
+	*s = (struct session){
+		.fd = open_device(ENCODER_DRIVER), .h264 = h264, .fps = fps, .bitrate = bitrate,
+		.width = width, .height = height, .scaler = NO_SCALER,
+	};
 	if (s->fd < 0)
 		return -1;
+	if (scaled) {
+		if (start_scaler(&s->scaler, width, height, V4L2_PIX_FMT_NV12, false)) {
+			scaler_failed = true;
+			goto fail;
+		}
+		stride = s->scaler.stride;
+		size = s->scaler.size;
+	}
 	/* The coded format first: it limits the raw one */
 	coded.fmt.pix_mp.pixelformat = h264 ? V4L2_PIX_FMT_H264 : V4L2_PIX_FMT_JPEG;
 	coded.fmt.pix_mp.num_planes = 1;
 	if (ioctl(s->fd, VIDIOC_S_FMT, &coded) ||
 	    coded.fmt.pix_mp.pixelformat != (h264 ? V4L2_PIX_FMT_H264 : V4L2_PIX_FMT_JPEG))
 		goto fail;
-	raw.fmt.pix_mp.width = cap.width;
-	raw.fmt.pix_mp.height = cap.height;
-	raw.fmt.pix_mp.pixelformat = V4L2_PIX_FMT_UYVY;
+	format = scaled ? V4L2_PIX_FMT_NV12 : V4L2_PIX_FMT_UYVY;
+	raw.fmt.pix_mp.width = width;
+	raw.fmt.pix_mp.height = height;
+	raw.fmt.pix_mp.pixelformat = format;
 	raw.fmt.pix_mp.field = V4L2_FIELD_NONE;
 	raw.fmt.pix_mp.num_planes = 1;
-	/* The capture's rows as they are, or the encoder reads another picture */
-	if (ioctl(s->fd, VIDIOC_S_FMT, &raw) || (int)raw.fmt.pix_mp.width != cap.width ||
-	    (int)raw.fmt.pix_mp.height != cap.height ||
-	    raw.fmt.pix_mp.pixelformat != V4L2_PIX_FMT_UYVY ||
-	    raw.fmt.pix_mp.plane_fmt[0].bytesperline != cap.stride ||
-	    raw.fmt.pix_mp.plane_fmt[0].sizeimage > cap.size)
+	/* The source's rows as they are, or the encoder reads another picture */
+	if (ioctl(s->fd, VIDIOC_S_FMT, &raw) || (int)raw.fmt.pix_mp.width != width ||
+	    (int)raw.fmt.pix_mp.height != height || raw.fmt.pix_mp.pixelformat != format ||
+	    raw.fmt.pix_mp.plane_fmt[0].bytesperline != stride ||
+	    raw.fmt.pix_mp.plane_fmt[0].sizeimage > size)
 		goto fail;
 	if (h264) {
 		parm.parm.output.timeperframe.numerator = 1;
@@ -559,11 +768,14 @@ static int start_session(struct session *s, bool h264, unsigned fps, unsigned bi
 		    set_control(s->fd, V4L2_CID_MPEG_VIDEO_GOP_SIZE, fps * 2))
 			goto fail;
 	}
-	/* A raw buffer for each of the capture's, which stays attached to it */
-	req.count = cap.count;
+	/*
+	 * A raw buffer for each of the capture's, which stays attached to it,
+	 * or one for the scaler's picture
+	 */
+	req.count = scaled ? 1 : cap.count;
 	req.type = V4L2_BUF_TYPE_VIDEO_OUTPUT_MPLANE;
 	req.memory = V4L2_MEMORY_DMABUF;
-	if (ioctl(s->fd, VIDIOC_REQBUFS, &req) || req.count < cap.count)
+	if (ioctl(s->fd, VIDIOC_REQBUFS, &req) || req.count < (scaled ? 1 : cap.count))
 		goto fail;
 	req = (struct v4l2_requestbuffers){
 		.count = 1, .type = V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE, .memory = V4L2_MEMORY_MMAP,
@@ -590,9 +802,12 @@ fail:
 	return -1;
 }
 
-/* The capture's frame through the encoder to the sink. Results as kvm_vision.h */
-static int encode(struct session *s, int index, bool h264, unsigned fps, unsigned bitrate,
-		  unsigned quality, kvmv_video_sink sink, uintptr_t context)
+/*
+ * The capture's frame, at this size, through the encoder to the sink.
+ * Results as kvm_vision.h
+ */
+static int encode(struct session *s, int index, int width, int height, bool h264, unsigned fps,
+		  unsigned bitrate, unsigned quality, kvmv_video_sink sink, uintptr_t context)
 {
 	struct v4l2_plane plane = { .m.fd = cap.dma[index], .bytesused = cap.size, .length = cap.size };
 	struct v4l2_buffer b = {
@@ -602,10 +817,21 @@ static int encode(struct session *s, int index, bool h264, unsigned fps, unsigne
 	struct pollfd p;
 	int result;
 
-	if (s->fd >= 0 && (s->h264 != h264 || s->fps != fps || s->bitrate != bitrate))
+	if (s->fd >= 0 && (s->h264 != h264 || s->fps != fps || s->bitrate != bitrate ||
+			   s->width != width || s->height != height))
 		stop_session(s);
-	if (s->fd < 0 && start_session(s, h264, fps, bitrate))
+	if (s->fd < 0 && start_session(s, h264, fps, bitrate, width, height))
 		return IMG_VENC_ERROR;
+	if (s->scaler.fd >= 0) {
+		if (scale(&s->scaler, index)) {
+			scaler_failed = true;
+			goto fail;
+		}
+		plane = (struct v4l2_plane){
+			.m.fd = s->scaler.dma, .bytesused = s->scaler.size, .length = s->scaler.size,
+		};
+		b.index = 0;
+	}
 	if (!h264 && s->quality != quality) {
 		if (set_control(s->fd, V4L2_CID_JPEG_COMPRESSION_QUALITY, quality))
 			goto fail;
@@ -654,25 +880,27 @@ fail:
  * A stream picture publishes its size: mjpeg_* as the MJPEG stream's,
  * stream_* as the size viewers get (RustDesk, diagnostics).
  */
-static int read_jpeg(uint16_t quality, kvmv_video_sink sink, uintptr_t context, bool stream)
+static int read_jpeg(uint16_t box_width, uint16_t box_height, uint16_t quality,
+		     kvmv_video_sink sink, uintptr_t context, bool stream)
 {
 	static int published[4] = { -1, -1, -1, -1 };
-	int index, result;
+	int index, result, width, height;
 
 	pthread_mutex_lock(&lock);
 	result = frame(&index);
 	if (result == 0) {
+		output_size(box_width, box_height, &width, &height);
 		if (stream) {
-			publish("/run/nanokvm/mjpeg_width", cap.width, &published[0]);
-			publish("/run/nanokvm/mjpeg_height", cap.height, &published[1]);
-			publish("/run/nanokvm/stream_width", cap.width, &published[2]);
-			publish("/run/nanokvm/stream_height", cap.height, &published[3]);
+			publish("/run/nanokvm/mjpeg_width", width, &published[0]);
+			publish("/run/nanokvm/mjpeg_height", height, &published[1]);
+			publish("/run/nanokvm/stream_width", width, &published[2]);
+			publish("/run/nanokvm/stream_height", height, &published[3]);
 		}
 		if (quality < 1)
 			quality = 1;
 		if (quality > 100)
 			quality = 100;
-		result = encode(&jpeg, index, false, 0, 0, quality, sink, context);
+		result = encode(&jpeg, index, width, height, false, 0, 0, quality, sink, context);
 		requeue(index);
 	}
 	pthread_mutex_unlock(&lock);
@@ -682,23 +910,21 @@ static int read_jpeg(uint16_t quality, kvmv_video_sink sink, uintptr_t context, 
 int kvmv_read_mjpeg_sink(uint16_t width, uint16_t height, uint16_t quality,
 			 kvmv_video_sink sink, uintptr_t context)
 {
-	(void)width; (void)height;
-	return read_jpeg(quality, sink, context, true);
+	return read_jpeg(width, height, quality, sink, context, true);
 }
 
 int kvmv_read_screenshot_sink(uint16_t width, uint16_t height, uint16_t quality,
 			      kvmv_video_sink sink, uintptr_t context)
 {
-	(void)width; (void)height;
-	return read_jpeg(quality, sink, context, false);
+	return read_jpeg(width, height, quality, sink, context, false);
 }
 
 /* No change map: a bare JPEG of the whole picture, as kvm_vision.h allows. */
 int kvmv_read_mjpeg_tiles_sink(uint16_t width, uint16_t height, uint16_t quality,
 			       uint8_t key, uint16_t max_tiles, kvmv_video_sink sink, uintptr_t context)
 {
-	(void)width; (void)height; (void)key; (void)max_tiles;
-	return read_jpeg(quality, sink, context, true);
+	(void)key; (void)max_tiles;
+	return read_jpeg(width, height, quality, sink, context, true);
 }
 
 /* H.264 only, and High profile whichever was asked for */
@@ -706,9 +932,9 @@ int kvmv_read_video_sink_v3(uint16_t width, uint16_t height, uint8_t codec, uint
 			    uint16_t bitrate, uint8_t fps, kvmv_video_sink sink, uintptr_t context)
 {
 	static int published[2] = { -1, -1 };
-	int index, result;
+	int index, result, out_width, out_height;
 
-	(void)width; (void)height; (void)h264_profile;
+	(void)h264_profile;
 	if (codec != 1)
 		return -6;
 	if (!fps)
@@ -724,11 +950,13 @@ int kvmv_read_video_sink_v3(uint16_t width, uint16_t height, uint8_t codec, uint
 	pthread_mutex_lock(&lock);
 	result = frame(&index);
 	if (!result) {
-		result = encode(&video, index, true, fps, bitrate * 1000u, 0, sink, context);
+		output_size(width, height, &out_width, &out_height);
+		result = encode(&video, index, out_width, out_height, true, fps, bitrate * 1000u, 0,
+				sink, context);
 		requeue(index);
 		if (result >= 0) {
-			publish("/run/nanokvm/stream_width", cap.width, &published[0]);
-			publish("/run/nanokvm/stream_height", cap.height, &published[1]);
+			publish("/run/nanokvm/stream_width", out_width, &published[0]);
+			publish("/run/nanokvm/stream_height", out_height, &published[1]);
 		}
 	}
 	pthread_mutex_unlock(&lock);
@@ -764,7 +992,10 @@ uint8_t kvmv_hdmi_signal_active(void)
 	return enabled && source_width != 0;
 }
 
-/* Keep the shared ABI. The encoder emits only 4:2:0 JPEG. */
+/*
+ * Keep the shared ABI. The chroma follows the picture: 4:2:2 at the input's
+ * size, as the capture delivers it, 4:2:0 from the scaler.
+ */
 int set_mjpeg_chroma(uint8_t enable_422) { return enable_422 ? -EOPNOTSUPP : 0; }
 uint8_t get_mjpeg_chroma_status(void) { return 0; }
 
@@ -819,17 +1050,73 @@ int8_t kvmv_hdmi_source_connected(void) { return -1; }
 int kvmv_set_capture_parked(uint8_t parked) { (void)parked; return 0; }
 int kvmv_capture_reclaim_pending(void) { return 0; }
 
-/* No raw picture reaches the CPU. */
-int kvmv_read_bgr_planar(uint16_t width, uint16_t height, uint8_t *out, uint32_t size)
+/*
+ * The picture as planar B, G, R. The RGA2 converts and scales into packed
+ * BGR, and the planes are taken apart here. Results as kvm_vision.h.
+ */
+static int read_bgr(int width, int height, bool scaled, uint8_t *out, uint32_t size)
 {
-	(void)width; (void)height; (void)out; (void)size;
-	return -EOPNOTSUPP;
+	size_t area = (size_t)width * height;
+	int index, result;
+
+	if (!out || size < area * 3)
+		return -EINVAL;
+	pthread_mutex_lock(&lock);
+	result = frame(&index);
+	if (result == IMG_NOT_EXIST) {
+		result = source.width ? -3 : -10;
+		goto out;
+	}
+	if (result < 0) {
+		result = -11;
+		goto out;
+	}
+	if (scaled ? width > cap.width || height > cap.height :
+		     width != cap.width || height != cap.height) {
+		result = -13;
+	} else if (width * SCALE_FACTOR < cap.width || height * SCALE_FACTOR < cap.height) {
+		result = -EINVAL;
+	} else {
+		if (reader.fd >= 0 && (reader.width != width || reader.height != height))
+			stop_scaler(&reader);
+		if (reader.fd < 0 && start_scaler(&reader, width, height, V4L2_PIX_FMT_BGR24, true)) {
+			result = -EIO;
+		} else if (scale(&reader, index)) {
+			stop_scaler(&reader);
+			result = -3;
+		} else {
+			for (int y = 0; y < height; y++) {
+				const uint8_t *row = (const uint8_t *)reader.map + (size_t)y * reader.stride;
+				uint8_t *b = out + (size_t)y * width, *g = b + area, *r = g + area;
+
+				for (int x = 0; x < width; x++) {
+					b[x] = row[x * 3];
+					g[x] = row[x * 3 + 1];
+					r[x] = row[x * 3 + 2];
+				}
+			}
+			result = 0;
+		}
+	}
+	requeue(index);
+out:
+	pthread_mutex_unlock(&lock);
+	return result;
 }
 
+int kvmv_read_bgr_planar(uint16_t width, uint16_t height, uint8_t *out, uint32_t size)
+{
+	if (width < SCALE_MIN || height < SCALE_MIN || width % 2)
+		return -EINVAL;
+	return read_bgr(width, height, false, out, size);
+}
+
+/* As kvm_vision.h, but the RGA2 takes no picture under 34 pixels a side. */
 int kvmv_read_bgr_scaled(uint16_t width, uint16_t height, uint8_t *out, uint32_t size)
 {
-	(void)width; (void)height; (void)out; (void)size;
-	return -EOPNOTSUPP;
+	if (width < SCALE_MIN || width > 1280 || width % 2 || height < SCALE_MIN || height % 2)
+		return -EINVAL;
+	return read_bgr(width, height, true, out, size);
 }
 
 int kvmv_camera_open(const uint8_t *jpeg, uint32_t size, uint16_t width, uint16_t height,

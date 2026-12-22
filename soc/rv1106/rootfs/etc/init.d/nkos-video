@@ -18,6 +18,8 @@ start() {
         eend 1
         return 1
     fi
+    # The scaler. Without it every stream has the size of the HDMI input.
+    modprobe -q rockchip-rga
     # The bridge probes on I2C and joins the capture device asynchronously.
     local tries=0
     until /usr/sbin/nanokvm_update_edid --boot 2> /dev/null; do

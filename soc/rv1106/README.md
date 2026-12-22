@@ -100,6 +100,12 @@ SARADC. The patches add what a KVM needs on top:
   Rockchip documents (serial number, chip version, leakage, Ethernet PHY
   trims), the clock, and the CPU's operating points (408, 600, 816 and
   1104 MHz, no voltages).
+- `0024` to `0028` add the SoC's RGA2 to mainline's RGA driver: the
+  registers of the RK3399's, no MMU, so it works on contiguous buffers by
+  their bus addresses, and packed YUV 4:2:2 as an input, which is what the
+  capture delivers. Two of the patches are fixes the RV1106 needs and the
+  other SoCs get too: chroma addresses that were left unset, and the full
+  range matrix for full range input.
 
 The board file turns on the console (UART2, 115200), the microSD slot,
 Ethernet, the USB device port, I2C3 (expansion connector) and I2C4, the three
@@ -259,14 +265,27 @@ server loads:
 - The encoder (`rockchip-vepu540c`) reads those buffers over DMA-BUF. The
   CPU does not copy or touch a picture. One open file of the encoder is the
   MJPEG stream, another the H.264 stream.
-- The encoder does not scale, and one Cortex-A7 cannot: every stream has
-  the size of the HDMI input, whatever size the client asked for. For the
-  same reason there is no watermark, no change map for tiled MJPEG and no
-  picture for the screen reader (OCR), and the H.264 stream is High profile.
-  H.265 is refused.
+- The encoder does not scale. A stream the client wants smaller than the
+  HDMI input goes through the RGA2 (`rockchip-rga`) first: it reads the same
+  capture buffers and writes an NV12 picture, the input fitted into the
+  size asked for, which the encoder then reads over DMA-BUF. A JPEG at the
+  input's size is 4:2:2, a scaled one 4:2:0. If the RGA2 does not start or
+  does not answer, the streams go back to the input's size until the server
+  restarts.
+- The RGA2 also makes the pictures for the screen reader (OCR): packed BGR,
+  converted as a JPEG decoder converts the stream (full range BT.601),
+  which the library takes apart into planes. These are the only pictures
+  the CPU reads. A side under 34 pixels or a reduction beyond 16 times is
+  refused.
+- There is no watermark and no change map for tiled MJPEG, and the H.264
+  stream is High profile. H.265 is refused.
 
-The server starts under `qemu-arm` with this library. Nothing of it has
-run on the board.
+The server starts under `qemu-arm` with this library. On the host the
+library was run against models of the capture, the RGA2 and the encoder
+that check every buffer it queues: streams at the input's size and smaller,
+both streams side by side, the screen reader's pictures, a new input size,
+a lost signal and a scaler that stops answering. Nothing of it has run on
+the board.
 
 ## Root file system and card image
 

@@ -1,0 +1,26 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 22:48:45 +0000
+Subject: [PATCH] dt-bindings: media: rockchip-rga: add the RV1106
+
+The RGA2 of the RV1106 and RV1103 has no MMU and reads packed YUV 4:2:2,
+so it is not compatible with the others.
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01VK6fRBA8QpT971MxqMuXPw
+---
+ Documentation/devicetree/bindings/media/rockchip-rga.yaml | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/Documentation/devicetree/bindings/media/rockchip-rga.yaml b/Documentation/devicetree/bindings/media/rockchip-rga.yaml
+index 7bd92f733..c21e6f15e 100644
+--- a/Documentation/devicetree/bindings/media/rockchip-rga.yaml
++++ b/Documentation/devicetree/bindings/media/rockchip-rga.yaml
+@@ -25,6 +25,7 @@ properties:
+       - const: rockchip,rk3288-rga
+       - const: rockchip,rk3399-rga
+       - const: rockchip,rk3588-rga3
++      - const: rockchip,rv1106-rga
+       - items:
+           - enum:
+               - rockchip,rk3228-rga

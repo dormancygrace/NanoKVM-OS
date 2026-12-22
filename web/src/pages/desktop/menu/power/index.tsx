@@ -13,25 +13,18 @@ import { MenuTooltip } from '@/components/menu-tooltip.tsx';
 import { MenuTitle } from '@/components/ui/menu.tsx';
 import { Spinner } from '@/components/ui/spinner.tsx';
 
-import { Wol } from '../wol';
 import { PowerLong } from './power-long.tsx';
 import { PowerShort } from './power-short.tsx';
 import { Reset } from './reset.tsx';
 
-// The power of the computer: its ATX buttons (atx) and Wake-on-LAN (wol),
-// whichever the device has and the bar's settings leave on.
 // label, className, placement: the button outside a toolbar, with its title
 // beside the icon (see MenuItem); the disk LED is then shown elsewhere.
 export const Power = ({
-  atx = true,
-  wol = false,
   vertical = false,
   label = false,
   className,
   placement
 }: {
-  atx?: boolean;
-  wol?: boolean;
   vertical?: boolean;
   label?: boolean;
   className?: string;
@@ -60,7 +53,7 @@ export const Power = ({
     <div
       className={clsx(
         'h-[18px] w-[18px]',
-        atx && isPowerOn
+        isPowerOn
           ? 'text-success drop-shadow-[0_0_4px_currentColor]'
           : 'hover:text-fg-strong text-fg'
       )}
@@ -76,15 +69,9 @@ export const Power = ({
       <Divider style={{ margin: '10px 0 15px 0' }} />
 
       <div className="flex flex-col space-y-1">
-        {atx && (
-          <>
-            <Reset isLoading={isLoading} setIsLoading={setIsLoading} />
-            <PowerShort isLoading={isLoading} setIsLoading={setIsLoading} />
-            <PowerLong isLoading={isLoading} setIsLoading={setIsLoading} />
-          </>
-        )}
-        {atx && wol && <Divider style={{ margin: '6px 0' }} />}
-        {wol && <Wol />}
+        <Reset isLoading={isLoading} setIsLoading={setIsLoading} />
+        <PowerShort isLoading={isLoading} setIsLoading={setIsLoading} />
+        <PowerLong isLoading={isLoading} setIsLoading={setIsLoading} />
       </div>
     </div>
   );
@@ -104,7 +91,7 @@ export const Power = ({
   return (
     <div className={clsx('flex shrink-0 items-center', vertical && 'flex-col')}>
       <MenuItem title={t('power.title')} icon={icon} content={content} />
-      {atx && leds && !hddInPanel && (
+      {leds && !hddInPanel && (
         <MenuTooltip title={t('power.hddLed')}>
           <div
             role="img"

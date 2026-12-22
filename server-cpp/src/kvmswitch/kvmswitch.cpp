@@ -1,0 +1,676 @@
+#include "kvmswitch/kvmswitch.hpp"
+
+#include "common/log.hpp"
+#include "common/loop.hpp"
+#include "config/config.hpp"
+#include "input/control.hpp"
+#include "input/hid.hpp"
+#include "input/hid_setup.hpp"
+
+#include <glaze/glaze.hpp>
+
+#include <algorithm>
+#include <cctype>
+#include <cerrno>
+#include <chrono>
+#include <cstring>
+#include <dirent.h>
+#include <format>
+#include <fstream>
+#include <condition_variable>
+#include <mutex>
+#include <thread>
+
+namespace nkos::kvmswitch {
+
+namespace {
+
+using namespace std::chrono_literals;
+using Clock = std::chrono::steady_clock;
+namespace hid = input::hid;
+
+std::mutex setup_mutex;   // one change of the setting at a time
+// One change of where the input goes at a time, shared with a change of the HID transport.
+std::timed_mutex &switch_mutex = hid::transition_mutex();
+std::mutex state_mutex;   // the rest
+Config in_force;
+std::shared_ptr<xh_hk4401::Device> device;
+std::string phase;         // "", "releasing", "switching", "settling"
+std::string last_warning;
+// What the page says of a change made at the switch itself, until the next one asked for here.
+int last_channel = 0;      // the channel last known to be connected, 0: none
+int manual_channel = 0;    // the channel the switch's own buttons chose, 0: the last change was not theirs
+int manual_previous = 0;
+std::string manual_at;     // when, UTC
+// Where the input goes. It is given to a computer only on evidence that came after the last change: the switch's
+// own report of the channel, or a person saying which computer is on the screen.
+int target = 0;            // the channel the input is open towards; 0: none yet
+bool unknown = false;      // which computer is connected is not known: the input stays stopped
+int pending = 0;           // the channel asked for and not established; 0: none
+// Names the hold that is in force: another one with every switch that leaves the computer unknown, so that a
+// confirmation meant for an earlier one is told from one for this.
+std::uint64_t transition = 0;
+// The switch's reports that change something are dealt with on a thread of their own: the device's thread must go
+// on reading, and the work waits for whatever is changing the input now.
+bool reconcile_queued = false;
+bool reconciler_stop = false;
+std::condition_variable reconcile_cv;
+std::thread reconciler;
+
+struct Saved {
+	bool enabled = false;
+	std::string device = "/dev/ttyS2";
+	int variant = 3;
+	int baud = xh_hk4401::default_baud;
+	std::array<std::string, xh_hk4401::max_channels> names;
+	int channels = xh_hk4401::default_channels;
+	std::array<bool, xh_hk4401::max_channels> channelEnabled{true, true, true, true, true, true, true, true};
+	std::array<std::string, xh_hk4401::max_channels> colors;
+	int confirmTimeoutMs = 3000;
+	int settleMinMs = 500;
+	int settleTimeoutMs = 6000;
+};
+
+std::string to_json(const Config &c)
+{
+	Saved s{c.enabled, c.device.device, c.device.variant, c.device.baud, c.names, c.device.channels, c.channel_enabled, c.colors, c.device.confirm_timeout_ms, c.settle_min_ms, c.settle_timeout_ms};
+	std::string out;
+	(void)glz::write<glz::opts{.prettify = true}>(s, out);
+	return out + "\n";
+}
+
+std::shared_ptr<xh_hk4401::Device> current_device()
+{
+	std::lock_guard lock(state_mutex);
+	return device;
+}
+
+void set_phase(const std::string &p)
+{
+	{
+		std::lock_guard lock(state_mutex);
+		phase = p;
+	}
+	if (hooks.status_changed) hooks.status_changed(status_json());
+}
+
+void set_warning(const std::string &w)
+{
+	std::lock_guard lock(state_mutex);
+	last_warning = w;
+}
+
+std::string find_udc_state()
+{
+	if (!udc_state_file.empty()) return udc_state_file;
+	std::string found;
+	if (DIR *d = ::opendir("/sys/class/udc")) {
+		while (dirent *e = ::readdir(d)) {
+			if (e->d_name[0] == '.') continue;
+			found = std::string("/sys/class/udc/") + e->d_name + "/state";
+			break;
+		}
+		::closedir(d);
+	}
+	return found;
+}
+
+// Whether the computer's USB is there on the transport that carries the input.
+std::optional<bool> usb_ready()
+{
+	if (hooks.usb_ready) return hooks.usb_ready();
+	if (auto link = input::hid_setup::link()) {
+		// What the chip says after it is asked now: an answer from before the switch says nothing of this computer.
+		auto before = link->status().info_samples;
+		link->poll_now();
+		auto until = Clock::now() + 700ms;
+		for (;;) {
+			auto s = link->status();
+			if (s.info_samples > before) return s.state == input::ch9329::State::ready && s.info_known && s.info.usb_connected;
+			if (Clock::now() >= until || loop::stopping()) return std::nullopt;
+			std::this_thread::sleep_for(20ms);
+		}
+	}
+	std::string path = find_udc_state();
+	if (path.empty()) return std::nullopt;
+	std::ifstream in(path);
+	std::string state;
+	if (!(in >> state)) return std::nullopt;
+	return state == "configured";
+}
+
+// Step 9: the least time first, then until the USB is there or the limit is over. false: it did not come.
+bool settle(const Config &c)
+{
+	auto start = Clock::now();
+	auto least = start + std::chrono::milliseconds(c.settle_min_ms), limit = start + std::chrono::milliseconds(c.settle_timeout_ms);
+	while (Clock::now() < least && !loop::stopping()) std::this_thread::sleep_for(20ms);
+	for (;;) {
+		auto ready = usb_ready();
+		// A state that cannot be read is not a computer that is there.
+		if (ready && *ready) return true;
+		if (Clock::now() >= limit || loop::stopping()) return false;
+		std::this_thread::sleep_for(50ms);
+	}
+}
+
+// Steps 1 to 4. Step 12 is the owner's (InputOwner): the input comes back only when the computer is known.
+void stop_input(const char *why)
+{
+	hid::block_input(true);
+	input::control::cancel_operation(why);
+	if (hooks.revoke_input) hooks.revoke_input();
+	hid::barrier();
+}
+
+// Whoever holds switch_mutex and has stopped the input: at its end the input is open exactly when the computer it
+// goes to is known.
+struct InputOwner {
+	~InputOwner()
+	{
+		bool hold;
+		{
+			std::lock_guard lock(state_mutex);
+			hold = unknown;
+		}
+		hid::block_input(hold);
+	}
+};
+
+// Steps 9 to 11 on the computer that is now connected; the warning for what did not work.
+std::string arrive(const Config &c, bool &usb)
+{
+	std::string warning;
+	set_phase("settling");
+	usb = settle(c);
+	if (!usb) warning = "the new computer's USB did not come up within " + std::to_string(c.settle_timeout_ms) + " ms";
+	// All up on the new computer. A release that cannot be written yet stays owed and is written by the writers
+	// when the computer takes it.
+	if (auto e = hid::release_all_wait(3s); !e.empty() && usb) warning = "the keys could not be released on the new computer yet: " + e;
+	hid::barrier();
+	return warning;
+}
+
+// Which computer is connected is not known from here on: the input stays stopped (InputOwner sees to it), under a
+// new name. asked: the channel that was asked for, 0 when none applies.
+void hold_input(int asked)
+{
+	std::lock_guard lock(state_mutex);
+	unknown = true;
+	pending = asked;
+	transition++;
+}
+
+// The switch's own buttons chose channel: for the page and the journal.
+void note_manual(const Config &c, int channel)
+{
+	int previous;
+	{
+		std::lock_guard lock(state_mutex);
+		previous = last_channel;
+		last_channel = channel;
+		manual_channel = channel;
+		manual_previous = previous;
+		manual_at = std::format("{:%FT%TZ}", std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now()));
+	}
+	log::info("XH-HK4401: channel {} was selected at the switch", channel);
+	if (hooks.changed_at_switch) {
+		auto at = static_cast<std::size_t>(channel - 1);
+		hooks.changed_at_switch(channel, previous, at < c.names.size() ? c.names[at] : std::string());
+	}
+}
+
+// The channel the switch itself says it is on now, 0 when it has not said since the last command.
+int reported_channel(const std::shared_ptr<xh_hk4401::Device> &d)
+{
+	if (!d) return 0;
+	auto s = d->status();
+	return s.confirmed ? s.channel : 0;
+}
+
+// The input is stopped and channel is where the switch is: settles on it, and on whatever the switch's buttons
+// choose meanwhile (a press during the settling is one more change, not lost), then gives the input to the channel
+// it ended on. Returns that channel; 0 when the switch was still on another channel after the last round: nothing
+// is settled then, the input stays stopped, and its next report is settled on in turn. Under switch_mutex.
+int settle_on(const Config &c, const std::shared_ptr<xh_hk4401::Device> &d, int channel, bool &usb, std::string &warning)
+{
+	for (int round = 0;; round++) {
+		// From here the computer is another one, or not known to be the same.
+		hid::forget_target();
+		warning = arrive(c, usb);
+		int now = reported_channel(d);
+		if (!now || now == channel) break;
+		note_manual(c, now);
+		if (round >= 4 || loop::stopping()) {
+			hold_input(0);
+			warning = "the switch went on changing its channel";
+			return 0;
+		}
+		channel = now;
+	}
+	{
+		std::lock_guard lock(state_mutex);
+		target = channel;
+		last_channel = channel;
+		unknown = false;
+		pending = 0;
+	}
+	return channel;
+}
+
+// The switch said a channel that is not where the input goes: its buttons were used, or it answers late to a
+// command that had given up, or it speaks for the first time.
+void reconcile()
+{
+	std::unique_lock busy(switch_mutex);
+	Config c;
+	std::shared_ptr<xh_hk4401::Device> d;
+	int was, asked;
+	bool held;
+	{
+		std::lock_guard lock(state_mutex);
+		c = in_force;
+		d = device;
+		was = target;
+		asked = pending;
+		held = unknown;
+	}
+	int channel = reported_channel(d);
+	// Whatever held switch_mutex before has dealt with it.
+	if (!channel || (!held && channel == was)) return;
+	if (!held && was == 0) {
+		log::info("XH-HK4401: channel {} is active", channel);
+	} else if (held && channel == asked) {
+		log::info("XH-HK4401: channel {} is reported after all", channel);
+	} else if (held && channel == was) {
+		log::info("XH-HK4401: it stayed on channel {}", channel);
+	} else {
+		note_manual(c, channel);
+	}
+	stop_input("the computer was switched");
+	InputOwner owner;
+	// What the old computer holds cannot be released any more; nothing known of it applies to this one.
+	bool usb = false;
+	std::string warning;
+	settle_on(c, d, channel, usb, warning);
+	if (!warning.empty()) log::warn("XH-HK4401: {}", warning);
+	set_warning(warning);
+	set_phase("");
+}
+// (a round that did not settle leaves the input held; the report that follows starts the next)
+
+void reconciler_run()
+{
+	std::unique_lock lock(state_mutex);
+	for (;;) {
+		reconcile_cv.wait(lock, [] { return reconcile_queued || reconciler_stop; });
+		if (reconciler_stop) return;
+		reconcile_queued = false;
+		lock.unlock();
+		reconcile();
+		lock.lock();
+	}
+}
+
+// Every report of the switch, on the device's thread: nothing to do while it says what is already so.
+void on_report(int channel)
+{
+	std::lock_guard lock(state_mutex);
+	if ((!unknown && channel == target) || reconciler_stop) return;
+	if (!reconciler.joinable()) reconciler = std::thread(reconciler_run);
+	reconcile_queued = true;
+	reconcile_cv.notify_one();
+}
+
+void stop_reconciler()
+{
+	std::thread t;
+	{
+		std::lock_guard lock(state_mutex);
+		reconciler_stop = true;
+		t = std::move(reconciler);
+	}
+	reconcile_cv.notify_all();
+	if (t.joinable()) t.join();
+	std::lock_guard lock(state_mutex);
+	reconciler_stop = false;
+	reconcile_queued = false;
+}
+
+std::shared_ptr<xh_hk4401::Device> make_device(const xh_hk4401::Settings &settings)
+{
+	xh_hk4401::Events events;
+	events.report = [](int channel) { on_report(channel); };
+	events.status = [] {
+		if (hooks.status_changed) hooks.status_changed(status_json());
+	};
+	return std::make_shared<xh_hk4401::Device>(settings, std::move(events));
+}
+
+void set_in_force(const Config &c, std::shared_ptr<xh_hk4401::Device> d)
+{
+	std::lock_guard lock(state_mutex);
+	in_force = c;
+	device = std::move(d);
+}
+
+bool save(const Config &c, std::string &error)
+{
+	if (config::atomic_write(config_file, to_json(c), 0644)) return true;
+	error = std::string("could not save the KVM switch setting: ") + std::strerror(errno);
+	return false;
+}
+
+} // namespace
+
+std::string validate(const Config &c)
+{
+	for (const auto &name : c.names) {
+		if (name.size() > 32) return "a channel name is 32 bytes at most";
+		for (unsigned char ch : name)
+			if (ch < 0x20 || ch == 0x7f) return "a channel name has no control characters";
+	}
+	for (const auto &color : c.colors) {
+		if (color.empty()) continue;
+		if (color.size() != 7 || color[0] != '#' ||
+		    !std::all_of(color.begin() + 1, color.end(), [](unsigned char ch) { return std::isxdigit(ch) != 0; }))
+			return "a channel colour is written as #rrggbb";
+	}
+	if (c.settle_min_ms < 0 || c.settle_min_ms > 10000) return "the least settling time is 0 to 10000 ms";
+	if (c.settle_timeout_ms < c.settle_min_ms || c.settle_timeout_ms > 60000) return "the settling limit is the least settling time to 60000 ms";
+	// A switch that is off need not have usable settings yet, but what is saved is checked all the same.
+	return xh_hk4401::validate(c.device);
+}
+
+Config load(std::string *error)
+{
+	if (error) error->clear();
+	std::ifstream in(config_file, std::ios::binary);
+	if (!in) return {};
+	std::string text((std::istreambuf_iterator<char>(in)), {});
+	Saved s;
+	if (glz::read<glz::opts{.error_on_unknown_keys = false}>(s, text)) {
+		if (error) *error = config_file + ": not valid JSON";
+		return {};
+	}
+	Config c;
+	c.enabled = s.enabled;
+	c.device.device = s.device;
+	c.device.variant = s.variant;
+	c.device.baud = s.baud;
+	c.device.confirm_timeout_ms = s.confirmTimeoutMs;
+	c.names = s.names;
+	c.device.channels = s.channels;
+	c.channel_enabled = s.channelEnabled;
+	c.colors = s.colors;
+	c.settle_min_ms = s.settleMinMs;
+	c.settle_timeout_ms = s.settleTimeoutMs;
+	if (auto e = validate(c); !e.empty()) {
+		if (error) *error = config_file + ": " + e;
+		return {};
+	}
+	return c;
+}
+
+Config current()
+{
+	std::lock_guard lock(state_mutex);
+	return in_force;
+}
+
+void start()
+{
+	std::lock_guard lock(setup_mutex);
+	std::string error;
+	Config c = load(&error);
+	if (!error.empty()) log::error("KVM switch setting ignored: {}", error);
+	if (!c.enabled) return set_in_force(c, nullptr);
+	auto d = make_device(c.device);
+	if (auto e = d->start(); !e.empty()) log::error("XH-HK4401: {}", e);
+	set_in_force(c, d);
+}
+
+void stop()
+{
+	std::lock_guard lock(setup_mutex);
+	auto d = current_device();
+	if (d) d->stop();
+	stop_reconciler();
+	if (!d) return;
+	set_in_force(current(), nullptr);
+}
+
+std::string apply(const Config &next)
+{
+	if (auto e = validate(next); !e.empty()) return e;
+	std::lock_guard lock(setup_mutex);
+	// Not while the computers are being switched.
+	std::unique_lock quiet(switch_mutex, 15s);
+	if (!quiet) return "the KVM switch is busy with another change";
+	Config old = current();
+	auto old_device = current_device();
+	if (next == old) return "";
+	bool device_changes = next.enabled != old.enabled || !(next.device == old.device);
+	std::string error;
+	if (!device_changes) {
+		// Names and times only.
+		if (!save(next, error)) return error;
+		set_in_force(next, old_device);
+		if (hooks.status_changed) hooks.status_changed(status_json());
+		return "";
+	}
+	bool same_port = old_device && next.enabled && old.device.device == next.device.device;
+	if (next.enabled && !same_port)
+		if (auto conflict = system::serial_ports::conflict(next.device.device); !conflict.empty()) return conflict;
+	auto restore = [&] {
+		if (!same_port) return;
+		auto again = make_device(old.device);
+		if (auto e = again->start(); !e.empty()) log::error("XH-HK4401: {}", e);
+		set_in_force(old, again);
+	};
+	if (same_port) {
+		old_device->stop();
+		old_device.reset();
+		set_in_force(old, nullptr);
+	}
+	std::shared_ptr<xh_hk4401::Device> next_device;
+	if (next.enabled) {
+		next_device = make_device(next.device);
+		if (auto e = next_device->start(); !e.empty()) {
+			restore();
+			return e;
+		}
+	}
+	if (!save(next, error)) {
+		if (next_device) next_device->stop();
+		restore();
+		return error;
+	}
+	set_in_force(next, next_device);
+	if (old_device) old_device->stop();
+	bool held;
+	{
+		// The reader of the switch starts again; what was known of its channel does not carry over. A hold of
+		// the input does, while there is a switch: a changed setting is no evidence of which computer is
+		// connected, so the hold stays (under a new name, for a pending channel the new setting still has)
+		// until the switch reports or a person confirms. Turning the switch off ends it: nothing is in front
+		// of the computer any more.
+		std::lock_guard lock(state_mutex);
+		target = 0;
+		last_channel = 0;
+		manual_channel = 0;
+		unknown = unknown && next.enabled;
+		if (unknown) transition++;
+		if (!unknown || pending > next.device.channels) pending = 0;
+		held = unknown;
+	}
+	hid::block_input(held);
+	set_warning("");
+	if (hooks.status_changed) hooks.status_changed(status_json());
+	return "";
+}
+
+std::string select(int channel, bool force, Outcome *outcome)
+{
+	Outcome local;
+	Outcome &out = outcome ? *outcome : local;
+	out = {};
+	// A moment's wait: a report that is being looked at and changes nothing holds this no longer.
+	std::unique_lock busy(switch_mutex, 150ms);
+	if (!busy) return "the KVM switch is busy with another change";
+	// The setting and the device of one moment: a change of the setting waits for switch_mutex.
+	Config c = current();
+	auto d = current_device();
+	if (channel < 1 || channel > c.device.channels) return "the KVM switch has channels 1 to " + std::to_string(c.device.channels);
+	if (!c.channel_enabled[static_cast<std::size_t>(channel - 1)]) return "channel " + std::to_string(channel) + " is turned off";
+	if (!d) return "the KVM switch is not enabled";
+	struct Done {
+		~Done() { set_phase(""); }
+	} done;
+	set_warning("");
+
+	// Steps 1 to 6.
+	set_phase("releasing");
+	stop_input("the computer is being switched");
+	InputOwner owner;
+	if (auto e = hid::release_all_wait(3s); !e.empty()) {
+		if (!force)
+			return "the keys and buttons held on the current computer could not be released (" + e + "); it was not switched away from";
+		log::warn("KVM switch forced although the release failed: {}", e);
+	}
+	// Steps 7 and 8.
+	set_phase("switching");
+	std::string error;
+	auto result = d->select(channel, error);
+	if (result == xh_hk4401::Result::not_sent) return error;
+	out.switched = true;
+	{
+		// Asked for here: what the switch's buttons did before is no longer the news. Until something says where
+		// the switch is, the computer is not known.
+		std::lock_guard lock(state_mutex);
+		manual_channel = 0;
+	}
+	hold_input(channel);
+	hid::forget_target();
+	bool usb = false;
+	if (result == xh_hk4401::Result::no_report) {
+		auto s = d->status();
+		if (s.confirmed && s.channel == channel) {
+			// Its report came as the wait ended.
+			result = xh_hk4401::Result::confirmed;
+		} else {
+			// The command went out and the switch did not say that it followed. A report of another channel that
+			// came during the wait proves nothing (the unit may have been on its way): the input stays stopped
+			// until a report that comes after the wait says where it is, or a person does.
+			set_warning(error);
+			log::warn("XH-HK4401: {}", error);
+			return error + "; which computer is connected is not known, and the input is stopped until the switch reports or the computer is confirmed";
+		}
+	}
+	if (result == xh_hk4401::Result::unconfirmed) {
+		// This variant never says that it followed: a person has to.
+		out.needs_confirmation = true;
+		out.warning = error + "; the input is stopped until the computer on the screen is confirmed";
+		set_warning(out.warning);
+		log::warn("XH-HK4401: channel {}: {}", channel, out.warning);
+		return "";
+	}
+	// Steps 9 to 12, on the channel the switch reported.
+	int final = settle_on(c, d, channel, usb, out.warning);
+	out.usb_ready = usb;
+	if (!final) {
+		error = "channel " + std::to_string(channel) + " was selected, but " + out.warning + "; the input is stopped until it reports where it is or the computer is confirmed";
+		set_warning(error);
+		log::warn("XH-HK4401: {}", error);
+		return error;
+	}
+	if (final != channel) {
+		// Its buttons were used while the computer settled: what was asked for is not what is connected.
+		error = "channel " + std::to_string(channel) + " was selected, and then channel " + std::to_string(final) + " at the switch itself";
+		set_warning(error);
+		log::warn("XH-HK4401: {}", error);
+		return error;
+	}
+	out.confirmed = true;
+	set_warning(out.warning);
+	if (!out.warning.empty()) log::warn("XH-HK4401: channel {}: {}", channel, out.warning);
+	else log::info("XH-HK4401: switched to channel {}", channel);
+	return "";
+}
+
+std::string confirm(int channel, std::uint64_t id)
+{
+	std::unique_lock busy(switch_mutex, std::try_to_lock);
+	if (!busy) return "the KVM switch is busy with another change";
+	Config c = current();
+	auto d = current_device();
+	if (!d) return "the KVM switch is not enabled";
+	if (channel < 1 || channel > c.device.channels) return "the KVM switch has channels 1 to " + std::to_string(c.device.channels);
+	{
+		std::lock_guard lock(state_mutex);
+		if (!unknown) return "the connected computer is known; there is nothing to confirm";
+		// A question answered late: the switch was told something else since.
+		if (id != transition) return "the switch was changed again since that question; look at the screen and confirm once more";
+	}
+	struct Done {
+		~Done() { set_phase(""); }
+	} done;
+	stop_input("the computer was switched");
+	InputOwner owner;
+	bool usb = false;
+	std::string warning;
+	int final = settle_on(c, d, channel, usb, warning);
+	if (final && final != channel) warning = "channel " + std::to_string(final) + " was selected at the switch itself meanwhile";
+	set_warning(warning);
+	if (!warning.empty()) log::warn("XH-HK4401: channel {}: {}", final, warning);
+	return "";
+}
+
+std::string status_json()
+{
+	Config c;
+	std::shared_ptr<xh_hk4401::Device> d;
+	std::string now, warning, manual = "null";
+	int input_to = 0, asked = 0;
+	bool held = false;
+	std::uint64_t id = 0;
+	{
+		std::lock_guard lock(state_mutex);
+		id = transition;
+		input_to = target;
+		asked = pending;
+		held = unknown;
+		if (manual_channel)
+			manual = std::format(R"({{"channel":{},"previous":{},"at":"{}"}})", manual_channel, manual_previous, manual_at);
+		c = in_force;
+		d = device;
+		now = phase;
+		warning = last_warning;
+	}
+	auto quote = [](const std::string &s) {
+		std::string out;
+		(void)glz::write_json(s, out);
+		return out;
+	};
+	xh_hk4401::Status s;
+	if (d) s = d->status();
+	std::string names, enabled, colors;
+	for (int i = 0; i < c.device.channels; i++) {
+		auto at = static_cast<std::size_t>(i);
+		names += (i ? "," : "") + quote(c.names[at]);
+		enabled += std::string(i ? "," : "") + (c.channel_enabled[at] ? "true" : "false");
+		colors += (i ? "," : "") + quote(c.colors[at]);
+	}
+	std::string video = "null";
+	if (hooks.video_signal)
+		if (auto v = hooks.video_signal()) video = *v ? "true" : "false";
+	return std::format(R"({{"enabled":{},"device":{},"variant":{},"baud":{},"confirmTimeoutMs":{},"settleMinMs":{},"settleTimeoutMs":{},)"
+	                   R"("names":[{}],"channelEnabled":[{}],"colors":[{}],"manual":{},"channels":{},"link":{},"lastError":{},"channel":{},"confirmed":{},"requested":{},"switching":{},)"
+	                   R"("warning":{},"confirms":{},"videoSignal":{},"target":{},"inputHeld":{},"pending":{},"pendingId":{}}})",
+	                   c.enabled, quote(c.device.device), c.device.variant, c.device.baud, c.device.confirm_timeout_ms, c.settle_min_ms,
+	                   c.settle_timeout_ms, names, enabled, colors, manual, c.device.channels, quote(xh_hk4401::link_name(s.link)), quote(s.last_error),
+	                   s.channel, s.confirmed, s.requested, quote(now), quote(warning),
+	                   xh_hk4401::reports_periodically(static_cast<xh_hk4401::Variant>(c.device.variant)), video, held ? 0 : input_to, held, held ? asked : 0, held ? id : 0);
+}
+
+} // namespace nkos::kvmswitch

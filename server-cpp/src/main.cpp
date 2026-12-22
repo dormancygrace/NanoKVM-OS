@@ -19,6 +19,8 @@
 #include "http/server.hpp"
 #include "http/static_files.hpp"
 #include "input/hid.hpp"
+#include "input/hid_setup.hpp"
+#include "kvmswitch/kvmswitch.hpp"
 #include "network/network.hpp"
 #include "input/keyboard_routes.hpp"
 #include "input/region.hpp"
@@ -39,7 +41,9 @@
 #include "system/live_status.hpp"
 #include "system/time_settings.hpp"
 #include "system/scripts.hpp"
+#include "extensions/netsvc.hpp"
 #include "system/serial_console.hpp"
+#include "system/serial_ports.hpp"
 #include "usb/host_sensors.hpp"
 #include "system/startpriority.hpp"
 #include "system/ssh_keys.hpp"
@@ -221,6 +225,8 @@ int main(int argc, char **argv)
 	auth::add_routes(router);
 	video::add_routes(router);
 	input::ws::add_routes(router);
+	input::hid_setup::add_routes(router);
+	kvmswitch::add_routes(router);
 	system::failsafe::add_routes(router);
 	system::atx::add_routes(router);
 	system::add_live_status_route(router);
@@ -244,6 +250,7 @@ int main(int argc, char **argv)
 	system::terminal::add_routes(router);
 	system::scripts::add_routes(router);
 	system::serial_console::add_routes(router);
+	system::serial_ports::add_routes(router);
 	video::preview::add_routes(router);
 	video::screen_text::add_routes(router);
 	video::watermark::add_routes(router);
@@ -328,7 +335,18 @@ int main(int argc, char **argv)
 		// video memory of this boot, and it must be the saved one after an installation or a write by anything but
 		// this server. Programming can take a while (device thread).
 		if (!system::failsafe::video_disabled()) video::monitor::start(video::hdmi::disabled(), restart_after_monitor_fit);
+		// The serial port of the UPS driver first: the driver already runs when the server starts.
+		extensions::netsvc::claim_serial_ports();
 		input::hid::start();
+		// The saved HID transport (the USB gadget unless a CH9329 is set), before anything sends input.
+		input::hid_setup::start();
+		kvmswitch::hooks.revoke_input = [] { input::ws::revoke_all_input(); };
+		kvmswitch::hooks.status_changed = [](const std::string &json) { input::ws::publish("kvm-switch", json); };
+		kvmswitch::hooks.changed_at_switch = [](int channel, int previous, const std::string &name) {
+			system::journal::action("action.kvm-switch-manual",
+			                        {{"channel", std::to_string(channel)}, {"previous", previous ? std::to_string(previous) : "?"}, {"name", name}}, "");
+		};
+		kvmswitch::start();
 		ai::start();
 		input::jiggler::start();
 		system::atx::start();
@@ -351,6 +369,8 @@ int main(int argc, char **argv)
 	video::webrtc::cleanup();
 	system::atx::stop();
 	input::jiggler::stop();
+	kvmswitch::stop();
+	input::hid_setup::stop();
 	input::hid::stop();
 	video::vision::deinit();
 	system::logs::flush();

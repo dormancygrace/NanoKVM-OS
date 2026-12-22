@@ -14,7 +14,9 @@ export function attachSerial(
   element: HTMLElement,
   query: string,
   wakeHost: boolean,
-  text: { reconnecting: string; disconnected: string; takenOver: string }
+  text: { reconnecting: string; disconnected: string; takenOver: string },
+  // the server would not open the port (another function has it, or it is gone)
+  onRefused?: () => void
 ) {
   const { terminal } = engine;
   let socket: WebSocket | null = null;
@@ -87,7 +89,7 @@ export function attachSerial(
       ready = !resume;
       if (ready && wakeHost) send('\r');
     };
-    const disconnected = (code?: number) => {
+    const disconnected = (code?: number, reason?: string) => {
       if (disposed || socket !== ws) return;
       ready = false;
       socket = null;
@@ -103,6 +105,7 @@ export function attachSerial(
         storeSerialResume('');
         notice(text.disconnected);
         onEnter = reconnect;
+        if (reason === 'serial terminal could not open') onRefused?.();
       } else {
         if (code === 4404) {
           storeSerialResume('');
@@ -137,7 +140,7 @@ export function attachSerial(
       }
       sendSize();
     };
-    ws.onclose = (event) => disconnected(event.code);
+    ws.onclose = (event) => disconnected(event.code, event.reason);
   }
 
   const input = engine.onData((data) => send(data));

@@ -42,6 +42,7 @@ import { Fullscreen } from './fullscreen';
 import { HostOsControl } from './host-os-control.tsx';
 import { Keyboard } from './keyboard';
 import { CtrlAltDel } from './keyboard/ctrl-alt-del.tsx';
+import { KvmChannels } from './kvm-channels.tsx';
 import { Mouse } from './mouse';
 import { Collapse, Expand } from './operations';
 import { OverviewLink } from './overview.tsx';
@@ -427,6 +428,7 @@ export const Menu = () => {
               )}
             >
               {renderMenuItems(phoneBar)}
+              {canOperate && <KvmChannels vertical={side} />}
             </div>
             {showHostLedStatus && (
               <div className={clsx('flex shrink-0', side ? 'h-12' : 'h-9')}>
@@ -533,6 +535,7 @@ export const Menu = () => {
                 <div className="nanokvm-mobile-menu-rail flex min-w-0 items-center overflow-x-auto *:shrink-0">
                   {renderMenuItems('desktop')}
                 </div>
+                {canOperate && <KvmChannels />}
                 <Divider type="vertical" className="shrink-0" />
                 {isEnabled('theme') && <ThemeToggle bar />}
                 <Settings />

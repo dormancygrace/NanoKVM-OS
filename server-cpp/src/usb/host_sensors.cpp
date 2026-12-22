@@ -143,7 +143,7 @@ std::optional<std::function<void()>> claim_port()
 {
 	std::promise<std::optional<std::function<void()>>> claimed;
 	auto f = claimed.get_future();
-	loop::post([&claimed] { claimed.set_value(system::serial_terminal::claim_serial_port(serial_device)); });
+	loop::post([&claimed] { claimed.set_value(system::serial_terminal::claim_serial_port(serial_device, "the host sensors")); });
 	return f.get();
 }
 

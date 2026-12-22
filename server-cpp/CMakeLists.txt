@@ -193,8 +193,16 @@ add_executable(NanoKVM-Server
   src/http/upload.cpp
   src/http/router.cpp
   src/http/static_files.cpp
+  src/kvmswitch/kvmswitch.cpp
+  src/kvmswitch/kvmswitch_routes.cpp
+  src/kvmswitch/xh_hk4401.cpp
+  src/kvmswitch/xh_hk4401_proto.cpp
+  src/input/ch9329.cpp
+  src/input/ch9329_proto.cpp
   src/input/control.cpp
   src/input/hid.cpp
+  src/input/hid_setup.cpp
+  src/input/hid_setup_routes.cpp
   src/input/jiggler.cpp
   src/input/keyboard_routes.cpp
   src/input/media_keys.cpp
@@ -235,6 +243,7 @@ add_executable(NanoKVM-Server
   src/system/live_status.cpp
   src/system/time_settings.cpp
   src/system/serial_exchange.cpp
+  src/system/serial_ports.cpp
   src/system/serial_terminal.cpp
   src/system/serial_console.cpp
   src/system/terminal.cpp

@@ -317,7 +317,7 @@ Exchange exchange(const std::string &send, std::chrono::milliseconds wait, std::
 	// on the loop thread.
 	auto claimed = std::make_shared<std::promise<std::optional<std::function<void()>>>>();
 	auto future = claimed->get_future();
-	loop::post([claimed] { claimed->set_value(serial_terminal::claim_serial_port(device)); });
+	loop::post([claimed] { claimed->set_value(serial_terminal::claim_serial_port(device, "the serial console check")); });
 	auto release = future.get();
 	if (!release) return {"busy", {}, {}, false};
 	Exchange out;
@@ -353,7 +353,7 @@ void add_routes(http::Router &router)
 	router.add("POST", "/api/vm/serial-console/test", auth::guarded([](http::Request &req, http::Response &res) {
 		// The lease covers the probe, the restoration of the line settings included: a terminal session or a
 		// second probe waits for it.
-		auto release = serial_terminal::claim_serial_port(device);
+		auto release = serial_terminal::claim_serial_port(device, "the serial console test");
 		if (!release) return api::ok(res, TestRsp{false, "busy", std::nullopt});
 		http::defer(req, res, [release = *release](http::Response &out) {
 			auto [state, text] = probe_fd();

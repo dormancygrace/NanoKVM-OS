@@ -537,9 +537,10 @@ void add_keyboard_routes(http::Router &router)
 	// What the USB profile can send: the keyboard's largest key usage and whether the media and system keys exist.
 	router.add("GET", "/api/hid/capabilities", auth::guarded([](http::Request &, http::Response &res) {
 		auto c = hid::capabilities();
-		api::send(res, 0, "success",
-		          std::format(R"({{"keyboard":{},"keyboardMaxUsage":{},"mediaKeys":{},"keyboardProtocol":{}}})", c.keyboard,
-		                      c.keyboard_max_usage, c.media, api::quote(c.keyboard_protocol)));
+		// The event's fields (the transport and what it carries), and the keyboard's HID protocol.
+		std::string json = hid::capabilities_json(c);
+		json.pop_back();
+		api::send(res, 0, "success", json + ",\"keyboardProtocol\":" + api::quote(c.keyboard_protocol) + "}");
 	}, auth::viewer_guard()));
 
 	router.add("POST", "/api/hid/host-os", auth::guarded([](http::Request &req, http::Response &res) {
@@ -567,10 +568,12 @@ void add_keyboard_routes(http::Router &router)
 		if (!tap)
 			return api::err(res, -2, std::format("key \"{}\" is unavailable for the current host OS profile", *name));
 		auto capabilities = hid::capabilities();
+		bool gadget = capabilities.backend == "gadget";
 		if (tap->keyboard && !capabilities.keyboard)
-			return api::err(res, -2, "the USB keyboard is disabled");
-		if (!tap->keyboard && !capabilities.media)
-			return api::err(res, -2, "media and power keys need the absolute pointer of the normal USB profile: turn on the absolute pointer in Settings > USB (the legacy firmware compatibility mode has no such keys)");
+			return api::err(res, -2, gadget ? "the USB keyboard is disabled" : "the HID backend has no keyboard now");
+		if (!tap->keyboard && !capabilities.media && !capabilities.system)
+			return api::err(res, -2, gadget ? "media and power keys need the absolute pointer of the normal USB profile: turn on the absolute pointer in Settings > USB (the legacy firmware compatibility mode has no such keys)"
+			                                : "the HID backend has no media or power keys in its current mode");
 		auto run = std::make_shared<KeyRun>();
 		run->final_release = tap->up;
 		run->steps = {{std::move(tap->down), tap->default_hold.value_or(sequence_hold)}, {std::move(tap->up)}};

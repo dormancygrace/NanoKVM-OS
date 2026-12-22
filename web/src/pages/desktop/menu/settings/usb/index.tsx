@@ -27,6 +27,7 @@ import type {
   UsbRole,
   UsbStatus
 } from '@/lib/usb-composition.ts';
+import { useUsbInput } from '@/hooks/useUsbInput.ts';
 import { confirmAction } from '@/components/ui/confirm.ts';
 import { Panel, SettingRow } from '@/components/ui/settings.tsx';
 
@@ -55,6 +56,8 @@ const roleOfMode: Record<UsbModeChoice, UsbRole> = {
 // is changed in Settings > USB > Mode.
 export const Usb = ({ part, withMode = true }: { part: UsbPart; withMode?: boolean }) => {
   const { t } = useTranslation();
+  // The keyboard and mouse of the gadget carry nothing while a CH9329 is the input's transport.
+  const usbInput = useUsbInput();
   const [status, setStatus] = useState<UsbStatus>();
   const [draft, setDraft] = useState<UsbComposition>();
   const [selection, setSelection] = useState('custom');
@@ -357,6 +360,9 @@ export const Usb = ({ part, withMode = true }: { part: UsbPart; withMode?: boole
         />
       )}
       {notGadget && <Alert type="info" showIcon message={t('settings.usb.role.notGadget')} />}
+      {usbInput.backend === 'ch9329' && (
+        <Alert type="info" showIcon message={t('settings.usb.inputThroughCh9329')} />
+      )}
       {withMode && part === 'composition' && status?.costs.printer && (
         <PrinterJobs enabled={role === 'gadget' && !!status.printer} />
       )}

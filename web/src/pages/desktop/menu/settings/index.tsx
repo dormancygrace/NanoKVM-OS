@@ -14,10 +14,12 @@ import clsx from 'clsx';
 import { useAtom, useAtomValue, useSetAtom } from 'jotai';
 import {
   ArrowLeftIcon,
+  ArrowLeftRightIcon,
   BatteryChargingIcon,
   BellIcon,
   BluetoothIcon,
   BotIcon,
+  CableIcon,
   CastIcon,
   ChevronRightIcon,
   ClockIcon,
@@ -29,6 +31,7 @@ import {
   InfoIcon,
   LayersIcon,
   LayoutDashboardIcon,
+  ListIcon,
   LockIcon,
   MemoryStickIcon,
   MessageSquareIcon,
@@ -143,6 +146,12 @@ const Recovery = lazyPage(() =>
   import('./recovery').then((module) => ({ default: module.Recovery }))
 );
 const Updates = lazyPage(() => import('./updates').then((module) => ({ default: module.Updates })));
+const KvmSwitchConnection = lazyPage(() =>
+  import('./kvm-switch/connection').then((module) => ({ default: module.KvmSwitchConnection }))
+);
+const KvmSwitchChannels = lazyPage(() =>
+  import('./kvm-switch/channels').then((module) => ({ default: module.KvmSwitchChannels }))
+);
 const Usb = lazyPage(() => import('./usb').then((module) => ({ default: module.Usb })));
 const VideoSettings = lazyPage(() =>
   import('./video').then((module) => ({ default: module.VideoSettings }))
@@ -224,6 +233,7 @@ const menuIcons: Record<string, ReactNode> = {
   bell: <BellIcon size={16} />,
   bluetooth: <BluetoothIcon size={16} />,
   bot: <BotIcon size={16} />,
+  cable: <CableIcon size={16} />,
   cast: <CastIcon size={16} />,
   clock: <ClockIcon size={16} />,
   dashboard: <LayoutDashboardIcon size={16} />,
@@ -233,7 +243,9 @@ const menuIcons: Record<string, ReactNode> = {
   folder: <FolderOpenIcon size={16} />,
   camera: <WebcamIcon size={16} />,
   info: <InfoIcon size={16} />,
+  'kvm-switch': <ArrowLeftRightIcon size={16} />,
   layers: <LayersIcon size={16} />,
+  list: <ListIcon size={16} />,
   lock: <LockIcon size={16} />,
   memory: <MemoryStickIcon size={16} />,
   message: <MessageSquareIcon size={16} />,
@@ -433,6 +445,9 @@ export const Settings = ({
         usb: null,
         'usb-composition': <Usb part="composition" />,
         'usb-identity': usbGadget ? <Usb part="identity" /> : undefined,
+        kvmswitch: null,
+        'kvmswitch-connection': <KvmSwitchConnection />,
+        'kvmswitch-channels': <KvmSwitchChannels />,
         network: null,
         'network-general': <Network />,
         'network-wifi': hasWifi ? <WifiSettings /> : undefined,

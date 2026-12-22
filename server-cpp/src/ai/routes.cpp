@@ -118,6 +118,8 @@ struct GadgetHid : HidSink {
 		// Known not to have reached the computer: nothing of this report was sent (the error names the device and
 		// the step that timed out).
 		case hid::Outcome::not_read: return HidWrite::not_read;
+		// The HID transport has no such key, button or wheel: nothing was sent (the error says what is missing).
+		case hid::Outcome::unsupported: return HidWrite::off;
 		default: return HidWrite::failed;
 		}
 	}
@@ -135,6 +137,8 @@ struct GadgetHid : HidSink {
 		push(d, std::move(r));
 		if (future.get()) return true;
 		if (!failure->what.empty()) error = failure->what;
+		else if (hid::backend())
+			error = "write to the external HID transport failed";
 		else
 			error = d == HidDevice::keyboard   ? "write /dev/hidg0 failed"
 			        : d == HidDevice::relative ? "write /dev/hidg1 failed"

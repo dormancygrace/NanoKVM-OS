@@ -36,6 +36,7 @@ import { CaptureStatusOverlay, useCaptureStatus } from './capture-status';
 import { CapturePaused } from './capture-status/paused';
 import { ControlNotice } from './control.tsx';
 import { Keyboard } from './keyboard';
+import { KvmSwitchFrame } from './kvm-switch-frame.tsx';
 import { Menu } from './menu';
 import { Mouse } from './mouse';
 import { Screen } from './screen';
@@ -526,6 +527,7 @@ export const Desktop = () => {
                       className="pointer-events-none absolute inset-0 z-10 bg-black"
                     />
                   )}
+                  <KvmSwitchFrame />
                   {captureEnabled ? (
                     <CaptureStatusOverlay status={captureStatus} />
                   ) : (

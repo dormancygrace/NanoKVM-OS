@@ -1,0 +1,52 @@
+import type { TFunction } from 'i18next';
+
+import type { SerialPort } from '@/api/hid-backend.ts';
+
+// The two UARTs of the NanoKVM's header: what the pages offer for a function on a serial port.
+export const uartPorts = ['/dev/ttyS1', '/dev/ttyS2'];
+
+// The owners the server names (system/serial_ports.hpp), by the key of their translated name.
+const ownerKeys: Record<string, string> = {
+  'CH9329 HID backend': 'ch9329',
+  'XH-HK4401 switch': 'kvmSwitch',
+  'the UPS driver (NUT)': 'ups',
+  'the serial terminal': 'terminal'
+};
+
+export const hidBackendOwner = 'CH9329 HID backend';
+export const kvmSwitchOwner = 'XH-HK4401 switch';
+
+// Who has the port, for a person: a function of this device by its name in the interface, anything else as the
+// server names it.
+export function portOwnerName(t: TFunction, port: SerialPort) {
+  if (port.owner) {
+    const key = ownerKeys[port.owner];
+    return key ? t(`settings.serialPorts.owners.${key}`) : port.owner;
+  }
+  return port.external ? t('settings.serialPorts.owners.other') : '';
+}
+
+// The function that holds the port for as long as it is configured (not a terminal that happens to be open):
+// such a port cannot be used by anything else until that function is turned off.
+export const reservedPort = (ports: SerialPort[], device: string) =>
+  ports.find((port) => port.device === device && port.owner !== '' && port.hold === 'service');
+
+// The ports to choose from for one function: free ones and the one this function already has; a port in use
+// by another function stays in the list, marked, but cannot be picked.
+export function portOptions(ports: SerialPort[], current: string, ownOwners: string[]) {
+  const known = new Map(ports.map((port) => [port.device, port]));
+  const devices = [...uartPorts];
+  // a port that is configured and not one of the two (an adapter, an older setting) stays choosable as it is
+  if (current && !devices.includes(current)) devices.unshift(current);
+  return devices.map((device) => {
+    const port = known.get(device) ?? {
+      device,
+      present: false,
+      owner: '',
+      hold: '',
+      external: ''
+    };
+    const busy = Boolean(port.owner) && !ownOwners.includes(port.owner);
+    return { value: device, port, busy };
+  });
+}

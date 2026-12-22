@@ -5,6 +5,7 @@
 export const settingsGroups = [
   'video',
   'usb',
+  'kvmswitch',
   'network',
   'vpn',
   'services',
@@ -48,6 +49,7 @@ const aliases: Record<string, string> = {
   interface: 'interface-appearance',
   // USB became a group: its composition and its identity.
   usb: 'usb-composition',
+  kvmswitch: 'kvmswitch-connection',
   device: 'system-general',
   'device-general': 'system-general',
   system: 'system-general',

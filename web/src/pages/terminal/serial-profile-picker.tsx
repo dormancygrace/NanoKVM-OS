@@ -4,6 +4,7 @@ import clsx from 'clsx';
 import { CheckIcon, EllipsisIcon, PlusIcon, Trash2Icon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
+import { getSerialPorts, type SerialPort } from '@/api/hid-backend.ts';
 import {
   deleteSerialProfile,
   getSerialProfiles,
@@ -11,10 +12,17 @@ import {
   type SerialProfile,
   type SerialProfiles
 } from '@/api/terminal.ts';
+import {
+  hidBackendOwner,
+  kvmSwitchOwner,
+  portOwnerName,
+  reservedPort,
+  uartPorts as serialPorts
+} from '@/lib/serial-ports.ts';
+import { pollWhileVisible } from '@/lib/visible-poll.ts';
+import { PortBusyTag, PortOptionLabel } from '@/components/serial-port-option.tsx';
 
 import { buildSerialQuery } from './validater';
-
-const serialPorts = ['/dev/ttyS1', '/dev/ttyS2'];
 
 type Editor = { mode: 'manual' | 'add' } | { mode: 'edit'; profile: SerialProfile };
 
@@ -30,12 +38,15 @@ type Fields = {
 
 function SerialEditor({
   editor,
+  ports,
   query,
   onClose,
   onConnect,
   onSave
 }: {
   editor: Editor;
+  // who has which port: a port of another function is marked, and not offered for a connection made now
+  ports: SerialPort[];
   query?: string;
   onClose: () => void;
   onConnect: (query: string) => void;
@@ -142,7 +153,19 @@ function SerialEditor({
         )}
         <div className="grid grid-cols-1 gap-x-4 min-[480px]:grid-cols-2">
           <Form.Item name="port" label={t('terminal.serialPort')}>
-            <Select options={serialPorts.map((value) => ({ value }))} />
+            <Select
+              optionLabelProp="title"
+              popupMatchSelectWidth={false}
+              options={serialPorts.map((value) => {
+                const reserved = reservedPort(ports, value);
+                return {
+                  value,
+                  title: value,
+                  disabled: manual && Boolean(reserved),
+                  label: reserved ? <PortOptionLabel port={reserved} busy /> : value
+                };
+              })}
+            />
           </Form.Item>
           <Form.Item
             name="baud"
@@ -186,6 +209,7 @@ export function SerialProfilePicker({
   const [removal, setRemoval] = useState<SerialProfile>();
   const [removeFailed, setRemoveFailed] = useState(false);
   const [removing, setRemoving] = useState(false);
+  const [ports, setPorts] = useState<SerialPort[]>([]);
   const selected =
     profiles?.find((profile) => profile.id === selectedId) ??
     profiles?.find((profile) => profile.query === initialQuery) ??
@@ -208,6 +232,21 @@ export function SerialProfilePicker({
       active = false;
     };
   }, [attempt]);
+
+  // Who has the ports changes in the settings of the functions that use them, without this page.
+  useEffect(() => {
+    const read = async () => {
+      try {
+        const response = await getSerialPorts();
+        if (response.code === 0) setPorts(response.data.ports);
+      } catch {
+        // The ports stay as last known: connecting to a busy one is refused by the server anyway.
+      }
+    };
+    void read();
+    return pollWhileVisible(() => void read(), 5000);
+  }, []);
+  const selectedPort = reservedPort(ports, params.get('port') ?? '');
 
   async function removeProfile() {
     if (!removal || removing) return;
@@ -267,6 +306,7 @@ export function SerialProfilePicker({
             {profiles.map((profile) => {
               const active = profile.id === selected.id;
               const summary = new URLSearchParams(profile.query);
+              const reserved = reservedPort(ports, summary.get('port') ?? '');
               return (
                 <button
                   key={profile.id}
@@ -281,12 +321,27 @@ export function SerialProfilePicker({
                   onClick={() => setSelectedId(profile.id)}
                 >
                   <span className="min-w-0 flex-1">
-                    <span className="block text-sm font-semibold wrap-anywhere">
+                    <span
+                      className={clsx(
+                        'block text-sm font-semibold wrap-anywhere',
+                        reserved && 'text-fg-muted'
+                      )}
+                    >
                       {profile.name}
                     </span>
-                    <code className="text-fg-muted mt-1 block text-xs wrap-anywhere">
+                    <code
+                      className={clsx(
+                        'text-fg-muted mt-1 block text-xs wrap-anywhere',
+                        reserved && 'opacity-70'
+                      )}
+                    >
                       {summary.get('port')} · {summary.get('baud')}
                     </code>
+                    {reserved && (
+                      <span className="mt-1 block">
+                        <PortBusyTag port={reserved} />
+                      </span>
+                    )}
                   </span>
                   {active && <CheckIcon className="text-accent shrink-0" size={16} />}
                 </button>
@@ -356,8 +411,31 @@ export function SerialProfilePicker({
                 </div>
               ))}
             </dl>
+            {selectedPort && (
+              <Alert
+                className="mb-4"
+                type="warning"
+                showIcon
+                title={
+                  [hidBackendOwner, kvmSwitchOwner].includes(selectedPort.owner)
+                    ? t('settings.serialPorts.profileBusy', {
+                        device: selectedPort.device,
+                        owner: portOwnerName(t, selectedPort),
+                        where: `${t('settings.kvmSwitch.menu')} → ${t('settings.kvmSwitch.connectionMenu')}`
+                      })
+                    : t('settings.serialPorts.profileBusyOther', {
+                        device: selectedPort.device,
+                        owner: portOwnerName(t, selectedPort)
+                      })
+                }
+              />
+            )}
             <div className="border-line flex flex-wrap gap-2 border-t pt-3">
-              <Button type="primary" onClick={() => onConnect(selected.query)}>
+              <Button
+                type="primary"
+                disabled={Boolean(selectedPort)}
+                onClick={() => onConnect(selected.query)}
+              >
                 {t('terminal.connect')}
               </Button>
               <Button onClick={() => setEditor({ mode: 'edit', profile: selected })}>
@@ -380,6 +458,7 @@ export function SerialProfilePicker({
       {editor && (
         <SerialEditor
           editor={editor}
+          ports={ports}
           query={initialQuery}
           onClose={() => setEditor(undefined)}
           onConnect={(query) => {

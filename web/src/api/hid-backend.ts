@@ -65,3 +65,8 @@ export function getHidBackend() {
 export function setHidBackend(settings: HidBackendSettings) {
   return http.post<HidBackendStatus>('/api/hid/backend', settings);
 }
+
+// Every serial port and its owner (administrators).
+export function getSerialPorts() {
+  return http.get<{ ports: SerialPort[] }>('/api/serial/ports');
+}

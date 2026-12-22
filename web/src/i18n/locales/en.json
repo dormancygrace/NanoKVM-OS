@@ -2093,103 +2093,6 @@
         "standby": "Another tab is receiving print jobs.",
         "offline": "Waiting to connect to the printer.",
         "storage": "Could not access the print queue."
-      },
-      "hidBackend": {
-        "title": "Keyboard and mouse transport",
-        "description": "Where the keyboard and mouse reports go: the USB gadget of this device (the default), or a CH9329 chip on a serial port that plugs into the computer. A CH9329 that does not work is shown as not working; the device never falls back to the USB gadget by itself.",
-        "backend": "Transport",
-        "gadget": "USB gadget (default)",
-        "ch9329": "CH9329 on a serial port",
-        "port": "Serial port",
-        "portDescription": "A port is used by one function at a time. Ports in use are listed with their user and cannot be chosen.",
-        "baud": "Baud rate",
-        "address": "Chip address",
-        "addressDescription": "0 for a chip that was not set up; 255 (broadcast) is never used.",
-        "timeout": "Answer timeout",
-        "timeoutDescription": "How long a command waits for the chip's answer before its result is unknown.",
-        "applied": "The keyboard and mouse transport was changed.",
-        "failed": "The transport could not be changed.",
-        "loadFailed": "The keyboard and mouse transport could not be read.",
-        "force": "Switch anyway",
-        "confirm": {
-          "gadget": "Use the USB gadget for keyboard and mouse?",
-          "ch9329": "Use the CH9329 for keyboard and mouse?"
-        },
-        "confirmDescription": "The connected computer loses the keyboard and mouse it has now and gets the other ones. Keys and buttons that are held are released first.",
-        "states": {
-          "ready": "Ready",
-          "connecting": "Connecting",
-          "recovering": "Recovering",
-          "offline": "Not connected",
-          "stopped": "Stopped"
-        },
-        "capabilities": "What the transport can send",
-        "cap": {
-          "keyboard": "keyboard",
-          "relative": "relative mouse",
-          "absolute": "absolute mouse",
-          "buttons": "{{count}} mouse buttons",
-          "wheel": "wheel",
-          "pan": "horizontal wheel",
-          "leds": "keyboard LEDs"
-        },
-        "chip": "Chip {{version}}, computer {{usb}}",
-        "usbConnected": "connected",
-        "usbNotConnected": "not connected",
-        "counters": "{{ok}} acknowledged, {{uncertain}} uncertain, {{rejected}} rejected, {{reconnects}} reconnects"
-      },
-      "ports": {
-        "title": "Serial ports",
-        "free": "free",
-        "notPresent": "not present",
-        "reservedBy": "reserved by {{owner}}",
-        "inUseBy": "in use by {{owner}}",
-        "external": "held by another program ({{owner}})",
-        "reserved": "{{device}} (reserved by {{owner}})",
-        "absent": "{{device}} (not present)"
-      },
-      "kvmSwitch": {
-        "title": "KVM switch (XH-HK4401)",
-        "description": "A four-computer switch on a serial port. Switching releases every key and button on the computer that is left, waits for the new computer's USB, and only then takes input again.",
-        "enabled": "Use the KVM switch",
-        "portDescription": "The switch's UART. Check the voltage and the signal polarity of your unit first (docs/XH-HK4401.md).",
-        "variant": "Protocol variant",
-        "variantName": {
-          "1": "Variant 1 (SW and AG0nGA)",
-          "2": "Variant 2 (G0nGA, no answer)",
-          "3": "Variant 3 (SW, periodic G0nGA)"
-        },
-        "variantDescription": {
-          "1": "The switch reports its channel regularly, as AG0<n>gA.",
-          "2": "The switch only reports a button pressed on it; a change made here cannot be confirmed.",
-          "3": "The switch reports its channel regularly, as G0<n>gA."
-        },
-        "confirmTimeout": "Wait for the switch to report",
-        "channel": "Channel {{n}}",
-        "links": {
-          "online": "Connected",
-          "silent": "No reports",
-          "offline": "Not connected",
-          "stopped": "Stopped"
-        },
-        "phases": {
-          "releasing": "Releasing keys and buttons…",
-          "switching": "Switching…",
-          "settling": "Waiting for the computer…"
-        },
-        "active": "{{name}} is connected.",
-        "unconfirmed": "The channel is not confirmed by the switch.",
-        "requested": "Channel {{n}} was asked for; the switch has not said it followed.",
-        "unknown": "Which computer is connected is not known yet.",
-        "noSignal": "no picture",
-        "noConfirmation": "This variant never confirms a change made from here; the channel shown is the last one asked for.",
-        "notConfirmed": "The switch was told; this variant cannot confirm it.",
-        "usbNotReady": "Switched, but the computer's USB did not come up in time.",
-        "failed": "The switch could not be changed.",
-        "loadFailed": "The KVM switch could not be read.",
-        "applied": "The KVM switch setting was saved.",
-        "confirmOff": "Turn the KVM switch off?",
-        "confirmOffDescription": "The channel can no longer be changed from here; the computer that is connected stays connected."
       }
     },
     "network": {
@@ -3489,6 +3392,132 @@
         "noValues": "The UPS does not answer yet.",
         "allValues": "All readings"
       }
+    },
+    "hidBackend": {
+      "title": "Input through a CH9329",
+      "description": "The keyboard and mouse go through a CH9329 on a UART instead of the USB gadget. It never switches back to the gadget by itself.",
+      "port": "CH9329 port",
+      "baud": "Baud rate",
+      "address": "Chip address",
+      "addressDescription": "0 for a chip that was not set up; 255 (broadcast) is never used.",
+      "timeout": "Answer timeout",
+      "timeoutDescription": "How long a command waits for the chip's answer before its result is unknown.",
+      "applied": "The keyboard and mouse transport was changed.",
+      "failed": "The transport could not be changed.",
+      "loadFailed": "The keyboard and mouse transport could not be read.",
+      "force": "Switch anyway",
+      "confirm": {
+        "gadget": "Use the USB gadget for keyboard and mouse?",
+        "ch9329": "Use the CH9329 for keyboard and mouse?"
+      },
+      "confirmDescription": "The connected computer loses the keyboard and mouse it has now and gets the other ones. Keys and buttons that are held are released first.",
+      "states": {
+        "ready": "Ready",
+        "connecting": "Connecting",
+        "recovering": "Recovering",
+        "offline": "Not connected",
+        "stopped": "Stopped"
+      },
+      "cap": {
+        "keyboard": "keyboard",
+        "relative": "relative mouse",
+        "absolute": "absolute mouse",
+        "buttons": "{{count}} mouse buttons",
+        "wheel": "wheel",
+        "pan": "horizontal wheel",
+        "leds": "keyboard LEDs"
+      },
+      "chip": "Chip {{version}}, computer {{usb}}",
+      "usbConnected": "connected",
+      "usbNotConnected": "not connected",
+      "counters": "{{ok}} acknowledged, {{uncertain}} uncertain, {{rejected}} rejected, {{reconnects}} reconnects",
+      "apply": "Apply",
+      "cancel": "Discard changes",
+      "state": "State",
+      "advanced": "Advanced",
+      "computerConnected": "the computer is connected",
+      "computerNotConnected": "the computer is not connected",
+      "gadgetInUse": "Input goes through the USB gadget"
+    },
+    "serialPorts": {
+      "absent": "{{device}} (not present)",
+      "busy": "in use: {{owner}}",
+      "owners": {
+        "ch9329": "CH9329 input",
+        "kvmSwitch": "KVM switch",
+        "ups": "UPS (NUT)",
+        "terminal": "serial terminal",
+        "other": "another program"
+      },
+      "profileBusy": "Port {{device}} is in use ({{owner}}) and cannot be connected to. Free it in \"{{where}}\".",
+      "profileBusyOther": "Port {{device}} is in use ({{owner}}) and cannot be connected to."
+    },
+    "kvmSwitch": {
+      "enabled": "Use the KVM switch",
+      "variant": "Protocol variant",
+      "variantName": {
+        "1": "Variant 1 (SW and AG0nGA)",
+        "2": "Variant 2 (G0nGA, no answer)",
+        "3": "Variant 3 (SW, periodic G0nGA)"
+      },
+      "variantDescription": {
+        "1": "The switch reports its channel regularly, as AG0<n>gA.",
+        "2": "The switch only reports a button pressed on it; a change made here cannot be confirmed.",
+        "3": "The switch reports its channel regularly, as G0<n>gA."
+      },
+      "confirmTimeout": "Wait for the switch to report",
+      "channel": "Channel {{n}}",
+      "links": {
+        "online": "Connected",
+        "silent": "No reports",
+        "offline": "Not connected",
+        "stopped": "Stopped"
+      },
+      "phases": {
+        "releasing": "Releasing keys and buttons…",
+        "switching": "Switching…",
+        "settling": "Waiting for the computer…"
+      },
+      "active": "{{name}} is connected.",
+      "unconfirmed": "The channel is not confirmed by the switch.",
+      "requested": "Channel {{n}} was asked for; the switch has not said it followed.",
+      "unknown": "Which computer is connected is not known yet.",
+      "noSignal": "no picture",
+      "noConfirmation": "This variant never confirms a change made from here; the channel shown is the last one asked for.",
+      "notConfirmed": "The switch was told; this variant cannot confirm it.",
+      "usbNotReady": "Switched, but the computer's USB did not come up in time.",
+      "failed": "The switch could not be changed.",
+      "loadFailed": "The KVM switch could not be read.",
+      "applied": "The KVM switch setting was saved.",
+      "confirmOff": "Turn the KVM switch off?",
+      "confirmOffDescription": "The channel can no longer be changed from here; the computer that is connected stays connected.",
+      "menu": "KVM switch",
+      "connectionMenu": "Connection",
+      "channelsMenu": "Channels",
+      "enabledDescription": "Channel buttons appear in the toolbar of the remote console",
+      "count": "Number of channels",
+      "countDescription": "How many computers the switch has",
+      "countChoice": "4 by default; 2, 4 or 8",
+      "port": "Switch port",
+      "portDescription": "There are two ports; one in use by another function cannot be picked",
+      "baud": "Baud rate",
+      "link": "Link to the switch",
+      "linkOnline": "Answers, channel {{n}} is active",
+      "linkOnlineUnknown": "Answers",
+      "check": "Check",
+      "apply": "Apply",
+      "cancel": "Discard changes",
+      "number": "No.",
+      "name": "Computer name",
+      "hotkey": "Key",
+      "on": "On",
+      "colorNote": "The colour of the mark is shown on the channel button and as a frame around the screen, so that the computers are not mixed up. A channel that is turned off is hidden from the toolbar. Alt with the digit switches the channel from the remote console and is not sent to the computer.",
+      "enableFirst": "The switch is off. Turn it on in \"Connection\".",
+      "toolbar": "KVM switch channels",
+      "tipConnected": "connected",
+      "tipUnconfirmed": "not confirmed",
+      "switchingTo": "Switching to \"{{name}}\"",
+      "forceQuestion": "The keys on the current computer could not be released"
     }
   },
   "picoclaw": {

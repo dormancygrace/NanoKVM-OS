@@ -44,6 +44,21 @@ export const builtinMenu = [
     title: { key: 'settings.usb.identityMenu' }
   },
 
+  // A KVM switch in front of the device, and the CH9329 that carries the input to its computers.
+  { id: 'kvmswitch', order: 35, icon: 'kvm-switch', title: { key: 'settings.kvmSwitch.menu' } },
+  {
+    id: 'kvmswitch-connection',
+    order: 10,
+    icon: 'cable',
+    title: { key: 'settings.kvmSwitch.connectionMenu' }
+  },
+  {
+    id: 'kvmswitch-channels',
+    order: 20,
+    icon: 'list',
+    title: { key: 'settings.kvmSwitch.channelsMenu' }
+  },
+
   { id: 'network', order: 40, icon: 'network', title: { key: 'settings.network.title' } },
   {
     id: 'network-general',

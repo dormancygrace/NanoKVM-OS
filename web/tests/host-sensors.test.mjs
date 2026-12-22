@@ -15,6 +15,7 @@ import {
   sensorTone,
   sensorValue,
   systemModel,
+  tileColumns,
   uptimeParts,
   viewOverrides
 } from '../src/lib/host-sensors.ts';
@@ -164,4 +165,17 @@ test('what the computer is, printed', () => {
   assert.equal(memorySize(0), '');
   assert.deepEqual(uptimeParts(3567600), { days: 41, hours: 7, minutes: 0 });
   assert.equal(uptimeParts(undefined), undefined);
+});
+
+test('the tiles of the overview stand in even rows, as many a row as fit', () => {
+  // room for four a row: nine stand three by three, not four, four and one
+  assert.equal(tileColumns(9, 4 * 140 + 3 * 8), 3);
+  assert.equal(tileColumns(9, 5 * 140 + 4 * 8), 5);
+  assert.equal(tileColumns(7, 4 * 140 + 3 * 8), 4);
+  assert.equal(tileColumns(12, 4 * 140 + 3 * 8), 4);
+  assert.equal(tileColumns(3, 2000), 3);
+  // too narrow for two, or not measured yet: one a row
+  assert.equal(tileColumns(9, 200), 1);
+  assert.equal(tileColumns(9, 0), 1);
+  assert.equal(tileColumns(0, 600), 1);
 });

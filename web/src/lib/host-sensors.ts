@@ -201,6 +201,21 @@ export function viewOverrides(
 // How many readings the overview's card holds (the server's max_pinned).
 export const maxPinned = 12;
 
+// The least a tile of the overview is wide, and the space between two.
+export const tileWidth = 140;
+export const tileGap = 8;
+
+// tileColumns: how many of count tiles stand in a row of this width. As many
+// as fit make the fewest rows; of the ways to fill that many rows the evenest
+// is taken, so nine tiles with room for four a row stand three by three and
+// not four, four and one.
+export const tileColumns = (count: number, width: number) => {
+  if (count < 1) return 1;
+  const fit = Math.max(1, Math.floor((width + tileGap) / (tileWidth + tileGap)));
+  const rows = Math.ceil(count / fit);
+  return Math.ceil(count / rows);
+};
+
 // The readings the overview shows while none are chosen: what says at a
 // glance how the computer is, one of each, in this order. The names are the
 // agents': LibreHardwareMonitor's on Windows, the kernel's on Linux.

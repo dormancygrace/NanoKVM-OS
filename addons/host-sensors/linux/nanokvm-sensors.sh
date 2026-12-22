@@ -11,7 +11,7 @@
 # On the NanoKVM's helper disk this file is NanoKVM-Sensors-Setup-Linux.sh.
 # POSIX sh (dash, busybox ash); no other program than the usual tools of a
 # Linux system (stty, dd, ip, and curl or wget for the USB network).
-VERSION=1.1.0
+VERSION=1.1.1
 
 SYS=${NANOKVM_SENSORS_SYS:-/sys}
 PROC=${NANOKVM_SENSORS_PROC:-/proc}
@@ -100,8 +100,23 @@ first() {
 # of the computer's own networks.
 virtual_net() {
     case "$1" in
-        lo|docker*|br-*|veth*|virbr*|vnet*|cni*|flannel*|cali*|lxc*|lxd*|podman*|tap*|fwbr*|fwpr*|fwln*) return 0 ;;
+        lo|docker*|veth*|virbr*|vnet*|cni*|flannel*|cali*|lxc*|lxd*|podman*|tap*|fwbr*|fwpr*|fwln*) return 0 ;;
     esac
+    return 1
+}
+
+# own_net NAME: an adapter of the computer's hardware, or one built over
+# such (a bridge, a bond, a VLAN: the kernel links what each stands on). A
+# tunnel's or a VPN's adapter stands on nothing and is neither.
+own_net() {
+    # A bridge can have another MAC than the NanoKVM link below it.
+    nanokvm_net "$SYS/class/net/$1" && return 1
+    [ -e "$SYS/class/net/$1/device" ] && return 0
+    [ "${2:-0}" -lt 3 ] || return 1
+    for _l in "$SYS/class/net/$1"/lower_*; do
+        [ -e "$_l" ] || continue
+        own_net "${_l##*/lower_}" $((${2:-0} + 1)) && return 0
+    done
     return 1
 }
 
@@ -256,8 +271,9 @@ dmi() {
 }
 
 # describe: what this computer is, in SYSTEM (the members of the report's
-# "system" that do not change between reports), and its addresses on its own
-# networks in ADDRESSES. Made with the plan: an address may change.
+# "system" that do not change between reports), and the addresses of its
+# hardware adapters (and of what is built over them) in ADDRESSES. Made with
+# the plan: an address may change.
 describe() {
     dmi sys_vendor; _vendor=$_d
     dmi product_name; _model=$_d
@@ -302,10 +318,6 @@ describe() {
 
     ADDRESSES=
     command -v "$IP" > /dev/null 2>&1 || return 0
-    _skip=' '
-    for _n in "$SYS"/class/net/*; do
-        nanokvm_net "$_n" && _skip="$_skip${_n##*/} "
-    done
     _count=0
     _old_ifs=$IFS
     IFS='
@@ -313,8 +325,10 @@ describe() {
     for _line in $("$IP" -o addr show scope global 2>/dev/null |
                    sed -n 's/^[0-9]*: *\([^ ]*\) *inet6\{0,1\} \([0-9a-fA-F.:]*\)[/ ].*/\1 \2/p'); do
         _if=${_line%% *}
+        # ip may show a VLAN as name@parent. sysfs uses just the name.
+        [ -e "$SYS/class/net/$_if" ] || _if=${_if%%@*}
         virtual_net "$_if" && continue
-        case "$_skip" in *" $_if "*) continue ;; esac
+        own_net "$_if" || continue
         [ "$_count" -lt "$MAX_ADDRESSES" ] || break
         ADDRESSES="$ADDRESSES,\"${_line#* }\""
         _count=$((_count + 1))

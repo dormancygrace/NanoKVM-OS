@@ -5,13 +5,11 @@ active=/usr/libexec/nanokvm/usb-gadget
 [ -f "$active" ] || active=/usr/libexec/nanokvm/legacy/S03usbdev
 hid_status=0
 if [ -f "$active" ] && grep -q '^# kvmhwd hid only$' "$active"; then
-    if ! touch /run/nanokvm-upgrade-hid; then
+    if ! mkdir -p /var/lib/nanokvm || ! touch /var/lib/nanokvm/upgrade-hid ||
+        ! sync -f /var/lib/nanokvm; then
         echo "Could not record the HID-only profile. Check the USB settings after upgrading." >&2
         hid_status=1
     fi
-elif ! rm -f /run/nanokvm-upgrade-hid; then
-    echo "Could not clear the previous HID-only upgrade marker." >&2
-    hid_status=1
 fi
 
 # IPMI moved into NanoKVM-Server (after 4.2.1). The daemon of the release

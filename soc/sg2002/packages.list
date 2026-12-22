@@ -55,3 +55,6 @@ firmware file /usr/share/nanokvm/board-defaults/sensor_cfg.ini.LT    0644 soc/sg
 kernel tree /usr/lib/nanokvm/boot                  0644  @boot
 kernel tree /usr/share/licenses/nanokvm-kernel/initramfs 0644 @licenses/initramfs
 kmod   tree /lib/modules                           0644  @lib/modules
+
+# Complete an interrupted HID-only migration before binding the gadget.
+base file /usr/libexec/nanokvm/usb-restore 0755 firmware/alpine/compat/nanokvm-usb-restore

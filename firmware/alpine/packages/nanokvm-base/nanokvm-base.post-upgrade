@@ -1,21 +1,6 @@
 #!/bin/sh
 # Both programs belong to this package, irrespective of app upgrade order.
-if [ -f /run/nanokvm-upgrade-hid ]; then
-    # The running server may open usb-gadget during the upgrade. Publish
-    # only a complete executable and keep the marker if restoration fails.
-    helpers=/usr/libexec/nanokvm
-    if tmp=$(mktemp "$helpers/.usb-gadget.XXXXXX") &&
-        cp -p "$helpers/usb-hid" "$tmp" &&
-        sync "$tmp" &&
-        mv -fT "$tmp" "$helpers/usb-gadget" &&
-        rm -f /run/nanokvm-upgrade-hid; then
-        :
-    else
-        [ -z "$tmp" ] || rm -f "$tmp"
-        echo "Could not finish restoring HID-only mode. Check the USB settings after upgrading." >&2
-        hid_restore_failed=yes
-    fi
-fi
+/usr/libexec/nanokvm/usb-restore || hid_restore_failed=yes
 
 # The previous server could replace the packaged symlink with a regular
 # file. Leave unrelated local scripts alone.

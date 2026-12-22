@@ -399,12 +399,6 @@ Error initialize_ipv6_policy()
 	std::lock_guard lock(ipv6_mutation);
 	IPv6Policy policy;
 	if (auto err = read_ipv6_policy(policy)) return err;
-	const std::string &path = paths.ipv6_boot_script;
-	auto data = read_file(path);
-	if (!data || *data != ipv6_boot_script_text) {
-		if (auto err = write_file(path + ".new", ipv6_boot_script_text, 0755)) return err;
-		if (auto err = rename(path + ".new", path)) return err;
-	}
 	if (!ipv6_policy_any(policy)) {
 		auto [done, err] = apply_ipv6_off();
 		if (done || err) return err;

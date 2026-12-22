@@ -1,0 +1,19 @@
+#!/bin/sh
+# An interrupted APK upgrade must not expose the normal USB composition.
+if [ -f /var/lib/nanokvm/upgrade-hid ]; then
+    # The running server may open usb-gadget during the upgrade. Publish
+    # only a complete executable and keep the marker if restoration fails.
+    helpers=/usr/libexec/nanokvm
+    if tmp=$(mktemp "$helpers/.usb-gadget.XXXXXX") &&
+        cp -p "$helpers/usb-hid" "$tmp" &&
+        sync "$tmp" &&
+        mv -fT "$tmp" "$helpers/usb-gadget" &&
+        sync -f "$helpers" &&
+        rm -f /var/lib/nanokvm/upgrade-hid; then
+        :
+    else
+        [ -z "$tmp" ] || rm -f "$tmp"
+        echo "Could not finish restoring HID-only mode. Check the USB settings after upgrading." >&2
+        exit 1
+    fi
+fi

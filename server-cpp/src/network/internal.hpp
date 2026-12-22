@@ -79,7 +79,6 @@ struct Paths {
 	std::string ipv6_if_inet6 = "/proc/net/if_inet6";
 	std::string ipv6_sysctl_root = "/proc/sys/net/ipv6/conf";
 	std::string ipv6_run_dir = "/run";
-	std::string ipv6_boot_script = "/usr/libexec/nanokvm/ipv6";
 	std::string temp_dir = "/tmp";
 	// gateway.go, gateway_check.go
 	std::string gateway_preference = "/etc/kvm/network/gateway.preferred";

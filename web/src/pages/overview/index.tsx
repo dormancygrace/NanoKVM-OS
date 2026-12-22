@@ -44,6 +44,7 @@ import { Dashboard } from '@/pages/desktop/menu/settings/dashboard';
 import { SessionActions } from '@/pages/desktop/menu/settings/session-actions.tsx';
 import { resolveSettingsTab, settingsGroupOf } from '@/pages/desktop/menu/settings/tabs.ts';
 
+import { HostSensorsCard } from './host-sensors-card.tsx';
 import { HostActions, HostCard, HostState } from './host.tsx';
 import { KvmSwitchCard } from './kvm-card.tsx';
 import { Media } from './media.tsx';
@@ -112,6 +113,8 @@ const Overview = ({
           {!wide && <ScreenButton />}
           {!wide && <HostActions admin={admin} locked={locked} camera={scenarios.camera} />}
           <HostCard className="w-full md:w-[380px]" />
+          {/* Twice a card's width where there is room: four readings a row. */}
+          <HostSensorsCard admin={admin} locked={locked} className="w-full md:w-[776px]" />
           {operator && <KvmSwitchCard locked={locked} className="w-full md:w-[380px]" />}
           <ScenarioCards scenarios={scenarios} locked={locked} className="w-full md:w-[380px]" />
         </div>

@@ -1,0 +1,112 @@
+import clsx from 'clsx';
+import { ThermometerIcon } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
+
+import {
+  pinnedSensors,
+  sensorFill,
+  sensorKey,
+  sensorParts,
+  sensorTone,
+  type HostSensor
+} from '@/lib/host-sensors.ts';
+import { useHostSensors } from '@/hooks/useHostSensors.ts';
+import { StatusBadge } from '@/components/ui/settings.tsx';
+
+import { Card } from './scenarios.tsx';
+
+const fillClass = { danger: 'bg-danger', warning: 'bg-warning' } as const;
+
+// One reading: its name, its value, how full it is where that has a top,
+// and the part it belongs to.
+const Tile = ({ sensor }: { sensor: HostSensor }) => {
+  const { value, unit } = sensorParts(sensor);
+  const fill = sensorFill(sensor);
+  const tone = sensorTone(sensor);
+  return (
+    <div className="border-line min-w-0 rounded-lg border px-3 py-2">
+      <dt className="text-fg-muted truncate text-xs" title={sensor.name}>
+        {sensor.name}
+      </dt>
+      <dd className="m-0">
+        <span
+          className={clsx(
+            'block truncate text-lg font-medium tabular-nums',
+            tone === 'danger' ? 'text-danger' : tone === 'warning' && 'text-warning'
+          )}
+        >
+          {value}
+          {unit && <span className="text-fg-muted ml-1 text-xs font-normal">{unit}</span>}
+        </span>
+        <span
+          aria-hidden
+          className={clsx(
+            'my-1 block h-1 overflow-hidden rounded-full',
+            fill !== undefined && 'bg-line'
+          )}
+        >
+          {fill !== undefined && (
+            <span
+              className={clsx('block h-full rounded-full', tone ? fillClass[tone] : 'bg-success')}
+              style={{ width: `${fill}%` }}
+            />
+          )}
+        </span>
+        <span className="text-fg-muted block truncate text-[11px]" title={sensor.hw}>
+          {sensor.hw}
+        </span>
+      </dd>
+    </div>
+  );
+};
+
+// The computer's own readings on the overview: the ones chosen on the page of
+// the computer sensors (its stars), or the main ones while none are chosen.
+// There while the computer's agent has reported; an administrator gets to the
+// page from here.
+export const HostSensorsCard = ({
+  admin,
+  locked,
+  className
+}: {
+  admin: boolean;
+  locked: boolean;
+  className?: string;
+}) => {
+  const { t } = useTranslation();
+  const { state, lost } = useHostSensors();
+  const report = state?.status.report;
+  if (!state || state.mode === 'off' || !report) return null;
+  const sensors = pinnedSensors(report.sensors, state.view.pinned);
+  if (sensors.length === 0) return null;
+  const fresh = !state.status.stale && !lost;
+
+  return (
+    <Card
+      icon={<ThermometerIcon size={18} />}
+      title={t('settings.hostSensors.title')}
+      badge={
+        <StatusBadge tone={fresh ? 'success' : 'danger'}>
+          {fresh
+            ? t('settings.hostSensors.age', { seconds: Math.round(state.status.age / 1000) })
+            : t('settings.hostSensors.stale')}
+        </StatusBadge>
+      }
+      settings={admin ? 'services-host-sensors' : undefined}
+      locked={locked}
+      className={className}
+    >
+      {/* Old readings stay, dimmed: the last known state of a computer that went silent. */}
+      <dl
+        className={clsx(
+          'm-0 grid grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-2',
+          !fresh && 'opacity-60'
+        )}
+      >
+        {sensors.map((sensor) => (
+          <Tile key={sensorKey(sensor)} sensor={sensor} />
+        ))}
+      </dl>
+    </Card>
+  );
+};

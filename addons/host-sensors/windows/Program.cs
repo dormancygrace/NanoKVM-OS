@@ -1,8 +1,10 @@
 // nanokvm-sensors for Windows: reads this computer's sensors (temperatures,
-// voltages, fan speeds and the like) with LibreHardwareMonitorLib and sends
-// a report every few seconds to the NanoKVM plugged into it, over the
-// NanoKVM's USB serial port or its USB network. The NanoKVM's dashboard
-// shows the last report. The report format is in server-cpp/src/usb/host_sensors_core.cpp.
+// voltages, fan speeds and the like, the load of its disks and networks)
+// with LibreHardwareMonitorLib and what the computer is (model, firmware,
+// processor, addresses) from Windows, and sends a report every few seconds
+// to the NanoKVM plugged into it, over the NanoKVM's USB serial port or its
+// USB network. The NanoKVM's overview and dashboard show the last report.
+// The report format is in server-cpp/src/usb/host_sensors_core.cpp.
 //
 // Most processor and board sensors need administrator rights and the PawnIO
 // driver (https://pawnio.eu), which this program neither carries nor
@@ -41,6 +43,7 @@ namespace NanoKvmSensors
         // The report format's bounds (server-cpp/src/usb/host_sensors_core.cpp).
         private const int MaxSensors = 1024;
         private const int MaxText = 96;
+        private const int MaxAddresses = 8;
 
         private static int Main(string[] args)
         {
@@ -193,7 +196,7 @@ them the report is marked as limited.";
             {
                 IsCpuEnabled = true, IsGpuEnabled = true, IsMemoryEnabled = true, IsMotherboardEnabled = true,
                 IsStorageEnabled = true, IsControllerEnabled = true, IsPsuEnabled = true, IsBatteryEnabled = true,
-                IsNetworkEnabled = false
+                IsNetworkEnabled = true
             };
             computer.Open();
             try
@@ -377,7 +380,11 @@ them the report is marked as limited.";
         {
             var sensors = new List<string>();
             var parts = new Dictionary<string, int>();
-            var hardware = computer.Hardware.SelectMany(ReadParts).ToList();
+            SystemInfo.Refresh();
+            // The NanoKVM's own USB network is not one of the computer's.
+            var hardware = computer.Hardware.SelectMany(ReadParts)
+                .Where(part => !(part.HardwareType.ToString() == "Network" && SystemInfo.NanoKvmAdapters.Contains(part.Name)))
+                .ToList();
             foreach (IHardware part in hardware) parts[part.HardwareType + "\n" + Json(part.Name)] = 0;
             foreach (IHardware part in hardware)
                 Collect(part, sensors, driver, PartName(part.HardwareType.ToString(), part.Name, parts));
@@ -387,8 +394,195 @@ them the report is marked as limited.";
               .Append(",\"agent\":").Append(Json("nanokvm-sensors/" + AgentVersion + " windows"))
               .Append(",\"interval\":").Append(interval.ToString(CultureInfo.InvariantCulture));
             if (limited) sb.Append(",\"limited\":true");
+            string system = SystemInfo.Json();
+            if (system != "") sb.Append(",\"system\":{").Append(system).Append('}');
             sb.Append(",\"sensors\":[").Append(string.Join(",", sensors)).Append("]}");
             return sb.ToString();
+        }
+
+        // What this computer is: its model, firmware, processor, memory,
+        // addresses and the time since Windows started. The parts that do
+        // not change are read once; the addresses once a minute.
+        private static class SystemInfo
+        {
+            private static string fixedPart;
+            private static string addresses = "";
+            private static DateTime addressesAt = DateTime.MinValue;
+            public static HashSet<string> NanoKvmAdapters = new HashSet<string>();
+
+            public static void Refresh()
+            {
+                if (fixedPart == null) fixedPart = ReadFixed();
+                if ((DateTime.UtcNow - addressesAt).Duration() < TimeSpan.FromSeconds(60)) return;
+                addressesAt = DateTime.UtcNow;
+                try { ReadAdapters(); } catch (Exception) { }
+            }
+
+            // The members of the report's "system", without the braces.
+            public static string Json()
+            {
+                var sb = new StringBuilder(fixedPart ?? "");
+                var memory = new MemoryStatus { Length = (uint)Marshal.SizeOf(typeof(MemoryStatus)) };
+                try
+                {
+                    if (GlobalMemoryStatusEx(ref memory) && memory.TotalPhysical > 0)
+                        sb.Append(",\"memory\":").Append(memory.TotalPhysical.ToString(CultureInfo.InvariantCulture));
+                    sb.Append(",\"uptime\":").Append((GetTickCount64() / 1000).ToString(CultureInfo.InvariantCulture));
+                }
+                catch (Exception) { }
+                if (addresses != "") sb.Append(",\"addresses\":[").Append(addresses).Append(']');
+                return sb.ToString().TrimStart(',');
+            }
+
+            // Texts a board maker left in place of a name or a number.
+            private static readonly HashSet<string> Placeholders = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+            {
+                "To Be Filled By O.E.M.", "System Product Name", "System manufacturer", "System Version",
+                "System Serial Number", "Default string", "Not Specified", "Not Applicable", "Not Available", "None",
+                "N/A", "Unknown", "OEM", "O.E.M.", "0", "00000000", "0123456789", "123456789", "1234567890",
+                "Type1ProductConfigId", "INVALID", "empty"
+            };
+
+            private static string Clean(object value)
+            {
+                string text = (Convert.ToString(value, CultureInfo.InvariantCulture) ?? "").Trim();
+                return Placeholders.Contains(text) ? "" : text;
+            }
+
+            private static string ReadFixed()
+            {
+                string vendor = "", model = "", boardVendor = "", boardName = "", bios = "", biosDate = "", cpu = "";
+                try
+                {
+                    using (RegistryKey key = Registry.LocalMachine.OpenSubKey(@"HARDWARE\DESCRIPTION\System\BIOS"))
+                    {
+                        if (key != null)
+                        {
+                            vendor = Clean(key.GetValue("SystemManufacturer"));
+                            model = Clean(key.GetValue("SystemProductName"));
+                            boardVendor = Clean(key.GetValue("BaseBoardManufacturer"));
+                            boardName = Clean(key.GetValue("BaseBoardProduct"));
+                            bios = Clean(key.GetValue("BIOSVersion"));
+                            biosDate = Clean(key.GetValue("BIOSReleaseDate"));
+                        }
+                    }
+                    using (RegistryKey key = Registry.LocalMachine.OpenSubKey(@"HARDWARE\DESCRIPTION\System\CentralProcessor\0"))
+                        if (key != null) cpu = Clean(key.GetValue("ProcessorNameString"));
+                }
+                catch (Exception) { }
+                string board = "";
+                if (model == "")
+                {
+                    // A computer put together from parts names only its board.
+                    vendor = boardVendor;
+                    model = boardName;
+                }
+                else if (boardName != "" && boardName != model)
+                {
+                    board = (boardVendor + " " + boardName).Trim();
+                }
+                if (bios != "" && biosDate != "") bios += " (" + biosDate + ")";
+
+                string serial = "";
+                long cores = 0, threads = 0;
+                try
+                {
+                    using (var search = new ManagementObjectSearcher("SELECT SerialNumber FROM Win32_BIOS"))
+                        foreach (ManagementBaseObject o in search.Get()) serial = Clean(o["SerialNumber"]);
+                    using (var search = new ManagementObjectSearcher("SELECT NumberOfCores, NumberOfLogicalProcessors FROM Win32_Processor"))
+                    {
+                        foreach (ManagementBaseObject o in search.Get())
+                        {
+                            cores += Convert.ToInt64(o["NumberOfCores"], CultureInfo.InvariantCulture);
+                            threads += Convert.ToInt64(o["NumberOfLogicalProcessors"], CultureInfo.InvariantCulture);
+                        }
+                    }
+                }
+                catch (Exception) { }
+                if (threads <= 0) threads = Environment.ProcessorCount;
+                string arch = Environment.GetEnvironmentVariable("PROCESSOR_ARCHITECTURE") ?? "";
+                if (arch.Equals("AMD64", StringComparison.OrdinalIgnoreCase)) arch = "x86_64";
+                else if (arch.Equals("ARM64", StringComparison.OrdinalIgnoreCase)) arch = "aarch64";
+
+                var sb = new StringBuilder();
+                Action<string, string> text = (name, value) =>
+                {
+                    if (value != "") sb.Append(",\"").Append(name).Append("\":").Append(Program.Json(value));
+                };
+                text("vendor", vendor);
+                text("model", model);
+                text("board", board);
+                text("serial", serial);
+                text("bios", bios);
+                text("cpu", cpu);
+                text("arch", arch);
+                if (cores > 0 && cores <= 65536) sb.Append(",\"cores\":").Append(cores.ToString(CultureInfo.InvariantCulture));
+                if (threads > 0 && threads <= 65536) sb.Append(",\"threads\":").Append(threads.ToString(CultureInfo.InvariantCulture));
+                return sb.ToString();
+            }
+
+            // The computer's addresses on its own networks, and the names of
+            // the NanoKVM's adapters. An adapter of a virtual switch that
+            // leads nowhere (no gateway) is not one of the computer's networks.
+            private static void ReadAdapters()
+            {
+                var own = new HashSet<string>();
+                var v4 = new List<string>();
+                var v6 = new List<string>();
+                foreach (NetworkInterface nic in NetworkInterface.GetAllNetworkInterfaces())
+                {
+                    byte[] mac = nic.GetPhysicalAddress().GetAddressBytes();
+                    if (mac.Length == 6 && mac[0] == 0x48 && mac[1] == 0xda && mac[2] == 0x35 && mac[3] == 0x6d)
+                    {
+                        own.Add(nic.Name);
+                        continue;
+                    }
+                    if (nic.OperationalStatus != OperationalStatus.Up) continue;
+                    if (nic.NetworkInterfaceType == NetworkInterfaceType.Loopback || nic.NetworkInterfaceType == NetworkInterfaceType.Tunnel) continue;
+                    IPInterfaceProperties ip = nic.GetIPProperties();
+                    bool leadsOut = ip.GatewayAddresses.Any(g => g.Address != null && !g.Address.Equals(IPAddress.Any) && !g.Address.Equals(IPAddress.IPv6Any));
+                    if (!leadsOut && (nic.Description ?? "").IndexOf("Virtual", StringComparison.OrdinalIgnoreCase) >= 0) continue;
+                    foreach (UnicastIPAddressInformation unicast in ip.UnicastAddresses)
+                    {
+                        IPAddress a = unicast.Address;
+                        if (a.AddressFamily == AddressFamily.InterNetwork)
+                        {
+                            byte[] b = a.GetAddressBytes();
+                            if (b[0] == 169 && b[1] == 254) continue;
+                            v4.Add(a.ToString());
+                        }
+                        else if (a.AddressFamily == AddressFamily.InterNetworkV6)
+                        {
+                            if (a.IsIPv6LinkLocal || a.IsIPv6SiteLocal || a.IsIPv6Teredo || a.IsIPv6Multicast) continue;
+                            // (without the zone a link's address would carry)
+                            v6.Add(new IPAddress(a.GetAddressBytes()).ToString());
+                        }
+                    }
+                }
+                NanoKvmAdapters = own;
+                addresses = string.Join(",", v4.Concat(v6).Distinct().Take(MaxAddresses).Select(a => Program.Json(a)));
+            }
+
+            [StructLayout(LayoutKind.Sequential)]
+            private struct MemoryStatus
+            {
+                public uint Length;
+                public uint MemoryLoad;
+                public ulong TotalPhysical;
+                public ulong AvailablePhysical;
+                public ulong TotalPageFile;
+                public ulong AvailablePageFile;
+                public ulong TotalVirtual;
+                public ulong AvailableVirtual;
+                public ulong AvailableExtendedVirtual;
+            }
+
+            [DllImport("kernel32.dll", SetLastError = true)]
+            [return: MarshalAs(UnmanagedType.Bool)]
+            private static extern bool GlobalMemoryStatusEx(ref MemoryStatus status);
+
+            [DllImport("kernel32.dll")]
+            private static extern ulong GetTickCount64();
         }
 
         private static string osName;
@@ -945,7 +1139,7 @@ them the report is marked as limited.";
                 int code = InstallAgent(new List<string>(), true);
                 if (code != 0) throw new InvalidOperationException("the task could not be registered (schtasks ended with " + code + ")");
                 MessageBox.Show("The agent, version " + AgentVersion + ", is installed and running.\r\n\r\n" +
-                                "Its readings: NanoKVM > Settings > Services > Computer sensors.", Title, MessageBoxButtons.OK, MessageBoxIcon.Information);
+                                "Its readings: NanoKVM > Settings > Computer > Computer sensors.", Title, MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return 0;
             }
             catch (Exception e)

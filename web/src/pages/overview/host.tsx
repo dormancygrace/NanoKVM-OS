@@ -8,8 +8,10 @@ import { Link } from 'react-router-dom';
 
 import { subscribeLiveStatus } from '@/lib/live-status.ts';
 import { atxEnabledAtom, atxLedsAtom, atxLocalChange } from '@/jotai/atx.ts';
+import { useHostSensors } from '@/hooks/useHostSensors.ts';
+import { HostSystemLines } from '@/components/host-system.tsx';
 import { Robot } from '@/components/icons/robot.tsx';
-import { Panel } from '@/components/ui/settings.tsx';
+import { Panel, StatusBadge } from '@/components/ui/settings.tsx';
 import { Power } from '@/pages/desktop/menu/power';
 
 import { cameFrom, settingsPath, wayOf } from './paths.ts';
@@ -58,20 +60,42 @@ const Line = ({ label, children }: { label: string; children: ReactNode }) => (
   </div>
 );
 
-// The power status of the host, from its LEDs over ATX. Without them there is
-// nothing to show, and no panel.
+// The host: its power status, from its LEDs over ATX, and what it is, while
+// its sensors agent reports: its name and system first, then its model,
+// firmware, processor, memory, addresses. Without both there is nothing to
+// show, and no panel. The description stays when the agent goes silent (a
+// computer that is off is still that computer), marked as not fresh.
 export const HostCard = ({ className }: { className?: string }) => {
   const { t } = useTranslation();
   const leds = useAtomValue(atxLedsAtom);
-  if (!leds) return null;
+  const { state, lost } = useHostSensors();
+  const report = state && state.mode !== 'off' ? state.status.report : null;
+  if (!leds && !report) return null;
+  const fresh = !!report && !state?.status.stale && !lost;
 
   return (
     <Panel className={clsx('flex flex-col gap-3', className)}>
-      <span className="text-fg text-sm font-medium">{t('overview.host.title')}</span>
+      <div className="flex items-center justify-between gap-3">
+        <span className="text-fg text-sm font-medium">{t('overview.host.title')}</span>
+        {report && !fresh && (
+          <StatusBadge tone="danger">{t('settings.hostSensors.stale')}</StatusBadge>
+        )}
+      </div>
+      {report && (report.host || report.os) && (
+        <div className="min-w-0">
+          <div className="text-fg-strong text-lg leading-tight font-semibold wrap-break-word">
+            {report.host}
+          </div>
+          <div className="text-fg-muted text-sm wrap-break-word">{report.os}</div>
+        </div>
+      )}
       <dl className="m-0">
-        <Line label={t('overview.host.powerStatus')}>
-          <HostPowerStatus />
-        </Line>
+        {leds && (
+          <Line label={t('overview.host.powerStatus')}>
+            <HostPowerStatus />
+          </Line>
+        )}
+        {report && <HostSystemLines system={report.system} fresh={fresh} />}
       </dl>
     </Panel>
   );

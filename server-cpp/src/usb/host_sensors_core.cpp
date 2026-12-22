@@ -22,6 +22,10 @@ namespace {
 
 constexpr std::size_t max_text = 96;
 constexpr long long max_interval = 3600;
+// Bounds of what a computer can be: more is a broken report.
+constexpr long long max_processors = 65536;
+constexpr long long max_memory = 1LL << 50;
+constexpr long long max_uptime = 100LL * 366 * 86400;
 constexpr Nanos min_stale_after = 15'000'000'000;
 // 4 * maxText * utf8.UTFMax + 3
 constexpr std::size_t max_view_key = 4 * max_text * 4 + 3;
@@ -65,7 +69,66 @@ bool clean(const char *field, std::string &s, std::string &error)
 
 const char *b(bool v) { return v ? "true" : "false"; }
 
+bool ip_address(const std::string &s)
+{
+	if (s.find('\0') != std::string::npos) return false;
+	unsigned char buf[sizeof(in6_addr)];
+	return inet_pton(AF_INET, s.c_str(), buf) == 1 || inet_pton(AF_INET6, s.c_str(), buf) == 1;
+}
+
+// The computer's description, checked like the rest of the report.
+bool clean_system(System &s, std::string &error)
+{
+	if (!clean("system vendor", s.vendor, error) || !clean("system model", s.model, error) ||
+	    !clean("system board", s.board, error) || !clean("system serial", s.serial, error) ||
+	    !clean("system bios", s.bios, error) || !clean("system cpu", s.cpu, error) || !clean("system arch", s.arch, error))
+		return false;
+	if (s.cores < 0 || s.cores > max_processors || s.threads < 0 || s.threads > max_processors || s.memory < 0 ||
+	    s.memory > max_memory || s.uptime < 0 || s.uptime > max_uptime) {
+		error = "system: a number out of range";
+		return false;
+	}
+	if (s.addresses.size() > max_addresses) {
+		error = std::format("more than {} addresses", max_addresses);
+		return false;
+	}
+	for (const std::string &a : s.addresses) {
+		if (!ip_address(a)) {
+			error = "system: an address that is not an IP address";
+			return false;
+		}
+	}
+	return true;
+}
+
+std::string system_json(const System &s)
+{
+	using gotext::json_string;
+	std::string j;
+	auto text = [&](const char *name, const std::string &value) {
+		if (!value.empty()) j += std::format("{}\"{}\":{}", j.empty() ? "" : ",", name, json_string(value));
+	};
+	auto number = [&](const char *name, long long value) {
+		if (value > 0) j += std::format("{}\"{}\":{}", j.empty() ? "" : ",", name, value);
+	};
+	text("vendor", s.vendor), text("model", s.model), text("board", s.board), text("serial", s.serial);
+	text("bios", s.bios), text("cpu", s.cpu), text("arch", s.arch);
+	number("cores", s.cores), number("threads", s.threads), number("memory", s.memory), number("uptime", s.uptime);
+	if (!s.addresses.empty()) {
+		j += std::string(j.empty() ? "" : ",") + "\"addresses\":[";
+		for (std::size_t i = 0; i < s.addresses.size(); i++) j += (i ? "," : "") + json_string(s.addresses[i]);
+		j += "]";
+	}
+	return "{" + j + "}";
+}
+
 } // namespace
+
+bool System::empty() const
+{
+	return vendor.empty() && model.empty() && board.empty() && serial.empty() && bios.empty() && cpu.empty() &&
+	       arch.empty() && cores <= 0 && threads <= 0 && memory <= 0 && uptime <= 0 && addresses.empty();
+}
 
 std::optional<std::string> unit(const std::string &kind)
 {
@@ -101,6 +164,8 @@ bool parse(std::string_view data, Report &r, std::string &error)
 		return false;
 	}
 	if (!clean("host", r.host, error) || !clean("os", r.os, error) || !clean("agent", r.agent, error)) return false;
+	if (!clean_system(in.system, error)) return false;
+	r.system = std::move(in.system);
 	for (Sensor &s : in.sensors) {
 		if (!kinds.contains(s.kind)) continue;
 		if (std::isnan(s.value) || std::isinf(s.value)) {
@@ -124,6 +189,7 @@ std::string report_json(const Report &r)
 	std::string j = std::format(R"({{"v":{},"host":{},"os":{},"agent":{},"interval":{})", r.v, json_string(r.host),
 	                            json_string(r.os), json_string(r.agent), r.interval);
 	if (r.limited) j += ",\"limited\":true";
+	if (!r.system.empty()) j += ",\"system\":" + system_json(r.system);
 	j += ",\"sensors\":[";
 	for (std::size_t i = 0; i < r.sensors.size(); i++) {
 		auto &s = r.sensors[i];
@@ -260,9 +326,22 @@ bool parse_view(std::string_view data, View &v, std::string &error)
 		error = std::format("more than {} readings", max_view_entries);
 		return false;
 	}
+	auto reading_key = [](const std::string &k) {
+		return k.size() <= max_view_key && gotext::valid_utf8(k) && std::count(k.begin(), k.end(), '\t') == 3;
+	};
 	for (auto &[k, value] : v.overrides) {
 		(void)value;
-		if (k.size() > max_view_key || !gotext::valid_utf8(k) || std::count(k.begin(), k.end(), '\t') != 3) {
+		if (!reading_key(k)) {
+			error = "a key that is not a reading's";
+			return false;
+		}
+	}
+	if (v.pinned.size() > max_pinned) {
+		error = std::format("more than {} readings on the overview", max_pinned);
+		return false;
+	}
+	for (const std::string &k : v.pinned) {
+		if (!reading_key(k)) {
 			error = "a key that is not a reading's";
 			return false;
 		}
@@ -373,7 +452,9 @@ std::string view_json(const View &v)
 		j += (first ? "" : ",") + gotext::json_string(k) + ":" + b(value);
 		first = false;
 	}
-	return j + "}}";
+	j += "},\"pinned\":[";
+	for (std::size_t i = 0; i < v.pinned.size(); i++) j += (i ? "," : "") + gotext::json_string(v.pinned[i]);
+	return j + "]}";
 }
 
 } // namespace nkos::usb::sensors

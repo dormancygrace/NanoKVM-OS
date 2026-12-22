@@ -248,7 +248,14 @@
       "powerStatus": "Power status",
       "poweredOn": "Powered on",
       "poweredOff": "Powered off",
-      "unknown": "Unknown"
+      "unknown": "Unknown",
+      "model": "Model",
+      "board": "Board",
+      "firmware": "Firmware",
+      "processor": "Processor",
+      "cores": "{{cores}} cores, {{threads}} threads",
+      "addresses": "IP addresses",
+      "serial": "Serial number"
     },
     "screen": {
       "title": "Remote console",
@@ -3303,7 +3310,7 @@
         "cycle": "Power off and on"
       },
       "title": "Computer sensors",
-      "about": "The nanokvm-sensors agent on the computer sends its temperatures, voltages and fan speeds to the NanoKVM.",
+      "about": "The nanokvm-sensors agent on the computer sends the NanoKVM what the computer is (model, firmware, processor, addresses) and its readings: temperatures, voltages, fan speeds, load, memory, disks and network. The overview shows them.",
       "download": "Download instead",
       "waiting": "Waiting for the agent: no report yet.",
       "serialUnavailable": "USB serial is not part of the USB composition.",
@@ -3334,7 +3341,11 @@
       "diskMissing": "No helper disk: it needs the virtual disk in the USB composition and the USB devices reconnected",
       "agentVersion": "agent {{version}}",
       "agentUpdate": "NanoKVM OS brings agent {{version}}: run the sensors setup from the helper disk on the computer again to update.",
-      "serialConsole": "The computer has its login console on this port (the serial console helper sets one up), so the sensors cannot use it. Choose USB network."
+      "serialConsole": "The computer has its login console on this port (the serial console helper sets one up), so the sensors cannot use it. Choose USB network.",
+      "star": "Show {{name}} on the overview",
+      "starred": "On the overview",
+      "resetStars": "Choose automatically",
+      "starHint": "A star puts a reading on the overview, up to {{count}}. While none is starred, the overview shows the main ones."
     },
     "netServices": {
       "rtsp": {

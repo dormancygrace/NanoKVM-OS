@@ -1,7 +1,43 @@
-// The managed computer's sensor readings as the server hands them on: the
-// kinds, their units and how the dashboard orders and prints them.
+// The managed computer's sensor readings and its description as the server
+// hands them on: the kinds, their units, how the dashboard orders and prints
+// them, and which of them the overview shows.
 
 export type HostSensor = { hw: string; type: string; name: string; kind: string; value: number };
+
+// What the computer is, as its agent read it. Every part may be missing: an
+// older agent sends none, and a computer does not name all of them. memory
+// is bytes, uptime seconds since the system started.
+export type HostSystem = {
+  vendor?: string;
+  model?: string;
+  board?: string;
+  serial?: string;
+  bios?: string;
+  cpu?: string;
+  arch?: string;
+  cores?: number;
+  threads?: number;
+  memory?: number;
+  uptime?: number;
+  addresses?: string[];
+};
+
+export type HostReport = {
+  host: string;
+  os: string;
+  agent: string;
+  interval: number;
+  limited?: boolean;
+  system?: HostSystem;
+  sensors: HostSensor[];
+};
+
+// GET /api/vm/host-sensors, as far as the pages that only show it need it.
+export type HostSensorsStatus = {
+  mode: 'off' | 'serial' | 'network';
+  status: { report: HostReport | null; transport: string; age: number; stale: boolean };
+  view: { overrides: Record<string, boolean>; pinned?: string[] };
+};
 
 // Kind: unit and decimals, in the order the dashboard lists kinds. The same
 // kinds as the server's hostsensors package; the agent converts to the unit.
@@ -30,12 +66,58 @@ const kindOrder = Object.keys(kinds);
 // What the dashboard shows before "all readings" is asked for.
 export const mainKinds = new Set(['temperature', 'fan', 'voltage', 'power']);
 
-const typeOrder = ['cpu', 'motherboard', 'gpu', 'memory', 'storage', 'cooler', 'psu', 'battery'];
+const typeOrder = [
+  'cpu',
+  'motherboard',
+  'gpu',
+  'memory',
+  'storage',
+  'network',
+  'cooler',
+  'psu',
+  'battery'
+];
+
+// A reading as its number and its unit. A rate of bytes is printed in the
+// unit that keeps the number short.
+export function sensorParts(sensor: HostSensor): { value: string; unit: string } {
+  if (sensor.kind === 'throughput') {
+    const steps = ['B/s', 'KB/s', 'MB/s', 'GB/s'];
+    let value = Math.max(0, sensor.value);
+    let step = 0;
+    while (value >= 1000 && step < steps.length - 1) {
+      value /= 1024;
+      step++;
+    }
+    return { value: value.toFixed(step === 0 || value >= 100 ? 0 : 1), unit: steps[step] };
+  }
+  const [unit, decimals] = kinds[sensor.kind] ?? ['', 1];
+  return { value: sensor.value.toFixed(decimals), unit };
+}
 
 export function sensorValue(sensor: HostSensor): string {
-  const [unit, decimals] = kinds[sensor.kind] ?? ['', 1];
-  const text = sensor.value.toFixed(decimals);
-  return unit ? `${text} ${unit}` : text;
+  const { value, unit } = sensorParts(sensor);
+  return unit ? `${value} ${unit}` : value;
+}
+
+// How full a reading is, 0 to 100, for the readings that have a top: a share
+// (load, level, fan control, humidity) and a temperature, whose scale ends
+// where parts are throttled.
+export function sensorFill(sensor: HostSensor): number | undefined {
+  if (!['load', 'level', 'control', 'humidity', 'temperature'].includes(sensor.kind))
+    return undefined;
+  return Math.max(0, Math.min(100, sensor.value));
+}
+
+// A reading that asks for attention: a hot part, a full disk or memory.
+export function sensorTone(sensor: HostSensor): 'danger' | 'warning' | undefined {
+  if (sensor.kind === 'temperature') {
+    return sensor.value >= 90 ? 'danger' : sensor.value >= 80 ? 'warning' : undefined;
+  }
+  if (sensor.kind === 'load' && /space|memory|swap/i.test(sensor.name)) {
+    return sensor.value >= 95 ? 'danger' : sensor.value >= 85 ? 'warning' : undefined;
+  }
+  return undefined;
 }
 
 export type HostSensorGroup = { hardware: string; type: string; sensors: HostSensor[] };
@@ -114,4 +196,103 @@ export function viewOverrides(
     if (shown !== mainKinds.has(sensor.kind)) result[key] = shown;
   }
   return result;
+}
+
+// How many readings the overview's card holds (the server's max_pinned).
+export const maxPinned = 12;
+
+// The readings the overview shows while none are chosen: what says at a
+// glance how the computer is, one of each, in this order. The names are the
+// agents': LibreHardwareMonitor's on Windows, the kernel's on Linux.
+const glance: ((sensor: HostSensor) => number)[] = [
+  // the processor's temperature: the whole package before a core
+  (s) =>
+    s.type === 'cpu' && s.kind === 'temperature'
+      ? /package|tctl|tdie|average/i.test(s.name)
+        ? 2
+        : 1
+      : 0,
+  // its load: the whole processor
+  (s) =>
+    s.kind === 'load' && /^(processor load|cpu total)$/i.test(s.name)
+      ? 2
+      : s.kind === 'load' && s.type === 'cpu' && /total/i.test(s.name)
+        ? 1
+        : 0,
+  // the memory in use, as a share
+  (s) =>
+    s.kind === 'load' && /^memory( used)?$/i.test(s.name) && !/virtual/i.test(s.hw)
+      ? s.type === 'memory' || s.type === 'other'
+        ? 2
+        : 1
+      : 0,
+  // a fan that turns
+  (s) => (s.kind === 'fan' && s.value > 0 ? (/cpu/i.test(s.name) ? 2 : 1) : 0),
+  // the graphics card
+  (s) => (s.type === 'gpu' && s.kind === 'temperature' ? (/core/i.test(s.name) ? 2 : 1) : 0),
+  // a drive's temperature and how full it is
+  (s) =>
+    s.type === 'storage' && s.kind === 'temperature'
+      ? /composite|^temperature/i.test(s.name)
+        ? 2
+        : 1
+      : 0,
+  (s) => (s.type === 'storage' && s.kind === 'load' && /used space/i.test(s.name) ? 1 : 0),
+  // what the processor draws
+  (s) => (s.type === 'cpu' && s.kind === 'power' ? (/package/i.test(s.name) ? 2 : 1) : 0),
+  // what comes in over the network
+  (s) => (s.type === 'network' && s.kind === 'throughput' && /download/i.test(s.name) ? 1 : 0)
+];
+
+export function defaultPinned(sensors: HostSensor[]): HostSensor[] {
+  const result: HostSensor[] = [];
+  for (const rank of glance) {
+    let best: HostSensor | undefined;
+    let score = 0;
+    for (const sensor of sensors) {
+      const value = rank(sensor);
+      if (value > score && !result.includes(sensor)) {
+        best = sensor;
+        score = value;
+      }
+    }
+    if (best) result.push(best);
+  }
+  return result;
+}
+
+// The readings of the overview's card: the chosen ones the report has, in
+// the order they were chosen, or the glance while none are chosen.
+export function pinnedSensors(sensors: HostSensor[], pinned: string[] | undefined): HostSensor[] {
+  if (!pinned?.length) return defaultPinned(sensors);
+  const byKey = new Map(sensors.map((sensor) => [sensorKey(sensor), sensor]));
+  return pinned.flatMap((key) => byKey.get(key) ?? []).slice(0, maxPinned);
+}
+
+// The computer's model in one line: its maker and its name, the maker not
+// repeated when the name starts with it.
+export function systemModel(system: HostSystem | undefined): string {
+  const vendor = system?.vendor?.trim() ?? '';
+  const model = system?.model?.trim() ?? '';
+  if (!vendor || model.toLowerCase().startsWith(vendor.toLowerCase())) return model || vendor;
+  return model ? `${vendor} ${model}` : vendor;
+}
+
+// Bytes of memory as the size printed on the module: 67108864000 is "62.5 GiB".
+export function memorySize(bytes: number | undefined): string {
+  if (!bytes || bytes <= 0) return '';
+  const gib = bytes / 1073741824;
+  if (gib >= 1024) return `${(gib / 1024).toFixed(1)} TiB`;
+  if (gib >= 1) return `${gib.toFixed(gib >= 100 ? 0 : 1)} GiB`;
+  return `${Math.round(bytes / 1048576)} MiB`;
+}
+
+// Seconds since the system started, as the dashboard prints a duration.
+export function uptimeParts(seconds: number | undefined) {
+  if (!seconds || seconds <= 0) return undefined;
+  return {
+    days: Math.floor(seconds / 86400),
+    hours: Math.floor((seconds % 86400) / 3600),
+    minutes: Math.floor((seconds % 3600) / 60)
+  };
 }

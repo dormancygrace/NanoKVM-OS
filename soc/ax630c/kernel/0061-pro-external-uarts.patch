@@ -1,0 +1,89 @@
+diff --git a/arch/arm64/boot/dts/axera/ax630c-nanokvm-pro.dts b/arch/arm64/boot/dts/axera/ax630c-nanokvm-pro.dts
+--- a/arch/arm64/boot/dts/axera/ax630c-nanokvm-pro.dts
++++ b/arch/arm64/boot/dts/axera/ax630c-nanokvm-pro.dts
+@@ -35,6 +35,8 @@
+ 
+ 	aliases {
+ 		serial0 = &uart0;
++		serial1 = &uart1;
++		serial2 = &uart2;
+ 		ethernet0 = &gmac;
+ 	};
+ 
+@@ -508,6 +510,15 @@
+ &i2s_slv0 {
+ 	dmas = <&pdma 17>;
+ 	dma-names = "rx";
++};
++
++/* External 3.3 V serial ports. Only UART0 carries the console. */
++&uart1 {
++	status = "okay";
++};
++
++&uart2 {
++	status = "okay";
+ };
+ 
+ &pdma {
+diff --git a/arch/arm64/boot/dts/axera/ax630c.dtsi b/arch/arm64/boot/dts/axera/ax630c.dtsi
+--- a/arch/arm64/boot/dts/axera/ax630c.dtsi
++++ b/arch/arm64/boot/dts/axera/ax630c.dtsi
+@@ -440,6 +440,16 @@
+ 				uart1-txd-rxd {
+ 					pins = "UART1_TXD", "UART1_RXD";
+ 					function = "uart1";
++					drive-strength = <3>;
++					bias-pull-up;
++					input-schmitt-disable;
++				};
++			};
++
++			uart2_pins: uart2-pins {
++				uart2-txd-rxd {
++					pins = "UART2_TXD", "UART2_RXD";
++					function = "uart2";
+ 					drive-strength = <3>;
+ 					bias-pull-up;
+ 					input-schmitt-disable;
+@@ -1185,15 +1195,9 @@
+ 		};
+ 
+ 		/*
+-		 * DesignWare APB UARTs. 8250_dw binds these unmodified; the
+-		 * vendor's 8250_axera.c is a fork of it. clock-frequency
+-		 * replaces a clocks phandle until the clk driver lands (#80).
+-		 *
+-		 * uart0 is the debug console on hidden pads; uart1 is the
+-		 * accessible header (pkgs/boot.nix routes the SD debug console
+-		 * there). Neither is a working console on this unit -- see
+-		 * "No serial on this unit" -- but earlycon is the only thing
+-		 * that could ever explain an early hang.
++		 * DesignWare APB UARTs. The boot chain selects the 208 MHz
++		 * parent. Use TX and RX only, leaving the flow control pads
++		 * available for eMMC, Ethernet and the HDMI control bus.
+ 		 */
+ 		uart0: serial@4880000 {
+ 			compatible = "snps,dw-apb-uart";
+@@ -1214,6 +1218,8 @@
+ 			reg-io-width = <4>;
+ 			clock-frequency = <208000000>;
+ 			interrupts = <GIC_SPI 119 IRQ_TYPE_LEVEL_HIGH>;
++			resets = <&periph_clk AX630C_RST_PERIPH_AX_UART1_PRESET>,
++				 <&periph_clk AX630C_RST_PERIPH_AX_UART1>;
+ 			pinctrl-names = "default";
+ 			pinctrl-0 = <&uart1_pins>;
+ 			status = "disabled";
+@@ -1226,8 +1232,10 @@
+ 			reg-io-width = <4>;
+ 			clock-frequency = <208000000>;
+ 			interrupts = <GIC_SPI 120 IRQ_TYPE_LEVEL_HIGH>;
+-			dmas = <&pdma 44>, <&pdma 45>;
+-			dma-names = "tx", "rx";
++			resets = <&periph_clk AX630C_RST_PERIPH_AX_UART2_PRESET>,
++				 <&periph_clk AX630C_RST_PERIPH_AX_UART2>;
++			pinctrl-names = "default";
++			pinctrl-0 = <&uart2_pins>;
+ 			status = "disabled";
+ 		};
+ 

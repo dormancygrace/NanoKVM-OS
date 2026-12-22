@@ -155,6 +155,14 @@ On top of them:
   after drawing through `mmap` to flush pending work immediately.
   On a failed transfer the driver queues one full repaint. A second
   failure leaves the cache invalid until the next client update.
+- `0061` assigns the three 8250 ports in board order. UART0
+  (`/dev/ttyS0`, 115200 8N1) is the boot and login console. UART1 and
+  UART2 (`/dev/ttyS1` and `/dev/ttyS2`) are the
+  [Desk serial ports](https://wiki.sipeed.com/hardware/en/kvm/NanoKVM_Pro/extended.html).
+  Connect 3.3 V TTL TX to RX, RX to TX and ground to ground. Use a level
+  converter for RS-232. The ATX version has internal pads only.
+  Both ports use interrupts and dedicated TX/RX pins. Hardware flow
+  control would claim pads used by eMMC or the HDMI receiver's I2C bus.
 
 I saw no RTC counter progress in three 1.5-second samples with both
 clock gates open. The second register range overlaps the common clock

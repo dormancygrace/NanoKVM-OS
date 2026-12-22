@@ -19,11 +19,18 @@ void* thread_oled_handle(void *)
 	kvm_oled_splash();
 #ifdef NKOS_PANEL_FB
 	OLED_Display_On();  // Also restore the backlight after a service restart.
+	panel_start();
 #endif
 
     while(kvm_sys_state.oled_thread_running)
     {
 		oled_auto_sleep();
+#ifdef NKOS_PANEL_FB
+		// The status, the knob's menu or the addresses, in colour; the knob
+		// ends the wait for the next frame.
+		panel_wait(OLED_IsDisabled() && !OLED_IPWindowActive() ? OLED_DELAY : kvm_panel_disp());
+		continue;
+#endif
         if (OLED_IsDisabled() && !OLED_IPWindowActive()) { kvms::sleep_ms(OLED_DELAY); continue; }
 		// printf("[kvmd]thread_oled_handle - while\n");
 		uint8_t page_changed = (kvm_oled_state.page == kvm_sys_state.page)? 0:1;
@@ -145,7 +152,11 @@ void* thread_key_handle(void *)
     return nullptr;
 }
 #else
-// Local LCD inputs only wake the display. The host receives no events.
+// The knob drives the display's menu (panel_ui.cpp) and, as a touch does,
+// wakes the display: the turn or press that wakes it does nothing else. The
+// host receives no events.
+// REL_X counts of the knob for one detent.
+#define KNOB_COUNTS_PER_DETENT 4
 static int open_input(const char *name)
 {
 	const size_t length = strlen(name);
@@ -172,6 +183,9 @@ void* thread_key_handle(void *)
 	struct pollfd inputs[COUNT];
 	for (auto &input : inputs) input = {-1, POLLIN, 0};
 	uint64_t retry_at[COUNT] = {};
+	int knob_counts = 0;
+	uint64_t knob_at = 0;
+	bool button_passed = false;
 	while (kvm_sys_state.key_thread_running) {
 		const bool knob = access("/etc/kvm/lcd_knob_disabled", F_OK) != 0;
 		const bool wanted[] = {knob, knob, access("/etc/kvm/lcd_touch", F_OK) == 0};
@@ -201,12 +215,36 @@ void* thread_key_handle(void *)
 				continue;
 			struct input_event events[32];
 			const ssize_t bytes = read(inputs[i].fd, events, sizeof(events));
+			const bool awake = !kvm_oled_state.oled_sleep_state && !OLED_IsDisabled();
 			for (ssize_t n = 0; n < bytes / (ssize_t)sizeof(*events); ++n) {
 				const auto &e = events[n];
-				if ((i == KNOB && e.type == EV_REL && e.code == REL_X && e.value) ||
-				    (i == BUTTON && e.type == EV_KEY && e.code == KEY_ENTER && e.value == 0) ||
-				    (i == TOUCH && e.type == EV_KEY && e.code == BTN_TOUCH && e.value == 1))
+				bool used = false;
+				if (i == KNOB && e.type == EV_REL && e.code == REL_X && e.value) {
+					used = true;
+					// Counts left over from an earlier turn do not add up.
+					const uint64_t at = kvms::ticks_ms();
+					if (at - knob_at > 500) knob_counts = 0;
+					knob_at = at;
+					knob_counts += e.value;
+					const int steps = knob_counts / KNOB_COUNTS_PER_DETENT;
+					knob_counts -= steps * KNOB_COUNTS_PER_DETENT;
+					if (awake && steps) panel_knob(steps);
+				} else if (i == BUTTON && e.type == EV_KEY && e.code == KEY_ENTER && e.value == 1) {
+					// Only a press seen awake is the menu's, with its release.
+					button_passed = awake;
+					if (awake) panel_button(true);
+					used = awake;
+				} else if (i == BUTTON && e.type == EV_KEY && e.code == KEY_ENTER && e.value == 0) {
+					if (button_passed) panel_button(false);
+					button_passed = false;
+					used = true;
+				} else if (i == TOUCH && e.type == EV_KEY && e.code == BTN_TOUCH && e.value == 1) {
+					used = true;
+				}
+				if (used) {
 					oled_auto_sleep_time_update();
+					panel_wake();
+				}
 			}
 		}
 	}

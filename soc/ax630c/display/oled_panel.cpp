@@ -3,6 +3,7 @@
 #include <fcntl.h>
 #include <linux/fb.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/ioctl.h>
 #include <sys/mman.h>
@@ -10,51 +11,32 @@
 
 namespace {
 
-constexpr int columns = 128, pages = 8, rows = pages * 8, scale = 2;
-// The panel's face, landscape, and where the scaled picture sits on it.
 constexpr int face_width = 320, face_height = 172;
-constexpr int left = (face_width - columns * scale) / 2, top = (face_height - rows * scale) / 2;
 // The framebuffer: face pixel (x, y) is framebuffer row 319 - x, column y.
 constexpr unsigned fb_width = face_height, fb_height = face_width;
-constexpr uint8_t data_mode = 0x40;
-constexpr uint16_t white = 0xffff, black = 0x0000;
+constexpr uint8_t command_mode = 0x00;
 const char backlight_power[] = "/sys/class/backlight/backlight/bl_power";
+const char backlight_level[] = "/sys/class/backlight/backlight/brightness";
+const char backlight_most[] = "/sys/class/backlight/backlight/max_brightness";
 
 uint16_t *fb;
 unsigned fb_stride; // in pixels
 
-// The controller's state: its RAM, the cursor and the modes drawing uses.
-uint8_t ram[pages][columns];
-int page, column;
-int parameters;           // bytes of the current command still to come
-bool inverse;             // A7
-bool mirror_x, mirror_y;  // A0 and C0; A1 and C8 draw the RAM as it is
-// The framebuffer and backlight belong to the boot screen until the first
-// status frame. A service restart can also inherit a dark backlight.
+// What the framebuffer holds, as far as it was written here: only pixels
+// that change are written, so the driver sends the panel no more than that.
+// The framebuffer belongs to the boot screen until the first picture.
+uint16_t shown[face_width * face_height];
 bool first_frame = true;
 int lit = -1;
 
-void pixel(int x, int y, bool on)
+int read_number(const char *path, int fallback)
 {
-	if (mirror_x) x = columns - 1 - x;
-	if (mirror_y) y = rows - 1 - y;
-	const uint16_t colour = on != inverse ? white : black;
-	for (int dy = 0; dy < scale; ++dy)
-		for (int dx = 0; dx < scale; ++dx) {
-			const int fx = left + x * scale + dx, fy = top + y * scale + dy;
-			fb[(fb_height - 1 - fx) * fb_stride + fy] = colour;
-		}
-}
-
-void draw(int p, int c)
-{
-	for (int bit = 0; bit < 8; ++bit) pixel(c, p * 8 + bit, ram[p][c] >> bit & 1);
-}
-
-void redraw(void)
-{
-	for (int p = 0; p < pages; ++p)
-		for (int c = 0; c < columns; ++c) draw(p, c);
+	char text[16] = {};
+	const int fd = open(path, O_RDONLY | O_CLOEXEC);
+	if (fd < 0) return fallback;
+	const ssize_t length = read(fd, text, sizeof(text) - 1);
+	close(fd);
+	return length > 0 ? atoi(text) : fallback;
 }
 
 void backlight(bool on)
@@ -66,77 +48,6 @@ void backlight(bool on)
 	if (write(fd, on ? "0" : "1", 1) != 1) perror("panel: bl_power");
 	else lit = on;
 	close(fd);
-}
-
-void set(bool *mode, bool value)
-{
-	if (*mode == value) return;
-	*mode = value;
-	redraw();
-}
-
-void command(uint8_t byte)
-{
-	if (parameters) {
-		--parameters;
-		return;
-	}
-	if (byte < 0x10) {
-		column = (column & 0xf0) | byte;
-		return;
-	}
-	if (byte < 0x20) {
-		column = (column & 0x0f) | (byte & 0x0f) << 4;
-		return;
-	}
-	if (byte >= 0xb0 && byte <= 0xbf) {
-		page = byte & 0x0f;
-		return;
-	}
-	switch (byte) {
-	case 0xa0: set(&mirror_x, true); break;
-	case 0xa1: set(&mirror_x, false); break;
-	case 0xc0: set(&mirror_y, true); break;
-	case 0xc8: set(&mirror_y, false); break;
-	case 0xa6: set(&inverse, false); break;
-	case 0xa7: set(&inverse, true); break;
-	case 0xae: backlight(false); break;
-	case 0xaf: backlight(true); break;
-	// Contrast, multiplex, offset, clock, pre-charge, pins, VCOMH, charge
-	// pump, addressing mode: one parameter; column and page ranges: two.
-	case 0x81: case 0xa8: case 0xd3: case 0xd5: case 0xd9: case 0xda: case 0xdb: case 0x8d: case 0x20:
-		parameters = 1;
-		break;
-	case 0x21: case 0x22: case 0xa3: parameters = 2; break;
-	case 0x29: case 0x2a: parameters = 5; break;
-	case 0x26: case 0x27: parameters = 6; break;
-	default: break; // start line, entire display on, scrolling on or off
-	}
-}
-
-// Clear the margins when the first status frame arrives so opening the
-// framebuffer leaves the U-Boot logo intact.
-void clear_margins()
-{
-	for (int x = 0; x < face_width; ++x) {
-		uint16_t *line = fb + (fb_height - 1 - x) * fb_stride;
-		if (x < left || x >= left + columns * scale) {
-			memset(line, 0, face_height * sizeof(*line));
-		} else {
-			memset(line, 0, top * sizeof(*line));
-			memset(line + top + rows * scale, 0, top * sizeof(*line));
-		}
-	}
-}
-
-void data(uint8_t byte)
-{
-	// Page addressing: the column wraps to the start of the same page.
-	if (page < pages && column < columns) {
-		ram[page][column] = byte;
-		draw(page, column);
-	}
-	column = (column + 1) % columns;
 }
 
 } // namespace
@@ -165,11 +76,46 @@ bool panel_open(void)
 bool panel_write(const uint8_t *run, int len)
 {
 	if (!fb || len < 1) return false;
-	const bool is_data = run[0] == data_mode;
-	if (is_data && len > 1 && first_frame) {
-		clear_margins();
-		first_frame = false;
+	if (run[0] != command_mode) return true;
+	// The parameters of other commands are not 0xae or 0xaf as the board
+	// service sends them (0x8d takes 0x10 or 0x14).
+	for (int i = 1; i < len; ++i) {
+		if (run[i] == 0xae) backlight(false);
+		else if (run[i] == 0xaf) backlight(true);
 	}
-	for (int i = 1; i < len; ++i) is_data ? data(run[i]) : command(run[i]);
 	return true;
+}
+
+void panel_show(const uint16_t *face)
+{
+	if (!fb) return;
+	for (int x = 0; x < face_width; ++x) {
+		uint16_t *line = fb + (fb_height - 1 - x) * fb_stride;
+		for (int y = 0; y < face_height; ++y) {
+			const uint16_t pixel = face[y * face_width + x];
+			uint16_t &known = shown[y * face_width + x];
+			if (!first_frame && known == pixel) continue;
+			known = line[y] = pixel;
+		}
+	}
+	first_frame = false;
+}
+
+void panel_brightness(int percent)
+{
+	const int most = read_number(backlight_most, 100);
+	int level = most * percent / 100;
+	if (level < 1) level = 1;
+	char text[16];
+	const int length = snprintf(text, sizeof(text), "%d", level);
+	const int fd = open(backlight_level, O_WRONLY | O_CLOEXEC);
+	if (fd < 0) return;
+	if (write(fd, text, length) != length) perror("panel: brightness");
+	close(fd);
+}
+
+int panel_brightness_now(void)
+{
+	const int most = read_number(backlight_most, 100);
+	return most > 0 ? read_number(backlight_level, most) * 100 / most : 100;
 }

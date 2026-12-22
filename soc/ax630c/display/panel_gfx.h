@@ -1,0 +1,43 @@
+#ifndef PANEL_GFX_H_
+#define PANEL_GFX_H_
+
+// Drawing for the mini-display's menu: a 320x172 RGB565 picture of the
+// panel's face, with anti-aliased text, icons and rounded shapes.
+
+#include "panel_assets.h"
+
+#include <stdint.h>
+
+namespace panel {
+
+constexpr int face_width = 320, face_height = 172;
+
+using Colour = uint16_t;
+constexpr Colour rgb(unsigned value)
+{
+	return Colour((value >> 16 & 0xf8) << 8 | (value >> 8 & 0xfc) << 3 | (value & 0xff) >> 3);
+}
+
+struct Canvas {
+	Colour pixels[face_width * face_height];
+};
+
+void clear(Canvas &canvas, Colour colour);
+// A filled rectangle with corners of the given radius.
+void box(Canvas &canvas, int x, int y, int w, int h, int radius, Colour colour);
+// Its outline, drawn inside it.
+void frame(Canvas &canvas, int x, int y, int w, int h, int radius, int thickness, Colour colour);
+// A ring around (cx, cy), `part` of it (0 to 1, clockwise from the top) in
+// `colour` and the rest in `track`.
+void ring(Canvas &canvas, int cx, int cy, int radius, int thickness, float part, Colour colour, Colour track);
+
+enum Align { LEFT, CENTRE, RIGHT };
+// UTF-8 text with its top at y (the font's ascent above the baseline); x is
+// its left edge, centre or right edge. Returns the width drawn.
+int text(Canvas &canvas, const PanelFont &font, int x, int y, const char *utf8, Colour colour, Align align = LEFT);
+int text_width(const PanelFont &font, const char *utf8);
+void icon(Canvas &canvas, PanelIcon id, PanelIconSize size, int x, int y, Colour colour);
+
+} // namespace panel
+
+#endif // PANEL_GFX_H_

@@ -4,6 +4,9 @@
 #include "oled_ctrl.h"
 
 void kvm_main_ui_disp(uint8_t first_disp, uint8_t subpage_changed);
+#ifdef NKOS_PANEL_FB
+int kvm_panel_disp(void);
+#endif
 void kvm_wifi_config_ui_disp(uint8_t first_disp, uint8_t subpage_changed);
 void oled_auto_sleep_time_update(void);
 void oled_auto_sleep(void);

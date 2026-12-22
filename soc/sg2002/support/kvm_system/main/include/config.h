@@ -19,6 +19,9 @@
 #include "system_state.h"
 #include "oled_ctrl.h"
 #include "oled_ui.h"
+#ifdef NKOS_PANEL_FB
+#include "panel_main.h"
+#endif
 
 #define STATE_DELAY 				1000
 #define OLED_DELAY 					1000

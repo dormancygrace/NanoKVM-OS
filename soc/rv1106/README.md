@@ -106,9 +106,16 @@ What the configuration does for speed on this chip: the kernel is Thumb-2
 at `-O2` tuned for the Cortex-A7, with VFP and NEON, also in kernel mode, so
 the library ciphers WireGuard uses (ChaCha20, Poly1305, Curve25519) and the
 SHA and BLAKE2s code are the NEON or ARM assembly versions. Swap goes to
-zram with LZ4, as on the other boards. The SoC's gzip decompressor has no
-mainline driver and is not used; neither is frequency scaling, which needs
-the CPU's operating points and supply.
+zram with LZ4, as on the other boards. Frequency scaling is not used: it
+needs the CPU's operating points and supply.
+
+The SoC's decompressor (`decompress@ff520000` in Rockchip's tree, off by
+default there too) only unpacks: one gzip, zlib or deflate stream from one
+contiguous buffer into another. Rockchip uses it to unpack the kernel and
+the RAM disk at boot. Nothing here has such a stream at run time: zram
+needs both directions, the web server compresses, the root file system is
+ext4. It could shorten the boot by the fraction of a second the kernel
+takes to unpack itself, in U-Boot, and has no driver here.
 
 The cipher engine's driver is the module `rk3_crypto`. The image has no
 udev and nothing in the kernel asks for AES or SHA from the crypto API, so

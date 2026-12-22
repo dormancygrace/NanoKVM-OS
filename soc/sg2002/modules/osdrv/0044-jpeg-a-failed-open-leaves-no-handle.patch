@@ -23,6 +23,10 @@ jpege_init() took on its two failure exits: jpege_close() only does
 that with a handle, so an MJPEG create that failed in the open kept
 the JPU claimed.
 
+Reserve the frame metadata before opening the codec so a failed allocation
+cannot leave a live handle with no frame storage. Free either temporary
+encoder parameter allocation if its partner fails.
+
 The handling follows patches 10 to 12 of nanokvm-kdrv
 (https://github.com/tehmaze-labs/nanokvm-kdrv, GPL-2.0-only) by
 Wijnand Modderman-Lenstra, written anew for this tree.
@@ -50,7 +54,16 @@ Wijnand Modderman-Lenstra, written anew for this tree.
  
 --- a/interdrv/cvi_vc_drv/jpeg/cvi_jpg_interface/src/cvi_jpg_enc_internal.c
 +++ b/interdrv/cvi_vc_drv/jpeg/cvi_jpg_interface/src/cvi_jpg_enc_internal.c
-@@ -736,6 +736,7 @@
+@@ -715,6 +715,8 @@
+ 	pEncOP = MEM_CALLOC(1, sizeof(JpgEncOpenParam));
+ 	if (pEncConfig == NULL || pEncOP == NULL) {
+ 		JLOG(ERR, "no memory for pEncConfig(%p) or pEncOP(%p)\n", pEncConfig, pEncOP);
++		MEM_FREE(pEncConfig);
++		MEM_FREE(pEncOP);
+ 		return JPG_RET_FAILURE;
+ 	}
+ 	memset(pEncConfig, 0x0, sizeof(EncConfigParam));
+@@ -736,6 +738,7 @@
  	if (ret == 0) {
  		MEM_FREE(pEncConfig);
  		MEM_FREE(pEncOP);
@@ -58,7 +71,7 @@ Wijnand Modderman-Lenstra, written anew for this tree.
  		return JPG_RET_INVALID_PARAM;
  	}
  
-@@ -941,9 +942,18 @@
+@@ -941,9 +944,18 @@
  		pEncInfo->pFrame[0] = 0;
  	}
  #endif
@@ -80,19 +93,41 @@ Wijnand Modderman-Lenstra, written anew for this tree.
  
 --- a/interdrv/cvi_vc_drv/jpeg/cvi_jpg_interface/src/cvi_jpg_interface.c
 +++ b/interdrv/cvi_vc_drv/jpeg/cvi_jpg_interface/src/cvi_jpg_interface.c
-@@ -93,6 +93,12 @@
+@@ -63,6 +63,12 @@
+ 	JpgRet ret = JPG_RET_INVALID_PARAM;
+ 	CVIJpgHandle handle = NULL;
+ 	JpgInst *pJpgInst = NULL;
++	CVIFRAMEBUF *datainfo;
++
++	/* Reserve frame metadata before taking an instance or a task slot. */
++	datainfo = MEM_CALLOC(1, sizeof(*datainfo));
++	if (!datainfo)
++		return NULL;
+ 
+ 	JpgEnterLock();
+ 	CVI_JPG_DBG_IF("\n");
+@@ -93,13 +99,17 @@
  		}
  	}
  
 +	/* A failed open has given back what it took and leaves no handle. */
 +	if (ret != JPG_RET_SUCCESS || !handle) {
 +		JpgLeaveLock();
++		MEM_FREE(datainfo);
 +		return NULL;
 +	}
 +
  	pJpgInst = (JpgInst *)handle;
  	pJpgInst->s32ChnNum = config.s32ChnNum;
  
+-	pJpgInst->datainfo = MEM_CALLOC(1, sizeof(CVIFRAMEBUF));
+-	if (IS_ERR(pJpgInst->datainfo)) {
+-		CVI_JPG_DBG_ERR("alloc datainfo failed\n");
+-	}
++	pJpgInst->datainfo = datainfo;
+ 
+ 	CVI_JPG_DBG_IF("handle = %p\n", handle);
+ 	JpgLeaveLock();
 --- a/interdrv/cvi_vc_drv/jpeg/jdi/linux/jdi.c
 +++ b/interdrv/cvi_vc_drv/jpeg/jdi/linux/jdi.c
 @@ -1101,6 +1101,14 @@

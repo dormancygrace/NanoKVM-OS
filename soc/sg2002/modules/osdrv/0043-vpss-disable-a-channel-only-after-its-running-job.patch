@@ -17,17 +17,84 @@ The two VPSS lines are the end of that job, which finds its block gone.
 The server, or any process that got such a page (modprobe once), then
 read pixels as pointers.
 
-Mark the channel disabled, so no new job takes it, then wait for the end
-of the job that writes to it, and only then release the blocks. The job's
-channels are kept in the group's hw_chn_mask from its start to the end of
-its frame-done handling, its timeout or the stop of the group (which
-already waits for the hardware). The wait does not hold the group's lock,
-which the handler thread needs, and is bounded by twice the job timeout.
+Wait for the job. The channels a running offline job writes are kept in
+the group's hw_chn_mask, from its start until its blocks are handed over.
+vpss_disable_chn() and vpss_stop_grp() first keep new jobs from starting,
+then wait for the running one, and only then tear down. The wait does not
+hold the group's lock, which the handler thread needs. If the job does
+not end within 10 s, they return CVI_ERR_VPSS_BUSY and leave the channel
+or group as it was, so that the caller can retry; its blocks stay taken.
+
+The job must end, and end safely, in every case:
+
+- A job without an end of frame is given up after 500 ms. hw_reset() then
+  released the blocks first and stopped the scaler after that. Stop first,
+  and keep the blocks and the job if the stop fails.
+- sclr_img_reset(), used for a scaler that stays busy, does not stop a
+  frame that is being written: the scaler still wrote it to the end, 20 ms
+  later. Use the scaler's own reset, which stops it at once and keeps its
+  settings, and take the stop as done only when the write DMA is idle.
+- The handler dropped the running job of a stopped group when another
+  group was still started. It now sees that job to its end.
+
+A mutex serializes creating, starting, stopping, resetting and destroying
+groups, enabling and disabling channels and setting the wrap buffer, so
+none of them meets a disable that is waiting. The handler does not take
+it. Destroying a group stops it first.
 
 ---
+--- a/interdrv/vpss/chip/cv181x/scaler.c
++++ b/interdrv/vpss/chip/cv181x/scaler.c
+@@ -1118,6 +1118,10 @@
+ void sclr_sc_reset(u8 inst)
+ {
+ 	_reg_write(reg_base + REG_SCL_SHD(inst), 1);
++	udelay(10);
++	sclr_reg_shadow_sel(inst, false);
++	// Have the next job load the filter table again.
++	g_sc_cfg[inst].coef = SCL_COEF_MAX;
+ }
+ 
+ /**
+--- a/interdrv/vpss/chip/cv181x/vip_sc.c
++++ b/interdrv/vpss/chip/cv181x/vip_sc.c
+@@ -349,6 +349,23 @@
+ 			sdev->dev_idx, sts.crop_idle, sts.hscale_idle, sts.vscale_idle, sts.gop_idle, sts.wdma_idle);
+ 
+ 		sclr_img_reset(sdev->img_src);
++
++		/*
++		 * That reset does not stop a frame that is being written, the
++		 * scaler goes on to its end. Its own reset does. The output
++		 * block is free only when the write DMA is idle; check it before
++		 * the clock goes off, which would just delay the other writes.
++		 */
++		sclr_sc_reset(sdev->dev_idx);
++		for (count = 0; !sclr_get_status(sdev->dev_idx).wdma_idle; ++count) {
++			if (count == 20) {
++				CVI_TRACE_VPSS(CVI_DBG_ERR, "sc(%d) still writes after the reset\n",
++					sdev->dev_idx);
++				atomic_set(&sdev->is_streaming, 1);
++				return -EBUSY;
++			}
++			usleep_range(5 * 1000, 6 * 1000);
++		}
+ 	}
+ 	if (!(debug & BIT(2)) && sdev->clk)
+ 		while (__clk_is_enabled(sdev->clk))
 --- a/interdrv/vpss/common/vpss.c
 +++ b/interdrv/vpss/common/vpss.c
-@@ -69,6 +69,7 @@ struct vpss_ext_ctx {
+@@ -36,6 +36,9 @@
+  ******************************************************/
+ #define IDLE_TIMEOUT_MS      10000
+ #define EOF_WAIT_TIMEOUT_MS  500
++// Longer than the handler needs to give up a job without an end of frame and
++// to stop all scalers (up to 1.2 s each).
++#define JOB_END_TIMEOUT_MS   10000
+ 
+ #define YRATIO_SCALE         100
+ 
+@@ -69,6 +72,7 @@
  	struct vpss_grp_sbm_cfg sbm_cfg;
  	CVI_U32 grp_state;
  	CVI_U8 scene;
@@ -35,17 +102,22 @@ which the handler thread needs, and is bounded by twice the job timeout.
  };
  
  static struct cvi_vip_dev *vip_dev;
-@@ -79,6 +80,9 @@ static struct cvi_vpss_ctx *vpssCtx[VPSS_MAX_GRP_NUM] = { [0 ... VPSS_MAX_GRP_NU
+@@ -79,6 +83,14 @@
  // cvi_vpss_ctx in uapi, internal extension version.
  static struct vpss_ext_ctx vpssExtCtx[VPSS_MAX_GRP_NUM];
  
 +// Woken when an offline job has ended and its output blocks are handed over.
 +static DECLARE_WAIT_QUEUE_HEAD(vpss_job_end_wait);
 +
++// Serializes creating, starting, stopping and destroying groups and enabling
++// and disabling channels. Taken before a group's lock and never by the handler
++// threads: its holder waits for them to end a job.
++static DEFINE_MUTEX(vpss_ctl_lock);
++
  // Motion level for vcodec
  static struct mlv_wrap_i_s g_mlv_i[VI_MAX_DEV_NUM];
  
-@@ -523,6 +527,12 @@ static VPSS_GRP findNextEnGrp(VPSS_GRP workingGrp, CVI_U8 u8VpssDev)
+@@ -523,6 +535,25 @@
  	return VPSS_MAX_GRP_NUM;
  }
  
@@ -55,10 +127,59 @@ which the handler thread needs, and is bounded by twice the job timeout.
 +	wake_up_all(&vpss_job_end_wait);
 +}
 +
++// Wait until no offline job of the group writes to the channels in chn_mask.
++// The caller holds vpss_ctl_lock and has made sure that no new one starts.
++static CVI_S32 vpss_wait_job_end(VPSS_GRP VpssGrp, CVI_U8 chn_mask)
++{
++	if (wait_event_timeout(vpss_job_end_wait,
++			!(smp_load_acquire(&vpssExtCtx[VpssGrp].hw_chn_mask) & chn_mask),
++			msecs_to_jiffies(JOB_END_TIMEOUT_MS)))
++		return CVI_SUCCESS;
++
++	CVI_TRACE_VPSS(CVI_DBG_ERR, "Grp(%d) job still running, chn mask 0x%x\n", VpssGrp, chn_mask);
++	return CVI_ERR_VPSS_BUSY;
++}
++
  static CVI_U8 getWorkMask(struct cvi_vpss_ctx *ctx)
  {
  	CVI_U8 mask = 0;
-@@ -2904,6 +2914,7 @@ static CVI_S32 vpss_try_schedule_offline(struct vpss_handler_ctx *ctx)
+@@ -1123,10 +1154,19 @@
+ 	return s32Ret;
+ }
+ 
+-static void hw_reset(VPSS_GRP VpssGrp, struct cvi_vpss_ctx *ctx)
++// Stop the hardware, then give back the blocks it wrote. They stay with the job
++// if the stop fails.
++static CVI_S32 hw_reset(VPSS_GRP VpssGrp, struct cvi_vpss_ctx *ctx)
+ {
++	CVI_S32 ret = hw_start(VpssGrp, CVI_FALSE, CVI_FALSE, ctx);
++
++	if (ret != CVI_SUCCESS)
++		return ret;
++
+ 	release_buffers(VpssGrp, ctx);
+-	hw_start(VpssGrp, CVI_FALSE, CVI_FALSE, ctx);
++	vpssExtCtx[VpssGrp].grp_state = GRP_STATE_IDLE;
++	vpss_job_ended(VpssGrp);
++	return CVI_SUCCESS;
+ }
+ 
+ static CVI_VOID _vpss_online_set_mlv_info(struct vb_s *blk, struct cvi_vpss_ctx *ctx, VPSS_CHN VpssChn)
+@@ -2850,6 +2890,13 @@
+ 
+ 	mutex_lock(&vpssCtx[workingGrp]->lock);
+ 
++	/* vpss_stop_grp() has seen that no job runs; do not start one now. */
++	if (!vpssCtx[workingGrp]->isStarted) {
++		ctx->workingMask = 0;
++		mutex_unlock(&vpssCtx[workingGrp]->lock);
++		return CVI_FAILURE;
++	}
++
+ 	vpss_ctx = &ctx->vpssCtxWork[0];
+ 	memcpy(vpss_ctx, vpssCtx[workingGrp], sizeof(*vpss_ctx));
+ 
+@@ -2904,11 +2951,16 @@
  	ctx->workingGrp = workingGrp;
  	ctx->workingMask = workingMask;
  	vpssExtCtx[workingGrp].grp_state = GRP_STATE_HW_STARTED;
@@ -66,39 +187,213 @@ which the handler thread needs, and is bounded by twice the job timeout.
  
  	if (hw_start(workingGrp, CVI_TRUE, CVI_FALSE, vpss_ctx) != CVI_SUCCESS) {
  		CVI_TRACE_VPSS(CVI_DBG_ERR, "grp(%d) run NG.\n", workingGrp);
-@@ -2930,6 +2941,7 @@ vpss_next_job:
- 	vpssExtCtx[workingGrp].grp_state = GRP_STATE_IDLE;
- 	if (hw_start(workingGrp, CVI_FALSE, CVI_FALSE, vpss_ctx) != CVI_SUCCESS)
- 		CVI_TRACE_VPSS(CVI_DBG_ERR, "grp(%d) stop at job-done NG.\n", workingGrp);
+-		hw_reset(workingGrp, vpss_ctx);
+ 		vpssCtx[workingGrp]->stGrpWorkStatus.u32StartFailCnt++;
++		if (hw_reset(workingGrp, vpss_ctx) != CVI_SUCCESS) {
++			/* Still a running job: its timeout tries again. */
++			mutex_unlock(&vpssCtx[workingGrp]->lock);
++			return CVI_FAILURE;
++		}
+ 		goto vpss_next_job;
+ 	}
+ 
+@@ -3027,6 +3079,9 @@
+ 	// Update vpss grp proc info
+ 	_update_vpss_grp_proc(workingGrp, duration, HwDuration);
+ 	_update_vpss_duty_ratio(ctx->img_idx, time);
++
++	/* Last: the group can be destroyed from here on. */
 +	vpss_job_ended(workingGrp);
+ }
  
- 	mutex_unlock(&vpssCtx[workingGrp]->lock);
- 
-@@ -3018,6 +3030,7 @@ static CVI_VOID vpss_handle_frame_done(struct vpss_handler_ctx *ctx)
- 		workingMask = 0;
- 
- 	ctx->workingMask = workingMask;
-+	vpss_job_ended(workingGrp);
- 
- 	ktime_get_ts64(&time);
- 	duration = get_diff_in_us(ctx->time, time);
-@@ -3106,6 +3119,7 @@ static void vpss_handle_offline(struct vpss_handler_ctx *ctx)
- 				ctx->workingMask = 0;
- 				vpssExtCtx[workingGrp].grp_state = GRP_STATE_IDLE;
- 				hw_reset(workingGrp, &ctx->vpssCtxWork[0]);
-+				vpss_job_ended(workingGrp);
+ static void vpss_handle_offline(struct vpss_handler_ctx *ctx)
+@@ -3064,8 +3119,9 @@
+ 		CVI_TRACE_VPSS(CVI_DBG_ERR, "Grp(%d) invalid\n", workingGrp);
+ 		return;
+ 	}
+-	if (!vpssCtx[workingGrp] || !vpssCtx[workingGrp]->isStarted) {
+-		/* A job of a group that was just stopped; nothing to do. */
++	if (!vpssCtx[workingGrp] || (!vpssCtx[workingGrp]->isStarted &&
++			vpssExtCtx[workingGrp].grp_state != GRP_STATE_HW_STARTED)) {
++		/* The group was just stopped and no job of it runs. */
+ 		CVI_TRACE_VPSS(CVI_DBG_DEBUG, "Grp(%d) invalid,\n", workingGrp);
+ 		ctx->workingGrp = VPSS_MAX_GRP_NUM;
+ 		ctx->workingMask = 0;
+@@ -3101,11 +3157,16 @@
+ 				CVI_TRACE_VPSS(CVI_DBG_ERR, "ctx[%d] event timeout on grp(%d)\n",
+ 						ctx->u8VpssDev, workingGrp);
+ 				sclr_check_register();
++				if (hw_reset(workingGrp, &ctx->vpssCtxWork[0]) == CVI_SUCCESS) {
++					ctx->workingGrp = VPSS_MAX_GRP_NUM;
++					ctx->workingMask = 0;
++				} else {
++					CVI_TRACE_VPSS(CVI_DBG_ERR, "grp(%d) stop at timeout NG.\n",
++							workingGrp);
++					ktime_get_ts64(&ctx->time);
++				}
++				/* Also an end of frame that came during the stop. */
+ 				atomic_set(&ctx->events, 0);
+-				ctx->workingGrp = VPSS_MAX_GRP_NUM;
+-				ctx->workingMask = 0;
+-				vpssExtCtx[workingGrp].grp_state = GRP_STATE_IDLE;
+-				hw_reset(workingGrp, &ctx->vpssCtxWork[0]);
  			} else {
  				// keep waiting
  			}
-@@ -3613,6 +3627,7 @@ CVI_S32 vpss_stop_grp(VPSS_GRP VpssGrp)
- 		for (i = 0; i < VPSS_ONLINE_NUM; i++)
- 			handler_ctx[u8VpssDev].isr_evt[i] = 0;
- 		spin_unlock_irqrestore(&handler_ctx[u8VpssDev].lock, flags_job);
-+		vpss_job_ended(VpssGrp);	// hw_start() waited for it
- 	}
- 	vpssExtCtx[VpssGrp].grp_state = GRP_STATE_IDLE;
+@@ -3126,7 +3187,8 @@
+ 	int i;
  
-@@ -4081,6 +4096,21 @@ CVI_S32 vpss_disable_chn(VPSS_GRP VpssGrp, VPSS_CHN VpssChn)
+ 	for (i = 0; i < VPSS_MAX_GRP_NUM; i++)
+-		if (vpssCtx[i] && vpssCtx[i]->isCreated && vpssCtx[i]->isStarted &&
++		if (vpssCtx[i] && vpssCtx[i]->isCreated &&
++			(vpssCtx[i]->isStarted || READ_ONCE(vpssExtCtx[i].hw_chn_mask)) &&
+ 			vpssCtx[i]->u8DevId == u8VpssDev)
+ 			return CVI_FALSE;
+ 
+@@ -3342,6 +3404,8 @@
+ 	CVI_U8 u8DevUsed;
+ 	VPSS_INPUT_E enInput;
+ 
++	guard(mutex)(&vpss_ctl_lock);
++
+ 	ret = MOD_CHECK_NULL_PTR(CVI_ID_VPSS, pstGrpAttr);
+ 	if (ret != CVI_SUCCESS)
+ 		return ret;
+@@ -3428,18 +3492,26 @@
+ 	return CVI_SUCCESS;
+ }
+ 
++static CVI_S32 _vpss_stop_grp(VPSS_GRP VpssGrp);
++
+ CVI_S32 vpss_destroy_grp(VPSS_GRP VpssGrp)
+ {
+ 	CVI_U8 VpssChn;
+ 	MMF_CHN_S chn = {.enModId = CVI_ID_VPSS, .s32DevId = VpssGrp, .s32ChnId = 0};
+ 	CVI_S32 ret;
+ 
++	guard(mutex)(&vpss_ctl_lock);
++
+ 	ret = CHECK_VPSS_GRP_VALID(VpssGrp);
+ 	if (ret != CVI_SUCCESS)
+ 		return ret;
+ 	if (!vpssCtx[VpssGrp])
+ 		return CVI_SUCCESS;
+ 
++	ret = _vpss_stop_grp(VpssGrp);
++	if (ret != CVI_SUCCESS)
++		return ret;
++
+ 	// FIXME: free ion until dwa hardware stops
+ 	if (vpssCtx[VpssGrp]->isCreated) {
+ 		mutex_lock(&vpssCtx[VpssGrp]->lock);
+@@ -3481,6 +3553,7 @@
+ {
+ 	VPSS_GRP VpssGrp;
+ 	VPSS_CHN VpssChn;
++	CVI_S32 ret;
+ 
+ 	for (VpssGrp = 0; VpssGrp < VPSS_MAX_GRP_NUM; ++VpssGrp) {
+ 		if (!vpssCtx[VpssGrp])
+@@ -3488,8 +3561,10 @@
+ 		pr_warn("vpss: Grp(%d) left by a process that ended\n", VpssGrp);
+ 		for (VpssChn = 0; VpssChn < vpssCtx[VpssGrp]->chnNum; ++VpssChn)
+ 			vpss_disable_chn(VpssGrp, VpssChn);
+-		vpss_stop_grp(VpssGrp);
+-		vpss_destroy_grp(VpssGrp);
++		/* Stops the group; refused while a job of it still runs. */
++		ret = vpss_destroy_grp(VpssGrp);
++		if (ret != CVI_SUCCESS)
++			pr_err("vpss: Grp(%d) kept, error %#x\n", VpssGrp, ret);
+ 	}
+ }
+ 
+@@ -3519,6 +3594,8 @@
+ 	CVI_U8 i;
+ 	unsigned long flags_job;
+ 
++	guard(mutex)(&vpss_ctl_lock);
++
+ 	ret = CHECK_VPSS_GRP_VALID(VpssGrp);
+ 	if (ret != CVI_SUCCESS)
+ 		return ret;
+@@ -3570,7 +3647,7 @@
+ 	return CVI_SUCCESS;
+ }
+ 
+-CVI_S32 vpss_stop_grp(VPSS_GRP VpssGrp)
++static CVI_S32 _vpss_stop_grp(VPSS_GRP VpssGrp)
+ {
+ 	CVI_S32 ret;
+ 	CVI_U8 u8VpssDev;
+@@ -3595,6 +3672,19 @@
+ 
+ 	mutex_lock(&vpssCtx[VpssGrp]->lock);
+ 	vpssCtx[VpssGrp]->isStarted = CVI_FALSE;
++	mutex_unlock(&vpssCtx[VpssGrp]->lock);
++
++	/*
++	 * No job of the group starts any more. Let the handler end the running
++	 * one: it owns the hardware, also when another group stays started.
++	 */
++	ret = vpss_wait_job_end(VpssGrp, 0xff);
++	mutex_lock(&vpssCtx[VpssGrp]->lock);
++	if (ret != CVI_SUCCESS) {
++		vpssCtx[VpssGrp]->isStarted = CVI_TRUE;
++		mutex_unlock(&vpssCtx[VpssGrp]->lock);
++		return ret;
++	}
+ 	if (handler_ctx[u8VpssDev].online_from_isp)
+ 		handler_ctx[u8VpssDev].online_chkMask &= ~BIT(VpssGrp);
+ 
+@@ -3644,10 +3734,18 @@
+ 	return CVI_SUCCESS;
+ }
+ 
++CVI_S32 vpss_stop_grp(VPSS_GRP VpssGrp)
++{
++	guard(mutex)(&vpss_ctl_lock);
++	return _vpss_stop_grp(VpssGrp);
++}
++
+ CVI_S32 vpss_reset_grp(VPSS_GRP VpssGrp)
+ {
+ 	CVI_S32 ret;
+ 
++	guard(mutex)(&vpss_ctl_lock);
++
+ 	ret = CHECK_VPSS_GRP_VALID(VpssGrp);
+ 	if (ret != CVI_SUCCESS)
+ 		return ret;
+@@ -3656,7 +3754,9 @@
+ 	if (ret != CVI_SUCCESS)
+ 		return ret;
+ 
+-	vpss_stop_grp(VpssGrp);
++	ret = _vpss_stop_grp(VpssGrp);
++	if (ret != CVI_SUCCESS)
++		return ret;
+ 	mutex_lock(&vpssCtx[VpssGrp]->lock);
+ 	memset(vpssCtx[VpssGrp]->stChnCfgs, 0, sizeof(struct VPSS_CHN_CFG) * vpssCtx[VpssGrp]->chnNum);
+ 	memset(&vpssExtCtx[VpssGrp], 0, sizeof(vpssExtCtx[VpssGrp]));
+@@ -4003,6 +4103,8 @@
+ 	CVI_S32 ret;
+ 	CVI_U8 u8VpssDev;
+ 
++	guard(mutex)(&vpss_ctl_lock);
++
+ 	ret = CHECK_VPSS_GRP_VALID(VpssGrp);
+ 	if (ret != CVI_SUCCESS)
+ 		return ret;
+@@ -4047,6 +4149,8 @@
+ 	CVI_U8 dev_idx = 0;
+ 	struct VPSS_CHN_WORK_STATUS_S *pstChnStatus;
+ 
++	guard(mutex)(&vpss_ctl_lock);
++
+ 	ret = CHECK_VPSS_GRP_VALID(VpssGrp);
+ 	if (ret != CVI_SUCCESS)
+ 		return ret;
+@@ -4081,6 +4185,22 @@
  
  	mutex_lock(&vpssCtx[VpssGrp]->lock);
  	vpssCtx[VpssGrp]->stChnCfgs[VpssChn].isEnabled = CVI_FALSE;
@@ -108,15 +403,25 @@ which the handler thread needs, and is bounded by twice the job timeout.
 +	 * No job starts on this channel any more, but one may still be writing
 +	 * its output block. Releasing the block now lets the caller destroy the
 +	 * pool, and its CMA pages then belong to other processes while the
-+	 * scaler writes a picture into them. Wait for the end of that job.
++	 * scaler writes a picture into them. Wait for the end of that job; if it
++	 * does not end, leave the channel as it was, so the caller can retry.
 +	 */
-+	if (!wait_event_timeout(vpss_job_end_wait,
-+			!(smp_load_acquire(&vpssExtCtx[VpssGrp].hw_chn_mask) & BIT(VpssChn)),
-+			msecs_to_jiffies(2 * EOF_WAIT_TIMEOUT_MS)))
-+		CVI_TRACE_VPSS(CVI_DBG_ERR, "Grp(%d) Chn(%d) disabled with its job still running\n",
-+			VpssGrp, VpssChn);
-+
++	ret = vpss_wait_job_end(VpssGrp, BIT(VpssChn));
 +	mutex_lock(&vpssCtx[VpssGrp]->lock);
++	if (ret != CVI_SUCCESS) {
++		vpssCtx[VpssGrp]->stChnCfgs[VpssChn].isEnabled = CVI_TRUE;
++		mutex_unlock(&vpssCtx[VpssGrp]->lock);
++		return ret;
++	}
  	if (vpssCtx[VpssGrp]->stChnCfgs[VpssChn].bufWrapPhyAddr) {
  		sys_ion_free(vpssCtx[VpssGrp]->stChnCfgs[VpssChn].bufWrapPhyAddr);
  		vpssCtx[VpssGrp]->stChnCfgs[VpssChn].bufWrapPhyAddr = 0;
+@@ -5015,6 +5135,8 @@
+ 	CVI_U32 u32WrapBufferSize, u32BufWrapDepth, val;
+ 	char ion_name[64];
+ 
++	guard(mutex)(&vpss_ctl_lock);
++
+ 	ret = CHECK_VPSS_GRP_VALID(VpssGrp);
+ 	if (ret != CVI_SUCCESS)
+ 		return ret;

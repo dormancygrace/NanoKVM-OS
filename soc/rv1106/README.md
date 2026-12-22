@@ -57,6 +57,18 @@ SARADC. The patches add what a KVM needs on top:
   RV1106's block matches it is an assumption until a frame comes out.
 - `0009` adds the encoder's node and turns it on for the board.
 - `0010` makes the kernel wait for the root device.
+- `0011` adds H.264 to the encoder driver: High profile, CABAC, an IDR frame
+  followed by P frames with one reference, up to 3072 pixels wide. The
+  driver writes the SPS and PPS in front of every IDR frame and the hardware
+  writes the slices. The controls are `V4L2_CID_MPEG_VIDEO_BITRATE`,
+  `V4L2_CID_MPEG_VIDEO_FRAME_RC_ENABLE`, `V4L2_CID_MPEG_VIDEO_GOP_SIZE`,
+  `V4L2_CID_MPEG_VIDEO_FORCE_KEY_FRAME` and the H.264 I, P, minimum and
+  maximum QP; `VIDIOC_S_PARM` on the raw queue gives the frame rate the
+  bitrate refers to. The registers of a frame were compared word for word
+  with what MPP's HAL programs for the same stream (I and P frames, with and
+  without rate control, five sizes from 64x64 to 3072x1728), and ffmpeg
+  parses the SPS and PPS. Whether the RV1106 produces a stream from them is
+  untested.
 
 The board file turns on the console (UART2, 115200), the microSD slot,
 Ethernet, the USB device port, I2C3 (expansion connector) and I2C4, the three
@@ -192,7 +204,9 @@ published as binaries and assembly only. NanoKVM OS uses neither.
 - [ ] A frame from the TC358743 on hardware
 - [x] VEPU540C driver compiles: JPEG
 - [ ] A JPEG frame from the encoder on hardware
-- [ ] VEPU540C: H.264 and H.265
+- [x] VEPU540C driver compiles: H.264, registers equal to MPP's
+- [ ] An H.264 stream from the encoder on hardware
+- [ ] VEPU540C: H.265
 - [ ] HDMI audio over I2S
 - [ ] ST7789V panel and touch on the Lite
 - [ ] Power and reset lines of the PicoKVM Ext board

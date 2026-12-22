@@ -13,11 +13,12 @@ the boot loader for the board.
 | Path | Contents |
 |---|---|
 | `kernel/` | Patches for the [pinned Linux kernel](../../platform/sources.lock) (applied after `platform/kernel/`) and the kernel `config` |
-| `build-kernel.sh` | Builds `zImage`, `Image`, the dtb, the modules and `boot.img` |
+| `build-kernel.sh` | Builds `zImage`, `Image`, `uImage`, the dtb, the modules and `boot.img` |
 | `uboot/` | Patches for the [pinned U-Boot](../../platform/sources.lock): the RV1106 and the board |
 | `build-uboot.sh` | Builds the SPL and U-Boot and packs the boot loader image |
 | `sources.lock` | Pins Rockchip's DDR initialisation binary |
 | `tools/mkfit.py` | Packs `boot.img` |
+| `tools/mkuimage.py` | Packs `uImage`: the `Image` with gzip, for U-Boot to unpack |
 
 ## Kernel
 
@@ -266,6 +267,30 @@ it on the pattern of the RK3506:
   loads. 32-bit ARM Linux has no address space randomisation of the kernel
   itself, so the seed has no such use here. `rng` at the U-Boot prompt reads
   the TRNG by hand.
+- `0008` and `0009` are the SoC's decompression engine, a block that unpacks
+  a gzip, zlib or LZ4 stream from memory to memory. `0008` has `gunzip()`
+  ask a driver first; `0009` is the driver, written after the one in
+  Rockchip's U-Boot. It takes streams of 64 KiB and more whose length is
+  known, flushes the cache over source and destination, and accepts the
+  result only if the block reports completion and the length the gzip
+  stream ends with. Anything else, a timeout of three seconds included,
+  prints a warning and leaves the stream to the CPU as before.
+
+  The engine has work only if U-Boot unpacks the kernel, and a `zImage`
+  unpacks itself. So the image carries the kernel a second time, as
+  `/boot/uImage` (the `Image` with gzip in a U-Boot legacy image, which
+  `bootm` unpacks to 0x8000), and the boot menu has a second entry for it,
+  `nanokvm-uimage`. The first entry and default is still the `zImage`:
+  the engine has never run, and the default should not depend on it. To
+  try it, pick the second entry on the serial console while the menu
+  waits (one second, `timeout 10` in `extlinux.conf`), or make it the
+  `default` there. If it works and is faster, the default can move.
+
+  Linux gets no driver for the block. It unpacks one whole stream between
+  two physically contiguous buffers; the kernel's users of deflate
+  (squashfs, btrfs, zram, zswap, the crypto API) either call zlib directly
+  or want raw deflate in pieces, with compression as well. Rockchip's own
+  kernel uses it for one thing, unpacking a ramdisk at boot.
 
 ```sh
 soc/rv1106/build-uboot.sh -o /abs/path/out
@@ -469,6 +494,8 @@ published as binaries and assembly only. NanoKVM OS uses neither.
 - [x] VEPU540C driver compiles: on-screen display, and the watermark in
       libkvm on top of it
 - [ ] A watermark in a picture from the encoder on hardware
+- [x] Decompression engine in U-Boot: built, with a boot entry that uses it
+- [ ] A kernel unpacked by the decompression engine on hardware
 - [x] VEPU540C driver compiles: regions of interest, mirroring, rotation
       and RGB input, registers equal to MPP's
 - [ ] Any of those four on hardware

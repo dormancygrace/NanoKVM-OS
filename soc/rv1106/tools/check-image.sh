@@ -29,7 +29,7 @@ grep -q 'start= *32768, .*type=83, bootable' <<< "$table" || fail "no bootable L
 
 fs=$rootfs/rootfs.img
 has() { debugfs -R "stat $1" "$fs" 2>/dev/null | grep -q '^Inode:' || fail "the root file system has no $1"; }
-for f in /boot/zImage /boot/rv1106g3-luckfox-picokvm-lite.dtb /boot/extlinux/extlinux.conf \
+for f in /boot/zImage /boot/uImage /boot/rv1106g3-luckfox-picokvm-lite.dtb /boot/extlinux/extlinux.conf \
     /sbin/init /sbin/openrc /kvmapp/server/NanoKVM-Server /kvmapp/server/dl_lib/libkvm.so \
     /kvmapp/system/bin/usb-audio-capture \
     /kvmapp/server/web/index.html /usr/sbin/nanokvm_update_edid /usr/share/nanokvm/edid/default.bin \

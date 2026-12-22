@@ -101,7 +101,7 @@ cp -r "$here/rootfs/etc/." "$r/etc/"
 # The kernel and what U-Boot reads to start it.
 mkdir -p "$r/boot/extlinux"
 install -m 0644 "$here/rootfs/boot/extlinux/extlinux.conf" "$r/boot/extlinux/extlinux.conf"
-install -m 0644 "$kernel/zImage" "$kernel/$board.dtb" "$r/boot/"
+install -m 0644 "$kernel/zImage" "$kernel/uImage" "$kernel/$board.dtb" "$r/boot/"
 # Alpine assumes the bpf syscall exists. Keep every other sysctl intact.
 if grep -qx '# CONFIG_BPF_SYSCALL is not set' "$here/kernel/config"; then
     sed -i '/^kernel\.unprivileged_bpf_disabled[[:space:]]*=/d' "$r/usr/lib/sysctl.d/00-alpine.conf"

@@ -11,13 +11,15 @@
 # clang, ld.lld, llvm-* (nanokvm-llvm) and dtc come from PATH, with the
 # platform/build.sh prerequisites. Outputs in OUT:
 #   zImage, Image, rv1106g3-luckfox-picokvm-lite.dtb,
+#   uImage (the Image packed with gzip for U-Boot to unpack, see
+#   tools/mkuimage.py),
 #   boot.img (Image and the dtb as a FIT for the boot partition of Luckfox's
 #   U-Boot, see tools/mkfit.py),
 #   modules/ (lib/modules for the root file system),
 #   SHA256SUMS (this run's outputs only).
 set -eo pipefail
 
-usage() { sed -n 2,16p "$0"; exit 2; }
+usage() { sed -n 2,19p "$0"; exit 2; }
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../.." && pwd)
 out= linux=
@@ -47,7 +49,7 @@ for input in ${linux:+"$linux"} "$repo"; do
 done
 mkdir -p "$out"; touch "$out/$marker"
 board=rv1106g3-luckfox-picokvm-lite
-rm -f "$out"/{zImage,Image,"$board.dtb",boot.img,SHA256SUMS}
+rm -f "$out"/{zImage,Image,uImage,"$board.dtb",boot.img,SHA256SUMS}
 rm -rf "$out/modules"
 
 # Linux, pinned in platform/sources.lock
@@ -91,4 +93,10 @@ if [ $((0x$end - 0xc0000000)) -ge $((12 << 20)) ]; then
     echo "the kernel ends at 0x$end, over the device tree of the boot loader" >&2; exit 1
 fi
 python3 "$here/tools/mkfit.py" "$out/Image" "$out/$board.dtb" "$out/boot.img"
-(cd "$out" && sha256sum zImage Image "$board.dtb" boot.img | tee SHA256SUMS)
+# The same kernel for U-Boot to unpack, which the second entry of the boot
+# menu starts. bootm unpacks at most CONFIG_SYS_BOOTM_LEN of the U-Boot here.
+if [ "$(stat -c %s "$out/Image")" -gt $((32 << 20)) ]; then
+    echo "the kernel is larger than what U-Boot unpacks" >&2; exit 1
+fi
+python3 "$here/tools/mkuimage.py" "$out/Image" "$out/uImage"
+(cd "$out" && sha256sum zImage Image uImage "$board.dtb" boot.img | tee SHA256SUMS)

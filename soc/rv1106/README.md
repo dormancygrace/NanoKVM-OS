@@ -84,6 +84,22 @@ SARADC. The patches add what a KVM needs on top:
   block written from that same reading: some 20000 random requests gave
   OpenSSL's results, GCM with forged tags among them, and the model checked every descriptor list. Whether the RV1106
   agrees is untested. The big number unit (RSA, ECC) has no driver yet.
+- `0017` and `0018` add the SoC's temperature sensor to mainline's Rockchip
+  thermal driver: one channel with the RK3588's registers, and the
+  conversion table and start-up sequence of Rockchip's 5.10 driver.
+- `0019` and `0020` add the OTP to mainline's Rockchip OTP driver: 128
+  bytes, read as the RK3568's are, behind six clocks.
+- `0021` and `0022` are a driver for the SoC's real time clock
+  (`rtc-rv1106`), written from Rockchip's 5.10 driver: time, one alarm, and
+  the correction of its 32 kHz oscillator against the 24 MHz crystal. The
+  kernel sets its clock from it at boot and writes the network time back.
+  Whether the clock keeps counting with the board unplugged depends on a
+  supply this port has not seen.
+- `0023` adds the nodes: the sensor with a thermal zone that slows the CPU
+  down from 85 degrees and powers off at 115, the OTP with the cells
+  Rockchip documents (serial number, chip version, leakage, Ethernet PHY
+  trims), the clock, and the CPU's operating points (408, 600, 816 and
+  1104 MHz, no voltages).
 
 The board file turns on the console (UART2, 115200), the microSD slot,
 Ethernet, the USB device port, I2C3 (expansion connector) and I2C4, the three
@@ -106,8 +122,11 @@ What the configuration does for speed on this chip: the kernel is Thumb-2
 at `-O2` tuned for the Cortex-A7, with VFP and NEON, also in kernel mode, so
 the library ciphers WireGuard uses (ChaCha20, Poly1305, Curve25519) and the
 SHA and BLAKE2s code are the NEON or ARM assembly versions. Swap goes to
-zram with LZ4, as on the other boards. Frequency scaling is not used: it
-needs the CPU's operating points and supply.
+zram with LZ4, as on the other boards. The CPU's clock follows the load
+(`ondemand`) between 408 and 1104 MHz; the board supplies the CPU with one
+fixed voltage, so this saves heat and no step is faster than before.
+`cpufreq.off=1` on the kernel command line keeps the CPU at the rate the
+boot loader left.
 
 The SoC's decompressor (`decompress@ff520000` in Rockchip's tree, off by
 default there too) only unpacks: one gzip, zlib or deflate stream from one
@@ -175,6 +194,13 @@ it on the pattern of the RK3506:
 - `0005` is the board. Its device tree is the kernel's: `build-uboot.sh`
   takes `rv1106*.dts*` from the kernel patches, and the patch adds the
   `-u-boot.dtsi` files that mark what the SPL needs.
+- `0006` adds the RV1106 to the Rockchip random number driver: it has the
+  RK3588's TRNG.
+- `0007` has U-Boot read 64 bytes from the TRNG and pass them to Linux in
+  `/chosen/rng-seed`, which the kernel credits to its pool before any driver
+  loads. 32-bit ARM Linux has no address space randomisation of the kernel
+  itself, so the seed has no such use here. `rng` at the U-Boot prompt reads
+  the TRNG by hand.
 
 ```sh
 soc/rv1106/build-uboot.sh -o /abs/path/out
@@ -368,6 +394,7 @@ Known gaps in what is here:
 - Linux starts in the secure state, without PSCI or a trusted firmware.
 - U-Boot has no Ethernet or USB driver for this SoC: it boots from the card
   only.
-- No OTP, thermal sensor, RTC or CPU frequency scaling: mainline has no
-  RV1106 driver for them. The CPU runs at the rate the CRU
-  node sets.
+- The thermal sensor, the OTP, the real time clock and the changes of the
+  CPU's clock are written from Rockchip's sources and have not run on a
+  board. Nothing reads the OTP's cells yet: the Ethernet address still
+  comes from where it came before.

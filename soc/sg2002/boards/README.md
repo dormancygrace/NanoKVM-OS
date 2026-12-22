@@ -8,7 +8,7 @@ and contradictory responses stop selection instead of guessing.
 
 `sensor-defaults/` holds the default `sensor_cfg.ini` of the LT6911 capture
 chip. The firmware package installs it in `/usr/share/nanokvm/board-defaults`,
-and `S02config` seeds `/mnt/data/sensor_cfg.ini` from it when that file is
+and `board-config` seeds `/mnt/data/sensor_cfg.ini` from it when that file is
 missing.
 
 | Probe | Selected DT | Native compatibility name | ATX |

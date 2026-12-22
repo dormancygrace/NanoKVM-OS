@@ -314,20 +314,20 @@ Snapshot gather()
 			push(t.paths, "/kvmapp/server/NanoKVM-Server");
 			t.trees = std::vector<std::string>{"/kvmapp/server/dl_lib", "/kvmapp/kvm_system", "/kvmapp/system/init.d",
 			                                   "/usr/share/nanokvm/edid"};
-			push(t.paths, "/usr/libexec/nanokvm/legacy/S95nanokvm");
+			for (const char *n : {"application", "usb-normal", "usb-hid"}) push(t.paths, std::string("/usr/libexec/nanokvm/") + n);
 			push(t.paths, "/usr/sbin/nanokvm_update_edid");
 			for (const auto &p : all)
 				if (p.name == "NanoKVM-Server" || p.name == "kvm_system") add_process(t, p);
 		} else if (name == "nanokvm-network") {
-			for (const char *n : {"S25wifimod", "S30eth", "S30wifi"}) push(t.paths, std::string("/usr/libexec/nanokvm/legacy/") + n);
+			for (const char *n : {"wifi-driver", "ethernet", "wifi"}) push(t.paths, std::string("/usr/libexec/nanokvm/") + n);
 			for (const auto &p : all)
 				if (p.name == "wpa_supplicant" || p.name == "udhcpc") add_process(t, p);
 		} else if (name == "nanokvm-policy") {
-			for (const char *n : {"S34mssclamp", "S38memory", "S94hwcrypto"}) push(t.paths, std::string("/usr/libexec/nanokvm/legacy/") + n);
+			for (const char *n : {"mss-clamp", "memory", "hwcrypto"}) push(t.paths, std::string("/usr/libexec/nanokvm/") + n);
 		} else if (name == "nanokvm-policy-late") {
-			push(t.paths, "/usr/libexec/nanokvm/legacy/S49persistent-cron");
+			push(t.paths, "/usr/libexec/nanokvm/persistent-cron");
 		} else if (name == "nanokvm-watchdog") {
-			push(t.paths, "/usr/libexec/nanokvm/legacy/S13nanokvm-watchdog");
+			push(t.paths, "/usr/libexec/nanokvm/watchdog");
 			t.kind = "reboot";
 		} else if (name == "procfs") {
 			push(t.paths, "/etc/rc.conf.d/nanokvm-boot.conf");

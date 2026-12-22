@@ -16,10 +16,10 @@ start() {
     # spool yet); nanokvm-policy-late keeps that directory's owner and mode
     # once the server listens.
     # Queueing is the kernel's default qdisc (sysctl.d/10-nanokvm-qdisc.conf).
-    for script in S34mssclamp S38memory S94hwcrypto; do
-        /usr/libexec/nanokvm/legacy/"$script" start || ewarn "Could not apply $script"
+    for script in mss-clamp memory hwcrypto; do
+        /usr/libexec/nanokvm/"$script" start || ewarn "Could not apply $script"
     done
     [ /var/spool/cron/crontabs -ef /etc/kvm/cron/crontabs ] ||
-        /usr/libexec/nanokvm/legacy/S49persistent-cron start || ewarn "Could not apply S49persistent-cron"
+        /usr/libexec/nanokvm/persistent-cron start || ewarn "Could not apply persistent-cron"
     eend 0
 }

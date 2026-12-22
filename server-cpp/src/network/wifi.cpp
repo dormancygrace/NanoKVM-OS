@@ -1,5 +1,5 @@
 // Wi-Fi as the Go server's service/network wifi.go, wifi_control.go, wifi_saved.go and wpa_ctrl.go: the radio's
-// state, scans, the joined and saved networks (the files S30wifi reads) and wpa_supplicant's control socket.
+// state, scans, the joined and saved networks (the files wifi reads) and wpa_supplicant's control socket.
 
 #include "network/internal.hpp"
 
@@ -873,7 +873,7 @@ Error RadioControl::stop_joining_associated() const
 	auto raw = hex_decode(*name).value_or("");
 	auto err = set_auto_connect(raw, false);
 	if (!err.not_exist()) return err;
-	// Not saved yet: the network of a release with one network. Without an entry S30wifi would store it again as one
+	// Not saved yet: the network of a release with one network. Without an entry wifi would store it again as one
 	// that connects automatically and rejoin it at once.
 	if (auto p = configured_profile(); p && saved_name(p->ssid) == *name) return save_network(*p, false);
 	return {};

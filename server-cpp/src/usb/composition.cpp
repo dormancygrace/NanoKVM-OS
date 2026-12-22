@@ -65,7 +65,7 @@ std::string stop_audio()
 	return {};
 }
 
-// sh S03usbdev <action>, 20 s.
+// sh usb-gadget <action>, 20 s.
 std::string run_script(const std::string &action)
 {
 	process::Options options;
@@ -77,8 +77,7 @@ std::string run_script(const std::string &action)
 	return "USB " + action + ": " + why + ": " + r.output;
 }
 
-// hid.InstallModeScript: the mode's script of the application package replaces the active one (the actual file
-// behind Alpine's compatibility symlink), without a rebind.
+// hid.InstallModeScript: the selected mode's script replaces the active one without a rebind.
 std::string install_mode_script(const std::string &mode)
 {
 	std::string src = mode_normal_script;
@@ -101,7 +100,7 @@ std::string install_mode_script(const std::string &mode)
 	}
 	struct stat src_st{};
 	::fstat(in, &src_st);
-	std::string tmp = dst.substr(0, dst.rfind('/')) + "/.S03usbdev-XXXXXX";
+	std::string tmp = dst.substr(0, dst.rfind('/')) + "/.usb-gadget-XXXXXX";
 	int out = ::mkstemp(tmp.data());
 	if (out < 0) {
 		std::string e = "open " + tmp + ": " + gotext::errno_text(errno);
@@ -130,13 +129,13 @@ std::string install_mode_script(const std::string &mode)
 	return error;
 }
 
-// applyUSBNetwork: S30usbnet sets up or removes the USB network's address, DHCP and input filter (20 s).
+// applyUSBNetwork: usb-network sets up or removes the USB network's address, DHCP and input filter (20 s).
 std::string apply_usb_network()
 {
 	process::Options options;
 	options.timeout = std::chrono::seconds(20);
 	options.capture = false;
-	auto r = process::run({"sh", "/etc/init.d/S30usbnet", "start"}, options);
+	auto r = process::run({"sh", "/usr/libexec/nanokvm/usb-network", "start"}, options);
 	if (r.ok()) return {};
 	return "apply USB network: " + std::string(r.timed_out ? "signal: killed" : r.started ? "exit status " + std::to_string(r.exit_code)
 	                                                                                      : "exec: \"sh\": " + r.error);
@@ -188,7 +187,7 @@ ApplyResult apply_live(const Composition &current, const Composition &candidate,
 	                       [](const Composition &s) { return verify_composition_at(gadget_root, s); }};
 	auto reopen = input::hid::hold_closed();
 	std::string error = store.apply(current, candidate, rebuild);
-	// S03usbdev only binds the gadget: a USB network that comes or goes needs its address, DHCP and input filter
+	// usb-gadget only binds the gadget: a USB network that comes or goes needs its address, DHCP and input filter
 	// now. The composition stands either way; the USB network's status reports a failure.
 	if (error.empty() && current.network != candidate.network)
 		if (auto e = apply_usb_network(); !e.empty()) log::error("USB network after composition change: {}", e);

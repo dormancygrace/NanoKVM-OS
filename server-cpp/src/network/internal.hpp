@@ -54,7 +54,7 @@ struct Paths {
 	std::string ethernet_carrier = "/sys/class/net/eth0/carrier";
 	std::string ethernet_flags = "/sys/class/net/eth0/flags";
 	std::string ethernet_vlan = "/boot/eth.vlan";
-	// The link mode: 100full, 100half, 10full or 10half; none for autonegotiation (S30eth sets it with ethtool).
+	// The link mode: 100full, 100half, 10full or 10half; none for autonegotiation (ethernet sets it with ethtool).
 	std::string ethernet_link = "/boot/eth.link";
 	std::string ethernet_speed = "/sys/class/net/eth0/speed";
 	std::string ethernet_duplex = "/sys/class/net/eth0/duplex";
@@ -79,7 +79,6 @@ struct Paths {
 	std::string ipv6_if_inet6 = "/proc/net/if_inet6";
 	std::string ipv6_sysctl_root = "/proc/sys/net/ipv6/conf";
 	std::string ipv6_run_dir = "/run";
-	std::string ipv6_boot_script = "/etc/init.d/S02ipv6";
 	std::string temp_dir = "/tmp";
 	// gateway.go, gateway_check.go
 	std::string gateway_preference = "/etc/kvm/network/gateway.preferred";
@@ -99,8 +98,8 @@ struct Paths {
 };
 extern Paths paths;
 
-constexpr const char *wifi_script = "/etc/init.d/S30wifi";
-constexpr const char *ethernet_init_script = "/etc/init.d/S30eth";
+constexpr const char *wifi_script = "/usr/libexec/nanokvm/wifi";
+constexpr const char *ethernet_init_script = "/usr/libexec/nanokvm/ethernet";
 
 // The embedded udhcpc hooks and boot script (scripts/ of the Go package).
 extern const std::string_view udhcpc_dns_hook, udhcpc_gateway_hook, udhcpc_wifi_source_hook, ipv6_boot_script_text;
@@ -331,7 +330,7 @@ std::string wifi_country_json(const std::string &country, const std::string &act
                               const std::optional<std::vector<std::string>> &supported, const std::string &trial_json);
 
 // --- Wi-Fi 5 / Wi-Fi 6 of the AIC8801 and AIC8800D80 ---------------------------------------------------------------
-// Wi-Fi 5 defaults on for both chips. Wi-Fi 6 defaults off on the AIC8801 and on for the D80. S25wifimod reads
+// Wi-Fi 5 defaults on for both chips. Wi-Fi 6 defaults off on the AIC8801 and on for the D80. wifi-driver reads
 // wifi.vht and wifi.he in /etc/kvm when loading the driver.
 
 struct WifiStandards {
@@ -486,7 +485,7 @@ std::vector<std::string> ipv6_policy_words(const IPv6Policy &p);
 Error read_ipv6_policy(IPv6Policy &out);
 // Saves both files; when the second cannot be saved, the first is put back as in previous.
 Error write_ipv6_policy(const IPv6Policy &p, const IPv6Policy &previous);
-// How S02ipv6 applies a policy for a change asked for by the administrator.
+// How ipv6 applies a policy for a change asked for by the administrator.
 struct IPv6Apply {
 	// The interface the change is for: a failed step on its additional address fails the script.
 	std::string strict;
@@ -498,7 +497,7 @@ struct IPv6Apply {
 	std::string handoff;
 	// Applying the previous policy after the change failed: may take exactly that address back.
 	bool recover = false;
-	// The caller holds the lock of S02ipv6 runs.
+	// The caller holds the lock of ipv6 runs.
 	bool locked = false;
 };
 Error apply_ipv6(const IPv6Policy &p, const IPv6Apply &how = {});

@@ -233,7 +233,7 @@ start_usb_dev(){
     # At cold boot an empty composition needs no descriptors or identity.
     # Keep the mode readable and reserve HID minors in the usual order;
     # a later enable fills the existing objects through the normal path.
-    # When adding a USB function, update this enabling-flag guard, S03usbhid
+    # When adding a USB function, update this enabling-flag guard, usb-hid
     # (if the function is supported there) together.
     if [ ! -d /sys/kernel/config/usb_gadget/g0 ] &&
         { [ -e "$conf/disable_hid" ] ||
@@ -383,7 +383,7 @@ start_usb_dev(){
     then
         mkdir -p functions/ncm.usb0
         [ -n "$usb_dev_mac" ]  && echo "$usb_dev_mac"  > functions/ncm.usb0/dev_addr
-        if _factory_host_mac=$(/usr/libexec/nanokvm/legacy/S10uuid factory-mac ncm); then
+        if _factory_host_mac=$(/usr/libexec/nanokvm/identity factory-mac ncm); then
             usb_host_mac=$_factory_host_mac
         fi
         [ -z "$usb_host_mac" ] || echo "$usb_host_mac" > functions/ncm.usb0/host_addr || return 1
@@ -428,7 +428,7 @@ start_usb_dev(){
     # bytes), 2 (one Consumer Control usage, 16 bits) and 3 (System Power
     # Down, Sleep, Wake Up bits). Not a boot device, so firmware leaves it
     # alone and a host reads the descriptor; the boot keyboard and mouse stay
-    # without report IDs. The HID-only profile (S03usbhid) keeps the pointer
+    # without report IDs. The HID-only profile (usb-hid) keeps the pointer
     # without IDs and has no media keys. server-cpp/src/input/hid.cpp reads
     # this descriptor to learn which of the two it writes to.
     mkdir -p functions/hid.GS2 || return 1

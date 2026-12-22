@@ -918,7 +918,7 @@ void reset_usb_phy(std::function<void(std::string error)> done)
 			return fk.get() && fm.get();
 		};
 		wait_both(Job::close_devices);
-		auto r = process::run({"sh", "/etc/init.d/S03usbdev", "restart_phy"}, {.timeout = std::chrono::seconds(10)});
+		auto r = process::run({"sh", "/usr/libexec/nanokvm/usb-gadget", "restart_phy"}, {.timeout = std::chrono::seconds(10)});
 		std::string error;
 		if (!r.ok()) error = "restart usb phy: " + (r.timed_out ? std::string("timeout") : std::to_string(r.exit_code));
 		if (!wait_both(Job::open_retry) && error.empty()) error = "reopen HID devices after usb phy reset";

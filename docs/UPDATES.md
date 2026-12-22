@@ -4,6 +4,13 @@ NanoKVM OS uses native APK packages in the writable system root. Routine
 updates preserve settings, user data and independently installed packages;
 flashing a full SD image is a separate operation that replaces the card.
 
+## Moving to named OpenRC services
+
+This update removes numbered commands such as `/etc/init.d/S95nanokvm`.
+Check your scripts and scheduled tasks before upgrading. Saved jobs in
+`/etc/kvm/cron/crontabs` are preserved and their commands stay unchanged.
+Use the [replacement commands for your board](BOOT.md#services-and-helpers).
+
 ## Moving from 4.x to 5.x
 
 1. Install the offered updates on 4.x until the device runs **4.3.2**.

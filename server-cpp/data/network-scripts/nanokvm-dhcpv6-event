@@ -3,7 +3,7 @@
 # servers. busybox passes interface, ipv6 (the address), lease (seconds), dns
 # and search. Only this address is ever removed: SLAAC and link-local
 # addresses of the interface stay, and so does its additional address from
-# S02ipv6 when a lease gives the same one.
+# ipv6 when a lease gives the same one.
 set -u
 : "${NANOKVM_DHCPV6_RUN:=/run}"
 : "${NANOKVM_IPV6_RUN:=$NANOKVM_DHCPV6_RUN}"
@@ -40,9 +40,9 @@ ip6_full() {
     function pad(g) { while (length(g) < 4) g = "0" g; return g }'
 }
 
-# Whether ADDR is the interface's additional address from S02ipv6, present or
-# not: that address is S02ipv6's to set and to remove, a lease of it only
-# keeps its record (S02ipv6 gives the address back to the lease when it goes).
+# Whether ADDR is the interface's additional address from ipv6, present or
+# not: that address is ipv6's to set and to remove, a lease of it only
+# keeps its record (ipv6 gives the address back to the lease when it goes).
 additional() {
     [ -f "$extra_record" ] || return 1
     read -r extra < "$extra_record" || return 1
@@ -64,7 +64,7 @@ drop_address() {
     rm -f "$record"
 }
 
-# The lock S02ipv6 keeps over the interface's extra address and lease (see
+# The lock ipv6 keeps over the interface's extra address and lease (see
 # there), waited for at most 10 seconds.
 lock() {
     command exec 9> "$lock_file" || return 1
@@ -118,7 +118,7 @@ case "${1:-}" in
             *) end=$(($(cut -d . -f 1 /proc/uptime) + lifetime)) ;;
         esac
         # The lease's address and record change together, never between
-        # S02ipv6's look at the lease and its use of it.
+        # ipv6's look at the lease and its use of it.
         lock || exit 1
         # The record is written whole before anything changes and put in
         # place by a rename, which needs no space: with a full /run the

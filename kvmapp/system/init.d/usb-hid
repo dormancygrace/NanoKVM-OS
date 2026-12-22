@@ -94,7 +94,7 @@ start_usb_dev(){
     # At cold boot an empty composition needs no descriptors or identity.
     # Keep the mode readable and reserve HID minors in the usual order;
     # a later enable fills the existing objects through the normal path.
-    # When adding a USB function, update this enabling-flag guard, S03usbdev
+    # When adding a USB function, update this enabling-flag guard, usb-gadget
     # (if the function is supported there) together.
     if [ ! -d /sys/kernel/config/usb_gadget/g0 ] &&
         { [ -e "$conf/disable_hid" ] ||
@@ -250,7 +250,7 @@ start_usb_dev(){
     then
         mkdir -p functions/acm.GS0
         ln -s functions/acm.GS0 configs/c.1
-        # As in S03usbdev: a serial port nobody has set up echoes what it
+        # As in usb-gadget: a serial port nobody has set up echoes what it
         # receives, and its first opener would send the computer's own
         # output back to it as input. Off here, before the gadget is bound.
         [ -c /dev/ttyGS0 ] && stty -F /dev/ttyGS0 -echo 2>/dev/null

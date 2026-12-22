@@ -1,5 +1,5 @@
 // The administrator's Wi-Fi access point and the Wi-Fi country, as the Go server's service/network wifi_ap.go and
-// wifi_country.go: one file per setting in /etc/kvm (read by S30wifi), the stations from hostapd and the leases, the
+// wifi_country.go: one file per setting in /etc/kvm (read by wifi), the stations from hostapd and the leases, the
 // regulatory database and the channels the country allows.
 
 #include "network/internal.hpp"
@@ -548,7 +548,7 @@ std::string json_bool(bool v) { return v ? "true" : "false"; }
 std::string vht_path() { return path_join(wifi_control.etc, "wifi.vht"); }
 std::string he_path() { return path_join(wifi_control.etc, "wifi.he"); }
 
-// A flag file: absent = the default, "0" = off, anything else = on. Defaults (S25wifimod applies the same): Wi-Fi 5
+// A flag file: absent = the default, "0" = off, anything else = on. Defaults (wifi-driver applies the same): Wi-Fi 5
 // on; Wi-Fi 6 off on the AIC8801 (its Wi-Fi 6 links stall), on for the AIC8800D80 (the driver default).
 bool flag(const std::string &path, bool default_on)
 {

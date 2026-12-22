@@ -604,7 +604,7 @@ start after `nkos-watchdog`. They do not delay boot confirmation or trigger
 a rollback on failure. The server can run without the USB gadget.
 
 - `nkos-usb` runs the USB gadget script of the SG2002 system
-  (`kvmapp/system/init.d/S03usbdev`, also `/etc/init.d/S03usbdev`, where the
+  (`kvmapp/system/init.d/usb-gadget`, also `/usr/libexec/nanokvm/usb-gadget`, where the
   server runs it when the USB settings change; the settings live in
   `/etc/kvm/usb`, which the image marks for the server with
   `/usr/share/nanokvm/usb-flags-layout` and `/etc/kvm/usb/.layout-v1`). The default composition is keyboard, mouse and touch
@@ -665,8 +665,8 @@ a rollback on failure. The server can run without the USB gadget.
 
 Ethernet is the SG2002 system's too: its `nanokvm-network` service (the
 `net` the other services need) runs
-`kvmapp/system/init.d/S30eth` in the background, also
-`/etc/init.d/S30eth`, where the server runs it when the network settings
+`kvmapp/system/init.d/ethernet` in the background, also
+`/usr/libexec/nanokvm/ethernet`, where the server runs it when the network settings
 change. It takes DHCP while eth0 has a link, or the fixed address, VLAN and
 link mode of the `/boot/eth.*` files the server writes; `/boot` is a
 directory of the root file system here. The server installs its udhcpc
@@ -677,7 +677,7 @@ The bring-up `/init` gives eth0 its factory MAC address and leaves it down:
 runlevel, so eth0 gets the default qdisc (fq_codel) of the system settings.
 
 The USB network is the SG2002 system's too: while NCM or RNDIS is on,
-`nkos-usb` runs `firmware/alpine/compat/S30usbnet` after the gadget script,
+`nkos-usb` runs `firmware/alpine/compat/usb-network` after the gadget script,
 which gives usb0 its address and serves DHCP and DNS to the computer
 through `nkos-usb-internet` and dnsmasq; the `nanokvm-usb-internet` service
 watches it and shares the uplink when the USB settings ask for it. The
@@ -694,22 +694,22 @@ the image has and the state does not are copied in. Single files under
 `/etc` (host name, hosts, time zone, chrony, machine-id, SSH host keys) are
 copied in at boot and saved at shutdown, because a bind would fail the
 rename that replaces them; a change to them is lost when the power goes
-before a clean shutdown. As the SG2002's `S02config` does,
+before a clean shutdown. As the SG2002's `board-config` does,
 `nkos-state` also imports `/boot/sshd_config` and the manual DNS servers in
 `/boot/resolv.conf` into `/etc`. The root password and root's authorized keys stay
 the stock system's (`/init` installs them). When the state directory cannot
 be used the device starts with the image's settings; removing it (`/nkos/state`
 on the stock system) starts over from them.
 
-IPv6 follows the network settings as on the SG2002: `S30eth` and `S30wifi`
-run `S02ipv6` for the interface they bring up, which turns IPv6 on or off
+IPv6 follows the network settings as on the SG2002: `ethernet` and `wifi`
+run `ipv6` for the interface they bring up, which turns IPv6 on or off
 and starts the DHCPv6 client (`dhcpv6`) where the setting asks for it. The
 image runs no udev, so the SG2002's rule for interfaces added later is not
-installed; `S30wifi` applies the setting to `wlan0` itself.
+installed; `wifi` applies the setting to `wlan0` itself.
 
 Scheduled tasks run as on the SG2002: `/etc/crontabs` links to
 `/etc/kvm/cron/crontabs` (kept with the settings), `nkos-policy` runs
-`S49persistent-cron` for the spool link, and `crond` runs the tasks through
+`persistent-cron` for the spool link, and `crond` runs the tasks through
 `run-task`. The image also carries `nkos-totp-reset`, the UPS selector check
 in `/etc/conf.d/nut-upsd`, the AI agent's instructions and the video state
 links in `/kvmapp/kvm`.
@@ -739,34 +739,34 @@ the interrupt and closing it holds the controller in reset. There is
 no touch navigation or controller firmware update.
 
 The developer archive (`dev-archive`) and the headless-Linux console helper
-(its script and the read-only disk `S03usbdev` attaches with USB serial and
+(its script and the read-only disk `usb-gadget` attaches with USB serial and
 the virtual drive) are the SG2002 system's too; `build-rootfs.sh` builds the
 helper disk with `scripts/build-serial-console-disk.py`.
 
 The USB printer and the webcam are the SG2002 system's: `build-server.sh`
 builds the IPP helpers (`nkos-ipp`, `nkos-ipp-engine`) with
-`server-cpp/build-ipp.sh` and `nkos-uvc`, and `S03usbdev` runs `usb-ipp` and
+`server-cpp/build-ipp.sh` and `nkos-uvc`, and `usb-gadget` runs `usb-ipp` and
 `usb-uvc` for them when the USB settings turn them on.
 
 The system settings are the SG2002 system's: the `sysctl.d` files of
 `firmware/alpine/etc/sysctl.d` (queueing, TCP, panic after an oops,
 Ethernet and Wi-Fi on one subnet, hardening) and the sshd limits of
 `firmware/alpine/etc/ssh/sshd_config.d`. `nkos-policy` runs two scripts of
-that system at boot, before the server: `S34mssclamp`, the TCP MSS clamp
-(an nftables table), and `S38memory`, the zram and file swap of
+that system at boot, before the server: `mss-clamp`, the TCP MSS clamp
+(an nftables table), and `memory`, the zram and file swap of
 `/etc/kvm/memory.conf`, which the server changes through
-`/etc/init.d/S38memory`. zram is off by default, as on the SG2002 without
+`/usr/libexec/nanokvm/memory`. zram is off by default, as on the SG2002 without
 2160p capture; the file swap is `/swapfile` in the root file system image.
 
 Wi-Fi is the SG2002 system's as well: `nanokvm-network` runs
-`kvmapp/system/init.d/S30wifi`, which loads the driver through
-`soc/sg2002/rootfs/kvmapp/system/init.d/S25wifimod` while Wi-Fi is on (udev
+`kvmapp/system/init.d/wifi`, which loads the driver through
+`soc/sg2002/rootfs/kvmapp/system/init.d/wifi-driver` while Wi-Fi is on (udev
 does not load it, `modprobe.d/nanokvm-wifi.conf`), joins the networks the
 server saves, or runs the access point. Both scripts are also in
 `/etc/init.d`, where the server runs them. The image adds wpa_supplicant,
 hostapd, iw and nftables for them. The access point's address comes from a
-hash of the chip UID on the SG2002; on the Pro, S30wifi hashes eth0's MAC
-address, as S03usbdev does.
+hash of the chip UID on the SG2002; on the Pro, wifi hashes eth0's MAC
+address, as usb-gadget does.
 
 `nanokvm-mdns`, the SG2002 system's service, starts avahi-daemon (which
 starts D-Bus) unless the server's mDNS setting is off

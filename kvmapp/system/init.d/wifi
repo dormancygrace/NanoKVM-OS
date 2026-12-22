@@ -16,7 +16,7 @@
 : "${NANOKVM_UDHCPD:=udhcpd}"
 : "${NANOKVM_IFCONFIG:=ifconfig}"
 : "${NANOKVM_IP:=ip}"
-: "${NANOKVM_IPV6_INIT:=/etc/init.d/S02ipv6}"
+: "${NANOKVM_IPV6_INIT:=/usr/libexec/nanokvm/ipv6}"
 : "${NANOKVM_KILLALL:=killall}"
 : "${NANOKVM_PIDOF:=pidof}"
 : "${NANOKVM_WPA_CTRL_DIR:=/var/run/wpa_supplicant}"
@@ -25,7 +25,7 @@
 : "${NANOKVM_IW:=iw}"
 : "${NANOKVM_WIFI_PHY_LINK:=/sys/class/net/wlan0/phy80211}"
 : "${NANOKVM_WIFI_NET_DIR:=/sys/class/net/wlan0}"
-: "${NANOKVM_WIFI_DRIVER_LOADER:=/usr/libexec/nanokvm/legacy/S25wifimod}"
+: "${NANOKVM_WIFI_DRIVER_LOADER:=/usr/libexec/nanokvm/wifi-driver}"
 : "${NANOKVM_WIFI_DRIVER_WAIT:=50}"
 : "${NANOKVM_MODPROBE:=modprobe}"
 : "${NANOKVM_MODPROBE_DIR:=/etc/modprobe.d}"
@@ -311,7 +311,7 @@ gen_udhcpd_conf() {
 # into a VPN or USB network that happens to forward too.
 # IPv4 forwarding is decided on the receiving interface, so it is switched on
 # for wlan0 and the uplinks (replies come in there), never globally:
-# net.ipv4.ip_forward resets every interface's settings. S30eth runs
+# net.ipv4.ip_forward resets every interface's settings. ethernet runs
 # ap-uplinks after it brings Ethernet up, so a VLAN made later counts too.
 ap_uplinks() {
     vlan=$(cat "$NANOKVM_ETH_VLAN_STATE" 2>/dev/null)
@@ -729,7 +729,7 @@ start_dhcp() {
 # end_process FILE NAME ends the process NAME whose pid FILE holds and waits
 # until it has exited: SIGTERM, then SIGKILL after 3 s. udhcpc and wpa_cli
 # remove their pid file as they exit, so one still exiting would remove the
-# file of the one started after it, which S30wifi then no longer finds.
+# file of the one started after it, which wifi then no longer finds.
 # Returns 1, keeping FILE, when the process is still there.
 end_process() {
     [ -e "$1" ] || return 0
@@ -791,12 +791,12 @@ stop_event_handler() {
 }
 
 # wpa_cli -a: "<script> wlan0 CONNECTED|DISCONNECTED", the block's id_str in
-# WPA_ID_STR. A block without one (written by an older S30wifi) is ignored.
+# WPA_ID_STR. A block without one (written by an older wifi) is ignored.
 wifi_event() {
     [ "$1" = CONNECTED ] || return 0
     network=${WPA_ID_STR:-}
     case "$network" in ''|*[!0-9a-f]*) return 0 ;; esac
-    # Stopped meanwhile: S30wifi stop removes the handler's pid file first.
+    # Stopped meanwhile: wifi stop removes the handler's pid file first.
     [ -e "$WPA_CLI_PID" ] || return 0
     previous=$(cat "$ASSOCIATED_FILE" 2>/dev/null || true)
     (umask 077 && printf '%s' "$network" > "$ASSOCIATED_FILE") || return 1
@@ -821,7 +821,7 @@ ap_start() {
     prepare_run_dir || return 1
 
     # The NanoKVM Pro has no chip UID the system can read; its factory record
-    # is eth0's MAC address, as in S03usbdev.
+    # is eth0's MAC address, as in usb-gadget.
     uid_file=$NANOKVM_WIFI_UID_FILE
     [ -f "$uid_file" ] || uid_file=/sys/class/net/eth0/address
     id2=$(printf "%d" "0x$(sha512sum "$uid_file" | head -c 2)")
@@ -991,7 +991,7 @@ ap_internet_apply() {
     "$NANOKVM_UDHCPD" -S "$UDHCPD_CONFIG" || return 1
 }
 
-# ap-uplinks: Ethernet came up again (S30eth), perhaps on a new VLAN
+# ap-uplinks: Ethernet came up again (ethernet), perhaps on a new VLAN
 # interface: the running access point's forwarding and NAT follow it. The
 # clients and the DHCP server stay as they are.
 ap_uplinks_apply() {
@@ -1060,7 +1060,7 @@ restart() {
     start
 }
 
-# The driver's options (S25wifimod: the AIC8801's Wi-Fi 5 / Wi-Fi 6) take
+# The driver's options (wifi-driver: the AIC8801's Wi-Fi 5 / Wi-Fi 6) take
 # effect only when it loads: Wi-Fi stops, the driver and the Bluetooth module
 # on it unload, and Wi-Fi starts again with them reloaded. Bluetooth turned on
 # comes back with them, also with Wi-Fi off.

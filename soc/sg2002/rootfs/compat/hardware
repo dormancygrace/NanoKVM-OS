@@ -11,7 +11,7 @@ set -eu
 : "${NANOKVM_BOARD_REVISION:=/sys/firmware/devicetree/base/sipeed,board-revision}"
 : "${NANOKVM_CHIP_UID:=/sys/class/cvi-base/base_uid}"
 
-die() { echo "S15kvmhwd: $*" >&2; exit 1; }
+die() { echo "hardware: $*" >&2; exit 1; }
 
 board_profile() {
     declared_board=$(tr -d '\000' < "$NANOKVM_BOARD_REVISION") ||

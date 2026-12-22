@@ -305,7 +305,7 @@ std::optional<std::string> save_config(TimeConfig c)
 	if (restart) {
 		auto restart_chrony = [] {
 			return process::run({"/bin/sh", "-c", "echo 0 >/proc/self/oom_score_adj; renice 0 \"$$\" >/dev/null; exec \"$0\" \"$@\"",
-			                     "/etc/init.d/S49chronyd", "restart"},
+			                     "/sbin/rc-service", "chronyd", "restart"},
 			                    {.timeout = std::chrono::seconds(12)});
 		};
 		if (!restart_chrony().ok()) {

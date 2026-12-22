@@ -355,7 +355,7 @@
 &i2c3 { status = "okay"; };
 &usb {
 	// Device or host, chosen at run time (/sys/class/usb_role, set by
-	// S03usbdev from the USB mode setting). The controller starts as a
+	// usb-gadget from the USB mode setting). The controller starts as a
 	// device.
 	dr_mode = "otg";
 	usb-role-switch;

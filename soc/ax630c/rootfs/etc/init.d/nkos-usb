@@ -17,14 +17,14 @@ depend() {
 
 start() {
     ebegin "Starting the USB gadget"
-    /usr/libexec/nanokvm/legacy/S03usbdev start || { eend 1; return 1; }
-    /usr/libexec/nanokvm/legacy/S30usbnet start
+    /usr/libexec/nanokvm/usb-gadget start || { eend 1; return 1; }
+    /usr/libexec/nanokvm/usb-network start
     eend $?
 }
 
 stop() {
     ebegin "Stopping the USB gadget"
-    /usr/libexec/nanokvm/legacy/S30usbnet stop || { eend 1; return 1; }
-    /usr/libexec/nanokvm/legacy/S03usbdev stop
+    /usr/libexec/nanokvm/usb-network stop || { eend 1; return 1; }
+    /usr/libexec/nanokvm/usb-gadget stop
     eend $?
 }

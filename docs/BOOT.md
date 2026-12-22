@@ -45,6 +45,27 @@ that sets the flag must run activation again after confirming the update and
 re-enabling checkpoints. The flag then has no effect, and successful activation
 clears the deferred record. `nkos-safe-update` does not set the flag yet.
 
+## Services and helpers
+
+On SG2002 and Pro, OpenRC starts services in dependency order. Use
+`rc-service` for service operations. The server and the services share
+commands in `/usr/libexec/nanokvm`. Their filenames do not set boot order.
+On SG2002 the base and application packages require matching helper
+interfaces so that an upgrade cannot leave the server calling removed paths.
+
+For scripts and scheduled jobs that used the old numbered entry points,
+use the following commands as root.
+
+| Previous command under /etc/init.d | SG2002 | Pro |
+| --- | --- | --- |
+| `S95nanokvm restart` | `rc-service nanokvm-app restart` | `rc-service nkos-server restart` |
+| `S03usbdev restart` | `rc-service nanokvm-usb restart` | `rc-service nkos-usb restart` |
+| `S30eth restart` or `S30wifi restart` | `rc-service nanokvm-network restart` | `rc-service nanokvm-network restart` |
+
+Restarting the network service affects both Ethernet and Wi-Fi and can
+disconnect a remote session. Restarting USB disconnects the gadget.
+The files in `/usr/libexec/nanokvm` are internal implementation details.
+
 ## Start without video
 
 The application (`nanokvm-app`), USB HID (`nanokvm-usb`) and the runtime
@@ -58,7 +79,7 @@ still starts, without video if need be, so settings, updates, ATX power and
 the keyboard and mouse stay reachable. The receiver model is probed once
 per chip and kept (`/etc/kvm/hdmi_version`, with the chip UID in
 `/etc/kvm/hdmi_uid`); a boot does not touch I2C4 for it again, and
-`S15kvmhwd re-detect` probes it anew. The hardware watchdog needs only
+`/usr/libexec/nanokvm/hardware re-detect` probes it anew. The hardware watchdog needs only
 the storage setup: its daemon feeds it on its own timer, so a failed
 application does not turn into a reboot loop.
 

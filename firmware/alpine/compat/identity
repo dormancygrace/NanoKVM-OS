@@ -10,7 +10,7 @@ set -eu
 : "${NANOKVM_ID_IP:=ip}"
 : "${NANOKVM_ID_MOUNTPOINT:=mountpoint}"
 
-die() { echo "S10uuid: $*" >&2; exit 1; }
+die() { echo "identity: $*" >&2; exit 1; }
 read_value() { sed 's/\r$//' "$1"; }
 valid_hostname() {
     # Linux limits the whole hostname to 64 bytes. Accept DNS labels/FQDNs.
@@ -142,7 +142,7 @@ if [ -s "$kept_mac" ] && "$NANOKVM_ID_MOUNTPOINT" -q "$NANOKVM_ID_BOOT"; then
             mv -f "$NANOKVM_ID_BOOT/eth.mac.new" "$NANOKVM_ID_BOOT/eth.mac" 2>/dev/null
     }; then
         if sync -f "$NANOKVM_ID_BOOT"; then
-            rm -f "$kept_mac" || echo "S10uuid: will retry removing $kept_mac on the next boot" >&2
+            rm -f "$kept_mac" || echo "identity: will retry removing $kept_mac on the next boot" >&2
         fi
     else
         rm -f "$NANOKVM_ID_BOOT/eth.mac.new" 2>/dev/null || true

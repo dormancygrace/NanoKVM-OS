@@ -97,7 +97,7 @@ void* thread_key_handle(void *)
 							kvm_sys_state.sub_page = 0;
 							break;
 						case 1:	// wifi coonfig page
-							system("/etc/init.d/S30wifi restart");
+							system("/usr/libexec/nanokvm/wifi restart");
 							kvm_sys_state.page = 0;
 							kvm_sys_state.sub_page = 0;
 							kvm_sys_state.wifi_config_process = -1;

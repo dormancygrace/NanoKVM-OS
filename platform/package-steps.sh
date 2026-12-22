@@ -436,10 +436,20 @@ rootfs() {
     printf '%s\n' "https://dormancygrace.github.io/NanoKVM-OS/${channel_path}alpine/v3.25/riscv64/Packages.adb" https://dl-cdn.alpinelinux.org/alpine/v3.25/main \
         https://dl-cdn.alpinelinux.org/alpine/v3.25/community > "$r/etc/apk/repositories"
     rm -f "$r/etc/resolv.conf"
+    # OpenRC and the server must agree on the installed helper paths.
+    for helper in usb-gadget usb-normal usb-hid usb-network identity ethernet ipv6 wifi wifi-driver \
+                  ssh-policy persistent-cron memory mss-clamp application hardware board-config watchdog hwcrypto; do
+        [ -x "$r/usr/libexec/nanokvm/$helper" ] || { echo "rootfs: missing helper $helper" >&2; exit 1; }
+    done
+    for script in "$r"/etc/init.d/S[0-9][0-9]*; do
+        if [ -e "$script" ] || [ -L "$script" ]; then
+            echo "rootfs: unexpected numbered init script $script" >&2
+            exit 1
+        fi
+    done
     # The settings APIs call these; refuse an incomplete root.
     for path in usr/sbin/nkos-usb-internet etc/init.d/nanokvm-usb-internet usr/sbin/iw usr/sbin/ethtool usr/sbin/nanokvm_update_edid etc/init.d/nanokvm-policy \
-                usr/libexec/nanokvm/legacy/S50sshd usr/libexec/nanokvm/legacy/S38memory \
-                usr/libexec/nanokvm/legacy/S34mssclamp kvmapp/system/bin/usb-audio-capture \
+                kvmapp/system/bin/usb-audio-capture \
                 usr/sbin/nkos-board-probe usr/sbin/nkos-board-select usr/libexec/nanokvm/nkos-uvc \
                 usr/bin/nanokvm-rustdesk etc/init.d/nanokvm-rustdesk; do
         [ -x "$r/$path" ] || { echo "rootfs: missing $path" >&2; exit 1; }
@@ -480,7 +490,7 @@ rootfs() {
     # The license each Alpine package declares (its SPDX expression).
     awk '/^P:/ { p = substr($0, 3) } /^V:/ { v = substr($0, 3) } /^L:/ { print p "=" v "\t" substr($0, 3) }' \
         "$r/lib/apk/db/installed" | LC_ALL=C sort > "$rel/installed-licenses.txt"
-    # The USB flags of a new root (S03usbdev, hid.USBFlagsDir): the fresh-install
+    # The USB flags of a new root (usb-gadget, hid.USBFlagsDir): the fresh-install
     # composition, usb.dev and an empty usb.disk0. The first preset reads them.
     mkdir -p "$r/etc/kvm/usb"
     : > "$r/etc/kvm/usb/.layout-v1"

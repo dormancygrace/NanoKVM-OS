@@ -8,7 +8,7 @@ a softirq and a NAPI poll. Hardware coalescing does not help: its receive
 watchdog tops out at about 200 microseconds, shorter than the gap between
 acknowledgements, and the MAC has no TSO.
 
-Ethernet startup (S30eth) therefore sets software interrupt coalescing on eth0:
+Ethernet startup (ethernet) therefore sets software interrupt coalescing on eth0:
 
 | Parameter on eth0 | Value |
 | --- | ---: |

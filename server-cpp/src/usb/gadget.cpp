@@ -32,7 +32,7 @@ struct Budget {
 
 Budget endpoint_budget()
 {
-	// S03usbdev binds the first UDC. In host mode it can disappear entirely.
+	// usb-gadget binds the first UDC. In host mode it can disappear entirely.
 	glob_t paths{};
 	std::optional<std::string> value;
 	if (::glob("/sys/class/udc/*", 0, nullptr, &paths) == 0)
@@ -475,7 +475,7 @@ Composition read_composition(const std::string &dir, const std::string &gadget)
 	s.identity = read_identity(dir);
 	s.storage_identity = read_storage_identity(dir);
 	s.user_disk = disk && gotext::trim_space(read(join(dir, "usb.userdisk")).value_or("")) == user_disk_image;
-	// Absent or not a count: one drive, as S03usbdev reads it.
+	// Absent or not a count: one drive, as usb-gadget reads it.
 	std::string drives = read(join(dir, "usb.image_drives")).value_or("");
 	drives = drives.substr(0, drives.find('\n'));
 	if (drives.size() == 1 && drives[0] >= '2' && drives[0] < '1' + image_drive_limit) s.image_drives = drives[0] - '0';
@@ -768,7 +768,7 @@ std::string verify_storage_identity_at(const std::string &root, const StorageIde
 	for (int n = image_drive_limit + 1; n >= 0; --n) {
 		std::string kind = n < 3 ? kinds[n] : "disk";
 		std::string lun = root + "/functions/mass_storage.disk0/lun." + std::to_string(n);
-		// LUN n >= 3 is drive n - 1. A drive above the count stays while it holds a medium (S03usbdev).
+		// LUN n >= 3 is drive n - 1. A drive above the count stays while it holds a medium (usb-gadget).
 		if ((layout == StorageLayout::existing && n > 0) || n > image_drives + 1) {
 			struct stat st{};
 			if (::stat(lun.c_str(), &st) != 0) {

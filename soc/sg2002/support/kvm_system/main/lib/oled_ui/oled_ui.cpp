@@ -167,7 +167,6 @@ static uint64_t oled_monotonic_ms() {
 
 extern kvm_sys_state_t kvm_sys_state;
 extern kvm_oled_state_t kvm_oled_state;
-void OLED_Display_On(void);
 void OLED_Display_Off(void);
 void OLED_Display_Wake(void);
 
@@ -573,6 +572,7 @@ void oled_auto_sleep(void)
 void kvm_oled_splash(void)
 {
     if (access("/run/nanokvm/atx", F_OK) == 0) return;  // a restart, not a boot
+#ifndef NKOS_PANEL_FB
     const bool narrow = kvm_hw_ver == 2;
     OledLayout layout;
     oled_layout_parse(oled_layout_splash(narrow), &layout, nullptr);
@@ -580,6 +580,7 @@ void kvm_oled_splash(void)
     oled_layout_render(layout, OledValues(), 0, frame);
     OLED_ShowFrame(frame, narrow ? 64 : 128, narrow ? 4 : 8, true);
     OLED_Display_Wake();
+#endif
     const uint64_t until = oled_monotonic_ms() + 120000U;
     while (kvm_sys_state.oled_thread_running && access("/run/nanokvm/atx", F_OK) != 0 && oled_monotonic_ms() < until)
         kvms::sleep_ms(250);

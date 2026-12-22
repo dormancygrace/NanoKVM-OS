@@ -6,6 +6,7 @@ kvm_oled_state_t kvm_oled_state;
 void* thread_oled_handle(void *)
 {
 	oled_publish_default_layout();
+#ifndef NKOS_PANEL_FB
 	OLED_Init();
 	OLED_ColorTurn(0);		//0正常显示 1 反色显示
 	// The PCIe panel needs A0/C0; the roaming renderer no longer calls
@@ -13,8 +14,12 @@ void* thread_oled_handle(void *)
 	if (kvm_hw_ver == 2) OLED_Revolve();
 	else OLED_DisplayTurn(0);	//0正常显示 1 屏幕翻转显示
 	OLED_Clear();
-	// U-Boot drew the boot logo; it stays until the server is up.
+#endif
+	// Keep the boot screen until the server is up.
 	kvm_oled_splash();
+#ifdef NKOS_PANEL_FB
+	OLED_Display_On();  // Also restore the backlight after a service restart.
+#endif
 
     while(kvm_sys_state.oled_thread_running)
     {

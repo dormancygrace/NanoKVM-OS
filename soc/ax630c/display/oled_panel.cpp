@@ -29,7 +29,10 @@ int page, column;
 int parameters;           // bytes of the current command still to come
 bool inverse;             // A7
 bool mirror_x, mirror_y;  // A0 and C0; A1 and C8 draw the RAM as it is
-bool lit;
+// The framebuffer and backlight belong to the boot screen until the first
+// status frame. A service restart can also inherit a dark backlight.
+bool first_frame = true;
+int lit = -1;
 
 void pixel(int x, int y, bool on)
 {
@@ -57,11 +60,11 @@ void redraw(void)
 void backlight(bool on)
 {
 	if (on == lit) return;
-	lit = on;
 	const int fd = open(backlight_power, O_WRONLY | O_CLOEXEC);
 	if (fd < 0) return;
 	// bl_power: 0 is on, 1 is off.
 	if (write(fd, on ? "0" : "1", 1) != 1) perror("panel: bl_power");
+	else lit = on;
 	close(fd);
 }
 
@@ -111,6 +114,21 @@ void command(uint8_t byte)
 	}
 }
 
+// Clear the margins when the first status frame arrives so opening the
+// framebuffer leaves the U-Boot logo intact.
+void clear_margins()
+{
+	for (int x = 0; x < face_width; ++x) {
+		uint16_t *line = fb + (fb_height - 1 - x) * fb_stride;
+		if (x < left || x >= left + columns * scale) {
+			memset(line, 0, face_height * sizeof(*line));
+		} else {
+			memset(line, 0, top * sizeof(*line));
+			memset(line + top + rows * scale, 0, top * sizeof(*line));
+		}
+	}
+}
+
 void data(uint8_t byte)
 {
 	// Page addressing: the column wraps to the start of the same page.
@@ -141,10 +159,6 @@ bool panel_open(void)
 	}
 	fb = static_cast<uint16_t *>(map);
 	fb_stride = fix.line_length / 2;
-	for (unsigned y = 0; y < fb_height; ++y)
-		for (unsigned x = 0; x < fb_width; ++x) fb[y * fb_stride + x] = black;
-	lit = true;
-	backlight(false);
 	return true;
 }
 
@@ -152,6 +166,10 @@ bool panel_write(const uint8_t *run, int len)
 {
 	if (!fb || len < 1) return false;
 	const bool is_data = run[0] == data_mode;
+	if (is_data && len > 1 && first_frame) {
+		clear_margins();
+		first_frame = false;
+	}
 	for (int i = 1; i < len; ++i) is_data ? data(run[i]) : command(run[i]);
 	return true;
 }

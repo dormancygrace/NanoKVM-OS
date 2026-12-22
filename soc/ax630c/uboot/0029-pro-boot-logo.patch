@@ -1,0 +1,222 @@
+diff --git a/board/axera/ax630c/Makefile b/board/axera/ax630c/Makefile
+index 863301e..0a9e6ad 100644
+--- a/board/axera/ax630c/Makefile
++++ b/board/axera/ax630c/Makefile
+@@ -2,4 +2,4 @@
+ #
+ # Copyright (C) 2026 open-nanokvm-pro contributors
+ 
+-obj-y += ax630c.o
++obj-y += ax630c.o panel.o
+diff --git a/board/axera/ax630c/ax630c.c b/board/axera/ax630c/ax630c.c
+index f73e19b..88d8eb1 100644
+--- a/board/axera/ax630c/ax630c.c
++++ b/board/axera/ax630c/ax630c.c
+@@ -20,6 +20,7 @@
+ #include <linux/kernel.h>
+ #include <dm.h>
+ #include <init.h>
++#include <time.h>
+ #include <malloc.h>
+ #include <rng.h>
+ #include <stdio.h>
+@@ -50,9 +51,17 @@ int board_init(void)
+ #define ABORT_CLEAR		(BIT(5) | BIT(3) | BIT(2) | BIT(1))
+ #define ABORT_ENABLE		(BIT(9) | BIT(7) | BIT(6))
+ 
++int pro_boot_logo(void);
++static bool panel_ready;
++
+ int board_late_init(void)
+ {
+ 	char reason[12];
++	ulong start = get_timer(0);
++
++	panel_ready = !pro_boot_logo();
++	printf("JD9853: %s (%lu ms)\n", panel_ready ? "logo sent" : "timeout",
++	       get_timer(start));
+ 
+ 	snprintf(reason, sizeof(reason), "0x%02x", readl(COMM_ABORT_STATUS));
+ 	writel(ABORT_CLEAR, COMM_ABORT_CFG);
+@@ -87,6 +96,12 @@ int ft_board_setup(void *blob, struct bd_info *bd)
+ 	struct arm_smccc_res res;
+ 	int node;
+ 
++	if (panel_ready) {
++		node = fdt_node_offset_by_compatible(blob, -1, "jadard,jd9853");
++		if (node >= 0 && fdt_setprop_empty(blob, node, "nanokvm,boot-logo"))
++			puts("JD9853: cannot mark handoff\n");
++	}
++
+ 	arm_smccc_smc(TRUSTED_OS_CALLS_UID, 0, 0, 0, 0, 0, 0, 0, &res);
+ 	if ((u32)res.a0 != SMC_UNK)
+ 		return 0;
+diff --git a/board/axera/ax630c/panel.c b/board/axera/ax630c/panel.c
+new file mode 100644
+index 0000000..b06567d
+--- /dev/null
++++ b/board/axera/ax630c/panel.c
+@@ -0,0 +1,163 @@
++// SPDX-License-Identifier: GPL-2.0+
++/* NanoKVM Pro Desk. Write-only JD9853 on DW APB SSI2, mode 3. */
++#include <asm/io.h>
++#include <linux/bitops.h>
++#include <linux/delay.h>
++#include <linux/errno.h>
++#include <linux/kernel.h>
++#include <time.h>
++
++#define PERIPH	0x04870000
++#define SPI	0x06072000
++#define PWM	0x06060000
++#define CS	0x04800070 /* GPIO0_A27 */
++#define RESET	0x04801028 /* GPIO1_A9 */
++#define DC	0x04801030 /* GPIO1_A11 */
++
++static const u8 logo[] = {
++#include "boot-logo.h"
++};
++
++static void prepare_panel(void)
++{
++	/* PERIPH set/clear aliases. Preserve unrelated GPIO lines and clocks.
++	 * SPI2 from 208 MHz, PWM from 24 MHz, divider four on SSI. */
++	writel(BIT(11) | BIT(12) | BIT(13), PERIPH + 0xa8);
++	writel(BIT(1) | BIT(8) | BIT(9), PERIPH + 0xb0);
++	writel(BIT(4) | BIT(5) | BIT(19), PERIPH + 0xb8);
++	writel(BIT(13) | BIT(14) | BIT(31), PERIPH + 0xc0);
++	writel(BIT(4), PERIPH + 0xc8);
++	writel(GENMASK(13, 10), PERIPH + 0xdc);
++	writel(BIT(15) | BIT(19), PERIPH + 0xe4);
++	writel(BIT(2) | BIT(3), PERIPH + 0xec);
++
++	/* Each GPIO has its own data (bit 0) and direction (bit 1). */
++	writel(3, CS);
++	writel(3, DC);
++	writel(3, RESET);
++	writel(0x60003, 0x02304030); /* I2C1_SDA, CS */
++	writel(0x60003, 0x104f0018); /* EMAC_PTP_PPS1, reset */
++	writel(0x60003, 0x104f0030); /* EMAC_PTP_PPS3, D/C */
++	writel(0x10083, 0x02304024); /* I2C1_SCL, SCLK */
++	writel(0x10083, 0x02304084); /* UART3_TXD, MOSI */
++
++	writel(0, SPI + 0x08);
++	writel(0, SPI + 0x2c); /* no IRQ or DMA */
++	writel(0, SPI + 0x4c);
++	writel(0x701c0, SPI); /* DFS32 = 8 bits, TX only, CPOL + CPHA */
++	/* Keep the panel at 52 MHz through the Linux handoff. */
++	writel(4, SPI + 0x14);
++	writel(2, SPI + 0x10); /* SER1 clocks the FIFO, CS is a GPIO */
++	writel(1, SPI + 0x08);
++}
++
++static int send_bytes(bool data, const u8 *buf, size_t len)
++{
++	ulong start = get_timer(0);
++
++	writel(data ? 3 : 2, DC);
++	writel(2, CS);
++	while (len) {
++		if (readl(SPI + 0x28) & BIT(1)) {
++			writel(*buf++, SPI + 0x60);
++			len--;
++		} else if (get_timer(start) > 150) {
++			goto timeout;
++		}
++	}
++	while ((readl(SPI + 0x28) & (BIT(2) | BIT(0))) != BIT(2))
++		if (get_timer(start) > 150)
++			goto timeout;
++	writel(3, CS);
++	return 0;
++
++timeout:
++	writel(3, CS);
++	return -ETIMEDOUT;
++}
++
++/* One pass of the JD9853 sequence. Keep the vendor settling delays. */
++static const struct {
++	u8 len;
++	u8 bytes[33];
++} sequence[] = {
++	{ 3, { 0xdf, 0x98, 0x53 } },
++	{ 2, { 0xb2, 0x23 } },
++	{ 5, { 0xb7, 0x00, 0x47, 0x00, 0x6f } },
++	{ 7, { 0xbb, 0x1c, 0x1a, 0x55, 0x73, 0x63, 0xf0 } },
++	{ 3, { 0xc0, 0x44, 0xa4 } },
++	{ 2, { 0xc1, 0x12 } },
++	{ 9, { 0xc3, 0x7d, 0x07, 0x14, 0x06, 0xcf, 0x71, 0x72, 0x77 } },
++	{ 13, { 0xc4, 0x00, 0x00, 0xa0, 0x79, 0x0b, 0x0a, 0x16, 0x79, 0x0b, 0x0a, 0x16, 0x82 } },
++	{ 33, { 0xc8, 0x3f, 0x32, 0x29, 0x29, 0x27, 0x2b, 0x27, 0x28, 0x28, 0x26, 0x25, 0x17, 0x12, 0x0d, 0x04, 0x00, 0x3f, 0x32, 0x29, 0x29, 0x27, 0x2b, 0x27, 0x28, 0x28, 0x26, 0x25, 0x17, 0x12, 0x0d, 0x04, 0x00 } },
++	{ 6, { 0xd0, 0x04, 0x06, 0x6b, 0x0f, 0x00 } },
++	{ 3, { 0xd7, 0x00, 0x30 } },
++	{ 2, { 0xe6, 0x14 } },
++	{ 2, { 0xde, 0x01 } },
++	{ 6, { 0xb7, 0x03, 0x13, 0xef, 0x35, 0x35 } },
++	{ 4, { 0xc1, 0x14, 0x15, 0xc0 } },
++	{ 3, { 0xc2, 0x06, 0x3a } },
++	{ 3, { 0xc4, 0x72, 0x12 } },
++	{ 2, { 0xbe, 0x00 } },
++	{ 2, { 0xde, 0x02 } },
++	{ 4, { 0xe5, 0x00, 0x02, 0x00 } },
++	{ 4, { 0xe5, 0x01, 0x02, 0x00 } },
++	{ 2, { 0xde, 0x00 } },
++	{ 1, { 0x34 } },
++	{ 3, { 0x44, 0x00, 0x00 } },
++	{ 2, { 0x35, 0x00 } },
++	{ 3, { 0x44, 0x00, 0x00 } },
++	{ 2, { 0x3a, 0x55 } },
++	{ 2, { 0x36, 0x00 } },
++	{ 5, { 0x2a, 0x00, 0x22, 0x00, 0xcd } },
++	{ 5, { 0x2b, 0x00, 0x00, 0x01, 0x3f } },
++	{ 2, { 0x35, 0x00 } },
++	{ 1, { 0x2c } },
++	{ 1, { 0x11 } },
++	{ 2, { 0xde, 0x02 } },
++	{ 4, { 0xe5, 0x00, 0x02, 0x00 } },
++	{ 2, { 0xde, 0x00 } },
++	{ 1, { 0x29 } },
++};
++
++int pro_boot_logo(void)
++{
++	int i, ret;
++	const u8 ramwr = 0x2c;
++
++	_Static_assert(sizeof(logo) == 320 * 172 * 2, "invalid boot logo");
++	prepare_panel();
++	mdelay(100);
++	writel(2, RESET);
++	udelay(30);
++	writel(3, RESET);
++	mdelay(170);
++	for (i = 0; i < ARRAY_SIZE(sequence); i++) {
++		const u8 *cmd = sequence[i].bytes;
++
++		ret = send_bytes(false, cmd, 1);
++		if (!ret && sequence[i].len > 1)
++			ret = send_bytes(true, cmd + 1, sequence[i].len - 1);
++		if (ret)
++			goto out;
++		if (*cmd == 0x11)
++			mdelay(120);
++	}
++	mdelay(10);
++
++	ret = send_bytes(false, &ramwr, 1);
++	if (!ret)
++		ret = send_bytes(true, logo, sizeof(logo));
++	if (!ret) {
++		/* DW PWM0, one low tick and 11111 high ticks. */
++		writel(0, PWM + 8);
++		writel(0, PWM);
++		writel(11110, PWM + 0xb0);
++		writel(0x0b, PWM + 8);
++		writel(0x20003, 0x104f000c);
++	}
++out:
++	writel(0, SPI + 8);
++	writel(0, SPI + 0x10);
++	return ret;
++}

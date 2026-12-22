@@ -11,6 +11,7 @@ import subprocess
 import tarfile
 import tempfile
 
+from addon_packages import ADDONS
 from pages_store import a, inventory
 from release_assets import OS_TAG
 
@@ -158,6 +159,13 @@ def bootstrap(release):
     raise ValueError('Migration archive lacks the root filesystem')
 
 
+def component_minimums(target):
+    # Image add-on versions are snapshots. APK enforces their actual dependency
+    # constraints even when a device has a different, compatible revision.
+    return {p: {'P': p, 'V': v} for p, v in target.items()
+            if (p == 'nanokvm' or p.startswith('nanokvm-')) and p not in ADDONS}
+
+
 def roots_for(base, target):
     return sorted(f'{name}={version}' for name, version in target.items()
                   if (name == 'nanokvm' or name.startswith('nanokvm-'))
@@ -206,10 +214,7 @@ def prepare(target, installed, output):
                 (output / 'minimum-version').write_text(base_version + '\n')
             count += 1
     if count:
-        # Device-side minimum component versions come from the actual target image.
-        expected = {p: {'P': p, 'V': v} for p, v in target_packages.items()
-                    if p == 'nanokvm' or p.startswith('nanokvm-')}
-        (output / 'installed-db').write_text(db_text(expected))
+        (output / 'installed-db').write_text(db_text(component_minimums(target_packages)))
     else:
         print(f'{target}: no Alpine {target_series} baseline; skipping offline delta')
 

@@ -42,8 +42,11 @@ wider range, add an entry such as `"v6.0.0": "v5.3.0"` to
 must be a published stable release from 5.x or later. With no eligible baseline
 the build skips the archive. Build-time APK simulations cover every public stable
 baseline in the range, and the device checks its own installed packages before
-applying the update. The signed `installed-db` lists the target NanoKVM component versions. Numbered
-`installed-db.N` files preserve each distinct resulting APK world and package
+applying the update. The signed `installed-db` lists minimum OS component versions.
+APK checks add-on compatibility against package dependencies. An add-on can
+stay at a compatible revision even if the SD image ships a newer one. Changed
+add-ons still enter the delta when a supported baseline needs them.
+Numbered `installed-db.N` files preserve each distinct resulting APK world and package
 inventory so later releases can plan for every supported upgrade path. When a
 release also shipped an SD image, its stock inventory is another baseline.
 Beta releases and Pages-only OTA publications omit this download.

@@ -5,7 +5,12 @@ import { useTranslation } from 'react-i18next';
 import { setKvmSwitch } from '@/api/kvm-switch.ts';
 import type { KvmSwitchStatus } from '@/api/kvm-switch.ts';
 import { channelCounts, shownChannel, useKvmSwitch } from '@/lib/kvm-switch.ts';
-import { kvmSwitchOwner, serverMessage } from '@/lib/serial-ports.ts';
+import {
+  kvmSwitchOwner,
+  portConflict,
+  serverMessage,
+  type SaveResult
+} from '@/lib/serial-ports.ts';
 import { confirmAction } from '@/components/ui/confirm.ts';
 import { Fold, Panel, SettingRow, StatusBadge } from '@/components/ui/settings.tsx';
 
@@ -48,26 +53,23 @@ export const KvmSwitchConnection = () => {
     if (applying) return;
     setApplying(true);
     try {
-      // The form that gives a port back goes first; one that was refused is tried once more after the other
-      // (which may have freed the port it wants).
-      const forms = [hid, port].sort((a, b) => Number(b.frees) - Number(a.frees));
-      const asked = new Set<unknown>();
+      // The form that gives a port back goes first. A form refused for a port that another function has is
+      // tried once more when the other form was saved after it (that may have freed the port); it was agreed
+      // to already, so it is not asked about again. A change the person cancelled is never tried again, and
+      // ends the Apply: nothing after it is saved.
+      const forms = [hid, port]
+        .sort((a, b) => Number(b.frees) - Number(a.frees))
+        .filter((form) => form.dirty);
       let saved = 0;
-      for (
-        let pass = 0, failed = forms.filter((form) => form.dirty);
-        pass < 2 && failed.length;
-        pass++
-      ) {
-        const again = [];
-        for (const form of failed) {
-          const ok = await form.save({ force, asked: asked.has(form) });
-          asked.add(form);
-          if (ok) saved++;
-          else again.push(form);
-        }
-        // nothing got through: a second try would say the same
-        if (again.length === failed.length) break;
-        failed = again;
+      let waiting: (typeof forms)[number] | undefined;
+      for (const form of forms) {
+        const result = await form.save({ force });
+        if (result === 'cancelled') return;
+        if (result === 'saved') {
+          saved++;
+          if (waiting && (await waiting.save({ force, approved: true })) === 'saved') saved++;
+          waiting = undefined;
+        } else if (result === 'conflict') waiting = form;
       }
       if (saved) void message.success(t('settings.kvmSwitch.applied'));
     } finally {
@@ -124,16 +126,19 @@ function useSwitchForm() {
 
   const dirty = Boolean(status && draft && !sameDraft(draft, draftOf(status)));
 
-  async function save({ asked = false } = {}) {
-    if (!draft || !status || busy) return false;
-    if (!dirty) return true;
-    if (!asked && status.enabled && !draft.enabled) {
+  // approved: the person agreed to this change in this Apply already (it is being tried again).
+  async function save({
+    approved = false
+  }: { force?: boolean; approved?: boolean } = {}): Promise<SaveResult> {
+    if (!draft || !status || busy) return 'failed';
+    if (!dirty) return 'saved';
+    if (!approved && status.enabled && !draft.enabled) {
       const confirmed = await confirmAction({
         title: t('settings.kvmSwitch.confirmOff'),
         content: t('settings.kvmSwitch.confirmOffDescription'),
         danger: true
       });
-      if (!confirmed) return false;
+      if (!confirmed) return 'cancelled';
     }
     setBusy(true);
     setError('');
@@ -143,10 +148,11 @@ function useSwitchForm() {
         editing.current = false;
         adopt(rsp.data);
         setDraft(draftOf(rsp.data));
-        return true;
+        return 'saved';
       }
       // the server's text says what stands in the way (a port in use, a value out of range)
       setError(rsp.msg || t('settings.kvmSwitch.failed'));
+      if (portConflict(rsp.msg)) return 'conflict';
     } catch {
       setError(t('settings.kvmSwitch.failed'));
     } finally {
@@ -154,7 +160,7 @@ function useSwitchForm() {
       // who has which port changed with the setting
       void load();
     }
-    return false;
+    return 'failed';
   }
 
   return {

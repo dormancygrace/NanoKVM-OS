@@ -36,7 +36,16 @@ export const kvmSwitchAtom = atom<KvmSwitchStatus | undefined>(undefined);
 // The channel whose computer is on the screen: the one the switch reports, or the one last asked for where
 // the switch does not confirm. 0: not known.
 export const shownChannel = (status: KvmSwitchStatus) =>
-  status.channel && status.confirmed ? status.channel : status.requested || status.channel;
+  status.inputHeld
+    ? 0
+    : status.target ||
+      (status.channel && status.confirmed ? status.channel : status.requested || status.channel);
+
+// Whether that channel is established (by the switch's report or by a person), not only asked for.
+export const channelSure = (status: KvmSwitchStatus, channel: number) =>
+  channel > 0 &&
+  !status.inputHeld &&
+  (status.target ? status.target === channel : status.confirmed && status.channel === channel);
 
 // Keeps kvmSwitchAtom current while mounted: read now, then every few seconds (seldom while the switch is
 // off), and at once when the server says the channel or the state changed.

@@ -18,6 +18,7 @@
 #include "input/control.hpp"
 #include "input/hid_backend.hpp"
 
+#include <mutex>
 #include <atomic>
 #include <chrono>
 #include <cstdint>
@@ -130,6 +131,10 @@ void forget_target();
 // While blocked, no report is taken: each completes at once with false (outcome refused). Releases (release_all,
 // release_wait) are not reports and go on. For the time the computer is being switched. Any thread.
 void block_input(bool blocked);
+// Held from before the release to the end of settling by whatever changes where the input goes: a change of the
+// transport (input/hid_setup) and a change of the computer behind a KVM switch (kvmswitch). One owner at a time:
+// each of them stops the input and gives it back, and two at once would give back what the other still holds.
+std::timed_mutex &transition_mutex();
 bool input_blocked();
 
 // Rereads the disabled functions (usb.disable_*, disable_hid) and reopens the devices.

@@ -58,6 +58,11 @@ export function portOptions(ports: SerialPort[], current: string, ownOwners: str
   });
 }
 
+// How the saving of one form of a page ended. cancelled: the person said no to its question; conflict: the server
+// refused it for a port that another function has (which the saving of another form may free).
+export type SaveResult = 'saved' | 'cancelled' | 'conflict' | 'failed';
+export const portConflict = (text?: string) => /^\S+ is (?:reserved|in use) by /.test(text ?? '');
+
 // What the server says stands in the way of a change, for a person: the refusals a person meets are said in
 // their language, anything else as the server says it.
 export function serverMessage(t: TFunction, text: string) {

@@ -6,7 +6,13 @@ import { useTranslation } from 'react-i18next';
 
 import { selectKvmChannel } from '@/api/kvm-switch.ts';
 import type { KvmSwitchStatus } from '@/api/kvm-switch.ts';
-import { channelTitle, colorOf, shownChannel, useKvmSwitch } from '@/lib/kvm-switch.ts';
+import {
+  channelSure,
+  channelTitle,
+  colorOf,
+  shownChannel,
+  useKvmSwitch
+} from '@/lib/kvm-switch.ts';
 import { confirmAction } from '@/components/ui/confirm.ts';
 
 const offered = (status: KvmSwitchStatus, channel: number) =>
@@ -38,6 +44,8 @@ export const KvmChannels = ({ vertical = false }: { vertical?: boolean }) => {
         if (rsp.code === 0) {
           adopt(rsp.data);
           const result = rsp.data.result;
+          // (a switch that cannot say it followed: the screen asks which computer it shows)
+          if (result?.needsConfirmation) return;
           if (result && !result.confirmed && !current.confirms)
             void message.info(t('settings.kvmSwitch.notConfirmed'));
           else if (result && !result.usbReady)
@@ -101,7 +109,7 @@ export const KvmChannels = ({ vertical = false }: { vertical?: boolean }) => {
   if (!status?.enabled) return null;
 
   const active = shownChannel(status);
-  const sure = active > 0 && status.confirmed && status.channel === active;
+  const sure = channelSure(status, active);
   const unusable = status.link === 'offline' || status.link === 'stopped';
   const disabled = unusable || status.switching !== '' || pending !== 0;
   const channels = Array.from({ length: status.channels }, (_, i) => i + 1).filter((n) =>

@@ -62,6 +62,8 @@ struct Events {
 	// The switch reports a channel that nobody asked for over the UART: its own buttons were used (or it switched
 	// by itself). Also its first report after the port was opened, with initial true. On the device's thread.
 	std::function<void(int channel, bool initial)> changed_by_switch;
+	// Every report of a channel when no command waits for one, on the device's thread: keep it short.
+	std::function<void(int channel)> report;
 	// The status changed.
 	std::function<void()> status;
 };

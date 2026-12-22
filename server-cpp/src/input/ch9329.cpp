@@ -553,6 +553,7 @@ void Link::apply_info(const Info &info)
 		was_connected = status_.info.usb_connected;
 		status_.info = info;
 		status_.info_known = true;
+		status_.info_samples++;
 	}
 	if (events_.leds) events_.leds(info.usb_connected, info);
 	// The computer came or went: what it holds is not what was sent before.

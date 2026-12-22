@@ -58,7 +58,22 @@ void add_routes(http::Router &router)
 			std::string error = select(channel, force, &outcome);
 			if (error.empty()) log::info("KVM switch set to channel {} by {}", channel, user);
 			extra = std::string("\"result\":{\"switched\":") + (outcome.switched ? "true" : "false") + ",\"confirmed\":" +
-			        (outcome.confirmed ? "true" : "false") + ",\"usbReady\":" + (outcome.usb_ready ? "true" : "false") + "}";
+			        (outcome.confirmed ? "true" : "false") + ",\"usbReady\":" + (outcome.usb_ready ? "true" : "false") + ",\"needsConfirmation\":" +
+			        (outcome.needs_confirmation ? "true" : "false") + "}";
+			return error;
+		});
+	}));
+	// A person says which computer the screen shows, when the switch could not say it.
+	router.add("POST", "/api/kvm-switch/confirm", auth::guarded([](http::Request &req, http::Response &res) {
+		bool ok = true;
+		auto params = api::Params::bind(req);
+		if (!params) return api::err(res, -1, "invalid arguments");
+		auto channel = params->integer("channel", ok);
+		if (!ok || !channel || *channel < 1 || *channel > xh_hk4401::max_channels) return api::err(res, -1, "invalid arguments");
+		std::string user = req.auth ? req.auth->username : std::string();
+		respond_later(req, res, [channel = static_cast<int>(*channel), user](std::string &) {
+			std::string error = confirm(channel);
+			if (error.empty()) log::info("KVM switch: channel {} confirmed as connected by {}", channel, user);
 			return error;
 		});
 	}));

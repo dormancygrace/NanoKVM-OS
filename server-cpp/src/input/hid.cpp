@@ -19,6 +19,7 @@
 #include <fcntl.h>
 #include <future>
 #include <mutex>
+#include <semaphore>
 #include <optional>
 #include <poll.h>
 #include <sys/ioctl.h>
@@ -1171,14 +1172,20 @@ std::function<void()> hold_writers()
 	auto released = release->get_future().share();
 	auto k = std::make_shared<std::promise<void>>(), m = std::make_shared<std::promise<void>>();
 	auto fk = k->get_future(), fm = m->get_future();
-	keyboard_writer.push({Job::hold, nullptr, {}, [k, released](bool) {
-		k->set_value();
-		released.wait();
-	}});
-	mouse_writer.push({Job::hold, nullptr, {}, [m, released](bool) {
-		m->set_value();
-		released.wait();
-	}});
+	{
+		// The two jobs of one hold go into the queues as a pair: two holds asked for at once then stand in the same
+		// order in both queues, and the first has both writers before the second has either.
+		static std::mutex pair;
+		std::lock_guard lock(pair);
+		keyboard_writer.push({Job::hold, nullptr, {}, [k, released](bool) {
+			k->set_value();
+			released.wait();
+		}});
+		mouse_writer.push({Job::hold, nullptr, {}, [m, released](bool) {
+			m->set_value();
+			released.wait();
+		}});
+	}
 	fk.wait();
 	fm.wait();
 	return [release] {
@@ -1195,7 +1202,18 @@ void leds_unknown()
 	for (auto &s : led_subscribers) s(led_status());
 }
 
+// One at a time: a change of the transport, and a change of the gadget that holds the writers closed (which counts
+// on the transport staying what it was until the writers reopen). A semaphore, since the hold may be given back on
+// another thread than the one that took it.
+std::binary_semaphore transport_steady{1};
+
 } // namespace
+
+std::timed_mutex &transition_mutex()
+{
+	static std::timed_mutex m;
+	return m;
+}
 
 void barrier() { epoch++; }
 
@@ -1212,6 +1230,11 @@ bool input_blocked() { return admission_blocked; }
 
 void set_backend(std::shared_ptr<Backend> backend)
 {
+	// Not while a change of the gadget holds the writers closed.
+	transport_steady.acquire();
+	struct Steady {
+		~Steady() { transport_steady.release(); }
+	} steady;
 	// What is queued was meant for the transport that goes.
 	barrier();
 	auto resume = hold_writers();
@@ -1251,8 +1274,10 @@ std::function<void()> hold_closed()
 {
 	// With another transport the writers have no gadget device open and nothing of the gadget's change concerns
 	// them: input goes on undisturbed.
-	if (external_active) return [] {};
-	return hold_writers();
+	transport_steady.acquire();
+	auto steady = std::shared_ptr<void>(nullptr, [](void *) { transport_steady.release(); });
+	if (external_active) return [steady] {};
+	return [steady, reopen = hold_writers()] { reopen(); };
 }
 
 void reset_usb_phy(std::function<void(std::string error)> done)

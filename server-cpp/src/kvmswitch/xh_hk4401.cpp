@@ -169,7 +169,7 @@ bool Device::open_port(std::string &error)
 // The switch said which channel is active.
 void Device::report(int channel)
 {
-	bool by_switch = false, initial = false, changed = false;
+	bool by_switch = false, initial = false, changed = false, waited = false;
 	{
 		std::lock_guard lock(mutex_);
 		status_.reports++;
@@ -182,6 +182,7 @@ void Device::report(int channel)
 			status_.last_error.clear();
 			changed = true;
 		}
+		waited = awaited_ != 0;
 		if (awaited_) {
 			// A command is waiting: its channel confirms it; another channel is the switch still on its way (or
 			// refusing), which the waiting command's timeout decides.
@@ -211,6 +212,7 @@ void Device::report(int channel)
 	}
 	cv_.notify_all();
 	if (by_switch && events_.changed_by_switch) events_.changed_by_switch(channel, initial);
+	if (!waited && events_.report) events_.report(channel);
 	if (changed && events_.status) events_.status();
 }
 

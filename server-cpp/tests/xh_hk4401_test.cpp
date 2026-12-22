@@ -333,7 +333,13 @@ void switching(const std::string &sw_path, const std::string &chip_path)
 	hooks.revoke_input = [&] { revokes++; };
 	hooks.status_changed = [&](const std::string &) { notices++; };
 	std::atomic<int> by_hand{0};
-	hooks.changed_at_switch = [&](int channel, int previous, const std::string &name) { by_hand = channel * 100 + previous * 10 + (name == "Server B"); };
+	std::mutex hand_mutex;
+	std::string hand_log;
+	hooks.changed_at_switch = [&](int channel, int previous, const std::string &name) {
+		by_hand = channel * 100 + previous * 10 + (name == "Server B");
+		std::lock_guard lock(hand_mutex);
+		hand_log += std::to_string(by_hand.load()) + " ";
+	};
 	std::atomic<bool> usb_up{true};
 	hooks.usb_ready = [&]() -> std::optional<bool> { return usb_up.load(); };
 	config_file = root + "/kvm-switch.json";
@@ -400,6 +406,8 @@ void switching(const std::string &sw_path, const std::string &chip_path)
 	CHECK(eventually([&] { return status_json().find("\"link\":\"online\"") != std::string::npos; }));
 	CHECK(status_json().find("\"Server B\"") != std::string::npos);
 	CHECK(status_json().find("\"channels\":4,") != std::string::npos && status_json().find("\"channelEnabled\":[true,true,true,true]") != std::string::npos);
+	// Its first report is settled on (the input is stopped for that moment) before anything is asked of it.
+	CHECK(eventually([&] { return status_json().find("\"target\":1") != std::string::npos && !hid::input_blocked(); }));
 	// --- the computer behind the USB gadget: a key is down, the switch is made, nothing is down afterwards ---
 	input::hid::Lane lane;
 	CHECK(keyboard(lane, key(4)).wait() == O::written);
@@ -423,7 +431,7 @@ void switching(const std::string &sw_path, const std::string &chip_path)
 	CHECK(eventually([&] { return status_json().find("\"switching\":\"\"") != std::string::npos; }));
 	// The pages and the journal are told that it was the switch's own button, and which channel it left.
 	CHECK(status_json().find("\"manual\":{\"channel\":2,\"previous\":3,\"at\":\"2") != std::string::npos, status_json());
-	CHECK(by_hand == 231, std::to_string(by_hand));
+	CHECK(eventually([&] { return by_hand == 231; }), hand_log);
 	CHECK(keyboard(lane, key(6)).wait() == O::written);
 	CHECK(keyboard(lane, Bytes(8, 0)).wait() == O::written);
 
@@ -444,19 +452,101 @@ void switching(const std::string &sw_path, const std::string &chip_path)
 		auto first = std::async(std::launch::async, [&] { return select(2); });
 		CHECK(eventually([&] { return status_json().find("\"switching\":\"switching\"") != std::string::npos; }));
 		CHECK(select(3) == "the KVM switch is busy with another change");
-		CHECK(apply(switch_config(sw_path, 1)).find("busy") != std::string::npos || !current().enabled == false);
 		CHECK(first.get().empty());
 		unit.with([&] { unit.apply_delay_ms = 0; });
 	}
 
-	// A command the unit does not follow: said, input resumes with nothing held.
+	// A command the unit does not follow while it goes on reporting where it is: said, and the input goes on to
+	// the computer it says it is on.
 	{
+		int was = unit.active();
 		unit.with([&] { unit.ignore_commands = true; });
 		auto e1 = select(4);
-		CHECK(e1.find("did not report channel 4") != std::string::npos && e1.find("not known") != std::string::npos);
-		CHECK(!hid::input_blocked());
+		CHECK(e1.find("did not report channel 4") != std::string::npos && e1.find("the switch is on channel " + std::to_string(was)) != std::string::npos, e1);
+		CHECK(!hid::input_blocked() && status_json().find("\"inputHeld\":false") != std::string::npos);
 		CHECK(status_json().find("\"warning\":\"the XH-HK4401 did not") != std::string::npos);
+		CHECK(confirm(4) == "the connected computer is known; there is nothing to confirm");
 		unit.with([&] { unit.ignore_commands = false; });
+	}
+	// A unit that says nothing after the command: which computer is connected is not known, and no input is taken
+	// until it speaks again.
+	{
+		unit.with([&] { unit.mute = true; });
+		auto e1 = select(4);
+		CHECK(e1.find("not known") != std::string::npos && hid::input_blocked(), e1);
+		CHECK(status_json().find("\"inputHeld\":true,\"pending\":4") != std::string::npos, status_json());
+		CHECK(keyboard(lane, key(9)).wait() == O::refused);
+		unit.with([&] { unit.mute = false; });
+		CHECK(eventually([&] { return !hid::input_blocked(); }));
+		CHECK(status_json().find("\"target\":4,\"inputHeld\":false,\"pending\":0") != std::string::npos, status_json());
+		CHECK(keyboard(lane, key(9)).wait() == O::written && keyboard(lane, Bytes(8, 0)).wait() == O::written);
+	}
+	// A button of the unit pressed while the new computer settles is not lost: the switch ends on that channel,
+	// does not say the one asked for is connected, and the change by hand is told.
+	{
+		std::atomic<int> asked{0};
+		hooks.usb_ready = [&]() -> std::optional<bool> {
+			if (unit.active() == 2 && asked++ == 0) {
+				unit.press(3);
+				std::this_thread::sleep_for(300ms);
+			}
+			return true;
+		};
+		Outcome o;
+		auto e1 = select(2, false, &o);
+		CHECK(e1 == "channel 2 was selected, and then channel 3 at the switch itself" && !o.confirmed, e1);
+		CHECK(status_json().find("\"manual\":{\"channel\":3,\"previous\":") != std::string::npos && status_json().find("\"target\":3") != std::string::npos, status_json());
+		CHECK(!hid::input_blocked());
+		hooks.usb_ready = [&]() -> std::optional<bool> { return usb_up.load(); };
+	}
+	// A change of the HID transport asked for while a switch settles waits for it, and the input is open at the
+	// end of both (each of them stops the input and gives it back).
+	{
+		std::atomic<bool> hold{true};
+		hooks.usb_ready = [&]() -> std::optional<bool> {
+			while (hold) std::this_thread::sleep_for(10ms);
+			return true;
+		};
+		auto sw = std::async(std::launch::async, [&] { return select(1); });
+		CHECK(eventually([&] { return status_json().find("\"switching\":\"settling\"") != std::string::npos; }));
+		Ch9329Emulator chip(chip_path);
+		auto change = std::async(std::launch::async, [&] { return hid_setup::apply(chip_config(chip_path)); });
+		std::this_thread::sleep_for(300ms);
+		CHECK(change.wait_for(0ms) != std::future_status::ready && hid::input_blocked());
+		hold = false;
+		auto e_sw = sw.get(), e_change = change.get();
+		CHECK(e_sw.empty() && e_change.empty(), e_sw + " / " + e_change);
+		CHECK(!hid::input_blocked(), status_json());
+		CHECK(hid_setup::apply(hid_setup::Config{}).empty() && !hid::input_blocked());
+		hooks.usb_ready = [&]() -> std::optional<bool> { return usb_up.load(); };
+	}
+	// A unit that never says it followed (variant 2), with a USB that is there all along: nothing is taken for
+	// proof, no input goes anywhere until a person says which computer is on the screen.
+	{
+		unit.variant = 2;
+		unit.heartbeat_ms = 0;
+		unit.with([&] { unit.ignore_commands = true; });
+		CHECK(apply(switch_config(sw_path, 2)).empty());
+		Outcome o;
+		CHECK(select(2, false, &o).empty() && o.switched && !o.confirmed && o.needs_confirmation && !o.usb_ready);
+		CHECK(hid::input_blocked() && keyboard(lane, key(10)).wait() == O::refused);
+		CHECK(status_json().find("\"inputHeld\":true,\"pending\":2") != std::string::npos, status_json());
+		CHECK(confirm(9) == "the KVM switch has channels 1 to 4" && hid::input_blocked());
+		// The person sees that it did not follow, and says where it is.
+		CHECK(confirm(1).empty() && !hid::input_blocked());
+		CHECK(status_json().find("\"target\":1,\"inputHeld\":false") != std::string::npos, status_json());
+		CHECK(keyboard(lane, key(10)).wait() == O::written && keyboard(lane, Bytes(8, 0)).wait() == O::written);
+		// Turning the switch off gives the input back too.
+		unit.with([&] { unit.ignore_commands = false; });
+		CHECK(select(3).empty() && hid::input_blocked());
+		auto none = current();
+		none.enabled = false;
+		CHECK(apply(none).empty() && !hid::input_blocked());
+		unit.variant = 3;
+		unit.heartbeat_ms = 100;
+		CHECK(apply(c).empty());
+		// (its first report is settled on before anything else is asked of it)
+		CHECK(eventually([&] { return status_json().find("\"target\":0") == std::string::npos && !hid::input_blocked(); }));
 	}
 	// The new computer's USB does not come up: switched, with the warning.
 	{
@@ -471,7 +561,7 @@ void switching(const std::string &sw_path, const std::string &chip_path)
 		unit.disconnect();
 		CHECK(eventually([&] { return status_json().find("\"link\":\"offline\"") != std::string::npos; }));
 		auto e1 = select(1);
-		CHECK(e1.find("is not connected") != std::string::npos && !hid::input_blocked());
+		CHECK(e1.find("is not connected") != std::string::npos && !hid::input_blocked(), e1 + " / " + status_json());
 		unit.reconnect();
 		CHECK(eventually([&] { return status_json().find("\"link\":\"online\"") != std::string::npos; }, 10s));
 	}

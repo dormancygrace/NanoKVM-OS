@@ -3522,6 +3522,12 @@
       "tipConnected": "connected",
       "tipUnconfirmed": "not confirmed",
       "switchingTo": "Switching to \"{{name}}\"",
+      "held": {
+        "title": "Input is paused",
+        "noReport": "The switch did not report its channel after the command.",
+        "silentVariant": "This switch does not report that it followed a command.",
+        "which": "Which computer is on the screen? The keyboard and mouse will go to it."
+      },
       "forceQuestion": "The keys on the current computer could not be released",
       "manual": "The channel was changed at the switch itself at {{time}}.",
       "manualWas": "The channel was changed at the switch itself at {{time}}. It was \"{{previous}}\".",

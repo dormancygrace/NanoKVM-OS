@@ -35,6 +35,12 @@ export type KvmSwitchStatus = {
   // whether this protocol variant confirms a change
   confirms: boolean;
   videoSignal: boolean | null;
+  // the channel whose computer the input goes to; 0: none yet
+  target?: number;
+  // which computer is connected is not known: no input is taken until the switch reports or a person says
+  inputHeld?: boolean;
+  // the channel that was asked for when the input was stopped; 0: none
+  pending?: number;
   ports?: SerialPort[];
 };
 
@@ -60,6 +66,8 @@ export type KvmSwitchResult = {
   switched: boolean;
   confirmed: boolean;
   usbReady: boolean;
+  // the switch cannot say that it followed: a person has to say which computer is on the screen
+  needsConfirmation?: boolean;
 };
 
 export function getKvmSwitch() {
@@ -71,6 +79,11 @@ export function selectKvmChannel(channel: number, force = false) {
     channel,
     force
   });
+}
+
+// A person says that channel is the computer on the screen, when the switch could not.
+export function confirmKvmChannel(channel: number) {
+  return http.post<KvmSwitchStatus>('/api/kvm-switch/confirm', { channel });
 }
 
 export function setKvmSwitch(settings: KvmSwitchSettings) {

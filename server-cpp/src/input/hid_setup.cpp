@@ -191,6 +191,10 @@ std::string apply(const Config &next, bool force)
 		return "";
 	}
 
+	// Not while the computer behind a KVM switch is being changed: that stops the input too, and gives it back.
+	std::unique_lock owner(hid::transition_mutex(), 10s);
+	if (!owner) return "the input is busy with a change of computer; try again";
+
 	bool same_port = old_link && next.backend == "ch9329" && old.ch9329.device == next.ch9329.device;
 	// A port that is another function's is refused before anything is touched (the link's start decides for good).
 	if (next.backend == "ch9329" && !same_port)

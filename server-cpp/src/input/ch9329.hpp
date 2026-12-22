@@ -63,6 +63,7 @@ struct LinkStatus {
 	Config config;
 	std::uint64_t acknowledged = 0, rejected = 0, uncertain = 0, not_sent = 0, stray_frames = 0, reconnects = 0;
 	std::uint32_t last_round_trip_us = 0;
+	std::uint64_t info_samples = 0;  // how many times the chip has said its state: one more is a fresh answer
 };
 
 // Called on the link's thread (or a writer's): keep them short and do not call back into the link.

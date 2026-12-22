@@ -16,12 +16,15 @@
 //   9. the USB of the new computer is waited for (the HID transport says when it is there), up to a time limit;
 //  10. everything is released on the new computer too, so input starts from nothing held;
 //  11. what the writers knew of the old computer (its pointer, its LEDs, what was owed to it) is forgotten;
-//  12. reports are taken again.
+//  12. reports are taken again, when the computer is known: by the switch's report after the command, or, with a
+//      switch that gives none, by a person confirming what the screen shows (confirm). Until then the input stays
+//      stopped: a USB that is there proves nothing, it may be the old computer's.
 // The releases of steps 5 and 10 are not reports: they do not need a reservation, so revoking them all does not
 // stop them.
 //
 // A change made at the switch itself (its buttons) is learnt only after it happened: the old computer can no
-// longer be released. From step 1 on the same is done without steps 5 to 8, and what was held on the old computer
+// longer be released. From step 1 on the same is done without steps 5 to 8 (also when it happens in the middle of a
+// switch asked for here: the switch then ends on the channel the buttons chose, and says so), and what was held on the old computer
 // stays held there until its own keyboard driver or a later visit lifts it. docs/XH-HK4401.md says more.
 
 #include "http/router.hpp"
@@ -82,11 +85,17 @@ struct Outcome {
 	bool confirmed = false;   // the switch reported the channel
 	bool usb_ready = false;   // the new computer's USB came up in time
 	std::string warning;      // what did not go as it should although the switch was made
+	// The switch cannot say that it followed: the input stays stopped until confirm() says which computer is there.
+	bool needs_confirmation = false;
 };
 // Switches to channel (1..the number the switch has, and turned on): "" when the switch was made (see outcome for how sure that is), else why not.
 // force: go on although the keys held on the current computer could not be released. Blocking for seconds: not
 // from the loop thread.
 std::string select(int channel, bool force = false, Outcome *outcome = nullptr);
+
+// A person says that channel is the computer on the screen, when the switch could not: the input is given to it.
+// "" when done, else why not (also when there was nothing to confirm). Blocking for seconds.
+std::string confirm(int channel);
 
 std::string status_json();
 // GET /api/kvm-switch, POST /api/kvm-switch/select (signed-in accounts); POST /api/kvm-switch/settings

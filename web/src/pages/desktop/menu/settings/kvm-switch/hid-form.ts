@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 
 import { getHidBackend, setHidBackend } from '@/api/hid-backend.ts';
 import type { HidBackendName, HidBackendStatus } from '@/api/hid-backend.ts';
+import { portConflict, type SaveResult } from '@/lib/serial-ports.ts';
 import { confirmAction } from '@/components/ui/confirm.ts';
 
 type Draft = {
@@ -69,17 +70,17 @@ export function useHidForm() {
 
   const dirty = Boolean(status && draft && !sameDraft(draft, draftOf(status)));
 
-  // true when the setting is as the form says. asked: the person already agreed to the change of transport.
-  async function save({ force = false, asked = false } = {}) {
-    if (!status || !draft || busy) return false;
-    if (!dirty) return true;
-    if (!force && !asked && draft.backend !== status.backend) {
+  // approved: the person agreed to this change in this Apply already (it is being tried again).
+  async function save({ force = false, approved = false } = {}): Promise<SaveResult> {
+    if (!status || !draft || busy) return 'failed';
+    if (!dirty) return 'saved';
+    if (!force && !approved && draft.backend !== status.backend) {
       const confirmed = await confirmAction({
         title: t(`settings.hidBackend.confirm.${draft.backend}`),
         content: t('settings.hidBackend.confirmDescription'),
         danger: true
       });
-      if (!confirmed) return false;
+      if (!confirmed) return 'cancelled';
     }
     setBusy(true);
     setError('');
@@ -99,17 +100,21 @@ export function useHidForm() {
       if (rsp.code === 0) {
         editing.current = false;
         adopt(rsp.data, true);
-        return true;
+        return 'saved';
       }
       // the server's text says what stands in the way (a port in use, a key that cannot be released)
       setError(rsp.msg || t('settings.hidBackend.failed'));
+      if (portConflict(rsp.msg)) {
+        void load(false);
+        return 'conflict';
+      }
     } catch {
       setError(t('settings.hidBackend.failed'));
     } finally {
       setBusy(false);
     }
     void load(false);
-    return false;
+    return 'failed';
   }
 
   return {

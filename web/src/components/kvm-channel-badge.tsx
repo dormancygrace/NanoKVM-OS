@@ -3,7 +3,13 @@ import { useAtomValue } from 'jotai';
 import { TriangleAlertIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
-import { channelTitle, colorOf, kvmSwitchAtom, shownChannel } from '@/lib/kvm-switch.ts';
+import {
+  channelSure,
+  channelTitle,
+  colorOf,
+  kvmSwitchAtom,
+  shownChannel
+} from '@/lib/kvm-switch.ts';
 
 // Whose screen this is while a KVM switch is in use: the connected channel's mark, number and name. Nothing
 // while the switch is off or the channel is not known. Something on the page keeps the state current
@@ -15,7 +21,7 @@ export const KvmChannelBadge = ({ className }: { className?: string }) => {
   const channel = shownChannel(status);
   if (!channel) return null;
   const color = colorOf(status, channel);
-  const sure = status.confirmed && status.channel === channel;
+  const sure = channelSure(status, channel);
   return (
     <span
       className={clsx(

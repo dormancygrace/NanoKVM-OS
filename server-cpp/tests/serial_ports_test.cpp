@@ -12,6 +12,8 @@
 #include <fstream>
 #include <pty.h>
 #include <sys/file.h>
+#include <csignal>
+#include <sys/ioctl.h>
 #include <sys/wait.h>
 #include <thread>
 #include <unistd.h>
@@ -158,12 +160,22 @@ int main(int argc, char **argv)
 		int probe = ::open(pty.name.c_str(), O_RDWR | O_NOCTTY | O_NONBLOCK);
 		CHECK(probe < 0 || ::flock(probe, LOCK_EX | LOCK_NB) != 0);
 		if (probe >= 0) ::close(probe);
-		::close(fd);
+		// The exclusive mode is the terminal's, not the descriptor's, and on some kernels outlives the close: the
+		// fixture is opened again below, so it is lifted as the server's own users of a port lift it.
+		auto shut = [](int port) {
+			if (port < 0) return;
+			::ioctl(port, TIOCNXCL);
+			::close(port);
+		};
+		shut(fd);
 
 		int ready[2], done[2];
 		CHECK(::pipe(ready) == 0 && ::pipe(done) == 0);
 		pid_t child = ::fork();
+		CHECK(child >= 0);
 		if (child == 0) {
+			::close(ready[0]);
+			::close(done[1]);
 			int other = ::open(pty.name.c_str(), O_RDWR | O_NOCTTY | O_NONBLOCK);
 			if (other < 0 || ::flock(other, LOCK_EX | LOCK_NB) != 0) _exit(2);
 			char b = 1;
@@ -171,23 +183,34 @@ int main(int argc, char **argv)
 			(void)!::read(done[0], &b, 1);
 			_exit(0);
 		}
-		char b;
-		CHECK(::read(ready[0], &b, 1) == 1);
-		fd = ports::open_exclusive(lease, error);
-		CHECK(fd < 0);
-		CHECK(error == pty.name + " is in use by another program", error);
-		CHECK(ports::owner(pty.name) == "CH9329 HID backend");
+		// Only the child's ends stay open in it: a child that ends early is an end of file here, not a wait.
+		::close(ready[1]);
+		::close(done[0]);
+		char b = 0;
+		bool held = child > 0 && ::read(ready[0], &b, 1) == 1;
+		CHECK(held);
+		if (held) {
+			fd = ports::open_exclusive(lease, error);
+			CHECK(fd < 0);
+			CHECK(error == pty.name + " is in use by another program", error);
+			CHECK(ports::owner(pty.name) == "CH9329 HID backend");
+		}
 		lease.release();  // an initialization that failed gives the port back
 		CHECK(ports::owner(pty.name).empty());
+		::signal(SIGPIPE, SIG_IGN);  // the child may be gone
 		(void)!::write(done[1], &b, 1);
+		::close(done[1]);
+		::close(ready[0]);
 		int status = 0;
-		::waitpid(child, &status, 0);
-		CHECK(WIFEXITED(status) && WEXITSTATUS(status) == 0);
+		if (child > 0) {
+			::waitpid(child, &status, 0);
+			CHECK(WIFEXITED(status) && WEXITSTATUS(status) == 0, "the child ended with " + std::to_string(status));
+		}
 		// The other process ended: the port opens.
 		lease = ports::acquire(pty.name, "CH9329 HID backend", Hold::service, error);
 		fd = ports::open_exclusive(lease, error);
 		CHECK(fd >= 0, error);
-		if (fd >= 0) ::close(fd);
+		shut(fd);
 
 		// A lock file of a living process is a holder; a stale one is not.
 		std::string lck = ports::lock_dir + "/LCK.." + pty.name.substr(pty.name.rfind('/') + 1);
@@ -207,7 +230,7 @@ int main(int argc, char **argv)
 		CHECK(ports::external_holder(pty.name).empty());
 		fd = ports::open_exclusive(lease, error);
 		CHECK(fd >= 0, error);
-		if (fd >= 0) ::close(fd);
+		shut(fd);
 		fs::remove(lck);
 		// Not a serial device.
 		std::string plain = root + "/plain";

@@ -11,11 +11,13 @@ ended with "event timeout on grp(0)" at every size, 1280x720 included.
 
 Split a scale-down of a 2-tap scaler at a whole output and input pixel
 instead, start both tiles at phase 0 and give each the horizontal scale of
-its own widths. sc_v1 and enlargements keep their split.
+its own widths. Test the saved whole widths, since a tile can include
+extra input pixels even during enlargement. sc_v1 and enlargements keep
+their split and scale.
 
 ---
 diff --git a/interdrv/vpss/chip/cv181x/scaler.c b/interdrv/vpss/chip/cv181x/scaler.c
-index 0ff3f9a..7549b97 100644
+index 0ff3f9a..4ec5b0b 100644
 --- a/interdrv/vpss/chip/cv181x/scaler.c
 +++ b/interdrv/vpss/chip/cv181x/scaler.c
 @@ -1358,6 +1358,32 @@ static void sclr_set_scale_2tap(u8 inst)
@@ -117,7 +119,7 @@ index 0ff3f9a..7549b97 100644
  	sclr_set_output_size(inst, dst);
  	sclr_set_scale_mode(inst, sc->mir_enable, false, false);
  	sclr_set_scale_phase(inst, 0, 0);
-+	if (sclr_is_2tap(inst) && crop.w >= dst.w)
++	if (sclr_is_2tap(inst) && sc->tile.src.w >= sc->tile.out.w)
 +		sclr_set_tile_scale_2tap(inst, crop.w, dst.w);
  
  	if (sc->tile.border_enable) {
@@ -126,7 +128,7 @@ index 0ff3f9a..7549b97 100644
  	sclr_set_output_size(inst, dst);
  	sclr_set_scale_mode(inst, false, false, false);
  	sclr_set_scale_phase(inst, sc->tile.r_ini_phase, 0);
-+	if (sclr_is_2tap(inst) && crop.w >= dst.w)
++	if (sclr_is_2tap(inst) && sc->tile.src.w >= sc->tile.out.w)
 +		sclr_set_tile_scale_2tap(inst, crop.w, dst.w);
  
  	odma_cfg->mem.start_x = sc->tile.dma_r_x;

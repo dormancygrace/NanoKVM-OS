@@ -1602,9 +1602,11 @@
       "menuBar": {
         "preset": {
           "title": "Buttons on the bar",
+          "main": "Main",
           "full": "All",
           "minimal": "Control",
           "view": "Viewing",
+          "mainDesc": "What every session uses is on the bar. The More button (…) shows the recording, the screen text, USB, the terminal, the scripts, the assistant and the theme.",
           "fullDesc": "Every button is on the bar.",
           "minimalDesc": "The screen, the input, the disk image and the power are on the bar. The More button (…) shows the rest.",
           "viewDesc": "The screen, the screenshot, the recording and the sound are on the bar. The More button (…) shows the rest. The lock button gives the keyboard and the mouse up."

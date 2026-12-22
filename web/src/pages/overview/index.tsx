@@ -107,22 +107,30 @@ const Overview = ({
     <div className="flex max-w-[1400px] flex-col gap-4">
       {(wide || view === 'overview') && (
         <div className="flex flex-wrap items-start gap-4">
-          <ScreenPreview className="w-full md:w-[380px] md:shrink-0" />
-          {/* Also with the capture off: the console says so, and someone who
-              may not switch it on still gets there. */}
-          {!wide && <ScreenButton />}
-          {!wide && <HostActions admin={admin} locked={locked} camera={scenarios.camera} />}
-          {/* These two share what the preview leaves of the row: the readings
-              take most of it, down to two tiles a row; with less than that
-              left they go to a row of their own and the host's card widens. */}
-          <HostCard className="w-full md:max-w-[520px] md:grow md:basis-[380px]" />
-          <HostSensorsCard
-            admin={admin}
-            locked={locked}
-            className="w-full md:min-w-[360px] md:flex-[4]"
-          />
-          {operator && <KvmSwitchCard locked={locked} className="w-full md:w-[380px]" />}
-          <ScenarioCards scenarios={scenarios} locked={locked} className="w-full md:w-[380px]" />
+          {/* Two stacks, so that a short card leaves no hole beside a tall
+              one. The first, a card wide: the screen and the way to another
+              computer. (A stack's cards take its width by stretching.) */}
+          <div className="flex w-full flex-col gap-4 md:w-[414px] md:shrink-0">
+            <ScreenPreview />
+            {/* Also with the capture off: the console says so, and someone
+                who may not switch it on still gets there. */}
+            {!wide && <ScreenButton />}
+            {!wide && <HostActions admin={admin} locked={locked} camera={scenarios.camera} />}
+            {operator && <KvmSwitchCard locked={locked} />}
+          </div>
+          {/* The second takes the rest of the row: the computer and its
+              readings side by side where three tiles a row fit beside the
+              host's card, one under the other where they do not, then the
+              services' cards. */}
+          <div className="flex w-full min-w-0 flex-col gap-4 md:min-w-[340px] md:flex-1 md:flex-row md:flex-wrap md:items-start">
+            <HostCard className="md:grow md:basis-[380px]" />
+            <HostSensorsCard
+              admin={admin}
+              locked={locked}
+              className="md:grow-[4] md:basis-[436px]"
+            />
+            <ScenarioCards scenarios={scenarios} locked={locked} className="md:w-[380px]" />
+          </div>
         </div>
       )}
       {admin && (wide || view === 'overview') && (

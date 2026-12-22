@@ -1,0 +1,84 @@
+#!/bin/bash
+# Build the Luckfox PicoKVM Lite (RV1106G3) kernel.
+#
+#   soc/rv1106/build-kernel.sh -o OUT [-l LINUX]
+#
+#   -o OUT    output directory: new, empty, or one this script made before
+#             (it holds .rv1106-build); the kernel tree and build go below it
+#   -l LINUX  the pinned Linux release as a tarball that is already here,
+#             in place of the download (its SHA-256 is checked all the same)
+#
+# clang, ld.lld and llvm-* come from PATH, with the platform/build.sh
+# prerequisites. Outputs in OUT:
+#   zImage, rv1106g3-luckfox-picokvm-lite.dtb,
+#   modules/ (lib/modules for the root file system),
+#   SHA256SUMS (this run's outputs only).
+set -eo pipefail
+
+usage() { sed -n 2,14p "$0"; exit 2; }
+here=$(cd "$(dirname "$0")" && pwd)
+repo=$(cd "$here/../.." && pwd)
+out= linux=
+while getopts o:l: opt; do
+    case $opt in
+        o) out=$(realpath -m "$OPTARG") ;;
+        l) linux=$(realpath -e "$OPTARG") ;;
+        *) usage ;;
+    esac
+done
+[ -n "$out" ] || usage
+
+# Nothing is deleted below until these hold: OUT is ours, and no input lies
+# inside it (or contains it)
+marker=.rv1106-build
+inside() { [ "$1" = "$2" ] || [[ "$1" == "$2"/* ]]; }
+if [ -e "$out" ] && [ ! -e "$out/$marker" ]; then
+    [ -d "$out" ] || { echo "$out is not a directory" >&2; exit 1; }
+    found=$(find "$out" -mindepth 1 -maxdepth 1 -printf x -quit) ||
+        { echo "cannot list $out" >&2; exit 1; }
+    [ -z "$found" ] || { echo "$out is not empty and was not made by this script" >&2; exit 1; }
+fi
+for input in ${linux:+"$linux"} "$repo"; do
+    if inside "$input" "$out" || inside "$out" "$input"; then
+        echo "$input and the output directory $out overlap" >&2; exit 1
+    fi
+done
+mkdir -p "$out"; touch "$out/$marker"
+board=rv1106g3-luckfox-picokvm-lite
+rm -f "$out"/{zImage,"$board.dtb",SHA256SUMS}
+rm -rf "$out/modules"
+
+# Linux, pinned in platform/sources.lock
+read -r _ url sha < <(grep -E '^linux[[:space:]]' "$repo/platform/sources.lock")
+tarball=${linux:-$out/${url##*/}}
+[ -f "$tarball" ] || curl -fL --retry 3 -o "$tarball" "$url"
+echo "$sha  $tarball" | sha256sum -c --quiet
+
+ksrc=$out/linux
+rm -rf "$ksrc"; mkdir -p "$ksrc"
+tar -xf "$tarball" -C "$ksrc" --strip-components=1
+for patch in "$repo"/platform/kernel/*.patch "$here"/kernel/*.patch; do
+    GIT_CEILING_DIRECTORIES=$out git -C "$ksrc" apply --whitespace=nowarn "$patch"
+done
+
+kout=$out/build
+rm -rf "$kout"; mkdir -p "$kout"
+# Match the other builds: host Rust and BTF tools would change the resolved
+# configuration even though this kernel uses neither.
+# KCFLAGS: the kernel sets the instruction set, the compiler the schedule.
+kmake=(make -C "$ksrc" O="$kout" ARCH=arm LLVM=1 -j"$(nproc)" KCFLAGS=-mtune=cortex-a7
+       PAHOLE=nkos-no-pahole RUSTC=nkos-no-rustc BINDGEN=nkos-no-bindgen)
+# kernel/defconfig lists what differs from the defaults. Every line of it must
+# survive: a dropped one means a renamed or newly dependent option.
+cp "$here/kernel/defconfig" "$kout/.config"
+"${kmake[@]}" olddefconfig >/dev/null
+"${kmake[@]}" savedefconfig >/dev/null
+diff "$here/kernel/defconfig" "$kout/defconfig"
+"${kmake[@]}" zImage modules "rockchip/$board.dtb"
+# The modules for the root file system, without the links into this tree.
+"${kmake[@]}" INSTALL_MOD_PATH="$out/modules" INSTALL_MOD_STRIP=1 modules_install >/dev/null
+rm -f "$out"/modules/lib/modules/*/build "$out"/modules/lib/modules/*/source
+
+cp "$kout/arch/arm/boot/zImage" "$out/zImage"
+cp "$kout/arch/arm/boot/dts/rockchip/$board.dtb" "$out/$board.dtb"
+(cd "$out" && sha256sum zImage "$board.dtb" | tee SHA256SUMS)

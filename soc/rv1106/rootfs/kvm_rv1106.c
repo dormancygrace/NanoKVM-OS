@@ -9,7 +9,9 @@
  * A stream smaller than the HDMI input goes through the RGA2 (rockchip-rga)
  * first, which reads the same buffers and writes a smaller NV12 picture for
  * the encoder. The RGA2 also makes the BGR pictures of the screen reader,
- * the only ones the CPU reads. There is no watermark and no change map.
+ * the only ones the CPU reads. The watermark is drawn by the encoder's
+ * on-screen display into the JPEG and video streams, not into the screen
+ * reader's pictures. There is no change map.
  *
  * One mutex serializes the readers: they share the capture queue.
  */
@@ -19,6 +21,8 @@
 #include <errno.h>
 #include <poll.h>
 #include <stdbool.h>
+#include <stdlib.h>
+#include <string.h>
 #include <sys/ioctl.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
@@ -51,6 +55,21 @@
 /* The RGA2's least width and height, and how far it scales in one pass */
 #define SCALE_MIN 34
 #define SCALE_FACTOR 16
+/*
+ * The regions of the encoder's on-screen display, controls of
+ * rockchip-vepu540c: left, top, width and height, then the pixels as
+ * 0xAARRGGBB words. One word turns a region off.
+ */
+#define OSD_CONTROL(n) (V4L2_CID_USER_BASE + 0x1260 + (n))
+#define OSD_REGIONS 8
+#define OSD_HEADER 4
+#define OSD_MAX_PIXELS (1 << 20)
+/*
+ * Place and size of a region are multiples of this, the padding transparent.
+ * Rockchip's documents ask for it on some of their encoders, and it costs
+ * nothing where it is not needed.
+ */
+#define OSD_ALIGN 16
 
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 
@@ -479,6 +498,9 @@ struct session {
 	struct scaler scaler;	/* in use when they are not the capture's */
 	void *out;
 	size_t out_len;
+	unsigned mark;		/* the watermark it was last given, by its number */
+	unsigned regions;	/* a bit for each region that is on */
+	int missing;		/* blocks of the watermark that are not */
 };
 
 #define NO_SCALER { .fd = -1, .dma = -1 }
@@ -492,6 +514,144 @@ static struct scaler reader = NO_SCALER;
  */
 static bool scaler_failed;
 static _Atomic bool force_key;
+
+/*
+ * The watermark: blocks for a picture ref_width wide, as kvmv_set_watermark
+ * got them. Each change has a number of its own; a session starts with 0,
+ * the number of no watermark.
+ */
+static struct {
+	struct {
+		uint32_t *argb;
+		int width, height, x, y;
+	} blocks[OSD_REGIONS];
+	int count, ref_width, margin;
+	unsigned number;
+} mark;
+
+static int set_region(int fd, int region, uint32_t *words, unsigned count)
+{
+	struct v4l2_ext_control c = {
+		.id = OSD_CONTROL(region), .size = count * sizeof(*words), .p_u32 = words,
+	};
+	struct v4l2_ext_controls cs = { .which = V4L2_CTRL_WHICH_CUR_VAL, .count = 1, .controls = &c };
+
+	return ioctl(fd, VIDIOC_S_EXT_CTRLS, &cs);
+}
+
+/* Block b of the watermark onto the pictures of a session: 0 when it is on */
+static int mark_block(struct session *s, int b)
+{
+	const uint32_t *in = mark.blocks[b].argb;
+	int in_width = mark.blocks[b].width, in_height = mark.blocks[b].height;
+	/* The picture's part that regions can lie in */
+	int pic_width = s->width / OSD_ALIGN * OSD_ALIGN, pic_height = s->height / OSD_ALIGN * OSD_ALIGN;
+	/* The block at the scale of this picture, placed as on the other boards */
+	int64_t num = s->width, den = mark.ref_width;
+	int width = (in_width * num + den / 2) / den, height = (in_height * num + den / 2) / den;
+	int margin = (mark.margin * num + den / 2) / den;
+	int room_x, room_y, x, y, left, top, right, bottom, result;
+	uint32_t *words, *out;
+
+	width = (width < 2 ? 2 : width > s->width ? s->width : width) & ~1;
+	height = (height < 2 ? 2 : height > s->height ? s->height : height) & ~1;
+	room_x = s->width - width - 2 * margin;
+	room_y = s->height - height - 2 * margin;
+	x = margin + (int)((int64_t)(room_x < 0 ? 0 : room_x) * mark.blocks[b].x / 1000);
+	y = margin + (int)((int64_t)(room_y < 0 ? 0 : room_y) * mark.blocks[b].y / 1000);
+	x = x > s->width - width ? s->width - width : x;
+	y = y > s->height - height ? s->height - height : y;
+	x = x < 0 ? 0 : x;
+	y = y < 0 ? 0 : y;
+	/* The region around it. What is beyond the picture's part is cut off */
+	left = x / OSD_ALIGN * OSD_ALIGN;
+	top = y / OSD_ALIGN * OSD_ALIGN;
+	right = (x + width + OSD_ALIGN - 1) / OSD_ALIGN * OSD_ALIGN;
+	bottom = (y + height + OSD_ALIGN - 1) / OSD_ALIGN * OSD_ALIGN;
+	right = right > pic_width ? pic_width : right;
+	bottom = bottom > pic_height ? pic_height : bottom;
+	if (left >= right || top >= bottom || (right - left) * (bottom - top) > OSD_MAX_PIXELS)
+		return -1;
+	words = calloc(OSD_HEADER + (size_t)(right - left) * (bottom - top), sizeof(*words));
+	if (!words)
+		return -1;
+	words[0] = left;
+	words[1] = top;
+	words[2] = right - left;
+	words[3] = bottom - top;
+	out = words + OSD_HEADER;
+	/*
+	 * Each pixel from the four of the block around its centre, in 1/256.
+	 * Colours are weighed by their alpha: a transparent pixel has none
+	 */
+	for (int row = top > y ? top : y; row < bottom && row < y + height; row++) {
+		int fy = (int64_t)(2 * (row - y) + 1) * in_height * 128 / height - 128;
+		int y0, y1, ty;
+
+		fy = fy < 0 ? 0 : fy;
+		y0 = fy >> 8 > in_height - 1 ? in_height - 1 : fy >> 8;
+		y1 = y0 + 1 > in_height - 1 ? in_height - 1 : y0 + 1;
+		ty = fy - (y0 << 8) > 256 ? 256 : fy - (y0 << 8);
+		for (int col = left > x ? left : x; col < right && col < x + width; col++) {
+			int fx = (int64_t)(2 * (col - x) + 1) * in_width * 128 / width - 128;
+			int x0, x1, tx;
+			uint32_t p[4], k[4];
+			uint64_t a = 0, r = 0, g = 0, bl = 0;
+
+			fx = fx < 0 ? 0 : fx;
+			x0 = fx >> 8 > in_width - 1 ? in_width - 1 : fx >> 8;
+			x1 = x0 + 1 > in_width - 1 ? in_width - 1 : x0 + 1;
+			tx = fx - (x0 << 8) > 256 ? 256 : fx - (x0 << 8);
+			p[0] = in[(size_t)y0 * in_width + x0];
+			p[1] = in[(size_t)y0 * in_width + x1];
+			p[2] = in[(size_t)y1 * in_width + x0];
+			p[3] = in[(size_t)y1 * in_width + x1];
+			k[0] = (256 - tx) * (256 - ty);
+			k[1] = tx * (256 - ty);
+			k[2] = (256 - tx) * ty;
+			k[3] = tx * ty;
+			for (int i = 0; i < 4; i++) {
+				uint64_t weight = (uint64_t)k[i] * (p[i] >> 24);
+
+				a += weight;
+				r += weight * (p[i] >> 16 & 0xff);
+				g += weight * (p[i] >> 8 & 0xff);
+				bl += weight * (p[i] & 0xff);
+			}
+			if (!a)
+				continue;
+			out[(size_t)(row - top) * (right - left) + (col - left)] =
+				(uint32_t)((a + 32768) >> 16) << 24 | (uint32_t)((r + a / 2) / a) << 16 |
+				(uint32_t)((g + a / 2) / a) << 8 | (uint32_t)((bl + a / 2) / a);
+		}
+	}
+	result = set_region(s->fd, b, words, OSD_HEADER + (right - left) * (bottom - top));
+	free(words);
+	return result;
+}
+
+/* The watermark as it is now onto the pictures of a session */
+static void mark_session(struct session *s)
+{
+	if (s->mark == mark.number)
+		return;
+	s->mark = mark.number;
+	s->missing = 0;
+	for (int i = 0; i < OSD_REGIONS; i++) {
+		uint32_t off = 0;
+
+		if (i < mark.count && !mark_block(s, i)) {
+			s->regions |= 1u << i;
+			continue;
+		}
+		if (i < mark.count)
+			s->missing++;
+		/* A region that stays on shows the watermark before this one */
+		if ((s->regions & 1u << i) && set_region(s->fd, i, &off, 1))
+			continue;
+		s->regions &= ~(1u << i);
+	}
+}
 
 static void stop_scaler(struct scaler *z)
 {
@@ -825,6 +985,7 @@ static int encode(struct session *s, int index, int width, int height, uint32_t 
 		stop_session(s);
 	if (s->fd < 0 && start_session(s, coded_format, fps, bitrate, width, height))
 		return IMG_VENC_ERROR;
+	mark_session(s);
 	if (s->scaler.fd >= 0) {
 		if (scale(&s->scaler, index)) {
 			scaler_failed = true;
@@ -1032,14 +1193,75 @@ void kvmv_set_video_session_active(int active)
 	}
 }
 
-/* Nothing here can draw on a picture: no region is ever shown. */
+/*
+ * The encoder draws the blocks, each stream at its own size, from the next
+ * picture of a stream on. Returns the blocks that are on now; a block that
+ * could not be put onto a stream is counted by kvmv_watermark_missing.
+ */
 int kvmv_set_watermark(const uint32_t *argb, const int *geometry, int count, int ref_width, int margin)
 {
-	(void)argb; (void)geometry; (void)ref_width; (void)margin;
-	return count ? -EOPNOTSUPP : 0;
+	const uint32_t *pixels = argb;
+	int result;
+
+	if (!argb || !geometry || count <= 0)
+		count = 0;
+	if (count > OSD_REGIONS || (count && (ref_width < 2 || margin < 0)))
+		return -EINVAL;
+	for (int i = 0; i < count; i++) {
+		const int *g = geometry + 4 * i;
+
+		if (g[0] < 2 || g[1] < 2 || g[0] > ref_width || g[0] > MAX_WIDTH * 2 ||
+		    g[1] > MAX_HEIGHT * 2 || g[2] < 0 ||
+		    g[2] > 1000 || g[3] < 0 || g[3] > 1000)
+			return -EINVAL;
+	}
+	pthread_mutex_lock(&lock);
+	for (int i = 0; i < OSD_REGIONS; i++) {
+		free(mark.blocks[i].argb);
+		mark.blocks[i].argb = NULL;
+	}
+	mark.count = 0;
+	/* Never 0 again, and never the number a session has */
+	mark.number += 2;
+	mark.number |= 1;
+	for (int i = 0; i < count; i++) {
+		const int *g = geometry + 4 * i;
+		size_t size = (size_t)g[0] * g[1] * sizeof(*pixels);
+
+		mark.blocks[i].argb = malloc(size);
+		if (!mark.blocks[i].argb)
+			break;
+		memcpy(mark.blocks[i].argb, pixels, size);
+		pixels += (size_t)g[0] * g[1];
+		mark.blocks[i].width = g[0];
+		mark.blocks[i].height = g[1];
+		mark.blocks[i].x = g[2];
+		mark.blocks[i].y = g[3];
+		mark.count = i + 1;
+	}
+	mark.ref_width = ref_width;
+	mark.margin = margin;
+	result = mark.count < count ? -ENOMEM : count;
+	/* Open streams show it from their next picture on; tell now what is missing */
+	if (video.fd >= 0)
+		mark_session(&video);
+	if (jpeg.fd >= 0)
+		mark_session(&jpeg);
+	if (result >= 0 && ((video.fd >= 0 && video.missing) || (jpeg.fd >= 0 && jpeg.missing)))
+		result = -EIO;
+	pthread_mutex_unlock(&lock);
+	return result;
 }
 
-int kvmv_watermark_missing(void) { return 0; }
+int kvmv_watermark_missing(void)
+{
+	int missing;
+
+	pthread_mutex_lock(&lock);
+	missing = (video.fd >= 0 ? video.missing : 0) + (jpeg.fd >= 0 ? jpeg.missing : 0);
+	pthread_mutex_unlock(&lock);
+	return missing;
+}
 
 int kvmv_set_camera_watermark(const uint32_t *argb, const int *geometry, int count, int ref_width,
 			      int margin)

@@ -132,6 +132,19 @@ SARADC. The patches add what a KVM needs on top:
   size, the frame rate and the bitrate. That the RV1106's encoder takes
   the RK3528's H.265 settings, the 32 by 32 tree block among them, is an
   assumption until a frame comes out.
+- `0034` adds the encoder's on-screen display: up to eight regions of 32 bit
+  pixels with alpha, which the hardware blends into the picture before it
+  codes it, for JPEG, H.264 and H.265 alike. A region is a control of the
+  driver (`V4L2_CID_USER_VEPU540C_BASE`, a dynamic array: left, top, width,
+  height, then the pixels as `0xAARRGGBB` words). The driver keeps the
+  pixels in a buffer of its own and frees a replaced one after the frame
+  that may show it. Userspace MPP has no on-screen display for this
+  encoder, so the registers were read from another place: the Luckfox SDK
+  ships Rockchip's kernel MPP for the RV1106 as compiler listings, and the
+  layout `vepu540c_set_osd` fills there equals the one MPP has for the
+  VEPU511. In the host harness the region registers hold what that layout
+  asks for, and without a region all registers are as before (equal to
+  MPP's). Whether the encoder draws a region has not been seen.
 
 The board file turns on the console (UART2, 115200), the microSD slot,
 Ethernet, the USB device port, I2C3 (expansion connector) and I2C4, the three
@@ -308,7 +321,13 @@ server loads:
   encodes Opus on the CPU. The helper opens the card at 48 kHz; a source
   that sends another rate is heard at the wrong pitch, since the card does
   not report the rate.
-- There is no watermark and no change map for tiled MJPEG, and the H.264
+- The watermark is drawn by the encoder's on-screen display (`0034`) into
+  the MJPEG and the video stream: each block is scaled to the stream's
+  size and placed as on the other boards, in a region whose place and size
+  are multiples of 16 with transparent padding. A stream that is open shows
+  a changed watermark from its next picture on. The screen reader's
+  pictures carry no watermark.
+- There is no change map for tiled MJPEG, and the H.264
   stream is High profile. H.265 is Main profile; a change of codec starts
   a new stream with a key frame.
 
@@ -427,6 +446,9 @@ published as binaries and assembly only. NanoKVM OS uses neither.
 - [x] VEPU540C driver compiles: H.265, registers and parameter sets equal
       to MPP's
 - [ ] An H.265 stream from the encoder on hardware
+- [x] VEPU540C driver compiles: on-screen display, and the watermark in
+      libkvm on top of it
+- [ ] A watermark in a picture from the encoder on hardware
 - [ ] HDMI audio over I2S (described and built, not heard)
 - [ ] ST7789V panel and touch on the Lite
 - [ ] Power and reset lines of the PicoKVM Ext board

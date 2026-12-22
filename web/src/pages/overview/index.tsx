@@ -109,8 +109,10 @@ const Overview = ({
         <div className="flex flex-wrap items-start gap-4">
           {/* Two stacks, so that a short card leaves no hole beside a tall
               one. The first, a card wide: the screen and the way to another
-              computer. (A stack's cards take its width by stretching.) */}
-          <div className="flex w-full flex-col gap-4 md:w-[414px] md:shrink-0">
+              computer. (A stack's cards take its width by stretching.) With
+              neither (the capture off, no switch) it is not there, and the
+              second has the whole row. */}
+          <div className="flex w-full flex-col gap-4 empty:hidden md:w-[414px] md:shrink-0">
             <ScreenPreview />
             {/* Also with the capture off: the console says so, and someone
                 who may not switch it on still gets there. */}
@@ -119,16 +121,12 @@ const Overview = ({
             {operator && <KvmSwitchCard locked={locked} />}
           </div>
           {/* The second takes the rest of the row: the computer and its
-              readings side by side where three tiles a row fit beside the
-              host's card, one under the other where they do not, then the
-              services' cards. */}
-          <div className="flex w-full min-w-0 flex-col gap-4 md:min-w-[340px] md:flex-1 md:flex-row md:flex-wrap md:items-start">
+              readings side by side, as tall as each other, where three tiles
+              a row fit beside the host's card, one under the other where
+              they do not, then the services' cards. */}
+          <div className="flex w-full min-w-0 flex-col gap-4 md:min-w-[340px] md:flex-1 md:flex-row md:flex-wrap">
             <HostCard className="md:grow md:basis-[380px]" />
-            <HostSensorsCard
-              admin={admin}
-              locked={locked}
-              className="md:grow-[4] md:basis-[436px]"
-            />
+            <HostSensorsCard admin={admin} locked={locked} className="md:grow md:basis-[436px]" />
             <ScenarioCards scenarios={scenarios} locked={locked} className="md:w-[380px]" />
           </div>
         </div>

@@ -112,6 +112,26 @@ SARADC. The patches add what a KVM needs on top:
   (it needs none of the RV1126's registers outside its own) and describe a
   sound card of the controller and a receiver without controls that stands
   for the bridge, as Luckfox's tree does. Its ALSA name is `TC358743`.
+- `0032` and `0033` add H.265 to the encoder driver. `0032` only renames
+  and moves what the two codecs share (references, group of pictures, rate
+  control, most of a frame's registers); the H.264 path writes the same
+  registers and parameter sets after it as before. `0033` is the codec: Main
+  profile, coding tree blocks of 32 by 32, sample adaptive offset, an IDR
+  frame followed by P frames with one reference, up to 3072 pixels wide.
+  The driver writes the VPS, SPS and PPS in front of every IDR frame and the
+  hardware writes the slices. The H.265 I, P, minimum and maximum QP have
+  controls of their own; the other controls serve both codecs. The
+  reference is MPP itself: its encoder test ran on the build host with a
+  preloaded library in place of the kernel, as an RK3528 (MPP has no entry
+  for the RV1106, and the RK3528 is the SoC it drives this encoder's H.265
+  on), and the registers it would have written were recorded. The driver's
+  registers for I and P frames equal them word for word in 16 cases: sizes
+  from 64x64 to 3072x1728, NV12, NV16, UYVY and YUYV input, fixed QP,
+  variable and constant bitrate. The parameter sets equal MPP's byte for
+  byte except the level, which MPP leaves at 4 and the driver takes from the
+  size, the frame rate and the bitrate. That the RV1106's encoder takes
+  the RK3528's H.265 settings, the 32 by 32 tree block among them, is an
+  assumption until a frame comes out.
 
 The board file turns on the console (UART2, 115200), the microSD slot,
 Ethernet, the USB device port, I2C3 (expansion connector) and I2C4, the three
@@ -270,7 +290,7 @@ server loads:
   the VICAP with four buffers.
 - The encoder (`rockchip-vepu540c`) reads those buffers over DMA-BUF. The
   CPU does not copy or touch a picture. One open file of the encoder is the
-  MJPEG stream, another the H.264 stream.
+  MJPEG stream, another the H.264 or H.265 stream.
 - The encoder does not scale. A stream the client wants smaller than the
   HDMI input goes through the RGA2 (`rockchip-rga`) first: it reads the same
   capture buffers and writes an NV12 picture, the input fitted into the
@@ -289,12 +309,13 @@ server loads:
   that sends another rate is heard at the wrong pitch, since the card does
   not report the rate.
 - There is no watermark and no change map for tiled MJPEG, and the H.264
-  stream is High profile. H.265 is refused.
+  stream is High profile. H.265 is Main profile; a change of codec starts
+  a new stream with a key frame.
 
 The server starts under `qemu-arm` with this library. On the host the
 library was run against models of the capture, the RGA2 and the encoder
 that check every buffer it queues: streams at the input's size and smaller,
-both streams side by side, the screen reader's pictures, a new input size,
+both streams side by side, a change of codec, the screen reader's pictures, a new input size,
 a lost signal and a scaler that stops answering. Nothing of it has run on
 the board.
 
@@ -403,7 +424,9 @@ published as binaries and assembly only. NanoKVM OS uses neither.
 - [ ] A JPEG frame from the encoder on hardware
 - [x] VEPU540C driver compiles: H.264, registers equal to MPP's
 - [ ] An H.264 stream from the encoder on hardware
-- [ ] VEPU540C: H.265
+- [x] VEPU540C driver compiles: H.265, registers and parameter sets equal
+      to MPP's
+- [ ] An H.265 stream from the encoder on hardware
 - [ ] HDMI audio over I2S (described and built, not heard)
 - [ ] ST7789V panel and touch on the Lite
 - [ ] Power and reset lines of the PicoKVM Ext board

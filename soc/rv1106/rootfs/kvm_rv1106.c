@@ -470,10 +470,10 @@ struct scaler {
 	size_t map_len;
 };
 
-/* One open file of the encoder: a JPEG or an H.264 stream */
+/* One open file of the encoder: a JPEG, an H.264 or an H.265 stream */
 struct session {
 	int fd;
-	bool h264;
+	uint32_t format;	/* of the coded stream, a V4L2 one */
 	unsigned fps, bitrate, quality;
 	int width, height;	/* of its pictures */
 	struct scaler scaler;	/* in use when they are not the capture's */
@@ -710,9 +710,10 @@ static int queue_coded(struct session *s)
 	return ioctl(s->fd, VIDIOC_QBUF, &b);
 }
 
-static int start_session(struct session *s, bool h264, unsigned fps, unsigned bitrate, int width,
-			 int height)
+static int start_session(struct session *s, uint32_t coded_format, unsigned fps, unsigned bitrate,
+			 int width, int height)
 {
+	bool video = coded_format != V4L2_PIX_FMT_JPEG;
 	bool scaled = width != cap.width || height != cap.height;
 	unsigned stride = cap.stride, size = cap.size;
 	struct v4l2_format coded = { .type = V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE };
@@ -728,7 +729,8 @@ static int start_session(struct session *s, bool h264, unsigned fps, unsigned bi
 	int type;
 
 	*s = (struct session){
-		.fd = open_device(ENCODER_DRIVER), .h264 = h264, .fps = fps, .bitrate = bitrate,
+		.fd = open_device(ENCODER_DRIVER), .format = coded_format, .fps = fps,
+		.bitrate = bitrate,
 		.width = width, .height = height, .scaler = NO_SCALER,
 	};
 	if (s->fd < 0)
@@ -742,10 +744,9 @@ static int start_session(struct session *s, bool h264, unsigned fps, unsigned bi
 		size = s->scaler.size;
 	}
 	/* The coded format first: it limits the raw one */
-	coded.fmt.pix_mp.pixelformat = h264 ? V4L2_PIX_FMT_H264 : V4L2_PIX_FMT_JPEG;
+	coded.fmt.pix_mp.pixelformat = coded_format;
 	coded.fmt.pix_mp.num_planes = 1;
-	if (ioctl(s->fd, VIDIOC_S_FMT, &coded) ||
-	    coded.fmt.pix_mp.pixelformat != (h264 ? V4L2_PIX_FMT_H264 : V4L2_PIX_FMT_JPEG))
+	if (ioctl(s->fd, VIDIOC_S_FMT, &coded) || coded.fmt.pix_mp.pixelformat != coded_format)
 		goto fail;
 	format = scaled ? V4L2_PIX_FMT_NV12 : V4L2_PIX_FMT_UYVY;
 	raw.fmt.pix_mp.width = width;
@@ -759,7 +760,7 @@ static int start_session(struct session *s, bool h264, unsigned fps, unsigned bi
 	    raw.fmt.pix_mp.plane_fmt[0].bytesperline != stride ||
 	    raw.fmt.pix_mp.plane_fmt[0].sizeimage > size)
 		goto fail;
-	if (h264) {
+	if (video) {
 		parm.parm.output.timeperframe.numerator = 1;
 		parm.parm.output.timeperframe.denominator = fps;
 		/* A key frame every two seconds, as on the other boards */
@@ -806,9 +807,11 @@ fail:
  * The capture's frame, at this size, through the encoder to the sink.
  * Results as kvm_vision.h
  */
-static int encode(struct session *s, int index, int width, int height, bool h264, unsigned fps,
-		  unsigned bitrate, unsigned quality, kvmv_video_sink sink, uintptr_t context)
+static int encode(struct session *s, int index, int width, int height, uint32_t coded_format,
+		  unsigned fps, unsigned bitrate, unsigned quality, kvmv_video_sink sink,
+		  uintptr_t context)
 {
+	bool video = coded_format != V4L2_PIX_FMT_JPEG;
 	struct v4l2_plane plane = { .m.fd = cap.dma[index], .bytesused = cap.size, .length = cap.size };
 	struct v4l2_buffer b = {
 		.type = V4L2_BUF_TYPE_VIDEO_OUTPUT_MPLANE, .memory = V4L2_MEMORY_DMABUF,
@@ -817,10 +820,10 @@ static int encode(struct session *s, int index, int width, int height, bool h264
 	struct pollfd p;
 	int result;
 
-	if (s->fd >= 0 && (s->h264 != h264 || s->fps != fps || s->bitrate != bitrate ||
+	if (s->fd >= 0 && (s->format != coded_format || s->fps != fps || s->bitrate != bitrate ||
 			   s->width != width || s->height != height))
 		stop_session(s);
-	if (s->fd < 0 && start_session(s, h264, fps, bitrate, width, height))
+	if (s->fd < 0 && start_session(s, coded_format, fps, bitrate, width, height))
 		return IMG_VENC_ERROR;
 	if (s->scaler.fd >= 0) {
 		if (scale(&s->scaler, index)) {
@@ -832,12 +835,12 @@ static int encode(struct session *s, int index, int width, int height, bool h264
 		};
 		b.index = 0;
 	}
-	if (!h264 && s->quality != quality) {
+	if (!video && s->quality != quality) {
 		if (set_control(s->fd, V4L2_CID_JPEG_COMPRESSION_QUALITY, quality))
 			goto fail;
 		s->quality = quality;
 	}
-	if (h264 && __c11_atomic_exchange(&force_key, false, __ATOMIC_RELAXED) &&
+	if (video && __c11_atomic_exchange(&force_key, false, __ATOMIC_RELAXED) &&
 	    set_control(s->fd, V4L2_CID_MPEG_VIDEO_FORCE_KEY_FRAME, 0))
 		goto fail;
 	if (ioctl(s->fd, VIDIOC_QBUF, &b))
@@ -861,7 +864,7 @@ static int encode(struct session *s, int index, int width, int height, bool h264
 	if (ioctl(s->fd, VIDIOC_DQBUF, &b) || (b.flags & V4L2_BUF_FLAG_ERROR) ||
 	    !plane.bytesused || plane.bytesused > s->out_len)
 		goto fail;
-	if (!h264)
+	if (!video)
 		result = IMG_MJPEG_TYPE;
 	else
 		result = b.flags & V4L2_BUF_FLAG_KEYFRAME ? IMG_H264_TYPE_IF : IMG_H264_TYPE_PF;
@@ -900,7 +903,8 @@ static int read_jpeg(uint16_t box_width, uint16_t box_height, uint16_t quality,
 			quality = 1;
 		if (quality > 100)
 			quality = 100;
-		result = encode(&jpeg, index, width, height, false, 0, 0, quality, sink, context);
+		result = encode(&jpeg, index, width, height, V4L2_PIX_FMT_JPEG, 0, 0, quality, sink,
+				context);
 		requeue(index);
 	}
 	pthread_mutex_unlock(&lock);
@@ -927,7 +931,7 @@ int kvmv_read_mjpeg_tiles_sink(uint16_t width, uint16_t height, uint16_t quality
 	return read_jpeg(width, height, quality, sink, context, true);
 }
 
-/* H.264 only, and High profile whichever was asked for */
+/* H.264, in the High profile whichever was asked for, or H.265 */
 int kvmv_read_video_sink_v3(uint16_t width, uint16_t height, uint8_t codec, uint8_t h264_profile,
 			    uint16_t bitrate, uint8_t fps, kvmv_video_sink sink, uintptr_t context)
 {
@@ -935,7 +939,7 @@ int kvmv_read_video_sink_v3(uint16_t width, uint16_t height, uint8_t codec, uint
 	int index, result, out_width, out_height;
 
 	(void)h264_profile;
-	if (codec != 1)
+	if (codec != 1 && codec != 2)
 		return -6;
 	if (!fps)
 		fps = 30;
@@ -951,8 +955,9 @@ int kvmv_read_video_sink_v3(uint16_t width, uint16_t height, uint8_t codec, uint
 	result = frame(&index);
 	if (!result) {
 		output_size(width, height, &out_width, &out_height);
-		result = encode(&video, index, out_width, out_height, true, fps, bitrate * 1000u, 0,
-				sink, context);
+		result = encode(&video, index, out_width, out_height,
+				codec == 2 ? V4L2_PIX_FMT_HEVC : V4L2_PIX_FMT_H264, fps,
+				bitrate * 1000u, 0, sink, context);
 		requeue(index);
 		if (result >= 0) {
 			publish("/run/nanokvm/stream_width", out_width, &published[0]);

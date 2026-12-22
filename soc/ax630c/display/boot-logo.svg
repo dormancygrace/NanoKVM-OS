@@ -1,0 +1,4 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="320" height="172"><rect width="320" height="172" fill="#000"/>
+<g transform="translate(104 8) scale(1.75)"> <path d="M25 8 5 28 25 48M39 16 59 36 39 56" stroke="#45e9a0" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="26" y="26" width="12" height="12" rx="3" fill="#45e9a0"/> </g><text x="160" y="156" text-anchor="middle" fill="#f5f5f5" font-family="DejaVu Sans" font-size="35" font-weight="bold" letter-spacing="-1">NanoKVM <tspan fill="#45e9a0">OS</tspan></text>
+</svg>

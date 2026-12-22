@@ -846,7 +846,10 @@ slot the SPL chose, the stock 4.19 kernel as well as the mainline one.
   U-Boot asks BL31 for the trusted OS UID; a BL31 without a secure payload
   dispatcher answers `SMC_UNK`, and U-Boot then removes the reservation from
   the device tree it passes to Linux. Any other answer keeps it.
-- `0029` initializes the JD9853 once, sends `display/boot-logo.rgb565` and
+- `0029` targets only the Desk with the JD9853 panel. It drives the
+  Desk SPI, GPIO and PWM pins without detecting the panel. Do not use
+  this bootloader on a different board wiring.
+  It initializes the JD9853 once, sends `display/boot-logo.rgb565` and
   enables PWM0 in U-Boot. The single pass retains 400 ms of settling
   delays. The 112-pixel-wide mark and the wordmark share a 320 × 172
   canvas. The file contains big-endian RGB565 pixels
@@ -856,7 +859,12 @@ slot the SPL chose, the stock 4.19 kernel as well as the mainline one.
   After the SPI transfer completes, U-Boot adds `nanokvm,boot-logo`
   to the panel node. Kernel patch `0060` skips reset and the first
   blank frame in that case. Without the marker the Linux driver runs
-  the full initialization sequence.
+  the full initialization sequence. Set `options fb_jd9853 force_init=1`
+  in `/etc/modprobe.d/panel.conf` before boot to force that sequence
+  even when the marker is present.
+  To reproduce the artwork, install librsvg (`rsvg-convert`), DejaVu
+  Sans Bold and Pillow, then run `python3 display/boot-logo.py > logo.rgb565`
+  from this directory and compare with `cmp logo.rgb565 display/boot-logo.rgb565`.
 
 Repack older development images that lack the end token before switching
 to this U-Boot. GZIPD reports a size error for them even when the decoded

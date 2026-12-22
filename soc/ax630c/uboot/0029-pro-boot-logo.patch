@@ -80,9 +80,8 @@ index 0000000..b06567d
 +static void prepare_panel(void)
 +{
 +	/* PERIPH set/clear aliases. Preserve unrelated GPIO lines and clocks.
-+	 * SPI2 from 156 MHz, PWM from 24 MHz, divider two on SSI. */
-+	writel(BIT(11), PERIPH + 0xac);
-+	writel(BIT(12) | BIT(13), PERIPH + 0xa8);
++	 * SPI2 from 208 MHz, PWM from 24 MHz, divider four on SSI. */
++	writel(BIT(11) | BIT(12) | BIT(13), PERIPH + 0xa8);
 +	writel(BIT(1) | BIT(8) | BIT(9), PERIPH + 0xb0);
 +	writel(BIT(4) | BIT(5) | BIT(19), PERIPH + 0xb8);
 +	writel(BIT(13) | BIT(14) | BIT(31), PERIPH + 0xc0);
@@ -105,7 +104,8 @@ index 0000000..b06567d
 +	writel(0, SPI + 0x2c); /* no IRQ or DMA */
 +	writel(0, SPI + 0x4c);
 +	writel(0x701c0, SPI); /* DFS32 = 8 bits, TX only, CPOL + CPHA */
-+	writel(2, SPI + 0x14);
++	/* Keep the panel at 52 MHz through the Linux handoff. */
++	writel(4, SPI + 0x14);
 +	writel(2, SPI + 0x10); /* SER1 clocks the FIFO, CS is a GPIO */
 +	writel(1, SPI + 0x08);
 +}

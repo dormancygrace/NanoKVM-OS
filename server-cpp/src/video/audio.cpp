@@ -61,13 +61,12 @@ bool available(Input input)
 	if (input == Input::hdmi) return hdmi_enabled();
 	return input == Input::gadget ? enabled() : camera::microphone().has_value();
 }
-std::optional<std::vector<std::string>> helper_args(Input input)
+std::optional<std::vector<std::string>> helper_args(Input input, int source_rate)
 {
 	if (input == Input::hdmi) {
 		auto card = capture_card(hdmi_card);
-		auto rate = hdmi_source_rate();
-		if (!card || !rate) return std::nullopt;
-		return std::vector<std::string>{"--hdmi", *card, std::to_string(*rate)};
+		if (!card) return std::nullopt;
+		return std::vector<std::string>{"--hdmi", *card, std::to_string(source_rate)};
 	}
 	if (input != Input::camera) {
 		auto card = capture_card("UAC1Gadget");
@@ -158,7 +157,7 @@ void Hub::attempt()
 		}
 		source_rate = *rate;
 	}
-	auto args = helper_args(input);
+	auto args = helper_args(input, source_rate);
 	std::string why = "the capture card is unavailable";
 	if (args) {
 		std::vector<char *> argv{const_cast<char *>(helper)};

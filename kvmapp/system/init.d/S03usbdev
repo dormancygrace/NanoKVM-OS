@@ -331,8 +331,9 @@ start_usb_dev(){
         fi
     elif [ -r /sys/class/net/eth0/address ]
     then
-        _mac_hash=$(sha512sum /sys/class/net/eth0/address) || return 1
-        _serial=$(printf '%.16s' "$_mac_hash")
+        if _mac_hash=$(sha512sum /sys/class/net/eth0/address); then
+            _serial=$(printf '%.16s' "$_mac_hash")
+        fi
     fi
     # A serial number set on the USB settings page replaces the chip UID.
     if [ -s $conf/usb.serialnumber ]

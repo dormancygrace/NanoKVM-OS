@@ -38,7 +38,7 @@ The redirect needs the factory bootloader to start Linux. If a serial adapter in
 
 ## Return to slot A
 
-On a successful boot the new system confirms B after applying the SSH policy. A disabled SSH service is allowed. If it cannot confirm, the loader can fall back to A on reset. This depends on a working factory slot and watchdog. To request a return from the installed system, verify that /media/stock/nkos/carrier is absent, then run as root.
+On a successful boot the new system confirms B after applying the SSH policy. A disabled SSH service is allowed. Confirmation precedes the web server. If SSH is disabled and the web server fails to start, B remains selected and remote management may be unavailable. Keep SSH enabled until you have verified web access after an upgrade. If it cannot confirm, the loader can fall back to A on reset. This depends on a working factory slot and watchdog. To request a return from the installed system, verify that /media/stock/nkos/carrier is absent, then run as root.
 
 ```sh
 test ! -e /media/stock/nkos/carrier && rm /media/stock/nkos/boot-once && sync && reboot

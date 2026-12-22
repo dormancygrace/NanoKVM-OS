@@ -11,9 +11,9 @@ receiver stays disabled until the CSI-2 receiver has a node.
 ---
  arch/arm/boot/dts/rockchip/Makefile           |    1 +
  .../arm/boot/dts/rockchip/rv1106-pinctrl.dtsi | 1398 +++++++++++++++++
- arch/arm/boot/dts/rockchip/rv1106.dtsi        |  777 +++++++++
+ arch/arm/boot/dts/rockchip/rv1106.dtsi        |  798 ++++++++++
  .../rv1106g3-luckfox-picokvm-lite.dts         |  182 +++
- 4 files changed, 2358 insertions(+)
+ 4 files changed, 2379 insertions(+)
  create mode 100644 arch/arm/boot/dts/rockchip/rv1106-pinctrl.dtsi
  create mode 100644 arch/arm/boot/dts/rockchip/rv1106.dtsi
  create mode 100644 arch/arm/boot/dts/rockchip/rv1106g3-luckfox-picokvm-lite.dts
@@ -1436,10 +1436,10 @@ index 000000000..289634f5a
 +};
 diff --git a/arch/arm/boot/dts/rockchip/rv1106.dtsi b/arch/arm/boot/dts/rockchip/rv1106.dtsi
 new file mode 100644
-index 000000000..9c337067e
+index 000000000..eee10856a
 --- /dev/null
 +++ b/arch/arm/boot/dts/rockchip/rv1106.dtsi
-@@ -0,0 +1,777 @@
+@@ -0,0 +1,798 @@
 +// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
 +/*
 + * Copyright (c) 2022 Rockchip Electronics Co., Ltd.
@@ -1690,7 +1690,8 @@ index 000000000..9c337067e
 +		status = "disabled";
 +	};
 +
-+	pmuioc: syscon@ff388000 {
++	/* The pins of each GPIO bank have their own block of IO registers */
++	gpio0_ioc: syscon@ff388000 {
 +		compatible = "rockchip,rv1106-pmuioc", "syscon";
 +		reg = <0xff388000 0x1000>;
 +	};
@@ -1975,9 +1976,24 @@ index 000000000..9c337067e
 +		status = "disabled";
 +	};
 +
-+	ioc: syscon@ff538000 {
++	gpio1_ioc: syscon@ff538000 {
 +		compatible = "rockchip,rv1106-ioc", "syscon";
-+		reg = <0xff538000 0x40000>;
++		reg = <0xff538000 0x1000>;
++	};
++
++	gpio2_ioc: syscon@ff548000 {
++		compatible = "rockchip,rv1106-ioc", "syscon";
++		reg = <0xff548000 0x1000>;
++	};
++
++	gpio3_ioc: syscon@ff558000 {
++		compatible = "rockchip,rv1106-ioc", "syscon";
++		reg = <0xff558000 0x1000>;
++	};
++
++	gpio4_ioc: syscon@ff568000 {
++		compatible = "rockchip,rv1106-ioc", "syscon";
++		reg = <0xff568000 0x1000>;
 +	};
 +
 +	wdt: watchdog@ff5a0000 {
@@ -2144,7 +2160,7 @@ index 000000000..9c337067e
 +
 +	pinctrl: pinctrl {
 +		compatible = "rockchip,rv1106-pinctrl";
-+		rockchip,grf = <&ioc>;
++		rockchip,grf = <&gpio1_ioc>;
 +		#address-cells = <1>;
 +		#size-cells = <1>;
 +		ranges;
@@ -2158,6 +2174,7 @@ index 000000000..9c337067e
 +			gpio-controller;
 +			#gpio-cells = <2>;
 +			gpio-ranges = <&pinctrl 0 0 32>;
++			rockchip,grf = <&gpio0_ioc>;
 +			interrupt-controller;
 +			#interrupt-cells = <2>;
 +		};
@@ -2171,6 +2188,7 @@ index 000000000..9c337067e
 +			gpio-controller;
 +			#gpio-cells = <2>;
 +			gpio-ranges = <&pinctrl 0 32 32>;
++			rockchip,grf = <&gpio1_ioc>;
 +			interrupt-controller;
 +			#interrupt-cells = <2>;
 +		};
@@ -2184,6 +2202,7 @@ index 000000000..9c337067e
 +			gpio-controller;
 +			#gpio-cells = <2>;
 +			gpio-ranges = <&pinctrl 0 64 32>;
++			rockchip,grf = <&gpio2_ioc>;
 +			interrupt-controller;
 +			#interrupt-cells = <2>;
 +		};
@@ -2197,6 +2216,7 @@ index 000000000..9c337067e
 +			gpio-controller;
 +			#gpio-cells = <2>;
 +			gpio-ranges = <&pinctrl 0 96 32>;
++			rockchip,grf = <&gpio3_ioc>;
 +			interrupt-controller;
 +			#interrupt-cells = <2>;
 +		};
@@ -2210,6 +2230,7 @@ index 000000000..9c337067e
 +			gpio-controller;
 +			#gpio-cells = <2>;
 +			gpio-ranges = <&pinctrl 0 128 32>;
++			rockchip,grf = <&gpio4_ioc>;
 +			interrupt-controller;
 +			#interrupt-cells = <2>;
 +		};

@@ -12,10 +12,10 @@ board's TC358743 on four data lanes.
  2 files changed, 109 insertions(+), 5 deletions(-)
 
 diff --git a/arch/arm/boot/dts/rockchip/rv1106.dtsi b/arch/arm/boot/dts/rockchip/rv1106.dtsi
-index 9c337067e..b51c70a11 100644
+index eee10856a..156240be6 100644
 --- a/arch/arm/boot/dts/rockchip/rv1106.dtsi
 +++ b/arch/arm/boot/dts/rockchip/rv1106.dtsi
-@@ -316,6 +316,18 @@ u2phy_otg: otg-port {
+@@ -317,6 +317,18 @@ u2phy_otg: otg-port {
  		};
  	};
  
@@ -34,7 +34,7 @@ index 9c337067e..b51c70a11 100644
  	dmac: dma-controller@ff420000 {
  		compatible = "arm,pl330", "arm,primecell";
  		reg = <0xff420000 0x4000>;
-@@ -559,6 +571,56 @@ sdio: mmc@ff9a0000 {
+@@ -575,6 +587,56 @@ sdio: mmc@ff9a0000 {
  		status = "disabled";
  	};
  

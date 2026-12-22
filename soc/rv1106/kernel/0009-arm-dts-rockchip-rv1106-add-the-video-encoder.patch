@@ -10,10 +10,10 @@ And turn it on for the PicoKVM Lite.
  2 files changed, 19 insertions(+)
 
 diff --git a/arch/arm/boot/dts/rockchip/rv1106.dtsi b/arch/arm/boot/dts/rockchip/rv1106.dtsi
-index b51c70a11..db2536840 100644
+index 156240be6..26cadf20e 100644
 --- a/arch/arm/boot/dts/rockchip/rv1106.dtsi
 +++ b/arch/arm/boot/dts/rockchip/rv1106.dtsi
-@@ -621,6 +621,21 @@ csi_out: port@1 {
+@@ -637,6 +637,21 @@ csi_out: port@1 {
  		};
  	};
  

@@ -185,8 +185,10 @@ std::string arrive(const Config &c, bool &usb)
 	usb = settle(c);
 	if (!usb) warning = "the new computer's USB did not come up within " + std::to_string(c.settle_timeout_ms) + " ms";
 	// All up on the new computer. A release that cannot be written yet stays owed and is written by the writers
-	// when the computer takes it.
-	if (auto e = hid::release_all_wait(3s); !e.empty() && usb) warning = "the keys could not be released on the new computer yet: " + e;
+	// when the computer takes it. With no computer there (a channel with nothing on it) there is nothing to write
+	// it to, and nothing of ours is held on one that comes later: the writers have forgotten the old one.
+	if (usb)
+		if (auto e = hid::release_all_wait(3s); !e.empty()) warning = "the keys could not be released on the new computer yet: " + e;
 	hid::barrier();
 	return warning;
 }
@@ -539,18 +541,31 @@ std::string select(int channel, bool force, Outcome *outcome)
 		log::warn("KVM switch forced although the release failed: {}", e);
 	}
 	// Steps 7 and 8.
-	set_phase("switching");
 	std::string error;
+	// From the moment the command goes out the computer is not known, and the status says so; a command that
+	// could not be written changes nothing, and what was so before is so again.
+	bool was_unknown;
+	int was_pending;
+	{
+		std::lock_guard lock(state_mutex);
+		was_unknown = unknown;
+		was_pending = pending;
+	}
+	hold_input(channel);
+	set_phase("switching");
 	auto result = d->select(channel, error);
-	if (result == xh_hk4401::Result::not_sent) return error;
+	if (result == xh_hk4401::Result::not_sent) {
+		std::lock_guard lock(state_mutex);
+		unknown = was_unknown;
+		pending = was_pending;
+		return error;
+	}
 	out.switched = true;
 	{
-		// Asked for here: what the switch's buttons did before is no longer the news. Until something says where
-		// the switch is, the computer is not known.
+		// Asked for here: what the switch's buttons did before is no longer the news.
 		std::lock_guard lock(state_mutex);
 		manual_channel = 0;
 	}
-	hold_input(channel);
 	hid::forget_target();
 	bool usb = false;
 	if (result == xh_hk4401::Result::no_report) {

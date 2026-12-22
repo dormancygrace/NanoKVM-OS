@@ -448,6 +448,9 @@ void switching(const std::string &sw_path, const std::string &chip_path)
 		unit.with([&] { unit.apply_delay_ms = 400; });
 		auto sw = std::async(std::launch::async, [&] { return select(1); });
 		CHECK(eventually([&] { return hid::input_blocked(); }));
+		// The status says the input is held from the moment the command is out, not only once it is confirmed.
+		CHECK(eventually([&] { return status_json().find("\"switching\":\"switching\"") != std::string::npos; }));
+		CHECK(status_json().find("\"target\":0,\"inputHeld\":true,\"pending\":1") != std::string::npos, status_json());
 		auto late = keyboard(lane, key(7));
 		CHECK(late.wait() == O::refused);
 		CHECK(sw.get().empty());

@@ -134,6 +134,17 @@ const Overview = ({
       {admin && (wide || view === 'overview') && (
         <Suggestions scenarios={scenarios} locked={locked} />
       )}
+      {/* What follows is the device's own state, not the computer's: both have
+          a memory, an uptime and addresses, so a rule with the device's name
+          keeps them apart. A narrow window has the two on tabs of their own. */}
+      {wide && (
+        <div className="mt-3 flex items-center gap-3">
+          <h2 className="text-fg-muted m-0 text-xs font-semibold tracking-wider uppercase">
+            NanoKVM
+          </h2>
+          <span aria-hidden className="border-line flex-1 border-t" />
+        </div>
+      )}
       {/* The UPS has its card above; a narrow window has it on the other tab. */}
       {(wide || view === 'status') && (
         <Dashboard navigate={open} caption={false} ups={false} overviewUps={scenarios.ups} />

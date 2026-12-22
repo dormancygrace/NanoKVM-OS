@@ -13,7 +13,8 @@ the board.
 | Path | Contents |
 |---|---|
 | `kernel/` | Patches for the [pinned Linux kernel](../../platform/sources.lock) (applied after `platform/kernel/`) and the kernel `config` |
-| `build-kernel.sh` | Builds `zImage`, the dtb and the modules |
+| `build-kernel.sh` | Builds `zImage`, `Image`, the dtb, the modules and `boot.img` |
+| `tools/mkfit.py` | Packs `boot.img` |
 
 ## Kernel
 
@@ -50,6 +51,7 @@ SARADC. The patches add what a KVM needs on top:
   HAL of Rockchip's MPP, which names the RK3528 and RK3562; that the
   RV1106's block matches it is an assumption until a frame comes out.
 - `0009` adds the encoder's node and turns it on for the board.
+- `0010` makes the kernel wait for the root device.
 
 The board file turns on the console (UART2, 115200), the microSD slot,
 Ethernet, the USB device port, I2C3 (expansion connector) and I2C4, the three
@@ -66,6 +68,30 @@ release it is built on. It changes the RISC-V and AArch64 code generators;
 the ARM one is the release's. `kernel/config` is the configuration that
 compiler resolves, and the script fails if `olddefconfig` changes a line of
 it. CI builds the kernel in the `PicoKVM Lite kernel` job.
+
+## Booting
+
+The first boots use the loader that is on a stock card: Rockchip's DDR blob,
+SPL and Luckfox's U-Boot stay, and only the kernel is replaced. That U-Boot
+reads a FIT with external data from the `boot_a` partition, 2 MiB into the
+card (`boot_b` at 34 MiB), and takes the partitions and the root device from
+its environment at the start of the card. `boot.img` is such a FIT with the
+uncompressed `Image` and the dtb:
+
+```sh
+dd if=boot.img of=/dev/sdX bs=1M seek=2 conv=fsync    # boot_a of a stock card
+```
+
+Read from Luckfox's U-Boot sources, not tried:
+
+- U-Boot puts the kernel at 0x8000 and the device tree at 12 MiB. The script
+  fails if the kernel with its bss reaches the device tree. A `zImage` goes
+  to a 4 MiB window below the device tree instead, and this one is larger.
+- U-Boot is built with `CONFIG_USING_KERNEL_DTB_V2`: it also configures its
+  own drivers from the kernel's device tree. Whether it accepts a mainline
+  one is the first thing to see on the serial console.
+- The stock root file system (`system_a`) should come up to a shell with
+  this kernel; its vendor modules and its applications will not work.
 
 ## Sources
 
@@ -86,8 +112,9 @@ published as binaries and assembly only. NanoKVM OS uses neither.
 - [x] Device tree compiles without `W=1` warnings
 - [ ] First boot to the serial console
 - [ ] microSD, Ethernet, USB gadget, I2C, LEDs, watchdog on hardware
-- [ ] Boot chain: the DDR initialisation blob, SPL and U-Boot for the SD card,
-      and the layout of the card
+- [x] `boot.img` for the stock U-Boot (not tried)
+- [ ] An own boot chain: the DDR initialisation blob, SPL and U-Boot for the
+      SD card, and the layout of the card
 - [ ] armv7 build of NanoKVM-Server and the Alpine root file system
 - [x] Capture path compiles: TC358743, CSI-2 D-PHY, CSI-2 host, `rkcif`
 - [ ] A frame from the TC358743 on hardware

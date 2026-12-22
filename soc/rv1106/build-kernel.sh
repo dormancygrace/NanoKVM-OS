@@ -10,12 +10,14 @@
 #
 # clang, ld.lld, llvm-* (nanokvm-llvm) and dtc come from PATH, with the
 # platform/build.sh prerequisites. Outputs in OUT:
-#   zImage, rv1106g3-luckfox-picokvm-lite.dtb,
+#   zImage, Image, rv1106g3-luckfox-picokvm-lite.dtb,
+#   boot.img (Image and the dtb as a FIT for the boot partition of Luckfox's
+#   U-Boot, see tools/mkfit.py),
 #   modules/ (lib/modules for the root file system),
 #   SHA256SUMS (this run's outputs only).
 set -eo pipefail
 
-usage() { sed -n 2,14p "$0"; exit 2; }
+usage() { sed -n 2,16p "$0"; exit 2; }
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../.." && pwd)
 out= linux=
@@ -45,7 +47,7 @@ for input in ${linux:+"$linux"} "$repo"; do
 done
 mkdir -p "$out"; touch "$out/$marker"
 board=rv1106g3-luckfox-picokvm-lite
-rm -f "$out"/{zImage,"$board.dtb",SHA256SUMS}
+rm -f "$out"/{zImage,Image,"$board.dtb",boot.img,SHA256SUMS}
 rm -rf "$out/modules"
 
 # Linux, pinned in platform/sources.lock
@@ -80,6 +82,13 @@ diff "$here/kernel/config" "$kout/.config"
 "${kmake[@]}" INSTALL_MOD_PATH="$out/modules" INSTALL_MOD_STRIP=1 modules_install >/dev/null
 rm -f "$out"/modules/lib/modules/*/build "$out"/modules/lib/modules/*/source
 
-cp "$kout/arch/arm/boot/zImage" "$out/zImage"
+cp "$kout/arch/arm/boot/zImage" "$kout/arch/arm/boot/Image" "$out/"
 cp "$kout/arch/arm/boot/dts/rockchip/$board.dtb" "$out/$board.dtb"
-(cd "$out" && sha256sum zImage "$board.dtb" | tee SHA256SUMS)
+# Luckfox's U-Boot loads the kernel at 0x8000 and the device tree at 12 MiB:
+# the kernel and its bss have to end below that.
+end=$(llvm-nm "$kout/vmlinux" | awk '$3 == "_end" { print $1 }')
+if [ $((0x$end - 0xc0000000)) -ge $((12 << 20)) ]; then
+    echo "the kernel ends at 0x$end, over the device tree of the boot loader" >&2; exit 1
+fi
+python3 "$here/tools/mkfit.py" "$out/Image" "$out/$board.dtb" "$out/boot.img"
+(cd "$out" && sha256sum zImage Image "$board.dtb" boot.img | tee SHA256SUMS)

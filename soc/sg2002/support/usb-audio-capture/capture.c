@@ -1,4 +1,5 @@
-// USB host speaker capture (or, with --mic, a USB microphone) -> 20 ms length-prefixed Opus packets on stdout.
+// USB host speaker capture (or, with --mic, a USB microphone; with --hdmi, the sound of the HDMI input) -> 20 ms
+// length-prefixed Opus packets on stdout.
 // On the SG2002 the encoder runs on the SoC's small core (/dev/nanokvm-opus, nanokvm_c906l); built with
 // NANOKVM_OPUS_CPU (the AX630C, which has no such core) it is libopus on the CPU with the same settings.
 // With --play, the other way: PCM from the browser to the gadget's microphone (see play()).
@@ -148,7 +149,12 @@ static int host_rate_wait(struct host_audio *h) {
 // --mic CARD DEVICE: a USB microphone (a camera's) in the host role. Its channels and rate are what the device offers:
 // two channels are kept as they are, one is heard in both; another rate is resampled (linear) to the encoder's
 // 48 kHz. Its volume is the device's own ALSA control, set by the server. Any read error ends the helper.
+//
+// --hdmi CARD RATE: the sound of the HDMI input (the Pro's receiver, an I2S clock master the capture follows). The
+// card takes any rate, so RATE is the one the receiver reports for the source; it is resampled the same way. The
+// server restarts the helper when the source changes its rate.
 enum { MIC_FRAMES = 4096 };
+static const char *mic_name = "USB microphone";
 
 struct mic {
     struct pcm *pcm;
@@ -175,7 +181,7 @@ static struct pcm *mic_try(unsigned int card, unsigned int device, unsigned int 
 static int mic_open(struct mic *m, unsigned int card, unsigned int device) {
     struct pcm_params *params = pcm_params_get(card, device, PCM_IN);
     if (!params) {
-        fprintf(stderr, "USB microphone: no capture device %u on card %u\n", device, card);
+        fprintf(stderr, "%s: no capture device %u on card %u\n", mic_name, device, card);
         return -1;
     }
     unsigned int cmin = pcm_params_get_min(params, PCM_PARAM_CHANNELS);
@@ -185,7 +191,7 @@ static int mic_open(struct mic *m, unsigned int card, unsigned int device) {
     pcm_params_free(params);
     unsigned int lo = rmin > 8000 ? rmin : 8000, hi = rmax < 192000 ? rmax : 192000;
     if (cmin > 2 || cmax < 1 || lo > hi) {
-        fprintf(stderr, "USB microphone: unsupported device (%u-%u channels, %u-%u Hz)\n", cmin, cmax, rmin, rmax);
+        fprintf(stderr, "%s: unsupported device (%u-%u channels, %u-%u Hz)\n", mic_name, cmin, cmax, rmin, rmax);
         return -1;
     }
     unsigned int rates[] = {48000, 44100, 32000, 24000, 16000, 96000, hi, lo};
@@ -197,13 +203,26 @@ static int mic_open(struct mic *m, unsigned int card, unsigned int device) {
             if (m->pcm) {
                 m->channels = channels;
                 m->rate = rates[i];
-                fprintf(stderr, "USB microphone: %u channels at %u Hz\n", channels, rates[i]);
+                fprintf(stderr, "%s: %u channels at %u Hz\n", mic_name, channels, rates[i]);
                 return 0;
             }
         }
     }
-    fprintf(stderr, "USB microphone: cannot open device %u on card %u\n", device, card);
+    fprintf(stderr, "%s: cannot open device %u on card %u\n", mic_name, device, card);
     return -1;
+}
+
+static int hdmi_open(struct mic *m, unsigned int card, unsigned int rate) {
+    mic_name = "HDMI audio";
+    m->pcm = mic_try(card, 0, 2, rate);
+    if (!m->pcm) {
+        fprintf(stderr, "%s: cannot open card %u at %u Hz\n", mic_name, card, rate);
+        return -1;
+    }
+    m->channels = 2;
+    m->rate = rate;
+    fprintf(stderr, "%s: 2 channels at %u Hz\n", mic_name, rate);
+    return 0;
 }
 
 // Appends up to one period of frames to in[] as stereo.
@@ -214,7 +233,7 @@ static int mic_read(struct mic *m) {
         int frames = pcm_readi(m->pcm, m->raw, want);
         if (frames == -EPIPE && pcm_prepare(m->pcm) == 0) continue;
         if (frames <= 0) {
-            fprintf(stderr, "USB microphone: %s\n", pcm_get_error(m->pcm));
+            fprintf(stderr, "%s: %s\n", mic_name, pcm_get_error(m->pcm));
             return -1;
         }
         short *out = m->in + m->have * 2;
@@ -443,7 +462,8 @@ int main(int argc, char **argv) {
         if (*end || end == argv[2] || card > 255) return 2;
         return play((unsigned int)card);
     }
-    int mic_mode = argc == 4 && strcmp(argv[1], "--mic") == 0;
+    int hdmi_mode = argc == 4 && strcmp(argv[1], "--hdmi") == 0;
+    int mic_mode = hdmi_mode || (argc == 4 && strcmp(argv[1], "--mic") == 0);
     if (argc != 2 && !mic_mode) return 2;
     pid_t parent = getppid();
     if (parent == 1 || prctl(PR_SET_PDEATHSIG, SIGTERM) < 0 || getppid() != parent) return 1;
@@ -459,7 +479,14 @@ int main(int argc, char **argv) {
         .period_count = 4, .format = PCM_FORMAT_S16_LE,
     };
     static struct mic mic;
-    if (mic_mode) {
+    if (hdmi_mode) {
+        char *end;
+        card = strtoul(argv[2], &end, 10);
+        if (*end || end == argv[2] || card > 255) return 2;
+        unsigned long rate = strtoul(argv[3], &end, 10);
+        if (*end || end == argv[3] || rate < 8000 || rate > 192000) return 2;
+        if (hdmi_open(&mic, (unsigned int)card, (unsigned int)rate) < 0) return 1;
+    } else if (mic_mode) {
         char *end;
         card = strtoul(argv[2], &end, 10);
         if (*end || end == argv[2] || card > 255) return 2;

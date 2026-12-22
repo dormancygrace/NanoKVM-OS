@@ -2846,6 +2846,14 @@
     "hostPower": {
       "title": "Napájení",
       "description": "Připojení ATX mezi zařízením a počítačem: ovládá jeho tlačítka a čte kontrolky. Napájení samotného NanoKVM je v části Systém → Zařízení."
+    },
+    "sound": {
+      "title": "Zvuk",
+      "usb": "Zvuk přes USB",
+      "usbDescription": "Počítač vidí NanoKVM jako zvukovou kartu USB. Je to jedna z funkcí USB gadgetu.",
+      "usbOn": "Zapnuto",
+      "usbOff": "Vypnuto",
+      "usbOpen": "Režim USB"
     }
   },
   "picoclaw": {

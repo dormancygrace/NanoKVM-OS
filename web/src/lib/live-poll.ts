@@ -9,7 +9,10 @@ export type LiveStatus = {
   gpio: { pwr: boolean; hdd: boolean } | null;
   input: unknown;
   hostOs?: unknown;
-  audio: { audio: boolean; hdmi?: boolean };
+  // hdmiCard: the HDMI receiver captures audio (the Pro); hdmi: listening to
+  // it is turned on; hdmiSignal: the computer sends audio over HDMI. Older
+  // servers omit hdmiCard and hdmiSignal.
+  audio: { audio: boolean; hdmi?: boolean; hdmiCard?: boolean; hdmiSignal?: boolean };
   usb: { disk?: boolean; mode?: string; webcam?: boolean } | null;
   // The host's buttons are pressed through ATX. A server from before this
   // field omits it.

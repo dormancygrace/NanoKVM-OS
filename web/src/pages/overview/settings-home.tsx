@@ -114,8 +114,11 @@ export const SearchResults = ({
   // A row with tabs is found by its tabs: each is a page of its own.
   const rows = frame.entries
     .filter((entry) => !entry.isGroup && !isSettingsSet(entry.id) && entry.id !== 'dashboard')
-    .map((entry) => ({ id: entry.id, title: entry.title, sub: parentTitle(entry) }))
-    .filter((row) => `${row.title} ${row.sub}`.toLowerCase().includes(text));
+    .filter((entry) => {
+      const group = entry.group ? frame.title(entry.group) : '';
+      return `${entry.title} ${parentTitle(entry)} ${group}`.toLowerCase().includes(text);
+    })
+    .map((entry) => ({ id: entry.id, title: entry.title, sub: parentTitle(entry) }));
   return <PageList rows={rows} card={card} locked={frame.locked} onOpen={onOpen} />;
 };
 

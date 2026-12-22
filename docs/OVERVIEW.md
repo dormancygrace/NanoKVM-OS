@@ -34,8 +34,8 @@ at a settings address: they keep the list they were opened from.
 
 The settings have seven groups:
 
-- **Computer**: Video, Keyboard and mouse, USB, Power, KVM switch, Computer
-  sensors;
+- **Computer**: Video, Sound, Keyboard and mouse, USB, Power, KVM switch,
+  Computer sensors;
 - **Network**: General, Wi-Fi, Ethernet, Bluetooth, Firewall, VPN;
 - **Remote access**: Redfish and IPMI, RustDesk, RTSP, WebRTC;
 - **Monitoring and tasks**: UPS, SNMP, LLDP, Notifications, Scheduled tasks;
@@ -50,7 +50,8 @@ Users and security, Updates and packages, Diagnostics (Diagnostics, Event
 log). Each tab keeps its own address, and the addresses of pages that moved
 between groups did not change.
 
-**Keyboard and mouse** has what carries the input to the computer (the USB
+**Sound** has the HDMI audio switch (where the device's receiver captures
+audio) and says whether the USB sound card is on. **Keyboard and mouse** has what carries the input to the computer (the USB
 gadget, or a CH9329 on a serial port), the system the computer runs and the
 mouse jiggler. **Power** has the ATX connection to the computer. **System >
 Device** has the device's own screen (an OLED with its layout, or an LCD with

@@ -76,7 +76,7 @@ The checklist tracks individual milestones on this Pro Desk. A check covers only
 - [x] Hardware H.265 encoding
 - [x] [HDMI audio capture through I²S and Opus encoding](https://github.com/dormancygrace/NanoKVM-OS/pull/1518) on Pro Desk-B with LT6911UXC
 - [x] HDMI audio source selection in the web UI
-- [ ] HDMI playback in a browser session
+- [x] HDMI audio playback in Chrome from 48, 44.1 and 32 kHz sources
 - [x] NPU acceleration
 - [x] USB DWC3 device controller initialization
 - [x] Three HID functions, NCM and ACM together (7 IN and 3 OUT)

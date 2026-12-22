@@ -69,6 +69,10 @@ SARADC. The patches add what a KVM needs on top:
   without rate control, five sizes from 64x64 to 3072x1728), and ffmpeg
   parses the SPS and PPS. Whether the RV1106 produces a stream from them is
   untested.
+- `0012` gives the SoC's true random number generator, the RK3588's, a
+  compatible in `rockchip-rng`.
+- `0013` adds its node, and the caches of the Cortex-A7 as the datasheet
+  gives them (32 KiB of instructions, 32 KiB of data, 128 KiB second level).
 
 The board file turns on the console (UART2, 115200), the microSD slot,
 Ethernet, the USB device port, I2C3 (expansion connector) and I2C4, the three
@@ -86,6 +90,14 @@ the ARM one is the release's. `kernel/config` is the configuration that
 compiler resolves, and the script fails if `olddefconfig` changes a line of
 it. CI builds the kernel, U-Boot, the server, the root file system and the
 card image in the `PicoKVM Lite card image` job.
+
+What the configuration does for speed on this chip: the kernel is Thumb-2
+at `-O2` tuned for the Cortex-A7, with VFP and NEON, also in kernel mode, so
+the library ciphers WireGuard uses (ChaCha20, Poly1305, Curve25519) and the
+SHA and BLAKE2s code are the NEON or ARM assembly versions. Swap goes to
+zram with LZ4, as on the other boards. The SoC's cipher engine and its
+gzip decompressor have no mainline driver and are not used; neither is
+frequency scaling, which needs the CPU's operating points and supply.
 
 ## Boot loader
 

@@ -146,15 +146,13 @@ On top of them:
   At 48 kHz, six separate stereo captures of 80 periods (1024 frames
   per period) produced 480 DMA interrupts. The 750 Hz left and 1125 Hz
   right test signals stayed on their respective channels.
-- `0059` selects the 156 MHz parent for SPI2. The even SSI divider
-  gives 78 MHz within the 80 MHz limit. The JD9853 driver keeps a
+- `0059` keeps SPI2 at 52 MHz. The JD9853 driver keeps a
   110080-byte copy of the last RGB565 frame and sends the smallest
   rectangle enclosing all changes. Unchanged frames need no SPI traffic.
   The framebuffer stays 172 × 320. Call `fsync` on its file descriptor
   after drawing through `mmap` to flush pending work immediately.
-  A run of 600 full updates averaged 61.1 transfers per second. This
-  measures writes through completion of the SPI transfer. The panel's
-  refresh and tearing signal are independent of that measurement.
+  On a failed transfer the driver queues one full repaint. A second
+  failure leaves the cache invalid until the next client update.
 
 I saw no RTC counter progress in three 1.5-second samples with both
 clock gates open. The second register range overlaps the common clock

@@ -42,7 +42,8 @@ debugfs -R "cat /boot/extlinux/extlinux.conf" "$fs" 2>/dev/null |
 release=$(debugfs -R "ls -p /lib/modules" "$fs" 2>/dev/null | awk -F/ '$6 != "." && $6 != ".." && $6 != "" { print $6 }')
 for m in drivers/media/i2c/tc358743.ko drivers/media/platform/rockchip/rkcif/rockchip-cif.ko \
     drivers/media/platform/rockchip/vepu540c/rockchip-vepu540c.ko \
-    drivers/media/platform/synopsys/dw-mipi-csi2rx.ko drivers/phy/rockchip/phy-rockchip-inno-csidphy.ko; do
+    drivers/media/platform/synopsys/dw-mipi-csi2rx.ko drivers/phy/rockchip/phy-rockchip-inno-csidphy.ko \
+    drivers/accel/rocket/rocket.ko; do
     has "/lib/modules/$release/kernel/$m"
 done
 echo "card image: boot loader, partition table and root file system are in place (Linux $release)"

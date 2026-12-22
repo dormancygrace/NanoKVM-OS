@@ -1,0 +1,113 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 23:57:36 +0000
+Subject: [PATCH] dt-bindings: npu: rockchip,rk3588-rknn-core: add the RV1106
+
+The NPU of the RV1106 is one core of the same family. Its registers are
+one range, it has two clocks, and neither an IOMMU nor a power domain nor
+a supply of its own stands before it.
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01VK6fRBA8QpT971MxqMuXPw
+---
+ .../npu/rockchip,rk3588-rknn-core.yaml        | 58 +++++++++++++++++--
+ 1 file changed, 53 insertions(+), 5 deletions(-)
+
+diff --git a/Documentation/devicetree/bindings/npu/rockchip,rk3588-rknn-core.yaml b/Documentation/devicetree/bindings/npu/rockchip,rk3588-rknn-core.yaml
+index caca2a490..729c8415b 100644
+--- a/Documentation/devicetree/bindings/npu/rockchip,rk3588-rknn-core.yaml
++++ b/Documentation/devicetree/bindings/npu/rockchip,rk3588-rknn-core.yaml
+@@ -22,8 +22,10 @@ properties:
+   compatible:
+     enum:
+       - rockchip,rk3588-rknn-core
++      - rockchip,rv1106-rknn-core
+ 
+   reg:
++    minItems: 1
+     maxItems: 3
+ 
+   reg-names:
+@@ -33,9 +35,11 @@ properties:
+       - const: core # Main NPU core processing unit registers
+ 
+   clocks:
++    minItems: 2
+     maxItems: 4
+ 
+   clock-names:
++    minItems: 2
+     items:
+       - const: aclk
+       - const: hclk
+@@ -66,16 +70,47 @@ properties:
+ required:
+   - compatible
+   - reg
+-  - reg-names
+   - clocks
+   - clock-names
+   - interrupts
+-  - iommus
+-  - power-domains
+   - resets
+   - reset-names
+-  - npu-supply
+-  - sram-supply
++
++allOf:
++  - if:
++      properties:
++        compatible:
++          contains:
++            const: rockchip,rv1106-rknn-core
++    then:
++      # One range holds all the registers, and no IOMMU, power domain or
++      # supply of its own stands before the core.
++      properties:
++        reg:
++          maxItems: 1
++        reg-names: false
++        clocks:
++          maxItems: 2
++        clock-names:
++          maxItems: 2
++        iommus: false
++        power-domains: false
++        npu-supply: false
++        sram-supply: false
++    else:
++      properties:
++        reg:
++          minItems: 3
++        clocks:
++          minItems: 4
++        clock-names:
++          minItems: 4
++      required:
++        - reg-names
++        - iommus
++        - power-domains
++        - npu-supply
++        - sram-supply
+ 
+ additionalProperties: false
+ 
+@@ -109,4 +144,17 @@ examples:
+         sram-supply = <&vdd_npu_mem_s0>;
+       };
+     };
++  - |
++    #include <dt-bindings/interrupt-controller/irq.h>
++    #include <dt-bindings/interrupt-controller/arm-gic.h>
++
++    npu@ff660000 {
++      compatible = "rockchip,rv1106-rknn-core";
++      reg = <0xff660000 0x10000>;
++      clocks = <&cru 17>, <&cru 16>;
++      clock-names = "aclk", "hclk";
++      interrupts = <GIC_SPI 109 IRQ_TYPE_LEVEL_HIGH>;
++      resets = <&cru 360458>, <&cru 360457>;
++      reset-names = "srst_a", "srst_h";
++    };
+ ...

@@ -166,6 +166,19 @@ SARADC. The patches add what a KVM needs on top:
     format follows MPP's format table and has not met a real picture. The
     TC358743 can send RGB, which would spare the 4:2:2 subsampling before
     the encoder; the capture path here still asks it for UYVY.
+- `0038` to `0040` add the NPU to mainline's open driver for Rockchip's
+  NPUs, `rocket` (`drivers/accel/rocket`, `/dev/accel/accel0`), which knew
+  the RK3588 only. The RV1106 has one core, two clocks, one register range,
+  sixteen bits of task count and no IOMMU. Without an IOMMU the buffers are
+  contiguous memory from the CMA, cached, and a buffer reports its bus
+  address; nothing then keeps a job inside the buffers of its file, so
+  opening the device takes `CAP_SYS_RAWIO`. How a job is started was read
+  against Rockchip's `rknpu` driver and its RV1106 settings. It is a module
+  (`rocket`, with `drm` under it) and nothing in the image uses it yet.
+  The user space for this driver is Mesa's Teflon delegate, which writes
+  the register programs of the RK3588's core; whether those suit this core
+  is not known, and Rockchip's own runtime speaks to its own driver, not to
+  this one.
 
 The board file turns on the console (UART2, 115200), the microSD slot,
 Ethernet, the USB device port, I2C3 (expansion connector) and I2C4, the three
@@ -499,6 +512,10 @@ published as binaries and assembly only. NanoKVM OS uses neither.
 - [x] VEPU540C driver compiles: regions of interest, mirroring, rotation
       and RGB input, registers equal to MPP's
 - [ ] Any of those four on hardware
+- [x] NPU: `rocket` driver compiles for the RV1106, binding and board
+      file pass the schema
+- [ ] The NPU answers on hardware (the driver prints its version when it
+      loads), and a network runs on it
 - [ ] HDMI audio over I2S (described and built, not heard)
 - [ ] ST7789V panel and touch on the Lite
 - [ ] Power and reset lines of the PicoKVM Ext board

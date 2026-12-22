@@ -935,11 +935,11 @@ range by address, and without that the output CRC is wrong.
 ## Factory slot B installation
 
 For a complete local build, set `C906_ROOT` and `LLVM_ROOT` (see [Build](#build))
-and run `NANOKVM_VERSION=v5.4.0 soc/ax630c/build-release.sh OUT` on an
+and run `NANOKVM_VERSION=v5.4.0-beta.3 soc/ax630c/build-release.sh OUT` on an
 x86-64 Linux host with the Release workflow prerequisites. Use a dedicated
 build directory outside the checkout. The local archive is
 `OUT/bundle/nanokvm-pro-slot-b.tar`. Release assembly gives it the versioned
-name `5.4.0-pro-beta.tar` for this example.
+name `5.4.0-pro-beta.3.tar` for this example.
 
 To reuse existing builds, run
 `soc/ax630c/build-slot-b.sh OUT BOOT UBOOT KERNEL ROOTFS` with the

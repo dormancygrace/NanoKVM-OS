@@ -410,16 +410,13 @@ them the report is marked as limited.";
             private static string fixedPart;
             private static string addresses = "";
             private static DateTime addressesAt = DateTime.MinValue;
-            public static HashSet<string> NanoKvmAdapters = new HashSet<string>();
-            // The names of the hardware adapters that are up; null until the
-            // adapters were read once.
-            private static HashSet<string> ownAdapters;
+            // Report network readings only after a successful enumeration.
+            private static HashSet<string> ownAdapters = new HashSet<string>();
 
             // IsOwnAdapter: the readings of this adapter go into the report.
             public static bool IsOwnAdapter(string name)
             {
-                if (NanoKvmAdapters.Contains(name)) return false;
-                return ownAdapters == null || ownAdapters.Contains(name);
+                return ownAdapters.Contains(name);
             }
 
             public static void Refresh()
@@ -551,7 +548,8 @@ them the report is marked as limited.";
                             if (id != null && present is bool && (bool)present) ids.Add(id);
                         }
                     }
-                    return ids.Count > 0 ? ids : null;
+                    // A successful query can find only virtual adapters.
+                    return ids;
                 }
                 catch (Exception) { return null; }
             }
@@ -578,8 +576,8 @@ them the report is marked as limited.";
                 return !NotHardware.Any(word => description.IndexOf(word, StringComparison.OrdinalIgnoreCase) >= 0);
             }
 
-            // The computer's hardware adapters that are up, their addresses,
-            // and the names of the NanoKVM's adapters. A VPN's adapter, a
+            // The computer's hardware adapters that are up and their addresses,
+            // excluding the NanoKVM's USB adapter. A VPN's adapter, a
             // tunnel and a virtual switch are not the computer's hardware,
             // with one exception for the addresses: the adapter Hyper-V
             // gives the computer on a switch bridged to a hardware adapter
@@ -587,7 +585,6 @@ them the report is marked as limited.";
             // out (it has the gateway).
             private static void ReadAdapters()
             {
-                var own = new HashSet<string>();
                 var up = new HashSet<string>();
                 var v4 = new List<string>();
                 var v6 = new List<string>();
@@ -596,10 +593,7 @@ them the report is marked as limited.";
                 {
                     byte[] mac = nic.GetPhysicalAddress().GetAddressBytes();
                     if (mac.Length == 6 && mac[0] == 0x48 && mac[1] == 0xda && mac[2] == 0x35 && mac[3] == 0x6d)
-                    {
-                        own.Add(nic.Name);
                         continue;
-                    }
                     if (nic.OperationalStatus != OperationalStatus.Up) continue;
                     if (nic.NetworkInterfaceType == NetworkInterfaceType.Loopback || nic.NetworkInterfaceType == NetworkInterfaceType.Tunnel) continue;
                     bool hardware = physical != null ? physical.Contains(nic.Id) : LooksPhysical(nic);
@@ -628,7 +622,6 @@ them the report is marked as limited.";
                         }
                     }
                 }
-                NanoKvmAdapters = own;
                 ownAdapters = up;
                 addresses = string.Join(",", v4.Concat(v6).Distinct().Take(MaxAddresses).Select(a => Program.Json(a)));
             }

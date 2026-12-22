@@ -1,6 +1,7 @@
 import { getDefaultStore } from 'jotai';
 
 import { getHdmiState, setHdmiState } from '@/api/vm.ts';
+import { rememberCapture } from '@/lib/capture-memory.ts';
 import type { LiveStatus } from '@/lib/live-status.ts';
 import { client } from '@/lib/websocket.ts';
 import {
@@ -17,6 +18,7 @@ function adopt(enabled: boolean) {
   if (!enabled && document.pointerLockElement) document.exitPointerLock();
   store.set(isHdmiEnabledAtom, enabled);
   store.set(captureReadyAtom, true);
+  rememberCapture(enabled);
 }
 export async function refreshCapture() {
   if (store.get(captureBusyAtom)) return;

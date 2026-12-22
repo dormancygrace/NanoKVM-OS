@@ -907,7 +907,8 @@
       "dragTitle": "Move after hold to drag",
       "dragDesc": "After the hold is active, move your finger to drag with the left button held."
     },
-    "resetHid": "Reset HID"
+    "resetHid": "Reset HID",
+    "ch9329Note": "Input goes through a CH9329: no horizontal scrolling or side buttons, and the USB HID reset does not apply."
   },
   "image": {
     "remote": {
@@ -2093,7 +2094,8 @@
         "standby": "Another tab is receiving print jobs.",
         "offline": "Waiting to connect to the printer.",
         "storage": "Could not access the print queue."
-      }
+      },
+      "inputThroughCh9329": "The keyboard and mouse go through a CH9329 now (KVM switch → Connection). The gadget keeps its keyboard and mouse, but no input is sent through them."
     },
     "network": {
       "title": "Network",
@@ -3437,7 +3439,8 @@
       "advanced": "Advanced",
       "computerConnected": "the computer is connected",
       "computerNotConnected": "the computer is not connected",
-      "gadgetInUse": "Input goes through the USB gadget"
+      "gadgetInUse": "Input goes through the USB gadget",
+      "releaseFailed": "The keys and buttons held on the connected computer could not be released, so the input was not switched. Check the link to the computer, or press \"Switch anyway\"."
     },
     "serialPorts": {
       "absent": "{{device}} (not present)",
@@ -3450,7 +3453,8 @@
         "other": "another program"
       },
       "profileBusy": "Port {{device}} is in use ({{owner}}) and cannot be connected to. Free it in \"{{where}}\".",
-      "profileBusyOther": "Port {{device}} is in use ({{owner}}) and cannot be connected to."
+      "profileBusyOther": "Port {{device}} is in use ({{owner}}) and cannot be connected to.",
+      "conflict": "Port {{device}} is in use: {{owner}}. Free it first."
     },
     "kvmSwitch": {
       "enabled": "Use the KVM switch",
@@ -3494,7 +3498,7 @@
       "menu": "KVM switch",
       "connectionMenu": "Connection",
       "channelsMenu": "Channels",
-      "enabledDescription": "Channel buttons appear in the toolbar of the remote console",
+      "enabledDescription": "The list of channels appears in the toolbar of the remote console",
       "count": "Number of channels",
       "countDescription": "How many computers the switch has",
       "countChoice": "4 by default; 2, 4 or 8",
@@ -3511,13 +3515,19 @@
       "name": "Computer name",
       "hotkey": "Key",
       "on": "On",
-      "colorNote": "The colour of the mark is shown on the channel button and as a frame around the screen, so that the computers are not mixed up. A channel that is turned off is hidden from the toolbar. Alt with the digit switches the channel from the remote console and is not sent to the computer.",
+      "colorNote": "The colour of the mark is shown in the list of channels and as a frame around the screen, so that the computers are not mixed up; press the colour to choose your own. A channel that is turned off is hidden from the list. Alt with the digit switches the channel from the remote console and is not sent to the computer.",
       "enableFirst": "The switch is off. Turn it on in \"Connection\".",
       "toolbar": "KVM switch channels",
       "tipConnected": "connected",
       "tipUnconfirmed": "not confirmed",
       "switchingTo": "Switching to \"{{name}}\"",
-      "forceQuestion": "The keys on the current computer could not be released"
+      "forceQuestion": "The keys on the current computer could not be released",
+      "manual": "The channel was changed at the switch itself at {{time}}.",
+      "manualWas": "The channel was changed at the switch itself at {{time}}. It was \"{{previous}}\".",
+      "manualToast": "The channel was changed at the switch itself: now \"{{name}}\"",
+      "color": "Colour of channel {{n}}",
+      "colorDefault": "Default colour",
+      "choose": "KVM switch channel"
     }
   },
   "picoclaw": {

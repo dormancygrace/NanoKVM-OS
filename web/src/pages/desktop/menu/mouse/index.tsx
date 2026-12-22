@@ -83,10 +83,14 @@ export const Mouse = ({ hidden = false }: { hidden?: boolean }) => {
       <Direction />
       <Speed />
       {((isAdmin && (usbInput.relative || mode === 'absolute')) ||
+        usbInput.backend === 'ch9329' ||
         (mode === 'relative' && touchpad)) && <Divider style={{ margin: '10px 0' }} />}
 
       {isAdmin && mode === 'absolute' && <OriginalResolution />}
-      {isAdmin && usbInput.relative && <ResetHid />}
+      {isAdmin && usbInput.relative && usbInput.backend === 'gadget' && <ResetHid />}
+      {usbInput.backend === 'ch9329' && (
+        <div className="text-fg-muted max-w-56 px-2 py-1 text-xs">{t('mouse.ch9329Note')}</div>
+      )}
       {mode === 'relative' && touchpad && <TouchpadGuide />}
     </div>
   );

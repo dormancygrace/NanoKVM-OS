@@ -14,6 +14,10 @@ export type KvmSwitchStatus = {
   // one for every channel the switch has
   names: string[];
   channelEnabled: boolean[];
+  // the colour of each channel's mark, "#rrggbb"; "" for the colour of its number
+  colors: string[];
+  // the last change was made with the switch's own buttons: to which channel, from which (0: not known), when
+  manual: { channel: number; previous: number; at: string } | null;
   // how many channels the switch has: 2, 4 or 8
   channels: number;
   // stopped, offline (the port cannot be used), silent (open, nothing heard), online
@@ -34,9 +38,10 @@ export type KvmSwitchStatus = {
   ports?: SerialPort[];
 };
 
-// name<n>: the name of channel n; enabled<n>: whether it is offered (n from 1).
+// name<n>: the name of channel n; color<n>: its colour ("" for the default); enabled<n>: whether it is
+// offered (n from 1).
 type ChannelSettings = Partial<
-  Record<`name${number}`, string> & Record<`enabled${number}`, boolean>
+  Record<`name${number}` | `color${number}`, string> & Record<`enabled${number}`, boolean>
 >;
 
 export type KvmSwitchSettings = ChannelSettings & {

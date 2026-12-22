@@ -1,4 +1,5 @@
 import { useCallback, useEffect } from 'react';
+import type { TFunction } from 'i18next';
 import { atom, useAtom } from 'jotai';
 
 import { getKvmSwitch, kvmSwitchEvent, type KvmSwitchStatus } from '@/api/kvm-switch.ts';
@@ -17,6 +18,14 @@ export const channelColors = [
 ];
 export const channelColor = (channel: number) =>
   channelColors[(channel - 1) % channelColors.length];
+
+// The colour of a channel of this switch: the one set for it, else the one of its number.
+export const colorOf = (status: Pick<KvmSwitchStatus, 'colors'>, channel: number) =>
+  status.colors?.[channel - 1] || channelColor(channel);
+
+// "2 · Server B", or the number alone for a channel without a name.
+export const channelTitle = (status: Pick<KvmSwitchStatus, 'names'>, channel: number) =>
+  [String(channel), status.names[channel - 1]].filter(Boolean).join(' · ');
 
 export const channelCounts = [2, 4, 8];
 
@@ -71,4 +80,18 @@ export function useKvmSwitch() {
   }, [load, adopt, enabled]);
 
   return { status, load, adopt };
+}
+
+// What is said of a change made with the switch's own buttons, until the next change made from here.
+export function manualChangeText(t: TFunction, status: KvmSwitchStatus) {
+  const manual = status.manual;
+  if (!manual) return '';
+  const at = new Date(manual.at);
+  const time = Number.isNaN(at.getTime())
+    ? ''
+    : at.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  return t(manual.previous ? 'settings.kvmSwitch.manualWas' : 'settings.kvmSwitch.manual', {
+    time,
+    previous: manual.previous ? channelTitle(status, manual.previous) : ''
+  });
 }

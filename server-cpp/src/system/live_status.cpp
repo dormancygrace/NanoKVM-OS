@@ -48,8 +48,10 @@ void add_live_status_route(http::Router &router)
 			}
 		}
 		auto f = input::hid::input_functions();
-		std::string input_json = std::format(R"({{"absolute":{},"available":{},"keyboard":{},"relative":{}}})", f.absolute,
-		                                f.keyboard || f.relative || f.absolute, f.keyboard, f.relative);
+		// backend and horizontalWheel: what the menus leave out while a CH9329 carries the input.
+		auto caps = input::hid::capabilities();
+		std::string input_json = std::format(R"({{"absolute":{},"available":{},"keyboard":{},"relative":{},"backend":"{}","horizontalWheel":{}}})",
+		                                f.absolute, f.keyboard || f.relative || f.absolute, f.keyboard, f.relative, caps.backend, caps.pan);
 		std::string audio = std::format(R"({{"audio":{},"hdmi":{},"bitrate":192000,"complexity":3}})", audio_enabled(),
 		                                std::string_view(alpine_arch) == "aarch64" && video::audio::hdmi_enabled());
 		std::string data = std::format(R"({{"recovery":{},"hdmi":{},"gpio":{},"input":{},"hostOs":{},"audio":{},"usb":{},"atx":{},"atxLeds":{},"powerOn":{}}})",

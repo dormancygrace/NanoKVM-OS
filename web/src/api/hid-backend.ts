@@ -32,19 +32,22 @@ export type HidBackendStatus = {
     reconnects: number;
     roundTripUs: number;
   } | null;
+  // what the transport in use carries (the names of the server's capabilities event)
   capabilities: {
     backend: string;
     keyboard: boolean;
-    relative: boolean;
-    absolute: boolean;
-    buttons: number;
+    keyboardMaxUsage: number;
+    mediaKeys: boolean;
+    systemKeys: boolean;
+    relativeMouse: boolean;
+    absoluteMouse: boolean;
+    mouseButtons: number;
     wheel: boolean;
-    pan: boolean;
-    leds: boolean;
-    mediaKeys?: boolean;
+    horizontalWheel: boolean;
+    keyboardLeds: boolean;
   };
   bauds: number[];
-  ports: SerialPort[];
+  ports?: SerialPort[];
 };
 
 export type HidBackendSettings = {

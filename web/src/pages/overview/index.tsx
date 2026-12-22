@@ -32,6 +32,7 @@ import { useDeviceTime } from '@/hooks/useDeviceTime.ts';
 import { useMediaQuery } from '@/hooks/useMediaQuery.ts';
 import { useScenarios, type Scenarios } from '@/hooks/useScenarios.ts';
 import { Head } from '@/components/head.tsx';
+import { KvmChannelBadge } from '@/components/kvm-channel-badge.tsx';
 import { ThemeToggle } from '@/components/theme-toggle.tsx';
 import { PageLoading } from '@/components/ui/page-loading.tsx';
 import { toggleFullscreen, useFullscreen } from '@/pages/desktop/menu/fullscreen/state.ts';
@@ -334,6 +335,7 @@ const Layout = ({ frame, tab }: { frame: SettingsFrame; tab?: string }) => {
             {backButton}
             <h1 className="text-fg-strong m-0 min-w-0 flex-1 truncate text-lg font-semibold">
               {title}
+              {view === 'screen' && <KvmChannelBadge className="ml-3" />}
             </h1>
             <HostState />
             {tool && (

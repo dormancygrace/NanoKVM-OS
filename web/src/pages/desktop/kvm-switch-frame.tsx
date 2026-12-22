@@ -2,7 +2,7 @@ import { Spin } from 'antd';
 import { useAtomValue } from 'jotai';
 import { useTranslation } from 'react-i18next';
 
-import { channelColor, kvmSwitchAtom, shownChannel } from '@/lib/kvm-switch.ts';
+import { colorOf, kvmSwitchAtom, shownChannel } from '@/lib/kvm-switch.ts';
 
 // Around the remote screen while a KVM switch is in use: a frame in the colour of the connected channel, so
 // that it is seen at a glance whose screen this is, and a notice while the computers are being switched (no
@@ -23,7 +23,7 @@ export const KvmSwitchFrame = () => {
           aria-hidden="true"
           data-kvm-channel={channel}
           className="pointer-events-none absolute inset-0 z-20 border-[3px]"
-          style={{ borderColor: channelColor(channel) }}
+          style={{ borderColor: colorOf(status, channel) }}
         />
       )}
       {status.switching !== '' && (
@@ -39,7 +39,7 @@ export const KvmSwitchFrame = () => {
                   <span
                     aria-hidden="true"
                     className="size-2.5 rounded-full"
-                    style={{ background: channelColor(target) }}
+                    style={{ background: colorOf(status, target) }}
                   />
                   {t('settings.kvmSwitch.switchingTo', { name: name(target) })}
                 </div>

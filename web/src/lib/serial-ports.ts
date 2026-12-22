@@ -50,3 +50,18 @@ export function portOptions(ports: SerialPort[], current: string, ownOwners: str
     return { value: device, port, busy };
   });
 }
+
+// What the server says stands in the way of a change, for a person: the refusals a person meets are said in
+// their language, anything else as the server says it.
+export function serverMessage(t: TFunction, text: string) {
+  const taken = /^(\S+) is (?:reserved|in use) by (.+)$/.exec(text);
+  if (taken) {
+    const port = { device: taken[1], present: true, owner: taken[2], hold: '', external: '' };
+    return t('settings.serialPorts.conflict', {
+      device: taken[1],
+      owner: portOwnerName(t, port)
+    });
+  }
+  if (text.includes('could not be released')) return t('settings.hidBackend.releaseFailed');
+  return text;
+}

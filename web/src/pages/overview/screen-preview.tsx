@@ -2,13 +2,15 @@ import { useEffect, useState } from 'react';
 import { Button } from 'antd';
 import clsx from 'clsx';
 import { useAtomValue } from 'jotai';
-import { MonitorIcon } from 'lucide-react';
+import { MonitorIcon, TriangleAlertIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 
 import { getScreenPreview, type ScreenPreview as Preview } from '@/api/vm.ts';
+import { colorOf, manualChangeText, shownChannel, useKvmSwitch } from '@/lib/kvm-switch.ts';
 import { pollWhileVisible } from '@/lib/visible-poll.ts';
 import { captureReadyAtom, isHdmiEnabledAtom } from '@/jotai/screen.ts';
+import { KvmChannelBadge } from '@/components/kvm-channel-badge.tsx';
 import { Panel } from '@/components/ui/settings.tsx';
 
 // The device takes a new picture at most this often; asking sooner returns
@@ -28,6 +30,9 @@ export const ScreenPreview = ({ className }: { className?: string }) => {
   const [preview, setPreview] = useState<Preview>();
   // the last request for a picture failed: the one shown may be out of date
   const [stale, setStale] = useState(false);
+  // With a KVM switch: whose screen this is, and whether the switch's own buttons changed it.
+  const { status: kvm } = useKvmSwitch();
+  const channel = kvm?.enabled ? shownChannel(kvm) : 0;
 
   useEffect(() => {
     if (!ready || !enabled) {
@@ -97,7 +102,10 @@ export const ScreenPreview = ({ className }: { className?: string }) => {
   return (
     <Panel className={clsx('flex flex-col gap-3', className)}>
       <div className="flex items-center justify-between gap-2">
-        <span className="text-fg text-sm font-medium">{tr('title')}</span>
+        <span className="text-fg flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1 text-sm font-medium">
+          {tr('title')}
+          <KvmChannelBadge />
+        </span>
         {/* A narrow window has a button of its own under the panel. */}
         <Link to="/screen" className="hidden md:block">
           <Button type="primary" size="small" icon={<MonitorIcon size={14} />}>
@@ -109,6 +117,7 @@ export const ScreenPreview = ({ className }: { className?: string }) => {
         to="/screen"
         aria-label={tr('open')}
         className="group relative flex aspect-video items-center justify-center overflow-hidden rounded-md bg-black no-underline"
+        style={channel && kvm ? { boxShadow: `0 0 0 2px ${colorOf(kvm, channel)}` } : undefined}
       >
         {picture ? (
           <img
@@ -122,6 +131,12 @@ export const ScreenPreview = ({ className }: { className?: string }) => {
           </span>
         )}
       </Link>
+      {kvm?.enabled && kvm.manual && (
+        <span role="status" className="text-warning flex items-start gap-1.5 text-xs">
+          <TriangleAlertIcon size={14} className="mt-px shrink-0" aria-hidden="true" />
+          {manualChangeText(t, kvm)}
+        </span>
+      )}
       {picture && stale && (
         <span role="status" className="text-fg-muted text-xs">
           {tr('stale')}

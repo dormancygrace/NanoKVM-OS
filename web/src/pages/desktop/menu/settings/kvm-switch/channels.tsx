@@ -1,20 +1,22 @@
 import { useEffect, useRef, useState } from 'react';
-import { Alert, Button, Input, message, Select, Switch } from 'antd';
+import { Alert, Button, ColorPicker, Input, message, Select, Switch } from 'antd';
 import { useTranslation } from 'react-i18next';
 
 import { setKvmSwitch } from '@/api/kvm-switch.ts';
 import type { KvmSwitchSettings, KvmSwitchStatus } from '@/api/kvm-switch.ts';
-import { channelColor, channelCounts, useKvmSwitch } from '@/lib/kvm-switch.ts';
+import { channelColor, channelColors, channelCounts, useKvmSwitch } from '@/lib/kvm-switch.ts';
 import { Panel, SettingRow } from '@/components/ui/settings.tsx';
 
-type Channel = { name: string; enabled: boolean };
+// color: "" for the colour that goes with the channel's number
+type Channel = { name: string; enabled: boolean; color: string };
 type Draft = { count: number; channels: Channel[] };
 
 // The channels as the server has them, for count channels: one beyond those it has is new, unnamed and on.
 const channelsOf = (s: KvmSwitchStatus, count: number): Channel[] =>
   Array.from({ length: count }, (_, i) => ({
     name: s.names[i] ?? '',
-    enabled: s.channelEnabled[i] ?? true
+    enabled: s.channelEnabled[i] ?? true,
+    color: s.colors?.[i] ?? ''
   }));
 
 const draftOf = (s: KvmSwitchStatus): Draft => ({
@@ -23,7 +25,7 @@ const draftOf = (s: KvmSwitchStatus): Draft => ({
 });
 
 // Settings > KVM switch > Channels: how many computers the switch has, and for each its name and whether it
-// is offered. The colour of a channel and its key go with its number.
+// is offered and the colour of its mark. The key of a channel goes with its number.
 export const KvmSwitchChannels = () => {
   const { t } = useTranslation();
   const { status, load, adopt } = useKvmSwitch();
@@ -49,6 +51,7 @@ export const KvmSwitchChannels = () => {
     draft.channels.forEach((channel, i) => {
       settings[`name${i + 1}`] = channel.name.trim();
       settings[`enabled${i + 1}`] = channel.enabled;
+      settings[`color${i + 1}`] = channel.color;
     });
     try {
       const rsp = await setKvmSwitch(settings);
@@ -120,7 +123,7 @@ export const KvmSwitchChannels = () => {
           <thead>
             <tr className="text-fg-muted text-left text-xs">
               <th className="w-8 pb-2 font-normal">{t('settings.kvmSwitch.number')}</th>
-              <th className="w-8 pb-2" aria-hidden="true" />
+              <th className="w-10 pb-2" aria-hidden="true" />
               <th className="pb-2 font-normal">{t('settings.kvmSwitch.name')}</th>
               <th className="w-24 pb-2 pl-3 font-normal">{t('settings.kvmSwitch.hotkey')}</th>
               <th className="w-14 pb-2 pl-3 font-normal">{t('settings.kvmSwitch.on')}</th>
@@ -134,11 +137,29 @@ export const KvmSwitchChannels = () => {
                 <tr key={n} className="border-line border-t">
                   <td className="text-fg-muted py-2 font-medium">{n}</td>
                   <td className="py-2">
-                    <span
-                      aria-hidden="true"
-                      className="block size-3.5 rounded-full"
-                      style={{ background: channelColor(n) }}
-                    />
+                    <ColorPicker
+                      size="small"
+                      disabledAlpha
+                      disabled={busy}
+                      value={channel.color || channelColor(n)}
+                      presets={[
+                        { label: t('settings.kvmSwitch.colorDefault'), colors: channelColors }
+                      ]}
+                      onChangeComplete={(color) => {
+                        const hex = color.toHexString().slice(0, 7).toLowerCase();
+                        // the colour of the number is kept as "none chosen", so that it follows the default
+                        setChannel(i, { color: hex === channelColor(n) ? '' : hex });
+                      }}
+                    >
+                      <button
+                        type="button"
+                        aria-label={t('settings.kvmSwitch.color', { n })}
+                        title={t('settings.kvmSwitch.color', { n })}
+                        disabled={busy}
+                        className="nanokvm-button-base border-line block size-5 cursor-pointer rounded-full border-2"
+                        style={{ background: channel.color || channelColor(n) }}
+                      />
+                    </ColorPicker>
                   </td>
                   <td className="py-2">
                     <Input

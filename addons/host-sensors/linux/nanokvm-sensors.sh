@@ -1,18 +1,24 @@
 #!/bin/sh
 # nanokvm-sensors for Linux: reads this computer's sensors (temperatures,
-# voltages, fan speeds and the like) from the kernel (/sys/class/hwmon) and
-# sends a report every few seconds to the NanoKVM plugged into it, over the
-# NanoKVM's USB serial port or its USB network. The NanoKVM shows the last
-# report in Settings > Services > Computer sensors. The report format is in
+# voltages, fan speeds and the like) from the kernel (/sys/class/hwmon), its
+# load, memory, disks and network, and what the computer is (model, firmware,
+# processor, addresses), and sends a report every few seconds to the NanoKVM
+# plugged into it, over the NanoKVM's USB serial port or its USB network. The
+# NanoKVM shows the last report on its overview and in Settings > Services >
+# Computer sensors. The report format is in
 # server-cpp/src/usb/host_sensors_core.cpp of NanoKVM OS.
 #
 # On the NanoKVM's helper disk this file is NanoKVM-Sensors-Setup-Linux.sh.
 # POSIX sh (dash, busybox ash); no other program than the usual tools of a
 # Linux system (stty, dd, ip, and curl or wget for the USB network).
-VERSION=1.0.1
+VERSION=1.1.0
 
 SYS=${NANOKVM_SENSORS_SYS:-/sys}
 PROC=${NANOKVM_SENSORS_PROC:-/proc}
+# The tools that say what /sys and /proc do not: the disks' space and the
+# addresses (the test gives its own).
+DF=${NANOKVM_SENSORS_DF:-df}
+IP=${NANOKVM_SENSORS_IP:-ip}
 BIN=/usr/local/sbin/nanokvm-sensors
 UNIT=/etc/systemd/system/nanokvm-sensors.service
 # The sensor drivers the setup loaded, for the next boots.
@@ -23,6 +29,13 @@ MODULES_CONF=/etc/modules-load.d/nanokvm-sensors.conf
 SENSOR_MODULES="it87 nct6775 w83627ehf f71882fg drivetemp"
 # The report format's bounds.
 MAX_SENSORS=1024
+# Of the many a computer can have, the report takes the first ones.
+MAX_FILESYSTEMS=16
+MAX_ADDRESSES=8
+# The file systems of this computer's own disks; network mounts are left out
+# (asking a server that does not answer would stop the agent), ZFS too (a
+# dataset's size is not its pool's).
+LOCAL_FILESYSTEMS=" ext2 ext3 ext4 xfs btrfs f2fs jfs reiserfs bcachefs nilfs2 ntfs ntfs3 fuseblk exfat vfat "
 
 usage() {
     cat <<EOF
@@ -74,11 +87,29 @@ json() {
     printf '"%s"' "$(printf '%s' "$1" | tr -cd ' -~' | cut -c1-96 | sed 's/[\\"]/\\&/g; s/^ *//; s/ *$//')"
 }
 
-# first FILE: its first line, without a fork; empty when unreadable.
+# first FILE: its first line, without a fork; empty when unreadable. Also
+# left in _v, for a caller that reads many files: "first FILE > /dev/null"
+# starts no subshell.
 first() {
     _v=
     [ -r "$1" ] && IFS= read -r _v < "$1" 2>/dev/null
     printf '%s' "$_v"
+}
+
+# virtual_net NAME: an interface of containers and virtual machines, not one
+# of the computer's own networks.
+virtual_net() {
+    case "$1" in
+        lo|docker*|br-*|veth*|virbr*|vnet*|cni*|flannel*|cali*|lxc*|lxd*|podman*|tap*|fwbr*|fwpr*|fwln*) return 0 ;;
+    esac
+    return 1
+}
+
+# nanokvm_net DIR: the NanoKVM's own USB network adapter (/sys/class/net/X).
+nanokvm_net() {
+    first "$1/address" > /dev/null
+    case "$_v" in 48:da:35:6d:*) return 0 ;; esac
+    return 1
 }
 
 # The class of a part by its kernel driver.
@@ -146,6 +177,149 @@ plan() {
 "
         done
     done
+    # A battery's charge; the batteries of mice and keyboards are not the
+    # computer's.
+    for _b in "$SYS"/class/power_supply/*; do
+        [ -r "$_b/capacity" ] || continue
+        [ "$(first "$_b/type")" = Battery ] || continue
+        [ "$(first "$_b/scope")" = Device ] && continue
+        _model=$(first "$_b/model_name")
+        PLAN="$PLAN$_b/capacity|one|{\"hw\":$(json "${_model:+$_model }(${_b##*/})"),\"type\":\"battery\",\"name\":\"Charge Level\",\"kind\":\"level\"
+"
+    done
+    CPU_JSON=$(json "${CPU_MODEL:-Processor}")
+    filesystems
+    networks
+    describe
+}
+
+# filesystems: the mounted file systems of this computer's disks, each disk
+# once (a second mount of it shows the same space): the paths in FS_MOUNTS,
+# one a line, and path|the reading's start in FS_PLAN. A path with a space
+# in it is left out.
+filesystems() {
+    FS_MOUNTS=
+    FS_PLAN='
+'
+    _seen=
+    _count=0
+    [ -r "$PROC/mounts" ] || return 0
+    while read -r _dev _mp _type _rest; do
+        case "$LOCAL_FILESYSTEMS" in *" $_type "*) ;; *) continue ;; esac
+        case "$_dev" in /dev/loop*|/dev/ram*|/dev/zram*) continue ;; /dev/*) ;; *) continue ;; esac
+        case "$_mp" in *\\*|*'|'*|/boot/efi*|/efi*|/snap/*|/var/lib/docker/*|/var/lib/containers/*|/var/lib/kubelet/*) continue ;; esac
+        case "|$_seen" in *"|$_dev|"*) continue ;; esac
+        _seen="$_seen$_dev|"
+        [ "$_count" -lt "$MAX_FILESYSTEMS" ] || break
+        FS_MOUNTS="$FS_MOUNTS$_mp
+"
+        FS_PLAN="$FS_PLAN$_mp|{\"hw\":$(json "$_mp (${_dev##*/})"),\"type\":\"storage\"
+"
+        _count=$((_count + 1))
+    done < "$PROC/mounts"
+}
+
+# networks: the computer's own network adapters (those of a device, not
+# bridges and tunnels, and not the NanoKVM's), in NET_PLAN, one a line:
+# name|number|the reading's start; the number names the variables that hold
+# the adapter's counters between reports.
+networks() {
+    _before=$NET_PLAN
+    NET_PLAN=
+    _i=0
+    for _n in "$SYS"/class/net/*; do
+        [ -e "$_n/device" ] || continue
+        _if=${_n##*/}
+        virtual_net "$_if" && continue
+        nanokvm_net "$_n" && continue
+        NET_PLAN="$NET_PLAN$_if|$_i|{\"hw\":$(json "$_if"),\"type\":\"network\"
+"
+        _i=$((_i + 1))
+    done
+    # Other adapters: the counters kept are not theirs.
+    [ "$NET_PLAN" = "$_before" ] || NET_TIME=
+}
+
+# dmi NAME: what the firmware says of the computer (/sys/class/dmi/id), in
+# _d; empty for the placeholders a board maker left in.
+dmi() {
+    first "$SYS/class/dmi/id/$1" > /dev/null
+    # shellcheck disable=SC2086 # the splitting drops the padding
+    set -- $_v
+    _d=$*
+    case "$_d" in
+        'To Be Filled By O.E.M.'|'To be filled by O.E.M.'|'System Product Name'|'System manufacturer'|\
+        'System Version'|'System Serial Number'|'Default string'|'Not Specified'|'Not Applicable'|'Not Available'|\
+        None|N/A|Unknown|OEM|O.E.M.|0|00000000|0123456789|123456789|1234567890|Type1ProductConfigId|INVALID|empty)
+            _d= ;;
+    esac
+}
+
+# describe: what this computer is, in SYSTEM (the members of the report's
+# "system" that do not change between reports), and its addresses on its own
+# networks in ADDRESSES. Made with the plan: an address may change.
+describe() {
+    dmi sys_vendor; _vendor=$_d
+    dmi product_name; _model=$_d
+    dmi board_vendor; _bvendor=$_d
+    dmi board_name; _bname=$_d
+    _board=
+    if [ -z "$_model" ]; then
+        # A computer put together from parts names only its board.
+        _vendor=$_bvendor
+        _model=$_bname
+    elif [ -n "$_bname" ] && [ "$_bname" != "$_model" ]; then
+        _board="${_bvendor:+$_bvendor }$_bname"
+    fi
+    # Without that firmware (ARM boards) the device tree names the board.
+    if [ -z "$_model" ] && [ -r "$SYS/firmware/devicetree/base/model" ]; then
+        _model=$(tr -d '\000' < "$SYS/firmware/devicetree/base/model" 2>/dev/null)
+    fi
+    dmi product_serial; _serial=$_d
+    dmi bios_version; _bios=$_d
+    dmi bios_date
+    [ -n "$_bios" ] && [ -n "$_d" ] && _bios="$_bios ($_d)"
+    # Processors the system runs on, and their cores: the threads of one
+    # core name the same siblings.
+    _threads=0
+    _cores=0
+    _seen='|'
+    for _c in "$SYS"/devices/system/cpu/cpu[0-9]*; do
+        [ -d "$_c" ] || continue
+        _threads=$((_threads + 1))
+        first "$_c/topology/core_cpus_list" > /dev/null
+        [ -n "$_v" ] || first "$_c/topology/thread_siblings_list" > /dev/null
+        [ -n "$_v" ] || continue
+        case "$_seen" in *"|$_v|"*) ;; *) _seen="$_seen$_v|"; _cores=$((_cores + 1)) ;; esac
+    done
+    SYSTEM=
+    for _pair in "vendor|$_vendor" "model|$_model" "board|$_board" "serial|$_serial" "bios|$_bios" \
+                 "cpu|$CPU_MODEL" "arch|$ARCH"; do
+        [ -n "${_pair#*|}" ] && SYSTEM="$SYSTEM,\"${_pair%%|*}\":$(json "${_pair#*|}")"
+    done
+    [ "$_cores" -gt 0 ] && SYSTEM="$SYSTEM,\"cores\":$_cores"
+    [ "$_threads" -gt 0 ] && SYSTEM="$SYSTEM,\"threads\":$_threads"
+
+    ADDRESSES=
+    command -v "$IP" > /dev/null 2>&1 || return 0
+    _skip=' '
+    for _n in "$SYS"/class/net/*; do
+        nanokvm_net "$_n" && _skip="$_skip${_n##*/} "
+    done
+    _count=0
+    _old_ifs=$IFS
+    IFS='
+'
+    for _line in $("$IP" -o addr show scope global 2>/dev/null |
+                   sed -n 's/^[0-9]*: *\([^ ]*\) *inet6\{0,1\} \([0-9a-fA-F.:]*\)[/ ].*/\1 \2/p'); do
+        _if=${_line%% *}
+        virtual_net "$_if" && continue
+        case "$_skip" in *" $_if "*) continue ;; esac
+        [ "$_count" -lt "$MAX_ADDRESSES" ] || break
+        ADDRESSES="$ADDRESSES,\"${_line#* }\""
+        _count=$((_count + 1))
+    done
+    IFS=$_old_ifs
 }
 
 # number VALUE UNIT: the file's integer as the report's decimal number.
@@ -162,49 +336,183 @@ number() {
     esac
 }
 
-CPU_TOTAL=
-CPU_IDLE=
-# The processor's load since the last report, and the memory in use: the
-# two readings every Linux has, also where no sensor driver is loaded.
+SENSORS=
+COUNT=0
+# add JSON: one more reading, within the report's bound.
+add() {
+    [ "$COUNT" -lt "$MAX_SENSORS" ] || return 0
+    SENSORS="$SENSORS,$1"
+    COUNT=$((COUNT + 1))
+}
+
+# dec3 N: N thousandths as a decimal number, in _m, without a fork.
+dec3() {
+    _m="$(($1 / 1000)).$(($1 % 1000 / 100))$(($1 % 100 / 10))$(($1 % 10))"
+}
+
+# What every Linux has, also where no sensor driver is loaded: the
+# processor's load since the last report (whole and by core) and its clock,
+# the load average, the memory and swap in use, the space of the disks and
+# the traffic of the network adapters since the last report.
+NET_TIME=
+NET_PLAN=
+MEM_TOTAL=
+UPTIME=
 system_readings() {
     _head="{\"hw\":$HOST_JSON,\"type\":\"other\""
-    if IFS=' ' read -r _cpu _u _n _sy _i _io _irq _sirq _st _rest < "$PROC/stat" 2>/dev/null && [ "$_cpu" = cpu ]; then
-        _total=$((_u + _n + _sy + _i + ${_io:-0} + ${_irq:-0} + ${_sirq:-0} + ${_st:-0}))
-        _idle=$((_i + ${_io:-0}))
-        if [ -n "$CPU_TOTAL" ] && [ "$_total" -gt "$CPU_TOTAL" ]; then
-            _busy=$(( ((_total - CPU_TOTAL) - (_idle - CPU_IDLE)) * 1000 / (_total - CPU_TOTAL) ))
-            SENSORS="$SENSORS,$_head,\"name\":\"Processor load\",\"kind\":\"load\",\"value\":$((_busy / 10)).$((_busy % 10))}"
-        fi
-        CPU_TOTAL=$_total
-        CPU_IDLE=$_idle
+    _core="{\"hw\":$CPU_JSON,\"type\":\"cpu\""
+    if [ -r "$PROC/stat" ]; then
+        # The first line is all processors together, then one a processor.
+        while read -r _cpu _u _n _sy _i _io _irq _sirq _st _rest; do
+            case "$_cpu" in cpu*) ;; *) break ;; esac
+            _id=${_cpu#cpu}
+            case "$_id" in *[!0-9]*) continue ;; esac
+            [ "${_id:-0}" -lt 256 ] || continue
+            _total=$((_u + _n + _sy + _i + ${_io:-0} + ${_irq:-0} + ${_sirq:-0} + ${_st:-0}))
+            _idle=$((_i + ${_io:-0}))
+            _pt=
+            _pi=
+            eval "_pt=\${CPU_TOTAL_$_id:-} _pi=\${CPU_IDLE_$_id:-}"
+            if [ -n "$_pt" ] && [ "$_total" -gt "$_pt" ]; then
+                _busy=$(( ((_total - _pt) - (_idle - _pi)) * 1000 / (_total - _pt) ))
+                [ "$_busy" -ge 0 ] || _busy=0
+                if [ -z "$_id" ]; then
+                    add "$_head,\"name\":\"Processor load\",\"kind\":\"load\",\"value\":$((_busy / 10)).$((_busy % 10))}"
+                else
+                    add "$_core,\"name\":\"CPU Core #$((_id + 1))\",\"kind\":\"load\",\"value\":$((_busy / 10)).$((_busy % 10))}"
+                fi
+            fi
+            eval "CPU_TOTAL_$_id=\$_total CPU_IDLE_$_id=\$_idle"
+        done < "$PROC/stat"
+    fi
+    _sum=0
+    _k=0
+    for _f in "$SYS"/devices/system/cpu/cpu[0-9]*/cpufreq/scaling_cur_freq; do
+        first "$_f" > /dev/null
+        case "$_v" in ''|*[!0-9]*) continue ;; esac
+        _sum=$((_sum + _v))
+        _k=$((_k + 1))
+    done
+    [ "$_k" -gt 0 ] && add "$_core,\"name\":\"Processor frequency\",\"kind\":\"clock\",\"value\":$((_sum / _k / 1000))}"
+    if [ -r "$PROC/loadavg" ] && read -r _l1 _l5 _l15 _rest < "$PROC/loadavg"; then
+        for _pair in "1 min|$_l1" "5 min|$_l5" "15 min|$_l15"; do
+            case "${_pair#*|}" in ''|*[!0-9.]*|*.*.*|.*|*.) continue ;; esac
+            add "$_head,\"name\":\"Load average, ${_pair%%|*}\",\"kind\":\"factor\",\"value\":${_pair#*|}}"
+        done
     fi
     _mt=
     _ma=
-    while IFS=': ' read -r _key _val _unit; do
-        case "$_key" in
-            MemTotal) _mt=$_val ;;
-            MemAvailable) _ma=$_val; break ;;
-        esac
-    done < "$PROC/meminfo" 2>/dev/null
+    _swt=
+    _swf=
+    if [ -r "$PROC/meminfo" ]; then
+        while IFS=': ' read -r _key _val _unit; do
+            case "$_key" in
+                MemTotal) _mt=$_val ;;
+                MemAvailable) _ma=$_val ;;
+                SwapTotal) _swt=$_val ;;
+                SwapFree) _swf=$_val; break ;;
+            esac
+        done < "$PROC/meminfo"
+    fi
+    case "$_mt$_ma$_swt$_swf" in *[!0-9]*) _mt= ; _swt= ;; esac
+    MEM_TOTAL=$_mt
     if [ -n "$_mt" ] && [ -n "$_ma" ] && [ "$_mt" -gt 0 ]; then
         _used=$((_mt - _ma))
-        SENSORS="$SENSORS,$_head,\"name\":\"Memory used\",\"kind\":\"load\",\"value\":$((_used * 100 / _mt))}"
-        SENSORS="$SENSORS,$_head,\"name\":\"Memory used\",\"kind\":\"data\",\"value\":$(number $((_used * 1000 / 1048576)) milli)}"
-        SENSORS="$SENSORS,$_head,\"name\":\"Memory available\",\"kind\":\"data\",\"value\":$(number $((_ma * 1000 / 1048576)) milli)}"
+        add "$_head,\"name\":\"Memory used\",\"kind\":\"load\",\"value\":$((_used * 100 / _mt))}"
+        dec3 $((_used * 1000 / 1048576))
+        add "$_head,\"name\":\"Memory used\",\"kind\":\"data\",\"value\":$_m}"
+        dec3 $((_ma * 1000 / 1048576))
+        add "$_head,\"name\":\"Memory available\",\"kind\":\"data\",\"value\":$_m}"
+    fi
+    if [ -n "$_swt" ] && [ -n "$_swf" ] && [ "$_swt" -gt 0 ]; then
+        _used=$((_swt - _swf))
+        add "$_head,\"name\":\"Swap used\",\"kind\":\"load\",\"value\":$((_used * 100 / _swt))}"
+        dec3 $((_used * 1000 / 1048576))
+        add "$_head,\"name\":\"Swap used\",\"kind\":\"data\",\"value\":$_m}"
+    fi
+    _old_ifs=$IFS
+    if [ -n "$FS_MOUNTS" ]; then
+        IFS='
+'
+        # shellcheck disable=SC2086 # one path a line
+        for _line in $("$DF" -P -k -- $FS_MOUNTS 2>/dev/null); do
+            IFS=$_old_ifs
+            # shellcheck disable=SC2086 # device, size, used, free, percent, path
+            set -- $_line
+            case "$1" in /dev/*) ;; *) continue ;; esac
+            case "$3$4" in ''|*[!0-9]*) continue ;; esac
+            [ $(($3 + $4)) -gt 0 ] || continue
+            # The part's name was made with the plan.
+            case "$FS_PLAN" in
+                *"
+$6|"*) ;;
+                *) continue ;;
+            esac
+            _fs=${FS_PLAN#*"
+$6|"}
+            _fs=${_fs%%"
+"*}
+            _busy=$(($3 * 1000 / ($3 + $4)))
+            add "$_fs,\"name\":\"Used Space\",\"kind\":\"load\",\"value\":$((_busy / 10)).$((_busy % 10))}"
+            dec3 $(($4 * 1000 / 1048576))
+            add "$_fs,\"name\":\"Free Space\",\"kind\":\"data\",\"value\":$_m}"
+            dec3 $((($3 + $4) * 1000 / 1048576))
+            add "$_fs,\"name\":\"Total Space\",\"kind\":\"data\",\"value\":$_m}"
+        done
+        IFS=$_old_ifs
+    fi
+    UPTIME=
+    _now=
+    if [ -r "$PROC/uptime" ] && IFS=' .' read -r _us _uc _rest < "$PROC/uptime"; then
+        case "$_us$_uc" in
+            ''|*[!0-9]*) ;;
+            *)
+                UPTIME=$_us
+                _uc=${_uc#0}
+                _now=$((_us * 100 + ${_uc:-0}))
+                ;;
+        esac
+    fi
+    if [ -n "$NET_PLAN" ] && [ -n "$_now" ]; then
+        IFS='
+'
+        for _line in $NET_PLAN; do
+            _if=${_line%%|*}
+            _tail=${_line#*|}
+            _var=${_tail%%|*}
+            first "$SYS/class/net/$_if/statistics/rx_bytes" > /dev/null
+            _rx=$_v
+            first "$SYS/class/net/$_if/statistics/tx_bytes" > /dev/null
+            _tx=$_v
+            case "$_rx" in ''|*[!0-9]*) continue ;; esac
+            case "$_tx" in ''|*[!0-9]*) continue ;; esac
+            _prx=
+            _ptx=
+            eval "_prx=\${NET_RX_$_var:-} _ptx=\${NET_TX_$_var:-}"
+            if [ -n "$NET_TIME" ] && [ -n "$_prx" ] && [ "$_now" -gt "$NET_TIME" ] && [ "$_rx" -ge "$_prx" ] && [ "$_tx" -ge "$_ptx" ]; then
+                _dt=$((_now - NET_TIME))
+                add "${_tail#*|},\"name\":\"Download Speed\",\"kind\":\"throughput\",\"value\":$(((_rx - _prx) * 100 / _dt))}"
+                add "${_tail#*|},\"name\":\"Upload Speed\",\"kind\":\"throughput\",\"value\":$(((_tx - _ptx) * 100 / _dt))}"
+            fi
+            eval "NET_RX_$_var=\$_rx NET_TX_$_var=\$_tx"
+        done
+        IFS=$_old_ifs
+        NET_TIME=$_now
     fi
 }
 
 # report leaves the report in REPORT. It is not printed for a $(...): that
-# runs in a subshell, where the processor's counters kept for the next
-# report would be lost, and no report after the first would have the load.
+# runs in a subshell, where the counters kept for the next report (the
+# processor's, the network's) would be lost, and no report after the first
+# would have the load.
 report() {
     SENSORS=
-    _count=0
+    COUNT=0
     _old_ifs=$IFS
     IFS='
 '
     for _line in $PLAN; do
-        [ "$_count" -lt "$MAX_SENSORS" ] || break
+        [ "$COUNT" -lt "$MAX_SENSORS" ] || break
         _file=${_line%%|*}
         _tail=${_line#*|}
         _unit=${_tail%%|*}
@@ -214,12 +522,18 @@ report() {
         # A temperature input with nothing connected reads far below zero.
         case "$_json" in *'"kind":"temperature"') [ "${_raw:-0}" -le -40000 ] 2>/dev/null && continue ;; esac
         _value=$(number "$_raw" "$_unit") || continue
-        SENSORS="$SENSORS,$_json,\"value\":$_value}"
-        _count=$((_count + 1))
+        add "$_json,\"value\":$_value}"
     done
     IFS=$_old_ifs
     system_readings
-    REPORT="{\"v\":1,\"host\":$HOST_JSON,\"os\":$OS_JSON,\"agent\":\"nanokvm-sensors/$VERSION linux\",\"interval\":$INTERVAL,\"sensors\":[${SENSORS#,}]}"
+    # What the computer is: the parts that do not change, and those of now.
+    _system=$SYSTEM
+    [ -n "$MEM_TOTAL" ] && _system="$_system,\"memory\":$((MEM_TOTAL * 1024))"
+    [ -n "$UPTIME" ] && _system="$_system,\"uptime\":$UPTIME"
+    [ -n "$ADDRESSES" ] && _system="$_system,\"addresses\":[${ADDRESSES#,}]"
+    REPORT="{\"v\":1,\"host\":$HOST_JSON,\"os\":$OS_JSON,\"agent\":\"nanokvm-sensors/$VERSION linux\",\"interval\":$INTERVAL"
+    [ -n "$_system" ] && REPORT="$REPORT,\"system\":{${_system#,}}"
+    REPORT="$REPORT,\"sensors\":[${SENSORS#,}]}"
 }
 
 # ---- the transports -------------------------------------------------------
@@ -403,6 +717,7 @@ run() {
     HOST_JSON=$(json "$(hostname 2>/dev/null || first "$PROC/sys/kernel/hostname")")
     _os=$(. /etc/os-release 2>/dev/null && printf '%s' "$PRETTY_NAME")
     OS_JSON=$(json "${_os:-Linux} $(first "$PROC/sys/kernel/osrelease")")
+    ARCH=$(uname -m 2>/dev/null)
     plan
     if [ -n "$ONCE" ]; then
         # The load needs two looks at the processor's counters.

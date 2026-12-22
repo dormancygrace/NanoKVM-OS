@@ -1064,10 +1064,10 @@ export C906_ROOT="$WORK/c906/tool"
 export LLVM_ROOT="$WORK/compiler/LLVM-$LLVM_VERSION-Linux-X64"
 export PATH="$C906_ROOT/bin:$LLVM_ROOT/bin:$PATH"
 soc/ax630c/build-boot.sh -o BOOT
-soc/ax630c/build-kernel.sh -o OUT -s SYSROOT -k BOOT/sdk/tools/imgsign/private.pem
-soc/ax630c/build-uboot.sh -o OUT -k BOOT/sdk/tools/imgsign/private.pem
+soc/ax630c/build-kernel.sh -o KERNEL -s SYSROOT -k BOOT/sdk/tools/imgsign/private.pem
+soc/ax630c/build-uboot.sh -o UBOOT -k BOOT/sdk/tools/imgsign/private.pem
 soc/ax630c/build-fdl.sh -o FDL
-soc/ax630c/build-image.sh -o OUT -b BOOT -u UBOOT -k KERNEL -r ROOTFS -f FDL
+soc/ax630c/build-image.sh -o IMAGE -b BOOT -u UBOOT -k KERNEL -r ROOTFS -f FDL
 ```
 
 `build-boot.sh` fetches its inputs into `BOOT/downloads` and checks each

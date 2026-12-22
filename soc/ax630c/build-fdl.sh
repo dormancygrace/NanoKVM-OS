@@ -59,9 +59,6 @@ read -r _ _ fdl_pin _ <<< "$(lock ax620e-fdl)"
 fetch ax620e-sdk ax620e-fdl
 
 source "$repo/soc/sg2002/llvm/release"
-if [[ -n ${LLVM_ROOT:-} ]]; then
-    export PATH="$LLVM_ROOT/bin:$PATH"
-fi
 for tool in clang ld.lld llvm-objcopy llvm-objdump llvm-nm llvm-readelf; do
     version=$("$tool" --version)
     [[ -n "$LLVM_VERSION" && " ${version//$'\n'/ } " == *" $LLVM_VERSION "* ]] ||
@@ -108,7 +105,7 @@ sed -i 's/ -L $(shell dirname .* -lgcc$//' "$bl1/fdl/Makefile"
 # The linker script takes every section of start.o into .text, its debug
 # strings with the build directory among them: map the directory away.
 make -C "$bl1/fdl" -j"$jobs" p=$project CONFIG_PROJECT=AX620E_CFG SUPPORT_OPTEE=TRUE \
-    CC="clang --target=aarch64-none-elf -std=gnu11 -ffile-prefix-map=$sdk=sdk" LD=ld.lld \
+    CC="clang --target=aarch64-none-elf -mtune=ax630c -std=gnu11 -ffile-prefix-map=$sdk=sdk" LD=ld.lld \
     OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump >/dev/null
 fdl1=$bl1/fdl/fdl_$project.bin
 symbols=$(llvm-nm "${fdl1%.bin}.axf")
@@ -153,7 +150,7 @@ export SOURCE_DATE_EPOCH
 # relies on implicit declarations, which Clang reports as errors.
 make="make -C $uboot O=$build HOME_PATH=$sdk PROJECT=$project CROSS_COMPILE=aarch64-linux-gnu-
       HOSTCC=clang PLATFORM_LIBGCC= -j$jobs"
-kcflags="-DUBOOT_IMG_HEADER_BASE=$fdl2_base -Wno-error=implicit-function-declaration"
+kcflags="-mtune=ax630c -DUBOOT_IMG_HEADER_BASE=$fdl2_base -Wno-error=implicit-function-declaration"
 kcflags+=" -Wno-error=int-conversion -Wno-asm-operand-widths"
 $make CC="clang --target=aarch64-linux-gnu -no-integrated-as" nkos_fdl2_defconfig >/dev/null
 for option in "${off[@]}"; do

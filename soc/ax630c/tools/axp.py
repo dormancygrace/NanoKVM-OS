@@ -19,7 +19,7 @@ from axpack import FormatError, need, split_fdl
 
 REST = '0xffffffff'                  # the size of the partition that takes the rest
 ROM_BASE, FDL2_BASE = 0x3000000, 0x5C000000
-TYPES = {'INIT', 'EIP', 'FDL1', 'FDL2', 'ERASEFLASH', 'CODE'}
+FLAGS = {'INIT': 2, 'EIP': 3, 'FDL1': 3, 'FDL2': 3, 'ERASEFLASH': 0, 'CODE': 1}
 NAME = re.compile(r'[a-z][a-z0-9_]{0,30}$')    # FDL2 reads 31 UTF-16 units of a name
 MANIFEST = 'nanokvm-pro.xml'
 
@@ -62,6 +62,7 @@ def pack(out, agents, specs):
     members = {'eip': 'eip.bin', 'fdl1': 'fdl1.img', 'fdl2': 'fdl2.img'}
     by_path = {}
     for spec in specs:
+        need(':' in spec, 'expected NAME:KIB[:FILE], got %r' % spec)
         name, kib, path = (spec.split(':', 2) + [''])[:3]
         need(NAME.match(name), 'partition name %r' % name)
         need(kib == '-' or kib.isdigit() and int(kib) > 0, '%s: size %r' % (name, kib))
@@ -96,7 +97,7 @@ def pack(out, agents, specs):
 
 def number(text, what):
     need(text is not None and re.fullmatch(r'0[xX][0-9a-fA-F]+|[0-9]+', text.strip()), '%s: %r' % (what, text))
-    return int(text.strip(), 0)
+    return int(text.strip(), 16 if text.strip().lower().startswith('0x') else 10)
 
 def check(path):
     need(zipfile.is_zipfile(path), 'not a ZIP archive')
@@ -140,7 +141,7 @@ def check(path):
             need(name and name not in seen, 'image name %r missing or repeated' % name)
             seen.add(name)
             need((img.findtext('ID') or '').strip() == name, '%s: ID differs from the name' % name)
-            need(kind in TYPES, '%s: type %r' % (name, kind))
+            need(kind in FLAGS, '%s: type %r' % (name, kind))
             blk = img.find('Block')
             need(blk is not None and img.find('File') is not None and img.find('Auth') is not None
                  and img.find('Description') is not None, '%s: an element is missing' % name)
@@ -148,7 +149,10 @@ def check(path):
             base = number(blk.findtext('Base'), '%s: base' % name)
             number(blk.findtext('Size'), '%s: size' % name)
             flag = number(img.get('flag'), '%s: flag' % name)
-            need(img.get('select') in ('0', '1'), '%s: select %r' % (name, img.get('select')))
+            need(flag == FLAGS[kind], '%s: unexpected flag %d' % (name, flag))
+            # The only optional action in a Pro bundle is erasing env, off by default.
+            selected = '0' if kind == 'ERASEFLASH' else '1'
+            need(img.get('select') == selected, '%s: expected select=%s' % (name, selected))
             file = (img.findtext('File') or '').strip()
             need(bool(file) == bool(flag & 1), '%s: flag %d and file %r disagree' % (name, flag, file))
             if file:
@@ -168,18 +172,19 @@ def check(path):
             else:
                 part = blk.get('id')
                 need(part in sizes, '%s: no partition %r' % (name, part))
-                if kind == 'CODE':
+                if kind == 'ERASEFLASH':
+                    need(name == 'ERASEENV' and part == 'env', '%s: unexpected erase target %r' % (name, part))
+                else:
                     need(part not in written, 'partition %s is written twice' % part)
                     written.append(part)
                     need(sizes[part] is None or infos[file].file_size <= sizes[part],
                          '%s: %d bytes, partition %s holds %d'
                          % (name, infos[file].file_size, part, sizes[part] or 0))
-        for kind in ('INIT', 'FDL1', 'FDL2'):
+        for kind in ('INIT', 'EIP', 'FDL1', 'FDL2'):
             need(order.count(kind) == 1, '%d %s entries' % (order.count(kind), kind))
-        need(order.count('EIP') <= 1, 'more than one EIP entry')
         need(order[0] == 'INIT', 'the handshake is not first')
         need(order.index('FDL1') < order.index('FDL2'), 'FDL2 before FDL1')
-        need('EIP' not in order or order.index('EIP') < order.index('FDL1'), 'EIP after FDL1')
+        need(order.index('EIP') < order.index('FDL1'), 'EIP after FDL1')
         need(not {'CODE', 'ERASEFLASH'} & set(order[:order.index('FDL2')]),
              'a partition entry before FDL2')
         need(written, 'no partition is written')
@@ -187,11 +192,10 @@ def check(path):
         need('env' not in written, 'env is written: FDL2 keeps its own environment there')
         stray = set(infos) - used - {xmls[0]}
         need(not stray, 'unused member %s' % ', '.join(sorted(stray)))
-        if 'EIP' in order:
-            fdl1 = z.read(prj.findtext("ImgList/Img[@name='FDL1']/File").strip())
-            eip = infos[prj.findtext("ImgList/Img[@name='EIP']/File").strip()].file_size
-            need(struct.unpack_from('<I', fdl1, 16)[0] == eip,
-                 'FDL1 names a security engine firmware of another size')
+        fdl1 = z.read(prj.findtext("ImgList/Img[@name='FDL1']/File").strip())
+        eip = infos[prj.findtext("ImgList/Img[@name='EIP']/File").strip()].file_size
+        need(struct.unpack_from('<I', fdl1, 16)[0] == eip,
+             'FDL1 names a security engine firmware of another size')
         return len(sizes), written, sum(i.file_size for i in infos.values())
 
 def main():
@@ -200,7 +204,7 @@ def main():
     ap.add_argument('file')
     ap.add_argument('parts', nargs='*')
     ap.add_argument('--fdl1'); ap.add_argument('--fdl2'); ap.add_argument('--eip')
-    a = ap.parse_args()
+    a = ap.parse_intermixed_args()
     try:
         if a.cmd == 'pack':
             need(a.fdl1 and a.fdl2 and a.eip and a.parts,
@@ -216,7 +220,7 @@ def main():
             raise
         print('AXDL bundle OK: %d partitions in the table, %d written (%s), %d bytes unpacked'
               % (count, len(written), ' '.join(written), size))
-    except (FormatError, OSError) as e:
+    except (FormatError, OSError, zipfile.BadZipFile) as e:
         print('%s: %s' % (a.file, e), file=sys.stderr)
         sys.exit(1)
 

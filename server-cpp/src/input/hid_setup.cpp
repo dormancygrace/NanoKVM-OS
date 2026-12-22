@@ -8,6 +8,7 @@
 #include <glaze/glaze.hpp>
 
 #include <cerrno>
+#include <dirent.h>
 #include <format>
 #include <fstream>
 #include <mutex>
@@ -150,6 +151,31 @@ void stop()
 	set_in_force(current(), nullptr);
 }
 
+namespace {
+
+// Whether a computer has the USB gadget: true too when that cannot be told, so that doubt keeps the caution.
+bool gadget_attached()
+{
+	std::string path = udc_state_file;
+	if (path.empty()) {
+		if (DIR *d = ::opendir("/sys/class/udc")) {
+			while (dirent *e = ::readdir(d)) {
+				if (e->d_name[0] == '.') continue;
+				path = std::string("/sys/class/udc/") + e->d_name + "/state";
+				break;
+			}
+			::closedir(d);
+		}
+	}
+	if (path.empty()) return true;
+	std::ifstream in(path);
+	std::string state;
+	if (!(in >> state)) return true;
+	return state == "configured" || state == "suspended";
+}
+
+} // namespace
+
 std::string apply(const Config &next, bool force)
 {
 	if (auto e = validate(next); !e.empty()) return e;
@@ -179,10 +205,16 @@ std::string apply(const Config &next, bool force)
 	} unblock;
 	control::cancel_operation("the HID backend is being changed");
 	if (auto e = hid::release_all_wait(3s); !e.empty()) {
-		if (!force)
+		// A gadget that no computer has enumerated takes no report, and holds nothing down anywhere: there is
+		// nothing to release, and nothing to refuse the change for.
+		if (old.backend == "gadget" && !gadget_attached()) {
+			log::info("HID backend: the USB gadget is not connected to a computer, nothing to release on it");
+		} else if (!force) {
 			return "the keys and buttons held on the current HID backend could not be released (" + e +
 			       "); the change was not made";
-		log::warn("HID backend change forced although the release failed: {}", e);
+		} else {
+			log::warn("HID backend change forced although the release failed: {}", e);
+		}
 	}
 
 	std::shared_ptr<ch9329::Link> new_link;

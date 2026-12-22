@@ -79,6 +79,7 @@ void add_routes(http::Router &router)
 			auto at = static_cast<std::size_t>(i);
 			if (auto v = params->string("name" + std::to_string(i + 1), ok)) next.names[at] = *v;
 			if (auto v = params->boolean("enabled" + std::to_string(i + 1), ok)) next.channel_enabled[at] = *v;
+			if (auto v = params->string("color" + std::to_string(i + 1), ok)) next.colors[at] = *v;
 		}
 		if (!ok) return api::err(res, -1, "invalid arguments");
 		if (auto e = validate(next); !e.empty()) return api::err(res, -1, e);

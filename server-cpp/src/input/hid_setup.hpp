@@ -22,6 +22,9 @@
 namespace nkos::input::hid_setup {
 
 inline std::string config_file = "/etc/kvm/hid-backend.json";
+// The gadget controller's state file ("configured" when a computer has enumerated it); "" to find it under
+// /sys/class/udc. A variable for the checks.
+inline std::string udc_state_file;
 
 struct Config {
 	std::string backend = "gadget";  // "gadget" or "ch9329"

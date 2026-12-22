@@ -43,6 +43,8 @@ struct Config {
 	std::array<std::string, xh_hk4401::max_channels> names;  // "" for "Channel n"
 	// A channel with no computer on it is turned off: it is not offered and cannot be switched to.
 	std::array<bool, xh_hk4401::max_channels> channel_enabled{true, true, true, true, true, true, true, true};
+	// The colour of each channel's mark, "#rrggbb"; "" for the colour that goes with its number.
+	std::array<std::string, xh_hk4401::max_channels> colors;
 	int settle_min_ms = 500;       // no computer has its USB back sooner
 	int settle_timeout_ms = 6000;  // how long the new computer's USB is waited for
 	bool operator==(const Config &) const = default;
@@ -59,6 +61,8 @@ struct Hooks {
 	std::function<std::optional<bool>()> usb_ready;
 	// Whether the capture sees a picture: only shown, nothing waits for it.
 	std::function<std::optional<bool>()> video_signal;
+	// The switch's own buttons changed the channel (from previous, 0 when that was not known): for the journal.
+	std::function<void(int channel, int previous, const std::string &name)> changed_at_switch;
 	// The status changed (its JSON): for the pages.
 	std::function<void(const std::string &)> status_changed;
 };

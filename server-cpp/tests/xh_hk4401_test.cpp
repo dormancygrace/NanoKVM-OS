@@ -332,6 +332,8 @@ void switching(const std::string &sw_path, const std::string &chip_path)
 	std::atomic<int> notices{0};
 	hooks.revoke_input = [&] { revokes++; };
 	hooks.status_changed = [&](const std::string &) { notices++; };
+	std::atomic<int> by_hand{0};
+	hooks.changed_at_switch = [&](int channel, int previous, const std::string &name) { by_hand = channel * 100 + previous * 10 + (name == "Server B"); };
 	std::atomic<bool> usb_up{true};
 	hooks.usb_ready = [&]() -> std::optional<bool> { return usb_up.load(); };
 	config_file = root + "/kvm-switch.json";
@@ -356,6 +358,11 @@ void switching(const std::string &sw_path, const std::string &chip_path)
 	bad.names[0] = "a\nb";
 	CHECK(!apply(bad).empty());
 	bad = switch_config(sw_path);
+	bad.colors[1] = "blue";
+	CHECK(apply(bad) == "a channel colour is written as #rrggbb");
+	bad.colors[1] = "#12345g";
+	CHECK(!apply(bad).empty());
+	bad = switch_config(sw_path);
 	bad.device.channels = 3;
 	CHECK(apply(bad) == "the KVM switch has 2, 4 or 8 channels" && !current().enabled);
 	// A port that is another function's: named, nothing changes.
@@ -377,14 +384,17 @@ void switching(const std::string &sw_path, const std::string &chip_path)
 		off.device.channels = 2;
 		CHECK(apply(off).empty() && load().device.channels == 2);
 		CHECK(select(4) == "the KVM switch has channels 1 to 2");
-		CHECK(status_json().find("\"names\":[\"\",\"Server B\"],\"channelEnabled\":[true,true],\"channels\":2,") != std::string::npos);
+		CHECK(status_json().find("\"names\":[\"\",\"Server B\"],\"channelEnabled\":[true,true],\"colors\":[\"\",\"\"],\"manual\":null,\"channels\":2,") != std::string::npos);
 		CHECK(unit.with([&] { return unit.commands; }) == 0);
 		fs::remove(config_file);
 		start();
 	}
 	auto c = switch_config(sw_path);
 	c.names[1] = "Server B";
+	c.colors[0] = "#A1b2C3";
 	CHECK(apply(c).empty());
+	CHECK(load().colors[0] == "#A1b2C3" && status_json().find("\"colors\":[\"#A1b2C3\",\"\",\"\",\"\"]") != std::string::npos);
+	CHECK(status_json().find("\"manual\":null") != std::string::npos);
 	CHECK(fs::exists(config_file) && load().names[1] == "Server B" && load().enabled);
 	CHECK(system::serial_ports::owner(sw_path) == xh::owner_name);
 	CHECK(eventually([&] { return status_json().find("\"link\":\"online\"") != std::string::npos; }));
@@ -411,6 +421,9 @@ void switching(const std::string &sw_path, const std::string &chip_path)
 	CHECK(eventually([&] { return status_json().find("\"channel\":2") != std::string::npos; }));
 	CHECK(eventually([&] { return !hid::input_blocked(); }));
 	CHECK(eventually([&] { return status_json().find("\"switching\":\"\"") != std::string::npos; }));
+	// The pages and the journal are told that it was the switch's own button, and which channel it left.
+	CHECK(status_json().find("\"manual\":{\"channel\":2,\"previous\":3,\"at\":\"2") != std::string::npos, status_json());
+	CHECK(by_hand == 231, std::to_string(by_hand));
 	CHECK(keyboard(lane, key(6)).wait() == O::written);
 	CHECK(keyboard(lane, Bytes(8, 0)).wait() == O::written);
 
@@ -423,6 +436,8 @@ void switching(const std::string &sw_path, const std::string &chip_path)
 		CHECK(late.wait() == O::refused);
 		CHECK(sw.get().empty());
 		CHECK(unit.active() == 1);
+		// A change asked for here: the one made by hand is no longer the news.
+		CHECK(status_json().find("\"manual\":null") != std::string::npos);
 		unit.with([&] { unit.apply_delay_ms = 0; });
 		// Two switches at once: the second is told so.
 		unit.with([&] { unit.apply_delay_ms = 300; });

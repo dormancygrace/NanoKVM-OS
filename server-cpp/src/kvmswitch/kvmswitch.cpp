@@ -9,7 +9,10 @@
 
 #include <glaze/glaze.hpp>
 
+#include <algorithm>
+#include <cctype>
 #include <cerrno>
+#include <chrono>
 #include <cstring>
 #include <dirent.h>
 #include <format>
@@ -32,6 +35,11 @@ Config in_force;
 std::shared_ptr<xh_hk4401::Device> device;
 std::string phase;         // "", "releasing", "switching", "settling"
 std::string last_warning;
+// What the page says of a change made at the switch itself, until the next one asked for here.
+int last_channel = 0;      // the channel last known to be connected, 0: none
+int manual_channel = 0;    // the channel the switch's own buttons chose, 0: the last change was not theirs
+int manual_previous = 0;
+std::string manual_at;     // when, UTC
 
 struct Saved {
 	bool enabled = false;
@@ -41,6 +49,7 @@ struct Saved {
 	std::array<std::string, xh_hk4401::max_channels> names;
 	int channels = xh_hk4401::default_channels;
 	std::array<bool, xh_hk4401::max_channels> channelEnabled{true, true, true, true, true, true, true, true};
+	std::array<std::string, xh_hk4401::max_channels> colors;
 	int confirmTimeoutMs = 3000;
 	int settleMinMs = 500;
 	int settleTimeoutMs = 6000;
@@ -48,7 +57,7 @@ struct Saved {
 
 std::string to_json(const Config &c)
 {
-	Saved s{c.enabled, c.device.device, c.device.variant, c.device.baud, c.names, c.device.channels, c.channel_enabled, c.device.confirm_timeout_ms, c.settle_min_ms, c.settle_timeout_ms};
+	Saved s{c.enabled, c.device.device, c.device.variant, c.device.baud, c.names, c.device.channels, c.channel_enabled, c.colors, c.device.confirm_timeout_ms, c.settle_min_ms, c.settle_timeout_ms};
 	std::string out;
 	(void)glz::write<glz::opts{.prettify = true}>(s, out);
 	return out + "\n";
@@ -157,6 +166,21 @@ void changed_at_switch(int channel, bool initial)
 	if (!busy) return;
 	Config c = current();
 	log::info("XH-HK4401: channel {} {}", channel, initial ? "is active" : "was selected at the switch");
+	int previous = 0;
+	{
+		std::lock_guard lock(state_mutex);
+		previous = last_channel;
+		last_channel = channel;
+		if (!initial) {
+			manual_channel = channel;
+			manual_previous = previous;
+			manual_at = std::format("{:%FT%TZ}", std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now()));
+		}
+	}
+	if (!initial && hooks.changed_at_switch) {
+		auto at = static_cast<std::size_t>(channel - 1);
+		hooks.changed_at_switch(channel, previous, at < c.names.size() ? c.names[at] : std::string());
+	}
 	InputPause pause("the computer was switched");
 	// What the old computer holds cannot be released any more; nothing known of it applies to this one.
 	hid::forget_target();
@@ -201,6 +225,12 @@ std::string validate(const Config &c)
 		for (unsigned char ch : name)
 			if (ch < 0x20 || ch == 0x7f) return "a channel name has no control characters";
 	}
+	for (const auto &color : c.colors) {
+		if (color.empty()) continue;
+		if (color.size() != 7 || color[0] != '#' ||
+		    !std::all_of(color.begin() + 1, color.end(), [](unsigned char ch) { return std::isxdigit(ch) != 0; }))
+			return "a channel colour is written as #rrggbb";
+	}
 	if (c.settle_min_ms < 0 || c.settle_min_ms > 10000) return "the least settling time is 0 to 10000 ms";
 	if (c.settle_timeout_ms < c.settle_min_ms || c.settle_timeout_ms > 60000) return "the settling limit is the least settling time to 60000 ms";
 	// A switch that is off need not have usable settings yet, but what is saved is checked all the same.
@@ -227,6 +257,7 @@ Config load(std::string *error)
 	c.names = s.names;
 	c.device.channels = s.channels;
 	c.channel_enabled = s.channelEnabled;
+	c.colors = s.colors;
 	c.settle_min_ms = s.settleMinMs;
 	c.settle_timeout_ms = s.settleTimeoutMs;
 	if (auto e = validate(c); !e.empty()) {
@@ -346,6 +377,12 @@ std::string select(int channel, bool force, Outcome *outcome)
 	auto result = d->select(channel, error);
 	if (result == xh_hk4401::Result::not_sent) return error;
 	out.switched = true;
+	{
+		// Asked for here: what the switch's buttons did before is no longer the news.
+		std::lock_guard lock(state_mutex);
+		last_channel = channel;
+		manual_channel = 0;
+	}
 	out.confirmed = result == xh_hk4401::Result::confirmed;
 	// From here the computer is another one, or not known to be the same.
 	hid::forget_target();
@@ -370,9 +407,11 @@ std::string status_json()
 {
 	Config c;
 	std::shared_ptr<xh_hk4401::Device> d;
-	std::string now, warning;
+	std::string now, warning, manual = "null";
 	{
 		std::lock_guard lock(state_mutex);
+		if (manual_channel)
+			manual = std::format(R"({{"channel":{},"previous":{},"at":"{}"}})", manual_channel, manual_previous, manual_at);
 		c = in_force;
 		d = device;
 		now = phase;
@@ -385,20 +424,21 @@ std::string status_json()
 	};
 	xh_hk4401::Status s;
 	if (d) s = d->status();
-	std::string names, enabled;
+	std::string names, enabled, colors;
 	for (int i = 0; i < c.device.channels; i++) {
 		auto at = static_cast<std::size_t>(i);
 		names += (i ? "," : "") + quote(c.names[at]);
 		enabled += std::string(i ? "," : "") + (c.channel_enabled[at] ? "true" : "false");
+		colors += (i ? "," : "") + quote(c.colors[at]);
 	}
 	std::string video = "null";
 	if (hooks.video_signal)
 		if (auto v = hooks.video_signal()) video = *v ? "true" : "false";
 	return std::format(R"({{"enabled":{},"device":{},"variant":{},"baud":{},"confirmTimeoutMs":{},"settleMinMs":{},"settleTimeoutMs":{},)"
-	                   R"("names":[{}],"channelEnabled":[{}],"channels":{},"link":{},"lastError":{},"channel":{},"confirmed":{},"requested":{},"switching":{},)"
+	                   R"("names":[{}],"channelEnabled":[{}],"colors":[{}],"manual":{},"channels":{},"link":{},"lastError":{},"channel":{},"confirmed":{},"requested":{},"switching":{},)"
 	                   R"("warning":{},"confirms":{},"videoSignal":{}}})",
 	                   c.enabled, quote(c.device.device), c.device.variant, c.device.baud, c.device.confirm_timeout_ms, c.settle_min_ms,
-	                   c.settle_timeout_ms, names, enabled, c.device.channels, quote(xh_hk4401::link_name(s.link)), quote(s.last_error),
+	                   c.settle_timeout_ms, names, enabled, colors, manual, c.device.channels, quote(xh_hk4401::link_name(s.link)), quote(s.last_error),
 	                   s.channel, s.confirmed, s.requested, quote(now), quote(warning),
 	                   xh_hk4401::reports_periodically(static_cast<xh_hk4401::Variant>(c.device.variant)), video);
 }

@@ -342,6 +342,10 @@ int main(int argc, char **argv)
 		input::hid_setup::start();
 		kvmswitch::hooks.revoke_input = [] { input::ws::revoke_all_input(); };
 		kvmswitch::hooks.status_changed = [](const std::string &json) { input::ws::publish("kvm-switch", json); };
+		kvmswitch::hooks.changed_at_switch = [](int channel, int previous, const std::string &name) {
+			system::journal::action("action.kvm-switch-manual",
+			                        {{"channel", std::to_string(channel)}, {"previous", previous ? std::to_string(previous) : "?"}, {"name", name}}, "");
+		};
 		kvmswitch::start();
 		ai::start();
 		input::jiggler::start();

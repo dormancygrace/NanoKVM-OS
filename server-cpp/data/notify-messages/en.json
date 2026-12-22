@@ -23,6 +23,7 @@
   "action.button": { "title": "Button pressed", "body": "{actor} pressed the {button} button for {seconds} s." },
   "action.media-inserted": { "title": "Image mounted", "body": "{actor} put {image} into the virtual drive." },
   "action.media-ejected": { "title": "Image ejected", "body": "{actor} took the image out of the virtual drive." },
+  "action.kvm-switch-manual": { "title": "KVM switch changed by hand", "body": "The channel was changed at the switch itself: now {channel} {name}, was {previous}." },
   "journal.dropped": { "title": "Events not recorded", "body": "{count} events were left out: more than the journal takes in a minute." },
   "watchdog.agent-silent": { "title": "Sensors agent silent", "body": "The host's sensors agent has sent nothing for {minutes} min, but the host answers on the USB network: the agent stopped. Nothing was done." },
   "watchdog.host-silent": { "title": "Host does not respond", "body": "The host's sensors agent has sent nothing for {minutes} min and the host does not answer on the USB network. Nothing was pressed: the watchdog is set to notify." },

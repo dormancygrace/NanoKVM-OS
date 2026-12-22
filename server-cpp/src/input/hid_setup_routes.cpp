@@ -38,7 +38,10 @@ void add_routes(http::Router &router)
 		loop::blocking([id = req.id, next, force, user = req.auth ? req.auth->username : std::string()] {
 			std::string error = apply(next, force);
 			if (error.empty()) log::info("HID backend set to {} by {}", next.backend, user);
+			// With the ports, as the read gives them: who has which changed with the transport.
 			std::string status = status_json();
+			status.pop_back();
+			status += ",\"ports\":" + system::serial_ports::list_json() + "}";
 			loop::post([id, error, status] {
 				http::Response out;
 				// -4: a conflict or a refusal the administrator can act on (the text says what).

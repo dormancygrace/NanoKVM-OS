@@ -10,10 +10,20 @@ index ef76eee..5b85c9d 100644
  		rotate = <0>;
  		fps = <90>;
  		dc-gpios = <&gpio1 11 GPIO_ACTIVE_HIGH>;
-@@ -499,6 +500,10 @@
+@@ -499,6 +500,20 @@
  	};
  };
  
++&spi2 {
++	dmas = <&pdma 12>, <&pdma 13>;
++	dma-names = "tx", "rx";
++};
++
++&i2s_slv0 {
++	dmas = <&pdma 17>;
++	dma-names = "rx";
++};
++
 +&pdma {
 +	status = "okay";
 +};
@@ -25,7 +35,7 @@ diff --git a/arch/arm64/boot/dts/axera/ax630c.dtsi b/arch/arm64/boot/dts/axera/a
 index 1dee6a9..7d134cf 100644
 --- a/arch/arm64/boot/dts/axera/ax630c.dtsi
 +++ b/arch/arm64/boot/dts/axera/ax630c.dtsi
-@@ -1286,12 +1286,12 @@
+@@ -1286,12 +1286,10 @@
  		 * source mux's index 3 is cited rather than guessed
  		 * (pkgs/kernel-mainline/tree/drivers/clk/axera/clk-ax630c-tables.c).
  		 *
@@ -37,12 +47,10 @@ index 1dee6a9..7d134cf 100644
 +		 * still go through the FIFO.
  		 */
  		spi2: spi@6072000 {
-+			dmas = <&pdma 12>, <&pdma 13>;
-+			dma-names = "tx", "rx";
  			compatible = "snps,dw-apb-ssi";
  			reg = <0x0 0x6072000 0x0 0x400>;
  			interrupts = <GIC_SPI 153 IRQ_TYPE_LEVEL_HIGH>;
-@@ -1368,14 +1368,7 @@
+@@ -1368,14 +1366,7 @@
  
  		/*
  		 * I2S slave 0 (#84) -- the HDMI audio the LT6911UXC recovers
@@ -58,15 +66,6 @@ index 1dee6a9..7d134cf 100644
  		 *
  		 * THREE INTEGRATION FACTS the stock driver has no way to know,
  		 * each an optional property added by patch 0003:
-@@ -1409,6 +1402,8 @@
- 		 * nobody has tested.
- 		 */
- 		i2s_slv0: i2s@6051000 {
-+			dmas = <&pdma 17>;
-+			dma-names = "rx";
- 			compatible = "snps,designware-i2s";
- 			reg = <0x0 0x6051000 0x0 0x400>;
- 			interrupts = <GIC_SPI 145 IRQ_TYPE_LEVEL_HIGH>;
 diff --git a/drivers/dma/Kconfig b/drivers/dma/Kconfig
 index ae6a682..2621579 100644
 --- a/drivers/dma/Kconfig
@@ -103,7 +102,7 @@ new file mode 100644
 index 0000000..36fa288
 --- /dev/null
 +++ b/drivers/dma/axera-pdma.c
-@@ -0,0 +1,461 @@
+@@ -0,0 +1,465 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/* AX620E peripheral DMA. Each assigned request owns one physical channel. */
 +#include <linux/bitfield.h>
@@ -243,7 +242,8 @@ index 0000000..36fa288
 +		    len > UINT_MAX - tx->bytes)
 +			goto fail;
 +		mem = 1U << __ffs(addr | len | bytes | 8);
-+		rd = rx ? width : mem;
++		/* Keep TX byte order independent of the PDMA width converter. */
++		rd = width;
 +		wr = rx ? mem : width;
 +		control = OUTSTANDING | FIELD_PREP(WRITE_SIZE, ilog2(wr)) |
 +			  FIELD_PREP(READ_SIZE, ilog2(rd)) |
@@ -395,6 +395,7 @@ index 0000000..36fa288
 +
 +	spin_lock_irqsave(&c->vc.lock, flags);
 +	result = dma_cookie_status(chan, cookie, state);
++	/* Only cyclic descriptors report progress. SPI gets whole-transfer residue. */
 +	if (state && result == DMA_IN_PROGRESS && c->running &&
 +	    c->running->vd.tx.cookie == cookie)
 +		dma_set_residue(state, c->running->bytes - c->running->pos);
@@ -430,6 +431,8 @@ index 0000000..36fa288
 +			vchan_cookie_complete(&tx->vd);
 +			start_next(c);
 +		} else if (tx && (events & PERIOD) && tx->period) {
++			/* Assumes one IRQ per period. Coalesced PERIOD bits cannot
++			 * tell us how many links the hardware consumed. */
 +			tx->pos += tx->period;
 +			if (tx->pos == tx->bytes)
 +				tx->pos = 0;

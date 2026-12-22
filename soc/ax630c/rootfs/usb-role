@@ -37,8 +37,9 @@ while [ "$n" -lt 50 ]; do
             for bus in /sys/bus/platform/devices/xhci-hcd.*/usb*/busnum; do
                 [ -f "$bus" ] || continue
                 # Pro uses devtmpfs without a userspace hotplug agent.
-                # Load camera and audio drivers before reporting Host ready.
-                modprobe uvcvideo && modprobe snd-usb-audio || exit 1
+                # Camera and audio are optional on older kernels.
+                modprobe uvcvideo || echo "USB mode: uvcvideo not loaded" >&2
+                modprobe snd-usb-audio || echo "USB mode: snd-usb-audio not loaded" >&2
                 exit 0
             done
         fi

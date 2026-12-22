@@ -9,7 +9,7 @@ import { Link } from 'react-router-dom';
 import { getScreenPreview, type ScreenPreview as Preview } from '@/api/vm.ts';
 import { colorOf, manualChangeText, shownChannel, useKvmSwitch } from '@/lib/kvm-switch.ts';
 import { pollWhileVisible } from '@/lib/visible-poll.ts';
-import { captureReadyAtom, isHdmiEnabledAtom } from '@/jotai/screen.ts';
+import { captureOffAtom, captureReadyAtom, isHdmiEnabledAtom } from '@/jotai/screen.ts';
 import { KvmChannelBadge } from '@/components/kvm-channel-badge.tsx';
 import { Panel } from '@/components/ui/settings.tsx';
 
@@ -21,12 +21,15 @@ const soon = 1500;
 // The host screen as a small still picture. A click opens the remote screen
 // with its controls; the picture itself starts no video session. With the
 // capture off there is no screen to show, and no panel: the capture is
-// switched on the status page and in the video settings.
+// switched on the status page and in the video settings. Nor is there one
+// while the device has not answered yet and the capture was off the last
+// time: it would show for a second and go.
 export const ScreenPreview = ({ className }: { className?: string }) => {
   const { t } = useTranslation();
   const tr = (key: string) => t(`overview.screen.${key}`);
   const enabled = useAtomValue(isHdmiEnabledAtom);
   const ready = useAtomValue(captureReadyAtom);
+  const off = useAtomValue(captureOffAtom);
   const [preview, setPreview] = useState<Preview>();
   // the last request for a picture failed: the one shown may be out of date
   const [stale, setStale] = useState(false);
@@ -97,7 +100,7 @@ export const ScreenPreview = ({ className }: { className?: string }) => {
         ? ''
         : tr(preview.state === 'no-signal' ? 'noSignal' : 'unavailable');
 
-  if (ready && !enabled) return null;
+  if (off) return null;
 
   return (
     <Panel className={clsx('flex flex-col gap-3', className)}>
@@ -152,9 +155,7 @@ export const ScreenPreview = ({ className }: { className?: string }) => {
 // on still gets to it.
 export const ScreenButton = () => {
   const { t } = useTranslation();
-  const enabled = useAtomValue(isHdmiEnabledAtom);
-  const ready = useAtomValue(captureReadyAtom);
-  const off = ready && !enabled;
+  const off = useAtomValue(captureOffAtom);
   return (
     <Link to="/screen" className="w-full no-underline">
       <Button

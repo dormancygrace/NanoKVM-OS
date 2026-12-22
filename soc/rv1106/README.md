@@ -1,19 +1,22 @@
 # RV1106 (Luckfox PicoKVM Lite)
 
 > [!WARNING]
-> Nothing here has run on a board yet. The kernel builds and its device tree
-> compiles. Booting, Ethernet, USB and every other device are untested.
+> Nothing here has run on a board yet. The kernel and the boot loader build.
+> Booting, Ethernet, USB and every other device are untested.
 
 The Luckfox PicoKVM Lite and PicoKVM Base Lite are built on the Rockchip
 RV1106G3 (one Cortex-A7, 256 MiB of DDR3L in the package). They have no eMMC
 and boot from the microSD card. A Toshiba TC358743 receives HDMI over MIPI
-CSI-2, up to 1920×1080 at 60 Hz. This directory holds the mainline kernel for
-the board.
+CSI-2, up to 1920×1080 at 60 Hz. This directory holds the mainline kernel and
+the boot loader for the board.
 
 | Path | Contents |
 |---|---|
 | `kernel/` | Patches for the [pinned Linux kernel](../../platform/sources.lock) (applied after `platform/kernel/`) and the kernel `config` |
 | `build-kernel.sh` | Builds `zImage`, `Image`, the dtb, the modules and `boot.img` |
+| `uboot/` | Patches for the [pinned U-Boot](../../platform/sources.lock): the RV1106 and the board |
+| `build-uboot.sh` | Builds the SPL and U-Boot and packs the boot loader image |
+| `sources.lock` | Pins Rockchip's DDR initialisation binary |
 | `tools/mkfit.py` | Packs `boot.img` |
 
 ## Kernel
@@ -33,7 +36,9 @@ SARADC. The patches add what a KVM needs on top:
 - `0004` adds `rv1106.dtsi`, the pin groups and
   `rv1106g3-luckfox-picokvm-lite.dts`. The SoC nodes are those of Rockchip's
   5.10 tree that have a mainline driver and binding. The board's pins come
-  from Luckfox's `rv1106g-luckfox-pico-kvm.dts`.
+  from Luckfox's `rv1106g-luckfox-pico-kvm.dts`. Each GPIO bank names the
+  block of IO registers of its pins in `rockchip,grf`, which the mainline
+  pin controller requires.
 - `0005` adds the RV1106 to the Innosilicon CSI-2 D-PHY driver: the RK3568's
   PHY with its control bits in the VI block of the GRF, a GRF bit that hands
   the lanes to the MIPI host and a register that selects MIPI on the lanes'
@@ -67,12 +72,76 @@ SoCs: put its `clang`, `ld.lld` and `llvm-*` first in `PATH`, then the LLVM
 release it is built on. It changes the RISC-V and AArch64 code generators;
 the ARM one is the release's. `kernel/config` is the configuration that
 compiler resolves, and the script fails if `olddefconfig` changes a line of
-it. CI builds the kernel in the `PicoKVM Lite kernel` job.
+it. CI builds the kernel and U-Boot in the `PicoKVM Lite kernel and U-Boot`
+job.
 
-## Booting
+## Boot loader
 
-The first boots use the loader that is on a stock card: Rockchip's DDR blob,
-SPL and Luckfox's U-Boot stay, and only the kernel is replaced. That U-Boot
+U-Boot is the pinned mainline release with the patches in `uboot/`, built
+with nanokvm-llvm like the kernel (U-Boot has clang call the assembler of
+`binutils-arm-linux-gnueabihf`). Mainline has no RV1106, so the patches add
+it on the pattern of the RK3506:
+
+- `0001` is Rockchip's clock driver on mainline's clock and reset interfaces.
+- `0002` is the pin controller, with the per-bank IO registers of the Linux
+  binding.
+- `0003` reports the memory size: what the DDR binary leaves in `OS_REG2` of
+  the PMU GRF, or a measurement if that is not 64 to 256 MiB. Where the
+  binary leaves the size is an assumption.
+- `0004` is the SoC: the boot image header for `mkimage`, the SPL's start-up
+  (firewalls open, watchdog reset armed, as in Rockchip's SPL), the timer and
+  the memory layout.
+- `0005` is the board. Its device tree is the kernel's: `build-uboot.sh`
+  takes `rv1106*.dts*` from the kernel patches, and the patch adds the
+  `-u-boot.dtsi` files that mark what the SPL needs.
+
+```sh
+soc/rv1106/build-uboot.sh -o /abs/path/out
+```
+
+The boot ROM first runs a program that sets up the memory controller, from
+the SoC's SRAM, and then loads the SPL into the memory. That first program
+is Rockchip's DDR initialisation binary, `rv1106_ddr_924MHz_v1.15.bin`, the
+release the board ships with. Rockchip publishes no source for it. It is
+the only part of the boot chain that is not built here: `sources.lock` pins
+it by SHA-256, the script downloads it and it is not in this repository. The
+SPL, U-Boot and everything after them are built from source. There is no
+trusted firmware: Linux starts in the secure state, and Rockchip's OP-TEE
+binary of the stock card is not used. An open DDR initialisation is a
+separate step, and needs a board with a serial console.
+
+| Sector | Offset | What |
+|---|---|---|
+| 64 | 32 KiB | `idbloader.img`: the boot ROM's header, the DDR binary, the SPL |
+| 16384 | 8 MiB | `u-boot.img`: U-Boot and its device tree, a FIT |
+| 32768 | 16 MiB | The first partition |
+
+`u-boot-rockchip.bin` is the first two with the gap between them:
+
+```sh
+dd if=u-boot-rockchip.bin of=/dev/sdX bs=512 seek=64 conv=fsync
+```
+
+U-Boot then looks for `extlinux/extlinux.conf` on the card's partitions
+(`bootflow scan`), in `/` and in `/boot`, on FAT or ext4. For this kernel:
+
+```
+default nkos
+label nkos
+    kernel /zImage
+    fdt /rv1106g3-luckfox-picokvm-lite.dtb
+    append root=/dev/mmcblk1p2 rootwait console=ttyS2,115200
+```
+
+It loads the `zImage` at 32 MiB and the device tree at 30 MiB; the kernel
+unpacks itself to 0x8000. The layout of the whole card comes with the root
+file system.
+
+## Booting with the stock loader
+
+A stock card's loader (Rockchip's DDR binary and SPL, Luckfox's U-Boot) can
+start the same kernel, which tells a fault of the kernel from a fault of
+the boot loader. That U-Boot
 reads a FIT with external data from the `boot_a` partition, 2 MiB into the
 card (`boot_b` at 34 MiB), and takes the partitions and the root device from
 its environment at the start of the card. `boot.img` is such a FIT with the
@@ -97,7 +166,7 @@ Read from Luckfox's U-Boot sources, not tried:
 
 | What | Where |
 |---|---|
-| Luckfox's SDK: Linux 5.10, U-Boot, the board's dts and defconfig | [luckfox-eng29/luckfox-pico](https://github.com/luckfox-eng29/luckfox-pico), branch `kvm-develop` |
+| Luckfox's SDK: Linux 5.10, U-Boot, the DDR binary, the board's dts and defconfig | [luckfox-eng29/luckfox-pico](https://github.com/luckfox-eng29/luckfox-pico), branch `kvm-develop` |
 | Luckfox's video daemon (Rockit `RK_MPI_VENC`) | [luckfox-eng29/kvm_video](https://github.com/luckfox-eng29/kvm_video) |
 | Luckfox's application, a JetKVM fork: GPIO and LED numbers | [LuckfoxTECH/kvm](https://github.com/LuckfoxTECH/kvm) |
 | JetKVM's system for the same SoC and receiver | [jetkvm/rv1106-system](https://github.com/jetkvm/rv1106-system) |
@@ -113,8 +182,11 @@ published as binaries and assembly only. NanoKVM OS uses neither.
 - [ ] First boot to the serial console
 - [ ] microSD, Ethernet, USB gadget, I2C, LEDs, watchdog on hardware
 - [x] `boot.img` for the stock U-Boot (not tried)
-- [ ] An own boot chain: the DDR initialisation blob, SPL and U-Boot for the
-      SD card, and the layout of the card
+- [x] SPL and U-Boot build with nanokvm-llvm, reproducibly, and pack into a
+      boot loader image with Rockchip's DDR binary
+- [ ] The SPL and U-Boot start on hardware
+- [ ] An open DDR initialisation in place of Rockchip's binary
+- [ ] The layout of the whole card
 - [ ] armv7 build of NanoKVM-Server and the Alpine root file system
 - [x] Capture path compiles: TC358743, CSI-2 D-PHY, CSI-2 host, `rkcif`
 - [ ] A frame from the TC358743 on hardware
@@ -138,6 +210,9 @@ Known gaps in what is here:
   pull resistor wrong), so the driver polls the bridge.
 - Luckfox's code also names the RK628 as a receiver. Only the TC358743 is
   described.
+- Linux starts in the secure state, without PSCI or a trusted firmware.
+- U-Boot has no Ethernet or USB driver for this SoC: it boots from the card
+  only.
 - No OTP, TRNG, crypto engine, thermal sensor, RTC or CPU frequency scaling:
   mainline has no RV1106 driver for them. The CPU runs at the rate the CRU
   node sets.

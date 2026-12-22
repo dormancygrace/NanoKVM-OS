@@ -1,0 +1,74 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 20:00:00 +0000
+Subject: [PATCH] ram: rockchip: add the RV1106
+
+The memory is in the package and Rockchip's DDR binary sets it up, as
+the TPL. This reads the size it leaves in OS_REG2 and measures the
+memory when that is not a size the chip comes with.
+---
+ drivers/ram/rockchip/Makefile       |  1 +
+ drivers/ram/rockchip/sdram_rv1106.c | 43 +++++++++++++++++++++++++++++
+ 2 files changed, 44 insertions(+)
+ create mode 100644 drivers/ram/rockchip/sdram_rv1106.c
+
+diff --git a/drivers/ram/rockchip/Makefile b/drivers/ram/rockchip/Makefile
+index 27921ae4..124ad9ae 100644
+--- a/drivers/ram/rockchip/Makefile
++++ b/drivers/ram/rockchip/Makefile
+@@ -18,5 +18,6 @@ obj-$(CONFIG_ROCKCHIP_RK3528) += sdram_rk3528.o
+ obj-$(CONFIG_ROCKCHIP_RK3568) += sdram_rk3568.o
+ obj-$(CONFIG_ROCKCHIP_RK3576) += sdram_rk3576.o
+ obj-$(CONFIG_ROCKCHIP_RK3588) += sdram_rk3588.o
++obj-$(CONFIG_ROCKCHIP_RV1106) += sdram_rv1106.o
+ obj-$(CONFIG_ROCKCHIP_RV1126) += sdram_rv1126.o sdram_pctl_px30.o
+ obj-$(CONFIG_ROCKCHIP_SDRAM_COMMON) += sdram_common.o
+diff --git a/drivers/ram/rockchip/sdram_rv1106.c b/drivers/ram/rockchip/sdram_rv1106.c
+new file mode 100644
+index 00000000..439d301b
+--- /dev/null
++++ b/drivers/ram/rockchip/sdram_rv1106.c
+@@ -0,0 +1,43 @@
++// SPDX-License-Identifier: GPL-2.0-or-later
++// Copyright Contributors to the U-Boot project.
++
++#include <dm.h>
++#include <init.h>
++#include <ram.h>
++#include <asm/arch-rockchip/sdram.h>
++#include <linux/sizes.h>
++
++/* The DDR initialisation binary describes the memory in OS_REG2 */
++#define PMUGRF_BASE			0xff020000
++#define OS_REG2_REG			0x208
++
++static int rv1106_dmc_get_info(struct udevice *dev, struct ram_info *info)
++{
++	info->base = CFG_SYS_SDRAM_BASE;
++	info->size = rockchip_sdram_size(PMUGRF_BASE + OS_REG2_REG);
++
++	/*
++	 * The memory is in the package: 64 MiB to 256 MiB. Measure it should
++	 * the register not describe one of those.
++	 */
++	if (info->size < SZ_64M || info->size > SZ_256M)
++		info->size = get_ram_size((void *)CFG_SYS_SDRAM_BASE, SZ_256M);
++
++	return 0;
++}
++
++static struct ram_ops rv1106_dmc_ops = {
++	.get_info = rv1106_dmc_get_info,
++};
++
++static const struct udevice_id rv1106_dmc_ids[] = {
++	{ .compatible = "rockchip,rv1106-dmc" },
++	{ }
++};
++
++U_BOOT_DRIVER(rockchip_rv1106_dmc) = {
++	.name = "rockchip_rv1106_dmc",
++	.id = UCLASS_RAM,
++	.of_match = rv1106_dmc_ids,
++	.ops = &rv1106_dmc_ops,
++};

@@ -1,0 +1,257 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 20:00:00 +0000
+Subject: [PATCH] pinctrl: rockchip: add the RV1106
+
+Each GPIO bank has a block of IO registers of its own, which its node
+names in rockchip,grf, as the Linux binding has it.
+---
+ drivers/pinctrl/rockchip/Makefile         |   1 +
+ drivers/pinctrl/rockchip/pinctrl-rv1106.c | 227 ++++++++++++++++++++++
+ 2 files changed, 228 insertions(+)
+ create mode 100644 drivers/pinctrl/rockchip/pinctrl-rv1106.c
+
+diff --git a/drivers/pinctrl/rockchip/Makefile b/drivers/pinctrl/rockchip/Makefile
+index 0405df12..56d8a2ea 100644
+--- a/drivers/pinctrl/rockchip/Makefile
++++ b/drivers/pinctrl/rockchip/Makefile
+@@ -19,5 +19,6 @@ obj-$(CONFIG_ROCKCHIP_RK3528) += pinctrl-rk3528.o
+ obj-$(CONFIG_ROCKCHIP_RK3568) += pinctrl-rk3568.o
+ obj-$(CONFIG_ROCKCHIP_RK3576) += pinctrl-rk3576.o
+ obj-$(CONFIG_ROCKCHIP_RK3588) += pinctrl-rk3588.o
++obj-$(CONFIG_ROCKCHIP_RV1106) += pinctrl-rv1106.o
+ obj-$(CONFIG_ROCKCHIP_RV1108) += pinctrl-rv1108.o
+ obj-$(CONFIG_ROCKCHIP_RV1126) += pinctrl-rv1126.o
+diff --git a/drivers/pinctrl/rockchip/pinctrl-rv1106.c b/drivers/pinctrl/rockchip/pinctrl-rv1106.c
+new file mode 100644
+index 00000000..83ce7134
+--- /dev/null
++++ b/drivers/pinctrl/rockchip/pinctrl-rv1106.c
+@@ -0,0 +1,227 @@
++// SPDX-License-Identifier: GPL-2.0+
++/*
++ * (C) Copyright 2022 Rockchip Electronics Co., Ltd
++ *
++ * The pins of each GPIO bank have a block of IO registers of their own, which
++ * the bank's node names in rockchip,grf, as in Linux.
++ */
++
++#include <dm.h>
++#include <log.h>
++#include <dm/ofnode.h>
++#include <dm/pinctrl.h>
++#include <regmap.h>
++#include <syscon.h>
++#include <linux/bitops.h>
++#include <linux/err.h>
++
++#include "pinctrl-rockchip.h"
++
++#define RV1106_NR_BANKS			5
++
++#define RV1106_DRV_BITS_PER_PIN		8
++#define RV1106_DRV_PINS_PER_REG		2
++#define RV1106_PULL_BITS_PER_PIN	2
++#define RV1106_PULL_PINS_PER_REG	8
++#define RV1106_SMT_BITS_PER_PIN		1
++#define RV1106_SMT_PINS_PER_REG		8
++
++/* Offsets in the block of each bank */
++static const int rv1106_mux_offsets[] = { 0x0, 0x0, 0x20, 0x40, 0x0 };
++static const int rv1106_drv_offsets[] = { 0x10, 0x80, 0xc0, 0x100, 0x20 };
++static const int rv1106_pull_offsets[] = { 0x38, 0x1c0, 0x1d0, 0x1e0, 0x70 };
++static const int rv1106_smt_offsets[] = { 0x40, 0x280, 0x290, 0x2a0, 0xa0 };
++
++static struct regmap *rv1106_ioc[RV1106_NR_BANKS];
++
++static struct regmap *rv1106_bank_regmap(struct rockchip_pin_bank *bank)
++{
++	if (bank->bank_num >= RV1106_NR_BANKS)
++		return NULL;
++
++	return rv1106_ioc[bank->bank_num];
++}
++
++static int rv1106_write(struct rockchip_pin_bank *bank, int reg, u8 bit,
++			u32 mask, u32 val)
++{
++	struct regmap *regmap = rv1106_bank_regmap(bank);
++
++	if (!regmap)
++		return -EINVAL;
++
++	/* The upper half of a register enables the write to the lower half */
++	return regmap_write(regmap, reg,
++			    (mask << (bit + 16)) | ((val & mask) << bit));
++}
++
++static int rv1106_set_mux(struct rockchip_pin_bank *bank, int pin, int mux)
++{
++	int reg;
++
++	debug("setting mux of GPIO%d-%d to %d\n", bank->bank_num, pin, mux);
++
++	if (bank->bank_num >= RV1106_NR_BANKS)
++		return -EINVAL;
++
++	reg = rv1106_mux_offsets[bank->bank_num] + (pin / 4) * 4;
++
++	return rv1106_write(bank, reg, (pin % 4) * 4, 0xf, mux);
++}
++
++static int rv1106_set_drive(struct rockchip_pin_bank *bank,
++			    int pin_num, int strength)
++{
++	int reg;
++	u8 bit;
++
++	if (bank->bank_num >= RV1106_NR_BANKS)
++		return -EINVAL;
++
++	/* Only pins 0-6 of GPIO0 have drive-strength registers */
++	if (bank->bank_num == 0 && pin_num > 6)
++		return -ENOTSUPP;
++
++	if (strength < 0 || strength > 7)
++		return -EINVAL;
++
++	reg = rv1106_drv_offsets[bank->bank_num];
++	reg += (pin_num / RV1106_DRV_PINS_PER_REG) * 4;
++	bit = (pin_num % RV1106_DRV_PINS_PER_REG) * RV1106_DRV_BITS_PER_PIN;
++
++	return rv1106_write(bank, reg, bit, BIT(RV1106_DRV_BITS_PER_PIN) - 1,
++			    BIT(strength + 1) - 1);
++}
++
++static int rv1106_set_pull(struct rockchip_pin_bank *bank,
++			   int pin_num, int pull)
++{
++	int reg, ret;
++	u8 bit;
++
++	if (pull == PIN_CONFIG_BIAS_PULL_PIN_DEFAULT)
++		return -EOPNOTSUPP;
++
++	if (bank->bank_num >= RV1106_NR_BANKS)
++		return -EINVAL;
++
++	ret = rockchip_translate_pull_value(bank->pull_type[pin_num / 8], pull);
++	if (ret < 0) {
++		debug("unsupported pull setting %d\n", pull);
++		return ret;
++	}
++
++	reg = rv1106_pull_offsets[bank->bank_num];
++	reg += (pin_num / RV1106_PULL_PINS_PER_REG) * 4;
++	bit = (pin_num % RV1106_PULL_PINS_PER_REG) * RV1106_PULL_BITS_PER_PIN;
++
++	return rv1106_write(bank, reg, bit, BIT(RV1106_PULL_BITS_PER_PIN) - 1,
++			    ret);
++}
++
++static int rv1106_set_schmitt(struct rockchip_pin_bank *bank,
++			      int pin_num, int enable)
++{
++	int reg;
++	u8 bit;
++
++	if (bank->bank_num >= RV1106_NR_BANKS)
++		return -EINVAL;
++
++	reg = rv1106_smt_offsets[bank->bank_num];
++	reg += (pin_num / RV1106_SMT_PINS_PER_REG) * 4;
++	bit = (pin_num % RV1106_SMT_PINS_PER_REG) * RV1106_SMT_BITS_PER_PIN;
++
++	return rv1106_write(bank, reg, bit, BIT(RV1106_SMT_BITS_PER_PIN) - 1,
++			    !!enable);
++}
++
++static struct rockchip_pin_bank rv1106_pin_banks[] = {
++	PIN_BANK_IOMUX_FLAGS(0, 32, "gpio0",
++			     IOMUX_WIDTH_4BIT,
++			     IOMUX_WIDTH_4BIT,
++			     IOMUX_WIDTH_4BIT,
++			     IOMUX_WIDTH_4BIT),
++	PIN_BANK_IOMUX_FLAGS(1, 32, "gpio1",
++			     IOMUX_WIDTH_4BIT,
++			     IOMUX_WIDTH_4BIT,
++			     IOMUX_WIDTH_4BIT,
++			     IOMUX_WIDTH_4BIT),
++	PIN_BANK_IOMUX_FLAGS(2, 32, "gpio2",
++			     IOMUX_WIDTH_4BIT,
++			     IOMUX_WIDTH_4BIT,
++			     IOMUX_WIDTH_4BIT,
++			     IOMUX_WIDTH_4BIT),
++	PIN_BANK_IOMUX_FLAGS(3, 32, "gpio3",
++			     IOMUX_WIDTH_4BIT,
++			     IOMUX_WIDTH_4BIT,
++			     IOMUX_WIDTH_4BIT,
++			     IOMUX_WIDTH_4BIT),
++	PIN_BANK_IOMUX_FLAGS(4, 24, "gpio4",
++			     IOMUX_WIDTH_4BIT,
++			     IOMUX_WIDTH_4BIT,
++			     IOMUX_WIDTH_4BIT,
++			     0),
++};
++
++static const struct rockchip_pin_ctrl rv1106_pin_ctrl = {
++	.pin_banks		= rv1106_pin_banks,
++	.nr_banks		= ARRAY_SIZE(rv1106_pin_banks),
++	.grf_mux_offset		= 0x0,
++	.pmu_mux_offset		= 0x0,
++	.set_mux		= rv1106_set_mux,
++	.set_pull		= rv1106_set_pull,
++	.set_drive		= rv1106_set_drive,
++	.set_schmitt		= rv1106_set_schmitt,
++};
++
++static int rv1106_pinctrl_probe(struct udevice *dev)
++{
++	struct ofnode_phandle_args args;
++	ofnode node;
++	int bank = 0;
++	int ret;
++
++	/* The banks are in order under the pin controller */
++	dev_for_each_subnode(node, dev) {
++		if (!ofnode_read_bool(node, "gpio-controller"))
++			continue;
++		if (bank >= RV1106_NR_BANKS)
++			break;
++
++		ret = ofnode_parse_phandle_with_args(node, "rockchip,grf", NULL,
++						     0, 0, &args);
++		if (!ret) {
++			struct regmap *regmap = syscon_node_to_regmap(args.node);
++
++			if (!IS_ERR(regmap))
++				rv1106_ioc[bank] = regmap;
++		}
++		if (!rv1106_ioc[bank])
++			debug("%s: no IO registers for bank %d\n", dev->name,
++			      bank);
++		bank++;
++	}
++
++	return rockchip_pinctrl_probe(dev);
++}
++
++static const struct udevice_id rv1106_pinctrl_ids[] = {
++	{
++		.compatible = "rockchip,rv1106-pinctrl",
++		.data = (ulong)&rv1106_pin_ctrl
++	},
++	{ }
++};
++
++U_BOOT_DRIVER(pinctrl_rv1106) = {
++	.name		= "rockchip_rv1106_pinctrl",
++	.id		= UCLASS_PINCTRL,
++	.of_match	= rv1106_pinctrl_ids,
++	.priv_auto	= sizeof(struct rockchip_pinctrl_priv),
++	.ops		= &rockchip_pinctrl_ops,
++#if !CONFIG_IS_ENABLED(OF_PLATDATA)
++	.bind		= dm_scan_fdt_dev,
++#endif
++	.probe		= rv1106_pinctrl_probe,
++};

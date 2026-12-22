@@ -126,7 +126,7 @@ jobs:
           retention-days: 7
 
   rv1106:
-    name: PicoKVM Lite kernel
+    name: PicoKVM Lite kernel and U-Boot
     needs: changes
     if: needs.changes.outputs.rv1106 == 'true' && !startsWith(github.base_ref || github.ref_name, 'release/4.')
     runs-on: ubuntu-26.04
@@ -143,6 +143,16 @@ jobs:
           export PATH="$RUNNER_TEMP/llvm/c906/tool/bin:$LLVM_ROOT/bin:$PATH"
           read -r _ url _ < <(grep -E '^linux[[:space:]]' platform/sources.lock)
           soc/rv1106/build-kernel.sh -o "$RUNNER_TEMP/rv1106" -l "$RUNNER_TEMP/llvm/downloads/${url##*/}"
+      - name: Build U-Boot with nanokvm-llvm
+        run: |
+          # U-Boot has clang call the assembler of binutils.
+          sudo apt-get install -y --no-install-recommends binutils-arm-linux-gnueabihf
+          export PATH="$RUNNER_TEMP/llvm/c906/tool/bin:$LLVM_ROOT/bin:$PATH"
+          soc/rv1106/build-uboot.sh -o "$RUNNER_TEMP/rv1106-uboot"
+          # The same inputs give the same boot loader.
+          cp "$RUNNER_TEMP/rv1106-uboot/SHA256SUMS" "$RUNNER_TEMP/rv1106-uboot.sums"
+          soc/rv1106/build-uboot.sh -o "$RUNNER_TEMP/rv1106-uboot"
+          diff "$RUNNER_TEMP/rv1106-uboot.sums" "$RUNNER_TEMP/rv1106-uboot/SHA256SUMS"
 
   test-budget:
     name: Test budget

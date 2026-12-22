@@ -68,13 +68,28 @@ cp -L /etc/resolv.conf "$r/etc/resolv.conf"
 source "$here/alpine.sh"
 printf '%s\n' "$alpine_repo/main" \
     "$alpine_repo/community" > "$r/etc/apk/repositories"
-# libssl3 to zlib: the libraries NanoKVM-Server links against. iproute2 and
+# libssl3 to libcurl: the libraries NanoKVM-Server links against. iproute2 and
 # ethtool for ethernet (busybox ip has no monitor); nftables for the USB
 # network's internet sharing; avahi (with D-Bus) for mDNS; dnsmasq for the
 # USB network's DHCP and DNS; openresolv, which keeps the DNS servers of each
 # source (DHCP, DHCPv6, manual) apart as on the SG2002; tzdata for the time
 # zone setting; e2fsprogs-extra, sfdisk and partx for nkos-root.
 chroot "$r" /sbin/apk --no-cache add "${image_packages[@]}"
+# Let apk replace the distribution library and track the new owner.
+# Only locally built packages are installed offline without signatures.
+zver=$(awk '$2 == "ZLIBNG_VERSION" {gsub(/"/, "", $3); print $3}' "$server/zlib/zlib.h")
+test -n "$zver"
+payload="$r/tmp/nkos-zlib"
+install -Dm755 "$server/zlib/libz.so.1" "$payload/usr/lib/libz.so.1"
+llvm-strip "$payload/usr/lib/libz.so.1"
+install -Dm644 "$server/zlib-src/LICENSE.md" "$payload/usr/share/licenses/nanokvm-zlib/LICENSE.md"
+apk.static mkpkg -I name:nanokvm-zlib -I "version:$zver-r0" -I arch:armv7 -I license:Zlib \
+    -I "description:zlib-ng for the PicoKVM Lite" -I "depends:so:libc.musl-armv7.so.1" \
+    -I "provides:zlib=1.3.2-r100 so:libz.so.1=1.3.2" -I replaces:zlib \
+    -F "$payload" -o "$r/tmp/nanokvm-zlib.apk"
+chroot "$r" /sbin/apk --no-network --repositories-file /dev/null --allow-untrusted add /tmp/nanokvm-zlib.apk
+cmp "$payload/usr/lib/libz.so.1" "$r/usr/lib/libz.so.1"
+rm -rf "$payload" "$r/tmp/nanokvm-zlib.apk"
 chroot "$r" /sbin/apk info -v 2>/dev/null | sort > "$out/image-packages.txt"
 
 # root's password: "root", as on the SG2002 system.

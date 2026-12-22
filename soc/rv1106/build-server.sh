@@ -5,9 +5,9 @@
 #
 # The sources are those of the SG2002 build, fetched and checked by
 # platform/build.sh into OUT/downloads. The libraries the server links
-# against (OpenSSL, zlib, libcurl, libc++) are Alpine 3.25's for armv7,
-# installed in OUT/sysroot with apk.static, and the image installs the same
-# packages. libkvm is rootfs/kvm_rv1106.c: V4L2 capture from the TC358743 and
+# against (OpenSSL, libcurl, libc++) are Alpine 3.25's for armv7, installed
+# in OUT/sysroot with apk.static, and the image installs the same packages;
+# zlib is zlib-ng, built here, which the image gets in place of Alpine's. libkvm is rootfs/kvm_rv1106.c: V4L2 capture from the TC358743 and
 # the rockchip-vepu540c encoder. The USB printer's IPP helpers and the
 # webcam's nkos-uvc are the SG2002's.
 # Needs clang, lld and the llvm tools of nanokvm-llvm, cmake, ninja, Perl,
@@ -38,7 +38,7 @@ export img
 lock_files
 locks+=("$here_rv/sources.lock")
 fetch cups libwebsockets glaze rapidyaml libjpeg-turbo libspng live555 curl transmission \
-    libdatachannel libjuice libsrtp usrsctp plog alpine-armv7 node pnpm
+    libdatachannel libjuice libsrtp usrsctp plog alpine-armv7 node pnpm zlib-ng
 prepare_server
 # The web UI, as for the SG2002: OUT/images/web.
 web
@@ -92,16 +92,37 @@ set(CMAKE_FIND_ROOT_PATH_MODE_PROGRAM NEVER)
 CMAKE
 ln -sfn cc "$sdk/bb-clang"
 
-# Alpine's OpenSSL and zlib, in the layout server-cpp/build.sh takes: the
-# image runs the server with the same packages' libraries.
+# Alpine's OpenSSL in the layout server-cpp/build.sh takes: the image runs the
+# server with the same package's libraries, which pick their NEON code at
+# run time.
 ssl=$out/openssl zlib=$out/zlib
-rm -rf "$ssl" "$zlib"
-mkdir -p "$ssl/include" "$zlib"
+rm -rf "$ssl"
+mkdir -p "$ssl/include"
 ln -s "$sys/usr/include/openssl" "$ssl/include/openssl"
 for lib in libssl libcrypto; do
     ln -s "$sys/usr/lib/$lib.so" "$sys/usr/lib/$lib.a" "$ssl/"
 done
-ln -s "$sys/usr/include/zlib.h" "$sys/usr/include/zconf.h" "$sys/usr/lib/libz.so" "$zlib/"
+# zlib-ng in place of Alpine's zlib, as on the other boards, with its NEON
+# code compiled in: every RV1106 has NEON, so nothing is detected at run
+# time, and the Cortex-A7 has none of the Armv8 CRC32 and PMULL instructions.
+rm -rf "$out/zlib-src" "$zlib"
+unpack_git zlib-ng . "$out/zlib-src"
+cmake -S "$out/zlib-src" -B "$zlib" -G Ninja -DCMAKE_TOOLCHAIN_FILE="$sdk/toolchain.cmake" \
+    -DCMAKE_BUILD_TYPE=Release -DZLIB_COMPAT=ON -DWITH_NEON=ON -DWITH_ARMV8=OFF \
+    -DWITH_RUNTIME_CPU_DETECTION=OFF -DWITH_GTEST=OFF -DBUILD_TESTING=OFF > "$out/zlib.log"
+cmake --build "$zlib" --target zlib-ng >> "$out/zlib.log"
+# Retain the versioned entry points of the Alpine library we replace.
+zlib_exports() {
+    llvm-readelf -W --dyn-syms "$1" | awk '$4 == "FUNC" && $5 == "GLOBAL" && $7 != "UND" { print $8 }' | LC_ALL=C sort -u
+}
+zlib_exports "$sys/usr/lib/libz.so" > "$zlib/alpine.exports"
+zlib_exports "$zlib/libz.so" > "$zlib/ng.exports"
+LC_ALL=C comm -23 "$zlib/alpine.exports" "$zlib/ng.exports" > "$zlib/missing"
+if [ -s "$zlib/missing" ]; then
+    echo "zlib-ng is missing Alpine symbols" >&2
+    cat "$zlib/missing" >&2
+    exit 1
+fi
 
 mkdir -p "$out/native"
 # Capture through the VICAP and encode with the VEPU540C.

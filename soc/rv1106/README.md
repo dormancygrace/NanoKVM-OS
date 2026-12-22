@@ -158,8 +158,10 @@ the device tree at 30 MiB; the kernel unpacks itself to 0x8000.
 builds NanoKVM-Server and its helpers for armv7 with nanokvm-llvm
 (`userspace-target.sh`: Cortex-A7, NEON, Thumb-2, hard float) against an
 Alpine 3.25 armv7 sysroot that `apk.static` installs from the pinned
-release's keys (`alpine.sh`, `sources.lock`). OpenSSL, zlib and libcurl are
-Alpine's own packages, which the image will install too. The server's
+release's keys (`alpine.sh`, `sources.lock`). OpenSSL and libcurl are
+Alpine's own packages, which the image installs too; OpenSSL picks its NEON
+code at run time. zlib is zlib-ng with its NEON code compiled in, built here
+and installed in the image in place of Alpine's zlib, as on the other boards. The server's
 sources are the other boards'; they needed a name for the architecture and
 a replacement for one use of a 128-bit integer, which armv7 does not have.
 

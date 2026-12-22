@@ -2,6 +2,7 @@
   "audio": {
     "receiving": "Audio packets received",
     "waiting": "Waiting for audio",
+    "noHdmiSound": "The computer is not sending sound over HDMI. Choose NanoKVM as its audio output.",
     "errors": {
       "connection": "Audio connection lost. Enable Listen to reconnect.",
       "timeout": "Audio connection timed out. Check the network and retry.",
@@ -446,6 +447,8 @@
     "title": "Video",
     "open": "Video settings…",
     "description": "Configure the HDMI monitor independently from the video sent to your browser.",
+    "hdmiAudio": "HDMI audio",
+    "hdmiAudioHint": "Listen to the sound the computer sends over HDMI. Choose HDMI in the console's audio menu.",
     "sameAsInput": "Same as input",
     "atMost": "Up to {{value}}",
     "streamResolution": "Stream resolution",

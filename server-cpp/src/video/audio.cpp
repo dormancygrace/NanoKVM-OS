@@ -1,5 +1,6 @@
 #include "video/audio.hpp"
 
+#include "api/response.hpp"
 #include "auth/session.hpp"
 #include "common/gojson.hpp"
 #include "common/log.hpp"
@@ -13,6 +14,7 @@
 #include <glaze/glaze.hpp>
 
 #include <cerrno>
+#include <charconv>
 #include <csignal>
 #include <cstring>
 #include <dirent.h>
@@ -35,13 +37,25 @@ constexpr std::size_t max_packet = 1275;
 constexpr std::size_t max_listeners = 8;
 constexpr int max_sessions = 8;
 const char *const helper = "/kvmapp/system/bin/usb-audio-capture";
+// HDMI audio is offered unless this file exists.
+const char *const hdmi_off_file = "/etc/kvm/hdmi_audio_disable";
+
+// The ALSA card of the Pro's HDMI receiver, and where its driver reports the source's audio: "disappear" without
+// audio packets, otherwise the sample rate in kHz (44 for 44.1 kHz).
+const char *const hdmi_card = "Lt6911UXC";
+const char *const hdmi_rate_file = "/proc/lt6911_info/asr";
 
 int sessions = 0;
 
 std::optional<std::string> capture_card(const char *card_id);
 
-// Whether the input can be heard, and the helper's arguments for it: the gadget's ALSA card, or --mic with the
-// camera's card and capture device.
+const char *name_of(Input input)
+{
+	return input == Input::hdmi ? "HDMI audio" : input == Input::camera ? "camera microphone" : "USB audio";
+}
+
+// Whether the input can be heard, and the helper's arguments for it: the gadget's ALSA card, --mic with the
+// camera's card and capture device, or --hdmi with the receiver's card and the rate of the source's audio.
 bool available(Input input)
 {
 	if (input == Input::hdmi) return hdmi_enabled();
@@ -49,9 +63,14 @@ bool available(Input input)
 }
 std::optional<std::vector<std::string>> helper_args(Input input)
 {
+	if (input == Input::hdmi) {
+		auto card = capture_card(hdmi_card);
+		auto rate = hdmi_source_rate();
+		if (!card || !rate) return std::nullopt;
+		return std::vector<std::string>{"--hdmi", *card, std::to_string(*rate)};
+	}
 	if (input != Input::camera) {
-		auto card = capture_card(input == Input::hdmi ? "Lt6911UXC" : "UAC1Gadget");
-		if (card && input == Input::hdmi) return std::vector<std::string>{"--mic", *card, "0"};
+		auto card = capture_card("UAC1Gadget");
 		if (!card) return std::nullopt;
 		return std::vector<std::string>{*card};
 	}
@@ -73,8 +92,10 @@ struct Hub {
 	std::uint64_t index = 0;
 	std::chrono::milliseconds backoff = 100ms;
 	std::uint64_t generation = 0;
+	int source_rate = 0;      // HDMI: the rate the running helper was started with
 
 	void start_run();
+	void watch_source(std::uint64_t g);
 	void attempt();
 	void readable(int fd);
 	void helper_gone(const std::string &why);
@@ -126,8 +147,19 @@ void Hub::attempt()
 {
 	if (!running || paused) return;
 	if (!available(input)) return end_run();
+	if (input == Input::hdmi) {
+		// A source without audio gives the capture no clock: the listeners wait for it, without a helper.
+		auto rate = hdmi_source_rate();
+		if (!rate) {
+			loop::after(1s, [this, g = generation] {
+				if (g == generation) attempt();
+			});
+			return;
+		}
+		source_rate = *rate;
+	}
 	auto args = helper_args(input);
-	std::string why = "USB audio capture card is unavailable";
+	std::string why = "the capture card is unavailable";
 	if (args) {
 		std::vector<char *> argv{const_cast<char *>(helper)};
 		for (auto &a : *args) argv.push_back(a.data());
@@ -164,7 +196,10 @@ void Hub::attempt()
 						if (g == generation) helper_gone("EOF");
 					},
 				});
-				if (watch) return;
+				if (watch) {
+					if (input == Input::hdmi) watch_source(g);
+					return;
+				}
 				::close(fd);
 				why = "cannot watch the capture";
 			} else {
@@ -176,6 +211,18 @@ void Hub::attempt()
 		}
 	}
 	helper_gone(why);
+}
+
+// The capture follows the source's clock: another rate (or no audio any more) needs a new helper.
+void Hub::watch_source(std::uint64_t g)
+{
+	loop::after(1s, [this, g] {
+		if (g != generation || pid <= 0) return;
+		auto rate = hdmi_source_rate();
+		if (rate && *rate == source_rate) return watch_source(g);
+		backoff = 100ms;
+		helper_gone(rate ? "the source changed its sample rate" : "the source stopped sending audio");
+	});
 }
 
 void Hub::readable(int fd)
@@ -227,10 +274,16 @@ void Hub::helper_gone(const std::string &why)
 	}
 	if (!running || paused) return;
 	if (!available(input)) return end_run();
-	log::warn("USB audio capture interrupted, retrying in {}ms: {}", backoff.count(), why);
 	std::uint64_t g = ++generation;
 	auto delay = backoff;
-	backoff = std::min<std::chrono::milliseconds>(backoff * 2, 2s);
+	if (input == Input::hdmi && !hdmi_source_rate()) {
+		// Not a fault of the capture: attempt() waits for the source.
+		log::info("HDMI audio capture waits for the source: {}", why);
+		delay = backoff = 100ms;
+	} else {
+		log::warn("{} capture interrupted, retrying in {}ms: {}", name_of(input), backoff.count(), why);
+		backoff = std::min<std::chrono::milliseconds>(backoff * 2, 2s);
+	}
 	loop::after(delay, [this, g] {
 		if (g == generation) attempt();
 	});
@@ -477,7 +530,53 @@ Listener::~Listener()
 	if (hub.listeners.empty() && hub.running) hub.end_run();
 }
 
-bool hdmi_enabled() { return capture_card("Lt6911UXC").has_value(); }
+bool hdmi_present() { return capture_card(hdmi_card).has_value(); }
+
+std::optional<int> hdmi_source_rate()
+{
+	std::ifstream f(hdmi_rate_file);
+	// A kernel without the report: the capture is tried at the usual rate, as before.
+	if (!f) return sample_rate;
+	std::string text;
+	std::getline(f, text);
+	unsigned khz = 0;
+	auto [end, ec] = std::from_chars(text.data(), text.data() + text.size(), khz);
+	if (ec != std::errc() || end == text.data()) return text == "unknown" ? std::optional<int>(sample_rate) : std::nullopt;
+	// Whole kilohertz, measured: 44 is 44.1 kHz and 47 a reading of 48 kHz.
+	switch (khz) {
+	case 32: return 32000;
+	case 44: return 44100;
+	case 47: case 48: return 48000;
+	case 88: return 88200;
+	case 96: return 96000;
+	case 176: return 176400;
+	case 192: return 192000;
+	default: return sample_rate;
+	}
+}
+
+bool hdmi_allowed()
+{
+	struct stat st{};
+	return ::stat(hdmi_off_file, &st) != 0;
+}
+
+bool hdmi_enabled() { return hdmi_allowed() && hdmi_present(); }
+
+std::string set_hdmi(bool on)
+{
+	if (on) {
+		if (::unlink(hdmi_off_file) != 0 && errno != ENOENT)
+			return std::string("the HDMI audio setting could not be saved: ") + std::strerror(errno);
+		return {};
+	}
+	int fd = ::open(hdmi_off_file, O_CREAT | O_RDONLY | O_CLOEXEC, 0644);
+	if (fd < 0) return std::string("the HDMI audio setting could not be saved: ") + std::strerror(errno);
+	::close(fd);
+	// The listeners end with the setting, without waiting for their next check.
+	if (hdmi_hub.running || hdmi_hub.pid > 0) hdmi_hub.end_run();
+	return {};
+}
 
 bool enabled()
 {
@@ -500,11 +599,11 @@ std::unique_ptr<Listener> listen(std::string &error, Input input)
 	if (hub.listeners.empty()) {
 		// Never race an old helper that still owns the exclusive ALSA capture.
 		if (hub.exiting) {
-			error = "USB audio is restarting";
+			error = std::string(name_of(input)) + " is restarting";
 			return nullptr;
 		}
 	} else if (!hub.running) {
-		error = "USB audio capture stopped";
+		error = std::string(name_of(input)) + " capture stopped";
 		return nullptr;
 	}
 	auto l = std::make_unique<Listener>(input);
@@ -578,6 +677,15 @@ void add_routes(http::Router &router)
 	};
 	stream("/api/stream/audio", Input::gadget);
 	stream("/api/stream/hdmi-audio", Input::hdmi);
+
+	router.add("POST", "/api/vm/hdmi-audio/enable", auth::guarded([](http::Request &, http::Response &res) {
+		if (auto e = set_hdmi(true); !e.empty()) return api::err(res, -1, e);
+		api::ok(res);
+	}, {{"admin"}}));
+	router.add("POST", "/api/vm/hdmi-audio/disable", auth::guarded([](http::Request &, http::Response &res) {
+		if (auto e = set_hdmi(false); !e.empty()) return api::err(res, -1, e);
+		api::ok(res);
+	}, {{"admin"}}));
 
 	router.ws("/api/camera/audio", auth::guarded_ws([](http::Request &req, http::Response &res) -> std::shared_ptr<http::WsHandler> {
 		if (!available(Input::camera)) {

@@ -33,7 +33,14 @@ enum class Input { gadget, camera, hdmi };
 
 // The gadget has the audio function (it is never added here).
 bool enabled();
+// HDMI audio: the receiver's capture card exists (the Pro), and the setting allows listening to it.
+bool hdmi_present();
+bool hdmi_allowed();
 bool hdmi_enabled();
+// The sample rate of the audio the HDMI source sends, as the receiver reports it; nullopt while it sends none.
+std::optional<int> hdmi_source_rate();
+// Saves the setting; turning it off ends the capture and its listeners. An error text when it could not be saved.
+std::string set_hdmi(bool on);
 
 // A listener of a shared capture; packets come on the loop thread. ended runs when the capture stops for good (a
 // USB rebind, audio disabled, the camera unplugged). Destroying the listener leaves.
@@ -64,7 +71,8 @@ void stop();
 void pause();
 void resume();
 
-// GET /api/stream/audio (the gadget) and /api/camera/audio (the camera's microphone).
+// GET /api/stream/audio (the gadget), /api/stream/hdmi-audio and /api/camera/audio (the camera's microphone);
+// POST /api/vm/hdmi-audio/{enable,disable}.
 void add_routes(http::Router &router);
 
 } // namespace nkos::video::audio

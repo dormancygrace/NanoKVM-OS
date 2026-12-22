@@ -27,10 +27,11 @@ neither list is longer than the window:
   name of their group, and the groups of the settings as one tree, one group
   open at a time.
 
-**Reboot** and **Sign out** are at the bottom of both. A page of the settings
-opens the settings list from wherever it is reached (the arrow of a panel, a
-link of a card). The event log, the files and the camera are rows of the work
-at a settings address: they keep the list they were opened from.
+**About**, **Reboot** and **Sign out** are at the bottom of both. A page of the
+settings opens the settings list from wherever it is reached (the arrow of a
+panel, a link of a card). The event log, the files and the camera are rows of
+the work at a settings address, and About is below both lists: they keep the
+list they were opened from.
 
 The settings have seven groups:
 
@@ -42,7 +43,7 @@ The settings have seven groups:
 - **System**: Device, Users and security, Date and time, Updates and
   packages, Backup and reset, Diagnostics;
 - **AI**: Screen text, ZeroClaw, MCP service, Tools;
-- **Interface**: Appearance, Toolbar, Graphics, About.
+- **Interface**: Appearance, Toolbar, Graphics.
 
 A row that holds several pages shows them as tabs above the page: Video
 (General, Watermark), USB (Mode, Identity), KVM switch (Connection, Channels),

@@ -23,6 +23,11 @@ test('renderer preference, migration and bounded fallback by source', () => {
     ['direct', 'webgpu', 'standard', null, ['webgpu', 'webgl', 'canvas']]
   ])
     assert.deepEqual(candidates(source, readSettings(mode, quality, legacy)), expected);
+  // scaling is high-quality until a choice (also an older one) says otherwise
+  assert.deepEqual(
+    [readSettings(null, null, null), readSettings(null, null, 'off')].map((s) => s.high),
+    [true, false]
+  );
   for (const source of ['video', 'direct', 'tiles', 'image'])
     for (const high of [true, false])
       for (const backend of ['auto', 'native', 'canvas', 'webgl', 'webgpu'])

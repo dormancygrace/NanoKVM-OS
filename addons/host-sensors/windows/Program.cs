@@ -381,9 +381,11 @@ them the report is marked as limited.";
             var sensors = new List<string>();
             var parts = new Dictionary<string, int>();
             SystemInfo.Refresh();
-            // The NanoKVM's own USB network is not one of the computer's.
+            // Of the network adapters only the computer's hardware ones that
+            // are up: not a VPN's, a tunnel's or a virtual switch's, and not
+            // the NanoKVM's own USB network.
             var hardware = computer.Hardware.SelectMany(ReadParts)
-                .Where(part => !(part.HardwareType.ToString() == "Network" && SystemInfo.NanoKvmAdapters.Contains(part.Name)))
+                .Where(part => part.HardwareType.ToString() != "Network" || SystemInfo.IsOwnAdapter(part.Name))
                 .ToList();
             foreach (IHardware part in hardware) parts[part.HardwareType + "\n" + Json(part.Name)] = 0;
             foreach (IHardware part in hardware)
@@ -409,6 +411,16 @@ them the report is marked as limited.";
             private static string addresses = "";
             private static DateTime addressesAt = DateTime.MinValue;
             public static HashSet<string> NanoKvmAdapters = new HashSet<string>();
+            // The names of the hardware adapters that are up; null until the
+            // adapters were read once.
+            private static HashSet<string> ownAdapters;
+
+            // IsOwnAdapter: the readings of this adapter go into the report.
+            public static bool IsOwnAdapter(string name)
+            {
+                if (NanoKvmAdapters.Contains(name)) return false;
+                return ownAdapters == null || ownAdapters.Contains(name);
+            }
 
             public static void Refresh()
             {
@@ -521,14 +533,65 @@ them the report is marked as limited.";
                 return sb.ToString();
             }
 
-            // The computer's addresses on its own networks, and the names of
-            // the NanoKVM's adapters. An adapter of a virtual switch that
-            // leads nowhere (no gateway) is not one of the computer's networks.
+            // The adapters Windows itself calls physical (what
+            // Get-NetAdapter -Physical lists), by interface id; null where
+            // it cannot say (before Windows 8).
+            private static HashSet<string> PhysicalAdapters()
+            {
+                try
+                {
+                    var ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    using (var search = new ManagementObjectSearcher(@"root\StandardCimv2", "SELECT InterfaceGuid, ConnectorPresent FROM MSFT_NetAdapter"))
+                    using (ManagementObjectCollection found = search.Get())
+                    {
+                        foreach (ManagementBaseObject adapter in found)
+                        {
+                            string id = adapter["InterfaceGuid"] as string;
+                            object present = adapter["ConnectorPresent"];
+                            if (id != null && present is bool && (bool)present) ids.Add(id);
+                        }
+                    }
+                    return ids.Count > 0 ? ids : null;
+                }
+                catch (Exception) { return null; }
+            }
+
+            // Without that list: an Ethernet or Wi-Fi adapter whose
+            // description does not name it as something else.
+            private static readonly string[] NotHardware = { "Virtual", "VPN", "TAP-", "Tunnel", "Wintun", "WireGuard", "Loopback" };
+
+            private static bool LooksPhysical(NetworkInterface nic)
+            {
+                switch (nic.NetworkInterfaceType)
+                {
+                    case NetworkInterfaceType.Ethernet:
+                    case NetworkInterfaceType.Ethernet3Megabit:
+                    case NetworkInterfaceType.FastEthernetT:
+                    case NetworkInterfaceType.FastEthernetFx:
+                    case NetworkInterfaceType.GigabitEthernet:
+                    case NetworkInterfaceType.Wireless80211:
+                        break;
+                    default:
+                        return false;
+                }
+                string description = nic.Description ?? "";
+                return !NotHardware.Any(word => description.IndexOf(word, StringComparison.OrdinalIgnoreCase) >= 0);
+            }
+
+            // The computer's hardware adapters that are up, their addresses,
+            // and the names of the NanoKVM's adapters. A VPN's adapter, a
+            // tunnel and a virtual switch are not the computer's hardware,
+            // with one exception for the addresses: the adapter Hyper-V
+            // gives the computer on a switch bridged to a hardware adapter
+            // carries that adapter's address, and it is the one that leads
+            // out (it has the gateway).
             private static void ReadAdapters()
             {
                 var own = new HashSet<string>();
+                var up = new HashSet<string>();
                 var v4 = new List<string>();
                 var v6 = new List<string>();
+                HashSet<string> physical = PhysicalAdapters();
                 foreach (NetworkInterface nic in NetworkInterface.GetAllNetworkInterfaces())
                 {
                     byte[] mac = nic.GetPhysicalAddress().GetAddressBytes();
@@ -539,9 +602,15 @@ them the report is marked as limited.";
                     }
                     if (nic.OperationalStatus != OperationalStatus.Up) continue;
                     if (nic.NetworkInterfaceType == NetworkInterfaceType.Loopback || nic.NetworkInterfaceType == NetworkInterfaceType.Tunnel) continue;
+                    bool hardware = physical != null ? physical.Contains(nic.Id) : LooksPhysical(nic);
+                    if (hardware) up.Add(nic.Name);
                     IPInterfaceProperties ip = nic.GetIPProperties();
-                    bool leadsOut = ip.GatewayAddresses.Any(g => g.Address != null && !g.Address.Equals(IPAddress.Any) && !g.Address.Equals(IPAddress.IPv6Any));
-                    if (!leadsOut && (nic.Description ?? "").IndexOf("Virtual", StringComparison.OrdinalIgnoreCase) >= 0) continue;
+                    if (!hardware)
+                    {
+                        bool leadsOut = ip.GatewayAddresses.Any(g => g.Address != null && !g.Address.Equals(IPAddress.Any) && !g.Address.Equals(IPAddress.IPv6Any));
+                        bool bridged = leadsOut && (nic.Description ?? "").StartsWith("Hyper-V Virtual Ethernet Adapter", StringComparison.OrdinalIgnoreCase);
+                        if (!bridged) continue;
+                    }
                     foreach (UnicastIPAddressInformation unicast in ip.UnicastAddresses)
                     {
                         IPAddress a = unicast.Address;
@@ -560,6 +629,7 @@ them the report is marked as limited.";
                     }
                 }
                 NanoKvmAdapters = own;
+                ownAdapters = up;
                 addresses = string.Join(",", v4.Concat(v6).Distinct().Take(MaxAddresses).Select(a => Program.Json(a)));
             }
 
@@ -671,11 +741,12 @@ them the report is marked as limited.";
 
             private string Serial(string report)
             {
+                string name = port != null ? port.Name : o.Port;
                 try
                 {
                     if (port == null)
                     {
-                        string name = o.Port ?? FindPort(o.UsbId);
+                        if (name == null) name = FindPort(o.UsbId);
                         if (name == null) return "no NanoKVM serial port (USB serial is not in its USB composition)";
                         port = new SerialLink(name);
                     }
@@ -695,9 +766,13 @@ them the report is marked as limited.";
                 {
                     // The port goes with every change of the NanoKVM's USB
                     // composition; it is found again at the next report.
-                    string name = port != null ? port.Name : (o.Port ?? "serial port");
+                    bool opening = port == null;
                     Close();
-                    return name + ": " + e.Message;
+                    // Windows gives a serial port to one program at a time.
+                    var denied = e as System.ComponentModel.Win32Exception;
+                    if (opening && denied != null && denied.NativeErrorCode == 5 /* access denied */)
+                        return name + ": another program holds the port (an agent already running on this computer?)";
+                    return (name ?? "serial port") + ": " + e.Message;
                 }
             }
 

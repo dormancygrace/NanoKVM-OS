@@ -73,8 +73,11 @@ put "$sys/class/power_supply/hidpp_battery_0/capacity" 50
     echo 'tank/home /home zfs rw 0 0'
 } > "$proc/mounts"
 # Network: an adapter of the computer, the NanoKVM's own, a bridge.
-for n in eno1 usb0 docker0; do mkdir -p "$sys/class/net/$n/statistics"; done
-mkdir "$sys/class/net/eno1/device" "$sys/class/net/usb0/device"
+for n in eno1 eno2 usb0 docker0 veth1 br0 wg0 tun0; do mkdir -p "$sys/class/net/$n/statistics"; done
+mkdir "$sys/class/net/eno1/device" "$sys/class/net/eno2/device" "$sys/class/net/usb0/device"
+# A bridge over a hardware adapter is the computer's network; a bridge over a
+# container's pair, a VPN's adapter and a tunnel are not.
+mkdir "$sys/class/net/br0/lower_eno2" "$sys/class/net/docker0/lower_veth1"
 put "$sys/class/net/eno1/address" 3c:ec:ef:00:00:01
 put "$sys/class/net/usb0/address" 48:da:35:6d:01:02
 put "$sys/class/net/docker0/address" 02:42:00:00:00:01
@@ -96,6 +99,8 @@ mkdir "$tmp/bin"
     echo "echo '3: usb0    inet 10.1.2.100/24 brd 10.1.2.255 scope global usb0\\       valid_lft forever'"
     echo "echo '4: docker0    inet 172.17.0.1/16 brd 172.17.255.255 scope global docker0\\       valid_lft forever'"
     echo "echo '5: wg0    inet 10.8.0.4 peer 10.8.0.1/32 scope global wg0\\       valid_lft forever'"
+    echo "echo '6: tun0    inet 10.9.0.2/24 scope global tun0\\       valid_lft forever'"
+    echo "echo '7: br0    inet 192.168.20.5/24 brd 192.168.20.255 scope global br0\\       valid_lft forever'"
 } > "$tmp/bin/ip"
 chmod +x "$tmp/bin/df" "$tmp/bin/ip"
 
@@ -130,10 +135,11 @@ want '{"hw":"DELL 1VX1H (BAT0)","type":"battery","name":"Charge Level","kind":"l
 want '{"hw":"/ (nvme0n1p2)","type":"storage","name":"Used Space","kind":"load","value":25.0}'
 want '{"hw":"/ (nvme0n1p2)","type":"storage","name":"Free Space","kind":"data","value":75.000}'
 want '{"hw":"/srv/data (vg-data)","type":"storage","name":"Total Space","kind":"data","value":2000.000}'
-# What the computer is: the placeholder of a serial number is not one, the
-# NanoKVM's own network and a bridge's are not the computer's addresses.
+# What the computer is: the placeholder of a serial number is not one; the
+# NanoKVM's own network, a container bridge's, a VPN's and a tunnel's are not
+# the computer's addresses, a bridge's over a hardware adapter is.
 want '"system":{"vendor":"Supermicro","model":"Super Server","board":"Supermicro X13SAE-F","bios":"3.1 (03/12/2026)","cpu":"Test CPU 9000","arch":"'
-want '"cores":2,"threads":4,"memory":8589934592,"uptime":3567600,"addresses":["192.168.10.31","fd00::31","10.8.0.4"]}'
+want '"cores":2,"threads":4,"memory":8589934592,"uptime":3567600,"addresses":["192.168.10.31","fd00::31","192.168.20.5"]}'
 case "$out" in *hidpp*) echo "a mouse's battery got into the report" >&2; fail=1 ;; esac
 case "$out" in *'/mnt/'*|*'/boot/efi'*|*'/home'*|*squashfs*) echo "a mount that is not a disk of the computer got into the report" >&2; fail=1 ;; esac
 case "$out" in *'"serial"'*|*10.1.2.100*|*172.17.0.1*) echo "a placeholder or a foreign address got into the description" >&2; fail=1 ;; esac

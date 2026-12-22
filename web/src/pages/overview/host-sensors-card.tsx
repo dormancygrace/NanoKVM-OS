@@ -52,7 +52,8 @@ const Tile = ({ sensor }: { sensor: HostSensor }) => {
             />
           )}
         </span>
-        <span className="text-fg-muted block truncate text-[11px]" title={sensor.hw}>
+        {/* Two lines: a drive's model is long, and it is what tells two tiles apart. */}
+        <span className="text-fg-muted line-clamp-2 text-[11px] break-words" title={sensor.hw}>
           {sensor.hw}
         </span>
       </dd>

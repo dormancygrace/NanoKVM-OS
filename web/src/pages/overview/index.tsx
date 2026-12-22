@@ -112,9 +112,15 @@ const Overview = ({
               may not switch it on still gets there. */}
           {!wide && <ScreenButton />}
           {!wide && <HostActions admin={admin} locked={locked} camera={scenarios.camera} />}
-          <HostCard className="w-full md:w-[380px]" />
-          {/* Twice a card's width where there is room: four readings a row. */}
-          <HostSensorsCard admin={admin} locked={locked} className="w-full md:w-[776px]" />
+          {/* These two share what the preview leaves of the row: the readings
+              take most of it, down to two tiles a row; with less than that
+              left they go to a row of their own and the host's card widens. */}
+          <HostCard className="w-full md:max-w-[520px] md:grow md:basis-[380px]" />
+          <HostSensorsCard
+            admin={admin}
+            locked={locked}
+            className="w-full md:min-w-[360px] md:flex-[4]"
+          />
           {operator && <KvmSwitchCard locked={locked} className="w-full md:w-[380px]" />}
           <ScenarioCards scenarios={scenarios} locked={locked} className="w-full md:w-[380px]" />
         </div>

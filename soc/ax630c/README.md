@@ -16,13 +16,15 @@ from Sipeed's SDK, and a full eMMC image replaces the stock system.
 | `uboot/` | Patches for U-Boot v2026.10, the board's defconfig among them |
 | `boot/` | Patches for the boot stages (TF-A) |
 | `sources.lock` | The Arm GNU toolchain and the pinned paths of Sipeed's AX620E SDK |
-| `tools/axpack.py` | Packs a file into a GZIPD payload, signs it into an Axera boot image, and signs the first-stage loader |
+| `tools/axpack.py` | Packs a file into a GZIPD payload, signs it into an Axera boot image, and signs the first-stage loader and the download agents |
+| `tools/axp.py` | Packs and checks the AXDL bundle (`.axp`) |
 | `build-kernel.sh` | Builds the kernel, the dtb and both boot images |
 | `build-uboot.sh` | Builds U-Boot and its `uboot` partition image |
 | `build-rootfs.sh` | Builds the root file system image |
 | `build-server.sh` | Builds NanoKVM-Server, its helpers and the web UI for aarch64 |
 | `build-boot.sh` | Builds the first-stage loader, its DDR-init partition and TF-A |
-| `build-image.sh` | Assembles the full eMMC image |
+| `build-fdl.sh` | Builds the two download agents of the boot ROM's USB download mode |
+| `build-image.sh` | Assembles the full eMMC image and, with the agents, the AXDL bundle |
 | `build-release.sh` | Builds the boot chain, kernel, server, root filesystem and slot B installer for the [Release workflow](../../docs/RELEASE-NAMING.md) |
 | `build-slot-b.sh` | Builds the [first-install package](slot-b.md) for the factory system in A |
 
@@ -941,8 +943,8 @@ eMMC. In Sipeed's USB disk mode (hold the User button while powering on) the
 stock U-Boot shows the eMMC to the computer as a disk, and Etcher, Rufus or
 `dd` writes `nanokvm-pro-emmc.img.xz` to it. That mode belongs to the stock
 U-Boot, so it is gone once the image is written. The way back is the boot
-ROM's download mode (hold User for about 10 s while powering on) with
-Sipeed's AXDL tool and their `.axp` image.
+ROM's download mode with an AXDL bundle (below): Sipeed's `.axp` returns the
+stock system, and `nanokvm-pro.axp` writes this one again.
 
 I build the early stages with the NanoKVM LLVM SDK. The AArch64 target
 uses the SDK tools directly. The C906 backend applies to the SG2002.
@@ -1000,6 +1002,58 @@ DHCP lease is not the stock system's. On the first boot `nkos-data` grows
 the file system to the end of the eMMC. An update writes a new image to
 `/media/stock/nkos`, as on the stock partition.
 
+### AXDL bundle
+
+The boot ROM has a USB download mode (hold User for about 10 s while
+powering on; the Pro then enumerates as 32c9:1000). It needs nothing on the
+eMMC, so it works on a board that no longer boots. A host tool, Sipeed's
+AXDL or the open [axdl-rs](https://github.com/ciniml/axdl-rs), reads an
+`.axp` bundle and sends two download agents:
+
+- FDL1 runs from on-chip memory. It is the first-stage loader's tree with the
+  download protocol in place of the boot code: it trains DDR and receives
+  FDL2.
+- FDL2 is the SDK's U-Boot 2020.04. It takes the partition table, stores it
+  as `bootargs` in its own environment on the `env` partition, and writes
+  each file to its partition. It adds the DDR training results of FDL1 to
+  the header written to `ddrinit` and puts the first stage where the boot
+  strap reads it.
+
+`build-fdl.sh` builds both from the pinned SDK, and `build-image.sh -f FDL`
+writes `nanokvm-pro.axp` from the partitions of the full image. An `.axp` is
+a flat ZIP with one XML manifest and the files it names. `tools/axp.py`
+writes the manifest the way the SDK does for this board: the handshake, the
+security engine firmware, FDL1 at 0x3000000, FDL2 at 0x5C000000, an
+unselected erase of `env`, then every partition with a file, the first
+stage last. The table lists all 17 partitions in KiB, the root partition as
+the rest. `env`, `logo`, `logo_b` and `boot` have no file and keep what they
+hold. This U-Boot does not read the environment FDL2 leaves in `env`. Both
+slots name one copy of each file. The root partition is the carrier image,
+not sparse; FDL2 writes it as it arrives. `axp.py check` reads a bundle back:
+member CRCs, the manifest, the order, the sizes against the table, and the
+header and sums of both agents. `pack` runs it on its own output.
+
+FDL1 uses the changes `build-boot.sh` makes for LLD and Clang. Its SPI
+slave driver gets an initial register read where Clang reports an unset
+variable; the USB download does not use that channel. The build directory
+is mapped away, because the linker script takes the debug strings of
+`start.o` into `.text`. I check its entry point, BSS and stack as for the
+first stage.
+FDL2 compiles with Clang and links with GNU ld. The SDK's script merges the
+project's settings into the defconfig. Secure boot, the security engine
+driver and the EFI loader are off: the Pro has no fused key, so FDL2 would
+skip the signature check anyway. I check that it links at 0x5C000400 with
+relative relocations only and that its environment is the `env` partition.
+Its build date is the SDK's version stamp, so the same inputs give the same
+file. `axpack.py fdl1` and `fdl2`
+write the headers of the SDK's `fdl_AX620E_sign.py` and
+`sec_boot_AX620E_sign.py`; for the same input the files are identical,
+with FDL2 padded to a multiple of four bytes first.
+
+Neither agent nor the bundle has run on a Pro yet. Until one has, keep
+Sipeed's `.axp` at hand: their agents are known to work, and a failed
+download leaves the ROM's download mode available.
+
 ## Build
 
 Use the SDK from `soc/sg2002/llvm/release` fetched by the NanoKVM compiler
@@ -1010,14 +1064,18 @@ export PATH="$LLVM_ROOT/bin:$PATH"
 soc/ax630c/build-boot.sh -o BOOT
 soc/ax630c/build-kernel.sh -o OUT -s SYSROOT -k BOOT/sdk/tools/imgsign/private.pem
 soc/ax630c/build-uboot.sh -o OUT -k BOOT/sdk/tools/imgsign/private.pem
-soc/ax630c/build-image.sh -o OUT -b BOOT -u UBOOT -k KERNEL -r ROOTFS
+soc/ax630c/build-fdl.sh -o FDL
+soc/ax630c/build-image.sh -o OUT -b BOOT -u UBOOT -k KERNEL -r ROOTFS -f FDL
 ```
 
 `build-boot.sh` fetches its inputs into `BOOT/downloads` and checks each
 path of the SDK by its Git object id; the SDK's key is then at
 `BOOT/sdk/tools/imgsign/private.pem`. `build-image.sh` takes the outputs of
 the other scripts (`build-kernel.sh` and `build-uboot.sh` with the key) and
-writes `nanokvm-pro-emmc.img.xz`.
+writes `nanokvm-pro-emmc.img.xz`. `build-fdl.sh` and `-f FDL` are optional:
+with them it also writes `nanokvm-pro.axp`. `build-fdl.sh` fetches the SDK's
+U-Boot tree (about 150 MB) and needs `bison` and `flex` besides
+`binutils-aarch64-linux-gnu`.
 
 `build-uboot.sh` takes its own OUT under the same rules as the kernel's and
 writes `u-boot.bin`, `uboot.gz` and, with the key, `uboot.img`.

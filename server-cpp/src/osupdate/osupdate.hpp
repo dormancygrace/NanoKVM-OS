@@ -82,6 +82,24 @@ Error prepare_offline_upload(const UpdateLock &lock);
 void discard_offline_upload(const UpdateLock &lock);
 Error start_offline(const UpdateLock &lock);
 
+// ---- Updates on trial (trial.cpp) ----
+
+struct TrialStatus {
+	bool enabled = true;
+	std::string unavailable;     // why updates cannot run on trial here: unsupported, watchdog, space
+	// none, applying (packages are being installed), waiting (for an administrator to keep it), keeping, undoing
+	std::string state = "none";
+	std::int64_t remaining = 0;  // waiting: seconds until the update is undone
+	std::string last, last_id;   // the last trial: kept or undone
+	bool boot_files_failed = false;  // kept, but its kernel or bootloader is not on the boot partition
+};
+TrialStatus get_trial();
+TrialStatus trial_progress(const std::string &root, const std::string &boot_id, std::int64_t uptime);
+std::string to_json(const TrialStatus &s);
+Error set_trial_enabled(bool enabled);
+// Keeps or undoes the waiting update; the result shows in the status.
+Error end_trial(bool keep);
+
 // ---- Versions and apk output ----
 
 int compare_apk_versions(const std::string &a, const std::string &b);

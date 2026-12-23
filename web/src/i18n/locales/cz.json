@@ -2312,7 +2312,25 @@
         "installing": "Instalace aktualizací…",
         "available": "Jsou k dispozici aktualizace"
       },
-      "advanced": "Pokročilé"
+      "advanced": "Pokročilé",
+      "trial": {
+        "title": "Aktualizace je nainstalována na zkoušku",
+        "applying": "Instalace aktualizace…",
+        "waiting": "Zkontrolujte, že vše funguje, a aktualizaci ponechte. Jinak se zařízení za {{time}} restartuje a vrátí se k verzi před aktualizací. Vrátí se i nastavení změněná od té doby.",
+        "keeping": "Aktualizace se ponechává. Nevypínejte zařízení…",
+        "undoing": "Aktualizace se vrací zpět. Zařízení se restartuje…",
+        "keep": "Ponechat aktualizaci",
+        "undo": "Vrátit zpět",
+        "undoConfirm": "Restartovat zařízení a vrátit předchozí verzi? Vrátí se i nastavení změněná po aktualizaci.",
+        "undone": "Poslední aktualizace byla vrácena zpět",
+        "undoneDescription": "Nezdařila se, nikdo ji včas neponechal nebo se zařízení předtím restartovalo. Běží verze z doby před aktualizací.",
+        "bootFilesFailed": "Aktualizace je nainstalována, ale její jádro nebo zavaděč se nepodařilo zapsat do spouštěcího oddílu. Zařízení to zkusí znovu při příštím spuštění.",
+        "before": "Po instalaci aktualizaci do 15 minut ponechte. Jinak se zařízení restartuje a vrátí se k současné verzi.",
+        "space": "Tuto aktualizaci nepůjde vrátit zpět: je k tomu potřeba alespoň 30 % volného místa v systémovém oddílu.",
+        "watchdog": "Tuto aktualizaci nepůjde vrátit zpět: hardwarový watchdog není dostupný.",
+        "setting": "Instalovat aktualizace na zkoušku",
+        "settingDescription": "Nainstalovanou aktualizaci je potřeba do 15 minut ponechat. Jinak se zařízení restartuje a vrátí se k předchozí verzi, i když se po aktualizaci stalo nedostupným."
+      }
     },
     "extensions": {
       "title": "Rozšíření"

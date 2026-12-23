@@ -32,6 +32,8 @@ base  file  /usr/sbin/nanokvm-wifi-tx-policy              0755  soc/sg2002/rootf
 base  file  /usr/sbin/nanokvm_update_edid                 0755  @tools/nanokvm_update_edid
 base  file  /usr/sbin/nkos-board-probe                    0755  @tools/nkos-board-probe
 base  file  /usr/sbin/nkos-board-select                   0755  soc/sg2002/rootfs/compat/nkos-board-select
+base  file  /usr/sbin/nkos-safe-update                    0755  firmware/alpine/safe-update/nkos-safe-update
+base  file  /etc/init.d/nkos-safe-update                  0755  firmware/alpine/safe-update/nkos-safe-update.initd
 
 # nanokvm-app: the SG2002 files (the rest is in platform/packages.list)
 app   file  /kvmapp/kvm_system/kvm_system                 0755  @system/kvm_system

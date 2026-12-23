@@ -1282,7 +1282,25 @@
         "installing": "Installing updates…",
         "available": "Updates available"
       },
-      "advanced": "Advanced"
+      "advanced": "Advanced",
+      "trial": {
+        "title": "Update installed on trial",
+        "applying": "Installing the update…",
+        "waiting": "Check that everything works and keep the update. Otherwise the device restarts in {{time}} and returns to the version from before the update. Settings changed since then are undone too.",
+        "keeping": "Keeping the update. Do not turn off the device…",
+        "undoing": "Undoing the update. The device restarts…",
+        "keep": "Keep update",
+        "undo": "Undo update",
+        "undoConfirm": "Restart the device and return to the previous version? Settings changed since the update are undone too.",
+        "undone": "The last update was undone",
+        "undoneDescription": "It failed, nobody kept it in time or the device restarted before that. The device runs the version from before the update.",
+        "bootFilesFailed": "The update is installed, but its kernel or bootloader could not be written to the boot partition. The device tries again at the next start.",
+        "before": "Keep the update within 15 minutes after the installation. Otherwise the device restarts and returns to the current version.",
+        "space": "This update cannot be undone: that takes at least 30% of free space on the system partition.",
+        "watchdog": "This update cannot be undone: the hardware watchdog is not available.",
+        "setting": "Install updates on trial",
+        "settingDescription": "An installed update has to be kept within 15 minutes. Otherwise the device restarts and returns to the previous version, also when the update made it unreachable."
+      }
     },
     "memory": {
       "zramAuto": "Auto ({{size}} MiB)",

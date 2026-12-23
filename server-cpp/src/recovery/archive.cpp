@@ -35,7 +35,7 @@ constexpr std::size_t max_password = 256;
 const char *const settings_text = R"(
  etc/kvm/frame_detect etc/kvm/encoder_codec etc/kvm/input-region.json etc/kvm/leader-key
  etc/kvm/mouse-jiggler etc/kvm/oled_sleep etc/kvm/oled_layout etc/kvm/lcd_touch etc/kvm/lcd_knob_disabled etc/kvm/memory.conf
- etc/kvm/web-title etc/kvm/update-check.disabled etc/kvm/cpufreq etc/kvm/cpufreq.boot
+ etc/kvm/web-title etc/kvm/update-check.disabled etc/kvm/update-trial.disabled etc/kvm/cpufreq etc/kvm/cpufreq.boot
  etc/kvm/monitor_resolution etc/kvm/monitor_portrait
  etc/kvm/monitor_portrait_resolution etc/kvm/monitor_edid_sha256 etc/kvm/monitor_identity
  etc/kvm/shortcuts.json etc/kvm/server.yaml etc/kvm/ssh_stop etc/kvm/ssh-keys-only.conf etc/kvm/mdns_disabled

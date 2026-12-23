@@ -9,9 +9,11 @@
 #include "osupdate/gostr.hpp"
 #include "osupdate/internal.hpp"
 
+#include <algorithm>
 #include <cerrno>
 #include <csignal>
 #include <fcntl.h>
+#include <set>
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <thread>
@@ -81,6 +83,17 @@ Error install_rollback_recovery()
 	return "";
 }
 
+// The installed packages that apk marks broken (a script or a file failed) or that lack a dependency.
+std::set<std::string> broken_packages()
+{
+	Error e;
+	std::vector<std::string> names, missing, broken;
+	if (auto versions = installed_versions(e))
+		for (const auto &[name, version] : *versions) names.push_back(name);
+	if (!package_state(names, missing, broken, e)) return {};
+	return {broken.begin(), broken.end()};
+}
+
 } // namespace
 
 Error remove_rollback_recovery()
@@ -131,8 +144,10 @@ Error run_wait(const std::vector<std::string> &argv)
 
 Error run_apk(const std::string &action)
 {
-	Error result;
+	Trial trial;
+	auto begin_trial = [&] { return trial.begin(inherited_lock_fd); };
 	auto finish = [&](Error e) {
+		e = trial.end(std::move(e));
 		if (!e.empty()) {
 			ApkStatus failed;
 			failed.state = "failed";
@@ -146,7 +161,7 @@ Error run_apk(const std::string &action)
 		return finish(run_wait({"/sbin/reboot"}));
 	}
 	if (action == "offline") {
-		if (auto e = run_offline(); !e.empty()) return finish(e);
+		if (auto e = run_offline(begin_trial); !e.empty()) return finish(e);
 		(void)check_updates(false);
 		ApkStatus s;
 		s.state = "installed";
@@ -169,6 +184,9 @@ Error run_apk(const std::string &action)
 	auto run = [&](std::vector<std::string> args) {
 		auto r = apkrun::run(command(std::move(args)));
 		return r.ok ? Error() : r.error;
+	};
+	auto upgrade_pending = [&] {
+		return !other_install_changes(apkrun::combined_output(command({"upgrade", "--simulate"})).output, {}).empty();
 	};
 	if (auto e = run({"update"}); !e.empty()) {
 		// The page has one check for both: an unreachable Alpine mirror must not keep the NanoKVM OS repository
@@ -198,6 +216,9 @@ Error run_apk(const std::string &action)
 	}
 	if (action == "install") {
 		auto names = nanokvm_file_pins();
+		// Undoing a trial takes a reboot: none for an upgrade that apk refuses or that has nothing to install.
+		if (!names.empty() || (Trial::possible() && upgrade_pending()))
+			if (auto e = begin_trial(); !e.empty()) return finish(e);
 		if (!names.empty()) {
 			say("Taking " + gostr::join(names, ", ") + " back to the NanoKVM repositories: installed from local files\n");
 			std::vector<std::string> args{"add"};
@@ -231,6 +252,7 @@ Error run_apk(const std::string &action)
 		auto simulate = args;
 		simulate.push_back("--simulate");
 		if (auto e2 = run(simulate); !e2.empty()) return finish("stable rollback dependency check failed: " + e2);
+		if (auto e2 = begin_trial(); !e2.empty()) return finish(e2);
 		if (auto e2 = install_rollback_recovery(); !e2.empty()) return finish("cannot prepare persistent rollback recovery: " + e2);
 		// The hold also goes when a package script fails after APK installed it.
 		auto cleanup = [&](Error r) {
@@ -247,7 +269,13 @@ Error run_apk(const std::string &action)
 		s.state = "installed";
 		return cleanup(save_apk_status(s));
 	}
-	if (auto e = run(args); !e.empty()) return finish("APK package transaction failed: " + e);
+	const auto broken = broken_packages();
+	if (auto e = run(args); !e.empty()) {
+		// apk also exits with an error for packages that were broken before: that is no reason to undo the update.
+		const auto now = broken_packages();
+		if (broken.empty() || !std::ranges::includes(broken, now) || upgrade_pending())
+			return finish("APK package transaction failed: " + e);
+	}
 	(void)check_updates(false);
 	ApkStatus s;
 	s.state = "installed";

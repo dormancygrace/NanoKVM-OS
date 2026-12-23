@@ -69,7 +69,11 @@ std::optional<UpdateLock> recovery_lock(Error &error)
 	if (fd < 0) return error = oserr::errno_text(errno), std::nullopt;
 	UpdateLock lock(fd);
 	if (::fstat(fd, &st) != 0 || !S_ISREG(st.st_mode)) return error = "unsafe update lock", std::nullopt;
-	if (::flock(fd, LOCK_EX | LOCK_NB) != 0) return error = "another update operation is in progress", std::nullopt;
+	if (::flock(fd, LOCK_EX | LOCK_NB) != 0) {
+		error = get_trial().state == "none" ? "another update operation is in progress"
+		                                    : "an update is on trial; keep it or undo it first";
+		return std::nullopt;
+	}
 	if (::stat("/run/nkos-standby/armed", &st) == 0 || errno != ENOENT) return error = "NanoKVM shutdown is in progress", std::nullopt;
 	return lock;
 }

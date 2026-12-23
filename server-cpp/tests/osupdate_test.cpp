@@ -2,6 +2,9 @@
 #include "check.hpp"
 #include "osupdate/internal.hpp"
 
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
 #include <tuple>
 
 using namespace nkos::osupdate;
@@ -58,5 +61,33 @@ int main()
 	         {"5.0.1-r0", "5.0.1-r0", "5.0.2_beta1-r0", stable_channel},
 	         {"5.0.1-r0", "5.0.1-r0", "5.0.2-r0", {}}})
 		CHECK(!offline_eligibility(installed, base, to, selected).empty(), to);
+
+	// The state of an update on trial, from the files of nkos-safe-update.
+	char dir[] = "/tmp/nkos-trial.XXXXXX";
+	const std::string root = ::mkdtemp(dir), state = root + "/var/lib/nkos-safe-update/", run = root + "/run/nkos-safe-update/";
+	std::filesystem::create_directories(state);
+	std::filesystem::create_directories(run);
+	auto put = [](const std::string &path, const std::string &text) { std::ofstream(path) << text; };
+	auto trial = [&](std::int64_t uptime) { return trial_progress(root, "this-boot", uptime); };
+	CHECK(trial(100).state == "none" && trial(100).last.empty());
+	put(state + "pending", "id=t1\nstarted=1\nboot=this-boot\n");
+	put(run + "deadline", "1000\n");
+	CHECK(trial(100).state == "applying");
+	CHECK(trial_progress(root, "next-boot", 5).state == "none");
+	put(state + "applied", "id=t1\n");
+	CHECK(trial(100).state == "waiting" && trial(100).remaining == 900);
+	CHECK(trial(1000).state == "undoing");
+	put(run + "decision", "rollback 990\n");
+	CHECK(trial(100).state == "undoing");
+	put(run + "decision", "confirm 990\n");
+	put(state + "activate", " kernel\n");
+	CHECK(trial(1000).state == "keeping");
+	std::filesystem::remove(state + "pending");
+	std::filesystem::remove(state + "applied");
+	put(state + "last", "result=kept\nid=t1\ntime=1\n");
+	CHECK(trial(1000).state == "keeping" && !trial(1000).boot_files_failed);
+	put(run + "confirmed", "");
+	CHECK(trial(1000).state == "none" && trial(1000).last == "kept" && trial(1000).last_id == "t1" && trial(1000).boot_files_failed);
+	std::filesystem::remove_all(root);
 	return finish("osupdate");
 }

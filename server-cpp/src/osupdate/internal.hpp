@@ -6,6 +6,7 @@
 #include "osupdate/osupdate.hpp"
 
 #include <chrono>
+#include <functional>
 #include <optional>
 #include <string>
 #include <vector>
@@ -22,7 +23,9 @@ inline constexpr auto check_timeout = std::chrono::seconds(130);
 
 Error write_repositories(const std::string &data);
 Error save_notice(const UpdateNotice &n);
-Error run_offline();
+// Before the first package change of an update; an error stops it there.
+using BeforeChange = std::function<Error()>;
+Error run_offline(const BeforeChange &before_change);
 Error offline_eligibility(const std::string &installed, const std::string &minimum, const std::string &target, const ChannelStatus &channel);
 Error save_apk_status_idle();
 Error save_apk_status(const ApkStatus &s);
@@ -34,6 +37,23 @@ Error save_software_status(const SoftwareStatus &s);
 // lockNotice: the notice transaction's lock (/run/nanokvm-apk-ui/notice.lock). Without wait, a lock held elsewhere
 // gives nullopt with no error.
 std::optional<UpdateLock> lock_notice(bool wait, bool &busy, Error &error);
+
+// The update lock as start_detached passes it to the helper.
+inline constexpr int inherited_lock_fd = 3;
+
+// An update in the helper: on trial between begin and end where the device and the setting allow it, otherwise both
+// do nothing.
+class Trial {
+public:
+	static bool possible();
+	// The guard keeps the update lock.
+	Error begin(int lock_fd);
+	// Opens the time to keep the update, or undoes a failed one. Returns the result.
+	Error end(Error result);
+
+private:
+	bool running_ = false;
+};
 
 using apkrun::run_quiet;
 

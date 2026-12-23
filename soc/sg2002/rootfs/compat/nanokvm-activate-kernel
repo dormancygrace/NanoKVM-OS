@@ -33,6 +33,9 @@ depmod "$release"
 if [ -e /run/nanokvm/defer-kernel-activation ] &&
     awk '$2 == "/" && $3 == "f2fs" && ("," $4 ",") ~ /,checkpoint=disable[:,]/ { found = 1 } END { exit !found }' /proc/mounts; then
     printf '%s\n' "$release" > /run/nanokvm/kernel-activation-deferred
+    # The trial runs on the old kernel: its modules, which this transaction
+    # removed, come back before the services restart.
+    [ ! -x /usr/sbin/nkos-safe-update ] || /usr/sbin/nkos-safe-update modules
     echo "NanoKVM kernel $release checked for $profile; activation deferred until the update is confirmed."
     exit 0
 fi

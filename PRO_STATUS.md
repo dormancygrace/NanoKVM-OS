@@ -123,6 +123,7 @@ The checklist tracks individual milestones on this Pro Desk. A check covers only
 - [x] RAM standby storage release on the loop-backed Pro root
 - [x] [Package updates](soc/ax630c/update.md) with the return to the previous kernel, on hardware from a local repository
 - [ ] Package updates from the published repository and from a file
+- [ ] Separate exFAT partition for `/data`, on hardware (it works in an emulator with 16, 32 and 64 GB)
 - [x] Factory firmware migration
 - [x] [Slot B installation and return to stock](soc/ax630c/slot-b.md)
 - [x] [Full migration from stock](soc/ax630c/migration.md) on hardware

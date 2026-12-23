@@ -51,6 +51,8 @@ nanokvm-sensors $VERSION: send this computer's sensors to the NanoKVM plugged in
   sh $0 uninstall   stop and remove it
   sh $0 status      what is installed and whether it runs
   sh $0 run         the agent itself, until stopped
+  sh $0 print       print a report every few seconds instead of sending it
+                    (the NanoKVM Agent of a desktop reads them; no root)
   sh $0 --once      print one report and exit
   sh $0 --version   print the version
 
@@ -718,6 +720,8 @@ send_network() {
 
 send() {
     case "$TRANSPORT" in
+        # A reader that is gone ends the agent.
+        print) printf '%s\n' "$1" || exit 0 ;;
         serial) send_serial "$1" || say "$REASON" ;;
         network) send_network "$1" || say "$REASON" ;;
         *)
@@ -915,6 +919,7 @@ AGENT_OPTIONS=
 while [ $# -gt 0 ]; do
     case "$1" in
         install|uninstall|run|status|setup) COMMAND=$1 ;;
+        print) TRANSPORT=print; COMMAND=run ;;
         --once) ONCE=1; COMMAND=run ;;
         --drivers) DRIVERS=1 ;;
         --version) echo "$VERSION"; exit 0 ;;

@@ -1270,7 +1270,7 @@ int Menu::saver_frame(Canvas &canvas, uint64_t shown)
 			const char *address = status_.eth_link && status_.eth_ip[0] ? status_.eth_ip : status_.wifi_ip;
 			next = draw_saver(canvas, settings_.saver,
 					  {status_.clock, date, address, status_.viewers, status_.hdmi, status_.usb, status_.atx,
-					   status_.wifi_module, status_.wifi_link}, ms);
+					   status_.wifi_module, status_.wifi_link, status_.bluetooth}, ms);
 		}
 		if (part < 1 && !(settings_.saver.picture == lcd_saver::STATUS && drawn_ == HOME)) dim(canvas, 2 - 2 * part);
 	}

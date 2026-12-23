@@ -257,7 +257,17 @@ export type LCDSettings = LCDInputs & { code: boolean; saver?: LCDSaver };
 // brightness; `amount` and `speed` go from 0 to 2.
 export type LCDSaverSettings = Partial<
   Record<
-    'dim' | 'date' | 'address' | 'viewers' | 'hdmi' | 'usb' | 'atx' | 'wifi' | 'shift' | 'colour',
+    | 'dim'
+    | 'date'
+    | 'address'
+    | 'viewers'
+    | 'hdmi'
+    | 'usb'
+    | 'atx'
+    | 'wifi'
+    | 'bluetooth'
+    | 'shift'
+    | 'colour',
     boolean
   > &
     Record<'brightness' | 'amount' | 'speed', number>

@@ -16,7 +16,7 @@ namespace panel {
 struct SaverScene {
 	const char *clock, *date, *address;
 	int viewers;
-	bool hdmi, usb, atx, wifi_module, wifi;
+	bool hdmi, usb, atx, wifi_module, wifi, bluetooth;
 };
 
 // Draws the chosen picture (not the status), `ms` after it began, on a canvas

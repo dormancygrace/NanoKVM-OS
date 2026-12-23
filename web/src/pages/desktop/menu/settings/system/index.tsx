@@ -10,11 +10,11 @@ import { DevicePower } from './shutdown.tsx';
 // Settings > System > Device: the device's own screen, how fast it runs and
 // what it has of memory, and its power. What it does to the computer (the
 // ATX buttons) is Computer > Power.
-export const System = () => {
+export const System = ({ open }: { open: (page: string) => void }) => {
   const { t } = useTranslation();
   return (
     <div className="space-y-6">
-      <Oled />
+      <Oled open={open} />
       <SettingsSection title={t('settings.system.performance')}>
         <CPUFrequency />
         <Memory />

@@ -31,7 +31,7 @@ constexpr const char *picture_names[PICTURES] = {"off", "status", "clock", "cloc
 enum Option {
 	DIM,        // whether the backlight goes down; the status always does
 	BRIGHTNESS, // to how many per cent, never above the usual brightness
-	DATE, ADDRESS, VIEWERS, HDMI, USB, ATX, WIFI, // what the clock shows with the time
+	DATE, ADDRESS, VIEWERS, HDMI, USB, ATX, WIFI, BLUETOOTH, // what the clock shows with the time
 	SHIFT,      // the clock wanders, a pixel at a time
 	AMOUNT, SPEED, // 0 to 2, 1 is usual
 	COLOUR,     // the stars are tinted, the mark changes its colour at every edge
@@ -55,6 +55,7 @@ constexpr OptionInfo options[OPTIONS] = {
 	{"usb", 0, true, clocks},
 	{"atx", 0, true, clocks},
 	{"wifi", 0, true, clocks},
+	{"bluetooth", 0, true, clocks},
 	{"shift", 0, true, clocks},
 	{"amount", 1, false, skies},
 	{"speed", 1, false, skies | mark},

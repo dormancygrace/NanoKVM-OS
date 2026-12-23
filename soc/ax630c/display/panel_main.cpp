@@ -271,6 +271,7 @@ void status(panel::Status *s)
 	s->eth_link = kvm_sys_state.eth_state >= 1;
 	s->wifi_module = kvm_sys_state.wifi_state >= 0;
 	s->wifi_link = kvm_sys_state.wifi_state == 1;
+	s->bluetooth = access("/sys/class/bluetooth/hci0", F_OK) == 0;
 	if (s->eth_link) address(s->eth_ip, sizeof(s->eth_ip), kvm_sys_state.eth_addr);
 	if (s->wifi_link) address(s->wifi_ip, sizeof(s->wifi_ip), kvm_sys_state.wifi_addr);
 	read_line("/sys/class/net/eth0/address", s->mac, sizeof(s->mac));

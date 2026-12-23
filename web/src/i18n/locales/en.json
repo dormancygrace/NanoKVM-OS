@@ -1858,7 +1858,8 @@
           "hdmi": "HDMI",
           "usb": "USB",
           "atx": "ATX",
-          "wifi": "Wi-Fi"
+          "wifi": "Wi-Fi",
+          "bluetooth": "Bluetooth"
         },
         "shift": "Move the clock",
         "shiftHelp": "The clock moves by a pixel now and then, so no part of the screen shows the same thing for hours.",
@@ -1879,7 +1880,9 @@
         "colourLogo": "The logo changes colour when it touches an edge.",
         "dim": "Dim the screen",
         "brightness": "Brightness",
-        "brightnessHelp": "Never brighter than the screen’s usual brightness."
+        "brightnessHelp": "Never brighter than the screen’s usual brightness.",
+        "choose": "Choose…",
+        "screenOff": "The screen is turned off, so the screensaver will not show. Turn it on under System > Device."
       },
       "power": {
         "title": "NanoKVM power",

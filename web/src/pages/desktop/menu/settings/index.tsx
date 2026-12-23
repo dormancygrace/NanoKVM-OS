@@ -32,6 +32,7 @@ import {
   LayoutDashboardIcon,
   MessageSquareIcon,
   MonitorIcon,
+  MoonStarIcon,
   NetworkIcon,
   PackageIcon,
   PaletteIcon,
@@ -58,7 +59,7 @@ import { useTranslation } from 'react-i18next';
 
 import { getWiFi } from '@/api/network.ts';
 import { getVirtualDevice } from '@/api/virtual-device.ts';
-import { getBluetoothState } from '@/api/vm.ts';
+import { getBluetoothState, getOLED } from '@/api/vm.ts';
 import { releasePointerMenuFocus } from '@/lib/menu-focus.ts';
 import { retryableLazy } from '@/lib/retryable-lazy.ts';
 import { agentChatOpenAtom } from '@/jotai/agent.ts';
@@ -172,6 +173,9 @@ const OpenVPN = lazyPage(() =>
   import('./vpn/openvpn').then((module) => ({ default: module.OpenVPN }))
 );
 const System = lazyPage(() => import('./system').then((module) => ({ default: module.System })));
+const Screensaver = lazyPage(() =>
+  import('./device/screensaver.tsx').then((module) => ({ default: module.Screensaver }))
+);
 const Security = lazyPage(() =>
   import('./security').then((module) => ({ default: module.Security }))
 );
@@ -255,6 +259,7 @@ const menuIcons: Record<string, ReactNode> = {
   'radio-tower': <RadioTowerIcon size={16} />,
   rustdesk: <RustDeskIcon size={16} />,
   'scan-text': <ScanTextIcon size={16} />,
+  screensaver: <MoonStarIcon size={16} />,
   server: <ServerIcon size={16} />,
   'server-cog': <ServerCogIcon size={16} />,
   thermometer: <ThermometerIcon size={16} />,
@@ -384,6 +389,9 @@ export const Settings = ({
   // Network > Bluetooth is listed only where the Wi-Fi chip has Bluetooth.
   const [hasBluetooth, setHasBluetooth] = useState(false);
   const [bluetoothKnown, setBluetoothKnown] = useState(false);
+  // System > Screensaver is listed only where the device's screen has one.
+  const [hasSaver, setHasSaver] = useState(false);
+  const [saverKnown, setSaverKnown] = useState(false);
   // Network > Wi-Fi is left out only once the device reports no adapter:
   // until then (and when the request fails) it stays, so a link to it works.
   const [hasWifi, setHasWifi] = useState(true);
@@ -401,6 +409,14 @@ export const Settings = ({
       .catch(() => {})
       .finally(() => {
         if (active) setBluetoothKnown(true);
+      });
+    getOLED()
+      .then((rsp) => {
+        if (active && rsp.code === 0) setHasSaver(!!rsp.data?.exist && !!rsp.data.lcd?.saver);
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (active) setSaverKnown(true);
       });
     getWiFi()
       .then((rsp) => {
@@ -473,7 +489,8 @@ export const Settings = ({
         'services-snmp': <SnmpPage />,
         'services-ups': <UpsPage />,
         system: null,
-        'system-general': <System />,
+        'system-general': <System open={changeTab} />,
+        'system-screensaver': hasSaver ? <Screensaver /> : undefined,
         'system-access': null,
         'system-users': <Account />,
         'system-security': <Security />,
@@ -564,9 +581,9 @@ export const Settings = ({
     setCurrentTab(tab);
   }, [pageTab, onPageTab]);
   // The address names a page that is not among the entries. The Bluetooth
-  // page comes late, so an administrator's address is judged once the device
-  // has answered about it; the other accounts have nothing to wait for.
-  const pageKnown = !isAdmin || bluetoothKnown;
+  // and screensaver pages come late, so an administrator's address is judged
+  // once the device has answered about them; the other accounts have nothing to wait for.
+  const pageKnown = !isAdmin || (bluetoothKnown && saverKnown);
   const pageMissing =
     pageTab !== undefined &&
     currentTab === pageTabOf(pageTab) &&

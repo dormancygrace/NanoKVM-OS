@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Alert, Button, Checkbox, Input, Select, Switch } from 'antd';
+import { Alert, Button, Input, Select, Switch } from 'antd';
 import { ScreenShareOff } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
@@ -43,197 +43,6 @@ function LCDInput({ input, initial }: { input: keyof api.LCDInputs; initial: boo
         onChange={change}
       />
     </SettingRow>
-  );
-}
-
-const saverPictures: api.LCDSaver['picture'][] = [
-  'off',
-  'status',
-  'clock',
-  'clock-stars',
-  'logo',
-  'stars'
-];
-const saverDelays = [30, 60, 180, 300, 600, 1800, 3600];
-const saverLevels = [70, 50, 30, 20, 10, 5];
-const saverSteps = [0, 1, 2];
-const saverShows = ['date', 'address', 'viewers', 'hdmi', 'usb', 'atx', 'wifi'] as const;
-
-// `sleep` is when the screen turns off, counted from the same moment as the
-// screensaver's delay: with no more than that it would never show. Below 0 the
-// screen is switched off, and the settings wait for it with what was chosen.
-function LCDScreensaver({ initial, sleep }: { initial: api.LCDSaver; sleep: number }) {
-  const { t } = useTranslation();
-  const [saver, setSaver] = useState(initial);
-  const [saving, setSaving] = useState(false);
-  const { picture, delay } = saver;
-
-  async function save(request: Parameters<typeof api.setLCDSaver>[0], next: api.LCDSaver) {
-    setSaving(true);
-    try {
-      const rsp = await api.setLCDSaver(request);
-      if (rsp.code === 0) setSaver(next);
-      else showRequestError(rsp, 'settings.device.lcd.failed');
-    } catch (err) {
-      showRequestError(err, 'settings.device.lcd.failed');
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  function choose(value: Partial<Omit<api.LCDSaver, 'pictures'>>) {
-    const chosen = { picture, delay, ...value };
-    void save(chosen, { ...saver, ...chosen });
-  }
-
-  // Changes the settings of the picture that is chosen, and only them.
-  function change(value: api.LCDSaverSettings) {
-    if (picture === 'off') return;
-    void save(
-      { picture, delay, pictures: { [picture]: value } },
-      { ...saver, pictures: { ...saver.pictures, [picture]: { ...own, ...value } } }
-    );
-  }
-
-  if (sleep < 0) return null;
-  const own: api.LCDSaverSettings = picture === 'off' ? {} : saver.pictures[picture];
-  const shows = saverShows.filter((name) => own[name] !== undefined);
-
-  const flag = (name: 'dim' | 'shift' | 'colour', help?: string) =>
-    own[name] !== undefined && (
-      <SettingRow
-        label={t(`settings.device.saver.${name}`)}
-        description={help}
-        htmlFor={'device-lcd-saver-' + name}
-      >
-        <Switch
-          id={'device-lcd-saver-' + name}
-          aria-describedby={help && `device-lcd-saver-${name}-description`}
-          checked={own[name]}
-          disabled={saving}
-          onChange={(value) => change({ [name]: value })}
-        />
-      </SettingRow>
-    );
-  const step = (name: 'amount' | 'speed') =>
-    own[name] !== undefined && (
-      <SettingRow label={t(`settings.device.saver.${name}`)} htmlFor={'device-lcd-saver-' + name}>
-        <Select
-          id={'device-lcd-saver-' + name}
-          style={{ width: 180 }}
-          value={own[name]}
-          disabled={saving}
-          options={saverSteps.map((value) => ({
-            value,
-            label: t(`settings.device.saver.${name}s.${value}`)
-          }))}
-          onChange={(value) => change({ [name]: value })}
-        />
-      </SettingRow>
-    );
-
-  return (
-    <>
-      <SettingRow
-        label={t('settings.device.saver.title')}
-        description={t('settings.device.saver.help')}
-        htmlFor="device-lcd-saver"
-      >
-        <Select
-          id="device-lcd-saver"
-          aria-describedby="device-lcd-saver-description"
-          style={{ width: 180 }}
-          value={picture}
-          loading={saving}
-          disabled={saving}
-          options={saverPictures.map((value) => ({
-            value,
-            label: t(`settings.device.saver.picture.${value}`)
-          }))}
-          onChange={(value) => choose({ picture: value })}
-        />
-      </SettingRow>
-      {picture !== 'off' && (
-        <>
-          <SettingRow
-            label={t('settings.device.saver.delay')}
-            description={
-              sleep > 0 && sleep <= delay ? (
-                <span className="text-warning">{t('settings.device.saver.late')}</span>
-              ) : undefined
-            }
-            htmlFor="device-lcd-saver-delay"
-          >
-            <Select
-              id="device-lcd-saver-delay"
-              aria-describedby="device-lcd-saver-delay-description"
-              style={{ width: 180 }}
-              value={delay}
-              disabled={saving}
-              options={saverDelays.map((value) => ({
-                value,
-                label: t(`settings.device.oled.${value}`)
-              }))}
-              onChange={(value) => choose({ delay: value })}
-            />
-          </SettingRow>
-          <Panel className="space-y-4">
-            <div>
-              <div className="text-fg">
-                {t('settings.device.saver.own', {
-                  picture: t(`settings.device.saver.picture.${picture}`)
-                })}
-              </div>
-              <p className="text-fg-muted mt-0.5 mb-0 text-xs">
-                {t('settings.device.saver.ownHelp')}
-              </p>
-            </div>
-            {shows.length > 0 && (
-              <SettingRow label={t('settings.device.saver.shows')} stacked>
-                <Checkbox.Group
-                  aria-label={t('settings.device.saver.shows')}
-                  value={shows.filter((name) => own[name])}
-                  disabled={saving}
-                  options={shows.map((value) => ({
-                    value,
-                    label: t(`settings.device.saver.show.${value}`)
-                  }))}
-                  onChange={(chosen) => {
-                    const now: string[] = chosen;
-                    change(Object.fromEntries(shows.map((name) => [name, now.includes(name)])));
-                  }}
-                />
-              </SettingRow>
-            )}
-            {flag('shift', t('settings.device.saver.shiftHelp'))}
-            {step('amount')}
-            {step('speed')}
-            {flag(
-              'colour',
-              t(`settings.device.saver.${picture === 'logo' ? 'colourLogo' : 'colourStars'}`)
-            )}
-            {flag('dim')}
-            {own.dim !== false && (
-              <SettingRow
-                label={t('settings.device.saver.brightness')}
-                description={t('settings.device.saver.brightnessHelp')}
-                htmlFor="device-lcd-saver-brightness"
-              >
-                <Select
-                  id="device-lcd-saver-brightness"
-                  aria-describedby="device-lcd-saver-brightness-description"
-                  style={{ width: 180 }}
-                  value={own.brightness}
-                  disabled={saving}
-                  options={saverLevels.map((value) => ({ value, label: `${value} %` }))}
-                  onChange={(brightness) => change({ brightness })}
-                />
-              </SettingRow>
-            )}
-          </Panel>
-        </>
-      )}
-    </>
   );
 }
 
@@ -299,7 +108,7 @@ function LCDCode({ initial }: { initial: boolean }) {
 // The device's own screen: an OLED with a layout that can be edited, or (Pro)
 // an LCD with a knob that drives its menu and a touch panel that wakes it.
 // Which one is there is what the device says, not its model.
-export const Oled = () => {
+export const Oled = ({ open }: { open: (page: string) => void }) => {
   const { t } = useTranslation();
   const [isOLEDExist, setIsOLEDExist] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
@@ -412,7 +221,16 @@ export const Oled = () => {
         )}
         {lcd && isOLEDExist && (
           <>
-            {lcd.saver && <LCDScreensaver initial={lcd.saver} sleep={sleep} />}
+            {lcd.saver && (
+              <SettingRow
+                label={t('settings.device.saver.title')}
+                description={t(`settings.device.saver.picture.${lcd.saver.picture}`)}
+              >
+                <Button onClick={() => open('system-screensaver')}>
+                  {t('settings.device.saver.choose')}
+                </Button>
+              </SettingRow>
+            )}
             <LCDInput input="touch" initial={lcd.touch} />
             <LCDInput input="knob" initial={lcd.knob} />
             <LCDCode initial={lcd.code} />

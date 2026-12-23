@@ -31,7 +31,7 @@ struct Clock {
 	struct Mark {
 		const char *label;
 		bool on;
-	} marks[4];
+	} marks[5];
 	int count = 0;
 	int line_width = 0, row_width = 0, width = 0; // width of the widest of the small ones
 	int x, top;         // its middle and the top of its digits
@@ -56,6 +56,8 @@ Clock lay_out(const lcd_saver::Saver &saver, const SaverScene &scene, uint64_t m
 	if (saver[lcd_saver::USB]) c.marks[c.count++] = {"USB", scene.usb};
 	if (saver[lcd_saver::ATX]) c.marks[c.count++] = {"ATX", scene.atx};
 	if (saver[lcd_saver::WIFI] && scene.wifi_module) c.marks[c.count++] = {"Wi-Fi", scene.wifi};
+	// The Wi-Fi chip's other half.
+	if (saver[lcd_saver::BLUETOOTH] && scene.wifi_module) c.marks[c.count++] = {"BT", scene.bluetooth};
 	c.row = c.count > 0;
 	int height = digits_height, gap = first_gap;
 	const auto add = [&](bool shown, int own) {

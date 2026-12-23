@@ -109,6 +109,13 @@ export const builtinMenu = [
 
   { id: 'system', order: 60, icon: 'shield', title: { key: 'settings.system.title' } },
   { id: 'system-general', order: 10, icon: 'settings', title: { key: 'settings.system.device' } },
+  // Only a device with an LCD has it.
+  {
+    id: 'system-screensaver',
+    order: 15,
+    icon: 'screensaver',
+    title: { key: 'settings.device.saver.title' }
+  },
   { id: 'system-access', order: 20, icon: 'user', title: { key: 'settings.system.access' } },
   { id: 'system-users', order: 10, title: { key: 'settings.account.title' } },
   { id: 'system-security', order: 20, title: { key: 'settings.security.title' } },

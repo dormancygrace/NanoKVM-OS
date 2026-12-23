@@ -839,7 +839,7 @@ pictures takes its place: a clock, a clock in front of stars, the project's
 mark or a flight through stars. Each picture keeps settings of its own:
 whether the backlight goes down and to which brightness (never above the usual
 one), what the clock shows with the time (date, address, viewers, HDMI, USB,
-ATX, Wi-Fi), whether it moves by a pixel now and then (off by default), how
+ATX, Wi-Fi, Bluetooth), whether it moves by a pixel now and then (off by default), how
 many stars there are, their speed and colour, and the mark's. The web interface
 has all of them, the display's menu the picture, the time until it starts and
 the picture's brightness.
@@ -861,7 +861,9 @@ server checks the code (`/etc/kvm/lcd_code` holds its Argon2id hash) with
 every press and records the press in the journal.
 
 Under **Settings → Device**, the Pro shows LCD power, sleep time, the
-screensaver, the code for the power buttons and two switches. The layout editor is hidden on Pro.
+code for the power buttons and two switches. The screensavers have a page of
+their own, **System → Screensaver**, with a gallery that draws each one as it
+is set. The layout editor is hidden on Pro.
 The rotary knob is on by default: it wakes the LCD and drives the menu, and
 the turn or press that wakes the LCD does nothing else. The touchscreen is
 off by default. When enabled, a touch wakes the display, and a touch that

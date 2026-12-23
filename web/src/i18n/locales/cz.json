@@ -1079,7 +1079,8 @@
           "hdmi": "HDMI",
           "usb": "USB",
           "atx": "ATX",
-          "wifi": "Wi-Fi"
+          "wifi": "Wi-Fi",
+          "bluetooth": "Bluetooth"
         },
         "shift": "Posouvat hodiny",
         "shiftHelp": "Hodiny se občas posunou o pixel, aby obraz nestál celé hodiny na jednom místě.",
@@ -1100,7 +1101,9 @@
         "colourLogo": "Logo změní barvu, když se dotkne okraje.",
         "dim": "Ztlumit displej",
         "brightness": "Jas",
-        "brightnessHelp": "Nikdy ne vyšší než běžný jas displeje."
+        "brightnessHelp": "Nikdy ne vyšší než běžný jas displeje.",
+        "choose": "Vybrat…",
+        "screenOff": "Displej je vypnutý, spořič se tedy nezobrazí. Zapněte jej v části Systém → Zařízení."
       },
       "power": {
         "title": "Napájení NanoKVM",

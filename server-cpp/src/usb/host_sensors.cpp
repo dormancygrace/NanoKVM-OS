@@ -12,6 +12,7 @@
 #include "system/hardware.hpp"
 #include "system/journal.hpp"
 #include "system/serial_terminal.hpp"
+#include "usb/agent.hpp"
 #include "usb/apk_selected.hpp"
 #include "usb/core_hooks.hpp"
 #include "common/json_read.hpp"
@@ -20,6 +21,7 @@
 #include "usb/host_sensors_core.hpp"
 #include "usb/host_watchdog_core.hpp"
 #include "usb/requests.hpp"
+#include "usb/usbinternet.hpp"
 
 #include <openssl/evp.h>
 
@@ -60,7 +62,9 @@ const std::string mode_file = "/etc/kvm/host-sensors";
 const std::string view_file = "/etc/kvm/host-sensors-view.json";
 const std::string share_dir = "/usr/share/nanokvm/host-sensors";
 const std::string agent_file = share_dir + "/nanokvm-sensors.exe";
-const std::string linux_agent_file = share_dir + "/nanokvm-sensors.sh";
+const std::string linux_agent_file = share_dir + "/nanokvm-agent-setup.sh";
+const std::string linux_sensors_file = share_dir + "/nanokvm-sensors.sh";
+
 const std::string source_file = "/usr/share/nanokvm-host-sensors/source.json";
 const std::string watchdog_file = "/etc/kvm/host-watchdog.json";
 const std::string serial_device = "/dev/ttyGS0";
@@ -307,11 +311,18 @@ void apply_mode(const std::string &mode)
 std::mutex apply_mutex;
 helperdisk::Composer composer;
 
+// The agent's setup is on the disk while the sensors are on or the USB composition has the agent's link.
+bool helper_disk_wanted(const std::string &mode)
+{
+	return mode != "off" || ::access((usbinternet::default_runtime().boot + "/usb.agent").c_str(), F_OK) == 0;
+}
+
 void reconcile()
 {
 	std::lock_guard lock(apply_mutex);
 	std::string mode = sensors::read_mode(mode_file);
-	composer.reconcile(mode != "off");
+	composer.reconcile(helper_disk_wanted(mode));
+	agent::want_sensors(mode == "agent");
 	bool want = mode == "serial";
 	bool running;
 	{
@@ -635,8 +646,9 @@ std::string state_json()
 	}
 	in.serial_port = serial_device;
 	usb_networks(&in.addresses);
-	in.agent_json = sensors::agent_file_json("/nanokvm-sensors.exe", agent_file);
-	in.linux_agent_json = sensors::agent_file_json("/nanokvm-sensors.sh", linux_agent_file);
+	in.agent_json = sensors::agent_file_json("/nanokvm-agent-setup.exe", agent_file);
+	in.linux_agent_json = sensors::agent_file_json("/nanokvm-agent-setup.sh", linux_agent_file);
+	in.disk_wanted = helper_disk_wanted(in.mode);
 	in.agent_version = sensors::addon_version(source_file);
 	in.status_json = store.status_json(monotonic_now());
 	in.view_json = sensors::view_json(sensors::read_view(view_file));
@@ -673,7 +685,7 @@ void serve_agent(http::Request &req, http::Response &res, const std::string &pat
 {
 	http::defer(req, res, [path, name, type](http::Response &out) {
 		std::string sum;
-		if (!file_sha256(path, sum)) return out.text(404, "the sensors agent is not installed on this NanoKVM");
+		if (!file_sha256(path, sum)) return out.text(404, "NanoKVM Agent is not in this NanoKVM's packages");
 		out.set_header("Content-Disposition", "attachment; filename=\"" + name + "\"");
 		out.set_header("Cache-Control", "no-cache");
 		out.set_header("X-Checksum-Sha256", sum);
@@ -721,6 +733,11 @@ std::string host_sensors_status(bool &on)
 
 void start_host_sensors()
 {
+	agent::on_sensors([](std::string_view report) {
+		if (sensors::read_mode(mode_file) != "agent") return;
+		if (auto e = store.accept(report, "agent", {}, monotonic_now()); !e.empty())
+			log::debug("host sensors: rejected a report of the agent: {}", e);
+	});
 	std::thread([] {
 		for (;;) {
 			reconcile();
@@ -743,8 +760,8 @@ void add_host_sensors_routes(http::Router &router)
 	}));
 	router.add("PUT", "/api/vm/host-sensors", auth::guarded([](http::Request &req, http::Response &res) {
 		std::string mode;
-		if (!bind_mode(req.body, mode) || (mode != "off" && mode != "serial" && mode != "network"))
-			return api::err(res, -1, "mode is off, serial or network");
+		if (!bind_mode(req.body, mode) || (mode != "off" && mode != "agent" && mode != "serial" && mode != "network"))
+			return api::err(res, -1, "mode is off, agent, serial or network");
 		http::defer(req, res, [mode](http::Response &out) {
 			if (!config::atomic_write(mode_file, mode + "\n", 0644)) {
 				log::error("host sensors setting: {}", gotext::errno_text(errno));
@@ -794,12 +811,15 @@ void add_host_sensors_routes(http::Router &router)
 		res.done = true;
 	});
 	// Public, like the console helper: the agents are part of the firmware.
-	router.add("GET", "/nanokvm-sensors.exe", [](http::Request &req, http::Response &res) {
-		serve_agent(req, res, agent_file, "nanokvm-sensors.exe", "application/octet-stream");
-	});
-	router.add("GET", "/nanokvm-sensors.sh", [](http::Request &req, http::Response &res) {
-		serve_agent(req, res, linux_agent_file, "nanokvm-sensors.sh", "text/x-shellscript; charset=utf-8");
-	});
+	// /nanokvm-sensors.exe and .sh are the addresses of earlier versions.
+	auto serve = [&router](const std::string &url, const std::string &file, const std::string &name, const std::string &type) {
+		router.add("GET", url, [=](http::Request &req, http::Response &res) { serve_agent(req, res, file, name, type); });
+	};
+	const std::string program = "application/octet-stream", script = "text/x-shellscript; charset=utf-8";
+	serve("/nanokvm-agent-setup.exe", agent_file, "NanoKVM-Agent-Setup-Windows.exe", program);
+	serve("/nanokvm-agent-setup.sh", linux_agent_file, "NanoKVM-Agent-Setup-Linux.sh", script);
+	serve("/nanokvm-sensors.exe", agent_file, "nanokvm-sensors.exe", program);
+	serve("/nanokvm-sensors.sh", linux_sensors_file, "nanokvm-sensors.sh", script);
 }
 
 } // namespace nkos::usb

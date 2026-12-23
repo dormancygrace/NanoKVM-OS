@@ -51,6 +51,7 @@ struct Stored {
 };
 
 Settings settings;
+std::function<void(std::string_view)> sensors_report = [](auto) {};
 std::optional<Key> key;
 bool stopping = false;
 
@@ -84,7 +85,9 @@ void load()
 		else log::error("computer agent: cannot read {}", settings_file);
 		seed = seed_of(stored);
 	}
-	settings = {stored.clipboard, stored.files, stored.terminal};
+	settings.clipboard = stored.clipboard;
+	settings.files = stored.files;
+	settings.terminal = stored.terminal;
 	if (seed.empty()) {
 		seed.resize(seed_size);
 		if (RAND_bytes(reinterpret_cast<unsigned char *>(seed.data()), static_cast<int>(seed.size())) != 1) {
@@ -148,6 +151,7 @@ struct Link : std::enable_shared_from_this<Link> {
 		hooks.terminal_ended = terminal_ended;
 		hooks.file_credit = file_credit;
 		hooks.file_done = file_done;
+		hooks.sensors_report = [](std::string_view json) { sensors_report(json); };
 		session = std::make_unique<Session>(token, *key, settings, std::move(hooks), now_ms());
 	}
 
@@ -494,9 +498,9 @@ void file_done(std::uint32_t id, FileStatus status, std::string_view path)
 std::string state_json()
 {
 	auto *s = session();
-	return std::format(R"({{"usb":{},"approval":{},"fingerprint":{},"version":{},"settings":{{"clipboard":{},"files":{},"terminal":{}}},"status":{}}})",
+	return std::format(R"({{"usb":{},"approval":{},"fingerprint":{},"version":{},"ours":{},"settings":{{"clipboard":{},"files":{},"terminal":{}}},"status":{}}})",
 	                   in_composition(), approval, api::quote(key ? key->fingerprint() : ""),
-	                   api::quote(s ? s->version() : ""), settings.clipboard, settings.files, settings.terminal, status_json());
+	                   api::quote(s ? s->version() : ""), s && s->ours(), settings.clipboard, settings.files, settings.terminal, status_json());
 }
 
 void change_settings(http::Request &req, http::Response &res)
@@ -521,7 +525,10 @@ void change_settings(http::Request &req, http::Response &res)
 			if (!error.empty()) {
 				api::err(out, -2, "failed to save the settings");
 			} else {
+				// The sensors are not this page's to change, and may have changed meanwhile.
+				bool sensors = settings.sensors;
 				settings = wanted;
+				settings.sensors = sensors;
 				if (link && link->session) link->session->apply(settings);
 				api::send(out, 0, "success", state_json());
 			}
@@ -531,6 +538,19 @@ void change_settings(http::Request &req, http::Response &res)
 }
 
 } // namespace
+
+void want_sensors(bool wanted)
+{
+	loop::post([wanted] {
+		settings.sensors = wanted;
+		if (link && link->session) link->session->apply(settings);
+	});
+}
+
+void on_sensors(std::function<void(std::string_view)> report)
+{
+	loop::post([report = std::move(report)] { sensors_report = report; });
+}
 
 std::string status_json()
 {

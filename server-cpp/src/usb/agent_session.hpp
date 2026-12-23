@@ -1,8 +1,9 @@
 #pragma once
 
-// One session with the agent on the computer: the KVM's side of the IP-KVM OS Services protocol, version 5
-// (https://github.com/jetkvm/os-services, PROTOCOL.md), for the clipboard, terminal and file services. Bytes in,
-// messages out; no files, sockets or clock of its own (usb/agent.cpp has those).
+// One session with NanoKVM Agent on the computer: its clipboard, terminal, files and sensors. Bytes in, messages out;
+// no files, sockets or clock of its own (usb/agent.cpp has those). The protocol is version 5 of the open IP-KVM OS
+// Services protocol (PROTOCOL.md of https://github.com/jetkvm/os-services) with one service of ours, the sensors:
+// docs/COMPUTER-AGENT.md. Another program that speaks it works too, without the sensors.
 //
 // The computer is not trusted: whatever breaks the framing or the session service ends the session, and a bad
 // message of another service switches off that service until it registers again. Video is refused (the picture is
@@ -40,6 +41,7 @@ private:
 
 struct Settings {
 	bool clipboard = true, files = true, terminal = false;
+	bool sensors = false;  // the computer's sensors come through the agent
 	bool operator==(const Settings &) const = default;
 };
 
@@ -69,6 +71,8 @@ public:
 		// The computer takes this many more bytes of the file.
 		std::function<void(std::uint32_t id, std::uint64_t bytes)> file_credit = [](auto, auto) {};
 		std::function<void(std::uint32_t id, FileStatus, std::string_view path)> file_done = [](auto, auto, auto) {};
+		// A report of the computer's sensors (usb/host_sensors_core.hpp).
+		std::function<void(std::string_view json)> sensors_report = [](auto) {};
 	};
 
 	Session(std::string token, Key key, Settings settings, Hooks hooks, Millis now);
@@ -89,6 +93,8 @@ public:
 	// The user has not approved this KVM.
 	bool refused() const { return refused_; }
 	const std::string &version() const { return version_; }
+	// NanoKVM Agent, not another program that speaks the protocol.
+	bool ours() const { return ours_; }
 	System system() const { return system_; }
 	bool can_read_clipboard() const { return clipboard_flags_ & 1 && settings_.clipboard; }
 	bool can_write_clipboard() const { return clipboard_flags_ & 2 && settings_.clipboard; }
@@ -118,7 +124,7 @@ public:
 	void cancel_file(std::uint32_t id);
 
 private:
-	enum Service : std::uint16_t { session = 0, video = 1, clipboard = 2, terminal = 3, file = 4 };
+	enum Service : std::uint16_t { session = 0, video = 1, clipboard = 2, terminal = 3, file = 4, sensors = 0x4e01 };
 	struct Terminal {
 		Millis asked = 0;
 		bool opened = false, closing = false;
@@ -160,7 +166,7 @@ private:
 	std::string input_;
 	std::size_t searched_ = 0;
 	std::uint64_t skip_ = 0;  // the rest of a message nobody wants
-	bool open_ = false, over_ = false, connected_ = false, refused_ = false;
+	bool open_ = false, over_ = false, connected_ = false, refused_ = false, ours_ = false;
 	std::string reason_, version_;
 	System system_ = System::unknown;
 	std::uint32_t clipboard_flags_ = 0, last_id_ = 0;

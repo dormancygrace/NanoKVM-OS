@@ -1,0 +1,40 @@
+--- a/src/platform/windows_winusb/enumeration.rs
++++ b/src/platform/windows_winusb/enumeration.rs
+@@ -5,7 +5,7 @@ use windows_sys::Win32::Devices::{
+     Properties::{
+         DEVPKEY_Device_Address, DEVPKEY_Device_BusReportedDeviceDesc, DEVPKEY_Device_DeviceDesc,
+         DEVPKEY_Device_HardwareIds, DEVPKEY_Device_InstanceId, DEVPKEY_Device_LocationPaths,
+-        DEVPKEY_Device_Parent, DEVPKEY_Device_Service,
++        DEVPKEY_Device_PDOName, DEVPKEY_Device_Parent, DEVPKEY_Device_Service,
+     },
+     Usb::{GUID_DEVINTERFACE_USB_DEVICE, GUID_DEVINTERFACE_USB_HUB},
+ };
+@@ -283,7 +283,7 @@ pub(crate) fn get_usbccgp_winusb_device_path(child: DevInst) -> Result<WCString,
+                 } else {
+                     debug!("Failed to get DeviceInterfaceGUID or DeviceInterfaceGUIDs from registry: {e}, {f}");
+                 }
+-                return Err(Error::new(
++                return get_device_object_path(child).ok_or_else(|| Error::new(
+                     ErrorKind::Unsupported,
+                     "Could not find DeviceInterfaceGUIDs in registry. WinUSB driver may not be correctly installed for this interface."
+                 ));
+@@ -303,6 +303,19 @@ pub(crate) fn get_usbccgp_winusb_device_path(child: DevInst) -> Result<WCString,
+     Ok(path.to_owned())
+ }
+ 
++/// Get the path of the device object of a device node, which opens the same
++/// device as the paths of its device interfaces.
++///
++/// Windows reads the `DeviceInterfaceGUIDs` of a USB interface only the first
++/// time it sees its interface number on a device. An interface that moves to
++/// a number that another interface had gets WinUSB, but no GUID, and so no
++/// device interface.
++fn get_device_object_path(dev: DevInst) -> Option<WCString> {
++    let mut path = OsString::from(r"\\?\GLOBALROOT");
++    path.push(dev.get_property::<OsString>(DEVPKEY_Device_PDOName)?);
++    Some(path.as_os_str().into())
++}
++
+ fn get_interface_number(intf_dev: DevInst) -> Option<u8> {
+     let hw_ids = intf_dev.get_property::<Vec<OsString>>(DEVPKEY_Device_HardwareIds);
+     hw_ids

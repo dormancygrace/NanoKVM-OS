@@ -11,6 +11,8 @@ export type ComputerAgentState = {
   approval: boolean;
   fingerprint: string;
   version: string;
+  // It is NanoKVM Agent, not another program that speaks its protocol.
+  ours: boolean;
   settings: ComputerAgentSettings;
   status: ComputerAgent;
 };

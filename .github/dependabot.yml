@@ -70,6 +70,7 @@ updates:
     directories:
       - /addons/rustdesk
       - /addons/rustdesk/pgo/load
+      - /addons/host-sensors/agent
     schedule:
       interval: daily
       time: "06:00"
@@ -88,7 +89,9 @@ updates:
 
   # The compiler pin is independent of the Cargo dependency updates above.
   - package-ecosystem: rust-toolchain
-    directory: /addons/rustdesk
+    directories:
+      - /addons/rustdesk
+      - /addons/host-sensors/agent
     schedule:
       interval: daily
       time: "06:00"

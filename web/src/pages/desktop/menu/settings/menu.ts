@@ -41,12 +41,6 @@ export const builtinMenu = [
   { id: 'kvmswitch-connection', order: 10, title: { key: 'settings.kvmSwitch.connectionMenu' } },
   { id: 'kvmswitch-channels', order: 20, title: { key: 'settings.kvmSwitch.channelsMenu' } },
   {
-    id: 'services-host-sensors',
-    order: 60,
-    icon: 'thermometer',
-    title: { key: 'settings.hostSensors.title' }
-  },
-  {
     id: 'computer-agent',
     order: 55,
     icon: 'computer-agent',

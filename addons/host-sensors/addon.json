@@ -1,9 +1,9 @@
 {
   "name": "nanokvm-host-sensors",
-  "version": "1.1.1",
-  "license": "GPL-3.0-only AND MPL-2.0 AND LGPL-2.1-only AND GPL-2.0-or-later",
-  "description": "NanoKVM computer sensors add-on: the agents (Windows, Linux) that send the managed computer's temperatures, voltages and fan speeds",
-  "url": "https://github.com/dormancygrace/NanoKVM-OS/blob/main/docs/HOST-SENSORS.md",
+  "version": "1.2.0",
+  "license": "GPL-3.0-only AND MIT AND MPL-2.0 AND LGPL-2.1-only AND GPL-2.0-or-later",
+  "description": "NanoKVM Agent: the programs for the managed computer (Windows, Linux) that give the NanoKVM its clipboard, files, a terminal and its sensors",
+  "url": "https://github.com/dormancygrace/NanoKVM-OS/blob/main/docs/COMPUTER-AGENT.md",
   "os": "4.2.0",
   "depends": "",
   "dotnet": {
@@ -12,11 +12,20 @@
     "path": "/usr/share/nanokvm/host-sensors/nanokvm-sensors.exe",
     "pawnio": "namazso/PawnIO.Setup"
   },
+  "agent": {
+    "build": "agent/build.sh",
+    "setup": "linux/setup.sh",
+    "path": "/usr/share/nanokvm/host-sensors/nanokvm-agent-setup.sh"
+  },
   "files": {
-    "/usr/share/nanokvm/host-sensors/nanokvm-sensors.sh": {"source": "linux/nanokvm-sensors.sh", "mode": "0644"}
+    "/usr/share/nanokvm/host-sensors/nanokvm-sensors.sh": {
+      "source": "linux/nanokvm-sensors.sh",
+      "mode": "0644"
+    }
   },
   "licenses": [
-    "LICENSE"
+    "LICENSE",
+    "addons/host-sensors/agent/LICENSE"
   ],
   "scripts": {}
 }

@@ -12,7 +12,7 @@ The root-only `nkos-update refresh-indexes` helper checks the setting, takes the
 
 ## Packages released on their own
 
-RustDesk (`nanokvm-rustdesk`), the computer sensors (`nanokvm-host-sensors`)
+RustDesk (`nanokvm-rustdesk`), NanoKVM Agent (`nanokvm-host-sensors`)
 and the screen model (`nanokvm-model-screen`) are part of every NanoKVM OS:
 `nanokvm-release` depends on them, so the image and every update install
 them. Each stays off until switched on on its page. They are built and

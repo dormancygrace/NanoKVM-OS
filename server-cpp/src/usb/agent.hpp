@@ -1,9 +1,9 @@
 #pragma once
 
-// The agent on the computer: a program of the user that is signed in there, which shares its clipboard, takes files
-// and runs a shell for the web page, over a USB interface of its own (the composition's "agent"). The program is
-// JetKVM's IP-KVM OS Services (https://github.com/jetkvm/os-services); usb/agent_session.hpp speaks its protocol, and
-// nkos-agent (firmware/services/nkos-agent.c) holds the interface.
+// NanoKVM Agent on the computer (addons/host-sensors/agent): a program of the user that is signed in there, which
+// shares its clipboard, takes files, runs a shell for the web page and sends the computer's sensors, over a USB
+// interface of its own (the composition's "agent"). usb/agent_session.hpp speaks its protocol, and nkos-agent
+// (firmware/services/nkos-agent.c) holds the interface.
 //
 // GET /api/vm/computer-agent: the state and the settings (any signed-in user but a viewer).
 // PUT /api/vm/computer-agent {"clipboard","files","terminal"}: what is allowed (administrators).
@@ -18,7 +18,9 @@
 
 #include "http/router.hpp"
 
+#include <functional>
 #include <string>
+#include <string_view>
 
 namespace nkos::usb::agent {
 
@@ -26,6 +28,10 @@ void add_routes(http::Router &router);
 // Reads the settings and waits for the computer. Call once the loop runs.
 void start();
 void stop();
+// The sensors of the computer (usb/host_sensors.cpp): whether the agent is to send them, and where a report goes. Any
+// thread.
+void want_sensors(bool wanted);
+void on_sensors(std::function<void(std::string_view json)> report);
 // For the live status: what the page may offer now.
 std::string status_json();
 

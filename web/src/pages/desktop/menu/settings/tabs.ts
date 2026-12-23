@@ -43,16 +43,7 @@ export const settingsCollectionOf = (id: string): SettingsCollection | undefined
 // The rows of each group. A page keeps its id (its address) wherever it is
 // listed, so the id says where a page came from, not where it is.
 const groupRows: Record<SettingsGroup, readonly string[]> = {
-  host: [
-    'video',
-    'host-sound',
-    'host-input',
-    'usb',
-    'host-power',
-    'kvmswitch',
-    'computer-agent',
-    'services-host-sensors'
-  ],
+  host: ['video', 'host-sound', 'host-input', 'usb', 'host-power', 'kvmswitch', 'computer-agent'],
   network: [
     'network-general',
     'network-wifi',
@@ -146,6 +137,8 @@ const aliases: Record<string, string> = {
   // access, what watches and acts is Monitoring and tasks. The pages keep
   // their ids.
   services: 'services-bmc',
+  // The sensors are part of the page of NanoKVM Agent.
+  'services-host-sensors': 'computer-agent',
   'system-bmc': 'services-bmc',
   'software-rustdesk': 'services-rustdesk',
   'extensions-rustdesk': 'services-rustdesk'

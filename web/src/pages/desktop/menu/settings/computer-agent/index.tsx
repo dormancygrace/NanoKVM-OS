@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { Alert, Switch } from 'antd';
-import { ExternalLinkIcon } from 'lucide-react';
+import { Alert, Button, Popconfirm, Switch } from 'antd';
+import { DownloadIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 
@@ -10,22 +10,27 @@ import {
   type ComputerAgentSettings,
   type ComputerAgentState
 } from '@/api/computer-agent.ts';
+import { reset as resetUsb } from '@/api/hid.ts';
+import { newerVersion } from '@/lib/host-sensors.ts';
 import { refreshLiveStatus } from '@/lib/live-status.ts';
 import { showRequestError } from '@/lib/show-request-error.ts';
 import { pollWhileVisible } from '@/lib/visible-poll.ts';
 import { Panel, SettingRow, SettingsSection, StatusBadge } from '@/components/ui/settings.tsx';
 import { settingsPath } from '@/pages/overview/paths.ts';
 
-const releases = 'https://github.com/jetkvm/os-services/releases';
+import { HostSensorsSections } from '../host-sensors/index.tsx';
+import { useHostSensorsSettings } from '../host-sensors/state.ts';
+
 const systems = { windows: 'Windows', macos: 'macOS', linux: 'Linux' };
 const switches = ['clipboard', 'files', 'terminal'] as const;
 
-// Computer > Clipboard and files: the program on the computer that shares its
-// clipboard, takes files and opens a terminal, over the USB cable
+// Computer > NanoKVM Agent: the program on the computer that shares its
+// clipboard, takes files, opens a terminal and sends the computer's sensors
 // (docs/COMPUTER-AGENT.md).
 export const ComputerAgentPage = () => {
   const { t } = useTranslation('translation', { keyPrefix: 'settings.computerAgent' });
   const [state, setState] = useState<ComputerAgentState>();
+  const sensors = useHostSensorsSettings();
   const [saving, setSaving] = useState<keyof ComputerAgentSettings>();
   // An answer asked for before a change does not undo it on the page.
   const generation = useRef(0);
@@ -65,8 +70,34 @@ export const ComputerAgentPage = () => {
     }
   }
 
+  // The computer gets the disk with the setup when its USB devices reconnect.
+  const [reconnecting, setReconnecting] = useState(false);
+  async function reconnectUsb() {
+    setReconnecting(true);
+    try {
+      const rsp = await resetUsb();
+      if (rsp.code !== 0) showRequestError(rsp);
+    } catch (error) {
+      showRequestError(error);
+    } finally {
+      setReconnecting(false);
+    }
+  }
+
   const connected = state?.status.connected ?? false;
   const system = state?.status.system;
+  const setup = sensors.state;
+  const disk = setup?.disk;
+  const onDisk = disk?.attached && !disk.stale;
+  const sensorsHint = !state
+    ? undefined
+    : !state.usb
+      ? t('sensorsUsbOff')
+      : !connected
+        ? t('sensorsWaiting')
+        : !state.ours
+          ? t('otherProgram')
+          : undefined;
   return (
     <div className="space-y-6">
       <p className="text-fg-muted m-0 text-sm">{t('about')}</p>
@@ -102,6 +133,19 @@ export const ComputerAgentPage = () => {
                 {t(state.approval ? 'approvalHint' : 'waitingHint')}
               </p>
             )}
+            {connected && !state.ours && (
+              <p className="text-fg-muted m-0 text-xs">{t('otherProgram')}</p>
+            )}
+            {connected &&
+              state.ours &&
+              setup?.agentVersion &&
+              newerVersion(setup.agentVersion, state.version) && (
+                <Alert
+                  type="warning"
+                  showIcon
+                  title={t('update', { version: setup.agentVersion })}
+                />
+              )}
             <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
               <span className="text-fg-muted text-xs">{t('fingerprint')}</span>
               <code className="text-fg break-all">{state.fingerprint}</code>
@@ -110,15 +154,50 @@ export const ComputerAgentPage = () => {
         </SettingsSection>
       )}
       <SettingsSection title={t('program')} description={t('programHint')}>
-        <a
-          href={releases}
-          target="_blank"
-          rel="noreferrer"
-          className="text-info inline-flex items-center gap-1.5 text-sm"
-        >
-          <ExternalLinkIcon size={16} aria-hidden />
-          {t('download')}
-        </a>
+        <dl className="m-0 space-y-2 text-sm">
+          <div>
+            <dt className="font-medium">Windows</dt>
+            <dd className="text-fg-muted m-0">{t('windowsHint')}</dd>
+          </div>
+          <div>
+            <dt className="font-medium">Linux</dt>
+            <dd className="text-fg-muted m-0">{t('linuxHint')}</dd>
+          </div>
+        </dl>
+        {setup && disk && (
+          <Panel className="flex flex-wrap items-center gap-x-4 gap-y-2">
+            <StatusBadge tone={disk.attached ? (disk.stale ? 'warning' : 'success') : 'neutral'}>
+              {t(disk.attached ? (disk.stale ? 'diskStale' : 'diskAttached') : 'diskMissing')}
+            </StatusBadge>
+            {!onDisk && disk.wanted && (
+              <Popconfirm title={t('reconnectConfirm')} onConfirm={() => void reconnectUsb()}>
+                <Button size="small" loading={reconnecting}>
+                  {t('reconnect')}
+                </Button>
+              </Popconfirm>
+            )}
+            {!onDisk &&
+              (
+                [
+                  ['Windows', setup.agent],
+                  ['Linux', setup.linuxAgent]
+                ] as const
+              ).map(
+                ([name, file]) =>
+                  file?.available && (
+                    <a
+                      key={name}
+                      href={file.path}
+                      download
+                      className="text-info inline-flex items-center gap-1.5 text-sm"
+                    >
+                      <DownloadIcon size={16} aria-hidden />
+                      {t('download')} ({name})
+                    </a>
+                  )
+              )}
+          </Panel>
+        )}
       </SettingsSection>
       <SettingsSection title={t('allowed')}>
         {switches.map((name) => (
@@ -139,6 +218,7 @@ export const ComputerAgentPage = () => {
           </SettingRow>
         ))}
       </SettingsSection>
+      <HostSensorsSections settings={sensors} agentHint={sensorsHint} />
     </div>
   );
 };

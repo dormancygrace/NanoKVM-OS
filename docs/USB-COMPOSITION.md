@@ -17,7 +17,7 @@ page and **Apply mode**:
 
 | Mode | The port | What shows below the switch |
 | --- | --- | --- |
-| Gadget | A device for the computer: keyboard, mouse, disk, network, serial, audio, printer, webcam, computer agent | The composition |
+| Gadget | A device for the computer: keyboard, mouse, disk, network, serial, audio, printer, webcam, NanoKVM Agent | The composition |
 | Host | A host: devices attach to the NanoKVM | The attached devices |
 | Disabled | Unused | Nothing; the composition is kept |
 
@@ -176,11 +176,11 @@ adds audio and still counts as RustDesk's own change. The identity is not
 part of this: it stays what it is.
 
 The expandable manual section controls keyboard, relative mouse, absolute
-pointer, network, storage, ACM, audio, printer, webcam and the computer agent
+pointer, network, storage, ACM, audio, printer, webcam and NanoKVM Agent
 individually, and the
 **HID-only compatibility profile (USB 1.1)** switch: older descriptors for
 firmware and hosts that reject the composite device, without network, storage,
-audio, printer, webcam or computer agent
+audio, printer, webcam or NanoKVM Agent
 (turning one of those on leaves the profile again). Budget usage follows the
 draft. Only additions that exceed either limit are disabled; already-selected
 functions can always be removed. Over-budget drafts cannot be applied.
@@ -305,12 +305,12 @@ the computer's clock by dropping or repeating single samples. Recording
 applications on the computer may apply their own voice processing: a steady
 test tone can be removed as noise, speech is not.
 
-### Share the clipboard and files with the computer
+### NanoKVM Agent
 
-**Computer agent** adds the interface that JetKVM's IP-KVM OS Services on the
+**NanoKVM Agent** adds the interface that the program of that name on the
 computer connects to: one bulk IN and one bulk OUT endpoint, so the default
 KVM preset with it uses 5 IN / 3 OUT. What it gives and how the computer
-allows it: [Clipboard, files and a terminal of the computer](COMPUTER-AGENT.md).
+allows it: [NanoKVM Agent](COMPUTER-AGENT.md).
 
 ### USB identity
 
@@ -568,6 +568,9 @@ button. The host gets the script in one of two ways:
   `NanoKVM-Serial-Console-Setup-Linux.sh` and a `README.txt`.
   `mount -o ro /dev/disk/by-label/NANOKVM /mnt` then
   `sh /mnt/NanoKVM-Serial-Console-Setup-Linux.sh`. No network is needed.
+  With [NanoKVM Agent](COMPUTER-AGENT.md#the-nanokvm-disk) or the sensors on,
+  a larger disk with the same name takes its place, which also has the agent's
+  setups; `NanoKVM-Agent-Setup-Linux.sh console` there is this script too.
 
 The script, in POSIX sh (dash, busybox ash):
 
@@ -644,7 +647,7 @@ ENODEV.
 `bcdDevice` is a profile hint. If it says HID-only while configured RNDIS, NCM or
 mass-storage links exist, the server treats the profile as normal so those
 functions remain visible to composition and endpoint-budget checks. A
-composition with the computer agent has revisions of its own (`0x0512`,
+composition with NanoKVM Agent has revisions of its own (`0x0512`,
 `0x0513` with the serial console), because Windows asks for the Microsoft OS
 descriptors that bind WinUSB once per vendor ID, product ID and revision.
 

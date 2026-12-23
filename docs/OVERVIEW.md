@@ -133,7 +133,7 @@ one.
   button opens the remote screen with video and control.
 - **Host**: the power and disk LEDs of the computer (with the host's LEDs on)
   and the image it is given (with the virtual disk). While the computer's
-  sensors agent reports ([Computer sensors](HOST-SENSORS.md#on-the-overview)),
+  [NanoKVM Agent](COMPUTER-AGENT.md) reports ([Computer sensors](HOST-SENSORS.md#on-the-overview)),
   also what the computer is: its name and operating system, model, firmware,
   processor, memory, time since start, IP addresses and serial number.
   Without any of these there is no panel.

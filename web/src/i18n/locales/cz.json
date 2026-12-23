@@ -3754,7 +3754,8 @@
     "password": "Heslo",
     "code": "Kód z ověřovací aplikace nebo záložní kód",
     "confirm": "Potvrdit",
-    "failed": "Heslo se nepodařilo ověřit."
+    "failed": "Heslo se nepodařilo ověřit.",
+    "computer": "Terminál pracuje s právy uživatele přihlášeného k počítači. Pokračujte potvrzením hesla k NanoKVM; několik minut se znovu nepožaduje."
   },
   "media": {
     "title": "Virtuální média",

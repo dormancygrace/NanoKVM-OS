@@ -3,7 +3,7 @@ import { Alert, Input, Modal } from 'antd';
 import { useTranslation } from 'react-i18next';
 
 import { getRecheck, recheck, TOTP_CLOCK_NOT_SET } from '@/api/auth.ts';
-import { RECHECK_EVENT, type RecheckRequest } from '@/lib/recheck.ts';
+import { RECHECK_EVENT, type RecheckRequest, type RecheckTarget } from '@/lib/recheck.ts';
 
 /*
  * The password (and second-factor) confirmation that actions acting as root
@@ -18,12 +18,14 @@ export const RecheckDialog = () => {
   const [otp, setOtp] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [target, setTarget] = useState<RecheckTarget>('device');
   const waiting = useRef<((confirmed: boolean) => void)[]>([]);
 
   useEffect(() => {
     const onRequest = (event: Event) => {
-      const { resolve } = (event as CustomEvent<RecheckRequest>).detail;
+      const { resolve, target } = (event as CustomEvent<RecheckRequest>).detail;
       waiting.current.push(resolve);
+      setTarget(target);
       setPassword('');
       setOtp('');
       setError('');
@@ -87,7 +89,9 @@ export const RecheckDialog = () => {
       destroyOnHidden
     >
       <div className="flex flex-col gap-3">
-        <p className="text-fg-muted m-0 text-sm">{t('recheck.description')}</p>
+        <p className="text-fg-muted m-0 text-sm">
+          {t(target === 'computer' ? 'recheck.computer' : 'recheck.description')}
+        </p>
         <Input.Password
           autoFocus
           autoComplete="current-password"

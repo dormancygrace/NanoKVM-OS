@@ -197,6 +197,8 @@ std::shared_ptr<Link> link;
 bool approval = false;
 std::string last_end;
 std::string last_version;
+// The connection is in the log.
+bool logged_connection = false;
 
 Session *session()
 {
@@ -216,6 +218,7 @@ void Link::close(std::string_view why)
 	if (was_connected) log::info("computer agent: disconnected: {}", session->reason());
 	else if (session->reason() != last_end) log::info("computer agent: no session: {}", session->reason());
 	last_end = session->reason();
+	logged_connection = false;
 }
 
 bool in_composition()
@@ -274,7 +277,8 @@ void tick()
 	if (auto *s = session()) {
 		approval = false;
 		last_end.clear();
-		if (s->version() != last_version && !s->version().empty()) {
+		if (!logged_connection && !s->version().empty()) {
+			logged_connection = true;
 			last_version = s->version();
 			log::info("computer agent: connected, version {}", last_version);
 		}

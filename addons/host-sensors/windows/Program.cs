@@ -1,6 +1,7 @@
 // The setup and the sensors part of NanoKVM Agent for Windows. The program
 // nanokvm-agent.exe, which it installs, serves the clipboard, files and a
-// terminal in the user's session: see UserAgent.cs. This program reads this computer's sensors (temperatures,
+// terminal in the user's session: see UserAgent.cs. The window is in
+// SetupWindow.cs. This program reads this computer's sensors (temperatures,
 // voltages, fan speeds and the like, the load of its disks and networks)
 // with LibreHardwareMonitorLib and what the computer is (model, firmware,
 // processor, addresses) from Windows, and sends a report every few seconds
@@ -26,7 +27,6 @@ using System.Runtime.InteropServices;
 using System.Security.AccessControl;
 using System.Security.Principal;
 using System.Text;
-using System.Windows.Forms;
 using System.Threading;
 using LibreHardwareMonitor.Hardware;
 using Microsoft.Win32;
@@ -40,7 +40,6 @@ namespace NanoKvmSensors
         // report, and setup compares it with the installed agent's.
         private static readonly Version Own = Assembly.GetExecutingAssembly().GetName().Version;
         private static string AgentVersion { get { return Own.ToString(3); } }
-        private const string Title = "NanoKVM Agent";
         private const string TaskName = "NanoKVM Sensors";
         // The report format's bounds (server-cpp/src/usb/host_sensors_core.cpp).
         private const int MaxSensors = 1024;
@@ -55,8 +54,10 @@ namespace NanoKvmSensors
             {
                 // A double click: no arguments. The window installs, updates
                 // or removes the agent.
-                if (args.Length == 0 || (args.Length == 1 && args[0] == "setup")) return Setup(null);
-                if (args.Length == 3 && args[0] == "setup" && args[1] == "--preview") return Setup(args[2]);
+                if (args.Length == 0 || (args.Length == 1 && args[0] == "setup")) return Setup();
+                if (args.Length == 3 && args[0] == "setup" && args[1] == "--pictures") return Pictures(args[2]);
+                // The question of nanokvm-agent.exe.
+                if (args.Length >= 2 && args[0] == "approve") return Approve(args[1], args.Contains("--another"));
                 return Run(args);
             }
             catch (Exception e)
@@ -1002,8 +1003,8 @@ them the report is marked as limited.";
         // in Program Files (unless this is that copy running).
         private static int UninstallAgent()
         {
-            RemoveUserAgent();
             RemoveSensorsTask();
+            RemoveUserAgent();
             string copy = InstalledCopy();
             if (!string.Equals(OwnPath(), copy, StringComparison.OrdinalIgnoreCase))
             {
@@ -1027,8 +1028,10 @@ them the report is marked as limited.";
         // InstallAgent copies this program to Program Files and installs the
         // parts asked for; a part that is not is removed. options are those
         // of the sensors' task.
-        private static int InstallAgent(List<string> options, bool addLog, bool sensors, bool user)
+        private static int InstallAgent(List<string> options, bool addLog, bool sensors, bool user, Action<string> say = null)
         {
+            if (say == null) say = step => { };
+            say("stepSensors");
             // The tasks run copies in Program Files: this exe is usually on
             // the NanoKVM's helper disk, which is read-only and goes away
             // with the USB composition.
@@ -1036,6 +1039,7 @@ them the report is marked as limited.";
             // An agent of an earlier install keeps the serial port, and the
             // copy it runs from cannot be replaced while it runs: end it.
             Schtasks("/End /TN \"" + TaskName + "\"", true);
+            StopUserAgent();
             string self = OwnPath();
             if (!string.Equals(self, exe, StringComparison.OrdinalIgnoreCase))
             {
@@ -1046,6 +1050,7 @@ them the report is marked as limited.";
             if (sensors) code = InstallSensorsTask(exe, options, addLog);
             else RemoveSensorsTask();
             if (code != 0) return code;
+            if (user) say("stepUser");
             if (user) return InstallUserAgent();
             RemoveUserAgent();
             return 0;
@@ -1139,130 +1144,6 @@ them the report is marked as limited.";
             return Version.TryParse(FileVersionInfo.GetVersionInfo(copy).FileVersion, out version) ? version : new Version(0, 0);
         }
 
-        // Setup shows what is installed and offers what fits: install, update
-        // an older agent, remove. It needs administrator rights and asks
-        // Windows for them.
-        // preview: a file to draw the window into instead of showing it for
-        // a choice (setup --preview FILE.png); nothing is asked or changed.
-        private static int Setup(string preview)
-        {
-            // A console window of our own (a double click) has no use here.
-            bool ownConsole = GetConsoleProcessList(new uint[2], 2) <= 1;
-            if (preview == null && !IsElevated())
-            {
-                try
-                {
-                    Process.Start(new ProcessStartInfo(Process.GetCurrentProcess().MainModule.FileName, "setup") { UseShellExecute = true, Verb = "runas" });
-                    return 0;
-                }
-                catch (System.ComponentModel.Win32Exception)
-                {
-                    if (ownConsole) FreeConsole();
-                    MessageBox.Show("Installing or removing the agent needs administrator rights.", Title, MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                    return 1;
-                }
-            }
-            if (ownConsole && preview == null) FreeConsole();
-            Application.EnableVisualStyles();
-
-            Version installed = InstalledVersion(), driver = PawnIoVersion();
-            bool driverNeeded = driver == null || driver < new Version(2, 0, 0, 0);
-            bool newer = installed != null && Own > installed;
-            string action = null;
-            CheckBox withUser, withSensors, withDriver;
-            using (var form = new Form())
-            {
-                form.Text = Title;
-                form.Font = System.Drawing.SystemFonts.MessageBoxFont;
-                form.FormBorderStyle = FormBorderStyle.FixedDialog;
-                form.MaximizeBox = form.MinimizeBox = false;
-                form.StartPosition = FormStartPosition.CenterScreen;
-                form.ShowIcon = false;
-                form.AutoScaleMode = AutoScaleMode.Font;
-                var layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, AutoSize = true, Padding = new Padding(16) };
-                form.Controls.Add(layout);
-                layout.Controls.Add(new Label
-                {
-                    AutoSize = true, MaximumSize = new System.Drawing.Size(460, 0), Margin = new Padding(0, 0, 0, 12),
-                    Text = "NanoKVM Agent connects this computer with the NanoKVM plugged into it. It runs in the background. " +
-                           "What the NanoKVM may use is chosen in its settings, and the clipboard, files and terminal also need your consent on this computer.\r\n\r\n" +
-                           "This program: version " + AgentVersion + "\r\n" +
-                           "Installed agent: " + (installed == null ? "none" : "version " + installed.ToString(3) +
-                               (newer ? " (older)" : Own == installed ? " (the same)" : " (newer than this program)")) + "\r\n" +
-                           "PawnIO driver: " + (driver == null ? "not installed" : "version " + driver)
-                });
-                Func<string, bool, int, CheckBox> box = (text, on, indent) =>
-                {
-                    var c = new CheckBox { AutoSize = true, Checked = on, Margin = new Padding(indent, 0, 0, 6), Text = text };
-                    layout.Controls.Add(c);
-                    return c;
-                };
-                // What an installed agent has is what the boxes show.
-                bool carries = CarriesUserAgent();
-                withUser = box("Clipboard, files and terminal, for each user who signs in", carries && (installed == null || File.Exists(UserAgentPath()) || newer), 0);
-                withUser.Enabled = carries;
-                withSensors = box("Sensors: temperatures, voltages, fans, load, from the start of Windows",
-                                  installed == null || Schtasks("/Query /TN \"" + TaskName + "\"", true) == 0, 0);
-                withDriver = box("Install the PawnIO driver (processor and board sensors need it)", driverNeeded, 20);
-                withDriver.Visible = driverNeeded;
-                withDriver.Enabled = withSensors.Checked;
-                withSensors.CheckedChanged += (sender, e) => withDriver.Enabled = withSensors.Checked;
-                var buttons = new FlowLayoutPanel { FlowDirection = FlowDirection.RightToLeft, AutoSize = true, Dock = DockStyle.Fill, Margin = new Padding(0, 6, 0, 0) };
-                layout.Controls.Add(buttons);
-                Func<string, string, Button> button = (text, name) =>
-                {
-                    var b = new Button { Text = text, AutoSize = true, MinimumSize = new System.Drawing.Size(96, 28), Margin = new Padding(8, 0, 0, 0) };
-                    b.Click += (sender, e) => { action = name; form.Close(); };
-                    buttons.Controls.Add(b);
-                    return b;
-                };
-                form.CancelButton = button("Close", null);
-                if (installed != null) button("Remove", "remove");
-                form.AcceptButton = button(installed == null ? "Install" : newer ? "Update to " + AgentVersion : "Install again", "install");
-                form.AutoSize = true;
-                form.AutoSizeMode = AutoSizeMode.GrowAndShrink;
-                if (preview != null)
-                {
-                    form.Shown += (sender, e) =>
-                    {
-                        using (var picture = new System.Drawing.Bitmap(form.Width, form.Height))
-                        {
-                            form.DrawToBitmap(picture, new System.Drawing.Rectangle(0, 0, form.Width, form.Height));
-                            picture.Save(preview, System.Drawing.Imaging.ImageFormat.Png);
-                        }
-                        form.Close();
-                    };
-                }
-                Application.Run(form);
-                if (preview != null) return 0;
-                if (!withSensors.Checked || !withDriver.Checked) driverNeeded = false;
-                if (action == "install" && !withUser.Checked && !withSensors.Checked) action = installed == null ? null : "remove";
-            }
-            if (action == null) return 0;
-            try
-            {
-                Cursor.Current = Cursors.WaitCursor;
-                if (action == "remove")
-                {
-                    UninstallAgent();
-                    MessageBox.Show("The agent is removed. The PawnIO driver stays: remove it in Windows' installed apps if nothing else uses it.",
-                                    Title, MessageBoxButtons.OK, MessageBoxIcon.Information);
-                    return 0;
-                }
-                if (driverNeeded) InstallDriver(true);
-                int code = InstallAgent(new List<string>(), true, withSensors.Checked, withUser.Checked);
-                if (code != 0) throw new InvalidOperationException("a task could not be registered (schtasks ended with " + code + ")");
-                MessageBox.Show("NanoKVM Agent " + AgentVersion + " is installed and running.\r\n\r\n" +
-                                "To use it: NanoKVM > Settings > Computer > NanoKVM Agent.", Title, MessageBoxButtons.OK, MessageBoxIcon.Information);
-                return 0;
-            }
-            catch (Exception e)
-            {
-                MessageBox.Show(e.Message, Title, MessageBoxButtons.OK, MessageBoxIcon.Error);
-                return 1;
-            }
-        }
-
         // Where the installed agent lives.
         private static string InstalledCopy()
         {
@@ -1351,7 +1232,7 @@ them the report is marked as limited.";
         {
             var info = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "schtasks.exe"), arguments)
             {
-                UseShellExecute = false, RedirectStandardOutput = quiet, RedirectStandardError = quiet
+                UseShellExecute = false, CreateNoWindow = quiet, RedirectStandardOutput = quiet, RedirectStandardError = quiet
             };
             using (Process p = Process.Start(info))
             {

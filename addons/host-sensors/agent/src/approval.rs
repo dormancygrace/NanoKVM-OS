@@ -192,8 +192,7 @@ pub struct Dialog(Option<Child>);
 
 impl Dialog {
     fn open(kvm: &Fingerprint, replaces_another: bool) -> Self {
-        let text = dialog_text(kvm, replaces_another);
-        let dialog = Self::spawn(dialog_commands(&text));
+        let dialog = Self::spawn(dialog_commands(kvm, replaces_another));
         if !dialog.is_open() {
             eprintln!("nanokvm-agent: no dialog program found to ask for approval");
         }
@@ -258,7 +257,8 @@ pub fn dialog_text(kvm: &Fingerprint, replaces_another: bool) -> String {
 
 /// The dialog programs to try, in order. Each one exits with success only
 /// when the user approves.
-fn dialog_commands(text: &str) -> Vec<Command> {
+fn dialog_commands(kvm: &Fingerprint, replaces_another: bool) -> Vec<Command> {
+    let text = &dialog_text(kvm, replaces_another);
     #[cfg(target_os = "linux")]
     {
         // zenity shows the text as plain text, not as Pango markup.
@@ -270,14 +270,23 @@ fn dialog_commands(text: &str) -> Vec<Command> {
     }
     #[cfg(windows)]
     {
-        // The dialog is this program's own message box, so that the sender
-        // can close it.
+        // A process of its own, so that the sender can close it.
+        use std::os::windows::process::CommandExt;
         let Ok(executable) = std::env::current_exe() else {
             return Vec::new();
         };
-        let mut dialog = Command::new(executable);
-        dialog.args(["--approval-dialog", text]);
-        vec![dialog]
+        let mut message_box = Command::new(&executable);
+        message_box.args(["--approval-dialog", text]);
+        // The setup's program, installed beside this one, has a window for
+        // it in the language of Windows.
+        let mut window = Command::new(executable.with_file_name("nanokvm-sensors.exe"));
+        window.args(["approve", &kvm.to_string()]);
+        if replaces_another {
+            window.arg("--another");
+        }
+        // It is a console program: without a console window.
+        window.creation_flags(winapi::um::winbase::CREATE_NO_WINDOW);
+        vec![window, message_box]
     }
 }
 

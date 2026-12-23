@@ -3988,7 +3988,8 @@
     "password": "Password",
     "code": "Authenticator or recovery code",
     "confirm": "Confirm",
-    "failed": "The password could not be confirmed."
+    "failed": "The password could not be confirmed.",
+    "computer": "The terminal works with the rights of the user who is signed in to the computer. Confirm your NanoKVM password to continue; it is not asked again for a few minutes."
   },
   "media": {
     "title": "Virtual media",

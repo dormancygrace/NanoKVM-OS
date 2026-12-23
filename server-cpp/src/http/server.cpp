@@ -732,9 +732,11 @@ int callback(lws *wsi, enum lws_callback_reasons reason, void *user, void *in, s
 		if (!pss->session->body_expected) return 0;
 		pss->session->body_expected = false;
 		if (pss->session->sink) {
+			// A paused upload starts its timer on resume, even if end() itself resumes it.
+			const bool paused = pss->session->body_paused;
 			pss->session->sink_ended = true;
 			pss->session->sink->end(pss->session->request);
-			loop::post([id = pss->session->request.id] { hold_connection(id); });
+			if (!paused) loop::post([id = pss->session->request.id] { hold_connection(id); });
 			return 0;
 		}
 		return handle(wsi, *pss->session, *vd);

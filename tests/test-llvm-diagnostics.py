@@ -36,6 +36,7 @@ class Diagnostics(unittest.TestCase):
     def test_slow_download_is_specific_to_webui(self):
         notice = ('[WARN] Tarball download average speed 38 KiB/s (size 49 KiB) '
                   'is below 50 KiB/s: https://registry.npmjs.org/json5/-/json5-2.2.3.tgz (GET)\n')
+        notice += '[WARN] Request took 10093ms: https://registry.npmjs.org/@typescript-eslint%2Ftypes\n'
         web = self.root / 'webui.log'
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
             web.write_text(notice)

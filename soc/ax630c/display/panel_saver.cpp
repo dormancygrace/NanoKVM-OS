@@ -90,7 +90,9 @@ int draw_stars(Canvas &canvas, uint64_t ms, bool clock)
 {
 	constexpr int stars = 90;
 	constexpr uint64_t flight_ms = 7000;
-	static const Colour colours[] = {rgb(0xffffff), rgb(0xffffff), rgb(0xcfe4ff), rgb(0xffe9c9)};
+	// As stars are, only a little: half of them white, some bluish, some warm.
+	static const Colour colours[] = {rgb(0xffffff), rgb(0xffffff), rgb(0xffffff), rgb(0xffffff),
+					 rgb(0xa9cbff), rgb(0x8fbaff), rgb(0xffe09c), rgb(0xffb58a)};
 	for (int i = 0; i < stars; ++i) {
 		// Each one starts far away, passes, and starts anew elsewhere.
 		const uint64_t age = ms + flight_ms + flight_ms * unsigned(i) / stars;
@@ -100,7 +102,7 @@ int draw_stars(Canvas &canvas, uint64_t ms, bool clock)
 		const Point here[] = {{face_width / 2 + x / away, face_height / 2 + y / away}};
 		const float light = clock ? behind_clock(here[0], ms) : 1;
 		if (here[0].x < -2 || here[0].x > face_width + 2 || here[0].y < -2 || here[0].y > face_height + 2) continue;
-		stroke(canvas, here, 1, 1.4f + 2.8f * gone * gone, mix(0, colours[seed >> 24 & 3], fminf(0.15f + 1.1f * gone, 1) * light));
+		stroke(canvas, here, 1, 1.4f + 2.8f * gone * gone, mix(0, colours[seed >> 24 & 7], fminf(0.15f + 1.1f * gone, 1) * light));
 	}
 	return stars_ms;
 }

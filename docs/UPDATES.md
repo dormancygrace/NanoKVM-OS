@@ -86,7 +86,13 @@ the update when:
 Everything on the system partition goes back to the moment before the update,
 including settings changed since then. The data partition stays as it is. A new
 kernel or bootloader is written to the boot partition only once the update is
-kept, and runs from the next restart.
+kept.
+
+The next restart tries a new kernel once. If it does not start, or the web
+interface or the network does not come up on it within 5 minutes, the device
+returns to the previous kernel, and the Updates page says so. The rest of the
+update stays. A kernel that hangs early without a message needs the power to be
+switched off and on.
 
 A trial needs at least 30% of free space on the system partition and the
 hardware watchdog. Without them the update is installed directly, and the page

@@ -121,7 +121,8 @@ TrialStatus trial_progress(const std::string &root, const std::string &boot_id, 
 			s.state = s.remaining ? "waiting" : "undoing";
 		}
 	}
-	s.boot_files_failed = s.state == "none" && files::exists(state + "activate");
+	s.boot_files_failed = files::exists(state + "activate-failed");
+	s.failed_kernel = gostr::trim_space(files::read(state + "kernel-failed").value_or(""));
 	return s;
 }
 
@@ -138,7 +139,8 @@ std::string to_json(const TrialStatus &s)
 {
 	return "{\"enabled\":" + json::boolean(s.enabled) + ",\"unavailable\":" + json::str(s.unavailable) + ",\"state\":" +
 	       json::str(s.state) + ",\"remaining\":" + std::to_string(s.remaining) + ",\"last\":" + json::str(s.last) +
-	       ",\"lastId\":" + json::str(s.last_id) + ",\"bootFilesFailed\":" + json::boolean(s.boot_files_failed) + "}";
+	       ",\"lastId\":" + json::str(s.last_id) + ",\"bootFilesFailed\":" + json::boolean(s.boot_files_failed) +
+	       ",\"failedKernel\":" + json::str(s.failed_kernel) + "}";
 }
 
 Error set_trial_enabled(bool enabled)

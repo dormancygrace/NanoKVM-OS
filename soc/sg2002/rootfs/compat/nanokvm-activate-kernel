@@ -7,6 +7,10 @@ mkdir -p /run
 exec 9>/run/nanokvm-boot.lock
 flock -x 9
 payload=/usr/lib/nanokvm/boot
+# "once": the image is only tried at the next boot (boot.once, docs/BOOT.md).
+# boot.sd stays; nkos-safe-update runs this script again when the kernel works.
+once=
+[ "${1:-}" != once ] || { once=1; shift; }
 profile=${1:-$(tr -d '\000' < /sys/firmware/devicetree/base/sipeed,board-revision)}
 case "$profile" in alpha|beta|pcie|lite) ;; *) echo "Unsupported board profile: $profile" >&2; exit 1;; esac
 # One boot image per board: a reusable CMA region holds the video buffers of
@@ -70,6 +74,12 @@ copy_checked() {
         [ "$(oncard "$2.new")" = "$3" ] && mv "$2.new" "$2" && record "$2" "$3" && sync /boot ||
         { rm -f "$2.new"; return 1; }
 }
+# This payload replaces one that still waits to be tried.
+if [ -e /boot/boot.arm ] || [ -e /boot/boot.once ]; then
+    rm -f /boot/boot.arm
+    sync /boot
+    rm -f /boot/boot.once
+fi
 rm -f /boot/boot.new /boot/boot.new.compose.* /boot/boot.sd.new /boot/boot.prev.new /boot/*.sha256.new
 current=
 [ ! -f /boot/boot.sd ] || current=$(oncard /boot/boot.sd)
@@ -89,6 +99,16 @@ if [ "$current" != "$want" ]; then
         rm -f /boot/boot.new
         echo 'The boot image written to /boot does not match the build; boot.sd is unchanged.' >&2
         exit 1
+    fi
+    if [ -n "$once" ]; then
+        mv /boot/boot.new /boot/boot.once
+        sync /boot
+        : > /boot/boot.arm
+        sync /boot
+        printf '%s\n' 'Kernel updated; reboot to use the installed kernel.' > /run/reboot-required
+        printf '%s\n' nanokvm-kernel >> /run/reboot-required.pkgs
+        echo "NanoKVM kernel $release is tried at the next boot."
+        exit 0
     fi
     # The image being replaced becomes the fallback when it is known to be
     # good; otherwise the fallback already there stays.

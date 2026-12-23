@@ -2329,7 +2329,9 @@
         "space": "Tuto aktualizaci nepůjde vrátit zpět: je k tomu potřeba alespoň 30 % volného místa v systémovém oddílu.",
         "watchdog": "Tuto aktualizaci nepůjde vrátit zpět: hardwarový watchdog není dostupný.",
         "setting": "Instalovat aktualizace na zkoušku",
-        "settingDescription": "Nainstalovanou aktualizaci je potřeba do 15 minut ponechat. Jinak se zařízení restartuje a vrátí se k předchozí verzi, i když se po aktualizaci stalo nedostupným."
+        "settingDescription": "Nainstalovanou aktualizaci je potřeba do 15 minut ponechat. Jinak se zařízení restartuje a vrátí se k předchozí verzi, i když se po aktualizaci stalo nedostupným.",
+        "kernelFailed": "Jádro {{version}} nefungovalo",
+        "kernelFailedDescription": "Zařízení běží na předchozím jádře: nové se nespustilo nebo na něm nenaběhlo webové rozhraní či síť. Příští aktualizace jádra se vyzkouší znovu."
       }
     },
     "extensions": {

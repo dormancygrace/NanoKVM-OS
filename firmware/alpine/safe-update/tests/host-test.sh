@@ -33,12 +33,14 @@ case "\$*" in
 esac
 EOF
 for part in kernel bootloader; do
-	printf '#!/bin/sh\necho %s >> "%s/activate.calls"\n[ ! -e "%s/activate.%s.fails" ]\n' "$part" "$W" "$W" "$part" > "$T/libexec/activate-$part"
+	printf '#!/bin/sh\necho %s$1 >> "%s/activate.calls"\n[ ! -e "%s/activate.%s.fails" ]\n' "$part" "$W" "$W" "$part" > "$T/libexec/activate-$part"
 done
+printf '#!/bin/sh\n[ -e "%s/server.up" ]\n' "$W" > "$T/libexec/server-up"
+printf '#!/bin/sh\necho default\n' > "$T/bin/ip"
 chmod 755 "$T/bin"/* "$T/libexec"/*
 export NKOS_SU_PATH="$T/bin" NKOS_SU_LIB=1 NKOS_SU_STATE="$W/state" NKOS_SU_RUN="$W/run" \
 	NKOS_SU_LOCK="$W/os-update/lock" NKOS_SU_WDT="$W/wdt" NKOS_SU_DEFER="$W/defer/flag" NKOS_SU_LIBEXEC="$T/libexec" \
-	NKOS_SU_PAYLOAD="$W/payload" NKOS_SU_MODULES="$W/modules" NKOS_SU_TOOL="$T/bin/uname"
+	NKOS_SU_PAYLOAD="$W/payload" NKOS_SU_MODULES="$W/modules" NKOS_SU_BOOT="$W/boot" NKOS_SU_BOOTLOADER="$W/fip.bin" NKOS_SU_KERNEL_MAX=10 NKOS_SU_TOOL="$T/bin/uname"
 # shellcheck source=/dev/null
 . "$HERE/nkos-safe-update"
 NOW=1000
@@ -59,7 +61,7 @@ check() { if eval "$2"; then echo "ok   $1"; else echo "FAIL $1"; fails=$((fails
 calls() { if [ -e "$W/$1.calls" ]; then wc -l < "$W/$1.calls" | tr -d ' '; else echo 0; fi; }
 reset() {
 	rm -rf "${T:?}/w"
-	mkdir -p "$W/run" "$W/state" "$W/defer" "$W/modules" "$W/payload" "$W/os-update/offline"
+	mkdir -p "$W/run" "$W/state" "$W/defer" "$W/modules" "$W/payload" "$W/os-update/offline" "$W/boot"
 	NOW=1000 rebooting="" TOOL=$T/bin/uname
 }
 trial() { touch "$W/cp.disabled" "$W/defer/flag"; printf 'id=%s\nboot=test-boot\n' "$1" > "$W/state/pending"; echo 2000 > "$W/run/deadline"; echo disarmed > "$W/run/guard.state"; }
@@ -181,6 +183,37 @@ check "an upload that already runs keeps its files" '[ ! -e "$W/state/pending" ]
 reset; printf 'id=b4\nboot=earlier-boot\n' > "$W/state/pending"; echo id=b4 > "$W/state/applied"; echo " kernel" > "$W/state/activate"
 ( cmd_boot ) > /dev/null 2>&1
 check "a reset between the commit and the boot files: kept, and they are installed" 'grep -q result=kept "$W/state/last" && [ "$(calls activate)" = 1 ] && [ ! -e "$W/state/activate" ]'
+
+# --- a new kernel: tried by one boot, then installed or given up -------------------------------------------
+# $1: the boot that armed the attempt, if any. 1.0-old runs.
+kernel() {
+	reset; echo fip > "$W/fip.bin"; echo fip > "$W/boot/fip.bin"; echo 2.0-new > "$W/payload/kernel.release"
+	echo " kernel" > "$W/state/activate"
+	[ -z "${1:-}" ] || printf 'boot=%s\nroute=1\n' "$1" > "$W/state/kernel-tried"
+}
+ran() { [ "$(cat "$W/activate.calls" 2> /dev/null)" = "$1" ]; }
+kernel; ( activate ) > /dev/null 2>&1; r=$?
+check "a new kernel is armed for one boot, not installed" '[ "$r" = 0 ] && ran kernelonce && [ "$(get boot "$W/state/kernel-tried")" = test-boot ] && [ "$(cat "$W/state/activate")" = " kernel" ]'
+( cmd_boot ) > /dev/null 2>&1
+check "a service restart before that boot changes nothing" 'ran kernelonce && [ ! -e "$W/state/kernel-failed" ]'
+kernel earlier-boot; ( cmd_boot ) > /dev/null 2>&1
+check "the previous kernel runs after the attempt: given up, not tried again" '[ "$(calls activate)" = 0 ] && [ "$(cat "$W/state/kernel-failed")" = 2.0-new ] && [ ! -e "$W/state/activate" ] && [ ! -e "$W/state/kernel-tried" ]'
+kernel earlier-boot; echo result=started >> "$W/state/kernel-tried"; ( cmd_boot ) > /dev/null 2>&1
+check "an attempt cut short while the kernel was being checked: one more" 'ran kernelonce && [ "$(get again "$W/state/kernel-tried")" = 1 ]'
+kernel earlier-boot; printf 'again=1\nresult=started\n' >> "$W/state/kernel-tried"; ( cmd_boot ) > /dev/null 2>&1
+check "cut short twice: given up" '[ "$(calls activate)" = 0 ] && [ -e "$W/state/kernel-failed" ]'
+kernel earlier-boot; touch "$W/boot/boot.arm"; ( cmd_boot ) > /dev/null 2>&1
+check "a bootloader that left the request: installed as before" 'ran kernel && [ ! -e "$W/state/activate" ] && [ ! -e "$W/state/kernel-tried" ]'
+kernel; echo other > "$W/boot/fip.bin"; ( activate ) > /dev/null 2>&1
+check "another bootloader on the card: installed as before" 'ran kernel && [ ! -e "$W/state/kernel-tried" ]'
+sleep() { NOW=$((NOW + ${1%.*})); }
+kernel earlier-boot; echo 1.0-old > "$W/payload/kernel.release"; touch "$W/server.up"
+( check_kernel ) 9>> "$W/os-update/lock" > /dev/null 2>&1; r=$?
+check "the new kernel runs and the server is up: installed" '[ "$r" = 0 ] && ran kernel && [ ! -e "$W/state/activate" ] && [ "$(calls reboot)" = 0 ]'
+kernel earlier-boot; echo 1.0-old > "$W/payload/kernel.release"
+( check_kernel ) 9>> "$W/os-update/lock" > /dev/null 2>&1; r=$?
+check "the server does not come up on it: reboot, nothing installed" '[ "$r" != 0 ] && [ "$(calls activate)" = 0 ] && [ "$(calls reboot)" = 1 ] && [ "$(get result "$W/state/kernel-tried")" = failed ]'
+unset -f sleep
 
 echo
 if [ "$fails" = 0 ]; then echo "all host tests passed"; else echo "$fails host test(s) failed"; exit 1; fi

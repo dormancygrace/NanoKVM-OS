@@ -80,12 +80,12 @@ int main()
 	put(run + "decision", "rollback 990\n");
 	CHECK(trial(100).state == "undoing");
 	put(run + "decision", "confirm 990\n");
-	put(state + "activate", " kernel\n");
+	put(state + "activate-failed", " kernel\n");
 	CHECK(trial(1000).state == "keeping");
 	std::filesystem::remove(state + "pending");
 	std::filesystem::remove(state + "applied");
 	put(state + "last", "result=kept\nid=t1\ntime=1\n");
-	CHECK(trial(1000).state == "keeping" && !trial(1000).boot_files_failed);
+	CHECK(trial(1000).state == "keeping");
 	put(run + "confirmed", "");
 	CHECK(trial(1000).state == "none" && trial(1000).last == "kept" && trial(1000).last_id == "t1" && trial(1000).boot_files_failed);
 	std::filesystem::remove_all(root);

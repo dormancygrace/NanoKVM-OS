@@ -318,6 +318,8 @@ std::string session_cookie_name(const http::Request &request)
 	return external_address(request).second == "https" ? cookie_name : http_cookie_name;
 }
 
+std::optional<std::string> request_cookie(const http::Request &request, const std::string &name) { return cookie(request, name); }
+
 void set_session_cookie(const http::Request &request, http::Response &response, const std::string &token)
 {
 	std::string name = session_cookie_name(request);

@@ -29,14 +29,24 @@ export const Account = () => {
           <span>{t(`settings.account.roles.${account.role}`)}</span>
         </SettingRow>
 
-        <SettingRow label={t('settings.account.password')}>
-          <Button type="primary" onClick={changePassword}>
-            {t('settings.account.updateBtn')}
-          </Button>
-        </SettingRow>
+        {account.origin ? (
+          <SettingRow
+            label={t('settings.account.origin.label')}
+            description={t(`settings.account.origin.${account.origin}Hint`)}
+          >
+            <span>{account.origin === 'ldap' ? 'LDAP' : 'OpenID Connect'}</span>
+          </SettingRow>
+        ) : (
+          <SettingRow label={t('settings.account.password')}>
+            <Button type="primary" onClick={changePassword}>
+              {t('settings.account.updateBtn')}
+            </Button>
+          </SettingRow>
+        )}
       </SettingsSection>
 
-      <TwoFactor />
+      {/* A provider asks for its own second factor. */}
+      {account.origin !== 'oidc' && <TwoFactor />}
 
       {account.role === 'admin' && <Users />}
 

@@ -111,6 +111,7 @@ export const builtinMenu = [
   { id: 'system-general', order: 10, icon: 'settings', title: { key: 'settings.system.device' } },
   { id: 'system-access', order: 20, icon: 'user', title: { key: 'settings.system.access' } },
   { id: 'system-users', order: 10, title: { key: 'settings.account.title' } },
+  { id: 'system-sign-in', order: 15, title: { text: 'LDAP, OpenID Connect' } },
   { id: 'system-security', order: 20, title: { key: 'settings.security.title' } },
   { id: 'system-date-time', order: 30, icon: 'clock', title: { key: 'dateTime.title' } },
   { id: 'system-upkeep', order: 40, icon: 'package', title: { key: 'settings.system.upkeep' } },

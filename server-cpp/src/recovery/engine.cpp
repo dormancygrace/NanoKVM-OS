@@ -205,9 +205,7 @@ bool Engine::build(const Plan &p, std::map<std::string, std::optional<File>> &ne
 	}
 	if (reset) {
 		// Other cron jobs stay; the index refresh and the scheduled tasks, whose scripts go, do not.
-		std::string old = store;
-		if (struct stat st{}; ::lstat((root + "/" + store).c_str(), &st) != 0) old += ".old";
-		auto cron = read(root, old + "/cron/crontabs/root", max_file, error);
+		auto cron = read(root, store + "/cron/crontabs/root", max_file, error);
 		if (!error.empty()) return false;
 		std::string crontab = alpine_crontab;
 		if (cron) {
@@ -231,6 +229,13 @@ bool Engine::build(const Plan &p, std::map<std::string, std::optional<File>> &ne
 			f.mode = f.path.starts_with("scripts/") ? 0700 : 0600;
 			next[f.path] = std::move(f);
 		}
+		// Backups of format 1 do not say which services start at boot, so one that is off stays off.
+		if (p.archive->format == 1 && !migrate)
+			for (const auto &[state, service] : {std::pair{"var/lib/tailscale/tailscaled.state", "tailscale"},
+			                                     {"etc/netbird/config.json", "netbird"}, {"var/lib/zerotier-one/identity.secret", "zerotier-one"}}) {
+				const std::string link = std::string("system/etc/runlevels/default/") + service;
+				if (next.contains(std::string("system/") + state) && !next.contains(link)) skipped.push_back(link);
+			}
 		if (!migrate) next["usb/.layout-v1"] = File{"usb/.layout-v1", "1\n", 0600};
 	}
 	if (!root_password) next.erase(root_password_file);
@@ -414,11 +419,15 @@ std::optional<std::vector<std::string>> remaining_removals(const std::string &or
 // The new directory beside the present one, on the disk before it takes its place.
 Error Engine::write_next(const Plan &p) const
 {
-	const std::string dir = root + "/" + store, next = dir + ".next";
+	const std::string next = root + "/" + store + ".next";
+	// A directory that was renamed to reset the settings still tells what a reset keeps.
+	Engine present = *this;
+	if (struct stat st{}; ::lstat((root + "/" + store).c_str(), &st) != 0) present.store += ".old";
+	const std::string dir = root + "/" + present.store;
 	Error error;
 	std::map<std::string, std::optional<File>> files;
 	std::vector<std::string> skipped;
-	if (!build(p, files, skipped, error)) return error;
+	if (!present.build(p, files, skipped, error)) return error;
 	if (error = remove_tree(next); !error.empty()) return error;
 	if (error = osupdate::files::mkdir_all(next, 0755); !error.empty()) return error;
 	for (const auto &[name, f] : files) {
@@ -597,12 +606,5 @@ Error boot()
 }
 
 Error package_layout() { return live().layout(false); }
-
-void drop_old()
-{
-	Engine e = live();
-	if (e.pending()) return;
-	if (auto err = remove_tree(e.root + e.store + ".old"); !err.empty()) log::warn("the settings from before the reset: {}", err);
-}
 
 } // namespace nkos::recovery

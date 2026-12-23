@@ -12,6 +12,8 @@ namespace stdfs = std::filesystem;
 
 namespace {
 
+using Services = std::map<std::string, bool>;
+
 std::string root;
 
 void put(const std::string &name, const std::string &data)
@@ -83,6 +85,7 @@ void test_layout_and_copies()
 	put("etc/nkos/system/etc/runlevels/default/tailscale", "on\n");
 	put("etc/nkos/system/etc/runlevels/default/snmpd", "on\n");
 	CHECK(e.sync().empty() && stdfs::is_symlink(root + "/etc/runlevels/default/tailscale"));
+	CHECK((e.changed_services() == Services{{"tailscale", true}}) && e.changed_services().empty());
 	CHECK(e.sync().empty() && get("etc/nkos/system/etc/runlevels/default/snmpd") == "on\n", "a service not installed yet stays wanted");
 
 	// A volume in fstab that is not mounted does not lose its settings.
@@ -140,6 +143,10 @@ void test_backup_and_restore()
 	CHECK(get("etc/nkos/web-title") == "Old\n" && get("etc/nkos/wifi.ssid") == "card" && get("kvmapp/kvm/fps") == "30");
 	CHECK(get("boot/eth.nodhcp") == "203.0.113.1/24\n" && get("etc/shadow") == "root:$old:1::::::\n");
 	CHECK(get("etc/nkos/kvm-switch.json") == "{}\n" && get("etc/nkos/rtsp.json") == "{}\n" && get("etc/nkos/atx") == "-");
+	old.files->push_back({"var/lib/tailscale/tailscaled.state", "{}", 0600});
+	Plan plan;
+	Preview preview;
+	CHECK(e.prepare(&old, {"restore", "device"}, plan, preview, error) && preview.skipped.size() == 1 && preview.skipped[0] == "etc/runlevels/default/tailscale");
 	old.files->push_back({"etc/kvm/kvm-switch.json", "{}", 0600});
 	CHECK(!validate(old).empty(), "format 1 holds what it held");
 }
@@ -187,9 +194,17 @@ void test_reset()
 	CHECK(e.resume([](const auto &) { return Error(); }).empty() && e.status().state == "failed" && !e.pending());
 
 	// The directory renamed or deleted, as the emergency system does, is a reset.
-	put("boot/eth.nodhcp", "192.0.2.9/24\n");
-	stdfs::remove_all(root + "/etc/nkos");
-	CHECK(e.start().empty() && e.sync().empty());
+	for (const bool renamed : {true, false}) {
+		put("boot/eth.nodhcp", "192.0.2.9/24\n");
+		put("etc/nkos/system/etc/runlevels/default/tailscale", "on\n");
+		put("etc/nkos/oled", "1\n");
+		CHECK(e.sync().empty());
+		stdfs::remove_all(root + "/etc/nkos.old");
+		if (renamed) stdfs::rename(root + "/etc/nkos", root + "/etc/nkos.old");
+		else stdfs::remove_all(root + "/etc/nkos");
+		CHECK(e.start().empty() && e.sync().empty());
+		CHECK(get("etc/nkos/oled") == (renamed ? "1\n" : "-") && (e.changed_services() == Services{{"tailscale", false}}));
+	}
 	CHECK(get("boot/eth.nodhcp") == "-" && get("etc/nkos/ssh_stop").empty() && get("etc/hostname") == "nanokvm\n");
 	CHECK(!stdfs::exists(root + "/var/lib/nanokvm-recovery/push"));
 }

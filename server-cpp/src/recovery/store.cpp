@@ -29,6 +29,8 @@ namespace stdfs = std::filesystem;
 constexpr const char *copies_path = "var/lib/nanokvm-recovery/copies";
 // While it exists the settings directory wins over every file outside it.
 constexpr const char *push_path = "var/lib/nanokvm-recovery/push";
+// Services whose link sync has changed, until the server starts or stops them.
+constexpr const char *services_path = "run/nkos-services";
 constexpr const char *device_dir = "var/lib/nanokvm/device";
 
 enum class Kind {
@@ -358,6 +360,7 @@ Error Engine::sync() const
 	if (!error.empty()) return copies_path + (": " + error);
 	const bool push = exists(root + "/" + push_path);
 	Records before = known.value_or(Records{}), after = before;
+	std::string services;
 	// Settings on a volume that is not mounted are not gone.
 	bool boot = true;
 	for (const auto &line : gostr::split(osupdate::files::read(root + "/etc/fstab").value_or(""), "\n")) {
@@ -403,6 +406,7 @@ Error Engine::sync() const
 					in = out;
 				} else {
 					error = write_outside(*this, c, name, inner);
+					if (error.empty() && c.kind == Kind::service) services += path::base(name) + "\n";
 				}
 				if (!error.empty()) {
 					fail(name, error);
@@ -421,9 +425,22 @@ Error Engine::sync() const
 		File f{"", text, 0600};
 		if (auto e = write(root, copies_path, &f); !e.empty()) fail(copies_path, e);
 	}
+	if (!services.empty()) {
+		File f{"", osupdate::files::read(root + "/" + services_path).value_or("") + services, 0600};
+		if (auto e = write(root, services_path, &f); !e.empty()) fail(services_path, e);
+	}
 	if (push && errors.empty())
 		if (auto e = write(root, push_path, nullptr); !e.empty()) fail(push_path, e);
 	return errors;
+}
+
+std::map<std::string, bool> Engine::changed_services() const
+{
+	std::map<std::string, bool> out;
+	for (const auto &name : gostr::fields(osupdate::files::read(root + "/" + services_path).value_or("")))
+		if (exists(root + "/etc/init.d/" + name)) out[name] = exists(root + "/etc/runlevels/default/" + name);
+	(void)write(root, services_path, nullptr);
+	return out;
 }
 
 Error Engine::push_all() const

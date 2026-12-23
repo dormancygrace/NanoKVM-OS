@@ -7,6 +7,9 @@
 #include "common/loop.hpp"
 #include "system/serial_ports.hpp"
 
+#include <algorithm>
+#include <format>
+
 namespace nkos::kvmswitch {
 
 namespace {
@@ -43,7 +46,12 @@ void add_routes(http::Router &router)
 	router.add("GET", "/api/kvm-switch", auth::guarded([](http::Request &, http::Response &res) {
 		std::string status = status_json();
 		status.pop_back();
-		api::send(res, 0, "success", status + ",\"ports\":" + system::serial_ports::list_json() + "}");
+		// The board's outputs a switch's button can be on, and why one cannot be used now.
+		std::string outputs;
+		if (hooks.press_output && hooks.output_refused)
+			for (const char *output : {"power", "reset"})
+				outputs += std::format(R"({}{{"output":"{}","refused":{}}})", outputs.empty() ? "" : ",", output, api::quote(hooks.output_refused(output)));
+		api::send(res, 0, "success", status + ",\"ports\":" + system::serial_ports::list_json() + ",\"outputs\":[" + outputs + "]}");
 	}));
 	router.add("POST", "/api/kvm-switch/select", auth::guarded([](http::Request &req, http::Response &res) {
 		bool ok = true;
@@ -51,7 +59,7 @@ void add_routes(http::Router &router)
 		if (!params) return api::err(res, -1, "invalid arguments");
 		auto channel = params->integer("channel", ok);
 		bool force = params->boolean("force", ok).value_or(false);
-		if (!ok || !channel || *channel < 1 || *channel > xh_hk4401::max_channels) return api::err(res, -1, "invalid arguments");
+		if (!ok || !channel || *channel < 1 || *channel > max_channels) return api::err(res, -1, "invalid arguments");
 		std::string user = req.auth ? req.auth->username : std::string();
 		respond_later(req, res, [channel = static_cast<int>(*channel), force, user](std::string &extra) {
 			Outcome outcome;
@@ -70,7 +78,7 @@ void add_routes(http::Router &router)
 		if (!params) return api::err(res, -1, "invalid arguments");
 		auto channel = params->integer("channel", ok);
 		auto id = params->integer("id", ok);
-		if (!ok || !channel || !id || *id < 1 || *channel < 1 || *channel > xh_hk4401::max_channels) return api::err(res, -1, "invalid arguments");
+		if (!ok || !channel || !id || *id < 0 || *channel < 1 || *channel > max_channels) return api::err(res, -1, "invalid arguments");
 		std::string user = req.auth ? req.auth->username : std::string();
 		respond_later(req, res, [channel = static_cast<int>(*channel), id = static_cast<std::uint64_t>(*id), user](std::string &) {
 			std::string error = confirm(channel, id);
@@ -88,14 +96,30 @@ void add_routes(http::Router &router)
 		if (auto v = params->integer("variant", ok)) next.device.variant = static_cast<int>(*v);
 		if (auto v = params->integer("baud", ok)) next.device.baud = static_cast<int>(*v);
 		if (auto v = params->integer("confirmTimeoutMs", ok)) next.device.confirm_timeout_ms = static_cast<int>(*v);
+		if (auto v = params->string("kind", ok)) {
+			auto kind = kind_named(*v);
+			if (!kind) return api::err(res, -1, "unknown kind of KVM switch");
+			next.kind = *kind;
+		}
+		if (auto v = params->string("address", ok)) next.network.address = *v;
+		if (auto v = params->integer("addressPort", ok)) next.network.port = static_cast<int>(std::clamp(*v, 0LL, 65536LL));
+		if (auto v = params->integer("keyHoldMs", ok)) next.keys.hold_ms = static_cast<int>(*v);
+		if (auto v = params->integer("keyPauseMs", ok)) next.keys.pause_ms = static_cast<int>(*v);
+		if (auto v = params->boolean("buttonNext", ok)) next.button.next = *v;
+		if (auto v = params->string("buttonOutput", ok)) next.button.output = *v;
+		if (auto v = params->integer("buttonPressMs", ok)) next.button.press_ms = static_cast<int>(*v);
+		if (auto v = params->integer("buttonPauseMs", ok)) next.button.pause_ms = static_cast<int>(*v);
+		if (auto v = params->boolean("trusted", ok)) next.trusted = *v;
 		if (auto v = params->integer("settleMinMs", ok)) next.settle_min_ms = static_cast<int>(*v);
 		if (auto v = params->integer("settleTimeoutMs", ok)) next.settle_timeout_ms = static_cast<int>(*v);
 		if (auto v = params->integer("channels", ok)) next.device.channels = static_cast<int>(*v);
-		for (int i = 0; i < xh_hk4401::max_channels; i++) {
+		for (int i = 0; i < max_channels; i++) {
 			auto at = static_cast<std::size_t>(i);
 			if (auto v = params->string("name" + std::to_string(i + 1), ok)) next.names[at] = *v;
 			if (auto v = params->boolean("enabled" + std::to_string(i + 1), ok)) next.channel_enabled[at] = *v;
 			if (auto v = params->string("color" + std::to_string(i + 1), ok)) next.colors[at] = *v;
+			if (auto v = params->string("keys" + std::to_string(i + 1), ok)) next.keys.keys[at] = *v;
+			if (auto v = params->string("button" + std::to_string(i + 1), ok)) next.button.outputs[at] = *v;
 		}
 		if (!ok) return api::err(res, -1, "invalid arguments");
 		if (auto e = validate(next); !e.empty()) return api::err(res, -1, e);

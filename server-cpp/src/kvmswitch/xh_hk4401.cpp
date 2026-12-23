@@ -48,16 +48,6 @@ std::string validate(const Settings &s)
 	return "";
 }
 
-const char *link_name(Link link)
-{
-	switch (link) {
-	case Link::stopped: return "stopped";
-	case Link::offline: return "offline";
-	case Link::silent: return "silent";
-	default: return "online";
-	}
-}
-
 Device::Device(Settings settings, Events events) : settings_(std::move(settings)), events_(std::move(events)) {}
 
 Device::~Device() { stop(); }

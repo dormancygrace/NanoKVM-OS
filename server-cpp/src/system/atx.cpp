@@ -8,6 +8,7 @@
 #include "common/log.hpp"
 #include "common/loop.hpp"
 #include "http/router.hpp"
+#include "kvmswitch/kvmswitch.hpp"
 #include "config/config.hpp"
 #include "system/gpio.hpp"
 #include "system/hardware.hpp"
@@ -280,6 +281,8 @@ void add_routes(http::Router &router)
 		if (!params || !ok || !buttons == !leds) return api::err(res, -1, "either enabled or leds is required");
 		bool on = buttons ? *buttons : *leds;
 		if (on && !available()) return api::err(res, -2, "this board has no known ATX lines");
+		if (on && buttons && (kvmswitch::uses_output("power") || kvmswitch::uses_output("reset")))
+			return api::err(res, -2, "the ATX outputs press the KVM switch's button (Settings > Computer > KVM switch)");
 		bool saved = (!buttons || ensure_led_setting()) && write_file(buttons ? setting_file : leds_file, on);
 		int saved_errno = errno;
 		// The file can hold the new value also when the save failed (after the rename), so the OLED and the LED

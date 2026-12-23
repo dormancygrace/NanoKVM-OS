@@ -46,7 +46,14 @@ function LCDInput({ input, initial }: { input: keyof api.LCDInputs; initial: boo
   );
 }
 
-const saverPictures: api.LCDSaver['picture'][] = ['off', 'status', 'clock', 'logo', 'stars'];
+const saverPictures: api.LCDSaver['picture'][] = [
+  'off',
+  'status',
+  'clock',
+  'clock-stars',
+  'logo',
+  'stars'
+];
 const saverDelays = [30, 60, 180, 300, 600, 1800, 3600];
 const saverLevels = [100, 50, 30, 10, 5];
 

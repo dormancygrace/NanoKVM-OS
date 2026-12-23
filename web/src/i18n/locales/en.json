@@ -1843,7 +1843,8 @@
           "status": "Main screen",
           "clock": "Clock",
           "logo": "Logo",
-          "stars": "Stars"
+          "stars": "Stars",
+          "clock-stars": "Clock and stars"
         },
         "delay": "Start the screensaver after",
         "late": "The screen turns off before the screensaver starts. Choose a shorter time here or a longer one before the screen turns off.",

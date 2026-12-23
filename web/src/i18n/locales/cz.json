@@ -1064,7 +1064,8 @@
           "status": "Hlavní obrazovka",
           "clock": "Hodiny",
           "logo": "Logo",
-          "stars": "Hvězdy"
+          "stars": "Hvězdy",
+          "clock-stars": "Hodiny a hvězdy"
         },
         "delay": "Spustit spořič po uplynutí",
         "late": "Displej zhasne dříve, než se spořič spustí. Zvolte zde kratší dobu nebo delší dobu do vypnutí displeje.",

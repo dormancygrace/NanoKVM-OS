@@ -834,15 +834,15 @@ with the knob alone. The sections:
 
 The screensaver is off by default. Without the knob or a finger for the time
 set, from 30 seconds to an hour, the status only gets darker, or a clock with
-the date and the address, the project's mark or a flight through stars takes
-its place. While it shows, the backlight goes down to a brightness of its own,
+the date and the address, the project's mark, a flight through stars or the
+clock in front of the stars takes its place. While it shows, the backlight goes down to a brightness of its own,
 never above the usual one. The turn, press or touch that ends it does nothing
 else, and the menu, with an open power section, is closed when it starts. The
 time until sleep counts from the same moment, so a display that sleeps sooner
 never shows it; the menu and the web interface say so. Its settings are one
 line in `/etc/kvm/lcd_saver`, `clock 300 30`: the picture (`off`, `status`,
-`clock`, `logo` or `stars`), the seconds until it starts and its brightness in
-per cent.
+`clock`, `logo`, `stars` or `clock-stars`), the seconds until it starts and its
+brightness in per cent.
 
 The menu itself changes only the display's own settings. For the computer's
 buttons and the KVM switch it asks the server over

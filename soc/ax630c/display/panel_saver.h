@@ -15,13 +15,14 @@ enum Saver {
 	SAVER_OFF,
 	SAVER_HOME,  // the status stays, only darker
 	SAVER_CLOCK, // the time, the date and the address
+	SAVER_CLOCK_STARS, // the same in front of the stars
 	SAVER_LOGO,  // the project's mark, from edge to edge
 	SAVER_STARS, // a flight through them
 	SAVERS
 };
 
 struct SaverText {
-	const char *clock, *date, *address; // SAVER_CLOCK
+	const char *clock, *date, *address; // SAVER_CLOCK and SAVER_CLOCK_STARS
 	int viewers;
 };
 

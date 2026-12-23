@@ -255,7 +255,7 @@ export type LCDSettings = LCDInputs & { code: boolean; saver?: LCDSaver };
 // The LCD's screensaver: seconds without the knob or a finger until it
 // starts, and the brightness in per cent it is limited to (100: as usual).
 export type LCDSaver = {
-  picture: 'off' | 'status' | 'clock' | 'logo' | 'stars';
+  picture: 'off' | 'status' | 'clock' | 'logo' | 'stars' | 'clock-stars';
   delay: number;
   brightness: number;
 };

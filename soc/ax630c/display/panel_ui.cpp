@@ -48,7 +48,7 @@ enum Text {
 	T_ENTER_CODE, T_CODE_HINT, T_NO_CODE, T_NO_CODE_HINT, T_NO_CODE_WHERE, T_WRONG_CODE, T_WAIT, T_CHECKING,
 	T_PRESSING, T_SWITCHING, T_OK, T_FAILED, T_CHANNEL_N, T_SWITCH_TO, T_ON_SCREEN, T_SAVER,
 	T_SAVER_STYLE, T_SAVER_DELAY, T_SAVER_LEVEL, T_SAVER_SHOW, T_SAVER_LATE, T_AS_USUAL, T_SAVER_OFF, T_SAVER_HOME,
-	T_SAVER_CLOCK, T_SAVER_LOGO, T_SAVER_STARS, T_COUNT
+	T_SAVER_CLOCK, T_SAVER_CLOCK_STARS, T_SAVER_LOGO, T_SAVER_STARS, T_COUNT
 };
 const char *const texts[LANGUAGES][T_COUNT] = {
 	{"Menu", "Network", "Display", "System", "NO NETWORK", "No address", "No HDMI signal", "fps", "Name",
@@ -59,7 +59,8 @@ const char *const texts[LANGUAGES][T_COUNT] = {
 	 "Computer reset", "Enter the code", "Turn: digit · Press: next", "No code is set",
 	 "Set it in the web interface:", "Settings > Device", "Wrong code", "Wait", "Checking", "Pressing", "Switching",
 	 "Done", "Failed", "Channel", "Press: switch to", "On the screen now", "Screensaver", "Picture", "Start after",
-	 "Brightness", "Show it now", "Display sleeps first", "As usual", "Off", "Main screen", "Clock", "Logo", "Stars"},
+	 "Brightness", "Show it now", "Display sleeps first", "As usual", "Off", "Main screen", "Clock",
+	 "Clock and stars", "Logo", "Stars"},
 	{"Меню", "Сеть", "Экран", "Система", "НЕТ СЕТИ", "Нет адреса", "Нет сигнала HDMI", "кадр/с", "Имя",
 	 "Адрес QR-кодом", "нет связи", "Откройте в браузере", "Яркость", "Гаснет через", "Никогда", "с", "мин",
 	 "Нажмите: готово", "Версия", "Температура", "Время работы", "Язык", "Перезагрузка", "Перезагрузить NanoKVM",
@@ -69,7 +70,8 @@ const char *const texts[LANGUAGES][T_COUNT] = {
 	 "Код не задан", "Задайте его в веб-интерфейсе:", "Настройки > Устройство", "Неверный код", "Подождите",
 	 "Проверяю", "Нажимаю", "Переключаю", "Готово", "Не удалось", "Канал", "Нажмите: переключить на",
 	 "Сейчас на экране", "Заставка", "Картинка", "Включать через", "Яркость", "Показать сейчас", "Экран гаснет раньше",
-	 "Как обычно", "Выключена", "Главный экран", "Часы", "Логотип", "Звёзды"},
+	 "Как обычно", "Выключена", "Главный экран", "Часы", "Часы и звёзды", "Логотип",
+	 "Звёзды"},
 };
 const char *const language_names[LANGUAGES] = {"English", "Русский"};
 const char *const weekdays[LANGUAGES][7] = {

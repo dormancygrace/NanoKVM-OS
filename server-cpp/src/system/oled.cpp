@@ -375,7 +375,7 @@ struct Saver {
 
 	bool valid() const
 	{
-		static const std::set<std::string> pictures = {"off", "status", "clock", "logo", "stars"};
+		static const std::set<std::string> pictures = {"off", "status", "clock", "logo", "stars", "clock-stars"};
 		static const std::set<long long> delays = {30, 60, 180, 300, 600, 1800, 3600}, levels = {5, 10, 30, 50, 100};
 		return pictures.count(picture) && delays.count(delay) && levels.count(brightness);
 	}

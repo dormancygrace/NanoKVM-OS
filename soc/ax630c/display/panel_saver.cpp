@@ -22,11 +22,22 @@ float swing(uint64_t ms, float range, uint64_t way_ms, unsigned *turns = nullptr
 	return range * (way & 1 ? 1 - part : part);
 }
 
+// The top of the clock's block and its middle. It wanders a pixel at a time,
+// too slowly to be seen moving.
+int clock_x(uint64_t ms) { return face_width / 2 + int(lroundf(swing(ms + 120000, 60, 240000))) - 30; }
+int clock_y(uint64_t ms) { return 8 + int(lroundf(swing(ms + 80000, 34, 170000))); }
+
+// How bright a star may be there: hardly at all among the lines under the
+// digits, and in full some 20 pixels away from them.
+float behind_clock(const Point &star, uint64_t ms)
+{
+	const float dx = fmaxf(fabsf(star.x - clock_x(ms)) - 100, 0), dy = fmaxf(fabsf(star.y - (clock_y(ms) + 97)) - 20, 0);
+	return fminf(0.12f + sqrtf(dx * dx + dy * dy) / 20, 1);
+}
+
 int draw_clock(Canvas &canvas, const SaverText &saver, uint64_t ms)
 {
-	// The block wanders a pixel at a time, too slowly to be seen moving.
-	const int x = face_width / 2 + int(lroundf(swing(ms + 120000, 60, 240000))) - 30;
-	const int y = 8 + int(lroundf(swing(ms + 80000, 34, 170000)));
+	const int x = clock_x(ms), y = clock_y(ms);
 	const Colour bright = rgb(0xf5f5f5), soft = rgb(0xcfcfcf), muted = rgb(0x8c8c8c);
 	text(canvas, panel_font_clock, x, y - 8, saver.clock, bright, CENTRE);
 	text(canvas, panel_font_title, x, y + 78, saver.date, soft, CENTRE);
@@ -73,7 +84,9 @@ unsigned scatter(unsigned value)
 	return value ^ value >> 15;
 }
 
-int draw_stars(Canvas &canvas, uint64_t ms)
+// In front of the stars stands a clock, if `clock` says so: they fade where
+// its small lines are, and pass behind its digits.
+int draw_stars(Canvas &canvas, uint64_t ms, bool clock)
 {
 	constexpr int stars = 90;
 	constexpr uint64_t flight_ms = 7000;
@@ -85,8 +98,9 @@ int draw_stars(Canvas &canvas, uint64_t ms)
 		const float gone = float(age % flight_ms) / flight_ms, away = 1.02f - gone;
 		const float x = (float(seed & 0xfff) / 0xfff - 0.5f) * 150, y = (float(seed >> 12 & 0xfff) / 0xfff - 0.5f) * 90;
 		const Point here[] = {{face_width / 2 + x / away, face_height / 2 + y / away}};
+		const float light = clock ? behind_clock(here[0], ms) : 1;
 		if (here[0].x < -2 || here[0].x > face_width + 2 || here[0].y < -2 || here[0].y > face_height + 2) continue;
-		stroke(canvas, here, 1, 1.4f + 2.8f * gone * gone, mix(0, colours[seed >> 24 & 3], 0.15f + 1.1f * gone));
+		stroke(canvas, here, 1, 1.4f + 2.8f * gone * gone, mix(0, colours[seed >> 24 & 3], fminf(0.15f + 1.1f * gone, 1) * light));
 	}
 	return stars_ms;
 }
@@ -98,7 +112,12 @@ int draw_saver(Canvas &canvas, int saver, const SaverText &text, uint64_t ms)
 	switch (saver) {
 	case SAVER_CLOCK: return draw_clock(canvas, text, ms);
 	case SAVER_LOGO: return draw_logo(canvas, ms);
-	case SAVER_STARS: return draw_stars(canvas, ms);
+	case SAVER_STARS: return draw_stars(canvas, ms, false);
+	case SAVER_CLOCK_STARS: {
+		const int next = draw_stars(canvas, ms, true);
+		draw_clock(canvas, text, ms);
+		return next;
+	}
 	default: return 1000;
 	}
 }

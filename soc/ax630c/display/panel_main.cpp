@@ -28,7 +28,7 @@ const char sleep_file[] = "/etc/kvm/oled_sleep";
 // One line, "clock 300 30": the screensaver, the seconds until it starts and
 // its brightness in per cent (server-cpp/src/system/oled.cpp writes it too).
 const char saver_file[] = "/etc/kvm/lcd_saver";
-const char *const saver_names[panel::SAVERS] = {"off", "status", "clock", "logo", "stars"};
+const char *const saver_names[panel::SAVERS] = {"off", "status", "clock", "clock-stars", "logo", "stars"};
 // The server answers here for the computer's buttons and the KVM switch
 // (server-cpp/src/system/panel.hpp describes the requests).
 const char server_socket[] = "/run/nanokvm/panel.sock";

@@ -4271,7 +4271,8 @@
     "providerWaiting": "Waiting for the other window…",
     "confirmed": "Confirmed. You can close this window.",
     "close": "Close",
-    "providerTitle": "Confirm that it is you"
+    "providerTitle": "Confirm that it is you",
+    "computer": "The terminal works with the rights of the user who is signed in to the computer. Confirm your NanoKVM password to continue; it is not asked again for a few minutes."
   },
   "media": {
     "title": "Virtual media",

@@ -113,7 +113,6 @@ namespace NanoKvmSensors
         // rights and no more, and starts it now.
         private static int InstallUserAgent()
         {
-            StopUserAgent();
             string exe = UserAgentPath();
             Directory.CreateDirectory(Path.GetDirectoryName(exe));
             using (Stream agent = Assembly.GetExecutingAssembly().GetManifestResourceStream("agent/nanokvm-agent.exe"))
@@ -144,12 +143,21 @@ namespace NanoKvmSensors
         // its session with the NanoKVM; what is left after that is ended.
         private static void StopUserAgent()
         {
-            string exe = UserAgentPath();
-            if (!File.Exists(exe)) return;
-            Schtasks("/End /TN \"" + UserTaskName + "\"", true);
+            if (File.Exists(UserAgentPath())) Schtasks("/End /TN \"" + UserTaskName + "\"", true);
+            EndPrograms(UserAgentName, UserAgentPath());
+            // Its question whether to allow a NanoKVM is this program's
+            // window. The sensors, the same program, are ended before.
+            EndPrograms(Path.GetFileNameWithoutExtension(InstalledCopy()), InstalledCopy());
+        }
+
+        // EndPrograms gives the running copies of a program 5 seconds to end,
+        // then ends them.
+        private static void EndPrograms(string name, string exe)
+        {
+            int self = Process.GetCurrentProcess().Id;
             for (int attempt = 0; attempt < 20; attempt++)
             {
-                List<Process> left = Process.GetProcessesByName(UserAgentName).Where(p => RunsFrom(p, exe)).ToList();
+                List<Process> left = Process.GetProcessesByName(name).Where(p => p.Id != self && RunsFrom(p, exe)).ToList();
                 if (left.Count == 0) return;
                 if (attempt >= 10) foreach (Process p in left) { try { p.Kill(); } catch (Exception) { } }
                 Thread.Sleep(500);

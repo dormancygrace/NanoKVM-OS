@@ -4038,7 +4038,8 @@
     "providerWaiting": "Čekám na druhé okno…",
     "confirmed": "Potvrzeno. Toto okno můžete zavřít.",
     "close": "Zavřít",
-    "providerTitle": "Potvrďte, že jste to vy"
+    "providerTitle": "Potvrďte, že jste to vy",
+    "computer": "Terminál pracuje s právy uživatele přihlášeného k počítači. Pokračujte potvrzením hesla k NanoKVM; několik minut se znovu nepožaduje."
   },
   "media": {
     "title": "Virtuální média",

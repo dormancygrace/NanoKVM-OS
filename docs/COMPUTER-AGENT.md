@@ -24,7 +24,8 @@ Windows may ask before it starts ("More info", "Run anyway").
 2. On the computer, open the **NANOKVM** disk ([below](#the-nanokvm-disk)):
    - **Windows:** double-click `NanoKVM-Agent-Setup-Windows.exe`. Its window
      shows the installed version, lets you choose the parts, and installs,
-     updates or removes them. It asks for administrator rights.
+     updates or removes them, in English, Russian or Czech as Windows is. It
+     asks for administrator rights.
    - **Linux:** run `sh NanoKVM-Agent-Setup-Linux.sh` in a terminal as the user
      of the desktop, not as root. It asks which part to install or remove, and
      once for the administrator's password, to let the desktop's users open the

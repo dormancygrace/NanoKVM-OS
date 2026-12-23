@@ -71,7 +71,7 @@ export function attachComputer(engine: ConsoleEngine, element: HTMLElement, text
       .catch(() => null);
     if (disposed) return;
     if (fresh === null) return notice(text.lost);
-    if (!fresh && !(await requestRecheck())) {
+    if (!fresh && !(await requestRecheck('computer'))) {
       if (!disposed) notice(text.declined);
       return;
     }

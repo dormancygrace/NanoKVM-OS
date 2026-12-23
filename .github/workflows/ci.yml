@@ -118,7 +118,9 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: pro-migration
-          path: ${{ runner.temp }}/pro/bundle/nanokvm_pro_*
+          path: |
+            ${{ runner.temp }}/pro/bundle/nanokvm_pro_*
+            ${{ runner.temp }}/pro/bundle/nanokvm-pro-update.tar
           retention-days: 7
 
   test-budget:

@@ -1,7 +1,7 @@
 # Migrating a NanoKVM Pro from the stock system
 
 > [!WARNING]
-> I tested this package with simulated power cuts only. It has not run on a real Pro yet. Use a test device with physical access and a copy of Sipeed's `.axp` recovery image.
+> I tested this package in an emulator, power cuts included. It has not run on a real Pro yet. Use a test device with physical access and a copy of Sipeed's `.axp` recovery image.
 
 The package `nanokvm_pro_<version>.tar.gz` replaces Sipeed's system on the eMMC with NanoKVM OS. It rewrites both boot slots and formats the root partition. The result is the [full eMMC image](README.md#full-emmc-image) with your settings, installed from the running stock system without opening the case. To keep the stock system beside NanoKVM OS, use the [slot B installer](slot-b.md) instead.
 

@@ -46,15 +46,16 @@ cleanup() {
     [[ -z $prepared ]] || cancel || echo "Run --cancel before you restart the device." >&2
 }
 trap cleanup EXIT
-stock_layout
+slot_a
 # The new system takes the whole partition: only an empty /data passes unasked.
 if [[ $erase != --erase-data ]]; then
     used=$([[ ! -s /exfat.img ]] || echo /exfat.img
-        find /data -type f -size +0 ! -name .testfile -print -quit 2> /dev/null || true)
+        find /data/ -type f -size +0 ! -name .testfile -print -quit 2> /dev/null || true)
     [[ -z $used ]] || fail "The migration erases all files, among them ${used%%$'\n'*}. Copy what you need and delete the images, or run migrate.sh with --erase-data."
 fi
 need=$(awk '{ kib += $2 / 1024 } END { printf "%d", kib + 65536 }' ROOTPART)
 [[ $(df -Pk / | awk 'NR == 2 {print $4}') -ge $need ]] || fail "Free at least $((need / 1024)) MiB on /."
+stock_layout
 notes=$(stage settings)
 echo "$notes"
 echo "The device can be migrated. This erases the stock system and all files on it, with no way back but Sipeed's USB recovery."

@@ -12,31 +12,24 @@ jobs:
         run: Get-ComputerInfo OsName, OsVersion, OsBuildNumber, WindowsInstallationType | Format-List; (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\NET Framework Setup\NDP\v4\Full').Version
       - uses: actions/download-artifact@v8
         with: { name: windows-setup, path: '${{ runner.temp }}/setup', run-id: 51419573386, github-token: '${{ github.token }}' }
-      - name: Setup
-        shell: pwsh
-        run: addons/host-sensors/windows/test.ps1 "$env:RUNNER_TEMP/setup/setup.exe" "$env:RUNNER_TEMP/pictures"
       - name: Driver
         if: always()
         shell: pwsh
         run: |
-          $p = Start-Process "$env:RUNNER_TEMP/setup/setup.exe" 'install' -Wait -PassThru -NoNewWindow
+          $p = Start-Process "$env:RUNNER_TEMP/setup/setup.exe" 'install','--yes' -Wait -PassThru -NoNewWindow
           "install with the driver: exit $($p.ExitCode)"
           Start-Sleep 5
-          sc.exe query PawnIO
           Get-CimInstance Win32_SystemDriver | Where-Object Name -match 'pawn' | Format-List Name, State, Status, PathName
           Get-ScheduledTask 'NanoKVM*' | Format-Table TaskName, State
           Get-WinEvent -LogName System -MaxEvents 200 | Where-Object Message -match 'pawn' | Select-Object -First 5 | Format-List TimeCreated, Message
+          Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\PawnIO' | Format-List DisplayName, DisplayVersion
+          Get-Content "$env:ProgramData\NanoKVM\nanokvm-sensors.log" -Tail 8
           $p = Start-Process "$env:RUNNER_TEMP/setup/setup.exe" 'uninstall' -Wait -PassThru -NoNewWindow
       - name: Agent tests
         if: always()
         shell: bash
         working-directory: addons/host-sensors/agent
-        run: ./prepare.sh && cargo test --locked
-      - if: always()
-        shell: bash
         run: |
-          cp -r "$RUNNER_TEMP/pictures" pictures
-          git checkout -q --orphan pictures && git rm -rqf --cached .
-          git add -f pictures
-          git -c user.name=Claude -c user.email=noreply@anthropic.com commit -qm "Scratch: pictures of Server 2022"
-          git push -qf origin HEAD:refs/heads/claude/scratch-window-pictures
+          ./prepare.sh; cargo test --locked --no-run
+          for i in 1 2 3; do echo "round $i"; cargo test --locked shell_echoes -- --nocapture 2>&1 | tail -5; done
+          for i in 1 2; do echo "all $i"; cargo test --locked -- --test-threads=2 2>&1 | grep -E 'FAILED|test result|panicked|took|wrote' ; done

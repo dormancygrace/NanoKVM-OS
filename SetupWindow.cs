@@ -278,7 +278,11 @@ namespace NanoKvmSensors
                 window.Left = window.Top = -4000;
                 window.ShowInTaskbar = window.ShowActivated = false;
                 window.Show();
-                window.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+                Sharpen(2);
+                // Half a turn of the bar of the page at work.
+                var wait = new DispatcherFrame();
+                new DispatcherTimer(TimeSpan.FromMilliseconds(700), DispatcherPriority.Background, (sender, e) => wait.Continue = false, window.Dispatcher).Start();
+                Dispatcher.PushFrame(wait);
                 var root = (FrameworkElement)window.FindName("Root");
                 var picture = new RenderTargetBitmap((int)(root.ActualWidth * 2), (int)(root.ActualHeight * 2), 192, 192, PixelFormats.Pbgra32);
                 picture.Render(root);

@@ -356,7 +356,14 @@ jobs:
 
       - name: Install, check and remove
         shell: pwsh
-        run: addons/host-sensors/windows/test.ps1 "$env:RUNNER_TEMP/setup/setup.exe"
+        run: addons/host-sensors/windows/test.ps1 "$env:RUNNER_TEMP/setup/setup.exe" "$env:RUNNER_TEMP/window.png"
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: windows-setup-window
+          path: ${{ runner.temp }}/window.png
+          retention-days: 14
 
   publish:
     name: Stage for Pages (${{ matrix.addon }})

@@ -1,8 +1,8 @@
 # The setup of NanoKVM Agent on a Windows without a NanoKVM, as an
 # administrator: installs both parts, looks that they start and that the
 # sensors reach the user's part, and removes everything again.
-#   test.ps1 SETUP.EXE
-param([Parameter(Mandatory)] [string] $Setup)
+#   test.ps1 SETUP.EXE [WINDOW.PNG]   (a picture of the setup's window)
+param([Parameter(Mandatory)] [string] $Setup, [string] $Window)
 $ErrorActionPreference = 'Stop'
 $folder = Join-Path $env:ProgramFiles 'NanoKVM'
 $tasks = 'NanoKVM Sensors', 'NanoKVM Agent'
@@ -30,6 +30,7 @@ function Get-Report {
 
 $version = Invoke-Program $Setup '--version'
 Write-Output "setup: $version"
+if ($Window) { Invoke-Program $Setup 'setup', '--preview', $Window }
 Invoke-Program $Setup 'install', '--no-driver'
 
 foreach ($task in $tasks) {

@@ -155,8 +155,9 @@ void* thread_key_handle(void *)
 // The knob drives the display's menu (panel_ui.cpp) and, as a touch does,
 // wakes the display: the turn or press that wakes it does nothing else. The
 // host receives no events.
-// REL_X counts of the knob for one detent.
-#define KNOB_COUNTS_PER_DETENT 4
+// REL_X counts of the knob for one detent, as measured on the Desk: the two
+// arrive 20 to 100 ms apart.
+#define KNOB_COUNTS_PER_DETENT 2
 static int open_input(const char *name)
 {
 	const size_t length = strlen(name);

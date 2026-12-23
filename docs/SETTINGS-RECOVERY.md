@@ -11,7 +11,7 @@ a reset replaces it, so a new setting needs no entry in either.
 
 - `/etc/nkos/*` are the settings NanoKVM OS reads itself.
 - `/etc/nkos/system/<path>` are copies of the settings that other programs, or
-  releases before 5.0, read at `/<path>`: the network and names in `/boot`, the video
+  releases up to 5.4, read at `/<path>`: the network and names in `/boot`, the video
   settings, SSH host keys and logins, the time zone, VPN identities, LLDP, SNMP and
   UPS configuration written here, and which optional services start at boot. Of
   `/etc/shadow` there is only the hash of root's password. The table is in
@@ -24,7 +24,7 @@ before the network, and a backup does it first. The one that changed since the l
 time wins; when both did, the original. So editing a file on the card's boot
 partition works as before, and so does changing it in `/etc/nkos/system`.
 
-`/etc/kvm`, the name before 5.0, is a link to `/etc/nkos`. The first start after the
+`/etc/kvm`, the name up to 5.4, is a link to `/etc/nkos`. The first start after the
 update moves the settings; a return to an earlier release finds them through the link
 and in `/boot`. `scripts/check-settings-paths.py` refuses a server path outside the
 directory that is not declared.
@@ -72,8 +72,8 @@ Choose one restore mode:
   access credentials. The detected board profile must match. This mode can change
   the address, SSH host keys and login; have physical/local access available.
 
-Restore only to the same or a newer application version. Backups made before 5.0
-restore too: their files go to the present places, and settings those backups could
+Restore only to the same or a newer application version. Backups made by 5.4
+and earlier restore too, also those of 4.x: their files go to the present places, and settings those backups could
 not hold stay as they are on the device. Review the exact file paths, skipped settings and package inventory
 before confirming. Binaries are not restored or installed automatically: install
 missing packages from Software. Sessions are invalidated on restore/reset.

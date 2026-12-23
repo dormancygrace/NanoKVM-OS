@@ -460,7 +460,11 @@ start_usb_dev(){
         # input: a login prompt gets its banner back as names and passwords.
         # The echo goes here, before the gadget is bound and the computer can
         # have sent anything; the port keeps its settings between opens.
-        [ -c /dev/ttyGS0 ] && stty -F /dev/ttyGS0 -echo 2>/dev/null
+        # stty first waits until the port has sent everything, which never
+        # happens while the gadget is unbound: when the server has the new
+        # port open already and wrote to it, stty must give up. The server
+        # turns the echo off itself then, before it writes.
+        [ -c /dev/ttyGS0 ] && timeout 1 stty -F /dev/ttyGS0 -echo 2>/dev/null
     fi
 
     if [ -e $conf/usb.disk0 ]

@@ -1,42 +1,88 @@
-# Clipboard, files and a terminal of the computer
+# NanoKVM Agent
 
-A program on the computer can share its clipboard with the remote console,
-take files from it and open a terminal in it. Everything goes over the USB
-cable; the computer needs no network and no driver.
+NanoKVM Agent is a small program on the computer the NanoKVM is plugged into.
+It shares that computer's clipboard with the remote console, takes files,
+opens a terminal and sends the computer's [sensors](HOST-SENSORS.md).
+Everything goes over the USB cable; the computer needs no network.
 
-The program is [IP-KVM OS Services](https://github.com/jetkvm/os-services) by
-JetKVM, an open program for Windows, macOS and Linux. NanoKVM OS speaks its
-[protocol](https://github.com/jetkvm/os-services/blob/main/PROTOCOL.md)
-(version 5) and does not contain or change the program. It needs Windows 11 on
-x64, macOS 12.3 or later on Apple silicon, or Linux on x64, and somebody
-signed in to the computer.
+| Part | Windows 11 x64 (10 from version 1809, not tested) | Linux, x86-64 and ARM64 |
+| --- | --- | --- |
+| Clipboard, files, terminal | for each user who signs in | for the desktop user who installs it (X11 or Wayland) |
+| Sensors | a task of the system, before anyone signs in | with the desktop agent, or alone as a system service |
+| Login console on the USB serial port | no | the [console helper](USB-COMPOSITION.md#linux-host-setup-the-console-helper), in the same setup |
+
+There is no program for macOS: one that others can start needs a signature
+with Apple's certificate. The setup for Windows is not signed either, so
+Windows may ask before it starts ("More info", "Run anyway").
 
 ## Setting it up
 
-1. In **Settings > Computer > USB > Mode**, turn on **Computer agent** and
+1. In **Settings > Computer > USB > Mode**, turn on **NanoKVM Agent** and
    apply. It takes one bulk IN and one bulk OUT endpoint, so it fits next to
    the keyboard, both pointers and the virtual disk
    ([endpoint budget](USB-COMPOSITION.md)). USB reconnects for a moment.
-2. Install the program on the computer from its
-   [releases](https://github.com/jetkvm/os-services/releases).
-3. The program asks on the computer's screen whether to allow this KVM.
-   Compare the fingerprint with the one in **Settings > Computer > Clipboard
-   and files** and allow it only if they are the same. This is needed once.
+2. On the computer, open the **NANOKVM** disk ([below](#the-nanokvm-disk)):
+   - **Windows:** double-click `NanoKVM-Agent-Setup-Windows.exe`. Its window
+     shows the installed version, lets you choose the parts, and installs,
+     updates or removes them. It asks for administrator rights.
+   - **Linux:** run `sh NanoKVM-Agent-Setup-Linux.sh` in a terminal as the user
+     of the desktop, not as root. It asks which part to install or remove, and
+     once for the administrator's password, to let the desktop's users open the
+     NanoKVM's USB device.
+3. The agent asks on the computer's screen whether to allow this NanoKVM.
+   Compare the fingerprint with the one in **Settings > Computer > NanoKVM
+   Agent** and allow it only if they are the same. This is needed once.
 
-The page then shows **Connected**, the computer's system and the program's
-version. After a restart of the NanoKVM server the program takes about half a
-minute to connect again; after the cable is plugged in, a second or two.
+The page then shows **Connected**, the computer's system and the agent's
+version. After a restart of the NanoKVM server the agent takes about half a
+minute to connect again; after the cable is plugged in, a second or two. When
+NanoKVM OS brings a newer agent, the page says so: run the setup again. The
+agent never updates itself.
+
+### The setups on the command line
+
+| | Windows, an administrator's console | Linux |
+| --- | --- | --- |
+| Everything | `NanoKVM-Agent-Setup-Windows.exe install` | `sh NanoKVM-Agent-Setup-Linux.sh install` |
+| Without the sensors | `install --no-sensors` | |
+| The sensors alone | `install --no-user` | `sensors install` (root) |
+| Login console on USB serial | | `console apply`, `console undo` (root) |
+| Remove | `uninstall` | `uninstall`, `sensors uninstall` |
+| What is installed | | `status` |
+
+On Windows the programs are in `Program Files\NanoKVM`, with two scheduled
+tasks: **NanoKVM Sensors** runs as SYSTEM from the start of Windows, and
+**NanoKVM Agent** runs at the sign-in of each user with that user's rights and
+no more. On Linux the agent is in `~/.local/share/nanokvm-agent`, started by
+the systemd user unit `nanokvm-agent.service` (without systemd, by the
+desktop's autostart). Removing it keeps the list of the NanoKVMs the user
+allowed, so that an update by hand does not ask again;
+`~/.local/share/nanokvm-agent/nanokvm-agent --forget-kvm FINGERPRINT` removes
+one from it while the agent is installed.
+
+### The NANOKVM disk
+
+While the sensors or the agent's USB connection are on, the computer sees a
+small read-only disk labelled `NANOKVM` next to the virtual drive, with both
+setups, the console helper and a `README.txt`. It is a second LUN of the
+virtual drive, so it costs no USB endpoint and needs the virtual disk in the
+USB composition. The server puts it together itself
+(`server-cpp/src/usb/helper_disk.cpp`, a 16 MiB FAT image in
+`/var/lib/nanokvm/helper-disk.img`) and builds it again when the package
+`nanokvm-host-sensors` brings a new version. The computer keeps the disk it
+has until its USB devices reconnect: the page says so and offers **Reconnect
+USB**, and the setups as downloads.
 
 ## In the remote console
 
-While the program is connected, the bar has a **Clipboard and files** button:
+While the agent is connected, the bar has a **Clipboard and files** button:
 
 - **Copy my clipboard to the computer** and **Copy the computer's clipboard
   here** carry text, up to 64 KB, when they are pressed. Nothing is copied by
   itself, and pictures or files in a clipboard are not carried. The first one
   needs an HTTPS page, because browsers give the clipboard to no other.
 - **Send files to the computer** sends up to 256 files at once. Files can also
-  be dropped on the computer's screen. The program saves them in the user's
+  be dropped on the computer's screen. The agent saves them in the user's
   Downloads folder, or in the home folder if there is none, and gives a file a
   new name rather than replace one. Folders are not sent. NanoKVM keeps no
   copy: the bytes pass through its memory as fast as the computer takes them.
@@ -48,11 +94,11 @@ and pasted with Ctrl+V (Shift+Insert on Linux, Command+V on macOS). It then
 takes any language and symbols at once, whatever keyboard layout the computer
 uses, and replaces what was in the computer's clipboard. **Type it with the
 keyboard** brings the usual way back, for a sign-in screen or a firmware
-setup, which the program does not reach.
+setup, which the agent does not reach.
 
 ## Who may use it
 
-The three switches in **Settings > Computer > Clipboard and files** turn each
+The three switches in **Settings > Computer > NanoKVM Agent** turn each
 part on and off for everyone. The clipboard and files are on; the terminal is
 off until an administrator turns it on.
 
@@ -63,8 +109,8 @@ off until an administrator turns it on.
   computer, also while the computer's screen is locked: whoever may open it
   does not need the password of the computer.
 
-The program and the NanoKVM recognize each other by a key, which the NanoKVM
-makes on its first start. The key and the three switches are in
+The agent recognizes the NanoKVM by a key, which the NanoKVM makes on its
+first start: another device in the same USB port has to be allowed anew. The key and the three switches are in
 `/etc/kvm/computer-agent.json`, which only root can read. A
 [settings backup](SETTINGS-RECOVERY.md) contains them for the same device; a
 copy of the settings on another NanoKVM gets a key of its own, and the
@@ -79,7 +125,7 @@ All under `/api/vm/computer-agent`:
 
 | Request | Meaning |
 | --- | --- |
-| `GET` | Whether the USB function is on, the fingerprint, whether the computer waits for approval, the version, the switches, and what works now |
+| `GET` | Whether the USB function is on, the fingerprint, whether the computer waits for approval, the version, whether it is NanoKVM Agent (`ours`), the switches, and what works now |
 | `PUT` `{"clipboard","files","terminal"}` | The switches (an administrator) |
 | `POST clipboard/read` | `{"text","truncated"}` |
 | `POST clipboard/write` `{"text"}` | Puts the text into the computer's clipboard |
@@ -97,5 +143,28 @@ talks to it over the socket `/run/nanokvm-agent/link`; one connection is one
 session of the protocol. Microsoft OS descriptors bind WinUSB to the interface
 on Windows, so no driver is installed there.
 
-The program can also send a picture of the screen and describe what is on it.
-NanoKVM OS uses neither: the picture comes over HDMI.
+The protocol is version 5 of
+[IP-KVM OS Services](https://github.com/jetkvm/os-services/blob/main/PROTOCOL.md),
+published by JetKVM. NanoKVM Agent adds one service to it, the sensors:
+
+- `session.info` carries `"nanokvm_agent": true`, which is how the NanoKVM
+  tells it from another program.
+- The NanoKVM asks for the sensors with `"nanokvm_sensors": true` in
+  `session.config`, and only while they are set to arrive this way.
+- Each report is one message of the service `0x4e01`, kind 1: the JSON of
+  [Computer sensors](HOST-SENSORS.md#what-the-nanokvm-accepts), at most 64 KiB.
+  A longer report is cut at a whole reading.
+
+A program that speaks the protocol without that service, such as JetKVM's own
+on a Mac, gives the clipboard, files and terminal; the page then says that the
+sensors do not come from it.
+
+## Source and licence
+
+`addons/host-sensors/agent` (Rust) began as JetKVM's
+[os-services](https://github.com/jetkvm/os-services), under the MIT licence,
+which stays in that directory and in the package. Removed from it: the
+picture of the screen and the description of what is on it (NanoKVM OS has the
+picture from HDMI), macOS, the update from the Internet. Added: the sensors
+and the setups above. `build.sh VERSION OUTPUT` there builds it for all three
+targets; `scripts/build-addon.py` puts it into the setups and the package.

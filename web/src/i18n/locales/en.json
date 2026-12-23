@@ -3633,7 +3633,7 @@
       "version": "version {{version}}",
       "fingerprint": "Fingerprint of this NanoKVM",
       "program": "Installation on the computer",
-      "programHint": "Open the NANOKVM disk, which the computer sees next to the virtual drive. Windows: double-click NanoKVM-Agent-Setup-Windows.exe. Linux: run sh NanoKVM-Agent-Setup-Linux.sh in a terminal as the user of the desktop. The setup installs the agent, updates an older one or removes it. On Windows it offers the PawnIO driver, which processor and board sensors need. For Linux it can also install the sensors alone, on a computer without a desktop, and a login console on the USB serial port.",
+      "programHint": "The setup is on the NANOKVM disk, which the computer sees next to the virtual drive. It installs the agent, updates an older one or removes it.",
       "download": "Download instead",
       "allowed": "What this page may use",
       "clipboard": {
@@ -3650,11 +3650,15 @@
       },
       "diskAttached": "The computer has the NANOKVM disk",
       "diskStale": "The setup appears on the NANOKVM disk after the USB devices reconnect",
-      "diskMissing": "No NANOKVM disk: it needs the virtual disk in the USB mode and the USB devices reconnected",
+      "diskMissing": "The computer has no NANOKVM disk. Reconnect USB; the virtual disk must be on in the USB mode.",
       "update": "This NanoKVM brings NanoKVM Agent {{version}}: run the setup from the NANOKVM disk again to update.",
       "otherProgram": "Another program answers on the computer, not NanoKVM Agent. It does not send the sensors.",
       "sensorsUsbOff": "The USB connection for the agent is off: turn it on in the USB mode, or choose another way.",
-      "sensorsWaiting": "Waiting for NanoKVM Agent to connect. It connects while a user is signed in on the computer."
+      "sensorsWaiting": "Waiting for NanoKVM Agent to connect. It connects while a user is signed in on the computer.",
+      "reconnect": "Reconnect USB",
+      "reconnectConfirm": "The keyboard, mouse, USB network and mounted images disconnect from the computer for a moment.",
+      "windowsHint": "Double-click NanoKVM-Agent-Setup-Windows.exe. It offers the PawnIO driver, which processor and board sensors need.",
+      "linuxHint": "Run sh NanoKVM-Agent-Setup-Linux.sh in a terminal as the user of the desktop. It can also install the sensors alone, on a computer without a desktop, and a login console on the USB serial port."
     }
   },
   "picoclaw": {

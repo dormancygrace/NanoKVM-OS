@@ -2876,7 +2876,7 @@
       "version": "verze {{version}}",
       "fingerprint": "Otisk tohoto NanoKVM",
       "program": "Instalace do počítače",
-      "programHint": "Otevřete disk NANOKVM, který počítač vidí vedle virtuální jednotky. Windows: poklepejte na NanoKVM-Agent-Setup-Windows.exe. Linux: v terminálu spusťte sh NanoKVM-Agent-Setup-Linux.sh jako uživatel plochy. Program agenta nainstaluje, starší aktualizuje nebo ho odebere. Ve Windows nabídne ovladač PawnIO, který potřebují senzory procesoru a desky. V Linuxu umí nainstalovat i samotné senzory, pro počítač bez plochy, a přihlašovací konzoli na sériovém portu USB.",
+      "programHint": "Instalátor je na disku NANOKVM, který počítač vidí vedle virtuální jednotky. Agenta nainstaluje, starší aktualizuje nebo odebere.",
       "download": "Stáhnout soubor",
       "allowed": "Co smí tato stránka používat",
       "clipboard": {
@@ -2893,11 +2893,15 @@
       },
       "diskAttached": "Počítač má disk NANOKVM",
       "diskStale": "Instalátor se na disku NANOKVM objeví po opětovném připojení zařízení USB",
-      "diskMissing": "Disk NANOKVM chybí: potřebuje virtuální disk v režimu USB a opětovné připojení zařízení USB",
+      "diskMissing": "Počítač nemá disk NANOKVM. Znovu připojte USB; virtuální disk musí být v režimu USB zapnutý.",
       "update": "Tento NanoKVM přináší NanoKVM Agent {{version}}: pro aktualizaci spusťte instalátor z disku NANOKVM znovu.",
       "otherProgram": "V počítači odpovídá jiný program, ne NanoKVM Agent. Senzory neposílá.",
       "sensorsUsbOff": "Připojení USB pro agenta je vypnuté: zapněte ho v režimu USB, nebo zvolte jiný způsob.",
-      "sensorsWaiting": "Čeká se na připojení NanoKVM Agent. Připojí se, když je v počítači přihlášen uživatel."
+      "sensorsWaiting": "Čeká se na připojení NanoKVM Agent. Připojí se, když je v počítači přihlášen uživatel.",
+      "reconnect": "Znovu připojit USB",
+      "reconnectConfirm": "Klávesnice, myš, síť USB a připojené obrazy se na okamžik odpojí od počítače.",
+      "windowsHint": "Poklepejte na NanoKVM-Agent-Setup-Windows.exe. Nabídne ovladač PawnIO, který potřebují senzory procesoru a desky.",
+      "linuxHint": "V terminálu spusťte sh NanoKVM-Agent-Setup-Linux.sh jako uživatel plochy. Umí nainstalovat i samotné senzory, pro počítač bez plochy, a přihlašovací konzoli na sériovém portu USB."
     }
   },
   "picoclaw": {

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Alert, Switch } from 'antd';
+import { Alert, Button, Popconfirm, Switch } from 'antd';
 import { DownloadIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
@@ -10,6 +10,7 @@ import {
   type ComputerAgentSettings,
   type ComputerAgentState
 } from '@/api/computer-agent.ts';
+import { reset as resetUsb } from '@/api/hid.ts';
 import { newerVersion } from '@/lib/host-sensors.ts';
 import { refreshLiveStatus } from '@/lib/live-status.ts';
 import { showRequestError } from '@/lib/show-request-error.ts';
@@ -66,6 +67,20 @@ export const ComputerAgentPage = () => {
     } finally {
       generation.current++;
       setSaving(undefined);
+    }
+  }
+
+  // The computer gets the disk with the setup when its USB devices reconnect.
+  const [reconnecting, setReconnecting] = useState(false);
+  async function reconnectUsb() {
+    setReconnecting(true);
+    try {
+      const rsp = await resetUsb();
+      if (rsp.code !== 0) showRequestError(rsp);
+    } catch (error) {
+      showRequestError(error);
+    } finally {
+      setReconnecting(false);
     }
   }
 
@@ -139,11 +154,28 @@ export const ComputerAgentPage = () => {
         </SettingsSection>
       )}
       <SettingsSection title={t('program')} description={t('programHint')}>
+        <dl className="m-0 space-y-2 text-sm">
+          <div>
+            <dt className="font-medium">Windows</dt>
+            <dd className="text-fg-muted m-0">{t('windowsHint')}</dd>
+          </div>
+          <div>
+            <dt className="font-medium">Linux</dt>
+            <dd className="text-fg-muted m-0">{t('linuxHint')}</dd>
+          </div>
+        </dl>
         {setup && disk && (
           <Panel className="flex flex-wrap items-center gap-x-4 gap-y-2">
             <StatusBadge tone={disk.attached ? (disk.stale ? 'warning' : 'success') : 'neutral'}>
               {t(disk.attached ? (disk.stale ? 'diskStale' : 'diskAttached') : 'diskMissing')}
             </StatusBadge>
+            {!onDisk && disk.wanted && (
+              <Popconfirm title={t('reconnectConfirm')} onConfirm={() => void reconnectUsb()}>
+                <Button size="small" loading={reconnecting}>
+                  {t('reconnect')}
+                </Button>
+              </Popconfirm>
+            )}
             {!onDisk &&
               (
                 [

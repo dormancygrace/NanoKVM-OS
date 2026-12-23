@@ -296,6 +296,7 @@ jobs:
                   assert recipe["version"] in said, said
               import shutil
               shutil.copy(program, "/setup/setup.exe")
+              shutil.copy(setup, "/setup/setup.sh")
           else:
               import hashlib
               assert "nanokvm-tpu-abi=1" in dump.split(), "no TPU ABI dependency"
@@ -314,6 +315,10 @@ jobs:
           name: addon-${{ matrix.addon }}
           path: ${{ runner.temp }}/addon
           retention-days: 14
+
+      - name: Linux setup
+        if: steps.kind.outputs.kind == 'dotnet'
+        run: sh addons/host-sensors/linux/test-setup.sh "$RUNNER_TEMP/setup/setup.sh"
 
       - name: Keep the Windows setup for its check
         if: steps.kind.outputs.kind == 'dotnet'

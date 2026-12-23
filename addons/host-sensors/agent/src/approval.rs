@@ -187,8 +187,16 @@ pub fn wait_for_approval(kvm: &Fingerprint, shutdown: &AtomicBool) -> Result<(),
     Ok(())
 }
 
+/// The exit code of a dialog program that could not show its dialog: a
+/// computer without the parts of a desktop that it needs.
+const NOT_SHOWN: i32 = 3;
+
 /// A dialog, a separate process so that it closes when the KVM disconnects.
-pub struct Dialog(Option<Child>);
+pub struct Dialog {
+    child: Option<Child>,
+    /// The programs to try when that one cannot show its dialog.
+    others: std::vec::IntoIter<Command>,
+}
 
 impl Dialog {
     fn open(kvm: &Fingerprint, replaces_another: bool) -> Self {
@@ -200,29 +208,40 @@ impl Dialog {
     }
 
     /// Starts the first of `commands` that runs. Each one exits with success
-    /// only when the user accepts.
+    /// only when the user accepts, and with NOT_SHOWN when the next one is
+    /// to ask.
     pub fn spawn(commands: Vec<Command>) -> Self {
-        let child = commands.into_iter().find_map(|mut command| {
+        let mut dialog = Self {
+            child: None,
+            others: commands.into_iter(),
+        };
+        dialog.spawn_next();
+        dialog
+    }
+
+    fn spawn_next(&mut self) {
+        self.child = self.others.find_map(|mut command| {
             let command = command.stdout(Stdio::null()).stderr(Stdio::null());
             command.spawn().ok()
         });
-        Self(child)
     }
 
     /// Whether the dialog is on screen: started, and not answered yet.
     pub fn is_open(&self) -> bool {
-        self.0.is_some()
+        self.child.is_some()
     }
 
     /// Whether the user answered with approve. A dialog that is still open,
     /// or that the user denied or closed, is not an approval.
     pub fn approved(&mut self) -> io::Result<bool> {
-        let Some(child) = &mut self.0 else {
+        let Some(child) = &mut self.child else {
             return Ok(false);
         };
         let answer = child.try_wait()?;
-        if answer.is_some() {
-            self.0 = None;
+        match answer {
+            Some(status) if status.code() == Some(NOT_SHOWN) => self.spawn_next(),
+            Some(_) => self.child = None,
+            None => {}
         }
         Ok(answer.is_some_and(|status| status.success()))
     }
@@ -230,7 +249,7 @@ impl Dialog {
 
 impl Drop for Dialog {
     fn drop(&mut self) {
-        if let Some(child) = &mut self.0 {
+        if let Some(child) = &mut self.child {
             let _ = child.kill();
             let _ = child.wait();
         }
@@ -266,7 +285,15 @@ fn dialog_commands(kvm: &Fingerprint, replaces_another: bool) -> Vec<Command> {
         zenity.args(["--question", "--no-markup", "--default-cancel"]);
         zenity.args(["--title", DIALOG_TITLE, "--text", text]);
         zenity.args(["--ok-label", "Allow", "--cancel-label", "Don't Allow"]);
-        vec![zenity]
+        let kvm = &kvm.to_string();
+        let mut arguments = vec!["approve", kvm];
+        if replaces_another {
+            arguments.push("--another");
+        }
+        crate::supervisor::linux::window(&arguments)
+            .into_iter()
+            .chain([zenity])
+            .collect()
     }
     #[cfg(windows)]
     {
@@ -347,6 +374,31 @@ mod tests {
         fs::create_dir_all(store.path.parent().unwrap()).unwrap();
         fs::write(&store.path, damage).unwrap();
         store
+    }
+
+    /// The first program cannot show the dialog, so the second one asks.
+    #[cfg(unix)]
+    #[test]
+    fn the_next_program_asks_when_one_cannot_show_the_dialog() {
+        let shell = |script: &str| {
+            let mut shell = Command::new("sh");
+            shell.args(["-c", script]);
+            shell
+        };
+        for (scripts, allowed) in [
+            (["exit 3", "exit 0"], true),
+            (["exit 3", "exit 1"], false),
+            (["exit 1", "exit 0"], false),
+            (["exit 3", "exit 3"], false),
+        ] {
+            let mut dialog = Dialog::spawn(scripts.map(shell).into());
+            let mut approved = false;
+            while dialog.is_open() {
+                approved |= dialog.approved().unwrap();
+                thread::sleep(Duration::from_millis(5));
+            }
+            assert_eq!(approved, allowed, "{scripts:?}");
+        }
     }
 
     #[test]

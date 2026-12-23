@@ -55,6 +55,7 @@ namespace NanoKvmSensors
                 // A double click: no arguments. The window installs, updates
                 // or removes the agent.
                 if (args.Length == 0 || (args.Length == 1 && args[0] == "setup")) return Setup();
+                if (args.Length == 2 && args[0] == "setup" && args[1] == "--console") return SetupInConsole();
                 if (args.Length == 3 && args[0] == "setup" && args[1] == "--pictures") return Pictures(args[2]);
                 // What nanokvm-agent.exe says when the user opens it, and its
                 // question.
@@ -104,7 +105,10 @@ NanoKVM plugged into it.
 On the NanoKVM's helper disk this program is NanoKVM-OS-Agent-Setup-Windows.exe.
 
   (no arguments, a double click)  a window that installs the agent, updates an
-                                older installed one, or removes it
+                                older installed one, or removes it. On Windows
+                                Server without Desktop Experience and over SSH
+                                a menu in the console
+  nanokvm-sensors setup --console   the menu on any Windows
   nanokvm-sensors install       the same without the window: copy the programs
                                 to Program Files\NanoKVM and register two
                                 scheduled tasks: the sensors as SYSTEM, from
@@ -1177,10 +1181,11 @@ them the report is marked as limited.";
                 using (Staging staging = new Staging(Path.GetDirectoryName(InstalledCopy())))
                 {
                     string path = staging.Add("PawnIO_setup.exe", setup.CopyTo);
-                    using (Process p = Process.Start(new ProcessStartInfo(path, "-install") { UseShellExecute = false }))
+                    using (Process p = Process.Start(new ProcessStartInfo(path, "-install -silent") { UseShellExecute = false }))
                     {
                         p.WaitForExit();
-                        if (p.ExitCode != 0) throw new InvalidOperationException("the PawnIO installer ended with code " + p.ExitCode);
+                        // 3010: it works after the next restart of Windows.
+                        if (p.ExitCode != 0 && p.ExitCode != 3010) throw new InvalidOperationException("the PawnIO installer ended with code " + p.ExitCode);
                         Console.WriteLine("PawnIO installed.");
                     }
                 }

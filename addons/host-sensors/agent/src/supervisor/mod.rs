@@ -339,6 +339,13 @@ mod platform {
             }
             return;
         }
+        let mut arguments = vec!["opened"];
+        arguments.extend(error);
+        let shown = super::linux::window(&arguments)
+            .is_some_and(|mut window| window.status().is_ok_and(|status| status.success()));
+        if shown {
+            return;
+        }
         let urgency = if error.is_some() {
             "critical"
         } else {

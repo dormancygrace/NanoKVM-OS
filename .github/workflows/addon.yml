@@ -318,7 +318,29 @@ jobs:
 
       - name: Linux setup
         if: steps.kind.outputs.kind == 'dotnet'
-        run: sh addons/host-sensors/linux/test-setup.sh "$RUNNER_TEMP/setup/setup.sh"
+        run: |
+          sh addons/host-sensors/linux/test-setup.sh "$RUNNER_TEMP/setup/setup.sh"
+          python3 addons/host-sensors/linux/test-menu.py "$RUNNER_TEMP/setup/setup.sh"
+
+      # Every window in every language and both colours, to look at.
+      - name: Linux setup's windows
+        if: steps.kind.outputs.kind == 'dotnet'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -q -y --no-install-recommends python3-gi gir1.2-gtk-4.0 xvfb xauth fonts-dejavu-core
+          GSK_RENDERER=cairo xvfb-run -a /usr/bin/python3 addons/host-sensors/linux/window.py pictures "$RUNNER_TEMP/pictures"
+          [ "$(ls "$RUNNER_TEMP/pictures" | wc -l)" = 48 ]
+          # Without a display it says so, and the setup shows its menu.
+          status=0
+          env -u DISPLAY -u WAYLAND_DISPLAY /usr/bin/python3 addons/host-sensors/linux/window.py check || status=$?
+          [ "$status" = 3 ]
+
+      - uses: actions/upload-artifact@v7
+        if: steps.kind.outputs.kind == 'dotnet'
+        with:
+          name: linux-setup-window
+          path: ${{ runner.temp }}/pictures
+          retention-days: 14
 
       - name: Keep the Windows setup for its check
         if: steps.kind.outputs.kind == 'dotnet'
@@ -331,10 +353,14 @@ jobs:
   # The agent's tests on Windows, and its setup as the user runs it: what it
   # installs, that the parts start, and that nothing stays after removal.
   windows:
-    name: Windows setup
+    name: Windows setup (${{ matrix.os }})
     needs: [plan, build]
     if: contains(needs.plan.outputs.addons, 'nanokvm-host-sensors')
-    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
@@ -358,10 +384,24 @@ jobs:
         shell: pwsh
         run: addons/host-sensors/windows/test.ps1 "$env:RUNNER_TEMP/setup/setup.exe" "$env:RUNNER_TEMP/pictures"
 
+      - name: The menu in the console
+        shell: pwsh
+        run: addons/host-sensors/windows/test-console.ps1 "$env:RUNNER_TEMP/setup/setup.exe"
+
+      # Windows Server without Desktop Experience has no windows of the setup's
+      # kind: the same file has to come up with its menu by itself.
+      - name: The menu on Windows Server Core
+        if: matrix.os == 'windows-2022'
+        shell: pwsh
+        run: |
+          docker run --rm -v "$env:RUNNER_TEMP/setup:C:\setup" -v "$PWD/addons/host-sensors/windows:C:\test" `
+            mcr.microsoft.com/windows/servercore:ltsc2022 powershell -ExecutionPolicy Bypass -File C:\test\test-console.ps1 C:\setup\setup.exe -NoDesktop
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: windows-setup-window
+          name: windows-setup-window-${{ matrix.os }}
           path: ${{ runner.temp }}/pictures
           retention-days: 14
 

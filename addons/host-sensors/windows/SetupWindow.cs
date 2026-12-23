@@ -31,6 +31,7 @@ namespace NanoKvmSensors
         // Windows for them.
         private static int Setup()
         {
+            if (!HasDesktop()) return SetupInConsole();
             FreeOwnConsole();
             if (!IsElevated())
             {
@@ -57,6 +58,7 @@ namespace NanoKvmSensors
         private static int Approve(string fingerprint, bool another)
         {
             if (!Regex.IsMatch(fingerprint, "^[0-9A-F]{2}(:[0-9A-F]{2}){7}$")) throw new ArgumentException("not a fingerprint: " + fingerprint);
+            if (!HasDesktop()) return NotShown;
             FreeOwnConsole();
             return OnWindow(window =>
             {
@@ -69,6 +71,7 @@ namespace NanoKvmSensors
         // The exit code says that the window was shown, not whether it runs.
         private static int Opened(string error)
         {
+            if (!HasDesktop()) return NotShown;
             FreeOwnConsole();
             return OnWindow(window =>
             {
@@ -470,6 +473,13 @@ namespace NanoKvmSensors
                 ["again"] = new[] { "Install again", "Установить заново", "Nainstalovat znovu" },
                 ["remove"] = new[] { "Remove", "Удалить", "Odebrat" },
                 ["close"] = new[] { "Close", "Закрыть", "Zavřít" },
+                ["keys"] = new[]
+                {
+                    "Arrows: move   Space: on or off   Enter: choose   Esc: close",
+                    "Стрелки: переход   Пробел: вкл/выкл   Enter: выбрать   Esc: закрыть",
+                    "Šipky: pohyb   Mezerník: zap/vyp   Enter: vybrat   Esc: zavřít",
+                },
+                ["anyKey"] = new[] { "Press any key to close.", "Чтобы закрыть, нажмите любую клавишу.", "Zavřete stiskem libovolné klávesy." },
                 ["stepStart"] = new[] { "Preparing…", "Подготовка…", "Příprava…" },
                 ["stepDriver"] = new[] { "Installing the PawnIO driver…", "Установка драйвера PawnIO…", "Instalace ovladače PawnIO…" },
                 ["stepSensors"] = new[] { "Installing the sensors…", "Установка датчиков…", "Instalace senzorů…" },

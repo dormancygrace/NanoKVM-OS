@@ -209,6 +209,7 @@ add_executable(NanoKVM-Server
   src/input/jiggler.cpp
   src/input/jiggler_schedule.cpp
   src/input/keyboard_routes.cpp
+  src/input/code_input.cpp
   src/input/media_keys.cpp
   src/input/region.cpp
   src/input/ws.cpp

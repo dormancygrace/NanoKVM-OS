@@ -335,7 +335,7 @@ void Service::use_redfish(const Config &config)
 		h->on_login = [](const std::string &user, const std::string &addr) {
 			loop::blocking([user, addr] { notify_login_succeeded(user + " (Redfish)", addr); });
 		};
-		h->tasks = tasks_;
+		h->use_tasks(tasks_);
 		h->sensors = sensors_;
 		if (config.virtual_media && media_) h->media = media_;
 		if (on_redfish) on_redfish(*h);

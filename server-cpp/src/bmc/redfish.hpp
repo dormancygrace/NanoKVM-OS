@@ -100,11 +100,11 @@ struct Response {
 };
 
 class Tasks;
-// The tasks of one drive. The handler makes its own; a service that replaces its handler hands them on, so that an
-// insertion that still runs keeps its monitor and holds off the next one.
+// The tasks of one drive. The handler makes its own; a service that replaces its handler hands them on (use_tasks), so
+// that an insertion that still runs keeps its monitor and holds off the next one.
 std::shared_ptr<Tasks> make_tasks();
-// Forgets what the tasks were, for another account. Their addresses are not used again, and one that still runs
-// still holds off the next.
+// Forgets what the tasks were, before the handler of another account: that one sees none of them, also not one whose
+// request is still being answered. Their addresses are not used again, and one that still runs still holds off the next.
 void retire_tasks(Tasks &tasks);
 
 class Handler {
@@ -119,7 +119,7 @@ public:
 	std::function<void(const std::string &user, const std::string &addr)> on_login;
 	// The virtual drive, when the settings offer it.
 	std::shared_ptr<Media> media;
-	std::shared_ptr<Tasks> tasks;
+	void use_tasks(std::shared_ptr<Tasks> tasks);
 	// The host's sensors.
 	std::shared_ptr<Sensors> sensors;
 	// The device's network interfaces, as the kernel lists them.
@@ -132,6 +132,8 @@ public:
 	std::function<void(unsigned char *, std::size_t)> random;
 
 private:
+	std::shared_ptr<Tasks> tasks_;
+	std::uint64_t generation_ = 0;  // of tasks_, for the account of this handler
 	struct Session {
 		std::string id, token;
 		std::int64_t last_used = 0;

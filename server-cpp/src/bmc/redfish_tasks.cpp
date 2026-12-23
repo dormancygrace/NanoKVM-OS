@@ -31,10 +31,24 @@ void retire_tasks(Tasks &tasks) { tasks.retire(); }
 void Tasks::retire()
 {
 	std::lock_guard lock(mu_);
+	generation_++;
 	tasks_.clear();
 }
 
-MediaError Tasks::run(const std::string &name, std::chrono::milliseconds wait, std::function<MediaError()> action, std::string &id)
+std::uint64_t Tasks::generation()
+{
+	std::lock_guard lock(mu_);
+	return generation_;
+}
+
+void Handler::use_tasks(std::shared_ptr<Tasks> tasks)
+{
+	tasks_ = std::move(tasks);
+	generation_ = tasks_->generation();
+}
+
+MediaError Tasks::run(std::uint64_t generation, const std::string &name, std::chrono::milliseconds wait,
+                      std::function<MediaError()> action, std::string &id)
 {
 	auto task = std::make_shared<Task>();
 	task->name = name;
@@ -58,13 +72,15 @@ MediaError Tasks::run(const std::string &name, std::chrono::milliseconds wait, s
 	}).detach();
 	if (finished_.wait_for(lock, wait, [&] { return task->done; })) return task->result;
 	id = task->id = std::to_string(++last_);
+	if (generation != generation_) return {};  // retired during the wait: its monitor is unknown, as if it had been listed
 	tasks_.push_back(task);
 	if (tasks_.size() > max_tasks) tasks_.pop_front();
 	return {};
 }
 
-std::shared_ptr<Tasks::Task> Tasks::find(const std::string &id) const
+std::shared_ptr<Tasks::Task> Tasks::find(std::uint64_t generation, const std::string &id) const
 {
+	if (generation != generation_) return nullptr;
 	for (const auto &t : tasks_)
 		if (t->id == id) return t;
 	return nullptr;
@@ -96,16 +112,16 @@ Json Tasks::resource(const Task &task) const
 	return out;
 }
 
-void Tasks::accepted(Response &w, const std::string &id)
+void Tasks::accepted(std::uint64_t generation, Response &w, const std::string &id)
 {
 	std::lock_guard lock(mu_);
-	auto task = find(id);
+	auto task = find(generation, id);
 	write_json(w, 202, task ? resource(*task).str() : "{}");  // none: retired in the meantime
 	w.set("Location", monitors_path + "/" + id);
 	w.set("Retry-After", retry_after);
 }
 
-bool Tasks::get(Response &w, const std::string &at)
+bool Tasks::get(std::uint64_t generation, Response &w, const std::string &at)
 {
 	if (at == task_service_path) {
 		write_json(w, 200, Json::object({{"@odata.id", task_service_path},
@@ -123,13 +139,14 @@ bool Tasks::get(Response &w, const std::string &at)
 	std::lock_guard lock(mu_);
 	if (at == tasks_path) {
 		std::vector<std::string> members;
-		for (const auto &t : tasks_) members.push_back(tasks_path + "/" + t->id);
+		if (generation == generation_)
+			for (const auto &t : tasks_) members.push_back(tasks_path + "/" + t->id);
 		write_json(w, 200, collection(tasks_path, "#TaskCollection.TaskCollection", "Task Collection", members).str());
 		return true;
 	}
 	const auto slash = at.rfind('/');
 	const std::string parent = at.substr(0, slash);
-	auto task = parent == tasks_path || parent == monitors_path ? find(at.substr(slash + 1)) : nullptr;
+	auto task = parent == tasks_path || parent == monitors_path ? find(generation, at.substr(slash + 1)) : nullptr;
 	if (!task) return false;
 	if (parent == tasks_path) {
 		write_json(w, 200, resource(*task).str());
@@ -147,7 +164,7 @@ bool Tasks::get(Response &w, const std::string &at)
 bool Handler::task_route(const Request &r, Response &w, const std::string &at)
 {
 	Response found;
-	if ((at != task_service_path && !at.starts_with(task_service_path + "/")) || !tasks->get(found, at)) return false;
+	if ((at != task_service_path && !at.starts_with(task_service_path + "/")) || !tasks_->get(generation_, found, at)) return false;
 	get(r, w, [] { return std::string(); });
 	if (w.status == 200) w = std::move(found);
 	return true;

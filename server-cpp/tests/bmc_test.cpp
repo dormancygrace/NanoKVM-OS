@@ -15,6 +15,7 @@
 #include <openssl/hmac.h>
 #include <openssl/rand.h>
 
+#include <atomic>
 #include <cmath>
 #include <cstring>
 #include <future>
@@ -437,18 +438,20 @@ void redfish_tests()
 
 	// An insertion that takes long becomes a task, whose monitor ends with the answer of the action.
 	struct Drive : bmc::redfish::Media {
-		std::promise<void> go;
+		std::atomic<int> started{0}, allowed{0};
 		std::string medium(bmc::redfish::Medium &) override { return {}; }
 		bmc::redfish::MediaError insert(const bmc::redfish::MediaRequest &, std::chrono::milliseconds) override
 		{
-			go.get_future().wait();
+			for (const int n = ++started; allowed < n;) std::this_thread::sleep_for(std::chrono::milliseconds(1));
 			return {false, "not found"};
 		}
 		bmc::redfish::MediaError eject() override { return {}; }
 	};
 	auto drive = std::make_shared<Drive>();
 	Handler t("admin", "correct-horse", {}, power_of(board));
+	const auto tasks = bmc::redfish::make_tasks();
 	t.media = drive;
+	t.use_tasks(tasks);
 	const std::map<std::string, std::string> at_once{{"authorization", admin}, {"prefer", "respond-async, wait=1"}};
 	const std::string insert = system + "/VirtualMedia/1/Actions/VirtualMedia.InsertMedia", image = R"({"Image":"http://192.0.2.1/a.iso"})";
 	w = serve(t, "POST", insert, at_once, image);
@@ -457,15 +460,33 @@ void redfish_tests()
 	CHECK(serve(t, "POST", insert, at_once, image).status == 409, "a second one meanwhile");
 	// The settings are saved meanwhile: another handler for the same drive.
 	Handler saved("admin", "correct-horse", {}, power_of(board));
-	saved.media = drive, saved.tasks = t.tasks;
+	saved.media = drive;
+	saved.use_tasks(tasks);
 	CHECK(serve(saved, "GET", monitor, at_once).status == 202 && serve(saved, "POST", insert, at_once, image).status == 409, "a save");
-	drive->go.set_value();
+	drive->allowed++;
 	for (int i = 0; i < 500 && serve(t, "GET", monitor, at_once).status == 202; i++) std::this_thread::sleep_for(std::chrono::milliseconds(10));
 	CHECK(serve(t, "GET", monitor, at_once).status == 400, "the monitor's end");
 	CHECK(serve(t, "GET", "/redfish/v1/TaskService/Tasks/1", at_once).body.contains(R"("TaskState":"Exception")"), "the task");
-	bmc::redfish::retire_tasks(*t.tasks);
-	CHECK(serve(saved, "GET", monitor, at_once).status == 404, "another account");
-	CHECK(header(serve(saved, "POST", insert, at_once, image), "Location") == "/redfish/v1/TaskService/TaskMonitors/2", "an address used again");
+	// Another account sees nothing of them, whether they were a task already or become one after it.
+	const std::string monitors = "/redfish/v1/TaskService/TaskMonitors/", list = "/redfish/v1/TaskService/Tasks";
+	saved.answer_within = std::chrono::milliseconds(300);
+	auto late = std::async(std::launch::async, [&] { return serve(saved, "POST", insert, {{"authorization", admin}}, image); });
+	while (drive->started < 2) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+	bmc::redfish::retire_tasks(*tasks);
+	Handler next("admin", "correct-horse", {}, power_of(board));
+	next.media = drive;
+	next.use_tasks(tasks);
+	CHECK(serve(next, "GET", monitor, at_once).status == 404, "a task from before the change");
+	w = late.get();
+	CHECK(w.status == 202 && header(w, "Location") == monitors + "2", "answered after the change");
+	for (Handler *h : {&next, &saved})
+		CHECK(serve(*h, "GET", monitors + "2", at_once).status == 404 && serve(*h, "GET", list, at_once).body.contains(R"("Members":[])"), "listed after the change");
+	CHECK(serve(next, "POST", insert, at_once, image).status == 409, "the drive is still busy");
+	drive->allowed++;
+	for (int i = 0; i < 500 && (w = serve(next, "POST", insert, at_once, image)).status == 409; i++) std::this_thread::sleep_for(std::chrono::milliseconds(10));
+	CHECK(header(w, "Location") == monitors + "3" && serve(next, "GET", monitors + "3", at_once).status == 202, "the next account's own");
+	CHECK(serve(saved, "GET", monitors + "3", at_once).status == 404, "seen by the account before");
+	drive->allowed++;
 
 	// Searches: DMTF's own (python-redfish-library), and what is no search for this service.
 	auto search = [](const std::string &st, const char *man = "\"ssdp:discover\"") {

@@ -408,6 +408,32 @@
       }
     },
     {
+      "name": "xz",
+      "path": "platform/sources.lock",
+      "pattern": "xz/releases/download/v([0-9.]+)/xz-",
+      "kind": "github-tags",
+      "repo": "tukaani-project/xz",
+      "upstream_pattern": "^v([0-9]+\\.[0-9]+\\.[0-9]+)$",
+      "lock_entry": "xz",
+      "pull_request": {
+        "id": "xz",
+        "mode": "archive-pin"
+      }
+    },
+    {
+      "name": "zstd",
+      "path": "platform/sources.lock",
+      "pattern": "zstd/releases/download/v([0-9.]+)/zstd-",
+      "kind": "github-tags",
+      "repo": "facebook/zstd",
+      "upstream_pattern": "^v([0-9]+\\.[0-9]+\\.[0-9]+)$",
+      "lock_entry": "zstd",
+      "pull_request": {
+        "id": "zstd",
+        "mode": "archive-pin"
+      }
+    },
+    {
       "name": "live555",
       "path": "platform/sources.lock",
       "pattern": "live\\.([0-9.]+)\\.tar\\.gz",

@@ -13,6 +13,7 @@ project(nanokvm_server CXX C ASM)
 #                (built by the system build; installed next to the server as dl_lib/)
 #   TURBOJPEG_ROOT libjpeg-turbo (static, scalar: its RVV code needs RVV 1.0), SPNG_SRC libspng source,
 #                ZLIB_ROOT the image's zlib-ng (/usr/lib/libz.so.1 on the device)
+#   UNPACK_ROOT  the decoders of compressed images: static liblzma and libzstd (build-unpack.sh)
 #   LDC_ROOT     libdatachannel install with its libjuice, libsrtp2 and usrsctp static libraries (WebRTC)
 #   CURL_INCLUDE, CURL_LIB  libcurl headers and the image's libcurl.so.4 (Alpine's, on nanokvm-openssl)
 #   LIVE555_SRC  live555 source tree (the RTSP server), built here as a static library
@@ -34,6 +35,7 @@ set(KVM_LIB_DIR "" CACHE PATH "libkvm.so directory")
 set(TURBOJPEG_ROOT "" CACHE PATH "libjpeg-turbo install (include/turbojpeg.h, lib/libturbojpeg.a)")
 set(SPNG_SRC "" CACHE PATH "libspng source directory (spng.c, spng.h)")
 set(ZLIB_ROOT "" CACHE PATH "zlib-ng build (zlib.h, zconf.h, libz.so)")
+set(UNPACK_ROOT "" CACHE PATH "liblzma and libzstd install (server-cpp/build-unpack.sh)")
 set(CURL_INCLUDE "" CACHE PATH "libcurl headers (curl/curl.h)")
 set(LDC_ROOT "" CACHE PATH "libdatachannel install (include/rtc, lib/*.a)")
 set(CURL_LIB "" CACHE FILEPATH "the image's libcurl.so.4")
@@ -42,7 +44,7 @@ set(TRANSMISSION_SRC "" CACHE PATH "Transmission source tree (libtransmission/)"
 set(TRANSMISSION_ROOT "" CACHE PATH "libtransmission build (lib/*.a, include/)")
 set(TORRENT_OPT "-O3" CACHE STRING "the optimization level of nkos-torrent (soc/sg2002/cpu-profile.json torrent_optimization)")
 
-foreach(v LWS_ROOT OPENSSL_ROOT GLAZE_ROOT RYML_HEADER KVM_INCLUDE KVM_LIB_DIR TURBOJPEG_ROOT SPNG_SRC ZLIB_ROOT CURL_INCLUDE CURL_LIB LDC_ROOT LIVE555_SRC TRANSMISSION_SRC TRANSMISSION_ROOT)
+foreach(v LWS_ROOT OPENSSL_ROOT GLAZE_ROOT RYML_HEADER KVM_INCLUDE KVM_LIB_DIR TURBOJPEG_ROOT SPNG_SRC ZLIB_ROOT UNPACK_ROOT CURL_INCLUDE CURL_LIB LDC_ROOT LIVE555_SRC TRANSMISSION_SRC TRANSMISSION_ROOT)
   if(NOT ${v})
     message(FATAL_ERROR "${v} is not set")
   endif()
@@ -303,6 +305,7 @@ add_executable(NanoKVM-Server
   src/storage/remote.cpp
   src/storage/remotemedia.cpp
   src/storage/smb.cpp
+  src/storage/unpack.cpp
   src/storage/userdisk.cpp
   src/storage/data_files.cpp
   src/video/capture_status.cpp
@@ -378,6 +381,7 @@ target_include_directories(NanoKVM-Server PRIVATE
   ${TURBOJPEG_ROOT}/include
   ${SPNG_SRC}
   ${ZLIB_ROOT}
+  ${UNPACK_ROOT}/include
   ${CURL_INCLUDE}
   ${LDC_ROOT}/include
 )
@@ -412,6 +416,8 @@ target_link_libraries(NanoKVM-Server PRIVATE
   ${KVM_LIB_DIR}/libkvm.so
   ${TURBOJPEG_ROOT}/lib/libturbojpeg.a
   ${ZLIB_ROOT}/libz.so
+  ${UNPACK_ROOT}/lib/liblzma.a
+  ${UNPACK_ROOT}/lib/libzstd.a
   ${CURL_LIB}
   ${LDC_ROOT}/lib/libdatachannel.a
   ${LDC_ROOT}/lib/libjuice.a

@@ -129,7 +129,7 @@ jobs:
       - name: Host toolchain
         run: |
           sudo apt-get -o APT::Update::Error-Mode=any -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15 update
-          sudo apt-get install -y --no-install-recommends g++ cmake ninja-build patch libssl-dev libcrypt-dev curl ca-certificates openssl openssh-client python3
+          sudo apt-get install -y --no-install-recommends g++ cmake ninja-build patch libssl-dev libcrypt-dev curl ca-certificates openssl openssh-client python3 zlib1g-dev gzip xz-utils zstd
       - run: bash server-cpp/tests/run.sh "$RUNNER_TEMP/server-tests"
 
   web:

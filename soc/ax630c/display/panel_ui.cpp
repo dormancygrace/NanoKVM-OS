@@ -14,6 +14,8 @@ constexpr Colour black = grey(0), white = grey(31), ink = grey(30), soft = grey(
 		 accent = rgb(0x45e9a0), on_accent = rgb(0x04291a), danger = rgb(0xf87171), on_danger = rgb(0x2a0606);
 
 constexpr int back_hold_ms = 700, confirm_hold_ms = 2000, idle_ms = 30000, confirm_idle_ms = 8000, notice_ms = 2000;
+// A restart that was asked for and did not come is given up after this long.
+constexpr int restart_ms = 60000;
 constexpr uint64_t next_frame = UINT64_MAX; // a notice's end before it was shown
 constexpr int visible_rows = 3, row_height = 38, row_step = 42, list_top = 34;
 // The durations the web interface offers.
@@ -228,11 +230,25 @@ void Menu::reset()
 	screen_ = HOME;
 	section_ = focus_ = top_ = 0;
 	memset(focus_of_, 0, sizeof(focus_of_));
+	lock();
+	down_ = used_ = false;
+	// Nothing that was asked for outlives the screen it was asked on.
+	task_ = TASK_NONE;
+	task_argument_ = 0;
+	task_shown_ = retime_ = false;
+	lock_wait_ = 0;
+	notice_ = -1;
+}
+
+// The power section closes: the code is asked for again.
+void Menu::lock()
+{
 	memset(code_, 0, sizeof(code_));
 	code_length_ = 0;
 	unlocked_ = false;
-	down_ = used_ = false;
 }
+
+void Menu::cancel() { down_ = used_ = false; }
 
 void Menu::open(Screen screen)
 {
@@ -257,8 +273,17 @@ void Menu::back()
 	if (screen_ == BRIGHTNESS) host_.brightness(settings_.brightness, false);
 	switch (screen_) {
 	case HOME: case SCREENS: return;
-	case SECTIONS: screen_ = HOME; break;
-	case CODE: case POWER: case CHANNELS: case NETWORK: case DISPLAY: case SYSTEM: screen_ = SECTIONS; break;
+	// The status starts the menu afresh, the next time.
+	case SECTIONS: {
+		const bool down = down_, used = used_;
+		reset();
+		down_ = down;
+		used_ = used;
+		return;
+	}
+	// Only the confirmation returns to an open power section.
+	case CODE: case POWER: lock(); screen_ = SECTIONS; break;
+	case CHANNELS: case NETWORK: case DISPLAY: case SYSTEM: screen_ = SECTIONS; break;
 	case ADDRESS_QR: screen_ = NETWORK; break;
 	case BRIGHTNESS: case SLEEP: screen_ = DISPLAY; break;
 	case LANGUAGE: screen_ = SYSTEM; break;
@@ -287,8 +312,9 @@ void Menu::run(uint64_t now)
 {
 	const Task task = task_;
 	if (task == TASK_RESTART) {
+		if (!host_.reboot()) return fail_restart();
 		task_argument_ = 1; // asked for; the screen stays
-		host_.reboot();
+		restart_at_ = now;
 		return;
 	}
 	task_ = TASK_NONE;
@@ -320,6 +346,18 @@ void Menu::run(uint64_t now)
 		else notice(T_WRONG_CODE, true, next_frame);
 		return;
 	}
+	notice(T_FAILED, true, next_frame);
+}
+
+// The restart did not happen: the menu is usable again, and says so.
+void Menu::fail_restart()
+{
+	task_ = TASK_NONE;
+	task_argument_ = 0;
+	task_shown_ = false;
+	down_ = used_ = false;
+	if (screen_ == HOLD) back();
+	retime_ = true;
 	notice(T_FAILED, true, next_frame);
 }
 
@@ -413,8 +451,17 @@ void Menu::button(bool down, uint64_t now)
 		down_at_ = now;
 		return;
 	}
-	// On HOLD only the time the button stays down counts.
-	if (down_ && !used_ && screen_ != HOLD) press(now);
+	if (down_ && !used_) {
+		// The two events tell how long it was held, also when no frame was
+		// drawn in between. On HOLD only a hold that a frame saw complete acts.
+		const uint64_t held = now - down_at_;
+		if (screen_ == HOLD) {
+		} else if (held >= back_hold_ms && screen_ != HOME) {
+			back();
+		} else {
+			press(now);
+		}
+	}
 	down_ = false;
 }
 
@@ -699,6 +746,7 @@ int Menu::draw(Canvas &canvas, const Status &status, uint64_t now)
 		lock_wait_ = 0;
 	}
 	if (notice_ >= 0 && notice_until_ != next_frame && now >= notice_until_) notice_ = -1;
+	if (task_ == TASK_RESTART && task_argument_ && now - restart_at_ > restart_ms) fail_restart();
 
 	const uint64_t idle = now - input_at_;
 	if (!down_ && task_ == TASK_NONE && !retime_) {

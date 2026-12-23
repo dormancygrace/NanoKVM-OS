@@ -10,6 +10,9 @@ void panel_start(void);
 // down or up.
 void panel_knob(int steps);
 void panel_button(bool down);
+// The input was lost: the knob was switched off, went away or dropped
+// events. What was held is let go without acting.
+void panel_cancel(void);
 // The display thread: one frame of the status or the menu. Returns in how
 // many ms the next one is due.
 int panel_frame(void);

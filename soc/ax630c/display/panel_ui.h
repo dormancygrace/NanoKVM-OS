@@ -59,7 +59,8 @@ struct Host {
 	void (*brightness)(int percent, bool save);
 	void (*sleep)(int seconds);
 	void (*language)(int language);
-	void (*reboot)();
+	// False when the restart could not be asked for.
+	bool (*reboot)();
 	// Fills side x side modules (1 is dark) and returns the side, 0 on failure.
 	int (*qr)(const char *text, uint8_t *modules);
 	// The server's part. These take their time: the frame that says so is
@@ -75,6 +76,9 @@ public:
 	// The knob, in the order it happened; `now` is a monotonic time in ms.
 	void turn(int steps, uint64_t now);
 	void button(bool down, uint64_t now);
+	// The input was lost (an event dropped, the knob switched off or gone):
+	// what was held is let go without acting, and only a fresh press counts.
+	void cancel();
 	// Draws the frame. Returns in how many ms the next one is due if nothing
 	// happens before.
 	int draw(Canvas &canvas, const Status &status, uint64_t now);
@@ -98,6 +102,8 @@ private:
 	int section_list(Screen *out) const;
 	void open(Screen screen);
 	void back();
+	void lock();
+	void fail_restart();
 	void press(uint64_t now);
 	void start(Task task, int argument);
 	void run(uint64_t now);
@@ -135,6 +141,7 @@ private:
 	Task task_ = TASK_NONE;
 	int task_argument_ = 0;
 	bool task_shown_ = false;
+	uint64_t restart_at_ = 0; // TASK_RESTART: when it was asked for
 	int notice_ = -1;       // a text shown for a moment
 	bool notice_bad_ = false;
 	uint64_t notice_until_ = 0;

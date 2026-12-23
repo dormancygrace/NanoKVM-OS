@@ -10,6 +10,7 @@ import {
   isShown,
   maxPinned,
   newerVersion,
+  sensorHardwareLabel,
   sensorKey,
   sensorValue,
   viewOverrides,
@@ -326,26 +327,30 @@ export const HostSensorsPage = () => {
             <div className="grid gap-x-6 gap-y-4 md:grid-cols-2">
               {groups.map((group) => {
                 const on = group.sensors.filter(shownNow).length;
+                const label =
+                  sensorHardwareLabel(group.hardware, report.host) || (draft ? t('readings') : '');
                 return (
                   <div key={`${group.type}/${group.hardware}`} className="min-w-0 text-sm">
-                    <div className="mb-1 flex items-center gap-2 font-medium wrap-break-word">
-                      {draft && (
-                        <Checkbox
-                          aria-label={group.hardware}
-                          checked={on === group.sensors.length}
-                          indeterminate={on > 0 && on < group.sensors.length}
-                          onChange={(event) =>
-                            setDraft({
-                              ...draft,
-                              ...Object.fromEntries(
-                                group.sensors.map((s) => [sensorKey(s), event.target.checked])
-                              )
-                            })
-                          }
-                        />
-                      )}
-                      <span className="min-w-0">{group.hardware}</span>
-                    </div>
+                    {label && (
+                      <div className="mb-1 flex items-center gap-2 font-medium wrap-break-word">
+                        {draft && (
+                          <Checkbox
+                            aria-label={label}
+                            checked={on === group.sensors.length}
+                            indeterminate={on > 0 && on < group.sensors.length}
+                            onChange={(event) =>
+                              setDraft({
+                                ...draft,
+                                ...Object.fromEntries(
+                                  group.sensors.map((s) => [sensorKey(s), event.target.checked])
+                                )
+                              })
+                            }
+                          />
+                        )}
+                        <span className="min-w-0">{label}</span>
+                      </div>
+                    )}
                     <dl className="m-0">
                       {group.sensors.map((sensor, index) => (
                         <div

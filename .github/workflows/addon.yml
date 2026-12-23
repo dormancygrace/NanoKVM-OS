@@ -386,6 +386,9 @@ jobs:
         if: matrix.os == 'windows-2022'
         shell: pwsh
         run: |
+          # On a machine that has just started, Docker can still be down.
+          Start-Service docker
+          for ($i = 0; $i -lt 30; $i++) { docker version *> $null; if (-not $LASTEXITCODE) { break }; Start-Sleep 2 }
           docker run --rm -v "$env:RUNNER_TEMP/setup:C:\setup" -v "$PWD/addons/host-sensors/windows:C:\test" `
             mcr.microsoft.com/windows/servercore:ltsc2022 powershell -ExecutionPolicy Bypass -File C:\test\test-console.ps1 C:\setup\setup.exe -NoDesktop
           if ($LASTEXITCODE) { exit $LASTEXITCODE }

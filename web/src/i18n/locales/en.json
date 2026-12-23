@@ -1109,7 +1109,16 @@
     "save": "Save name",
     "cancel": "Cancel",
     "send": "Send Wake-on-LAN",
-    "remove": "Remove from history"
+    "remove": "Remove from history",
+    "scan": {
+      "start": "Find computers on the network",
+      "running": "Searching…",
+      "found": "Answered in {{network}}. Add a computer now to wake it later: one that is off does not answer.",
+      "none": "No computer answered in {{network}}.",
+      "add": "Add {{name}} to the list",
+      "listed": "In the list",
+      "failed": "The search failed."
+    }
   },
   "download": {
     "progress": "Transfer progress",

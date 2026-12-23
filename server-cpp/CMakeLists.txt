@@ -372,6 +372,7 @@ add_executable(NanoKVM-Server
   src/network/ipv6.cpp
   src/network/gateway.cpp
   src/network/wol.cpp
+  src/network/lan_scan.cpp
   src/network/discovery.cpp
   src/network/webrtc_servers.cpp
   src/network/routes.cpp

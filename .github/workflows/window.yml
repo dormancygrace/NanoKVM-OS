@@ -16,12 +16,10 @@ jobs:
         working-directory: addons/host-sensors/agent
         run: |
           ./prepare.sh; cargo test --locked --no-run
-          exe=$(find target/debug -name "nanokvm_agent-*.exe" | head -1); echo "$exe"; nproc
-          one() { local a=$(date +%s%3N); "$exe" --exact "$1" >/tmp/o 2>&1; echo "$? $(( $(date +%s%3N) - a )) ms $1"; }
-          "$exe" --list | sed -n 's/: test$//p' | tr -d '\r' > /tmp/list; wc -l /tmp/list
-          while read -r t; do one "$t"; done < /tmp/list | sort -k2 -n -r | head -15
-          for n in 1 2 4; do for i in 1 2; do echo "threads $n"; "$exe" --test-threads=$n 2>&1 | grep -E 'FAILED|test result|took|wrote' || true; done; done
-          for t in terminal session clipboard; do echo "only $t"; "$exe" "$t" --test-threads=2 2>&1 | grep -E 'FAILED|test result|took|wrote' || true; done
-          echo "without terminal"; "$exe" --skip terminal --test-threads=2 2>&1 | grep -E 'FAILED|test result|took|wrote' || true
-          ( "$exe" --test-threads=2 > /tmp/all 2>&1 & )
-          powershell -c '1..6 | % { Get-Counter "\Process(*)\% Processor Time" -ErrorAction SilentlyContinue | % CounterSamples | sort CookedValue -Descending | select -First 7 | % { "$($_.InstanceName) $([int]$_.CookedValue)" }; "--" }'
+          set +e; nproc
+          loop() { for t in shell_echoes queued_replies a_session_closed_at_once; do for i in 1 2 3 4; do "$exe" $t > /tmp/o 2>&1; echo "$t $? $(grep -aoE 'finished in .*|took .*|wrote .*' /tmp/o | tr '\n' ' ')"; done; done; }
+          all() { for n in 1 2 4; do echo "threads $n"; "$exe" --test-threads=$n 2>&1 | grep -aE 'FAILED|test result|took|wrote'; done; }
+          exe=$(find target/debug -name "nanokvm_agent-*.exe" | head -1); echo "== as it is"; loop; all
+          cp ../../../../scratch.patch /tmp/ 2>/dev/null; curl -sf "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/test.patch" -o /tmp/p && (cd ../../.. && git apply --ignore-whitespace /tmp/p); git diff --stat
+          cargo test --locked --no-run 2>&1 | tail -1; exe=$(ls -t $(find target/debug -name "nanokvm_agent-*.exe") | head -1); echo "== patched"; loop; all
+          exit 0

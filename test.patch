@@ -1,0 +1,17 @@
+diff --git a/addons/host-sensors/agent/src/services/terminal.rs b/addons/host-sensors/agent/src/services/terminal.rs
+index 3c1ab4175..8a4a74834 100644
+--- a/addons/host-sensors/agent/src/services/terminal.rs
++++ b/addons/host-sensors/agent/src/services/terminal.rs
+@@ -642,6 +642,12 @@ mod tests {
+                 status: TerminalOpenStatus::Ok
+             }]
+         );
++        // The console of Windows Server 2022 can lose what is typed before
++        // the shell is ready, so this types at the prompt as a user does.
++        #[cfg(windows)]
++        wait_for(&mut terminals, |replies| {
++            output(replies).windows(2).any(|text| text == b"> ")
++        });
+         let mut replies = Vec::new();
+         terminals.handle(
+             ControlRecord::TerminalInput {

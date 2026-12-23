@@ -587,7 +587,8 @@
       "places": "Places",
       "placesHint": "Tap a place to edit its block, or to add a block there. Drag blocks in the preview to move them.",
       "refreshStill": "New picture"
-    }
+    },
+    "codecAsVideoHint": "This browser plays H.265 over Direct as ordinary video, which adds a little delay. H.264, or H.265 over WebRTC where the browser has it, responds faster."
   },
   "capture": {
     "downloadStatusFailed": "Could not refresh download status. Reconnecting…",

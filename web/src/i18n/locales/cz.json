@@ -3348,7 +3348,8 @@
       "places": "Pozice",
       "placesHint": "Klepnutím na pozici můžete blok upravit nebo přidat. V náhledu můžete bloky přesouvat tažením.",
       "refreshStill": "Obnovit snímek"
-    }
+    },
+    "codecAsVideoHint": "Tento prohlížeč přehrává H.265 přes Direct jako běžné video, což přidává malé zpoždění. H.264, nebo H.265 přes WebRTC, pokud ho prohlížeč umí, reaguje rychleji."
   },
   "overview": {
     "title": "Přehled",

@@ -42,8 +42,8 @@ encrypted.
 | Reset settings | Renames `/etc/nkos`, so that the next start uses the defaults. The network files on the boot partition stay |
 | Reinstall NanoKVM OS | Replaces the system partition with the one in the `.img.zip` of a release, and writes its kernel and bootloader. The data partition stays |
 
-An upload that breaks off leaves the device without a main system. The rescue
-system starts again, and the upload can be repeated.
+A reinstallation that breaks off leaves the device without a main system. The
+rescue system then starts every time until a repeated one is through.
 
 To export the whole card over USB instead, hold the User Key while the device
 starts.

@@ -20,7 +20,7 @@ board() { tr -d '\000' < /sys/firmware/devicetree/base/sipeed,board-revision; }
 probe() {
 	system=bad settings=0
 	if mount_root ro,norecovery; then
-		[ ! -L /realroot/sbin/init ] && [ ! -e /realroot/sbin/init ] || system=ok
+		[ ! -L /realroot/sbin/init ] && [ ! -e /realroot/sbin/init ] || [ -s /boot/rescue ] || system=ok
 		[ ! -d /realroot/etc/nkos ] || settings=1
 		umount /realroot
 	fi
@@ -78,8 +78,13 @@ start() {
 	echo "$1" > "$run/reason"
 	watchdog -T 30 -t 5 /dev/watchdog0
 	mountpoint -q /boot || mount -o ro "${disk}p1" /boot
-	# An empty /boot/rescue asks for the rescue system once.
-	if [ -e /boot/rescue ]; then boot_rw && rm -f /boot/rescue; boot_ro; fi
+	# An empty /boot/rescue asks for the rescue system once. One that do_reinstall wrote stays until it is through.
+	if [ -s /boot/rescue ]; then
+		echo reinstall > "$run/reason"
+	elif [ -e /boot/rescue ]; then
+		boot_rw && rm -f /boot/rescue
+		boot_ro
+	fi
 	password > /etc/httpd.conf
 	probe
 	now > "$run/seen"
@@ -137,7 +142,8 @@ do_reset() {
 # The SD card image (SD-NanoKVM-OS-*.img.zip) on standard input: its root
 # partition replaces the one on the card, and the packages in it write /boot.
 # The data partition stays. The first MiB is written last, so a root that is
-# not complete never mounts.
+# not complete never mounts, and /boot/rescue keeps a new one from starting
+# before it is ready.
 do_reinstall() {
 	[ "$(cat "/sys/class/block/${root#/dev/}/size")" -ge 1572864 ] || { echo 'The system partition is too small.'; return 1; }
 	rm -f "$run/unzip"
@@ -146,6 +152,10 @@ do_reinstall() {
 	dd if="$run/first" of="$root" bs=1M conv=notrunc,fsync || return 1
 	rm -f "$run/first"
 	mount_root rw || { echo 'The new system cannot be mounted.'; return 1; }
+	# With this mark, the first start of an image formats the data partition (nanokvm-firstboot-storage).
+	if [ -b "${disk}p3" ]; then
+		rm -f /realroot/etc/nanokvm-firstboot-storage && sync || { umount /realroot; return 1; }
+	fi
 	boot_rw && mount -o bind /boot /realroot/boot && mount -t proc proc /realroot/proc &&
 		mount -t sysfs sysfs /realroot/sys && mount -t devtmpfs devtmpfs /realroot/dev &&
 		mount -t tmpfs tmpfs /realroot/run
@@ -156,7 +166,9 @@ do_reinstall() {
 		result=$?
 	fi
 	for dir in run dev sys proc boot; do umount "/realroot/$dir"; done
-	umount /realroot
+	umount /realroot || result=1
+	sync
+	[ "$result" != 0 ] || rm -f /boot/rescue || result=1
 	boot_ro
 	return "$result"
 }
@@ -171,6 +183,7 @@ write_root() {
 		dd bs=1M count=1 iflag=fullblock of="$run/first" || return 1
 	dd if="$run/first" bs=4 skip=256 count=1 of="$run/magic"
 	printf '\020\040\365\362' | cmp - "$run/magic" || { echo 'The image has no system partition.'; return 1; }
+	boot_rw && echo reinstall > /boot/rescue && boot_ro && [ -s /boot/rescue ] || return 1
 	dd if=/dev/zero of="$root" bs=1M count=1 conv=notrunc,fsync || return 1
 	dd bs=1M seek=1 iflag=fullblock of="$root" conv=notrunc,fsync 2> "$run/dd" || { cat "$run/dd"; return 1; }
 	grep -q '^767+0 records out' "$run/dd" || { echo 'The image is incomplete.'; return 1; }

@@ -35,7 +35,8 @@ const text = {
 		disk: 'The system partition could not be read, so the main system did not start.',
 		starts: 'The main system failed to start three times in a row.',
 		request: 'The rescue system was started on request.',
-		ok: 'The system partition can be read.', bad: 'The system partition cannot be read.',
+		interrupted: 'The reinstallation was interrupted. Repeat it.',
+		ok: 'The system partition can be read.', bad: 'The system partition cannot be used.',
 		restart: 'Start the main system', restartText: 'Happens by itself after 15 minutes without a visitor, if the system partition can be read.',
 		check: 'Check and repair the disk', checkText: 'Checks the system partition. Files that cannot be repaired are removed.',
 		previous: 'Go back to the previous kernel', previousText: 'Swaps the current kernel with the one before the last update. Doing it again swaps them back.',
@@ -50,7 +51,8 @@ const text = {
 		disk: 'Системный раздел не читается, поэтому основная система не запустилась.',
 		starts: 'Основная система не запустилась три раза подряд.',
 		request: 'Аварийная система запущена по запросу.',
-		ok: 'Системный раздел читается.', bad: 'Системный раздел не читается.',
+		interrupted: 'Переустановка прервалась. Повторите её.',
+		ok: 'Системный раздел читается.', bad: 'Системный раздел непригоден.',
 		restart: 'Запустить основную систему', restartText: 'Произойдёт само через 15 минут без посетителей, если системный раздел читается.',
 		check: 'Проверить и исправить диск', checkText: 'Проверяется системный раздел. Файлы, которые нельзя исправить, удаляются.',
 		previous: 'Вернуть предыдущее ядро', previousText: 'Меняет местами текущее ядро и то, что было до последнего обновления. Повторное нажатие вернёт как было.',
@@ -65,7 +67,8 @@ const text = {
 		disk: 'Systémový oddíl nelze přečíst, proto se hlavní systém nespustil.',
 		starts: 'Hlavní systém se třikrát po sobě nespustil.',
 		request: 'Záchranný systém byl spuštěn na vyžádání.',
-		ok: 'Systémový oddíl lze přečíst.', bad: 'Systémový oddíl nelze přečíst.',
+		interrupted: 'Přeinstalace byla přerušena. Opakujte ji.',
+		ok: 'Systémový oddíl lze přečíst.', bad: 'Systémový oddíl nelze použít.',
 		restart: 'Spustit hlavní systém', restartText: 'Stane se samo po 15 minutách bez návštěvy, pokud lze systémový oddíl přečíst.',
 		check: 'Zkontrolovat a opravit disk', checkText: 'Zkontroluje systémový oddíl. Soubory, které nelze opravit, budou odstraněny.',
 		previous: 'Vrátit předchozí jádro', previousText: 'Prohodí současné jádro s jádrem před poslední aktualizací. Opakováním je prohodíte zpět.',
@@ -90,7 +93,7 @@ $('file').onchange()
 let sending = false, leaving = false
 function show(state, log) {
 	const busy = sending || leaving || !!state.job
-	$('reason').textContent = t[state.reason] || ''
+	$('reason').textContent = t[state.reason === 'reinstall' ? 'interrupted' : state.reason] || ''
 	$('info').textContent = `${t[state.system]} ${state.board}, Linux ${state.kernel}`
 	$('previous').hidden = state.previous !== '1'
 	$('settings').hidden = state.settings !== '1'

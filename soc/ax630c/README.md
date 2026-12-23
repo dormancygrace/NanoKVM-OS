@@ -934,10 +934,24 @@ address, as usb-gadget does.
 starts D-Bus) unless the server's mDNS setting is off
 (`/etc/kvm/mdns_disabled`); the server publishes its web UI there.
 
-`nkos-data` mounts the stock system's `/data` directory (on its root
-partition, 28 GiB) at `/data` with `nosuid`, `nodev` and `noexec`, as the
-SG2002 system mounts its exFAT partition: the server keeps disk images, the
-user disk and files there, and both systems see the same images.
+`nkos-data` mounts `/data`, where the server keeps disk images, the user disk
+and files, with `nosuid`, `nodev` and `noexec`. Beside a stock system it is the
+stock `/data` directory (on its root partition), so both systems see the same
+images. Without one (the full image or a migration) it has a partition:
+
+| Partition | 16 GB eMMC | 32 GB and larger |
+| --- | --- | --- |
+| 1 to 16: boot images, both slots | 278 MiB | 278 MiB |
+| 17, ext4: the system and its settings | 2 GiB | 4 GiB |
+| 18, exFAT as on the SG2002: `/data` | the rest | the rest |
+
+The command line of the kernel keeps the stock table, where partition 17 runs
+to the end. `nkos-data` splits it in the running kernel on every boot, so one
+image fits every eMMC. The first boot also formats partition 18 and grows the
+system: the root file system gets the size of partition 17 less 512 MiB.
+`/nkos/data-ready` on partition 17 records the format. A partition that no
+longer mounts is not formatted again: `/data` is then empty and read-only.
+After `rm /media/stock/nkos/data-ready` the next boot formats it.
 
 The Pro has no chip UID the system can read. Its factory record is eth0's
 MAC address, in the stock `/etc/network/interfaces`, which the boot assigns
@@ -1119,8 +1133,8 @@ TF-A, OP-TEE and U-Boot are GZIPD payloads in Axera images. The SDK's
 development key signs every image; the boot ROM checks no key on the Pro.
 
 The root partition is a carrier: an ext4 file system with
-`/nkos/rootfs.img`, the empty `/nkos/carrier` and `/nkos/boot-once`, and
-`/data`. With `/nkos/carrier` the bring-up `/init` boots the image on every
+`/nkos/rootfs.img` and the empty `/nkos/carrier` and `/nkos/boot-once`.
+With `/nkos/carrier` the bring-up `/init` boots the image on every
 boot, armed or not, because there is no stock system to return to. It also
 keeps the image's own login. The initial root password is `root`.
 `nkos-state` persists `/etc/shadow` and `nkos-ssh-state` binds the persistent
@@ -1128,7 +1142,7 @@ SSH directory over `/root/.ssh`. eth0 gets a locally administered address derive
 chip UID, which the first-stage loader leaves in on-chip RAM. The factory
 address lives on the stock root partition, which the image replaces, so the
 DHCP lease is not the stock system's. On the first boot `nkos-data` grows
-the file system to the end of the eMMC.
+the file systems and makes the partition for `/data`.
 
 ### AXDL bundle
 

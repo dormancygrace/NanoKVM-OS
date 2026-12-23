@@ -42,6 +42,16 @@ int te = -1;
 int64_t te_edge;   // the last pass began, ns of CLOCK_MONOTONIC
 int64_t te_period; // from pass to pass; 0 until two edges in a row were seen
 
+// Pictures and passes, each pass by when it began. A picture is sent during
+// one pass and shown by the next.
+int64_t aimed;     // the pass during which the picture being drawn is to be sent, or 0
+int64_t aim_at;    // when its drawing began
+int64_t sent_pass; // the pass during which the last one was sent
+// What drawing a picture takes: the longest of late, slowly forgotten, and
+// no more than draw_most, for a frame may also have waited for the server.
+int64_t draw_time = 4000000;
+constexpr int64_t draw_most = 8000000, draw_spare = 1000000;
+
 int64_t clock_ns(void)
 {
 	timespec now{};
@@ -97,6 +107,23 @@ void te_read(void)
 	}
 }
 
+// When the panel's current pass began; 0 if the line does not tell.
+int64_t pass_now(void)
+{
+	te_read();
+	const int64_t since = clock_ns() - te_edge;
+	// A line gone quiet says nothing of where the pass is now.
+	if (te < 0 || !te_period || since >= 4 * te_period) return 0;
+	return te_edge + since / te_period * te_period;
+}
+
+void sleep_until(int64_t at)
+{
+	if (at <= clock_ns()) return;
+	const timespec then{time_t(at / 1000000000), long(at % 1000000000)};
+	clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &then, nullptr);
+}
+
 int read_number(const char *path, int fallback)
 {
 	char text[16] = {};
@@ -125,33 +152,34 @@ void backlight(bool on)
 // that changes, the panel shows the new picture on one side of that row and
 // the old on the other. They do not meet if the first row's pixels reach the
 // panel after the panel's pass has gone far enough ahead not to be caught
-// up, and the last row's before the next pass comes round: a window that
-// repeats with every pass, taken here for the bus at its fastest and at its
-// slowest. This is how long to wait for it, from `since` nanoseconds after
-// a pass began.
-int64_t panel_sync_wait(int64_t since, int64_t period, int top, int rows, int columns)
+// up, and the last row's before the next pass comes round, for the bus at its
+// fastest and at its slowest.
+PanelWindow panel_sync_window(int64_t period, int top, int rows, int columns)
 {
-	if (period < panel_sync_least || period > panel_sync_most || rows < 1 || columns < 1) return 0;
 	const int64_t scan_row = (period - panel_sync_blank) / int(fb_height);
 	// How far the pass gets ahead of the driver over these rows, or behind.
 	const int64_t ahead = (rows - 1) * (scan_row - columns * 2 * panel_sync_byte_least);
 	const int64_t behind = (rows - 1) * (columns * 2 * panel_sync_byte_most - scan_row);
-	int64_t opens = top * scan_row + (ahead > 0 ? ahead : 0);
-	int64_t closes = period + top * scan_row - (behind > 0 ? behind : 0);
-	// No window: the rows take a whole pass longer to send than to show.
-	if (closes <= opens) return 0;
-	const int64_t guard = closes - opens > 4 * panel_sync_guard ? panel_sync_guard : (closes - opens) / 4;
-	opens += guard;
-	closes -= guard;
-	// The window repeats: take the one that opens within this pass, which
-	// the one before it may still overlap.
-	closes -= opens / period * period;
-	opens %= period;
-	// When the first pixels would reach the panel if sent now.
-	int64_t at = (since + panel_sync_lead) % period;
-	if (at < 0) at += period;
-	if (at < closes - period || (at >= opens && at < closes)) return 0;
-	return at < opens ? opens - at : opens + period - at;
+	const int64_t opens = top * scan_row + (ahead > 0 ? ahead : 0);
+	const int64_t closes = period + top * scan_row - (behind > 0 ? behind : 0);
+	const int64_t width = closes - opens;
+	const int64_t guard = width > 4 * panel_sync_guard ? panel_sync_guard : width / 4;
+	return {opens + guard - panel_sync_lead, closes - guard - panel_sync_lead};
+}
+
+uint64_t panel_aim(void)
+{
+	aimed = 0;
+	const int64_t pass = pass_now();
+	if (!pass) return 0;
+	// Whatever changes, a whole picture must make it.
+	const PanelWindow whole = panel_sync_window(te_period, 0, fb_height, fb_width);
+	aimed = pass;
+	while (aimed < sent_pass + te_period / 2 || aimed + whole.closes < clock_ns() + draw_time) aimed += te_period;
+	// As late as it can be, for what the finger and the knob did last.
+	sleep_until(aimed + whole.opens - draw_time - draw_spare);
+	aim_at = clock_ns();
+	return uint64_t(aimed + te_period) / 1000;
 }
 
 bool panel_open(void)
@@ -210,22 +238,34 @@ void panel_show(const uint16_t *face)
 		if (row > last) last = row;
 	}
 	first_frame = false;
-	if (last < 0) return;
-	// The driver sends the rectangle that holds every change. It starts
-	// where it does not cross the panel's own pass over those rows.
-	// Once more after the wait, in case the sleep ran past the window.
-	for (int attempt = 0; attempt < 2; ++attempt) {
-		te_read();
-		if (te < 0) break;
-		const int64_t now = clock_ns();
-		// A line gone quiet says nothing of where the pass is now.
-		if (now - te_edge >= 4 * te_period) break;
-		const int64_t wait = panel_sync_wait(now - te_edge, te_period, first, last - first + 1, right - left + 1);
-		if (wait <= 0) break;
-		const int64_t until = now + wait;
-		const timespec then{time_t(until / 1000000000), long(until % 1000000000)};
-		clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &then, nullptr);
+	if (last < 0) {
+		// The pass it was drawn for shows it all the same.
+		if (aimed) sent_pass = aimed;
+		aimed = 0;
+		return;
 	}
+	// The driver sends the rectangle that holds every change, for the pass
+	// the picture was drawn for or the first one after it that it can make.
+	int64_t pass = pass_now();
+	if (pass) {
+		if (aimed) {
+			const int64_t took = clock_ns() - aim_at;
+			draw_time -= draw_time / 16;
+			if (took > draw_time) draw_time = took < draw_most ? took : draw_most;
+			pass = aimed;
+		} else {
+			// The last pass's window may still be open.
+			pass -= te_period;
+		}
+		const PanelWindow window = panel_sync_window(te_period, first, last - first + 1, right - left + 1);
+		// Once more after the wait, in case the sleep ran past the window.
+		for (int attempt = 0; attempt < 2; ++attempt) {
+			while (pass + window.closes < clock_ns()) pass += te_period;
+			sleep_until(pass + window.opens);
+		}
+		sent_pass = pass;
+	}
+	aimed = 0;
 	// The lines that changed go to the framebuffer in one write, and the
 	// flush waits until the driver has sent them: the panel never gets a
 	// picture half drawn, and the next one is not drawn while this one is

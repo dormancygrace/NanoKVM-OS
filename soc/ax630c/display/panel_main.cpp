@@ -298,6 +298,8 @@ void push(const Event &event)
 // another closely while something moves.
 panel::Status known_status;
 uint64_t status_at, frame_at;
+bool in_motion; // the last frame asked for the next at once
+bool paced;     // it was drawn for a pass of the panel
 
 } // namespace
 
@@ -353,11 +355,13 @@ int panel_frame(void)
 	// Before the events are taken: reading the status can take its time (the
 	// server is asked), and what the knob does meanwhile belongs to this frame.
 	const uint64_t now = now_ms();
-	if (!status_at || computer_stale || now - status_at >= 250) {
+	// While something moves it waits: it could cost the motion a frame.
+	if (!status_at || computer_stale || now - status_at >= (in_motion ? 1000 : 250)) {
 		status_at = now;
 		menu->settings(settings());
 		status(&known_status);
 	}
+	const uint64_t pass = panel_aim();
 	Event pending[sizeof(events) / sizeof(*events)];
 	int count;
 	bool lost;
@@ -385,12 +389,19 @@ int panel_frame(void)
 		else if (event.kind == Event::BUTTON) menu->button(event.down, event.at);
 		else menu->touch(event.down, event.x, event.y, event.at);
 	}
-	// Showing a picture takes as long as the panel takes it: the pause
-	// between frames counts from the frame's start.
 	frame_at = taken;
-	const int next = menu->draw(canvas, known_status, taken);
+	paced = pass != 0;
+	// What moves is drawn where it will be when the panel shows it.
+	const int next = menu->draw(canvas, known_status, taken, paced ? pass : taken * 1000);
 	panel_show(canvas.pixels);
-	return next;
+	in_motion = next == panel::frame_ms;
+	if (!in_motion) return next;
+	// The next one follows at once: panel_aim() finds its time. Without the
+	// panel's passes the pause counts from this frame's start, for showing a
+	// picture takes as long as the panel takes it.
+	if (paced) return 0;
+	const uint64_t since = now_ms() - taken;
+	return since < uint64_t(next) ? next - int(since) : 0;
 }
 
 void panel_addresses(const char *eth, const char *wifi)
@@ -423,6 +434,7 @@ void panel_wait(int ms)
 		wake_asked = false;
 	}
 	// A finger reports faster than the panel takes frames.
+	if (paced) return;
 	const uint64_t since = now_ms() - frame_at;
 	if (since < 10) std::this_thread::sleep_for(std::chrono::milliseconds(10 - since));
 }

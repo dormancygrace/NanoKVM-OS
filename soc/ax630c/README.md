@@ -778,7 +778,11 @@ stays high 1.01 ms. The service takes the falling edges from the GPIO
 character device and holds a picture back until its first row reaches the
 panel after the pass has gone far enough ahead not to be caught up, and its
 last before the next pass comes round, for a bus between 52 and 80 MHz (a
-whole picture was measured at 12 to 15 ms). Without the line, or when it goes
+whole picture was measured at 12 to 15 ms). While something moves, each
+picture is meant for one pass, the one after the last picture's: the service
+starts to draw as late as that pass allows and draws what moves where it will
+be when the pass shows it. A whole picture keeps up with every pass at 78 MHz
+but not at 52. Without the line, or when it goes
 quiet, pictures go out at once. Display
 off and on switch the backlight. The Pro build has none of the board
 service's I2C, factory reset or Wi-Fi setup code. After boot confirmation,

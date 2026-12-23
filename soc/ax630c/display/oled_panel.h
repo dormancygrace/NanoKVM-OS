@@ -17,6 +17,13 @@ bool panel_open(void);
 // then len - 1 command or data bytes. Only display on and off act.
 bool panel_write(const uint8_t *run, int len);
 
+// Before a picture is drawn. Each picture is meant for one pass of the panel,
+// the next that it can still make and never the last one's: this waits until
+// it is time to draw for it, and returns when that pass begins, in
+// microseconds of CLOCK_MONOTONIC. 0, at once, if the panel's passes are not
+// known.
+uint64_t panel_aim(void);
+
 // A picture of the face: 172 rows of 320 RGB565 pixels from the top left.
 // Returns when the panel has it.
 void panel_show(const uint16_t *face);
@@ -32,11 +39,15 @@ constexpr int64_t panel_sync_byte_least = 100, panel_sync_byte_most = 160; // on
 constexpr int64_t panel_sync_lead = 800000; // from the flush to the first pixel on the bus
 constexpr int64_t panel_sync_guard = 1500000; // kept clear at both ends of the window
 
-// How long to hold a picture back so that sending it does not cross the
-// panel's pass: `since` is the time since the panel began to show row 0,
-// `period` the time from pass to pass, and the rows and columns are the
-// framebuffer's that change.
-int64_t panel_sync_wait(int64_t since, int64_t period, int top, int rows, int columns);
+// When to flush a picture so that sending it does not cross the panel's
+// pass, in nanoseconds from the moment the panel began to show row 0 of one
+// pass, for the picture to be shown whole by the pass after it. `period` is
+// the time from pass to pass; the rows and columns are the framebuffer's
+// that change.
+struct PanelWindow {
+	int64_t opens, closes;
+};
+PanelWindow panel_sync_window(int64_t period, int top, int rows, int columns);
 
 // The backlight's level, 1 to 100.
 void panel_brightness(int percent);

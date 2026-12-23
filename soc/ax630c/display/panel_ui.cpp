@@ -20,9 +20,9 @@ constexpr int back_hold_ms = 700, confirm_hold_ms = 2000, idle_ms = 30000, confi
 constexpr int restart_ms = 60000;
 constexpr uint64_t next_frame = UINT64_MAX; // a notice's end before it was shown
 constexpr int visible_rows = 3, row_height = 38, row_step = 42, list_top = 34;
-// Motion: a frame's time while something moves, a screen's slide over
-// another, and the distance between two sections.
-constexpr int frame_ms = 16, slide_ms = 240, section_step = 105;
+// Motion: a screen's slide over another, and the distance between two
+// sections.
+constexpr int slide_ms = 240, section_step = 105;
 // A finger: it may wander this far and rest this long and still tap; a swipe
 // is at least this long. The panel has some 10 pixels a millimetre.
 constexpr int tap_slop = 16, tap_ms = 600, swipe_length = 28, digit_drag = 24;
@@ -1147,14 +1147,17 @@ void Menu::draw_parent(Canvas &canvas)
 	scroll_motion_ = scroll;
 }
 
-int Menu::draw(Canvas &canvas, const Status &status, uint64_t now)
+int Menu::draw(Canvas &canvas, const Status &status, uint64_t now, uint64_t shown)
 {
 	status_ = status;
-	// The time the motions get; a frame that comes late (after a sleep, or a
-	// slow call) does not move them far.
-	const bool stale = !drawn_at_ || now - drawn_at_ > 1500;
-	const float elapsed = drawn_at_ && now > drawn_at_ ? float(now - drawn_at_ < 100 ? now - drawn_at_ : 100) : 0;
-	drawn_at_ = now;
+	// The time the motions get, from one picture on the panel to the next; a
+	// frame that comes late (after a sleep, or a slow call) does not move them
+	// far. What starts to move now stood still until now, however long ago the
+	// last frame was.
+	const bool stale = !drawn_at_ || shown > drawn_at_ + 1500000;
+	const float most = moving_ ? 100 : frame_ms;
+	const float elapsed = drawn_at_ && shown > drawn_at_ ? fminf(float(shown - drawn_at_) / 1000, most) : 0;
+	drawn_at_ = shown;
 	// What the last frame announced.
 	if (task_ != TASK_NONE && task_shown_ && !(task_ == TASK_RESTART && task_argument_)) {
 		run(now);
@@ -1214,7 +1217,7 @@ int Menu::draw(Canvas &canvas, const Status &status, uint64_t now)
 			slide_forward_ = depth[screen_] >= depth[drawn_];
 			// Carried on from the finger: the time at which the slide is that far.
 			const float done = carried_ && !slide_forward_ ? 1 - cbrtf(1 - clampf(carry_, 0, 1)) : 0;
-			slide_at_ = now - uint64_t(done * slide_ms);
+			slide_at_ = shown - uint64_t((done * slide_ms + frame_ms) * 1000);
 		} else if (!stale) {
 			pull_axis_ = PULL_PAGE;
 			pull_ = Motion();
@@ -1269,7 +1272,7 @@ int Menu::draw(Canvas &canvas, const Status &status, uint64_t now)
 	}
 	if (sliding_) {
 		// Fast at first, then easing in.
-		const float left = 1 - float(now - slide_at_) / slide_ms;
+		const float left = 1 - float(shown - slide_at_) / (slide_ms * 1000);
 		if (left <= 0) sliding_ = false;
 		else slide(canvas, from_, 1 - left * left * left, slide_forward_);
 	}
@@ -1278,11 +1281,13 @@ int Menu::draw(Canvas &canvas, const Status &status, uint64_t now)
 		const Text doing = task_ == TASK_UNLOCK ? T_CHECKING : task_ == TASK_CHANNEL ? T_SWITCHING : T_PRESSING;
 		if (task_ != TASK_RESTART) pill(canvas, tr(doing), ink, black);
 		task_shown_ = true;
+		moving_ = false;
 		return 0;
 	}
+	moving_ = !retime_ && (sliding_ || moving);
 	if (retime_) return 0;
 	if (notice_ >= 0) pill(canvas, tr(notice_), notice_bad_ ? danger : accent, notice_bad_ ? on_danger : on_accent);
-	if (sliding_ || moving) return frame_ms;
+	if (moving_ || (screen_ == HOLD && down_ && !used_)) return frame_ms;
 	if (down_ && !used_) return 33;
 	return notice_ >= 0 || now < locked_until_ ? 250 : 1000;
 }

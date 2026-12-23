@@ -19,6 +19,7 @@
 namespace panel {
 
 constexpr int max_channels = 8;
+constexpr int frame_ms = 16; // draw() asks for the next frame while something moves
 
 // The connected computer's controls, which the server holds.
 struct Computer {
@@ -94,9 +95,10 @@ public:
 	void cancel();
 	// Draws the frame on the canvas the last one was drawn on. `now` is no
 	// later than the time up to which the knob's events were all passed in: a
-	// hold is measured against it. Returns in how many ms the next frame is
-	// due if nothing happens before.
-	int draw(Canvas &canvas, const Status &status, uint64_t now);
+	// hold is measured against it. `shown` is when the panel will show the
+	// frame, in microseconds: what moves is drawn where it will be then.
+	// Returns in how many ms the next frame is due if nothing happens before.
+	int draw(Canvas &canvas, const Status &status, uint64_t now, uint64_t shown);
 	bool at_home() const { return screen_ == HOME; }
 	// Back to the status, as after a sleep.
 	void reset();
@@ -185,10 +187,11 @@ private:
 	// BRIGHTNESS in per cent and CODE in digits.
 	Motion section_motion_, focus_motion_, scroll_motion_, value_motion_;
 	bool placed_ = false;   // the list was drawn since it opened: its top moves in a motion
-	uint64_t drawn_at_ = 0;
+	uint64_t drawn_at_ = 0; // when the last frame was shown, us
+	bool moving_ = false;   // it had something in motion
 	Screen drawn_ = HOME;   // the screen of the last frame
 	bool sliding_ = false, slide_forward_ = true;
-	uint64_t slide_at_ = 0;
+	uint64_t slide_at_ = 0; // us
 	Canvas from_;           // the last frame of the screen that leaves
 
 	// How far the finger has taken the screen: PULL_BACK to the right, in

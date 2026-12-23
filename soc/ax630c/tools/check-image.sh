@@ -24,8 +24,3 @@ for model in ocr-det.axmodel ocr-rec.axmodel ocr-dict.txt cyr.axmodel cyr.txt su
     latin.map {latin,cyr}-{160,640}.axmodel; do
     check "/usr/lib/nanokvm-npu/models/$model" "ocr/models/$model"
 done
-read_file /lib/apk/db/installed | awk '
-    /^P:/ {name=substr($0,3)}
-    /^V:/ {print name, substr($0,3); seen[name]=1}
-    END {if (!seen["nanokvm-openssl"] || !seen["nanokvm-zlib"] || !seen["nanokvm-rustdesk"] || !seen["nanokvm-host-sensors"]) exit 1}
-' | LC_ALL=C sort

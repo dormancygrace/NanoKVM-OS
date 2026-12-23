@@ -23,7 +23,7 @@ import zipfile
 import uuid
 
 import addon_packages
-from release_assets import REQUIRED, TECHNICAL, pro_update_name
+from release_assets import REQUIRED, TECHNICAL
 
 _spec = importlib.util.spec_from_file_location('assembler', Path(__file__).with_name('assemble-apk-repo.py'))
 a = importlib.util.module_from_spec(_spec)
@@ -37,7 +37,7 @@ BRIDGE = 'v4.3.2'
 LEGACY_ALPINE = '3.24'
 # Installed NanoKVM versions on both Alpine branches use this add-on feed.
 ADDON_ALPINE = LEGACY_ALPINE
-ADDON_BRANCHES = {'riscv64': ADDON_ALPINE, 'aarch64': '3.25'}
+ADDON_BRANCHES = {'riscv64': ADDON_ALPINE, 'ax630c': '3.25'}
 # The original stable URL stops at the bridge. Only its updater can opt in to v5.
 OS_FEEDS = ('', 'legacy', 'stable', 'beta')
 SAFE = re.compile(r'[A-Za-z0-9][A-Za-z0-9+_.-]*')
@@ -61,12 +61,12 @@ def os_artifact(tag, arch):
 
 def check_addon_artifact(name, meta):
     # SG2002 producers use both matrix names and full version tags.
-    prefix = 'pages-candidate-aarch64-'
-    if arch_of(meta) == 'aarch64':
+    prefix = 'pages-candidate-ax630c-'
+    if arch_of(meta) == 'ax630c':
         if name != prefix + meta['tag']:
             raise ValueError('Candidate name differs from Pro add-on version')
     elif name.startswith(prefix):
-        raise ValueError('Pro add-on candidate requires aarch64 metadata')
+        raise ValueError('Pro add-on candidate requires ax630c metadata')
 
 
 def identity(kind, tag, arch='riscv64'):
@@ -173,7 +173,7 @@ class Store:
         url = BASE + '/' + path
         if path in self.served:
             feed = self.served[path]
-            if (not re.fullmatch(r'(?:(?:(?:beta|legacy|stable|testing)/)?alpine|' + a.ADDON_DIR + r')/v[0-9.]+/(?:riscv64|aarch64)/[A-Za-z0-9][A-Za-z0-9+_.-]*[.]apk', feed)
+            if (not re.fullmatch(r'(?:(?:(?:beta|legacy|stable|testing)/)?alpine|' + a.ADDON_DIR + r')/v[0-9.]+/(?:riscv64|ax630c)/[A-Za-z0-9][A-Za-z0-9+_.-]*[.]apk', feed)
                     or feed.rsplit('/', 1)[1] != path.rsplit('/', 1)[1]):
                 raise ValueError('Invalid catalog feed path')
             # Feed names are not content addresses: key the cached copy by hash.
@@ -299,7 +299,7 @@ class Store:
                 name = artifact['name']
                 if artifact['expired'] or not name.startswith('pages-candidate-'):
                     continue
-                tag = name.removeprefix('pages-candidate-os-').removeprefix('aarch64-')
+                tag = name.removeprefix('pages-candidate-os-').removeprefix('ax630c-')
                 if tag != name and tag not in tagged:
                     continue
                 if artifact['id'] not in self.seen or tag in missing:
@@ -422,7 +422,6 @@ class Store:
         # Permanent README links follow public images rather than the frozen bridge.
         shutil.rmtree(output / 'latest-image')
         a.image_badge(output, sorted(public.values(), key=a.order, reverse=True))
-        pro_channels(output, public.values())
         self.write_catalog(output, feeds)
 
     def render_arch(self, output, public, arch, items):
@@ -480,9 +479,9 @@ class Store:
                 index = directory / 'index.html'
                 index.write_text(index.read_text() + '<p><a href="' + BASE +
                                  '/updates/' + tag + '/">Source and checksums</a></p>\n')
-        if pins or arch == 'riscv64':
-            a.assemble_addons(output, addon_branch, pins, fetch=lambda url: payloads[url], arch=arch)
-            feeds.append(output / a.ADDON_DIR / ('v' + addon_branch) / arch)
+        # Also without add-ons: the devices of this directory read its index.
+        a.assemble_addons(output, addon_branch, pins, fetch=lambda url: payloads[url], arch=arch)
+        feeds.append(output / a.ADDON_DIR / ('v' + addon_branch) / arch)
         for item in items:
             if not item.get('packages_only'):
                 continue
@@ -533,20 +532,6 @@ class Store:
         if total > LIMIT:
             raise ValueError(f'Pages site {total} bytes exceeds {LIMIT}; deployment refused')
         print(f'Pages: {len(self.snapshots)} snapshots, {total:,} bytes without the documentation')
-
-
-def pro_channels(output, releases):
-    """pro/CHANNEL.json: the newest update of the Pro, an empty object before
-    the first one. The archive carries the signature; this only names it."""
-    (output / 'pro').mkdir()
-    for channel in ('stable', 'beta'):
-        found = {}
-        for release in sorted(releases, key=a.order):
-            tag = release['tag_name']
-            asset = next((x for x in release['assets'] if x['name'] == pro_update_name(tag)), None)
-            if asset and (channel == 'beta' or not a.is_beta(release)):
-                found = {'version': tag, 'url': asset['browser_download_url'], 'size': asset['size']}
-        (output / 'pro' / f'{channel}.json').write_text(json.dumps(found) + '\n')
 
 
 def site_size(site):
@@ -744,7 +729,7 @@ def main():
     parser.add_argument('--stage', type=Path)
     parser.add_argument('--kind', choices=['os', 'addon'])
     parser.add_argument('--tag')
-    parser.add_argument('--arch', choices=addon_packages.ARCHES, default='riscv64')
+    parser.add_argument('--arch', choices=tuple(addon_packages.ARCHES), default='riscv64')
     parser.add_argument('--packages-only', action='store_true', help='publish an OS update only in Pages')
     parser.add_argument('--commit', default=os.environ.get('GITHUB_SHA'))
     parser.add_argument('--check-pages', type=Path, metavar='SITE', help='check the complete tree Pages receives')

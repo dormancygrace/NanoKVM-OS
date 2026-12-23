@@ -12,7 +12,8 @@ from Sipeed's SDK, and a full eMMC image replaces the stock system.
 |---|---|
 | `kernel/` | Patches for the [pinned Linux kernel](../../platform/sources.lock) (applied after `platform/kernel/`) and the kernel `config` |
 | `bringup/` | The bring-up `/init`, its DHCP script, `nkos-migrate`, which finishes a [migration from stock](migration.md), and `initramfs.sh`, which stages the initramfs |
-| `rootfs/` | The services and settings of the root file system image, `nkos-boot-ok.c`, and `nkos-slots`, which installs [updates](update.md) |
+| `rootfs/` | The services and settings of the package `nanokvm-base`, `nkos-boot-ok.c`, and `nkos-slots`, which installs a new kernel |
+| `packages/`, `packages.list` | The recipes of the APK packages that differ from the shared ones, and the files in the packages |
 | `uboot/` | Patches for U-Boot v2026.10, the board's defconfig among them |
 | `boot/` | Patches for the boot stages (TF-A) |
 | `sources.lock` | The Arm GNU toolchain and the pinned paths of Sipeed's AX620E SDK |
@@ -20,15 +21,15 @@ from Sipeed's SDK, and a full eMMC image replaces the stock system.
 | `tools/axp.py` | Packs and checks the AXDL bundle (`.axp`) |
 | `build-kernel.sh` | Builds the kernel, the dtb and both boot images |
 | `build-uboot.sh` | Builds U-Boot and its `uboot` partition image |
-| `build-rootfs.sh` | Builds the root file system image |
+| `build-packages.sh` | Builds the APK packages, which also [update](update.md) an installed system |
+| `build-rootfs.sh` | Builds the root file system image from them |
 | `build-server.sh` | Builds NanoKVM-Server, its helpers and the web UI for aarch64 |
 | `build-boot.sh` | Builds the first-stage loader, its DDR-init partition and TF-A |
 | `build-fdl.sh` | Builds the two download agents of the boot ROM's USB download mode |
 | `build-image.sh` | Assembles the full eMMC image and, with the agents, the AXDL bundle |
-| `build-release.sh` | Builds the boot chain, kernel, server, root filesystem, slot B installer, stock migration package and update for the [Release workflow](../../docs/RELEASE-NAMING.md) |
+| `build-release.sh` | Builds the boot chain, kernel, server, packages, root filesystem, slot B installer and stock migration package for the [Release workflow](../../docs/RELEASE-NAMING.md) |
 | `build-slot-b.sh` | Builds the [first-install package](slot-b.md) for the factory system in A |
 | `build-migration.sh` | Builds the [package that replaces the factory system](migration.md) |
-| `build-update.sh` | Builds the [update of an installed NanoKVM OS](update.md) |
 
 ## Kernel
 
@@ -373,7 +374,7 @@ of the image. The bring-up `/init` then:
 OpenRC seeds the persistent `/root/.ssh` directory from the image's
 stock key copy on the first boot. From then on, NanoKVM OS uses
 `/nkos/state/root-ssh` on the stock partition for its SSH keys. Keys
-added or removed in NanoKVM OS survive reboots and image updates. The
+added or removed in NanoKVM OS survive reboots and a new image. The
 SSH authentication mode is restored before the listener starts.
 
 Without the file `/init` goes on with the bring-up. If any of steps 2-4
@@ -441,15 +442,13 @@ supplies the feature selection. I use `getauxval` on musl for AArch64
 feature detection. The build compares versioned symbols in libcrypto
 and libssl with the Alpine libraries. I keep Alpine's TLS configuration
 and install the shared libraries, engines and legacy provider in the
-local `nanokvm-openssl` package. The separate FIPS package is absent.
-If Alpine ships a different version or package revision, the image build
-stops so I can review the changes before replacing either library.
+`nanokvm-openssl3` package. The separate FIPS package is absent.
 
 I build the pinned zlib-ng in compatibility mode for the server and the
 IPP helpers. Both cores support the NEON and CRC32 paths. The build omits
 DotProd and PMULL/EOR3 and checks the exported functions against Alpine
-zlib. The root filesystem installs the same shared library as a local
-`nanokvm-zlib` package with its license. The compressed size can differ
+zlib. The package `nanokvm-zlib` has the same shared library with its
+license. The compressed size can differ
 from Alpine zlib at the same compression level.
 
 The software JPEG decoder requires libjpeg-turbo's NEON routines on
@@ -738,13 +737,13 @@ address prefix comes from a hash of eth0's MAC address where the SG2002
 hashes the chip UID. The image also carries `nkos-torrent`, the server's
 BitTorrent helper for disk images.
 
-The image has the base set of the SG2002. `build-rootfs.sh` reads the Alpine
-packages from the recipes of `nanokvm-release` and `nanokvm-base`, and stops
-at a new NanoKVM package until it knows what the Pro does for it. OpenSSL with
-its command and zlib-ng are built here for these cores. `build-rustdesk.sh`
-builds RustDesk from `addons/rustdesk`. The agents for the managed computer
-come from the SG2002's published package. LLDP, SNMP, UPS, OpenVPN and
-RustDesk stay off until you turn them on.
+The image has the packages of the SG2002: `build-rootfs.sh` installs
+`nanokvm-release`, which brings the other `nanokvm-*` packages, and the
+network services beside it. OpenSSL with its command and zlib-ng are built
+here for these cores. `build-rustdesk.sh` builds RustDesk from
+`addons/rustdesk`. The agents for the managed computer come from the SG2002's
+published package. LLDP, SNMP, UPS, OpenVPN and RustDesk stay off until you
+turn them on.
 
 The device's settings outlive an image install: `nkos-state`, first in the
 boot runlevel, keeps them in `/media/stock/nkos/state` (mode 0700) on the
@@ -762,11 +761,8 @@ the stock system's (`/init` installs them). When the state directory cannot
 be used the device starts with the image's settings; removing it (`/nkos/state`
 on the stock system) starts over from them.
 
-Packages added with `apk` are in the image, so `nkos-packages` lists them in
-the state directory at shutdown, with the services that were enabled. A new
-image installs them from the repositories at its first boot. It tries until
-the network is there, and gives up a package that the repositories no longer
-have.
+Packages added with `apk` live in the image: a [package update](update.md)
+keeps them, a new image does not have them.
 
 IPv6 follows the network settings as on the SG2002: `ethernet` and `wifi`
 run `ipv6` for the interface they bring up, which turns IPv6 on or off
@@ -1132,8 +1128,7 @@ SSH directory over `/root/.ssh`. eth0 gets a locally administered address derive
 chip UID, which the first-stage loader leaves in on-chip RAM. The factory
 address lives on the stock root partition, which the image replaces, so the
 DHCP lease is not the stock system's. On the first boot `nkos-data` grows
-the file system to the end of the eMMC. An [update](update.md)
-writes its image beside it as `/nkos/trial.img`.
+the file system to the end of the eMMC.
 
 ### AXDL bundle
 

@@ -75,9 +75,9 @@ def validate_public_names(version, names, *, require_versioned=False):
     installer = {'nanokvm_' + version.removeprefix('v').split('-', 1)[0] + '.tar.gz'} & set(names)
     if version.startswith('v5.'):
         installer |= set(pro_names(version)) & set(names)
-    offline = {f'NanoKVM-OS-{version}-offline.tar'}
-    if '-beta' not in version and offline.intersection(names):
-        required.update(offline)
+    offline = {f'NanoKVM-OS-{version}-offline.tar', f'NanoKVM-OS-{version}-ax630c-offline.tar'}
+    if '-beta' not in version:
+        required.update(offline.intersection(names))
     if (len(names) != len(set(names)) or any(Path(n).name != n for n in names)
             or len(images) > 1 or set(names) != required | set(images) | installer):
         raise ValueError(f'{version}: original public download set is incomplete or unexpected')

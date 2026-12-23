@@ -22,6 +22,7 @@
 #include <cstring>
 #include <fcntl.h>
 #include <filesystem>
+#include <iterator>
 #include <set>
 #include <sys/file.h>
 #include <sys/stat.h>
@@ -39,10 +40,13 @@ using gostr::has_suffix;
 using gostr::split;
 using gostr::trim_space;
 
-const std::vector<std::string> core_packages{
-	"nanokvm", "nanokvm-web", "nanokvm-release", "nanokvm-base", "nanokvm-keys", "nanokvm-kernel",
-	"nanokvm-kmod", "nanokvm-firmware", "nanokvm-bootloader", "nanokvm-zlib", "nanokvm-musl",
-	"nanokvm-openssl3", "nanokvm-exfatprogs1", "nanokvm-tpu"};
+const std::vector<std::string> core_packages = [] {
+	std::vector<std::string> names{
+		"nanokvm", "nanokvm-web", "nanokvm-release", "nanokvm-base", "nanokvm-keys", "nanokvm-kernel",
+		"nanokvm-firmware", "nanokvm-zlib", "nanokvm-openssl3"};
+	names.insert(names.end(), std::begin(chip_packages), std::end(chip_packages));
+	return names;
+}();
 
 // ---- Lock and files ----
 
@@ -848,14 +852,19 @@ ApkStatus get_apk_status()
 {
 	ApkStatus s;
 	if (auto data = files::read(std::string(apk_state_dir) + "/state.json")) decode_apk_status(*data, s);
-	if (s.state == "idle" && image_updates())
-		if (s.message = image_failure(); !s.message.empty()) s.state = "failed";
 	if (s.state == "ready") {
 		Error e;
-		if (auto installed = image_updates() ? image_installed() : installed_versions(e)) {
+		if (auto installed = installed_versions(e)) {
 			s.upgrades = pending_upgrades(s.upgrades, *installed);
 			if (s.upgrades.empty()) s.state = "up-to-date";
 		}
+	}
+	// The Pro went back from a kernel that did not work (nkos-slots).
+	constexpr std::string_view failed = "failed ";
+	if (const auto result = trim_space(files::read("/media/stock/nkos/update-result").value_or(""));
+	    s.state == "idle" && has_prefix(result, failed)) {
+		s.state = "failed";
+		s.message = "Kernel " + result.substr(failed.size()) + " did not work here. The previous one is running.";
 	}
 	s.reboot = files::exists("/run/reboot-required");
 	s.kernel = trim_space(files::read("/proc/sys/kernel/osrelease").value_or(""));
@@ -908,16 +917,16 @@ Error prepare_offline_upload(const UpdateLock &)
 	if (!get_channel().offline_available()) return "Offline updates require an installed Stable release on the Stable channel";
 	// A crash during upload or installation can leave the prior bundle here. The lock excludes any live owner.
 	std::error_code ec;
-	std::filesystem::remove_all(offline_directory(), ec);
+	std::filesystem::remove_all(offline_directory, ec);
 	if (ec) return "cannot clear the previous offline update: " + ec.message();
-	if (::mkdir(offline_directory().c_str(), 0700) < 0) return oserr::path_error("mkdir", offline_directory(), errno);
+	if (::mkdir(offline_directory, 0700) < 0) return oserr::path_error("mkdir", offline_directory, errno);
 	return {};
 }
 
 void discard_offline_upload(const UpdateLock &)
 {
 	std::error_code ec;
-	std::filesystem::remove_all(offline_directory(), ec);
+	std::filesystem::remove_all(offline_directory, ec);
 }
 
 Error start_offline(const UpdateLock &l)
@@ -957,7 +966,7 @@ bool official_feed(std::string_view line, std::string_view path, std::string &br
 	if (i == start) return false;
 	branch = std::string(line.substr(0, i));
 	line.remove_prefix(i);
-	const std::string arch = std::string("/") + alpine_arch;
+	const std::string arch = std::string("/") + package_directory;
 	if (!has_prefix(line, arch)) return false;
 	line.remove_prefix(arch.size());
 	if (has_prefix(line, "/Packages.adb")) line.remove_prefix(13);
@@ -1004,7 +1013,6 @@ int channel_line(const std::string &data, const std::string &lists, std::string 
 
 ChannelStatus get_channel()
 {
-	if (image_updates()) return image_channel();
 	auto data = files::read(repositories_path);
 	if (!data) return ChannelStatus{};
 	std::string branch;
@@ -1052,18 +1060,6 @@ Error set_channel(const std::string &channel)
 	auto notice_lock = lock_notice(false, busy, e);
 	if (!e.empty()) return e;
 	if (!notice_lock) return "update check is running; try again when it finishes";
-	auto clear = [] {
-		UpdateNotice cleared;
-		cleared.state = "never";
-		cleared.updates = std::vector<SoftwareUpdate>{};
-		if (auto e = save_notice(cleared); !e.empty()) return e;
-		return save_apk_status(ApkStatus{});
-	};
-	if (image_updates()) {
-		if (get_channel().channel == channel) return "";
-		if (auto err = clear(); !err.empty()) return err;
-		return set_image_channel(channel);
-	}
 	auto db_lock = lock_community_db(e);
 	if (!db_lock) return e;
 	int err = 0;
@@ -1076,8 +1072,12 @@ Error set_channel(const std::string &channel)
 	if (status.channel == channel) return "";
 	auto lines = split(*data, "\n");
 	lines[static_cast<std::size_t>(i)] = std::string(pages) + (channel == "beta" ? "beta/" : "stable/") +
-	                                     "alpine/" + branch + "/" + alpine_arch + "/Packages.adb";
-	if (auto err2 = clear(); !err2.empty()) return err2;
+	                                     "alpine/" + branch + "/" + package_directory + "/Packages.adb";
+	UpdateNotice cleared;
+	cleared.state = "never";
+	cleared.updates = std::vector<SoftwareUpdate>{};
+	if (auto err2 = save_notice(cleared); !err2.empty()) return err2;
+	if (auto err2 = save_apk_status(ApkStatus{}); !err2.empty()) return err2;
 	return write_repositories(gostr::join(lines, "\n"));
 }
 

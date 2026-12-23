@@ -4,8 +4,9 @@
 #   scripts/sign-release.sh -o OUTPUT (-e ECKEY | -d)
 #
 # The Release workflow's sign job runs this and no build tool, as it holds
-# the release key. OUTPUT/release/apk/recipes/riscv64 has the packages,
-# signed with the throwaway build key, and both indexes.
+# the release key. OUTPUT/release/apk/recipes/riscv64 has the packages (aarch64
+# for the Pro, in an OUTPUT of its own), signed with the throwaway build key,
+# and both indexes.
 #   - Reused packages (changed: false in packages.json) are files of an
 #     earlier release and must verify with a published key.
 #   - The changed ones get the release signature in place of the build key's.
@@ -14,7 +15,6 @@
 #   - Both indexes are made anew from the final files and signed.
 #   - BUILD_OFFLINE_UPDATE=true also signs the incremental offline repository
 #     for a public release and its SHA-256 manifest.
-#   - release/pro-update.tar, when there is one, becomes pro-update.signed.tar.
 # apk and abuild-sign come from Alpine's x86_64 minirootfs, checked against
 # platform/sources.lock, and Alpine's signed repository. -d signs with an EC
 # test key in OUTPUT/keys, as platform/build.sh -d does.
@@ -38,7 +38,15 @@ done
 [ -n "$out" ] && [ -n "$eckey$devkey" ] && { [ -z "$eckey" ] || [ -z "$devkey" ]; } || {
     echo "usage: $0 -o OUTPUT (-e ECKEY | -d)" >&2; exit 2; }
 version=${NANOKVM_VERSION:-$(sed -n 's/^NANOKVM_VERSION=//p' "$repo/firmware/alpine/release.env")}
-dir=$out/release/apk/recipes/riscv64
+arch=riscv64 addons=$repo/firmware/alpine/etc/apk/repositories.d/nanokvm-addons.list
+bundle=$out/release/NanoKVM-OS-$version-offline.tar
+delta=()
+if [ -d "$out/release/apk/recipes/aarch64" ]; then
+    arch=aarch64 addons=$repo/soc/ax630c/rootfs/etc/apk/repositories.d/nanokvm-addons.list
+    bundle=$out/release/NanoKVM-OS-$version-ax630c-offline.tar
+    delta=(--chip ax630c)
+fi
+dir=$out/release/apk/recipes/$arch
 [ -f "$dir/packages.json" ] || { echo "$dir/packages.json is missing" >&2; exit 1; }
 as_root() { if [ "$(id -u)" = 0 ]; then "$@"; else sudo "$@"; fi; }
 
@@ -109,8 +117,9 @@ done
 # The indexes, from the final files: the v2 index of the core packages as
 # abuild makes it, the v3 index of the same OS packages. Every signature was checked above.
 signer /bin/sh -euc 'cd /work/repo
-/sbin/apk index --no-warnings --quiet --allow-untrusted --rewrite-arch riscv64 --description "recipes " \
-    --output APKINDEX.tar.gz "$@"' sh "${core[@]}"
+arch=$1; shift
+/sbin/apk index --no-warnings --quiet --allow-untrusted --rewrite-arch "$arch" --description "recipes " \
+    --output APKINDEX.tar.gz "$@"' sh "$arch" "${core[@]}"
 signer abuild-sign -q -t RSA256 -k /work/keys/release.key -p "$pubname" /work/repo/APKINDEX.tar.gz
 signer /bin/sh -euc 'cd /work/repo
 version=$1; shift
@@ -121,11 +130,12 @@ signer /sbin/apk --keys-dir /work/release verify /work/repo/APKINDEX.tar.gz /wor
 # Public releases ship an offline delta from the preceding public version.
 # Packages-only publications keep their existing Pages-only layout.
 if [ "${BUILD_OFFLINE_UPDATE:-false}" = true ]; then
-    GH_TOKEN="$metadata_token" python3 "$here/offline_delta.py" prepare "$version" "$out/release/installed-packages.txt" "$w/delta"
+    GH_TOKEN="$metadata_token" python3 "$here/offline_delta.py" prepare "$version" "$out/release/installed-packages.txt" "$w/delta" "${delta[@]}"
 fi
 if [ -d "$w/delta" ]; then
     as_root cp -r "$w/delta" "$root/work/delta"
-    as_root install -m 0644 "$repo/firmware/alpine/etc/apk/repositories.d/nanokvm-addons.list" "$root/work/addons.list"
+    as_root install -m 0644 "$addons" "$root/work/addons.list"
+    echo "$arch" | as_root tee "$root/work/arch" > /dev/null
     as_root install -m 0755 "$here/build-offline-repository.sh" "$root/work/build-offline-repository.sh"
     signer /bin/sh /work/build-offline-repository.sh plan
     for base in "$w/delta/bases"/*; do
@@ -146,7 +156,6 @@ if [ -d "$w/delta" ]; then
         [ "$(wc -l < "$w/files")" -le 4096 ] || { echo "Too many offline repository files" >&2; exit 1; }
         xargs -a "$w/files" sha256sum -- > "$w/SHA256SUMS"
         openssl dgst -sha256 -sign "$eckey" -out "$w/SHA256SUMS.sig" "$w/SHA256SUMS"
-        bundle=$out/release/NanoKVM-OS-$version-offline.tar
         tar --format=ustar --mtime=@0 --owner=0 --group=0 --numeric-owner --mode=0644 \
             -cf "$bundle.tmp" --verbatim-files-from -T "$w/files" -C "$w" SHA256SUMS SHA256SUMS.sig
         [ "$(stat -c %s "$bundle.tmp")" -le $((256 * 1024 * 1024)) ] || {
@@ -157,11 +166,6 @@ elif [ "${BUILD_OFFLINE_UPDATE:-false}" = true ]; then
     touch "$out/offline-no-baseline"
 fi
 as_root rm -rf "$root/work/keys"
-
-# The Pro's update is one signed archive instead of packages.
-if [ -f "$out/release/pro-update.tar" ]; then
-    python3 "$here/sign-pro-update.py" "$out/release/pro-update.tar" "$eckey" "$version" "$out/release/pro-update.signed.tar"
-fi
 
 # Back to OUTPUT, with packages.json for the new files and the release key's
 # public half in place of the build key's.

@@ -90,7 +90,7 @@ Error remove_rollback_recovery()
 	return "";
 }
 
-Error run_wait(const std::vector<std::string> &argv, bool output)
+Error run_wait(const std::vector<std::string> &argv)
 {
 	int report[2];
 	if (::pipe2(report, O_CLOEXEC) != 0) return oserr::errno_text(errno);
@@ -106,10 +106,8 @@ Error run_wait(const std::vector<std::string> &argv, bool output)
 	if (pid == 0) {
 		int null = ::open("/dev/null", O_RDWR);
 		::dup2(null, 0);
-		if (!output) {
-			::dup2(null, 1);
-			::dup2(null, 2);
-		}
+		::dup2(null, 1);
+		::dup2(null, 2);
 		sigset_t none;
 		sigemptyset(&none);
 		::sigprocmask(SIG_SETMASK, &none, nullptr);
@@ -147,7 +145,6 @@ Error run_apk(const std::string &action)
 		std::this_thread::sleep_for(std::chrono::seconds(1));
 		return finish(run_wait({"/sbin/reboot"}));
 	}
-	if (image_updates()) return finish(run_image(action));
 	if (action == "offline") {
 		if (auto e = run_offline(); !e.empty()) return finish(e);
 		(void)check_updates(false);

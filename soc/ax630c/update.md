@@ -1,57 +1,47 @@
 # Updating NanoKVM OS on a Pro
 
 > [!WARNING]
-> I tested an update and the return from a version that does not work in an emulator, and power cuts in a separate test. Updates have not run on a real Pro yet.
+> I tested an update of the kernel, the return from one that does not work, and power cuts in an emulator. Updates have not run on a real Pro yet.
 
-An update replaces the whole system: the boot images and the root file system, always as one set. It is installed beside the running system and tried with the next restart. If the new version does not work, the device goes back to the previous one by itself.
+A Pro takes the same updates as the SG2002: signed APK packages, with one OS version for all devices. An update replaces only the packages that changed. See [NanoKVM OS package updates](../../docs/UPDATES.md) for the Updates page, the command line and the channels. The repository of the Pro is `alpine/v3.25/ax630c`, because its packages differ from those of other chips with the same processor architecture.
 
 ## Install an update
 
-Open **Settings → System → Updates**. **Check for updates** looks at the list of the selected channel, **Install updates** downloads and prepares the new version. Without internet access, download `NanoKVM-OS-Pro-<tag>-update.tar` from the release on a computer and choose it with **Install update from file**.
+Open **Settings → System → Updates**. Without internet access, download `NanoKVM-OS-<tag>-ax630c-offline.tar` from the release on a computer and choose it with **Install update from file**. Releases have this file from the second one with the Pro packages on.
 
-The running system stays as it is until you restart the device. The new version then checks itself for up to five minutes: the web interface has to stay up for half a minute, and the network has to work if it worked before. Keep the power connected and do not restart during this time, because a restart before the check has passed counts as a failure. The Updates page says when the device had to go back.
+The server and other services restart by themselves. A new kernel needs a restart of the device, and the page asks for it. After that restart the new kernel checks itself for up to five minutes: the web interface has to stay up for half a minute, and the network has to work if it worked before. Keep the power connected and do not restart during this time, because a restart before the check has passed counts as a failure.
 
-The first update needs a version that already has this updater. Versions up to 5.4.0 Beta 3 do not have it. Install those again with the [migration package](migration.md) or the [slot B installer](slot-b.md).
-
-## What stays and what goes
-
-| | After an update |
-| --- | --- |
-| Settings, accounts, SSH keys, host name, network, `/data` | Kept |
-| Alpine packages you installed and services you enabled | Installed and enabled again after the restart, from the repositories. This needs the network. |
-| Other changes to system files | Gone, because the root file system is new |
-| First stage loader and memory setup (`spl`, `ddrinit`) | Never written |
-
-An update needs about 1.3 GiB of free storage beside `/data`.
+Versions up to 5.4.0 Beta 3 have no packages. Install those again with the [migration package](migration.md) or the [slot B installer](slot-b.md).
 
 ## If something goes wrong
 
 | When | What happens |
 | --- | --- |
-| Power cut before the restart, or before the new version has passed its check | The previous version starts and removes the update. Install it again. |
-| The new version hangs, crashes or does not reach its check | The watchdog restarts the device into the previous version. |
-| The web interface or the network does not come up | The new version restarts into the previous one after five minutes. |
-| Power cut after the check, while the second slot is written | The new version starts and finishes the copy. |
+| Power cut before the restart into the new kernel | The previous kernel starts and prepares the restart again. |
+| The new kernel hangs, crashes or does not reach its check | The watchdog restarts the device into the previous kernel. |
+| The web interface or the network does not come up with the new kernel | The device restarts into the previous kernel after five minutes. |
+| Power cut after the check, while the second slot is written | The new kernel starts and finishes the copy. |
 
-**Beside a stock system** (the [slot B installation](slot-b.md)) NanoKVM OS has only slot B, so an update replaces it there. If the new version does not start, the device ends in the stock system. The previous NanoKVM OS does not come back. Your settings stay on the stock root partition.
+Only the kernel and the boot chain go back. The other packages stay at the new version. The Updates page says when that happened. The first-stage loader and the memory setup (`spl`, `ddrinit`) are never written.
+
+**Beside a stock system** (the [slot B installation](slot-b.md)) NanoKVM OS has only slot B, so a new kernel replaces the old one there. If it does not start, the device ends in the stock system. Your settings stay on the stock root partition.
 
 ## How it works
 
-`rootfs/nkos-slots` does the work, and `bringup/slots.sh` has the copying it shares with the migration.
+The package `nanokvm-kernel` has the boot images and the modules in `/usr/lib/nanokvm/boot`. Its trigger runs `nkos-slots stage` (`rootfs/nkos-slots`). `bringup/slots.sh` has the copying it shares with the migration.
 
-A power-on always starts slot A, and slot A uses `/nkos/rootfs.img`. This pair stays untouched until the new version has proved itself.
+A power-on always starts slot A, which stays as it is until the new kernel has proved itself.
 
-1. The server checks the signature of `SHA256SUMS` in the archive against the release key in `/etc/apk/keys`, then every file against the sums.
-2. `nkos-slots stage` makes the OP-TEE image with `nkos-optee`: the archive has a template without the EIP-130 firmware, which comes from the first stage loader of the device. The result has to match the checksum of the signed image.
-3. The new root file system goes to `/nkos/trial.img`, the boot images to slot B. U-Boot's header goes last and everything is read back. Then the slot register asks for one start of slot B.
-4. `/init` boots `trial.img` in slot B while that file exists. `nkos-boot-ok` leaves the slot unconfirmed, so any reset returns to slot A.
-5. `nkos-slots boot` watches the server and the default route. After that it records `commit`, clears the U-Boot header of slot A, copies slot B over it, renames `trial.img` to `rootfs.img` and writes the header back last. The first stage refuses a slot without the header and starts the other one, so a mix of two versions never runs.
-6. If slot A starts while the record still says `trial`, the update has failed. Slot B becomes a copy of slot A again.
+1. `nkos-slots stage` makes the OP-TEE image with `nkos-optee`: the package has a template without the EIP-130 firmware, which comes from the first-stage loader of the device. The result has to match the checksum of the signed image.
+2. The modules go to `/lib/modules` beside those of the running kernel, and the boot images to slot B. U-Boot's header goes last and everything is read back. Then the slot register asks for one start of slot B.
+3. In slot B `nkos-boot-ok` leaves the slot unconfirmed while the record in `/nkos/update-state` says `trial`, so any reset returns to slot A.
+4. `nkos-slots boot` watches the server and the default route. After that it records `commit`, clears the U-Boot header of slot A, copies slot B over it and writes the header back last. The first stage refuses a slot without the header and starts the other one, so a mix of two versions never runs.
+5. If slot A starts after the trial, the update has failed. Slot B becomes a copy of slot A again.
 
 `nkos-slots status` shows the running slot and the state of an update. The system log has the messages of `nkos-slots`.
 
 ## Building and testing
 
-`build-release.sh` makes `nanokvm-pro-update.tar`, and `scripts/sign-pro-update.py` signs it as `NanoKVM-OS-Pro-<tag>-update.tar`. The Pages workflow lists the newest release with such an archive in `pro/stable.json` and `pro/beta.json`.
+`build-packages.sh` builds the packages with the steps of the SG2002 (`platform/build.sh`). `packages.list` names the files, and `packages/` has the recipes that differ. `build-rootfs.sh` installs the packages in the image, which is only for the installation and the recovery. The [Release workflow](../../docs/RELEASE-NAMING.md) publishes them with every 5.x release.
 
 `tests/test-slots.py` cuts the power at every write of an update, of its completion and of the way back, and checks what the device would start.

@@ -4,7 +4,7 @@ NanoKVM OS uses native APK packages in the writable system root. Routine
 updates preserve settings, user data and independently installed packages;
 flashing a full SD image is a separate operation that replaces the card.
 
-> **NanoKVM Pro owners** — The Pro replaces its whole system at once. See [updating a Pro](../soc/ax630c/update.md).
+> **NanoKVM Pro owners** — The Pro takes the same updates from a repository of its own. See [updating a Pro](../soc/ax630c/update.md).
 
 ## Moving to named OpenRC services
 

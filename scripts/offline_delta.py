@@ -8,18 +8,23 @@ import json
 from pathlib import Path
 import re
 import subprocess
+import sys
 import tarfile
 import tempfile
 
-from addon_packages import ADDONS
+from addon_packages import ADDONS, ARCHES
 from pages_store import a, inventory
-from release_assets import OS_TAG
+from release_assets import OS_TAG, pro_installer_name
 
 RECORD = re.compile(r'([a-z0-9][a-z0-9+_.-]*)=([0-9][A-Za-z0-9+_.~-]*)')
 STATE_FILE = re.compile(r'installed-db[.](?:0|[1-9][0-9]*)')
 MAX_BUNDLE = 256 * 1024 * 1024
 MAX_STATE = 256 * 1024
 KEYS = Path(__file__).resolve().parents[1] / 'firmware/alpine/keys'
+
+
+def bundle_name(tag, chip='riscv64'):
+    return f'NanoKVM-OS-{tag}-' + ('' if chip == 'riscv64' else chip + '-') + 'offline.tar'
 
 
 def packages(data, tag):
@@ -130,6 +135,29 @@ def encode_state(world, records):
     return data
 
 
+def installed_state(root):
+    """What a new image of the Pro starts with (build-rootfs.sh)."""
+    return encode_state((root / 'etc/apk/world').read_text(),
+                        compact_db((root / 'lib/apk/db/installed').read_bytes()))
+
+
+def bootstrap_pro(release):
+    # The slot B installer carries the state of its image as a file.
+    asset = next((item for item in release['assets'] if item['name'] == pro_installer_name(release['tag_name'])), None)
+    if asset is None:
+        return None
+    if not 0 < asset['size'] <= 2 * MAX_BUNDLE:
+        raise ValueError('Invalid Pro installer size')
+    raw = a.checked(release, asset['name'], public_checksums(release), size=asset['size'])
+    with tarfile.open(fileobj=io.BytesIO(raw), mode='r:') as archive:
+        for item in archive:
+            if item.name == 'nanokvm-pro-slot-b/package-state':
+                if not item.isreg() or not 0 < item.size <= MAX_STATE:
+                    raise ValueError('Invalid package state in the Pro installer')
+                return archive.extractfile(item).read()
+    return None
+
+
 def bootstrap(release):
     # The migration archive contains the exact installed riscv64 database and
     # world of the shipped image, including virtual providers from old Alpine
@@ -179,8 +207,8 @@ def alpine_series(version):
     return match[1]
 
 
-def prepare(target, installed, output):
-    minimums = json.loads((KEYS.parent / 'offline-minimums.json').read_text())
+def prepare(target, installed, output, chip='riscv64'):
+    minimums = json.loads((KEYS.parent / 'offline-minimums.json').read_text()) if chip == 'riscv64' else {}
     bases = supported_bases(inventory(), target, minimums.get(target))
     if not bases:
         print(f'{target}: no compatible public baseline; skipping offline delta')
@@ -191,13 +219,16 @@ def prepare(target, installed, output):
     for release in bases:
         tag = release['tag_name']
         assets = {item['name'] for item in release['assets']}
-        filename = f'NanoKVM-OS-{tag}-offline.tar'
+        filename = bundle_name(tag, chip)
         states = []
         if filename in assets:
             with tempfile.TemporaryDirectory() as temp:
                 states = signed_states(release, filename, Path(temp))
         # A clean SD image can have different providers from an upgraded system.
-        if not states or f'nanokvm_{tag[1:]}.tar.gz' in assets:
+        if chip != 'riscv64':
+            if state := bootstrap_pro(release):
+                states.append(state)
+        elif not states or f'nanokvm_{tag[1:]}.tar.gz' in assets:
             states.append(bootstrap(release))
         for state in dict.fromkeys(states):
             records = compact_db(state.split(b'\n\n', 1)[1])
@@ -311,11 +342,16 @@ if __name__ == '__main__':
     prepare_parser.add_argument('target')
     prepare_parser.add_argument('installed', type=Path)
     prepare_parser.add_argument('output', type=Path)
+    prepare_parser.add_argument('--chip', choices=tuple(ARCHES), default='riscv64')
+    state_parser = commands.add_parser('state', help='the package state of a root file system, for the Pro installer')
+    state_parser.add_argument('root', type=Path)
     for command in ('plan', 'finish'):
         commands.add_parser(command).add_argument('directory', type=Path)
     args = parser.parse_args()
     if args.cmd == 'prepare':
-        prepare(args.target, args.installed, args.output)
+        prepare(args.target, args.installed, args.output, args.chip)
+    elif args.cmd == 'state':
+        sys.stdout.buffer.write(installed_state(args.root))
     elif args.cmd == 'plan':
         plan(args.directory)
     else:

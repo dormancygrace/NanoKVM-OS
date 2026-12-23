@@ -10,6 +10,7 @@
 #   fetch      download and verify every input pinned in sources.lock and ../soc/sg2002/sources.lock
 # In the boardbuild directory of an LLVM build (OUTPUT/.llvm-build):
 #   hashes     write OUTPUT/images/SHA256SUMS, the hash of every output
+#   payloads   OUTPUT/payloads, the files of each package (packages.list)
 #   packages   signed APK repository of the OS packages
 #   rootfs     Alpine 3.25 root file system with nanokvm-release
 #   image      SD card image
@@ -412,7 +413,7 @@ esac
 for step in "${steps[@]}"; do
     case $step in
         fetch) log fetch; fetch ;;
-        hashes|packages|rootfs|image|stock-installer|source|clean)
+        hashes|payloads|packages|rootfs|image|stock-installer|source|clean)
             # OUTPUT is the boardbuild directory of soc/sg2002/llvm/build.
             [ -f "$out/.llvm-build" ] || { echo "$step: use the boardbuild directory of soc/sg2002/llvm/build as OUTPUT" >&2; exit 2; }
             if [ "$step" = hashes ]; then hashes; continue; fi

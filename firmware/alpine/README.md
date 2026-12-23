@@ -172,24 +172,23 @@ changes before publication:
   It also needs a tag that contains this release workflow (from the first
   release made with it on), since older trees ignore the computed version.
 
-#### Architecture-specific repositories
+#### Repositories per chip
 
-The last directory before `Packages.adb` selects the APK architecture. SG2002
-uses `riscv64`. Pro (AX630C) reserves `aarch64` on Alpine 3.25, for example
-`stable/alpine/v3.25/aarch64/` and `addons/v3.25/aarch64/`. These directories
-appear only after a matching candidate is published. The original bridge,
-Legacy and the Alpine 3.24 add-on path remain specific to SG2002.
+The last directory before `Packages.adb` selects the chip: `riscv64` for the
+SG2002, which had it first, and `ax630c` for the Pro, for example
+`stable/alpine/v3.25/ax630c/` and `addons/v3.25/ax630c/`. A second chip of the
+same architecture gets its own, because the packages have the same names and
+other contents. Their APK architecture stays that of Alpine (`ARCHES` in
+`scripts/addon_packages.py`). A directory appears once a candidate for it is
+published. The original bridge, Legacy and the Alpine 3.24 add-on path are
+specific to the SG2002.
 
-Existing catalog keys and artifacts default to `riscv64`. A future Pro
-producer must stage with `scripts/pages_store.py --stage DIR --arch aarch64`
-and the normal kind, tag and commit arguments. Use
-`pages-candidate-os-aarch64-<tag>` for a companion OS build at the same
-release tag and commit, or `pages-candidate-aarch64-<addon-tag>` for an add-on.
-The first OS candidate must include every APK in its index. Later candidates
-may reuse unchanged APKs from the same architecture. Separate catalogs of
-installed packages, add-on pins and signed indexes prevent identically named
-packages from crossing architectures. The existing release workflows still
-build SG2002 only.
+Catalog keys and artifacts default to `riscv64`. Stage a Pro candidate with
+`scripts/pages_store.py --stage DIR --arch ax630c` and the normal kind, tag and
+commit arguments, as `pages-candidate-os-ax630c-<tag>` for the OS packages of
+the same release tag and commit, or `pages-candidate-ax630c-<addon-tag>` for an
+add-on. The first OS candidate must include every APK in its index. Later ones
+may reuse unchanged APKs from the same directory.
 
 #### Update channels
 

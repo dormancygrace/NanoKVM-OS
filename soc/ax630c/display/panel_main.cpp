@@ -45,6 +45,11 @@ int event_count;
 // An event was dropped, or the input thread lost its place: what is queued
 // may lack a release, so none of it is acted on.
 bool events_lost;
+// Between panel_batch(true) and (false) events gather here and join the queue
+// together: no frame sees a turn without the press that came with it.
+Event staged[32];
+int staged_count;
+bool staging, staged_lost;
 bool (*button_held)(void);
 bool wake_asked;
 
@@ -264,16 +269,28 @@ void status(panel::Status *s)
 	computer(&s->computer);
 }
 
+// Adds an event to a list as long as the queue; false when it has no room.
+// Of a finger that moves, where it landed and where it is now are kept.
+bool add(Event *list, int *count, const Event &event)
+{
+	const auto moved = [&](int back) {
+		return *count >= back && list[*count - back].kind == Event::TOUCH && list[*count - back].down;
+	};
+	if (event.kind == Event::TOUCH && event.down && moved(1) && moved(2)) list[*count - 1] = event;
+	else if (*count < int(sizeof(events) / sizeof(*events))) list[(*count)++] = event;
+	else return false;
+	return true;
+}
+
 void push(const Event &event)
 {
 	std::lock_guard<std::mutex> guard(lock);
-	const int most = int(sizeof(events) / sizeof(*events));
-	// Of a moving finger only the last place counts.
-	const bool moving = event.kind == Event::TOUCH && event.down && event_count > 0 &&
-			    events[event_count - 1].kind == Event::TOUCH && events[event_count - 1].down;
-	if (moving) events[event_count - 1] = event;
-	else if (event_count < most) events[event_count++] = event;
-	else events_lost = true;
+	if (staging) {
+		// With its batch, or not at all.
+		if (!add(staged, &staged_count, event)) staged_lost = true;
+		return;
+	}
+	if (!add(events, &event_count, event)) events_lost = true;
 	woken.notify_one();
 }
 
@@ -305,10 +322,28 @@ void panel_touch(bool down, int x, int y, uint64_t at)
 	push({Event::TOUCH, 0, down, panel::face_width - 1 - y, x, at});
 }
 
+void panel_batch(bool open)
+{
+	std::lock_guard<std::mutex> guard(lock);
+	if (open) {
+		staging = true;
+		staged_count = 0;
+		staged_lost = false;
+		return;
+	}
+	staging = false;
+	for (int i = 0; i < staged_count && !staged_lost; ++i) staged_lost = !add(events, &event_count, staged[i]);
+	if (staged_lost) events_lost = true;
+	staged_count = 0;
+	woken.notify_one();
+}
+
 void panel_cancel(void)
 {
 	std::lock_guard<std::mutex> guard(lock);
 	events_lost = true;
+	// What the batch held came before the loss.
+	staged_count = 0;
 	woken.notify_one();
 }
 

@@ -390,17 +390,13 @@ jobs:
             mcr.microsoft.com/windows/servercore:ltsc2022 powershell -ExecutionPolicy Bypass -File C:\test\test-console.ps1 C:\setup\setup.exe -NoDesktop
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
 
-      # The terminal's tests on their own: while they start shells, the start
-      # of a thread can take longer on Windows Server 2022 than the other
-      # tests allow for a whole exchange.
       - name: Test NanoKVM OS Agent
         shell: bash
         working-directory: addons/host-sensors/agent
         run: |
           set -euo pipefail
           ./prepare.sh
-          cargo test --locked -- --skip services::terminal
-          cargo test --locked services::terminal -- --test-threads=1
+          cargo test --locked
 
       - uses: actions/upload-artifact@v7
         if: always()

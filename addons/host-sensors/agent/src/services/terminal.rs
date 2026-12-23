@@ -455,12 +455,15 @@ fn spawn(
     events: &EventSink,
 ) -> Result<Session, Box<dyn std::error::Error>> {
     let pair = native_pty_system().openpty(pty_size(size))?;
+    #[allow(unused_mut)]
+    let mut writer = pair.master.take_writer()?;
+    #[cfg(windows)]
+    writer.write_all(CURSOR_ANSWER)?;
     let child = pair.slave.spawn_command(shell_command())?;
     // The slave belongs to the child; holding it here keeps the reader from
     // seeing EOF when the shell exits.
     drop(pair.slave);
     let reader = pair.master.try_clone_reader()?;
-    let writer = pair.master.take_writer()?;
     let named = |role: &str| thread::Builder::new().name(format!("terminal-{session_id}-{role}"));
     let sink = events.clone();
     named("read").spawn(move || read_output(session_id, reader, sink))?;
@@ -479,14 +482,46 @@ fn spawn(
     })
 }
 
+/// The console host of a new pty first asks where the terminal's cursor is,
+/// and starts nothing before the answer. When the pty closes without one, the
+/// host of Windows 10 and Windows Server 2022 waits on for ever and takes a
+/// whole processor core. So the agent answers itself, before anything else:
+/// the KVM's terminal is new and its cursor is at the top.
+#[cfg(any(windows, test))]
+const CURSOR_QUERY: &[u8] = b"\x1b[6n";
+#[cfg(windows)]
+const CURSOR_ANSWER: &[u8] = b"\x1b[1;1R";
+
+/// Takes the host's question out of the first output, so that the KVM's
+/// terminal does not answer it a second time.
+#[cfg(any(windows, test))]
+fn without_cursor_query(mut output: Vec<u8>) -> Vec<u8> {
+    let length = CURSOR_QUERY.len();
+    if let Some(at) = output.windows(length).position(|text| text == CURSOR_QUERY) {
+        output.drain(at..at + length);
+    }
+    output
+}
+
 /// Forwards what the shell prints until the pty closes.
 fn read_output(session_id: u32, mut reader: Box<dyn Read + Send>, sink: EventSink) {
     let mut buffer = vec![0; READ_CHUNK];
+    #[cfg(windows)]
+    let mut first = true;
     loop {
         match reader.read(&mut buffer) {
             Ok(0) | Err(_) => break,
             Ok(n) => {
                 let data = buffer[..n].to_vec();
+                #[cfg(windows)]
+                let data = if std::mem::take(&mut first) {
+                    without_cursor_query(data)
+                } else {
+                    data
+                };
+                if data.is_empty() {
+                    continue;
+                }
                 if !sink.send(Event::Output { session_id, data }) {
                     return;
                 }
@@ -642,12 +677,6 @@ mod tests {
                 status: TerminalOpenStatus::Ok
             }]
         );
-        // The console of Windows Server 2022 can lose what is typed before
-        // the shell is ready, so this types at the prompt as a user does.
-        #[cfg(windows)]
-        wait_for(&mut terminals, |replies| {
-            output(replies).windows(2).any(|text| text == b"> ")
-        });
         let mut replies = Vec::new();
         terminals.handle(
             ControlRecord::TerminalInput {
@@ -667,6 +696,17 @@ mod tests {
         assert!(terminals.sessions.is_empty());
         // Each event the shell's threads queued woke the session's loop.
         assert!(wakes.load(Ordering::Relaxed) > 0);
+    }
+
+    #[test]
+    fn the_console_hosts_question_is_not_forwarded() {
+        for (output, forwarded) in [
+            ("\x1b[6n", ""),
+            ("\x1b[?9001h\x1b[6n\x1b[m", "\x1b[?9001h\x1b[m"),
+            ("PS C:\\> ", "PS C:\\> "),
+        ] {
+            assert_eq!(without_cursor_query(output.into()), forwarded.as_bytes());
+        }
     }
 
     /// A process the shell leaves behind keeps the pty open; the session must

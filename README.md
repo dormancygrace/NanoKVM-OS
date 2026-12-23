@@ -13,6 +13,12 @@
 
 [🚀 Install](#install) · [📖 Documentation](https://dormancygrace.github.io/NanoKVM-OS/docs/) · [📦 Releases](https://github.com/dormancygrace/NanoKVM-OS/releases) · [💬 Discussions](https://github.com/dormancygrace/NanoKVM-OS/discussions) · [Discord](https://discord.gg/xzNUTF53E) · [💚 Sponsor](#-community-funded-hardware)
 
+### [🖥️ Try the new Live Demo](https://dormancygrace.github.io/NanoKVM-OS/docs/demo/)
+
+Sign in with **username** `admin` and **password** `admin`.
+
+Switch between four virtual computers and explore the settings right in your browser. No hardware needed. Reload to start over.
+
 </div>
 
 > [!IMPORTANT]
@@ -28,7 +34,7 @@
 
 NanoKVM OS is independent community firmware for the **NanoKVM Cube, Lite and PCIe**, with beta support for **Pro Desk**. Open a browser on your laptop or phone to enter the BIOS, boot an installer or recover a computer that has lost its network connection. Connect the computer to your NanoKVM over HDMI and USB.
 
-![NanoKVM OS tour showing the overview, light and dark themes, remote console and settings](docs/assets/nanokvm-tour.gif)
+[![Open the NanoKVM OS Live Demo — sign in, switch themes and explore virtual computers](docs/assets/nanokvm-tour.gif)](https://dormancygrace.github.io/NanoKVM-OS/docs/demo/)
 
 <a id="features"></a>
 <a id="comparison"></a>

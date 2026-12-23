@@ -2,6 +2,7 @@
 
 # Generated build output and files owned by their generators.
 dist/
+dist-demo/
 pnpm-lock.yaml
 msw/mockServiceWorker.js
 src/lib/oled/font.ts

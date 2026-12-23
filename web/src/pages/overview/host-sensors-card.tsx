@@ -6,6 +6,7 @@ import { useTranslation } from 'react-i18next';
 import {
   pinnedSensors,
   sensorFill,
+  sensorHardwareLabel,
   sensorKey,
   sensorParts,
   sensorTone,
@@ -21,7 +22,8 @@ const fillClass = { danger: 'bg-danger', warning: 'bg-warning' } as const;
 
 // One reading: its name, its value, how full it is where that has a top,
 // and the part it belongs to.
-const Tile = ({ sensor }: { sensor: HostSensor }) => {
+const Tile = ({ sensor, host }: { sensor: HostSensor; host: string }) => {
+  const hardware = sensorHardwareLabel(sensor.hw, host);
   const { value, unit } = sensorParts(sensor);
   const fill = sensorFill(sensor);
   const tone = sensorTone(sensor);
@@ -54,10 +56,11 @@ const Tile = ({ sensor }: { sensor: HostSensor }) => {
             />
           )}
         </span>
-        {/* Up to three lines: a drive's model is long, and it is what tells two tiles apart. */}
-        <span className="text-fg-muted line-clamp-3 text-[11px] break-words" title={sensor.hw}>
-          {sensor.hw}
-        </span>
+        {hardware && (
+          <span className="text-fg-muted line-clamp-3 text-[11px] break-words" title={hardware}>
+            {hardware}
+          </span>
+        )}
       </dd>
     </div>
   );
@@ -66,7 +69,15 @@ const Tile = ({ sensor }: { sensor: HostSensor }) => {
 // The tiles in even rows, as many a row as the card's width takes, all of one
 // height: the tallest's. Old readings stay, dimmed: the last known state of a
 // computer that went silent.
-const Tiles = ({ sensors, dimmed }: { sensors: HostSensor[]; dimmed: boolean }) => {
+const Tiles = ({
+  sensors,
+  host,
+  dimmed
+}: {
+  sensors: HostSensor[];
+  host: string;
+  dimmed: boolean;
+}) => {
   const list = useRef<HTMLDListElement>(null);
   const [width, setWidth] = useState(0);
   useLayoutEffect(() => {
@@ -87,7 +98,7 @@ const Tiles = ({ sensors, dimmed }: { sensors: HostSensor[]; dimmed: boolean }) 
       }}
     >
       {sensors.map((sensor) => (
-        <Tile key={sensorKey(sensor)} sensor={sensor} />
+        <Tile key={sensorKey(sensor)} sensor={sensor} host={host} />
       ))}
     </dl>
   );
@@ -129,7 +140,7 @@ export const HostSensorsCard = ({
       locked={locked}
       className={className}
     >
-      <Tiles sensors={sensors} dimmed={!fresh} />
+      <Tiles sensors={sensors} host={report.host} dimmed={!fresh} />
     </Card>
   );
 };

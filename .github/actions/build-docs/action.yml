@@ -10,12 +10,21 @@ runs:
       with:
         node-version-file: .nvmrc
         cache: pnpm
-        cache-dependency-path: docs-site/pnpm-lock.yaml
+        cache-dependency-path: |
+          docs-site/pnpm-lock.yaml
+          web/pnpm-lock.yaml
     - shell: bash
       working-directory: docs-site
       run: |
         pnpm install --frozen-lockfile
         DOCS_OUT="$RUNNER_TEMP/docs" pnpm build
+    - name: Build the standalone live demo beside the documentation
+      shell: bash
+      working-directory: web
+      run: |
+        pnpm install --frozen-lockfile
+        pnpm demo:build
+        mv -T dist-demo "$RUNNER_TEMP/docs/demo"
     - uses: actions/upload-artifact@v7
       with:
         name: docs-site

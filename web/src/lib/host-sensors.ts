@@ -120,6 +120,11 @@ export function sensorTone(sensor: HostSensor): 'danger' | 'warning' | undefined
   return undefined;
 }
 
+// Agents can use the computer's name as the hardware label for system-wide readings.
+export function sensorHardwareLabel(hardware: string, host: string): string {
+  return hardware.trim().toLowerCase() === host.trim().toLowerCase() ? '' : hardware;
+}
+
 export type HostSensorGroup = { hardware: string; type: string; sensors: HostSensor[] };
 
 // Readings by the part they belong to: processor and board first, each

@@ -1,5 +1,7 @@
 # NanoKVM Pro slot B candidate
 
+To replace the factory system instead of keeping it in slot A, see [Migrating a NanoKVM Pro](https://github.com/dormancygrace/NanoKVM-OS/blob/main/soc/ax630c/migration.md).
+
 This package is for a first installation from Sipeed's running NanoKVM Pro system in slot A. I installed from factory slot A on an AX630C Pro Desk with LT6911UXC after removing the earlier /nkos installation. I verified the return to A and a second start of B. I have not tested recovery after a power cut. Use a test device with local access. Skip this package on SG2002 boards, a modified partition layout, or a system already using /nkos.
 
 The installer overwrites the five boot components in slot B and creates /nkos on the factory root filesystem. It adds an early systemd service on the factory root filesystem (p17). It preserves the boot partitions of A, SPL, DDR initialization and the partition layout. It reads the EIP-130 firmware from the installed SPL, reconstructs BL32 in RAM and requires a byte-for-byte match with the signed build. A different firmware revision stops installation before writes. The archive contains no SPL or full eMMC image.

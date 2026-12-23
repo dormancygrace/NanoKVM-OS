@@ -1,5 +1,5 @@
 #!/bin/bash
-# Build the Pro installer in the unprivileged release build job.
+# Build the Pro installers in the unprivileged release build job.
 # Usage: NANOKVM_VERSION=v5.4.0 C906_ROOT=... LLVM_ROOT=... build-release.sh OUT
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
@@ -43,3 +43,4 @@ key=$out/boot/sdk/tools/imgsign/private.pem
 "$here/build-rootfs.sh" -o "$out/rootfs" -s "$out/sysroot" -m "$out/kernel/modules" -v "$out/server"
 bash "$here/tools/check-image.sh" "$out/rootfs/rootfs.img" "$out/server" > "$out/image-packages.txt"
 "$here/build-slot-b.sh" "$out/bundle" "$out/boot" "$out/uboot" "$out/kernel" "$out/rootfs"
+"$here/build-migration.sh" "$out/bundle" "$out/bundle/nanokvm-pro-slot-b.tar" "$out/rootfs/rootfs.img" "$NANOKVM_VERSION"

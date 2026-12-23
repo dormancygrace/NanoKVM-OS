@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Alert, Button, Collapse, message, Select, Switch } from 'antd';
 import { useTranslation } from 'react-i18next';
 
+import { playsDirectH265AsVideo } from '@/lib/encoder';
 import {
   BITRATE_AUTO,
   BITRATE_CHOICES,
@@ -252,6 +253,9 @@ export const VideoForm = ({
   }
   const delivered = effectiveFps(draft, caps);
   const mjpeg = draft.transport === 'mjpeg';
+  // Played by a video element, which has no choice of playback.
+  const asVideo =
+    draft.transport === 'direct' && draft.codec === 'h265' && playsDirectH265AsVideo();
 
   return (
     <div className="space-y-6">
@@ -388,7 +392,7 @@ export const VideoForm = ({
                 };
               })}
             />,
-            t('videoSettings.codecHint')
+            t(asVideo ? 'videoSettings.codecAsVideoHint' : 'videoSettings.codecHint')
           )}
       </section>
 
@@ -450,6 +454,7 @@ export const VideoForm = ({
           />
         )}
         {draft.transport === 'direct' &&
+          !asVideo &&
           row(
             t('videoSettings.player'),
             <Select

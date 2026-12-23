@@ -1980,8 +1980,8 @@
           "description": "Připojený počítač uvidí kameru a mikrofon tohoto prohlížeče jako USB kameru (MJPEG nebo H.264, až 1920x1080) a mikrofon (48 kHz, mono)"
         },
         "agent": {
-          "title": "Program v počítači",
-          "description": "Připojení pro program, který sdílí schránku, přijímá soubory a otevírá terminál (Nastavení, Schránka a soubory)"
+          "title": "NanoKVM Agent",
+          "description": "Připojení pro NanoKVM Agent, program v počítači, který sdílí schránku, přijímá soubory, otevírá terminál a posílá senzory"
         }
       },
       "internet": {
@@ -2789,7 +2789,7 @@
       "watchdog": "Hlídač",
       "watchdogAction": "Když počítač zamrzne",
       "watchdogHint": "Hlídač zasáhne, když agent tak dlouho mlčí a počítač už v síti USB neodpovídá. Začne hlídat s první zprávou agenta a přestane, když je počítač vypnut, uspán, restartován nebo znovu připojen, až do další zprávy. Zastavení agenta jej nespustí: počítač stále odpovídá.",
-      "watchdogNetworkOnly": "Hlídač potřebuje režim sítě USB: přes USB serial se NanoKVM nemůže počítače zeptat, zda žije.",
+      "watchdogNetworkOnly": "Hlídač potřebuje režim sítě USB: jen přes síť se NanoKVM může počítače zeptat, zda žije.",
       "watchdogMinutes": "min ticha",
       "watchdogArmed": "Hlídá",
       "watchdogWaiting": "Čeká na zprávu agenta",
@@ -2800,8 +2800,7 @@
         "cycle": "Vypnout a zapnout"
       },
       "title": "Senzory počítače",
-      "about": "Agent nanokvm-sensors v počítači posílá do NanoKVM údaje o počítači (model, firmware, procesor, adresy) a jeho hodnoty: teploty, napětí, otáčky ventilátorů, zátěž, paměť, disky a síť. Zobrazuje je Přehled.",
-      "download": "Stáhnout místo toho",
+      "about": "Co je to za počítač (model, firmware, procesor, adresy) a jeho údaje: teploty, napětí, otáčky ventilátorů, zatížení, paměť, disky a síť. Zobrazuje je přehled.",
       "waiting": "Čeká se na agenta: zatím žádné hlášení.",
       "serialUnavailable": "USB sériový port není součástí USB kompozice.",
       "serialBusy": "Sériový port používá jiná relace.",
@@ -2811,26 +2810,21 @@
       "stale": "Žádná čerstvá data",
       "limited": "Agent běží bez práv správce nebo bez ovladače PawnIO: senzory procesoru a desky mohou chybět.",
       "saveFailed": "Nastavení se nepodařilo uložit.",
-      "connection": "Připojení",
       "modeLabel": "Jak hodnoty přicházejí",
-      "agent": "Agent",
-      "agentHint": "V počítači otevřete pomocný disk NANOKVM, který je vidět vedle virtuální jednotky. Windows: poklepejte na NanoKVM-Sensors-Setup-Windows.exe. Linux: jako root spusťte sh NanoKVM-Sensors-Setup-Linux.sh. Instalace nainstaluje agenta, aktualizuje staršího nebo jej odebere. Ve Windows nabídne instalaci ovladače PawnIO, který potřebují senzory procesoru a desky.",
       "readings": "Hodnoty",
       "offHint": "Zvolte, jak hodnoty přicházejí, a uvidíte je zde.",
       "mode": {
         "off": "Vypnuto",
         "serial": "USB sériový port",
-        "network": "USB síť"
+        "network": "USB síť",
+        "agent": "NanoKVM Agent"
       },
       "choose": "Vybrat hodnoty",
       "save": "Uložit",
       "cancel": "Zrušit",
       "noneShown": "Není vybrána žádná hodnota k zobrazení.",
-      "diskAttached": "Počítač má pomocný disk",
-      "diskStale": "Agent se na pomocném disku objeví po opětovném připojení USB zařízení",
-      "diskMissing": "Pomocný disk chybí: je potřeba virtuální disk v USB kompozici a opětovné připojení USB zařízení",
       "agentVersion": "agent {{version}}",
-      "agentUpdate": "NanoKVM OS obsahuje agenta verze {{version}}. Pro aktualizaci znovu spusťte instalaci senzorů z pomocného disku v počítači.",
+      "agentUpdate": "NanoKVM OS přináší agenta {{version}}: pro aktualizaci spusťte v počítači instalátor z disku NANOKVM znovu.",
       "serialConsole": "Počítač má na tomto portu přihlašovací konzoli (nastavuje ji pomocník sériové konzole), takže jej senzory nemohou používat. Zvolte USB síť.",
       "star": "Zobrazit {{name}} v Přehledu",
       "starred": "V Přehledu",
@@ -2868,22 +2862,22 @@
       "usbOpen": "Režim USB"
     },
     "computerAgent": {
-      "title": "Schránka a soubory",
-      "about": "Malý program v počítači sdílí schránku s touto stránkou, přijímá soubory a otevírá terminál. Vše jde přes USB kabel, počítač nepotřebuje síť.",
-      "usbOff": "USB připojení pro program je vypnuté",
-      "usbOffHint": "Zapněte „Program v počítači“ v režimu USB.",
+      "title": "NanoKVM Agent",
+      "about": "NanoKVM Agent je malý program v počítači. Sdílí schránku s touto stránkou, přijímá soubory, otevírá terminál a posílá údaje ze senzorů počítače. Vše jde přes kabel USB: počítač nepotřebuje síť.",
+      "usbOff": "Připojení USB pro agenta je vypnuté",
+      "usbOffHint": "Zapněte „NanoKVM Agent“ v režimu USB. Senzory fungují i bez něj, přes sériový port USB nebo síť USB.",
       "usbOpen": "Otevřít režim USB",
       "connection": "Připojení",
       "connected": "Připojeno",
-      "waiting": "Čeká se na program",
-      "waitingHint": "Nainstalujte program do počítače a spusťte ho. Po restartu NanoKVM se vrátí asi za půl minuty.",
+      "waiting": "Čeká se na agenta",
+      "waitingHint": "Nainstalujte agenta do počítače, viz níže. Po restartu NanoKVM se vrátí asi za půl minuty.",
       "approval": "Čeká se na schválení v počítači",
-      "approvalHint": "Program se na obrazovce počítače ptá, zda tomuto KVM věřit. Porovnejte otisk níže s tím, který ukazuje, a schvalte ho. Stačí to jednou.",
+      "approvalHint": "Agent se na obrazovce počítače ptá, zda tomuto NanoKVM důvěřovat. Porovnejte otisk níže s tím, který ukazuje, a potvrďte. Stačí jednou.",
       "version": "verze {{version}}",
       "fingerprint": "Otisk tohoto NanoKVM",
-      "program": "Program",
-      "programHint": "IP-KVM OS Services od JetKVM, otevřený program pro Windows, macOS a Linux. NanoKVM mluví jeho protokolem.",
-      "download": "Stáhnout z GitHubu",
+      "program": "Instalace do počítače",
+      "programHint": "Otevřete disk NANOKVM, který počítač vidí vedle virtuální jednotky. Windows: poklepejte na NanoKVM-Agent-Setup-Windows.exe. Linux: v terminálu spusťte sh NanoKVM-Agent-Setup-Linux.sh jako uživatel plochy. Program agenta nainstaluje, starší aktualizuje nebo ho odebere. Ve Windows nabídne ovladač PawnIO, který potřebují senzory procesoru a desky. V Linuxu umí nainstalovat i samotné senzory, pro počítač bez plochy, a přihlašovací konzoli na sériovém portu USB.",
+      "download": "Stáhnout soubor",
       "allowed": "Co smí tato stránka používat",
       "clipboard": {
         "title": "Schránka",
@@ -2896,7 +2890,14 @@
       "terminal": {
         "title": "Terminál počítače",
         "description": "Pro správce, po zadání hesla. Funguje s právy přihlášeného uživatele, i když je obrazovka počítače zamčená, proto je vypnutý, dokud ho nezapnete."
-      }
+      },
+      "diskAttached": "Počítač má disk NANOKVM",
+      "diskStale": "Instalátor se na disku NANOKVM objeví po opětovném připojení zařízení USB",
+      "diskMissing": "Disk NANOKVM chybí: potřebuje virtuální disk v režimu USB a opětovné připojení zařízení USB",
+      "update": "Tento NanoKVM přináší NanoKVM Agent {{version}}: pro aktualizaci spusťte instalátor z disku NANOKVM znovu.",
+      "otherProgram": "V počítači odpovídá jiný program, ne NanoKVM Agent. Senzory neposílá.",
+      "sensorsUsbOff": "Připojení USB pro agenta je vypnuté: zapněte ho v režimu USB, nebo zvolte jiný způsob.",
+      "sensorsWaiting": "Čeká se na připojení NanoKVM Agent. Připojí se, když je v počítači přihlášen uživatel."
     }
   },
   "picoclaw": {

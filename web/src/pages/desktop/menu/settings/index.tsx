@@ -76,7 +76,6 @@ import { PageLoading } from '@/components/ui/page-loading.tsx';
 import { ScrollArea } from '@/components/ui/scroll-area';
 
 import { ComputerAgentPage } from './computer-agent/index.tsx';
-import { HostSensorsPage } from './host-sensors/index.tsx';
 import { builtinMenu, orderMenu, type BuiltinMenuId, type SettingsMenuEntry } from './menu.ts';
 import { SessionActions } from './session-actions.tsx';
 import styles from './sidebar.module.css';
@@ -470,7 +469,6 @@ export const Settings = ({
         ),
         'services-rtsp': <RtspPage />,
         'computer-agent': <ComputerAgentPage />,
-        'services-host-sensors': <HostSensorsPage />,
         'services-notifications': <Notifications />,
         'services-schedule': <ScheduledTasks />,
         'services-lldp': <LldpPage />,

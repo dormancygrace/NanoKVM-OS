@@ -21,7 +21,7 @@ export type LiveStatus = {
   // The host's LEDs are read through ATX. A server from before the two
   // switches omits it: atx switched both there.
   atxLeds?: boolean;
-  // The computer agent (JetKVM's IP-KVM OS Services) over USB. Older servers
+  // NanoKVM Agent on the computer, over USB. Older servers
   // omit it.
   agent?: ComputerAgent;
   // Unknown until a connected power LED can be read. Older servers omit it.

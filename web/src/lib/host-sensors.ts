@@ -34,7 +34,7 @@ export type HostReport = {
 
 // GET /api/vm/host-sensors, as far as the pages that only show it need it.
 export type HostSensorsStatus = {
-  mode: 'off' | 'serial' | 'network';
+  mode: 'off' | 'agent' | 'serial' | 'network';
   status: { report: HostReport | null; transport: string; age: number; stale: boolean };
   view: { overrides: Record<string, boolean>; pinned?: string[] };
 };

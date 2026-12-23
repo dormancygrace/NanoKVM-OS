@@ -1,5 +1,5 @@
-// The computer agent: JetKVM's IP-KVM OS Services on the computer, reached
-// over USB. What it can do now (server-cpp/src/usb/agent.cpp).
+// NanoKVM Agent on the computer, reached over USB. What it can do now
+// (server-cpp/src/usb/agent.cpp).
 export type ComputerAgent = {
   connected: boolean;
   system: '' | 'windows' | 'macos' | 'linux';

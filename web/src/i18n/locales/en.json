@@ -2114,8 +2114,8 @@
           "description": "Present this browser's camera and microphone to the connected computer as a USB camera (MJPEG or H.264, up to 1920x1080) and a microphone (48 kHz mono)"
         },
         "agent": {
-          "title": "Computer agent",
-          "description": "A connection for the program that shares the clipboard, takes files and opens a terminal (Settings, Clipboard and files)"
+          "title": "NanoKVM Agent",
+          "description": "The connection of NanoKVM Agent, the program on the computer that shares the clipboard, takes files, opens a terminal and sends the sensors"
         }
       },
       "storageIdentity": {
@@ -3320,7 +3320,7 @@
       "watchdog": "Watchdog",
       "watchdogAction": "When the computer hangs",
       "watchdogHint": "The watchdog acts when the agent has been silent for this long and the computer no longer answers on the USB network. It starts watching with the agent's first report, and stops when the computer is switched off, asleep, restarted or plugged in again, until the next report. Stopping the agent does not trigger it: the computer still answers.",
-      "watchdogNetworkOnly": "The watchdog needs the USB network mode: over USB serial the NanoKVM cannot ask the computer whether it is alive.",
+      "watchdogNetworkOnly": "The watchdog needs the USB network mode: only over the network can the NanoKVM ask the computer whether it is alive.",
       "watchdogMinutes": "min of silence",
       "watchdogArmed": "Watching",
       "watchdogWaiting": "Waiting for the agent's report",
@@ -3331,8 +3331,7 @@
         "cycle": "Power off and on"
       },
       "title": "Computer sensors",
-      "about": "The nanokvm-sensors agent on the computer sends the NanoKVM what the computer is (model, firmware, processor, addresses) and its readings: temperatures, voltages, fan speeds, load, memory, disks and network. The overview shows them.",
-      "download": "Download instead",
+      "about": "What the computer is (model, firmware, processor, addresses) and its readings: temperatures, voltages, fan speeds, load, memory, disks and network. The overview shows them.",
       "waiting": "Waiting for the agent: no report yet.",
       "serialUnavailable": "USB serial is not part of the USB composition.",
       "serialBusy": "The serial port is held by another session.",
@@ -3342,26 +3341,21 @@
       "stale": "No fresh data",
       "limited": "The agent runs without administrator rights or without the PawnIO driver: processor and board sensors may be missing.",
       "saveFailed": "The setting could not be saved.",
-      "connection": "Connection",
       "modeLabel": "How the readings arrive",
-      "agent": "Agent",
-      "agentHint": "On the computer, open the NANOKVM helper disk, which it sees next to the virtual drive. Windows: double-click NanoKVM-Sensors-Setup-Windows.exe. Linux: as root, run sh NanoKVM-Sensors-Setup-Linux.sh. Either installs the agent, updates an older one or removes it. On Windows it offers to install the PawnIO driver, which processor and board sensors need.",
       "readings": "Readings",
       "offHint": "Choose how the readings arrive to see them here.",
       "mode": {
         "off": "Off",
         "serial": "USB serial",
-        "network": "USB network"
+        "network": "USB network",
+        "agent": "NanoKVM Agent"
       },
       "choose": "Choose readings",
       "save": "Save",
       "cancel": "Cancel",
       "noneShown": "No reading is chosen to be shown.",
-      "diskAttached": "The computer has the helper disk",
-      "diskStale": "The agent appears on the helper disk after the USB devices reconnect",
-      "diskMissing": "No helper disk: it needs the virtual disk in the USB composition and the USB devices reconnected",
       "agentVersion": "agent {{version}}",
-      "agentUpdate": "NanoKVM OS brings agent {{version}}: run the sensors setup from the helper disk on the computer again to update.",
+      "agentUpdate": "NanoKVM OS brings agent {{version}}: run the setup from the NANOKVM disk on the computer again to update.",
       "serialConsole": "The computer has its login console on this port (the serial console helper sets one up), so the sensors cannot use it. Choose USB network.",
       "star": "Show {{name}} on the overview",
       "starred": "On the overview",
@@ -3625,22 +3619,22 @@
       "usbOpen": "USB mode"
     },
     "computerAgent": {
-      "title": "Clipboard and files",
-      "about": "A small program on the computer shares its clipboard with this page, takes files and opens a terminal. Everything goes over the USB cable: the computer needs no network.",
-      "usbOff": "The USB connection for the program is off",
-      "usbOffHint": "Turn on \"Computer agent\" in the USB mode.",
+      "title": "NanoKVM Agent",
+      "about": "NanoKVM Agent is a small program on the computer. It shares the clipboard with this page, takes files, opens a terminal and sends the computer's sensors. Everything goes over the USB cable: the computer needs no network.",
+      "usbOff": "The USB connection for the agent is off",
+      "usbOffHint": "Turn on \"NanoKVM Agent\" in the USB mode. The sensors also work without it, over USB serial or the USB network.",
       "usbOpen": "Open the USB mode",
       "connection": "Connection",
       "connected": "Connected",
-      "waiting": "Waiting for the program",
-      "waitingHint": "Install the program on the computer and start it. After a restart of the NanoKVM it takes about half a minute to come back.",
+      "waiting": "Waiting for the agent",
+      "waitingHint": "Install the agent on the computer, see below. After a restart of the NanoKVM it takes about half a minute to come back.",
       "approval": "Waiting for approval on the computer",
-      "approvalHint": "The program asks on the computer's screen whether to trust this KVM. Compare the fingerprint below with the one it shows and approve it. This is needed once.",
+      "approvalHint": "The agent asks on the computer's screen whether to trust this NanoKVM. Compare the fingerprint below with the one it shows and approve it. This is needed once.",
       "version": "version {{version}}",
       "fingerprint": "Fingerprint of this NanoKVM",
-      "program": "The program",
-      "programHint": "IP-KVM OS Services by JetKVM, an open program for Windows, macOS and Linux. The NanoKVM speaks its protocol.",
-      "download": "Download from GitHub",
+      "program": "Installation on the computer",
+      "programHint": "Open the NANOKVM disk, which the computer sees next to the virtual drive. Windows: double-click NanoKVM-Agent-Setup-Windows.exe. Linux: run sh NanoKVM-Agent-Setup-Linux.sh in a terminal as the user of the desktop. The setup installs the agent, updates an older one or removes it. On Windows it offers the PawnIO driver, which processor and board sensors need. For Linux it can also install the sensors alone, on a computer without a desktop, and a login console on the USB serial port.",
+      "download": "Download instead",
       "allowed": "What this page may use",
       "clipboard": {
         "title": "Clipboard",
@@ -3653,7 +3647,14 @@
       "terminal": {
         "title": "Terminal of the computer",
         "description": "For administrators, after their password. It works with the rights of the signed-in user even while the computer's screen is locked, so it is off until you turn it on."
-      }
+      },
+      "diskAttached": "The computer has the NANOKVM disk",
+      "diskStale": "The setup appears on the NANOKVM disk after the USB devices reconnect",
+      "diskMissing": "No NANOKVM disk: it needs the virtual disk in the USB mode and the USB devices reconnected",
+      "update": "This NanoKVM brings NanoKVM Agent {{version}}: run the setup from the NANOKVM disk again to update.",
+      "otherProgram": "Another program answers on the computer, not NanoKVM Agent. It does not send the sensors.",
+      "sensorsUsbOff": "The USB connection for the agent is off: turn it on in the USB mode, or choose another way.",
+      "sensorsWaiting": "Waiting for NanoKVM Agent to connect. It connects while a user is signed in on the computer."
     }
   },
   "picoclaw": {

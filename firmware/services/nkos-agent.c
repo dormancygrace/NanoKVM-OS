@@ -292,7 +292,7 @@ static enum phase phase(void)
 static void stall(int ep0, const struct usb_ctrlrequest *s)
 {
 	/* the direction the request does not have */
-	uint8_t c;
+	uint8_t c = 0;
 	ssize_t n = s->bRequestType & USB_DIR_IN ? read(ep0, &c, 0) : write(ep0, &c, 0);
 
 	(void)n;

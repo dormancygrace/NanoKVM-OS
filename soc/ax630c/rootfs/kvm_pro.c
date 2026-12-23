@@ -209,6 +209,17 @@ static void requeue(unsigned index)
 	ioctl(cap.fd, VIDIOC_QBUF, &b);
 }
 
+static int64_t monotonic_us(void)
+{
+	struct timespec now;
+
+	clock_gettime(CLOCK_MONOTONIC, &now);
+	return (int64_t)now.tv_sec * 1000000 + now.tv_nsec / 1000;
+}
+
+/* When the frame grab() returned was captured (CLOCK_MONOTONIC, us); 0 unknown. */
+static int64_t grabbed_at;
+
 /* The newest finished frame; older ones go back to the queue. */
 static int grab(void)
 {
@@ -227,6 +238,8 @@ static int grab(void)
 		newest = (b.flags & V4L2_BUF_FLAG_ERROR) || b.index >= cap.count ? -1 : (int)b.index;
 		if (newest < 0 && b.index < cap.count)
 			requeue(b.index);
+		grabbed_at = (b.flags & V4L2_BUF_FLAG_TIMESTAMP_MASK) == V4L2_BUF_FLAG_TIMESTAMP_MONOTONIC
+			? (int64_t)b.timestamp.tv_sec * 1000000 + b.timestamp.tv_usec : 0;
 	}
 	return newest;
 }
@@ -972,6 +985,15 @@ int kvmv_read_mjpeg_tiles_sink(uint16_t width, uint16_t height, uint16_t quality
 	return read_jpeg(width, height, quality, sink, context, true);
 }
 
+/* Of the last video picture; only the thread that reads the video uses them. */
+static int32_t video_capture_us = -1, video_encode_us = -1;
+
+void kvmv_video_times(int32_t *capture_us, int32_t *encode_us)
+{
+	*capture_us = video_capture_us;
+	*encode_us = video_encode_us;
+}
+
 int kvmv_read_video_sink_v3(uint16_t width, uint16_t height, uint8_t codec, uint8_t h264_profile,
 			    uint16_t bitrate, uint8_t fps, kvmv_video_sink sink, uintptr_t context)
 {
@@ -984,10 +1006,13 @@ int kvmv_read_video_sink_v3(uint16_t width, uint16_t height, uint8_t codec, uint
 	if (!result) {
 		output_size(width, height, &w, &h);
 		w &= ~3;
+		int64_t start = monotonic_us(), age = start - grabbed_at;
 		result = hardware(&video, index, codec, w, h, h264_profile, fps ? fps : 60,
 				  bitrate ? bitrate : 8000, 0, sink, context);
 		requeue(index);
 		if (result >= 0) {
+			video_capture_us = grabbed_at && age >= 0 && age < 1000000 ? (int32_t)age : -1;
+			video_encode_us = (int32_t)(monotonic_us() - start);
 			publish("/run/nanokvm/stream_width", w, &published[0]);
 			publish("/run/nanokvm/stream_height", h, &published[1]);
 		}

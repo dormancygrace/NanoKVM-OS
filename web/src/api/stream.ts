@@ -1,8 +1,14 @@
 import { http } from '@/lib/http.ts';
+import type { DeviceTiming } from '@/pages/desktop/screen/delay-meter.ts';
 
 // Never cache this: another viewer may have started or stopped the encoder.
 export function getEncoderState() {
   return http.request<EncoderState>({ method: 'get', url: '/api/stream/state', timeout: 4000 });
+}
+
+// The device's part of the delay, averaged over the last second.
+export function getStreamTiming() {
+  return http.request<DeviceTiming>({ method: 'get', url: '/api/stream/timing', timeout: 4000 });
 }
 
 // enable/disable frame detect

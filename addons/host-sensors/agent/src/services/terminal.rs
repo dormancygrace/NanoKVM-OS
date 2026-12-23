@@ -642,6 +642,12 @@ mod tests {
                 status: TerminalOpenStatus::Ok
             }]
         );
+        // The console of Windows Server 2022 can lose what is typed before
+        // the shell is ready, so this types at the prompt as a user does.
+        #[cfg(windows)]
+        wait_for(&mut terminals, |replies| {
+            output(replies).windows(2).any(|text| text == b"> ")
+        });
         let mut replies = Vec::new();
         terminals.handle(
             ControlRecord::TerminalInput {

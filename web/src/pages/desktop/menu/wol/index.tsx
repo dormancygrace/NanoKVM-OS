@@ -22,6 +22,8 @@ import { keyboardLockAtom } from '@/jotai/keyboard.ts';
 import { MenuItem } from '@/components/menu-item.tsx';
 import { MenuTitle } from '@/components/ui/menu.tsx';
 
+import { LanScan } from './lan-scan.tsx';
+
 interface MacItem {
   name: string;
   mac: string;
@@ -232,6 +234,14 @@ export const Wol = () => {
           </div>
         )}
       </div>
+
+      {isAdmin && (
+        <LanScan
+          networkInterface={networkInterface}
+          listed={macList.map((item) => item.mac)}
+          onAdded={getMacs}
+        />
+      )}
 
       {macList.length > 0 && (
         <List

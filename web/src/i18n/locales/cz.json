@@ -508,7 +508,16 @@
     "save": "Uložit název",
     "name": "Název zařízení",
     "send": "Odeslat probuzení po síti (WoL)",
-    "remove": "Odebrat z historie"
+    "remove": "Odebrat z historie",
+    "scan": {
+      "start": "Najít počítače v síti",
+      "running": "Hledání…",
+      "found": "Odpověděly v síti {{network}}. Přidejte počítač nyní, abyste jej mohli později probudit: vypnutý neodpovídá.",
+      "none": "V síti {{network}} žádný počítač neodpověděl.",
+      "add": "Přidat {{name}} do seznamu",
+      "listed": "V seznamu",
+      "failed": "Hledání selhalo."
+    }
   },
   "download": {
     "title": "Nástroj pro stahování obrazů",

@@ -590,7 +590,32 @@ std::optional<std::string> select_wol_interface(const std::string &requested);
 // The rename and delete of the history (SetMacName, DeleteMac): code and message, 0 on success.
 std::pair<int, std::string> set_wol_mac_name(const std::string &mac, const std::string &name);
 std::pair<int, std::string> delete_wol_mac(const std::string &mac);
+// Adds an address to the history without waking it, or renames it when it is there. An empty name keeps the old one.
+std::pair<int, std::string> add_wol_mac(const std::string &mac, const std::string &name);
 std::string wol_macs_json(int &code, std::string &msg);
+
+// --- computers on the local network (lan_scan.cpp) --------------------------------------------------------------------
+
+struct LanHost {
+	std::string mac;
+	std::vector<std::string> addresses;
+	std::string name;
+};
+struct LanScan {
+	std::string network;  // what was asked: the interface's network, or the /24 around its address in a large one
+	std::vector<LanHost> hosts;
+};
+// Asks every address of the interface's IPv4 network who has it (ARP), then the computers found for their names.
+// Takes a few seconds; one scan at a time. A computer that is off does not answer.
+std::optional<LanScan> scan_lan(const std::string &interface, std::string &error);
+std::string lan_scan_json(const LanScan &scan);
+// The addresses a scan of ip/bits asks (host order), without the network's, its broadcast and the own address.
+std::vector<std::uint32_t> scan_targets(std::uint32_t ip, int bits, std::string &network);
+// The NetBIOS node status question and the computer's name in its answer.
+std::string netbios_status_query(std::uint16_t id);
+std::optional<std::string> netbios_status_name(std::string_view answer);
+// A host's own name out of a DNS name, "" when it has characters no host name has.
+std::string lan_host_name(std::string_view dns_name);
 
 // --- discovery (discovery.go) ---------------------------------------------------------------------------------------
 
@@ -606,6 +631,8 @@ std::string discovery_service(const std::string &proto, int http_port, int https
                               const std::string &redfish_uuid = {});
 // A DNS message's question for name and type (mDNS, unicast answer asked); empty when the name cannot be packed.
 std::string discovery_query(const std::string &name, std::uint16_t type);
+// The first PTR record of a DNS answer: whose it is and what it names.
+std::optional<std::pair<std::string, std::string>> dns_ptr_answer(std::string_view message);
 struct SRV {
 	std::uint16_t priority = 0, weight = 0, port = 0;
 	std::string target;

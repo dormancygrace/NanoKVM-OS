@@ -101,7 +101,7 @@ def alpine_i2c(repo):
 
 
 def build_index(repo, keys, apk='apk', addons_only=False, arch='riscv64'):
-    addon_packages.architecture(arch)
+    apk_arch = addon_packages.ARCHES[addon_packages.architecture(arch)]
     repo, keys = Path(repo).resolve(), Path(keys).resolve()
     def run(*args):
         return subprocess.check_output([apk, '--keys-dir', str(keys), *args], text=True)
@@ -119,7 +119,7 @@ def build_index(repo, keys, apk='apk', addons_only=False, arch='riscv64'):
         # serves a release with the old package name. Seeding it on legacy
         # heads also makes the first transition independent of CDN retention.
         records = assembler.index_records(index)
-        if any(r.get('A', arch) not in (arch, 'noarch') for r in records):
+        if any(r.get('A', apk_arch) not in (apk_arch, 'noarch') for r in records):
             raise ValueError(f'Wrong package architecture in {repo}')
         core = {f"{record['P']}-{record['V']}.apk" for record in records}
         manifest = repo / 'packages.json'
@@ -158,7 +158,7 @@ def build_index(repo, keys, apk='apk', addons_only=False, arch='riscv64'):
     dump = run('--allow-untrusted', 'adbdump', str(pending))
     actual = re.findall(r'^  - name: (.+)\n    version: (.+)$', dump, re.M)
     arches = re.findall(r'^    arch: (.+)$', dump, re.M)
-    if len(arches) != len(actual) or any(value not in (arch, 'noarch') for value in arches):
+    if len(arches) != len(actual) or any(value not in (apk_arch, 'noarch') for value in arches):
         raise ValueError(f'Generated index contains a missing or mismatched architecture: {repo}')
     if sorted(n + '-' + v + '.apk' for n, v in actual) != selected:
         raise ValueError('Generated index differs from selected package inventory')

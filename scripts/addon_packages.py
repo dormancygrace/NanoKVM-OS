@@ -79,12 +79,15 @@ def addon(filename):
     return match[1] if match and filename.endswith('.apk') else None
 
 
-ARCHES = ('riscv64', 'aarch64')
+# The package directories, one per chip, and the APK architecture of the
+# packages in each. The SG2002 keeps the name it had as the only one. Two chips
+# of one architecture have different packages under the same file names.
+ARCHES = {'riscv64': 'riscv64', 'ax630c': 'aarch64'}
 
 
 def architecture(value):
     if value not in ARCHES:
-        raise ValueError(f'Unsupported APK architecture: {value!r}')
+        raise ValueError(f'Unsupported package directory: {value!r}')
     return value
 
 
@@ -173,7 +176,7 @@ def metadata(dump, filename, arch='riscv64'):
         elif section is None:
             refuse(f'an unexpected line: {line.strip()}')
     fields = {key: info[key] for key in ('name', 'version', 'arch') if key in info}
-    if fields != {'name': match[1], 'version': match[2] + '-r' + match[3], 'arch': architecture(arch)}:
+    if fields != {'name': match[1], 'version': match[2] + '-r' + match[3], 'arch': ARCHES[architecture(arch)]}:
         raise ValueError(f'Add-on metadata mismatch: {filename}: {fields}')
     return info
 

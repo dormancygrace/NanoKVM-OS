@@ -105,7 +105,8 @@ jobs:
               done
               for repo in /site/alpine/v*/* /site/*/alpine/v*/*; do
                 arch=$(basename "$repo")
-                case "$arch" in riscv64|aarch64) ;; *) exit 1 ;; esac
+                feed=$arch
+                case "$feed" in riscv64) ;; ax630c) arch=aarch64 ;; *) exit 1 ;; esac
                 branch=$(basename "$(dirname "$repo")")
                 apk --keys-dir /keys verify "$repo/Packages.adb"
                 python3 /scripts/index-apk-repo.py --repo "$repo" --keys /keys
@@ -115,7 +116,7 @@ jobs:
                 mkdir -p "$root/etc/apk/keys" "$root/etc/apk/repositories.d"
                 cp /keys/*.pub "$testkeys/test.pub" "$root/etc/apk/keys/"
                 echo "$repo/Packages.pending.adb" > "$root/etc/apk/repositories"
-                for addonrepo in /site/addons/v*/"$arch"; do
+                for addonrepo in /site/addons/v*/"$feed"; do
                   [ -d "$addonrepo" ] || continue
                   echo "$addonrepo/Packages.pending.adb" >> "$root/etc/apk/repositories.d/nanokvm-addons.list"
                 done

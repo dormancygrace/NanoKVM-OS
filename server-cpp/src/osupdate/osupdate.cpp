@@ -22,6 +22,7 @@
 #include <cstring>
 #include <fcntl.h>
 #include <filesystem>
+#include <iterator>
 #include <set>
 #include <sys/file.h>
 #include <sys/stat.h>
@@ -39,10 +40,13 @@ using gostr::has_suffix;
 using gostr::split;
 using gostr::trim_space;
 
-const std::vector<std::string> core_packages{
-	"nanokvm", "nanokvm-web", "nanokvm-release", "nanokvm-base", "nanokvm-keys", "nanokvm-kernel",
-	"nanokvm-kmod", "nanokvm-firmware", "nanokvm-bootloader", "nanokvm-zlib", "nanokvm-musl",
-	"nanokvm-openssl3", "nanokvm-exfatprogs1", "nanokvm-tpu"};
+const std::vector<std::string> core_packages = [] {
+	std::vector<std::string> names{
+		"nanokvm", "nanokvm-web", "nanokvm-release", "nanokvm-base", "nanokvm-keys", "nanokvm-kernel",
+		"nanokvm-firmware", "nanokvm-zlib", "nanokvm-openssl3"};
+	names.insert(names.end(), std::begin(chip_packages), std::end(chip_packages));
+	return names;
+}();
 
 // ---- Lock and files ----
 
@@ -955,7 +959,7 @@ bool official_feed(std::string_view line, std::string_view path, std::string &br
 	if (i == start) return false;
 	branch = std::string(line.substr(0, i));
 	line.remove_prefix(i);
-	const std::string arch = std::string("/") + alpine_arch;
+	const std::string arch = std::string("/") + package_directory;
 	if (!has_prefix(line, arch)) return false;
 	line.remove_prefix(arch.size());
 	if (has_prefix(line, "/Packages.adb")) line.remove_prefix(13);
@@ -1061,7 +1065,7 @@ Error set_channel(const std::string &channel)
 	if (status.channel == channel) return "";
 	auto lines = split(*data, "\n");
 	lines[static_cast<std::size_t>(i)] = std::string(pages) + (channel == "beta" ? "beta/" : "stable/") +
-	                                     "alpine/" + branch + "/" + alpine_arch + "/Packages.adb";
+	                                     "alpine/" + branch + "/" + package_directory + "/Packages.adb";
 	UpdateNotice cleared;
 	cleared.state = "never";
 	cleared.updates = std::vector<SoftwareUpdate>{};

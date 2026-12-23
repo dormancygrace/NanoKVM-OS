@@ -78,7 +78,7 @@ sha256sum /tmp/image
 dd if=/tmp/image of=/dev/mmcblk0p14 bs=1M conv=fsync
 ```
 
-I tested the shell, its network and reading the partitions on a real Pro, but not writing one. Save the partitions 1 to 16 before the migration if you want this way back. They do not contain the stock root file system: only the `.axp` image brings the whole stock system back.
+I tested the shell, its network, and reading and writing an unused partition on a real Pro. Save the partitions 1 to 16 before the migration if you want this way back. They do not contain the stock root file system: only the `.axp` image brings the whole stock system back.
 
 ## How it works
 

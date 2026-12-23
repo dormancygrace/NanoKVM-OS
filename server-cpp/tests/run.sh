@@ -59,7 +59,7 @@ fi
 
 # The server units the tests reach, as one archive.
 units="ai/agent_acp ai/agent_store ai/files ai/json ai/keys ai/mcp ai/tools api/multipart auth/brute_force auth/jwt auth/password auth/session auth/store auth/totp bmc/config bmc/ipmi bmc/ipmi_sensors bmc/ipmi_sol
-	bmc/redfish bmc/redfish_manager bmc/redfish_tasks bmc/ssdp common/fs common/log common/loop common/oserr common/path common/process common/text config/config config/yaml http/multipart http/router input/control input/hid input/keyboard_routes input/media_keys network/util network/wifi osupdate/osupdate osupdate/offline
+	bmc/redfish bmc/redfish_manager bmc/redfish_tasks bmc/ssdp common/fs common/log common/loop common/oserr common/path common/process common/text config/config config/yaml http/multipart http/router input/control input/hid input/keyboard_routes input/media_keys network/util network/wifi osupdate/osupdate osupdate/offline osupdate/image osupdate/godecode
 	input/ch9329 input/ch9329_proto input/hid_setup kvmswitch/kvmswitch kvmswitch/xh_hk4401 kvmswitch/xh_hk4401_proto storage/download storage/go storage/unpack storage/userdisk system/serial_exchange system/serial_ports system/serial_terminal system/ssh_keys system/tls_x509 usb/gotext usb/host_sensors_core
 	video/edid_profiles"
 # The host runs osupdate_test.cpp against the SG2002 repository fixtures.
@@ -86,6 +86,17 @@ openssl ec -in "$f/explicit.key" -param_enc named_curve -out "$f/named.key" 2>/d
 for form in explicit named; do
 	openssl req -new -x509 -key "$f/$form.key" -subj "/CN=EC example" -days 1 -out "$f/$form.crt" 2>/dev/null
 done
+
+# An update of the Pro, signed as a release is, for osupdate_test.
+pro=$f/pro
+mkdir -p "$pro/keys"
+openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out "$pro/key" 2> /dev/null
+openssl pkey -in "$pro/key" -pubout -out "$pro/keys/nkos-release-ec-test.pub"
+members=(release atf.img dtb.img kernel.img optee.template rootfs rootfs.img.gz uboot.img)
+(cd "$pro" && for m in "${members[@]}"; do echo "$m" > "$m"; done
+	printf 'nanokvm-pro 1\nv5.5.0-beta.2\n' > release
+	sha256sum "${members[@]}" > SHA256SUMS && tar --format=ustar -cf unsigned.tar "${members[@]}" SHA256SUMS)
+python3 "$tests/../../scripts/sign-pro-update.py" "$pro/unsigned.tar" "$pro/key" v5.5.0-beta.2 "$pro/update.tar"
 
 # Packed images for unpack_test: 3 MiB that pack a little, and one whose window does not fit the memory given to it.
 { head -c 1M /dev/urandom; head -c 1M /dev/zero; head -c 1M /dev/urandom; } > "$f/image"

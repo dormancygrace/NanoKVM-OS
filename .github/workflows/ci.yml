@@ -106,6 +106,8 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
       - name: Cut the power during a migration from stock
         run: sudo python3 soc/ax630c/tests/test-migration.py qemu-aarch64 "$RUNNER_TEMP/pro/sysroot/bin/busybox.static"
+      - name: Cut the power during an update
+        run: sudo python3 soc/ax630c/tests/test-slots.py qemu-aarch64 "$RUNNER_TEMP/pro/sysroot/bin/busybox.static"
       - uses: actions/upload-artifact@v7
         with:
           name: pro-migration

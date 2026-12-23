@@ -14,6 +14,7 @@ uses it for the filename and original-installation metadata.
 | Stock migration package | `nanokvm_4.0.0.tar.gz` | `nanokvm_4.0.0.tar.gz` (for `v4.0.0-beta.2`) |
 | [Pro factory installer](../soc/ax630c/slot-b.md) | `5.4.0-pro-beta.tar` | `5.4.0-pro-beta.2.tar` (for `v5.4.0-beta.2`) |
 | [Pro stock migration package](../soc/ax630c/migration.md) | `nanokvm_pro_5.4.0.tar.gz` | `nanokvm_pro_5.4.0-beta.2.tar.gz` |
+| [Pro update](../soc/ax630c/update.md) | `NanoKVM-OS-Pro-v5.4.0-update.tar` | `NanoKVM-OS-Pro-v5.4.0-beta.2-update.tar` |
 
 For a 5.x GitHub Release, select `pro_installer` in the Release workflow.
 This option is independent of the SG2002 image and stock installer. Leave
@@ -23,7 +24,7 @@ This option is independent of the SG2002 image and stock installer. Leave
 `release-test-keys` artifact before creating a draft.
 
 The workflow runs `soc/ax630c/build-release.sh` and includes the finished
-installer and the stock migration package in the public checksums. The stock
+installer, the stock migration package and the signed update in the public checksums. The stock
 updater of the Pro takes only packages whose top directory is
 `nanokvm_pro_<version>`, so the migration package keeps that name. The suffix `pro-beta` describes
 the maturity of the Pro port. Numbered betas keep their sequence number

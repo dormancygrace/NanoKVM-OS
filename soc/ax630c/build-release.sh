@@ -44,3 +44,4 @@ key=$out/boot/sdk/tools/imgsign/private.pem
 bash "$here/tools/check-image.sh" "$out/rootfs/rootfs.img" "$out/server" > "$out/image-packages.txt"
 "$here/build-slot-b.sh" "$out/bundle" "$out/boot" "$out/uboot" "$out/kernel" "$out/rootfs"
 "$here/build-migration.sh" "$out/bundle" "$out/bundle/nanokvm-pro-slot-b.tar" "$out/rootfs/rootfs.img" "$NANOKVM_VERSION"
+"$here/build-update.sh" "$out/bundle" "$out/bundle/nanokvm-pro-slot-b.tar" "$out/boot" "$out/rootfs" "$NANOKVM_VERSION"

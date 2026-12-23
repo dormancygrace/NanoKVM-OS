@@ -17,7 +17,7 @@ inputs:
     description: attach the SD image (it is always built, as a check that the packages install)
     default: 'true'
   pro_installer:
-    description: include the NanoKVM Pro slot B installer and stock migration package
+    description: include the NanoKVM Pro slot B installer, stock migration package and update
     default: 'false'
   offline:
     description: include the offline update archive in public releases
@@ -75,7 +75,8 @@ runs:
         fi
         args=()
         if [ "$PRO_INSTALLER" = true ]; then
-          args+=(--pro-installer "$OUT/release/pro-installer.tar" --pro-migration "$OUT/release/pro-migration.tar.gz")
+          args+=(--pro-installer "$OUT/release/pro-installer.tar" --pro-migration "$OUT/release/pro-migration.tar.gz"
+            --pro-update "$OUT/release/pro-update.signed.tar")
         fi
         python3 scripts/release_assets.py "$a" "$NANOKVM_VERSION" "${args[@]}"
         ls -la "$a/public" "$a/packages"

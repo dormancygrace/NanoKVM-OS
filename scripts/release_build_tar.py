@@ -14,6 +14,7 @@ from pathlib import Path, PurePosixPath
 import tarfile
 
 TREES = ('release/apk', 'release/image', 'release/stock-installer')
+PRO = ('release/pro-installer.tar', 'release/pro-migration.tar.gz', 'release/pro-update.tar')
 FILES = ('release/installed-packages.txt', 'release/installed-licenses.txt')
 
 
@@ -22,7 +23,7 @@ def check(member):
     if not parts or member.name.startswith('/') or '..' in parts:
         raise ValueError(f'Unsafe member name: {member.name!r}')
     name = '/'.join(parts)
-    if name in ('release/pro-installer.tar', 'release/pro-migration.tar.gz') and member.isreg():
+    if name in PRO and member.isreg():
         return
     if not (name == 'release' or name in FILES or name.startswith(tuple(t + '/' for t in TREES))
             or name in TREES):

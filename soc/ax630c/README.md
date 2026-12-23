@@ -12,7 +12,7 @@ from Sipeed's SDK, and a full eMMC image replaces the stock system.
 |---|---|
 | `kernel/` | Patches for the [pinned Linux kernel](../../platform/sources.lock) (applied after `platform/kernel/`) and the kernel `config` |
 | `bringup/` | The bring-up `/init`, its DHCP script, `nkos-migrate`, which finishes a [migration from stock](migration.md), and `initramfs.sh`, which stages the initramfs |
-| `rootfs/` | The services and settings of the root file system image, and `nkos-boot-ok.c` |
+| `rootfs/` | The services and settings of the root file system image, `nkos-boot-ok.c`, and `nkos-slots`, which installs [updates](update.md) |
 | `uboot/` | Patches for U-Boot v2026.10, the board's defconfig among them |
 | `boot/` | Patches for the boot stages (TF-A) |
 | `sources.lock` | The Arm GNU toolchain and the pinned paths of Sipeed's AX620E SDK |
@@ -25,9 +25,10 @@ from Sipeed's SDK, and a full eMMC image replaces the stock system.
 | `build-boot.sh` | Builds the first-stage loader, its DDR-init partition and TF-A |
 | `build-fdl.sh` | Builds the two download agents of the boot ROM's USB download mode |
 | `build-image.sh` | Assembles the full eMMC image and, with the agents, the AXDL bundle |
-| `build-release.sh` | Builds the boot chain, kernel, server, root filesystem, slot B installer and stock migration package for the [Release workflow](../../docs/RELEASE-NAMING.md) |
+| `build-release.sh` | Builds the boot chain, kernel, server, root filesystem, slot B installer, stock migration package and update for the [Release workflow](../../docs/RELEASE-NAMING.md) |
 | `build-slot-b.sh` | Builds the [first-install package](slot-b.md) for the factory system in A |
 | `build-migration.sh` | Builds the [package that replaces the factory system](migration.md) |
+| `build-update.sh` | Builds the [update of an installed NanoKVM OS](update.md) |
 
 ## Kernel
 
@@ -1059,8 +1060,8 @@ SSH directory over `/root/.ssh`. eth0 gets a locally administered address derive
 chip UID, which the first-stage loader leaves in on-chip RAM. The factory
 address lives on the stock root partition, which the image replaces, so the
 DHCP lease is not the stock system's. On the first boot `nkos-data` grows
-the file system to the end of the eMMC. An update writes a new image to
-`/media/stock/nkos`, as on the stock partition.
+the file system to the end of the eMMC. An [update](update.md)
+writes its image beside it as `/nkos/trial.img`.
 
 ### AXDL bundle
 

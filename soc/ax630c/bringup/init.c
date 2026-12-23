@@ -145,6 +145,12 @@
 #define NKOS_CARRIER		PROBE_MNT "/nkos/carrier"
 #define NKOS_MAC		PROBE_MNT "/nkos/state/boot/eth.mac"
 #define NKOS_IMAGE		PROBE_MNT "/nkos/rootfs.img"
+/*
+ * An update's root file system image (rootfs/nkos-slots): slot B runs it, with
+ * the boot images of the same version, until it has replaced NKOS_IMAGE.
+ */
+#define NKOS_TRIAL		PROBE_MNT "/nkos/trial.img"
+#define NKOS_SLOT_B		(1u << 3)
 #define NKOS_NEWROOT		"/newroot"
 #define NKOS_STOCK		"/media/stock"
 /* The system's watchdog daemon must take the watchdog over within this. */
@@ -1609,11 +1615,12 @@ static void nkos_uid_mac(int memfd)
  * booted, with the marker gone and both file systems unmounted; then the
  * bring-up continues and ends in slot A.
  *
- * On a carrier partition (NKOS_CARRIER) there is no slot A to fall back to:
- * the image boots whether or not the marker is there, with the login it has.
+ * On a carrier partition (NKOS_CARRIER) slot A has NanoKVM OS too: the image
+ * boots whether or not the marker is there, with the login it has.
  */
-static void boot_nkos_root(int memfd)
+static void boot_nkos_root(int memfd, volatile uint8_t *chipmode)
 {
+	const char *image = NKOS_IMAGE;
 	struct loop_config lc;
 	char loopdev[32];
 	unsigned maj = 0, min = 0;
@@ -1639,7 +1646,12 @@ static void boot_nkos_root(int memfd)
 		return;
 	}
 	sync();
-	kmsg("openkvm: nkos: booting " NKOS_IMAGE "\n");
+	if (chipmode && (rd32(chipmode + BACKUP0_OFF) & NKOS_SLOT_B) &&
+	    access(NKOS_TRIAL, F_OK) == 0)
+		image = NKOS_TRIAL;
+	snprintf(loopdev, sizeof(loopdev), "%s\n", strrchr(image, '/') + 1);
+	kmsg("openkvm: nkos: booting the image:\n");
+	kmsg(loopdev);
 	if (!carrier)
 		harvest_identity();
 	else if (nkos_saved_mac() != 0)
@@ -1651,7 +1663,7 @@ static void boot_nkos_root(int memfd)
 		close(ctl);
 	snprintf(loopdev, sizeof(loopdev), "/dev/loop%d", n);
 	if (n >= 0) {
-		ifd = open(NKOS_IMAGE, O_RDWR | O_CLOEXEC);
+		ifd = open(image, O_RDWR | O_CLOEXEC);
 		lfd = open(loopdev, O_RDWR | O_CLOEXEC);
 	}
 	memset(&lc, 0, sizeof(lc));
@@ -1876,7 +1888,7 @@ int main(void)
 	 * come back from here.
 	 */
 	if (nkos_migrate(chipmode) == 0)
-		boot_nkos_root(memfd);
+		boot_nkos_root(memfd, chipmode);
 
 	/*
 	 * Milestone 2b (#76): storage. Deliberately AFTER the first stash --

@@ -5,7 +5,7 @@
 
 The package `nanokvm_pro_<version>.tar.gz` replaces Sipeed's system on the eMMC with NanoKVM OS. It rewrites both boot slots and formats the root partition. The result is the [full eMMC image](README.md#full-emmc-image) with your settings, installed from the running stock system without opening the case. To keep the stock system beside NanoKVM OS, use the [slot B installer](slot-b.md) instead.
 
-**There is no way back from the device itself.** Sipeed's `.axp` image returns the stock system through the boot ROM's USB download mode. The USB disk mode of the stock U-Boot is gone after the migration. NanoKVM OS for the Pro has no updater yet, and this package runs only on the stock system.
+**There is no way back from the device itself.** Sipeed's `.axp` image returns the stock system through the boot ROM's USB download mode. The USB disk mode of the stock U-Boot is gone after the migration. This package runs only on the stock system. NanoKVM OS then [updates itself](update.md).
 
 ## What is erased and what stays
 

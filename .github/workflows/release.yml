@@ -39,7 +39,7 @@ on:
         type: boolean
         default: false
       pro_installer:
-        description: 'Include the NanoKVM Pro slot B installer and stock migration package (5.x)'
+        description: 'Include the NanoKVM Pro slot B installer, stock migration package and update (5.x)'
         type: boolean
         default: false
       packages_only:
@@ -69,6 +69,7 @@ on:
       - scripts/release_assets.py
       - scripts/release_build_tar.py
       - scripts/sign-release.sh
+      - scripts/sign-pro-update.py
       - scripts/build-offline-repository.sh
       - scripts/offline_delta.py
       - firmware/alpine/offline-minimums.json
@@ -272,7 +273,8 @@ jobs:
             # Pass the finished archives. Keep the SDK and private build tree here.
             install -m 0644 "$RUNNER_TEMP/pro/bundle/nanokvm-pro-slot-b.tar" "$OUT/release/pro-installer.tar"
             install -m 0644 "$RUNNER_TEMP"/pro/bundle/nanokvm_pro_*.tar.gz "$OUT/release/pro-migration.tar.gz"
-            extra+=(release/pro-installer.tar release/pro-migration.tar.gz)
+            install -m 0644 "$RUNNER_TEMP/pro/bundle/nanokvm-pro-update.tar" "$OUT/release/pro-update.tar"
+            extra+=(release/pro-installer.tar release/pro-migration.tar.gz release/pro-update.tar)
           fi
           # A tar keeps the file modes, which an artifact drops. Transfer only
           # the finished image: image/root contains private runtime files owned

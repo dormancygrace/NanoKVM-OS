@@ -20,10 +20,26 @@
 #include <sys/statvfs.h>
 
 namespace nkos::osupdate {
-namespace {
-
 namespace fs = std::filesystem;
 using Digest = std::unique_ptr<EVP_MD_CTX, decltype(&EVP_MD_CTX_free)>;
+
+namespace {
+
+bool zero(std::string_view data) { return data.find_first_not_of('\0') == data.npos; }
+
+bool tar_number(std::string_view field, std::uint64_t &out)
+{
+	auto first = field.find_first_not_of(' ');
+	if (first == field.npos) return false;
+	field.remove_prefix(first);
+	auto n = field.find_first_not_of("01234567");
+	if (!n || n == field.npos || field.substr(n).find_first_not_of(std::string_view("\0 ", 2)) != field.npos) return false;
+	return std::from_chars(field.data(), field.data() + n, out, 8).ec == std::errc{};
+}
+
+} // namespace
+
+namespace detail {
 
 bool enough_space(const fs::path &where, std::uintmax_t bytes)
 {
@@ -49,17 +65,73 @@ bool verify_signature(const fs::path &keys, const std::string &sums, const std::
 	return false;
 }
 
-bool zero(std::string_view data) { return data.find_first_not_of('\0') == data.npos; }
-
-bool tar_number(std::string_view field, std::uint64_t &out)
+Error next_member(std::ifstream &in, std::uint64_t size, std::string &name, std::uint64_t &length)
 {
-	auto first = field.find_first_not_of(' ');
-	if (first == field.npos) return false;
-	field.remove_prefix(first);
-	auto n = field.find_first_not_of("01234567");
-	if (!n || n == field.npos || field.substr(n).find_first_not_of(std::string_view("\0 ", 2)) != field.npos) return false;
-	return std::from_chars(field.data(), field.data() + n, out, 8).ec == std::errc{};
+	std::array<char, 65536> buf{};
+	std::array<char, 512> header{};
+	name.clear();
+	if (!in.read(header.data(), header.size())) return "incomplete offline release";
+	std::string_view h(header.data(), header.size());
+	if (zero(h)) {
+		// POSIX tar ends with two zero blocks; optional record padding must also be zero.
+		if (!in.read(header.data(), header.size()) || !zero(h)) return "invalid offline archive trailer";
+		while (in.read(buf.data(), buf.size()) || in.gcount()) {
+			if (!zero({buf.data(), static_cast<std::size_t>(in.gcount())})) return "unexpected data after offline archive";
+		}
+		return in.eof() ? "" : "incomplete offline release";
+	}
+	std::uint64_t check = 0;
+	unsigned sum = 0;
+	for (unsigned char c : h) sum += c;
+	for (unsigned char c : h.substr(148, 8)) sum -= c;
+	if (h.substr(257, 8) != std::string_view("ustar\0" "00", 8) || h[156] != '0' ||
+	    !zero(h.substr(157, 100)) || !zero(h.substr(345, 155)) || !tar_number(h.substr(124, 12), length) ||
+	    length == 0 || length > size || !tar_number(h.substr(148, 8), check) || check != sum + 8 * ' ')
+		return "invalid offline archive header";
+	auto name_field = h.substr(0, 100);
+	auto count = name_field.find('\0');
+	if (count == 0 || (count != name_field.npos && !zero(name_field.substr(count)))) return "invalid offline archive filename";
+	name = name_field.substr(0, count);
+	return {};
 }
+
+Error unpack_member(std::ifstream &in, const fs::path &path, std::uint64_t length, std::string &hash)
+{
+	std::array<char, 65536> buf{};
+	Digest digest(EVP_MD_CTX_new(), EVP_MD_CTX_free);
+	if (!digest || EVP_DigestInit_ex(digest.get(), EVP_sha256(), nullptr) != 1) return "cannot initialize SHA-256";
+	std::ofstream out(path, std::ios::binary);
+	for (auto left = length; left;) {
+		auto n = std::min<std::uint64_t>(left, buf.size());
+		if (!in.read(buf.data(), n) || !out.write(buf.data(), n)) return "cannot unpack offline repository";
+		if (EVP_DigestUpdate(digest.get(), buf.data(), n) != 1) return "cannot hash offline package";
+		left -= n;
+	}
+	out.close();
+	unsigned char bytes[32];
+	if (!out || EVP_DigestFinal_ex(digest.get(), bytes, nullptr) != 1) return "cannot finish offline package";
+	static constexpr char hex[] = "0123456789abcdef";
+	hash.clear();
+	for (auto c : bytes) {
+		hash.push_back(hex[c >> 4]);
+		hash.push_back(hex[c & 15]);
+	}
+	return {};
+}
+
+Error skip_padding(std::ifstream &in, std::uint64_t length)
+{
+	std::array<char, 512> buf{};
+	const auto padding = (512 - length % 512) % 512;
+	if (!in.read(buf.data(), padding) || !zero({buf.data(), static_cast<std::size_t>(padding)})) return "invalid offline archive padding";
+	return {};
+}
+
+} // namespace detail
+
+namespace {
+
+using detail::enough_space;
 
 Error extract_repository(const fs::path &bundle, const fs::path &repo, const fs::path &keys, std::string &release)
 {
@@ -70,32 +142,11 @@ Error extract_repository(const fs::path &bundle, const fs::path &repo, const fs:
 	std::ifstream in(bundle, std::ios::binary);
 	std::map<std::string, std::string> hashes;
 	std::string sums, signature;
-	std::array<char, 65536> buf{};
-	std::array<char, 512> header{};
-	bool ended = false;
-	while (in.read(header.data(), header.size())) {
-		std::string_view h(header.data(), header.size());
-		if (zero(h)) {
-			// POSIX tar ends with two zero blocks; optional record padding must also be zero.
-			if (!in.read(header.data(), header.size()) || !zero(h)) return "invalid offline archive trailer";
-			while (in.read(buf.data(), buf.size()) || in.gcount()) {
-				if (!zero({buf.data(), static_cast<std::size_t>(in.gcount())})) return "unexpected data after offline archive";
-			}
-			ended = in.eof();
-			break;
-		}
-		std::uint64_t length = 0, check = 0;
-		unsigned sum = 0;
-		for (unsigned char c : h) sum += c;
-		for (unsigned char c : h.substr(148, 8)) sum -= c;
-		if (h.substr(257, 8) != std::string_view("ustar\0" "00", 8) || h[156] != '0' ||
-		    !zero(h.substr(157, 100)) || !zero(h.substr(345, 155)) || !tar_number(h.substr(124, 12), length) ||
-		    length == 0 || length > size || !tar_number(h.substr(148, 8), check) || check != sum + 8 * ' ')
-			return "invalid offline archive header";
-		auto name_field = h.substr(0, 100);
-		auto count = name_field.find('\0');
-		if (count != name_field.npos && !zero(name_field.substr(count))) return "invalid offline archive filename";
-		std::string name(name_field.substr(0, count));
+	for (;;) {
+		std::string name;
+		std::uint64_t length = 0;
+		if (auto e = detail::next_member(in, size, name, length); !e.empty()) return e;
+		if (name.empty()) break;
 		bool metadata = name == "SHA256SUMS" || name == "SHA256SUMS.sig";
 		if (metadata) {
 			auto &dest = name == "SHA256SUMS" ? sums : signature;
@@ -120,33 +171,15 @@ Error extract_repository(const fs::path &bundle, const fs::path &repo, const fs:
 				}
 			}
 			if (hashes.size() >= 4096 || hashes.contains(name)) return "invalid offline package inventory";
-			Digest digest(EVP_MD_CTX_new(), EVP_MD_CTX_free);
-			if (!digest || EVP_DigestInit_ex(digest.get(), EVP_sha256(), nullptr) != 1) return "cannot initialize SHA-256";
-			std::ofstream out(repo / name, std::ios::binary);
-			for (auto left = length; left;) {
-				auto n = std::min<std::uint64_t>(left, buf.size());
-				if (!in.read(buf.data(), n) || !out.write(buf.data(), n)) return "cannot unpack offline repository";
-				if (EVP_DigestUpdate(digest.get(), buf.data(), n) != 1) return "cannot hash offline package";
-				left -= n;
-			}
-			out.close();
-			unsigned char hash[32];
-			if (!out || EVP_DigestFinal_ex(digest.get(), hash, nullptr) != 1) return "cannot finish offline package";
-			static constexpr char hex[] = "0123456789abcdef";
-			auto &encoded = hashes[name];
-			for (auto c : hash) {
-				encoded.push_back(hex[c >> 4]);
-				encoded.push_back(hex[c & 15]);
-			}
+			if (auto e = detail::unpack_member(in, repo / name, length, hashes[name]); !e.empty()) return e;
 		}
-		auto padding = (512 - length % 512) % 512;
-		if (!in.read(buf.data(), padding) || !zero({buf.data(), static_cast<std::size_t>(padding)})) return "invalid offline archive padding";
+		if (auto e = detail::skip_padding(in, length); !e.empty()) return e;
 	}
-	if (!ended || !hashes.contains("Packages.adb") || !hashes.contains("minimum-version") ||
+	if (!hashes.contains("Packages.adb") || !hashes.contains("minimum-version") ||
 	    !hashes.contains("installed-db") || release.empty()) return "incomplete offline release";
 	std::string expected;
 	for (const auto &[name, hash] : hashes) expected += hash + "  " + name + "\n";
-	if (sums != expected || !verify_signature(keys, sums, signature)) return "offline release checksum or signature verification failed";
+	if (sums != expected || !detail::verify_signature(keys, sums, signature)) return "offline release checksum or signature verification failed";
 	return {};
 }
 
@@ -209,13 +242,13 @@ Error offline_eligibility(const std::string &installed, const std::string &minim
 Error run_offline()
 {
 	struct Cleanup {
-		~Cleanup() { std::error_code ec; fs::remove_all(offline_directory, ec); }
+		~Cleanup() { std::error_code ec; fs::remove_all(offline_directory(), ec); }
 	} cleanup;
-	auto repo = fs::path(offline_directory) / "repo";
+	auto repo = fs::path(offline_directory()) / "repo";
 	if (::mkdir(repo.c_str(), 0700) != 0) return "cannot create the offline package repository";
 	std::string target;
-	if (auto e = extract_repository(offline_bundle, repo, "/etc/apk/keys", target); !e.empty()) return e;
-	if (::unlink(offline_bundle) != 0) return "cannot release offline upload storage";
+	if (auto e = extract_repository(offline_bundle(), repo, "/etc/apk/keys", target); !e.empty()) return e;
+	if (::unlink(offline_bundle().c_str()) != 0) return "cannot release offline upload storage";
 	Error e;
 	auto versions = installed_versions(e);
 	if (!versions) return e;
@@ -263,7 +296,7 @@ Error run_offline()
 		if (parsed.ec != std::errc{} || parsed.ptr != end || bytes > UINT64_MAX - required) return "invalid offline package size";
 		required += bytes;
 	}
-	if (!enough_space(offline_directory, required)) return "not enough system storage for the selected offline packages";
+	if (!enough_space(offline_directory(), required)) return "not enough system storage for the selected offline packages";
 	cmd.args.pop_back();
 	auto r = apkrun::run(cmd);
 	if (!r.ok) return "offline APK transaction failed: " + r.error;

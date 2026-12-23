@@ -258,6 +258,7 @@ add_executable(NanoKVM-Server
   src/osupdate/apkrun.cpp
   src/osupdate/godecode.cpp
   src/osupdate/helper.cpp
+  src/osupdate/image.cpp
   src/osupdate/offline.cpp
   src/osupdate/notice.cpp
   src/osupdate/osupdate.cpp
@@ -462,6 +463,7 @@ add_executable(nkos-update
   src/osupdate/apkrun.cpp
   src/osupdate/godecode.cpp
   src/osupdate/helper.cpp
+  src/osupdate/image.cpp
   src/osupdate/offline.cpp
   src/osupdate/notice.cpp
   src/osupdate/osupdate.cpp

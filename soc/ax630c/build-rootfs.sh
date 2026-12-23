@@ -35,7 +35,7 @@ if [ "${NKOS_ROOTFS_USERNS:-0}" != 1 ]; then
     tarball=$out/dl/${url##*/}
     [ -f "$tarball" ] || curl -fL --retry 3 -o "$tarball" "$url"
     echo "$sha  $tarball" | sha256sum -c --quiet
-    for tool in nkos-boot-ok nkos-shutdown nanokvm_update_edid; do
+    for tool in nkos-boot-ok nkos-optee nkos-shutdown nanokvm_update_edid; do
         clang "${userspace_target[@]}" --sysroot="$sysroot" -static -O2 -Wall -Wextra -Werror \
             -fuse-ld=lld -rtlib=compiler-rt --unwindlib=none -resource-dir="$sysroot/usr/lib/llvm23/lib/clang/23" \
             -o "$out/$tool" "$here/rootfs/$tool.c"
@@ -143,7 +143,10 @@ install -D -m 0755 "$repo/firmware/alpine/compat/nanokvm-import-ssh-config" "$r/
 install -m 0755 "$repo/firmware/alpine/openrc/nanokvm-ssh" "$r/etc/init.d/nanokvm-ssh"
 install -m 0755 "$repo/firmware/alpine/compat/ssh-policy" "$r/usr/libexec/nanokvm/ssh-policy"
 chmod 0755 "$r"/etc/init.d/nkos-*
-install -m 0755 "$out/nkos-boot-ok" "$out/nkos-shutdown" "$out/nanokvm_update_edid" "$r/usr/sbin/"
+install -m 0755 "$out"/{nkos-boot-ok,nkos-optee,nkos-shutdown,nanokvm_update_edid} "$here/rootfs/nkos-slots" "$r/usr/sbin/"
+install -m 0644 "$here/bringup/slots.sh" "$r/usr/libexec/nanokvm/slots.sh"
+# Updates are signed with the release key.
+install -m 0644 "$repo"/firmware/alpine/keys/nkos-release-ec-*.pub "$r/etc/apk/keys/"
 profiles=$r/usr/share/nanokvm/edid
 bash "$repo/platform/build-edid.sh" python3 "$profiles" --pro
 python3 "$here/tools/edid-audio.py" "$profiles"/NanoKVM-monitor-*.bin \
@@ -300,7 +303,7 @@ for s in devfs dmesg sysfs; do ln -s "/etc/init.d/$s" "$r/etc/runlevels/sysinit/
 for s in nkos-state nkos-ssh-state swclock hostname bootmisc sysctl seedrng syslog; do ln -s "/etc/init.d/$s" "$r/etc/runlevels/boot/$s"; done
 # nanokvm-network in default, as on the SG2002: after sysctl (boot), so the
 # interfaces it brings up get the default qdisc of sysctl.d.
-for s in nanokvm-network chronyd nanokvm-ssh nanokvm-mdns nkos-policy nkos-data nkos-boot-ok nkos-watchdog nkos-usb nanokvm-usb-internet nkos-video nkos-npu nkos-server nkos-display crond; do ln -s "/etc/init.d/$s" "$r/etc/runlevels/default/$s"; done
+for s in nanokvm-network chronyd nanokvm-ssh nanokvm-mdns nkos-policy nkos-data nkos-boot-ok nkos-watchdog nkos-slots nkos-usb nanokvm-usb-internet nkos-video nkos-npu nkos-server nkos-display crond; do ln -s "/etc/init.d/$s" "$r/etc/runlevels/default/$s"; done
 for s in killprocs savecache mount-ro; do ln -s "/etc/init.d/$s" "$r/etc/runlevels/shutdown/$s"; done
 for l in "$r"/etc/runlevels/*/*; do
     [ -e "$r/etc/init.d/${l##*/}" ] || { echo "rootfs: no service ${l##*/}" >&2; exit 1; }

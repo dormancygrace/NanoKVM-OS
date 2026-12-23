@@ -1,4 +1,5 @@
 import { http } from '@/lib/http.ts';
+import { getBaseUrl } from '@/lib/service.ts';
 
 // Never cache this: another viewer may have started or stopped the encoder.
 export function getEncoderState() {
@@ -48,4 +49,44 @@ export function getRtsp() {
 
 export function setRtsp(change: { enabled?: boolean; port?: number; newPassword?: boolean }) {
   return http.post<RtspSettings>('/api/stream/rtsp', change);
+}
+
+// The incident recorder (Video > Recorder): the last minutes of the stream in
+// the device's memory. Times are milliseconds since 1970, sizes bytes.
+export type RecorderClip = {
+  id: number;
+  codec: 'h264' | 'h265';
+  width: number;
+  height: number;
+  start: number;
+  end: number;
+  bytes: number;
+};
+
+export type RecorderStatus = {
+  enabled: boolean;
+  held: boolean;
+  state: 'off' | 'recording' | 'waiting' | 'held';
+  error: string;
+  // What the recorder takes on this device, what it may take now, and has.
+  capacity: number;
+  limit: number;
+  used: number;
+  bytes: number;
+  clips: RecorderClip[];
+};
+
+export function getRecorder() {
+  return http.request<RecorderStatus>({ method: 'get', url: '/api/stream/recorder' });
+}
+
+export function setRecorder(change: { enabled?: boolean; held?: boolean; clear?: boolean }) {
+  return http.post<RecorderStatus>('/api/stream/recorder', change);
+}
+
+// last: only that many seconds from the end of the clip; 0 for all of it.
+export function recorderDownloadUrl(clip: number, last: number) {
+  const query = new URLSearchParams({ clip: String(clip) });
+  if (last > 0) query.set('last', String(last));
+  return getBaseUrl('http') + '/api/stream/recorder/download?' + query;
 }

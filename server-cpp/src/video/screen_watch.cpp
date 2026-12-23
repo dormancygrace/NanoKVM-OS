@@ -7,6 +7,7 @@
 #include "notify/gostd.hpp"
 #include "notify/notify.hpp"
 #include "video/hdmi.hpp"
+#include "video/recorder.hpp"
 #include "video/screen_text.hpp"
 #include "video/screen_watch_core.hpp"
 #include "video/videogate.hpp"
@@ -361,7 +362,7 @@ void classify_now(std::function<void(std::optional<Verdict>, std::string)> done,
 void start()
 {
 	if (watch) return;
-	hdmi::set_keep_capture([] { return notify::wants(notify::kind_screen) && available(); });
+	hdmi::add_keep_capture([] { return notify::wants(notify::kind_screen) && available(); });
 	Hooks hooks;
 	hooks.wants = notify::wants;
 	hooks.emit = notify::emit;
@@ -369,7 +370,10 @@ void start()
 	hooks.thumb = thumb;
 	hooks.classify = classify;
 	hooks.viewers = watching_viewers;
-	hooks.begin = videogate::begin;
+	hooks.begin = [] {
+		recorder::give_way();
+		return videogate::begin();
+	};
 	hooks.shot = shot;
 	hooks.read = read;
 	hooks.now = Clock::now;

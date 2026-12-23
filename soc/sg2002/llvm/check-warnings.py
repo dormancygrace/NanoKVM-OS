@@ -13,11 +13,12 @@ EXTRA = {
     "tpu": ("tpu/build/*.log",),
     "server": ("server/out/*.log", "server/out/deps/*.log"),
 }
-# pnpm reports a completed transfer below its speed threshold. Keep the
-# notice in the stage log. Failed requests and package warnings still fail.
-SLOW_TARBALL = re.compile(
-    r"\[WARN\] Tarball download average speed [\d.]+ [KMGT]?i?B/s "
+# pnpm reports a slow download or request that finished. Keep the notice in the
+# stage log. Failed requests and package warnings still fail.
+SLOW_NETWORK = re.compile(
+    r"\[WARN\] (?:Tarball download average speed [\d.]+ [KMGT]?i?B/s "
     r"\(size [\d.]+ [KMGT]?i?B\) is below [\d.]+ [KMGT]?i?B/s: https?://\S+ \(GET\)"
+    r"|Request took \d+ms: https?://\S+)"
 )
 DIAGNOSTIC = re.compile(
     r"\bError \d+ \(ignored\)|\b\w+Warning:|"
@@ -44,7 +45,7 @@ def check(root, steps):
         with path.open(errors="replace") as log:
             for line_no, line in enumerate(log, 1):
                 message = COLOR.sub("", line).strip()
-                if path == root / "webui.log" and SLOW_TARBALL.fullmatch(message):
+                if path == root / "webui.log" and SLOW_NETWORK.fullmatch(message):
                     continue
                 if DIAGNOSTIC.search(message):
                     print(f"{path.relative_to(root)}:{line_no}: {line.rstrip()}", file=sys.stderr)

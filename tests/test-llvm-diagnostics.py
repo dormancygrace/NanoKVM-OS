@@ -33,19 +33,22 @@ class Diagnostics(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, 'Missing server'):
             check(self.root, ['server'])
 
-    def test_slow_download_is_specific_to_webui(self):
-        notice = ('[WARN] Tarball download average speed 38 KiB/s (size 49 KiB) '
-                  'is below 50 KiB/s: https://registry.npmjs.org/json5/-/json5-2.2.3.tgz (GET)\n')
+    def test_slow_network_is_specific_to_webui(self):
+        notices = ('[WARN] Tarball download average speed 38 KiB/s (size 49 KiB) '
+                   'is below 50 KiB/s: https://registry.npmjs.org/json5/-/json5-2.2.3.tgz (GET)\n',
+                   '[WARN] Request took 10013ms: https://registry.npmjs.org/@typescript-eslint%2Ftypescript-estree\n')
         web = self.root / 'webui.log'
-        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
-            web.write_text(notice)
-            check(self.root, ['webui'])
-            self.log.write_text(notice)
-            with self.assertRaises(SystemExit):
-                check(self.root, ['server'])
-            web.write_text(notice + '[WARN] lockfile mismatch\n')
-            with self.assertRaises(SystemExit):
+        for notice in notices:
+            with (self.subTest(notice=notice), contextlib.redirect_stdout(io.StringIO()),
+                  contextlib.redirect_stderr(io.StringIO())):
+                web.write_text(notice)
                 check(self.root, ['webui'])
+                self.log.write_text(notice)
+                with self.assertRaises(SystemExit):
+                    check(self.root, ['server'])
+                web.write_text(notice + '[WARN] lockfile mismatch\n')
+                with self.assertRaises(SystemExit):
+                    check(self.root, ['webui'])
 
     def test_nested_diagnostic(self):
         for message in ('Warning: missing parameter', '\033[32mwarning:\033[0m old profile',

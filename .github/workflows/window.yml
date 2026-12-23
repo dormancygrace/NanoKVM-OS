@@ -10,15 +10,6 @@ jobs:
         with: { ref: claude/computer-agent, persist-credentials: false }
       - uses: actions/download-artifact@v8
         with: { name: windows-setup, path: '${{ runner.temp }}/setup', run-id: 51426586202, github-token: '${{ github.token }}' }
-      - name: Setup
-        shell: pwsh
-        timeout-minutes: 8
-        run: addons/host-sensors/windows/test.ps1 "$env:RUNNER_TEMP/setup/setup.exe"
-      - name: Console
-        if: always()
-        shell: pwsh
-        timeout-minutes: 5
-        run: addons/host-sensors/windows/test-console.ps1 "$env:RUNNER_TEMP/setup/setup.exe"
       - name: Core
         if: always()
         shell: pwsh

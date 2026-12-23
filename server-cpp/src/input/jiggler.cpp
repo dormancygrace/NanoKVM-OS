@@ -26,7 +26,7 @@ namespace {
 using namespace std::chrono_literals;
 using Clock = std::chrono::steady_clock;
 
-constexpr const char *config_file = "/etc/kvm/mouse-jiggler";
+constexpr const char *config_file = "/etc/nkos/mouse-jiggler";
 constexpr auto interval = 15s;
 constexpr auto move_time = 100ms;
 

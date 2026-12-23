@@ -53,7 +53,7 @@
 #define vi_height_path          "/run/nanokvm/height"
 #define rejected_input_path     "/run/nanokvm/rejected_input"
 #define rejected_input_tmp_path "/run/nanokvm/rejected_input.tmp"
-#define hdmi_mode_path          "/etc/kvm/hdmi_mode"
+#define hdmi_mode_path          "/etc/nkos/hdmi_mode"
 #define hdmi_signal_file_path   "/run/nanokvm/state"
 #define vi_state_publish_interval_ms 10000U
 #define vi_detection_active_poll_ms 10U
@@ -816,7 +816,7 @@ void get_hdmi_version()
 {
 	char RW_Data[3];
     system("/usr/libexec/nanokvm/hardware get_hdmi_version");
-	if(nanokvm::read_small_file("/etc/kvm/hdmi_version", RW_Data, sizeof(RW_Data)) > 0){
+	if(nanokvm::read_small_file("/var/lib/nanokvm/device/hdmi_version", RW_Data, sizeof(RW_Data)) > 0){
         if(RW_Data[0] == 'u'){
             // 6911uxc; hardware publishes "ux"
             kvmv_cfg.hdmi_version = 1;
@@ -857,7 +857,7 @@ void* vi_subsystem_detection(void *)
     const auto receiver_kind = nanokvm::receiver_kind(kvmv_cfg.hdmi_version);
     char board[2] = {};
     const bool source_detect = receiver_kind == nanokvm::ReceiverKind::D &&
-        nanokvm::read_small_file("/etc/kvm/hw", board, sizeof(board)) > 0 && board[0] != 'p';
+        nanokvm::read_small_file("/var/lib/nanokvm/device/hw", board, sizeof(board)) > 0 && board[0] != 'p';
     nanokvm::HdmiEvents<> events;
     bool gpio_announced = false, previous_gpio_active = false;
     int previous_gpio_error = 0;
@@ -2355,7 +2355,7 @@ static void load_hdmi_board()
     if(kvmv_cfg.hw_version == 0){
 
 	    char RW_Data[2];
-        if(nanokvm::read_small_file("/etc/kvm/hw", RW_Data, sizeof(RW_Data)) >= 0){
+        if(nanokvm::read_small_file("/var/lib/nanokvm/device/hw", RW_Data, sizeof(RW_Data)) >= 0){
             switch(RW_Data[0]){
                 case 'a':
                 case 'b':

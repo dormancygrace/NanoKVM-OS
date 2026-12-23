@@ -211,7 +211,7 @@ std::optional<Status> read_status()
 	std::int64_t auto_mib = zram_auto_mib(c);
 	if (auto_mib != 0) s.zram.autoMiB = auto_mib;
 	s.zram.autoSize = zram_auto_default();
-	std::istringstream conf(read("/etc/kvm/memory.conf").value_or(""));
+	std::istringstream conf(read("/etc/nkos/memory.conf").value_or(""));
 	for (std::string line; std::getline(conf, line);) {
 		auto eq = line.find('=');
 		if (eq == std::string::npos) continue;

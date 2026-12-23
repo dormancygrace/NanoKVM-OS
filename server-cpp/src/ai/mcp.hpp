@@ -1,7 +1,7 @@
 #pragma once
 
 // The MCP server of the Go server's router/mcp.go and service/mcp: POST /api/mcp speaks MCP (JSON-RPC 2.0 over the
-// streamable HTTP transport, stateless, JSON answers) to external AI clients with the API key of /etc/kvm/mcp.json,
+// streamable HTTP transport, stateless, JSON answers) to external AI clients with the API key of /etc/nkos/mcp.json,
 // while the AI control mode is mcp. Its tools type, press keys, move, click, drag and scroll the mouse, take
 // screenshots, read the screen text and the host's state, and, while the administrator allows host control, press
 // the power button, press the host's Power, Sleep and Wake Up keys, change the virtual disk's medium and send
@@ -31,9 +31,9 @@
 
 namespace nkos::ai::mcp {
 
-// --- /etc/kvm/mcp.json ---
+// --- /etc/nkos/mcp.json ---
 
-inline std::string config_file = "/etc/kvm/mcp.json";
+inline std::string config_file = "/etc/nkos/mcp.json";
 
 struct Config {
 	std::string api_key;

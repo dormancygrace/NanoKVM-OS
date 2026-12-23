@@ -2,7 +2,7 @@
 
 # The USB gadget settings: on the root file system since the flags left the
 # FAT boot partition (usb-flags-migrate).
-conf=/etc/kvm/usb
+conf=/etc/nkos/usb
 # During a live package transaction the old server still uses /boot. Its
 # replacement activates the new directory after the old process has stopped.
 [ -e "$conf/.layout-v1" ] || conf=/boot
@@ -473,7 +473,7 @@ start_usb_dev(){
             if [ -f /var/lib/nanokvm/helper-disk.img ]
             then
                     _helper=/var/lib/nanokvm/helper-disk.img
-                    case "$(head -n 1 /etc/kvm/host-sensors 2>/dev/null)" in
+                    case "$(head -n 1 /etc/nkos/host-sensors 2>/dev/null)" in
                         serial|network) _helper_wanted=1 ;;
                     esac
             fi

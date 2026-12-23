@@ -77,8 +77,8 @@ hardware steps (configuration, identity, receiver detection) and the media
 modules do not stop them: if one fails, the board warns and the server
 still starts, without video if need be, so settings, updates, ATX power and
 the keyboard and mouse stay reachable. The receiver model is probed once
-per chip and kept (`/etc/kvm/hdmi_version`, with the chip UID in
-`/etc/kvm/hdmi_uid`); a boot does not touch I2C4 for it again, and
+per chip and kept (`/var/lib/nanokvm/device/hdmi_version`, with the chip UID in
+`/var/lib/nanokvm/device/hdmi_uid`); a boot does not touch I2C4 for it again, and
 `/usr/libexec/nanokvm/hardware re-detect` probes it anew. The hardware watchdog needs only
 the storage setup: its daemon feeds it on its own timer, so a failed
 application does not turn into a reboot loop.
@@ -200,7 +200,7 @@ compare `images/opensbi/fw_dynamic.bin`) and check the console for
 After the transaction its trigger (`/usr/libexec/nanokvm/activate-bootloader`):
 
 1. does nothing when `/boot/fip.bin` already has the package's SHA-256, when
-   `/etc/kvm/bootloader-update.disabled` exists, or during image assembly;
+   `/etc/nkos/bootloader-update.disabled` exists, or during image assembly;
    it refuses while recovery is active (`/boot/rec`);
 2. writes `/boot/fip.new`, flushes it and checks its SHA-256 as read from the
    card (direct I/O, not the page cache); on a mismatch it removes it and

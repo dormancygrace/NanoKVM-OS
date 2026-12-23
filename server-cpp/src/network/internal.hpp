@@ -27,14 +27,14 @@ namespace nkos::network {
 struct Paths {
 	// wifi.go
 	std::string ap_mode_file = "/run/nanokvm-wifiap";
-	std::string wifi_ssid = "/etc/kvm/wifi.ssid";
-	std::string wifi_pass = "/etc/kvm/wifi.pass";
+	std::string wifi_ssid = "/etc/nkos/wifi.ssid";
+	std::string wifi_pass = "/etc/nkos/wifi.pass";
 	std::string wifi_connect = "/kvmapp/kvm/wifi_try_connect";
 	std::string ap_pass_file = "/kvmapp/kvm/ap.pass";
 	std::string wlan0 = "/sys/class/net/wlan0";
-	std::string etc_kvm = "/etc/kvm";
+	std::string etc_kvm = "/etc/nkos";
 	// wifi_ap.go
-	std::string wifi_ap_prefix = "/etc/kvm/wifi.ap";
+	std::string wifi_ap_prefix = "/etc/nkos/wifi.ap";
 	std::string wifi_ap_running = "/run/nanokvm-wifi/ap-user";
 	std::string wifi_ap_band_in_use = "/run/nanokvm-wifi/ap-band";
 	std::string wifi_ap_leases = "/run/nanokvm-wifi/udhcpd.leases";
@@ -45,7 +45,7 @@ struct Paths {
 	std::string regulatory_db = "/lib/firmware/regulatory.db";
 	// trial.go
 	std::string trial_file = "/boot/net-trial.json";
-	std::string firewall_file = "/etc/kvm/firewall.json";
+	std::string firewall_file = "/etc/nkos/firewall.json";
 	std::string avahi_pid = "/run/avahi-daemon/pid";
 	std::string etc_hostname = "/etc/hostname";
 	// ethernet.go
@@ -59,9 +59,9 @@ struct Paths {
 	std::string ethernet_speed = "/sys/class/net/eth0/speed";
 	std::string ethernet_duplex = "/sys/class/net/eth0/duplex";
 	// dns.go
-	std::string dns_config_dir = "/etc/kvm/network";
-	std::string dns_mode_file = "/etc/kvm/network/dns.mode";
-	std::string dns_servers_file = "/etc/kvm/network/dns.servers";
+	std::string dns_config_dir = "/etc/nkos/network";
+	std::string dns_mode_file = "/etc/nkos/network/dns.mode";
+	std::string dns_servers_file = "/etc/nkos/network/dns.servers";
 	std::string boot_resolv = "/boot/resolv.conf";
 	std::string boot_resolv_backup = "/boot/resolv.conf.manual.bak";
 	std::string dhcp_resolv = "/etc/resolv.conf.dhcp";
@@ -73,28 +73,28 @@ struct Paths {
 	std::string legacy_hook_dir = "/usr/share/udhcpc/default.script.d";
 	std::string udhcpc_conf = "/etc/udhcpc/udhcpc.conf";
 	// ipv6.go
-	std::string ipv6_config = "/etc/kvm/network/ipv6";
+	std::string ipv6_config = "/etc/nkos/network/ipv6";
 	// The additional addresses, apart so that earlier releases still read ipv6_config: "eth0=fd00::10/64" lines.
-	std::string ipv6_extra_config = "/etc/kvm/network/ipv6-extra";
+	std::string ipv6_extra_config = "/etc/nkos/network/ipv6-extra";
 	std::string ipv6_if_inet6 = "/proc/net/if_inet6";
 	std::string ipv6_sysctl_root = "/proc/sys/net/ipv6/conf";
 	std::string ipv6_run_dir = "/run";
 	std::string temp_dir = "/tmp";
 	// gateway.go, gateway_check.go
-	std::string gateway_preference = "/etc/kvm/network/gateway.preferred";
+	std::string gateway_preference = "/etc/nkos/network/gateway.preferred";
 	std::string gateway_route_table = "/proc/net/route";
-	std::string gateway_check_file = "/etc/kvm/network/gateway.check";
+	std::string gateway_check_file = "/etc/nkos/network/gateway.check";
 	std::string gateway_demoted_dir = "/run/nanokvm/gateway-demoted";
 	std::string gateway_sys_net = "/sys/class/net";
 	std::string gateway_proc_dir = "/proc";
 	std::string gateway_dhcp_pid_file = "/run/udhcpc.eth0.pid";
 	// wol.go
-	std::string wol_mac_file = "/etc/kvm/cache/wol";
+	std::string wol_mac_file = "/etc/nkos/cache/wol";
 	std::string wol_sys_class_net = "/sys/class/net";
 	// discovery.go
 	std::string discovery_file = "/etc/avahi/services/nanokvm.service";
 	// config/webrtc.go: the server configuration the WebRTC servers are kept in
-	std::string server_yaml = "/etc/kvm/server.yaml";
+	std::string server_yaml = "/etc/nkos/server.yaml";
 };
 extern Paths paths;
 
@@ -331,7 +331,7 @@ std::string wifi_country_json(const std::string &country, const std::string &act
 
 // --- Wi-Fi 5 / Wi-Fi 6 of the AIC8801 and AIC8800D80 ---------------------------------------------------------------
 // Wi-Fi 5 defaults on for both chips. Wi-Fi 6 defaults off on the AIC8801 and on for the D80. wifi-driver reads
-// wifi.vht and wifi.he in /etc/kvm when loading the driver.
+// wifi.vht and wifi.he in /etc/nkos when loading the driver.
 
 struct WifiStandards {
 	bool wifi5 = false, wifi6 = false;

@@ -33,12 +33,12 @@ namespace {
 using namespace std::chrono_literals;
 
 constexpr const char *policy = "/sys/devices/system/cpu/cpufreq/policy0";
-constexpr const char *preference_file = "/etc/kvm/cpufreq";
+constexpr const char *preference_file = "/etc/nkos/cpufreq";
 constexpr const char *runtime_file = "/run/nanokvm-cpufreq";
 constexpr const char *thermal_root = "/sys/class/thermal";
-constexpr const char *boot_flag = "/etc/kvm/cpufreq.boot";
-constexpr const char *boot_pending = "/etc/kvm/cpufreq.boot-pending";
-constexpr const char *boot_failed = "/etc/kvm/cpufreq.boot-failed";
+constexpr const char *boot_flag = "/etc/nkos/cpufreq.boot";
+constexpr const char *boot_pending = "/var/lib/nanokvm/device/cpufreq.boot-pending";
+constexpr const char *boot_failed = "/var/lib/nanokvm/device/cpufreq.boot-failed";
 constexpr auto boot_settle = std::chrono::minutes(2);
 
 std::mutex mutex;

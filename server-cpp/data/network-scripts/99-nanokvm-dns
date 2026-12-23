@@ -6,7 +6,7 @@ ACTION="${1:-$(basename "$(dirname "$0")")}"
 ACTION="${ACTION#post-}"
 CACHE="/etc/resolv.conf.dhcp"
 ACTIVE="/etc/resolv.conf"
-MODE="/etc/kvm/network/dns.mode"
+MODE="/etc/nkos/network/dns.mode"
 BOOT="/boot/resolv.conf"
 
 [ "$ACTION" = "bound" ] || [ "$ACTION" = "renew" ] || exit 0

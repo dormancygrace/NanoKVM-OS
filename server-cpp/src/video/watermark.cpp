@@ -55,8 +55,8 @@ struct Target {
 	std::atomic<bool> active{false}, active_known{false};
 	std::atomic<std::uint64_t> changes{0};
 };
-Target hdmi{"/etc/kvm/watermark.json", "watermark", kvmv_set_watermark, kvmv_watermark_missing};
-Target camera{"/etc/kvm/camera_watermark.json", "camera watermark", kvmv_set_camera_watermark,
+Target hdmi{"/etc/nkos/watermark.json", "watermark", kvmv_set_watermark, kvmv_watermark_missing};
+Target camera{"/etc/nkos/camera_watermark.json", "camera watermark", kvmv_set_camera_watermark,
               kvmv_camera_watermark_missing};
 
 struct Block {

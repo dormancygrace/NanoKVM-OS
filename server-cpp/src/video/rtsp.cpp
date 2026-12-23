@@ -59,7 +59,7 @@ namespace {
 
 using namespace std::chrono_literals;
 
-const std::string settings_file = "/etc/kvm/rtsp.json";
+const std::string settings_file = "/etc/nkos/rtsp.json";
 constexpr const char *stream_name = "stream";
 constexpr const char *camera_name = "camera";
 constexpr const char *username = "stream";

@@ -287,7 +287,7 @@ bool interface_enabled(const std::string &name)
 {
 	struct stat st{};
 	if (name == "eth0" || name.starts_with("eth0.")) return ::stat("/boot/eth.disabled", &st) != 0;
-	if (name == "wlan0") return ::stat("/etc/kvm/wifi.disabled", &st) != 0;
+	if (name == "wlan0") return ::stat("/etc/nkos/wifi.disabled", &st) != 0;
 	return true;
 }
 

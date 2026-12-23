@@ -645,8 +645,8 @@ a rollback on failure. The server can run without the USB gadget.
 - `nkos-usb` runs the USB gadget script of the SG2002 system
   (`kvmapp/system/init.d/usb-gadget`, also `/usr/libexec/nanokvm/usb-gadget`, where the
   server runs it when the USB settings change; the settings live in
-  `/etc/kvm/usb`, which the image marks for the server with
-  `/usr/share/nanokvm/usb-flags-layout` and `/etc/kvm/usb/.layout-v1`). The default composition is keyboard, mouse and touch
+  `/etc/nkos/usb`, which the image marks for the server with
+  `/usr/share/nanokvm/usb-flags-layout` and `/etc/nkos/usb/.layout-v1`). The default composition is keyboard, mouse and touch
   panel, on the DWC3 controller in device mode.
 
   **Settings → USB** selects the role of the HID port. The kernel starts
@@ -697,7 +697,7 @@ a rollback on failure. The server can run without the USB gadget.
   audio menu says that the computer is not sending sound over HDMI.
   The audio menu offers HDMI independently of the USB gadget.
   **Settings → Computer → Sound → HDMI audio** turns it off
-  (`/etc/kvm/hdmi_audio_disable`). HDMI uses a separate WebRTC connection
+  (`/etc/nkos/hdmi_audio_disable`). HDMI uses a separate WebRTC connection
   and shares its capture process across listeners.
   In Chrome on Pro Desk with LT6911UXC, the two tones from a 48, 44.1 and
   32 kHz source arrived at 750 and 1125 Hz with 50 packets per second and
@@ -737,19 +737,20 @@ BitTorrent helper for disk images.
 
 The device's settings outlive an image install: `nkos-state`, first in the
 boot runlevel, keeps them in `/media/stock/nkos/state` (mode 0700) on the
-stock system's partition. The directories the server and the scripts write
-(`/etc/kvm`, `/kvmapp/kvm`, `/boot`, `/var/lib/nanokvm`, and the Tailscale,
-ZeroTier, NetBird and RustDesk ones) are bound from there, after the files
-the image has and the state does not are copied in. Single files under
-`/etc` (host name, hosts, time zone, chrony, machine-id, SSH host keys) are
-copied in at boot and saved at shutdown, because a bind would fail the
-rename that replaces them; a change to them is lost when the power goes
-before a clean shutdown. As the SG2002's `board-config` does,
-`nkos-state` also imports `/boot/sshd_config` and the manual DNS servers in
-`/boot/resolv.conf` into `/etc`. The root password and root's authorized keys stay
-the stock system's (`/init` installs them). When the state directory cannot
-be used the device starts with the image's settings; removing it (`/nkos/state`
-on the stock system) starts over from them.
+stock system's partition. The settings directory `/etc/nkos`, `/boot`,
+`/var/lib/nanokvm` and the SSH logins in `/root/.ssh` are bound from there,
+after the files the image has and the state does not are copied in. Before
+`/etc/nkos` is bound, `nkos-update settings-boot` applies a queued restore or
+reset and writes the settings that other programs read elsewhere (host name,
+time zone, SSH host keys, Tailscale, ZeroTier, NetBird, RustDesk) to their
+places in the image; at shutdown `nkos-update settings-sync` collects them
+([SETTINGS-RECOVERY.md](../../docs/SETTINGS-RECOVERY.md)). As the SG2002's
+`board-config` does, the device also imports `/boot/sshd_config` and the
+manual DNS servers in `/boot/resolv.conf` into `/etc`. The root password stays
+the stock system's (`/init` installs it), and root's authorized keys start as
+its. When the state directory cannot be used the device starts with the
+image's settings; removing `/nkos/state/etc/nkos` on the stock system resets
+the settings.
 
 IPv6 follows the network settings as on the SG2002: `ethernet` and `wifi`
 run `ipv6` for the interface they bring up, which turns IPv6 on or off
@@ -758,7 +759,7 @@ image runs no udev, so the SG2002's rule for interfaces added later is not
 installed; `wifi` applies the setting to `wlan0` itself.
 
 Scheduled tasks run as on the SG2002: `/etc/crontabs` links to
-`/etc/kvm/cron/crontabs` (kept with the settings), `nkos-policy` runs
+`/etc/nkos/cron/crontabs` (kept with the settings), `nkos-policy` runs
 `persistent-cron` for the spool link, and `crond` runs the tasks through
 `run-task`. The image also carries `nkos-totp-reset`, the UPS selector check
 in `/etc/conf.d/nut-upsd`, the AI agent's instructions and the video state
@@ -795,16 +796,16 @@ After 30 seconds without the knob the status returns. The sections:
 - **KVM channel**: the channels of an XH-HK4401 switch, when one is set up.
 - **Network**: the addresses, the name, the MAC address and the web
   interface's address as a QR code.
-- **Display**: brightness (`/etc/kvm/lcd_brightness`) and the time until
-  sleep (`/etc/kvm/oled_sleep`, the web interface's setting).
+- **Display**: brightness (`/etc/nkos/lcd_brightness`) and the time until
+  sleep (`/etc/nkos/oled_sleep`, the web interface's setting).
 - **System**: version, temperature, uptime, the menu's language (English or
-  Russian, `/etc/kvm/lcd_language`) and a restart of the NanoKVM.
+  Russian, `/etc/nkos/lcd_language`) and a restart of the NanoKVM.
 
 The menu itself changes only the display's own settings. For the computer's
 buttons and the KVM switch it asks the server over
 `/run/nanokvm/panel.sock`, a socket of the root user
 ([panel.hpp](../../server-cpp/src/system/panel.hpp) lists the requests). The
-server checks the code (`/etc/kvm/lcd_code` holds its Argon2id hash) with
+server checks the code (`/etc/nkos/lcd_code` holds its Argon2id hash) with
 every press and records the press in the journal.
 
 Under **Settings → Device**, the Pro shows LCD power, sleep time, the code
@@ -845,7 +846,7 @@ Ethernet and Wi-Fi on one subnet, hardening) and the sshd limits of
 `firmware/alpine/etc/ssh/sshd_config.d`. `nkos-policy` runs two scripts of
 that system at boot, before the server: `mss-clamp`, the TCP MSS clamp
 (an nftables table), and `memory`, the zram and file swap of
-`/etc/kvm/memory.conf`, which the server changes through
+`/etc/nkos/memory.conf`, which the server changes through
 `/usr/libexec/nanokvm/memory`. zram is off by default, as on the SG2002 without
 2160p capture; the file swap is `/swapfile` in the root file system image.
 
@@ -861,7 +862,7 @@ address, as usb-gadget does.
 
 `nanokvm-mdns`, the SG2002 system's service, starts avahi-daemon (which
 starts D-Bus) unless the server's mDNS setting is off
-(`/etc/kvm/mdns_disabled`); the server publishes its web UI there.
+(`/etc/nkos/mdns_disabled`); the server publishes its web UI there.
 
 `nkos-data` mounts the stock system's `/data` directory (on its root
 partition, 28 GiB) at `/data` with `nosuid`, `nodev` and `noexec`, as the

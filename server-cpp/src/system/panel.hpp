@@ -18,7 +18,7 @@ namespace nkos::system::panel {
 void start();
 void stop();
 
-// The code (/etc/kvm/lcd_code holds its hash). set_code: four digits, or "" to remove it; "" or the error. Slow (it
+// The code (/etc/nkos/lcd_code holds its hash). set_code: four digits, or "" to remove it; "" or the error. Slow (it
 // hashes): off the event loop.
 bool code_set();
 std::string set_code(std::string_view code);

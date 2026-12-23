@@ -1,10 +1,10 @@
 #pragma once
 
 // The ATX switches (System > Device), as the Go server's service/vm/atx.go, in two parts:
-// - the host's power and reset buttons: whether the board's lines press them (/etc/kvm/atx: on/off; absent: the
+// - the host's power and reset buttons: whether the board's lines press them (/etc/nkos/atx: on/off; absent: the
 //   board's default, written at the first start: on for PCIe, off for Cube and Lite, which need the KVM-B board);
-// - the host's power and HDD LEDs: whether the board's lines are read (/etc/kvm/atx-leds: on/off; written at the first
-//   start from /etc/kvm/atx, which switched both before). The LED monitor runs while they are on.
+// - the host's power and HDD LEDs: whether the board's lines are read (/etc/nkos/atx-leds: on/off; written at the first
+//   start from /etc/nkos/atx, which switched both before). The LED monitor runs while they are on.
 
 #include "http/router.hpp"
 #include "system/hardware.hpp"

@@ -1,4 +1,7 @@
 #!/bin/sh
+# /etc/kvm of earlier releases becomes /etc/nkos and stays as a link; the
+# next start finishes the move (docs/SETTINGS-RECOVERY.md).
+/usr/sbin/nkos-update settings-layout || echo "Could not move the settings to /etc/nkos; the next start tries again." >&2
 # Both programs belong to this package, irrespective of app upgrade order.
 /usr/libexec/nanokvm/usb-restore || hid_restore_failed=yes
 
@@ -241,11 +244,11 @@ if [ ! -e /var/lib/nanokvm/eth-mac-checked ]; then
         *) eth_mac=legacy-default ;;
     esac
     if [ -n "$eth_mac" ]; then
-        mkdir -p /etc/kvm
-        if ! { printf '%s\n' "$eth_mac" > /etc/kvm/eth.mac.legacy.new &&
-            mv -f /etc/kvm/eth.mac.legacy.new /etc/kvm/eth.mac.legacy; }; then
-            rm -f /etc/kvm/eth.mac.legacy.new
-            echo "Could not record the Ethernet MAC address ($eth_mac) in /etc/kvm/eth.mac.legacy: do not reboot before /boot/eth.mac contains the address, or it changes." >&2
+        mkdir -p /var/lib/nanokvm/device
+        if ! { printf '%s\n' "$eth_mac" > /var/lib/nanokvm/device/eth.mac.legacy.new &&
+            mv -f /var/lib/nanokvm/device/eth.mac.legacy.new /var/lib/nanokvm/device/eth.mac.legacy; }; then
+            rm -f /var/lib/nanokvm/device/eth.mac.legacy.new
+            echo "Could not record the Ethernet MAC address ($eth_mac) in /var/lib/nanokvm/device/eth.mac.legacy: do not reboot before /boot/eth.mac contains the address, or it changes." >&2
             eth_mac_lost=yes
         fi
     fi
@@ -289,17 +292,17 @@ fi
 unset legacy_root_profile
 
 # The server memory limit setting is gone and nothing reads its file.
-rm -f /etc/kvm/GOMEMLIMIT
+rm -f /etc/nkos/GOMEMLIMIT
 
 # ZeroClaw (the nanokvm-zeroclaw add-on) replaced PicoClaw, which the server
 # downloaded outside APK: its running gateway, program, settings with the API
 # key, chats, runtime state and loopback token go. The AI control mode it
 # named is the agent's now.
 for picoclaw_pid in $(pidof picoclaw 2>/dev/null); do kill "$picoclaw_pid" 2>/dev/null || true; done
-rm -f /usr/bin/picoclaw /etc/kvm/picoclaw-runtime.json /etc/kvm/.picoclaw_internal_token /tmp/picoclaw.log
+rm -f /usr/bin/picoclaw /etc/nkos/picoclaw-runtime.json /etc/nkos/.picoclaw_internal_token /tmp/picoclaw.log
 rm -rf /root/.picoclaw /root/.picoclaw-cache /tmp/picoclaw_media
-if [ "$(cat /etc/kvm/ai-control.mode 2>/dev/null)" = picoclaw ]; then
-    printf 'agent\n' > /etc/kvm/ai-control.mode
+if [ "$(cat /etc/nkos/ai-control.mode 2>/dev/null)" = picoclaw ]; then
+    printf 'agent\n' > /etc/nkos/ai-control.mode
 fi
 unset picoclaw_pid
 

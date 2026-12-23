@@ -180,8 +180,8 @@ int main(int argc, char **argv)
 		    (req.method == "GET" && req.path == "/nanokvm-serial-console.sh"))
 			return;
 		struct stat st{};
-		bool layout = ::stat("/usr/share/nanokvm/usb-flags-layout", &st) == 0 && ::stat("/etc/kvm/usb/.layout-v1", &st) == 0;
-		if (::stat(layout ? "/etc/kvm/usb/usb.host_access" : "/boot/usb.host_access", &st) == 0) return;
+		bool layout = ::stat("/usr/share/nanokvm/usb-flags-layout", &st) == 0 && ::stat("/etc/nkos/usb/.layout-v1", &st) == 0;
+		if (::stat(layout ? "/etc/nkos/usb/usb.host_access" : "/boot/usb.host_access", &st) == 0) return;
 		res.status = 403;
 		res.done = true;
 	});

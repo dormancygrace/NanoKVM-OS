@@ -37,8 +37,8 @@ board's boot image beside `boot.sd`, checks it on the card, keeps a known-good
 `boot.sd` as `boot.prev` and renames the new image over `boot.sd`
 ([docs/BOOT.md](../../../docs/BOOT.md)); then it reboots. The selected FIT contains the
 same accepted kernel/initramfs and the appropriate DT. Normal init trusts this
-DT profile, while `/etc/kvm/hw` retains legacy naming for native application
-compatibility. `/etc/kvm/board-profile` controls the server's ATX mapping.
+DT profile, while `/var/lib/nanokvm/device/hw` retains legacy naming for native application
+compatibility. `/var/lib/nanokvm/device/board-profile` controls the server's ATX mapping.
 
 ## OLED at runtime
 
@@ -46,7 +46,7 @@ compatibility. `/etc/kvm/board-profile` controls the server's ATX mapping.
 first-boot choice:
 
 - The board comes from the DT `sipeed,board-revision`; images without it fall
-  back to the first letter of `/etc/kvm/hw`.
+  back to the first letter of `/var/lib/nanokvm/device/hw`.
 - Alpha: I2C1, address 0x3d only. Beta and Lite: the GPIO bus, 0x3d, then
   0x3c. PCIe: the GPIO bus, 0x3c, then 0x3d.
 - The presence test is one SMBus receive-byte. It changes nothing on a panel
@@ -55,7 +55,7 @@ first-boot choice:
   window; a module added to a Lite stays 128x64 at either address.
 - Without an answer the service runs without an OLED.
 
-`/etc/kvm/oled` overrides this, for example for a module added to a Lite.
+`/etc/nkos/oled` overrides this, for example for a module added to a Lite.
 The file holds `off`, or lines of `bus=N`, `address=0xNN` and
 `layout=wide|narrow`; a given address is the only one tried. A malformed
 file is ignored as a whole, including files containing NUL bytes, exceeding
@@ -64,7 +64,7 @@ file is ignored as a whole, including files containing NUL bytes, exceeding
 ### Main page layout
 
 The main page is drawn from a layout: `/run/nanokvm/oled_preview` while it
-was written in the last 15 seconds, else `/etc/kvm/oled_layout`, else the
+was written in the last 15 seconds, else `/etc/nkos/oled_layout`, else the
 panel's built-in layout (the address, the stream, the frame rate and link
 marks, moved every minute against burn-in). A layout for the other panel
 or one that does not parse is not used. The format is described in

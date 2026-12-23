@@ -18,8 +18,8 @@ namespace nkos::notify {
 
 namespace {
 
-constexpr char addresses_path[] = "/etc/kvm/notify/addresses.json";
-constexpr char bmc_config_path[] = "/etc/kvm/bmc/config.json";
+constexpr char addresses_path[] = "/etc/nkos/notify/addresses.json";
+constexpr char bmc_config_path[] = "/etc/nkos/bmc/config.json";
 
 Service &service()
 {

@@ -69,13 +69,13 @@ Hardware load()
 {
 	if (std::string_view(alpine_arch) == "aarch64") return pro_hardware();
 	bool ok = false;
-	std::string declared = read_all("/etc/kvm/hw", ok);
-	if (!ok) log::error("ATX requires board revision: /etc/kvm/hw is missing");
+	std::string declared = read_all("/var/lib/nanokvm/device/hw", ok);
+	if (!ok) log::error("ATX requires board revision: /var/lib/nanokvm/device/hw is missing");
 	std::string hw = declared;
 	std::erase(hw, '\n');
 	std::string version = hw == "beta" ? "Beta" : hw == "pcie" ? "PCIE" : "Alpha";
 	bool profile_ok = false;
-	std::string profile = read_all("/etc/kvm/board-profile", profile_ok);
+	std::string profile = read_all("/var/lib/nanokvm/device/board-profile", profile_ok);
 	if (profile_ok) declared = profile;
 	Hardware h;
 	h.version = version;

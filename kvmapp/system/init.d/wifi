@@ -3,7 +3,7 @@
 . /etc/profile
 
 : "${NANOKVM_WIFI_BOOT_DIR:=/boot}"
-: "${NANOKVM_WIFI_ETC_DIR:=/etc/kvm}"
+: "${NANOKVM_WIFI_ETC_DIR:=/etc/nkos}"
 : "${NANOKVM_WIFI_KVM_DIR:=/kvmapp/kvm}"
 : "${NANOKVM_WIFI_RUN_DIR:=/run/nanokvm-wifi}"
 : "${NANOKVM_WIFI_AP_FLAG:=/run/nanokvm-wifiap}"
@@ -393,7 +393,7 @@ ap_internet_stop() {
 import_boot_credentials() {
     [ -e "$BOOT_SSID_FILE" ] && [ -e "$BOOT_PASS_FILE" ] || return 0
 
-    echo "Updating WiFi credentials from /boot to /etc/kvm/"
+    echo "Updating WiFi credentials from /boot to /etc/nkos/"
     mkdir -p "$NANOKVM_WIFI_ETC_DIR" || return 1
     rm -f "$WIFI_SSID_FILE" "$WIFI_PASS_FILE"
     mv "$BOOT_SSID_FILE" "$WIFI_SSID_FILE" || return 1

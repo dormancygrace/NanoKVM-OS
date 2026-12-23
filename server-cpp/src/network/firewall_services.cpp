@@ -29,7 +29,7 @@ struct Ports {
 Ports app_ports()
 {
 	Ports ports;
-	if (auto saved = read_file("/etc/kvm/rtsp.json")) {
+	if (auto saved = read_file("/etc/nkos/rtsp.json")) {
 		auto object = parse_json_whole(*saved);
 		bool enabled = false;
 		int port = 8554;

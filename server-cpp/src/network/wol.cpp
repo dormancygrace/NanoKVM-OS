@@ -1,5 +1,5 @@
 // Wake-on-LAN, as the Go server's service/network/wol.go: ether-wake on a hardware interface, a rate limit per user
-// and for all, and the history of woken addresses with their names in /etc/kvm/cache/wol.
+// and for all, and the history of woken addresses with their names in /etc/nkos/cache/wol.
 
 #include "network/internal.hpp"
 #include "network/network.hpp"

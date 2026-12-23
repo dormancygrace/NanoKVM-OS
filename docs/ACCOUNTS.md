@@ -22,5 +22,5 @@ state, screen preview, keyboard LEDs, input capabilities, power state, device in
 account's own routes (sign-out, password, second factor, idle sign-out). Everything else answers HTTP
 403 to a viewer. Routes for administrators stay theirs.
 
-The roles are stored in `/etc/kvm/pwd` as `admin`, `user` and `viewer`. A release without the viewer
+The roles are stored in `/etc/nkos/pwd` as `admin`, `user` and `viewer`. A release without the viewer
 role refuses an account file that has one, so before a downgrade change viewers to another role.

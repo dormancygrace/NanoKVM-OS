@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 : "${NANOKVM_RUN:=/run/nanokvm}"
-: "${NANOKVM_SSH_STOP:=/etc/kvm/ssh_stop}"
+: "${NANOKVM_SSH_STOP:=/etc/nkos/ssh_stop}"
 # An explicit choice ends this boot's SSH rescue (nanokvm-rescue). It is made
 # under the rescue's lock, so that a rescue still waiting can never start SSH
 # after it.

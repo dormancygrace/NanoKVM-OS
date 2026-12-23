@@ -312,7 +312,7 @@ std::optional<Mode> parse_mode(std::string_view name)
 {
 	if (name == "off") return Mode::off;
 	if (name == "mcp") return Mode::mcp;
-	// "picoclaw": the name before the agent was ZeroClaw, still in /etc/kvm/ai-control.mode of older systems.
+	// "picoclaw": the name before the agent was ZeroClaw, still in /etc/nkos/ai-control.mode of older systems.
 	if (name == "agent" || name == "picoclaw") return Mode::agent;
 	return std::nullopt;
 }

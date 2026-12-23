@@ -4,7 +4,7 @@ System > Updates and packages > Packages can refresh APK indexes automatically o
 
 This operation runs only `apk update`. It never installs, removes, or upgrades packages. The device must be running at the scheduled time. A missed run is not replayed after boot; users can refresh manually at any time.
 
-The schedule is owned by the `# nanokvm-apk-index-refresh` marker in the root crontab. NanoKVM preserves unrelated cron jobs and keeps the selected time when the checkbox is disabled. The existing `/etc/crontabs` persistence under `/etc/kvm/cron/crontabs` preserves the setting across application updates and reboots. Enabling the setting enables/starts OpenRC's `crond` service; disabling it removes only this job.
+The schedule is owned by the `# nanokvm-apk-index-refresh` marker in the root crontab. NanoKVM preserves unrelated cron jobs and keeps the selected time when the checkbox is disabled. The existing `/etc/crontabs` persistence under `/etc/nkos/cron/crontabs` preserves the setting across application updates and reboots. Enabling the setting enables/starts OpenRC's `crond` service; disabling it removes only this job.
 
 The root-only `nkos-update refresh-indexes` helper checks the setting, takes the OS update lock, and uses the shared, memory-aware APK runner. An overlapping OS update can skip that day's refresh. Operation results and APK output use the Software page's existing status/log files. APK errors do not turn into package installations.
 

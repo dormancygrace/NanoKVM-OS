@@ -206,6 +206,8 @@ jobs:
       # a fraction of a second.
       - name: Every upstream input has a monitor (offline)
         run: python3 scripts/check-upstream.py --inventory > /dev/null
+      - name: Every setting is in /etc/nkos
+        run: python3 scripts/check-settings-paths.py
       - name: Python syntax
         run: git ls-files -z '*.py' | xargs -0 python3 -m py_compile
       - name: Generated OLED font is up to date

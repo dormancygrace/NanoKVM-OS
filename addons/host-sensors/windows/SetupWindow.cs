@@ -1,6 +1,6 @@
 // The window of NanoKVM OS Agent (setup.xaml): a double click on the setup, and
-// the question whether to allow a NanoKVM, which nanokvm-agent.exe asks with
-// this program. In the language of Windows and in its light or dark colours.
+// what nanokvm-agent.exe shows with this program: the question whether to allow
+// a NanoKVM, and that it runs when the user opens it. In the language of Windows and in its light or dark colours.
 using Microsoft.Win32;
 using System;
 using System.Collections.Generic;
@@ -65,6 +65,18 @@ namespace NanoKvmSensors
             });
         }
 
+        // Opened says whether nanokvm-agent.exe, which the user opened, runs.
+        // The exit code says that the window was shown, not whether it runs.
+        private static int Opened(string error)
+        {
+            FreeOwnConsole();
+            return OnWindow(window =>
+            {
+                window.ShowOpened(error);
+                return window.Run(false);
+            });
+        }
+
         // A console window of our own (a double click on a Windows without
         // consoleAllocationPolicy) has no use here.
         private static void FreeOwnConsole()
@@ -101,6 +113,7 @@ namespace NanoKvmSensors
                 ["again"] = w => w.ShowChoice(new Installed { CarriesUser = true, User = true, Sensors = false, Agent = Own, Driver = new Version(2, 2, 0, 0) }),
                 ["work"] = w => w.ShowWork("stepUser"),
                 ["done"] = w => w.ShowResult(true, "installed", Texts.Get("installedText")),
+                ["opened"] = w => w.ShowOpened(null),
                 ["failed"] = w => w.ShowResult(false, "failed", "schtasks: 1"),
                 ["allow"] = w => w.ShowQuestion("34:75:0F:98:BD:59:FC:FC", false),
                 ["another"] = w => w.ShowQuestion("34:75:0F:98:BD:59:FC:FC", true),
@@ -175,8 +188,8 @@ namespace NanoKvmSensors
                 {
                     window.Topmost = true;
                     window.ShowInTaskbar = true;
-                    window.Loaded += (sender, e) => window.Activate();
                 }
+                window.Loaded += (sender, e) => window.Activate();
                 window.ShowDialog();
                 return question ? (allowed ? 0 : 1) : code;
             }
@@ -252,6 +265,14 @@ namespace NanoKvmSensors
                 Buttons(false, false, "close");
                 Button("Close").IsEnabled = true;
                 Button("Close").Focus();
+            }
+
+            // ShowOpened answers a double click on the installed agent:
+            // whether it runs. error: why it does not, or null.
+            public void ShowOpened(string error)
+            {
+                ShowResult(error == null, error == null ? "opened" : "openFailed", error ?? Texts.Get("openedText"));
+                code = 0; // of this window, not of the agent
             }
 
             public void ShowQuestion(string fingerprint, bool another)
@@ -461,6 +482,14 @@ namespace NanoKvmSensors
                     "На странице NanoKVM откройте Настройки > Компьютер > NanoKVM OS Agent. Когда NanoKVM подключится, этот компьютер спросит, разрешить ли ему доступ.",
                     "Na stránce NanoKVM otevřete Nastavení > Počítač > NanoKVM OS Agent. Až se NanoKVM připojí, tento počítač se zeptá, zda mu povolit přístup.",
                 },
+                ["opened"] = new[] { "The agent is running", "Агент работает", "Agent běží" },
+                ["openedText"] = new[]
+                {
+                    "It starts by itself each time you sign in. What the NanoKVM may use is chosen on its page, in Settings > Computer > NanoKVM OS Agent.",
+                    "Он сам запускается при каждом входе в Windows. Что доступно NanoKVM, выбирают на его странице: Настройки > Компьютер > NanoKVM OS Agent.",
+                    "Spouští se sám při každém přihlášení. Co smí NanoKVM používat, se volí na jeho stránce: Nastavení > Počítač > NanoKVM OS Agent.",
+                },
+                ["openFailed"] = new[] { "The agent did not start", "Агент не запустился", "Agent se nespustil" },
                 ["removed"] = new[] { "Removed", "Удалено", "Odebráno" },
                 ["removedText"] = new[]
                 {

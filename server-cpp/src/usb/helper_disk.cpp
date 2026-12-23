@@ -64,7 +64,7 @@ NanoKVM-OS-Agent-Setup-Linux.sh
     The same for Linux, and the login console below. As the user of the
     desktop, with this disk mounted on /mnt:
         sh /mnt/NanoKVM-OS-Agent-Setup-Linux.sh              ask what to install
-                                                          or remove
+                                                             or remove
         sh /mnt/NanoKVM-OS-Agent-Setup-Linux.sh install
         sh /mnt/NanoKVM-OS-Agent-Setup-Linux.sh uninstall
     On a computer without a desktop, as root, the sensors alone:

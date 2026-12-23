@@ -56,7 +56,9 @@ namespace NanoKvmSensors
                 // or removes the agent.
                 if (args.Length == 0 || (args.Length == 1 && args[0] == "setup")) return Setup();
                 if (args.Length == 3 && args[0] == "setup" && args[1] == "--pictures") return Pictures(args[2]);
-                // The question of nanokvm-agent.exe.
+                // What nanokvm-agent.exe says when the user opens it, and its
+                // question.
+                if (args.Length >= 1 && args[0] == "opened") return Opened(args.Skip(1).FirstOrDefault());
                 if (args.Length >= 2 && args[0] == "approve") return Approve(args[1], args.Contains("--another"));
                 return Run(args);
             }

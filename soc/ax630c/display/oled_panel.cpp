@@ -4,6 +4,7 @@
 #include <linux/fb.h>
 #include <linux/gpio.h>
 #include <poll.h>
+#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -34,6 +35,23 @@ uint16_t drawn[face_width * face_height];
 bool first_frame = true;
 int lit = -1;
 
+// Sending a picture takes most of a pass of the panel. A thread of its own
+// does it, and the next picture is drawn meanwhile. The lock keeps what the
+// two share: all from here to sent_pass, and `frame` from panel_show() until
+// the sender has written the picture to the framebuffer. (C locks, for they
+// have no destructors to run into a waiting thread at exit.)
+pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+pthread_cond_t changed = PTHREAD_COND_INITIALIZER;
+
+// The picture that waits for the sender: the framebuffer's rows and columns
+// that change, and the pass to send it during, or 0 for the first to come.
+struct Sending {
+	bool waits;
+	int64_t pass;
+	int top, rows, columns;
+} sending;
+bool send_failed;
+
 // The panel's tearing-effect line: pad CDTX_L1P, GPIO2_A13, which no driver
 // claims. The panel shows its memory row by row, framebuffer row 0 first,
 // and holds this line high between two passes: it falls as a pass begins.
@@ -46,13 +64,13 @@ int64_t te_period; // from pass to pass; 0 until two edges in a row were seen
 
 // Pictures and passes, each pass by when it began. A picture is sent during
 // one pass and shown by the next.
+int64_t sent_pass; // the pass during which the last one was sent, or is to be
 int64_t aimed;     // the pass during which the picture being drawn is to be sent, or 0
 int64_t aim_at;    // when its drawing began
-int64_t sent_pass; // the pass during which the last one was sent
 // What drawing a picture takes: the longest of late, slowly forgotten, and
 // no more than draw_most, for a frame may also have waited for the server.
 int64_t draw_time = 4000000;
-constexpr int64_t draw_most = 8000000, draw_spare = 1000000;
+constexpr int64_t draw_most = 12000000, draw_spare = 1000000;
 
 int64_t clock_ns(void)
 {
@@ -171,17 +189,58 @@ PanelWindow panel_sync_window(int64_t period, int top, int rows, int columns)
 
 uint64_t panel_aim(void)
 {
-	aimed = 0;
-	const int64_t pass = pass_now();
-	if (!pass) return 0;
+	pthread_mutex_lock(&lock);
+	aimed = pass_now();
+	const int64_t period = te_period, last = sent_pass;
+	pthread_mutex_unlock(&lock);
+	if (!aimed) return 0;
 	// Whatever changes, a whole picture must make it.
-	const PanelWindow whole = panel_sync_window(te_period, 0, fb_height, fb_width);
-	aimed = pass;
-	while (aimed < sent_pass + te_period / 2 || aimed + whole.closes < clock_ns() + draw_time) aimed += te_period;
+	const PanelWindow whole = panel_sync_window(period, 0, fb_height, fb_width);
+	while (aimed < last + period / 2 || aimed + whole.closes < clock_ns() + draw_time) aimed += period;
 	// As late as it can be, for what the finger and the knob did last.
 	sleep_until(aimed + whole.opens - draw_time - draw_spare);
 	aim_at = clock_ns();
-	return uint64_t(aimed + te_period) / 1000;
+	return uint64_t(aimed + period) / 1000;
+}
+
+// Sends the pictures, one after the other.
+static void *panel_sender(void *)
+{
+	bool said = false;
+	pthread_mutex_lock(&lock);
+	for (;;) {
+		while (!sending.waits) pthread_cond_wait(&changed, &lock);
+		// The driver sends the rectangle that holds every change, during the
+		// pass the picture was drawn for or the first after it that will do.
+		// Once more after the wait, in case the sleep ran past the window.
+		for (int attempt = 0; attempt < 2; ++attempt) {
+			int64_t pass = pass_now();
+			if (!pass) break;
+			// Without an aim the last pass's window may still be open.
+			pass = sending.pass ? sending.pass : pass - te_period;
+			const PanelWindow window = panel_sync_window(te_period, sending.top, sending.rows, sending.columns);
+			while (pass + window.closes < clock_ns()) pass += te_period;
+			sending.pass = sent_pass = pass;
+			pthread_mutex_unlock(&lock);
+			sleep_until(pass + window.opens);
+			pthread_mutex_lock(&lock);
+		}
+		// The lines that changed go to the framebuffer in one write, and the
+		// flush waits until the driver has sent them: the panel never gets a
+		// picture half drawn, nor a new one over one still on its way.
+		const size_t line_bytes = fb_stride * sizeof(*frame);
+		const ssize_t length = ssize_t(sending.rows * line_bytes);
+		const bool written =
+			pwrite(fb, frame + sending.top * fb_stride, size_t(length), off_t(sending.top * line_bytes)) == length;
+		if (!written && !said) perror("panel: /dev/fb0");
+		said = send_failed = !written;
+		sending.waits = false;
+		pthread_cond_broadcast(&changed);
+		pthread_mutex_unlock(&lock);
+		if (written) fsync(fb);
+		pthread_mutex_lock(&lock);
+	}
+	return nullptr;
 }
 
 bool panel_open(void)
@@ -199,9 +258,17 @@ bool panel_open(void)
 		close(fd);
 		return false;
 	}
-	fb = fd;
 	fb_stride = fix.line_length / 2;
+	fb = fd;
 	te_open();
+	pthread_t sender;
+	if (pthread_create(&sender, nullptr, panel_sender, nullptr)) {
+		fprintf(stderr, "panel: no thread to send pictures\n");
+		close(fd);
+		fb = -1;
+		return false;
+	}
+	pthread_detach(sender);
 	return true;
 }
 
@@ -221,6 +288,15 @@ bool panel_write(const uint8_t *run, int len)
 void panel_show(const uint16_t *face)
 {
 	if (fb < 0) return;
+	const int64_t drew = clock_ns();
+	// The last picture is written to the framebuffer first.
+	pthread_mutex_lock(&lock);
+	while (sending.waits) pthread_cond_wait(&changed, &lock);
+	// After a failure as a whole, the next time.
+	if (send_failed) first_frame = true;
+	send_failed = false;
+	pthread_mutex_unlock(&lock);
+	const int64_t turning = clock_ns();
 	// The changed part of the face, then turned into the framebuffer's rows.
 	int from = face_width, to = -1, left = face_height, right = -1;
 	for (int y = 0; y < face_height; ++y) {
@@ -245,50 +321,22 @@ void panel_show(const uint16_t *face)
 		for (int y = left; y <= right; ++y) line[y] = column[y * face_width];
 	}
 	first_frame = false;
-	if (last < 0) {
-		// The pass it was drawn for shows it all the same.
-		if (aimed) sent_pass = aimed;
-		aimed = 0;
-		return;
+	if (aimed) {
+		const int64_t took = drew - aim_at + clock_ns() - turning;
+		draw_time -= draw_time / 16;
+		if (took > draw_time) draw_time = took < draw_most ? took : draw_most;
 	}
-	// The driver sends the rectangle that holds every change, for the pass
-	// the picture was drawn for or the first one after it that it can make.
-	int64_t pass = pass_now();
-	if (pass) {
-		if (aimed) {
-			const int64_t took = clock_ns() - aim_at;
-			draw_time -= draw_time / 16;
-			if (took > draw_time) draw_time = took < draw_most ? took : draw_most;
-			pass = aimed;
-		} else {
-			// The last pass's window may still be open.
-			pass -= te_period;
-		}
-		const PanelWindow window = panel_sync_window(te_period, first, last - first + 1, right - left + 1);
-		// Once more after the wait, in case the sleep ran past the window.
-		for (int attempt = 0; attempt < 2; ++attempt) {
-			while (pass + window.closes < clock_ns()) pass += te_period;
-			sleep_until(pass + window.opens);
-		}
-		sent_pass = pass;
+	pthread_mutex_lock(&lock);
+	// The last picture may have missed its pass and taken this one's.
+	if (aimed && aimed < sent_pass + te_period / 2) aimed = sent_pass + te_period;
+	// A picture with nothing new is shown by its pass all the same.
+	if (aimed) sent_pass = aimed;
+	if (last >= first) {
+		sending = {true, aimed, first, last - first + 1, right - left + 1};
+		pthread_cond_broadcast(&changed);
 	}
+	pthread_mutex_unlock(&lock);
 	aimed = 0;
-	// The lines that changed go to the framebuffer in one write, and the
-	// flush waits until the driver has sent them: the panel never gets a
-	// picture half drawn, and the next one is not drawn while this one is
-	// still on its way.
-	const size_t line_bytes = fb_stride * sizeof(*frame);
-	const ssize_t length = ssize_t((last - first + 1) * line_bytes);
-	static bool failed;
-	if (pwrite(fb, frame + first * fb_stride, size_t(length), off_t(first * line_bytes)) != length) {
-		if (!failed) perror("panel: /dev/fb0");
-		failed = true;
-		// As a whole, the next time.
-		first_frame = true;
-		return;
-	}
-	failed = false;
-	fsync(fb);
 }
 
 void panel_brightness(int percent)

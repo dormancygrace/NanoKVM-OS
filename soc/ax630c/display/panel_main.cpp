@@ -397,8 +397,7 @@ int panel_frame(void)
 	in_motion = next == panel::frame_ms;
 	if (!in_motion) return next;
 	// The next one follows at once: panel_aim() finds its time. Without the
-	// panel's passes the pause counts from this frame's start, for showing a
-	// picture takes as long as the panel takes it.
+	// panel's passes the pause counts from this frame's start.
 	if (paced) return 0;
 	const uint64_t since = now_ms() - taken;
 	return since < uint64_t(next) ? next - int(since) : 0;

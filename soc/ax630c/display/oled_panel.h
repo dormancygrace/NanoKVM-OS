@@ -25,7 +25,8 @@ bool panel_write(const uint8_t *run, int len);
 uint64_t panel_aim(void);
 
 // A picture of the face: 172 rows of 320 RGB565 pixels from the top left.
-// Returns when the panel has it.
+// It is sent while the caller goes on; a second one waits until the first is
+// under way.
 void panel_show(const uint16_t *face);
 
 // The panel's and the bus's timing, in nanoseconds. Measured on a Desk: the

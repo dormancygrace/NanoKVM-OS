@@ -1,0 +1,17 @@
+name: Scratch window pictures
+on: { push: { branches: [claude/scratch-window] } }
+permissions: { contents: read }
+jobs:
+  pictures:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - run: dotnet build nanokvm-sensors.csproj -c Release -o out
+      - shell: pwsh
+        run: |
+          $p = Start-Process out/nanokvm-sensors.exe 'setup','--pictures',"$env:RUNNER_TEMP/pictures" -Wait -PassThru -NoNewWindow
+          if ($p.ExitCode) { exit $p.ExitCode }
+      - uses: actions/upload-artifact@v7
+        with: { name: pictures, path: '${{ runner.temp }}/pictures' }

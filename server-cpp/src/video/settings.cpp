@@ -2,6 +2,7 @@
 
 #include "api/response.hpp"
 #include "auth/session.hpp"
+#include "device/soc.hpp"
 #include "system/failsafe.hpp"
 #include "video/monitor.hpp"
 #include "video/screen.hpp"
@@ -41,10 +42,6 @@ struct LimitCapability {
 	std::uint16_t height = 0, width = 0;
 	bool available = false;
 	std::optional<std::string> reason;
-};
-
-struct RateTier {
-	int longSide, shortSide, fps;
 };
 
 std::string trim(std::string s)
@@ -135,21 +132,20 @@ std::string capabilities()
 	};
 	std::vector<LimitCapability> limits = {limit(0, true), limit(2160, uhd), limit(1440, qhd),
 	                                       limit(1080, true), limit(720, true), limit(600, true)};
-	std::vector<RateTier> tiers = {{1280, 720, 120}, {1920, 1088, 100}, {2560, 1440, 60},
-	                               {2560, 1600, 50}, {3440, 1440, 40}, {0, 0, 30}};
-	if (axera_codecs) tiers = {{0, 0, 120}};
 	auto [iw, ih] = capture_input_size();
 	int input_fps = read_video_value("/run/nanokvm/input_fps");
 	bool mjpeg_ok = std::max(iw, ih) <= mjpeg_max_long_side;
 	bool h264_ok = h264_allowed_for(iw, ih, screen().height);
 	std::string mjpeg = std::format(R"({{"available":{}{},"maxSide":{},"tiles":true}})", mjpeg_ok,
 	                                mjpeg_ok ? "" : R"(,"reason":"mjpeg-4k")", mjpeg_max_long_side);
+	std::string macroblocks;
+	if (int n = soc::chip.video.avc_macroblocks) macroblocks = std::format(R"(,"maxMacroblocksPerSecond":{})", n);
 	std::string h264 = std::format(R"({{"available":{}{},"maxLongSide":{},"maxHeight":{}{}}})", h264_ok,
 	                               h264_ok ? "" : R"(,"reason":"h264-4k")", h264_max_long_side, h264_max_height,
-	                               axera_codecs ? R"(,"maxMacroblocksPerSecond":983040)" : "");
+	                               macroblocks);
 	// gin.H: keys in sorted order at every level.
 	std::string input = std::format(R"({{"fps":{},"height":{},"maxFps":{},"receiver":{},"width":{}}})",
-	                                input_fps, ih, axera_codecs ? hdmi_rate_limit(input_fps) : capture_rate_limit(iw, ih),
+	                                input_fps, ih, soc::chip.video.rate_follows_input ? hdmi_rate_limit(input_fps) : capture_rate_limit(iw, ih),
 	                                api::quote(monitor::receiver_model()), iw);
 	std::string portrait_json = std::format(R"({{"enabled":{},"profiles":{},"resolution":{}}})", monitor::portrait_enabled(),
 	                                        json(portraits), monitor::portrait_resolution());
@@ -161,11 +157,11 @@ std::string capabilities()
 		monitor::selected_resolution(), monitor::stock_profile());
 	std::string stream = std::format(
 		R"({{"h264":{},"limits":{},"maxFps":120,"minFps":10,"mjpeg":{},"rateTiers":{},"transport":{}}})", h264,
-		json(limits), mjpeg, json(tiers), api::quote(stream_transport()));
+		json(limits), mjpeg, json(*soc::chip.video.rate_tiers), api::quote(stream_transport()));
 	const char *video_codecs = pool.mjpeg_only ? "[]" : R"(["h264","h265"])";
 	return std::format(
 		R"({{"input":{},"mjpegChromaSelectable":{},"monitor":{},"stream":{},"transports":{{"direct":{},"mjpeg":["mjpeg"],"webrtc":{}}},"videoMemoryMiB":{}}})",
-		input, !pool.ax630c, monitor_json, stream, video_codecs, video_codecs, pool.mib);
+		input, soc::chip.video.mjpeg_422.value, monitor_json, stream, video_codecs, video_codecs, pool.mib);
 }
 
 bool file_exists(const char *path)

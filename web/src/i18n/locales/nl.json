@@ -1301,7 +1301,8 @@
       "idle": "Inactief",
       "running": "Verbonden",
       "connecting": "Verbinden",
-      "auth": "Authenticatie vereist"
+      "auth": "Authenticatie vereist",
+      "reconnecting": "Opnieuw verbinden"
     },
     "device": "Apparaat",
     "connected": "Verbonden"

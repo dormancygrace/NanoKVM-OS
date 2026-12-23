@@ -102,17 +102,16 @@ separate window**, which opens the console alone in a window of its own
 device does not serve the same screen twice. The terminal has both buttons,
 the assistant the second. On a narrow window both take the whole window, as before.
 
-The line above the page has its name, the state of the computer's power LED
-(with the host's LEDs on in Computer > Power), the **Power** button (with the
-host's buttons on), and the **Capture**
-switch (an administrator's).
+The line above the page has its name, whether the computer is on (with the
+host's LEDs on in Computer > Power) and the **Power** button (with the host's
+buttons on).
 
 On a window narrower than 768 px, a phone, there are three tabs at the bottom
 instead:
 
 - **Host**: the picture of the screen and a button that opens it, **Power**,
-  **Virtual media**, **Terminal** and **Event log** as buttons, the **Capture**
-  switch and what the device knows about the computer;
+  **Virtual media**, **Terminal** and **Event log** as buttons, and what the
+  device knows about the computer;
 - **Status**: the panels of the device;
 - **Settings**: the search field and every group of the settings as a tile. A
   group opens the list of its rows, and a page opens with a Back arrow to
@@ -130,12 +129,13 @@ one.
 - **Remote console**: a small still picture of what the computer shows, renewed
   every few seconds, with an **Open** button. A click on the picture or the
   button opens the remote screen with video and control.
-- **Host**: the power and disk LEDs of the computer (with the host's LEDs on)
-  and the image it is given (with the virtual disk). While the computer's
-  sensors agent reports ([Computer sensors](HOST-SENSORS.md#on-the-overview)),
-  also what the computer is: its name and operating system, model, firmware,
-  processor, memory, time since start, IP addresses and serial number.
-  Without any of these there is no panel.
+- **Host**: whether the computer is on (with the host's LEDs on): what its
+  power LED says or, where that LED is not connected, that its sensors agent
+  reports. While the agent reports
+  ([Computer sensors](HOST-SENSORS.md#on-the-overview)), also what the
+  computer is: its name and operating system, model, firmware, processor,
+  memory, time since start, IP addresses and serial number. Without either
+  there is no panel.
 - **Computer sensors**, while that agent reports: up to 12 of the computer's
   own readings as tiles (temperatures, load, memory, fans, disks, network),
   the ones starred in Computer > Computer sensors or the main ones while
@@ -151,7 +151,8 @@ one.
   page is open.
 - **UPS** (an administrator's), with the UPS service switched on: a card
   beside the remote console with whether the UPS runs on mains or on battery,
-  the charge, the runtime, the load and the model, with a way to
+  what wants attention (a low battery, one to replace, an overload, the
+  bypass), the charge, the runtime, the load and the model, with a way to
   Monitoring and tasks > UPS.
 - **Camera and stream** (the RTSP part an administrator's), with the RTSP
   stream switched on or a USB camera attached: whether a program is watching,
@@ -161,7 +162,7 @@ one.
   power control, those that are switched off, each leading to its page. The
   cross hides the line in this browser.
 - **Services** (an administrator's): LLDP, SNMP and UPS, those that are
-  switched on, each with whether it runs and a way to its page; under LLDP the
+  switched on or run, each with whether it runs and a way to its page; under LLDP the
   first neighbour that announced itself and its port.
 - **Recent events** (an administrator's): the five newest entries of the
   event log, with a way to the whole log.
@@ -170,18 +171,23 @@ The overview takes no part in the video: it starts no stream, takes no input
 and is not counted in the active video sessions. The picture is taken at most once in five seconds however many browsers have the page
 open, and only while a page is visible.
 
+A viewer has the picture with the channel of the KVM switch, the power state
+and the panels of the device. What the sensors agent reports and the other
+NanoKVMs on the network are not given to a viewer.
+
 A panel is there for what is in use. With the capture switched off the
 **Remote console** and **Video** panels are not shown, and the other panels
-move into their place. The **Capture** switch turns it on and off; the
-overview does not switch the capture on by itself. The VPN panel lists the
+move into their place. The capture is switched on and off in Computer > Video;
+the overview does not switch it on by itself. The VPN panel lists the
 installed VPNs, OpenVPN (installed with the system) once it has a profile, and
 is not shown without one to list; a network interface that is switched off
 has no panel.
 
 The picture is renewed next to a video session as well. It is taken from a
 scaler channel of its own, set up for the one picture: the outputs the video
-reads and its encoder are not touched. A picture that could not be renewed
-(the device does not answer) is marked as possibly out of date.
+reads and its encoder are not touched. When a picture cannot be renewed (the
+device does not answer, or has none twice in a row) the last one stays, marked
+as possibly out of date.
 
 From the remote screen, the navigation or the **Overview** button of the menu
 bar leads back.

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Button } from 'antd';
 import clsx from 'clsx';
 import { useAtomValue } from 'jotai';
@@ -36,6 +36,8 @@ export const ScreenPreview = ({ className }: { className?: string }) => {
   // With a KVM switch: whose screen this is, and whether the switch's own buttons changed it.
   const { status: kvm } = useKvmSwitch();
   const channel = kvm?.enabled ? shownChannel(kvm) : 0;
+  const shown = useRef(channel);
+  shown.current = channel;
 
   useEffect(() => {
     if (!ready || !enabled) {
@@ -45,6 +47,9 @@ export const ScreenPreview = ({ className }: { className?: string }) => {
     }
     let active = true;
     let retry: number | undefined;
+    // requests in a row that brought no new picture, and whose screen the last picture is
+    let missed = 0;
+    let pictured = 0;
     // Only a visible page asks: a picture wakes the capture. The poll below
     // asks again when the page becomes visible.
     const read = () => {
@@ -57,8 +62,19 @@ export const ScreenPreview = ({ className }: { className?: string }) => {
             setStale(true);
             return;
           }
-          setStale(false);
-          setPreview(next);
+          if (next.state === 'unavailable') {
+            // No new picture this time (next to a video session the device tries once): the last one stays,
+            // marked when the next try brings none either, unless it is of another computer.
+            missed++;
+            const same = pictured === shown.current;
+            setPreview((last) => (last?.state === 'ok' && same ? last : next));
+            setStale(missed > 1);
+          } else {
+            missed = 0;
+            pictured = shown.current;
+            setStale(false);
+            setPreview(next);
+          }
           // no picture yet (the capture was just switched on): ask again soon
           if (next.state !== 'ok') {
             retry = window.setTimeout(read, soon);

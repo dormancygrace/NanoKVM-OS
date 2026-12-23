@@ -1088,12 +1088,14 @@ int Menu::draw(Canvas &canvas, const Status &status, uint64_t now)
 
 	float part = task_ == TASK_RESTART ? 1 : 0;
 	if (down_ && !used_) {
+		// A hold that looks complete may have ended already, its release not
+		// here yet: it counts once the knob says nothing is on its way.
 		const uint64_t held = now - down_at_;
 		if (screen_ == HOLD) {
 			part = float(held) / confirm_hold_ms;
-			if (held >= confirm_hold_ms) {
+			if (part > 1) part = 1;
+			if (held >= confirm_hold_ms && host_.knob_held()) {
 				used_ = true;
-				part = 1;
 				if (held_ == HELD_RESTART) {
 					start(TASK_RESTART, 0);
 				} else {
@@ -1101,7 +1103,7 @@ int Menu::draw(Canvas &canvas, const Status &status, uint64_t now)
 					start(TASK_PRESS, held_ == HELD_POWER_LONG ? BUTTON_POWER_LONG : BUTTON_RESET);
 				}
 			}
-		} else if (held >= back_hold_ms && screen_ != HOME) {
+		} else if (held >= back_hold_ms && screen_ != HOME && host_.knob_held()) {
 			used_ = true;
 			back();
 		}

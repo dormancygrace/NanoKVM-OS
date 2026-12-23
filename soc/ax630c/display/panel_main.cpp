@@ -45,6 +45,7 @@ int event_count;
 // An event was dropped, or the input thread lost its place: what is queued
 // may lack a release, so none of it is acted on.
 bool events_lost;
+bool (*button_held)(void);
 bool wake_asked;
 
 panel::Menu *menu;
@@ -111,6 +112,15 @@ bool host_reboot(void)
 	if (system("reboot") == 0) return true;
 	fprintf(stderr, "panel: reboot failed\n");
 	return false;
+}
+
+// A release may be unread on the device or waiting in the queue.
+bool host_knob_held(void)
+{
+	// In this order: what the input thread reads after it answered is newer.
+	if (!button_held || !button_held()) return false;
+	std::lock_guard<std::mutex> guard(lock);
+	return !event_count && !events_lost;
 }
 
 int host_qr(const char *text, uint8_t *modules)
@@ -274,9 +284,10 @@ uint64_t status_at, frame_at;
 
 } // namespace
 
-void panel_start(void)
+void panel_start(bool (*held)(void))
 {
-	static const panel::Host host = {host_brightness, host_sleep, host_language, host_reboot, host_qr,
+	button_held = held;
+	static const panel::Host host = {host_brightness, host_sleep, host_language, host_reboot, host_knob_held, host_qr,
 					 host_unlock, host_press, host_channel};
 	const panel::Settings saved = settings();
 	if (access(brightness_file, F_OK) == 0) panel_brightness(saved.brightness);
@@ -284,14 +295,14 @@ void panel_start(void)
 	menu = &the_menu;
 }
 
-void panel_knob(int steps) { push({Event::TURN, steps, false, 0, 0, now_ms()}); }
-void panel_button(bool down) { push({Event::BUTTON, 0, down, 0, 0, now_ms()}); }
+void panel_knob(int steps, uint64_t at) { push({Event::TURN, steps, false, 0, 0, at}); }
+void panel_button(bool down, uint64_t at) { push({Event::BUTTON, 0, down, 0, 0, at}); }
 
-void panel_touch(bool down, int x, int y)
+void panel_touch(bool down, int x, int y, uint64_t at)
 {
 	// The controller's coordinates are the framebuffer's: face pixel (x, y)
 	// is its row 319 - x, column y (oled_panel.cpp).
-	push({Event::TOUCH, 0, down, panel::face_width - 1 - y, x, now_ms()});
+	push({Event::TOUCH, 0, down, panel::face_width - 1 - y, x, at});
 }
 
 void panel_cancel(void)
@@ -304,9 +315,18 @@ void panel_cancel(void)
 int panel_frame(void)
 {
 	if (!menu) return 1000;
+	// Before the events are taken: reading the status can take its time (the
+	// server is asked), and what the knob does meanwhile belongs to this frame.
+	const uint64_t now = now_ms();
+	if (!status_at || computer_stale || now - status_at >= 250) {
+		status_at = now;
+		menu->settings(settings());
+		status(&known_status);
+	}
 	Event pending[sizeof(events) / sizeof(*events)];
 	int count;
 	bool lost;
+	uint64_t taken;
 	{
 		std::lock_guard<std::mutex> guard(lock);
 		count = event_count;
@@ -314,6 +334,9 @@ int panel_frame(void)
 		event_count = 0;
 		lost = events_lost;
 		events_lost = false;
+		// The frame's time, taken with the events: a hold is measured up to
+		// it, not up to when the frame gets drawn.
+		taken = now_ms();
 	}
 	if (lost) {
 		// A press without its release must not become a hold: nothing that
@@ -321,19 +344,13 @@ int panel_frame(void)
 		count = 0;
 		menu->cancel();
 	}
-	const uint64_t now = now_ms();
-	if (!status_at || computer_stale || now - status_at >= 250) {
-		status_at = now;
-		menu->settings(settings());
-		status(&known_status);
-	}
 	for (int i = 0; i < count; ++i) {
 		const Event &event = pending[i];
 		if (event.kind == Event::TURN) menu->turn(event.steps, event.at);
 		else if (event.kind == Event::BUTTON) menu->button(event.down, event.at);
 		else menu->touch(event.down, event.x, event.y, event.at);
 	}
-	const int next = menu->draw(canvas, known_status, now_ms());
+	const int next = menu->draw(canvas, known_status, taken);
 	panel_show(canvas.pixels);
 	frame_at = now_ms();
 	return next;

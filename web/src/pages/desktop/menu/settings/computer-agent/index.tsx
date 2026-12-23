@@ -1,0 +1,144 @@
+import { useEffect, useRef, useState } from 'react';
+import { Alert, Switch } from 'antd';
+import { ExternalLinkIcon } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
+import { Link } from 'react-router-dom';
+
+import {
+  getComputerAgent,
+  setComputerAgent,
+  type ComputerAgentSettings,
+  type ComputerAgentState
+} from '@/api/computer-agent.ts';
+import { refreshLiveStatus } from '@/lib/live-status.ts';
+import { showRequestError } from '@/lib/show-request-error.ts';
+import { pollWhileVisible } from '@/lib/visible-poll.ts';
+import { Panel, SettingRow, SettingsSection, StatusBadge } from '@/components/ui/settings.tsx';
+import { settingsPath } from '@/pages/overview/paths.ts';
+
+const releases = 'https://github.com/jetkvm/os-services/releases';
+const systems = { windows: 'Windows', macos: 'macOS', linux: 'Linux' };
+const switches = ['clipboard', 'files', 'terminal'] as const;
+
+// Computer > Clipboard and files: the program on the computer that shares its
+// clipboard, takes files and opens a terminal, over the USB cable
+// (docs/COMPUTER-AGENT.md).
+export const ComputerAgentPage = () => {
+  const { t } = useTranslation('translation', { keyPrefix: 'settings.computerAgent' });
+  const [state, setState] = useState<ComputerAgentState>();
+  const [saving, setSaving] = useState<keyof ComputerAgentSettings>();
+  // An answer asked for before a change does not undo it on the page.
+  const generation = useRef(0);
+
+  useEffect(() => {
+    let disposed = false;
+    const poll = async () => {
+      const asked = generation.current;
+      try {
+        const rsp = await getComputerAgent();
+        if (!disposed && asked === generation.current && rsp.code === 0) setState(rsp.data);
+      } catch {
+        // The last state stays until the next answer.
+      }
+    };
+    void poll();
+    const stop = pollWhileVisible(() => void poll(), 2000);
+    return () => {
+      disposed = true;
+      stop();
+    };
+  }, []);
+
+  async function change(name: keyof ComputerAgentSettings, on: boolean) {
+    generation.current++;
+    setSaving(name);
+    try {
+      const rsp = await setComputerAgent({ [name]: on });
+      if (rsp.code === 0) setState(rsp.data);
+      else showRequestError(rsp);
+      void refreshLiveStatus({ force: true });
+    } catch (error) {
+      showRequestError(error);
+    } finally {
+      generation.current++;
+      setSaving(undefined);
+    }
+  }
+
+  const connected = state?.status.connected ?? false;
+  const system = state?.status.system;
+  return (
+    <div className="space-y-6">
+      <p className="text-fg-muted m-0 text-sm">{t('about')}</p>
+      {state && !state.usb && (
+        <Alert
+          type="info"
+          showIcon
+          title={t('usbOff')}
+          description={
+            <>
+              {t('usbOffHint')} <Link to={settingsPath('usb-composition')}>{t('usbOpen')}</Link>
+            </>
+          }
+        />
+      )}
+      {state?.usb && (
+        <SettingsSection title={t('connection')}>
+          <Panel className="space-y-3 text-sm">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+              <StatusBadge tone={connected ? 'success' : state.approval ? 'warning' : 'neutral'}>
+                {t(connected ? 'connected' : state.approval ? 'approval' : 'waiting')}
+              </StatusBadge>
+              {connected && (
+                <span className="text-fg-muted text-xs">
+                  {[system && systems[system], state.version && t('version', state)]
+                    .filter(Boolean)
+                    .join(' · ')}
+                </span>
+              )}
+            </div>
+            {!connected && (
+              <p className="text-fg-muted m-0 text-xs">
+                {t(state.approval ? 'approvalHint' : 'waitingHint')}
+              </p>
+            )}
+            <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+              <span className="text-fg-muted text-xs">{t('fingerprint')}</span>
+              <code className="text-fg break-all">{state.fingerprint}</code>
+            </div>
+          </Panel>
+        </SettingsSection>
+      )}
+      <SettingsSection title={t('program')} description={t('programHint')}>
+        <a
+          href={releases}
+          target="_blank"
+          rel="noreferrer"
+          className="text-info inline-flex items-center gap-1.5 text-sm"
+        >
+          <ExternalLinkIcon size={16} aria-hidden />
+          {t('download')}
+        </a>
+      </SettingsSection>
+      <SettingsSection title={t('allowed')}>
+        {switches.map((name) => (
+          <SettingRow
+            key={name}
+            label={t(`${name}.title`)}
+            description={t(`${name}.description`)}
+            htmlFor={`computer-agent-${name}`}
+          >
+            <Switch
+              id={`computer-agent-${name}`}
+              aria-describedby={`computer-agent-${name}-description`}
+              checked={state?.settings[name] ?? false}
+              loading={saving === name}
+              disabled={!state || saving !== undefined}
+              onChange={(on) => void change(name, on)}
+            />
+          </SettingRow>
+        ))}
+      </SettingsSection>
+    </div>
+  );
+};

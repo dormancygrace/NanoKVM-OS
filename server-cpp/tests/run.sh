@@ -60,7 +60,7 @@ fi
 # The server units the tests reach, as one archive.
 units="ai/agent_acp ai/agent_store ai/files ai/json ai/keys ai/mcp ai/tools api/multipart auth/brute_force auth/jwt auth/password auth/session auth/store auth/totp bmc/config bmc/ipmi bmc/ipmi_sensors bmc/ipmi_sol auth/sign_ins auth/api_tokens auth/external auth/ldap auth/oidc
 	bmc/redfish bmc/redfish_manager bmc/redfish_tasks bmc/ssdp common/fs common/log common/loop common/oserr common/path common/process common/text common/tz config/config config/yaml http/multipart http/router input/control input/hid input/jiggler_schedule input/keyboard_routes input/media_keys network/util network/wifi osupdate/osupdate osupdate/offline network/discovery network/lan_scan input/code_input
-	input/ch9329 input/ch9329_proto input/hid_setup kvmswitch/kvmswitch kvmswitch/xh_hk4401 kvmswitch/xh_hk4401_proto storage/download storage/go storage/unpack storage/userdisk system/serial_exchange system/serial_ports system/serial_terminal system/ssh_keys system/tls_x509 usb/gotext usb/host_sensors_core kvmswitch/button kvmswitch/hotkey kvmswitch/tesmart
+	input/ch9329 input/ch9329_proto input/hid_setup kvmswitch/kvmswitch kvmswitch/xh_hk4401 kvmswitch/xh_hk4401_proto storage/download storage/go storage/unpack storage/userdisk system/serial_exchange system/serial_ports system/serial_terminal system/ssh_keys system/tls_x509 usb/gotext usb/host_sensors_core kvmswitch/button kvmswitch/hotkey kvmswitch/tesmart usb/agent_session
 	video/edid_profiles vnc/rfb"
 # The host runs osupdate_test.cpp against the SG2002 repository fixtures.
 flags=(-std=c++23 -DNKOS_TEST_RISCV64 -O1 -pthread -ffunction-sections -fdata-sections -I"$src" -I"$b/glaze/include" -I"$b/inc"

@@ -36,7 +36,7 @@ list they were opened from.
 The settings have seven groups:
 
 - **Computer**: Video, Sound, Keyboard and mouse, USB, Power, KVM switch,
-  Computer sensors;
+  Clipboard and files, Computer sensors;
 - **Network**: General, Wi-Fi, Ethernet, Bluetooth, Firewall, VPN;
 - **Remote access**: Redfish and IPMI, RustDesk, RTSP, VNC, WebRTC;
 - **Monitoring and tasks**: UPS, SNMP, LLDP, Notifications, Scheduled tasks;

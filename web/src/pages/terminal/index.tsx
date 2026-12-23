@@ -19,11 +19,13 @@ import {
   usbSerialPort
 } from '@/lib/serial-ports.ts';
 import { terminalStatusAtom, useXtermAtom } from '@/jotai/graphics';
+import { useComputerAgent } from '@/hooks/useComputerAgent.ts';
 import { Head } from '@/components/head.tsx';
 import { toggleFullscreen, useFullscreen } from '@/pages/desktop/menu/fullscreen/state.ts';
 import { Sessions } from '@/pages/desktop/menu/terminal/sessions.tsx';
 import { useTerminals } from '@/pages/desktop/menu/terminal/state.ts';
 
+import { attachComputer, type ComputerText } from './computer.ts';
 import { loadEngine, type ConsoleEngine } from './engine';
 import { readSerialSession, readShellSession, storeSerialSession } from './launch.ts';
 import { SerialProfilePicker } from './serial-profile-picker.tsx';
@@ -33,7 +35,7 @@ import { buildSerialQuery } from './validater.ts';
 
 // alone: the page has the whole window, with nothing around it that leads
 // back.
-// kind: what the address names (/terminal/shell, usb or serial); without one
+// kind: what the address names (/terminal/shell, usb, serial or computer); without one
 // the page lists them.
 export const Terminal = ({ alone = true, kind }: { alone?: boolean; kind?: string }) => (
   <TerminalPage alone={alone} kind={kind} />
@@ -91,6 +93,7 @@ const TerminalPage = ({ alone, kind }: { alone: boolean; kind?: string }) => {
   const [params] = useSearchParams();
   const fullscreen = useFullscreen();
   const { serialEnabled, sessions, maxSessions, refresh } = useTerminals();
+  const computer = useComputerAgent();
   // What this tab had before a reload, or was opened for by the menu of the
   // remote screen: an address without a kind opens it.
   const [stored] = useState(() => {
@@ -106,7 +109,8 @@ const TerminalPage = ({ alone, kind }: { alone: boolean; kind?: string }) => {
   });
   // the parameters of the serial port are being asked again
   const [asking, setAsking] = useState(false);
-  const tab = kind === 'shell' || kind === 'usb' || kind === 'serial' ? kind : stored;
+  const tab =
+    kind === 'shell' || kind === 'usb' || kind === 'serial' || kind === 'computer' ? kind : stored;
   // Whether the port may be opened: a port that a function of this device has is not tried, whether the tab
   // remembers it from before or it was just chosen. undefined until the server has said; null when it is free.
   const [taken, setTaken] = useState<SerialPort | null>();
@@ -177,7 +181,10 @@ const TerminalPage = ({ alone, kind }: { alone: boolean; kind?: string }) => {
   const options = [
     { value: 'shell', label: 'NanoKVM' },
     ...(serialEnabled || tab === 'usb' ? [{ value: 'usb', label: t('terminal.usbSerial') }] : []),
-    { value: 'serial', label: t('terminal.serialPort') }
+    { value: 'serial', label: t('terminal.serialPort') },
+    ...(computer.terminal || tab === 'computer'
+      ? [{ value: 'computer', label: t('computer.terminal') }]
+      : [])
   ];
 
   return (
@@ -288,15 +295,20 @@ const TerminalPage = ({ alone, kind }: { alone: boolean; kind?: string }) => {
           </div>
         ) : started ? (
           // (asked for each terminal: a refusal for one does not stand for the next)
-          <Confirmed key={serial}>
-            <TerminalSession query={serial} onRefused={() => void refused()} />
+          <Confirmed key={tab === 'computer' ? tab : serial}>
+            <TerminalSession
+              query={serial}
+              computer={tab === 'computer'}
+              onRefused={() => void refused()}
+            />
           </Confirmed>
         ) : (
           <div className="mx-auto flex max-w-[420px] flex-col gap-2 p-6">
             {[
               { value: 'shell', label: t('terminal.nanokvm') },
               ...(serialEnabled ? [{ value: 'usb', label: t('terminal.usbSerial') }] : []),
-              { value: 'serial', label: t('terminal.serial') }
+              { value: 'serial', label: t('terminal.serial') },
+              ...(computer.terminal ? [{ value: 'computer', label: t('computer.terminal') }] : [])
             ].map((item) => (
               <button
                 key={item.value}
@@ -316,8 +328,17 @@ const TerminalPage = ({ alone, kind }: { alone: boolean; kind?: string }) => {
   );
 };
 
-// query: the serial port and its parameters; '' attaches to the shell.
-const TerminalSession = ({ query, onRefused }: { query: string; onRefused?: () => void }) => {
+// query: the serial port and its parameters; '' attaches to the shell of the
+// NanoKVM, or with computer to one on the computer.
+const TerminalSession = ({
+  query,
+  computer = false,
+  onRefused
+}: {
+  query: string;
+  computer?: boolean;
+  onRefused?: () => void;
+}) => {
   const { t } = useTranslation();
   const element = useRef<HTMLDivElement>(null);
   // Switching parsers mid-session would discard scrollback and serial state.
@@ -342,6 +363,14 @@ const TerminalSession = ({ query, onRefused }: { query: string; onRefused?: () =
     limit: t('terminal.sessionLimit'),
     declined: t('terminal.recheckDeclined')
   }));
+  const computerText = useEffectEvent((): ComputerText => ({
+    ended: t('terminal.sessionEnded'),
+    lost: t('terminal.disconnected'),
+    busy: t('computer.terminalBusy'),
+    unavailable: t('computer.terminalUnavailable'),
+    failed: t('computer.terminalFailed'),
+    declined: t('terminal.recheckDeclined')
+  }));
 
   useEffect(() => {
     const terminalEle = element.current;
@@ -363,6 +392,10 @@ const TerminalSession = ({ query, onRefused }: { query: string; onRefused?: () =
       // another port it is dropped before the socket opens, and a reload of
       // the same one keeps it.
       if (readSerialSession().toString() !== query) storeSerialSession(query);
+      if (computer) {
+        session = attachComputer(engine, terminalEle, computerText());
+        return;
+      }
       if (!searchParams.has('port')) {
         session = attachShell(engine, terminalEle, shellText());
         return;
@@ -393,7 +426,7 @@ const TerminalSession = ({ query, onRefused }: { query: string; onRefused?: () =
       session?.dispose();
       engine?.dispose();
     };
-  }, [query]);
+  }, [query, computer]);
 
   return (
     <div className="relative h-full w-full overflow-hidden bg-black p-2">

@@ -23,6 +23,7 @@ import {
   menuDisabledItemsAtom,
   menuPresetAtom
 } from '@/jotai/settings.ts';
+import { useComputerAgent } from '@/hooks/useComputerAgent.ts';
 import { useMenuBounds } from '@/hooks/useMenuBounds.ts';
 import { useMenuVisibility } from '@/hooks/useMenuVisibility.ts';
 import { useResponsiveDevice } from '@/hooks/useResponsiveDevice.ts';
@@ -38,6 +39,7 @@ import { Control } from '../control.tsx';
 import { HostLedStatus } from '../host-led-status';
 import { KeyboardLedStatus } from '../keyboard-led-status';
 import { SoundMenu } from './audio';
+import { Computer } from './computer.tsx';
 import { Fullscreen } from './fullscreen';
 import { Keyboard } from './keyboard';
 import { CtrlAltDel } from './keyboard/ctrl-alt-del.tsx';
@@ -82,6 +84,7 @@ type MenuVariant = 'desktop' | 'bottom' | 'side';
 export const Menu = () => {
   const audio = useUsbAudio();
   const usbInput = useUsbInput();
+  const computer = useComputerAgent();
   const { t } = useTranslation();
   const nodeRef = useRef<HTMLDivElement | null>(null);
   const { account } = useAuth();
@@ -280,6 +283,10 @@ export const Menu = () => {
         (usbInput.absolute || usbInput.relative) &&
         isEnabled('mouse')
           ? [item('mouse', <Mouse key="mouse" />)]
+          : []),
+        // What the program on the computer adds, while it is connected.
+        ...(canOperate && computer.connected && isEnabled('computer')
+          ? [item('computer', <Computer key="computer" agent={computer} />)]
           : [])
       ],
       isAdmin

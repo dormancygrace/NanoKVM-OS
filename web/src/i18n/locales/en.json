@@ -2188,6 +2188,10 @@
         "webcam": {
           "title": "Webcam",
           "description": "Present this browser's camera and microphone to the connected computer as a USB camera (MJPEG or H.264, up to 1920x1080) and a microphone (48 kHz mono)"
+        },
+        "agent": {
+          "title": "Computer agent",
+          "description": "A connection for the program that shares the clipboard, takes files and opens a terminal (Settings, Clipboard and files)"
         }
       },
       "storageIdentity": {
@@ -3895,6 +3899,37 @@
       "checkProvider": "Check the provider",
       "providerFound": "The provider answers. Whether the client ID and the secret are right shows at the first sign-in.",
       "providerNotFound": "The provider cannot be used with these settings."
+    },
+    "computerAgent": {
+      "title": "Clipboard and files",
+      "about": "A small program on the computer shares its clipboard with this page, takes files and opens a terminal. Everything goes over the USB cable: the computer needs no network.",
+      "usbOff": "The USB connection for the program is off",
+      "usbOffHint": "Turn on \"Computer agent\" in the USB mode.",
+      "usbOpen": "Open the USB mode",
+      "connection": "Connection",
+      "connected": "Connected",
+      "waiting": "Waiting for the program",
+      "waitingHint": "Install the program on the computer and start it. After a restart of the NanoKVM it takes about half a minute to come back.",
+      "approval": "Waiting for approval on the computer",
+      "approvalHint": "The program asks on the computer's screen whether to trust this KVM. Compare the fingerprint below with the one it shows and approve it. This is needed once.",
+      "version": "version {{version}}",
+      "fingerprint": "Fingerprint of this NanoKVM",
+      "program": "The program",
+      "programHint": "IP-KVM OS Services by JetKVM, an open program for Windows, macOS and Linux. The NanoKVM speaks its protocol.",
+      "download": "Download from GitHub",
+      "allowed": "What this page may use",
+      "clipboard": {
+        "title": "Clipboard",
+        "description": "Text both ways, up to 64 KB, and only when asked: nothing is copied by itself."
+      },
+      "files": {
+        "title": "Files to the computer",
+        "description": "Files chosen here or dropped on the remote screen land in the computer's downloads folder."
+      },
+      "terminal": {
+        "title": "Terminal of the computer",
+        "description": "For administrators, after their password. It works with the rights of the signed-in user even while the computer's screen is locked, so it is off until you turn it on."
+      }
     }
   },
   "picoclaw": {
@@ -4252,5 +4287,48 @@
     "unreachable": "Could not reach the new web port. The current ports are still active.",
     "distinct": "Choose different HTTP and HTTPS ports.",
     "checking": "Checking access and applying ports…"
+  },
+  "computer": {
+    "title": "Clipboard and files",
+    "toComputer": "Copy my clipboard to the computer",
+    "fromComputer": "Copy the computer's clipboard here",
+    "sendFiles": "Send files to the computer",
+    "terminal": "Computer terminal",
+    "dropHint": "Files can also be dropped on the computer's screen.",
+    "dropHere": "Drop to send to the computer",
+    "copiedThere": "Your clipboard is on the computer",
+    "copiedHere": "The computer's clipboard is copied",
+    "ownClipboardEmpty": "There is no text in your clipboard.",
+    "truncated": "The text was longer than 64 KB: only its beginning is copied.",
+    "copy": "Copy",
+    "close": "Close",
+    "pasteTips": "The text goes through the computer's clipboard and replaces what is in it. Any language and symbols, up to 64 KB.",
+    "pasteTyping": "Type it with the keyboard",
+    "pasteFailed": "The computer did not take the text. Type it with the keyboard instead.",
+    "terminalBusy": "Too many terminals of the computer are open. Close one, then press Enter.",
+    "terminalUnavailable": "The program on the computer is not connected, or its terminal is off in Settings. Press Enter to try again.",
+    "terminalFailed": "The computer could not open a terminal. Press Enter to try again.",
+    "clipboardErrors": {
+      "empty": "There is no text in the computer's clipboard.",
+      "denied": "The computer refused access to its clipboard.",
+      "failed": "The clipboard could not be copied.",
+      "unavailable": "The program on the computer is not connected.",
+      "toolong": "The text is longer than 64 KB."
+    },
+    "transfer": {
+      "sending": "Sending files: {{done}} of {{count}}",
+      "sent": "The files are on the computer",
+      "failed": "Not all files were sent",
+      "cancelled": "Sending cancelled",
+      "cancel": "Cancel",
+      "noFolders": "Folders are not sent. Pack them into an archive.",
+      "tooMany": "At most {{count}} files at once.",
+      "errors": {
+        "unavailable": "The program on the computer is not connected.",
+        "invalid": "The computer does not take a file with such a name.",
+        "lost": "The connection was lost. Send the files again.",
+        "unreadable": "A file could not be read in this browser."
+      }
+    }
   }
 }

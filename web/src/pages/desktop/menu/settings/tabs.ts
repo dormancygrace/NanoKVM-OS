@@ -50,6 +50,7 @@ const groupRows: Record<SettingsGroup, readonly string[]> = {
     'usb',
     'host-power',
     'kvmswitch',
+    'computer-agent',
     'services-host-sensors'
   ],
   network: [

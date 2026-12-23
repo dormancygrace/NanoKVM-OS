@@ -15,14 +15,14 @@ namespace {
 struct Flags {
 	std::string mode;
 	bool keyboard = false, relative = false, absolute = false, network = false, disk = false, serial = false,
-	     audio = false, userDisk = false, printer = false, webcam = false;
+	     audio = false, userDisk = false, printer = false, webcam = false, agent = false;
 	bool operator==(const Flags &) const = default;
 };
 
 Flags flags_of(const Composition &s)
 {
 	return {s.mode, s.keyboard, s.relative, s.absolute, s.network, s.disk, s.serial, s.audio, s.user_disk, s.printer,
-	        s.webcam};
+	        s.webcam, s.agent};
 }
 
 Composition with_identity(const Flags &f, const Identity &identity)
@@ -38,6 +38,7 @@ Composition with_identity(const Flags &f, const Identity &identity)
 	s.audio = f.audio;
 	s.printer = f.printer;
 	s.webcam = f.webcam;
+	s.agent = f.agent;
 	s.user_disk = f.userDisk;
 	s.identity = identity;
 	return s;
@@ -69,7 +70,8 @@ std::string flags_json(const Flags &f)
 	return "{\"mode\":" + gojson::quote(f.mode) + ",\"keyboard\":" + b(f.keyboard) + ",\"relative\":" + b(f.relative) +
 	       ",\"absolute\":" + b(f.absolute) + ",\"network\":" + b(f.network) + ",\"disk\":" + b(f.disk) +
 	       ",\"serial\":" + b(f.serial) + ",\"audio\":" + b(f.audio) + ",\"userDisk\":" + b(f.userDisk) +
-	       ",\"printer\":" + b(f.printer) + ",\"webcam\":" + b(f.webcam) + "}";
+	       ",\"printer\":" + b(f.printer) + ",\"webcam\":" + b(f.webcam) +
+	       ",\"agent\":" + b(f.agent) + "}";
 }
 
 std::string write_marker(const std::string &path, const Marker &m)
@@ -112,6 +114,7 @@ Composition remote_access_profile(const Composition &s, bool with_audio)
 	p.keyboard = p.relative = p.absolute = true;
 	p.disk = true;
 	p.audio = with_audio;
+	p.agent = s.agent;  // fits beside the rest
 	p.identity = s.identity;
 	p.storage_identity = s.storage_identity;
 	p.image_drives = s.image_drives;

@@ -297,6 +297,8 @@ add_executable(NanoKVM-Server
   src/usb/printer.cpp
   src/usb/print_receiver.cpp
   src/usb/webcam.cpp
+  src/usb/agent.cpp
+  src/usb/agent_session.cpp
   src/usb/microphone.cpp
   src/usb/composition.cpp
   src/usb/gadget.cpp

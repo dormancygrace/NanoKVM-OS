@@ -245,6 +245,7 @@ start_usb_dev(){
         [ ! -e "$conf/usb.rndis0" ] &&
         [ ! -e "$conf/usb.disk0" ] &&
         [ ! -e "$conf/usb.printer" ] &&
+        [ ! -e "$conf/usb.agent" ] &&
         [ ! -e "$conf/usb.audio" ] &&
         [ ! -e "$conf/usb.webcam" ]; then
         mkdir -p /sys/kernel/config/usb_gadget/g0/configs/c.1 \
@@ -258,6 +259,7 @@ start_usb_dev(){
     . /etc/profile
     reset_usb_config_links /sys/kernel/config/usb_gadget/g0 || return 1
     if [ ! -e "$conf/usb.printer" ] && [ -d /run/nanokvm-ipp ]; then /usr/libexec/nanokvm/usb-ipp stop || return 1; fi
+    if [ ! -e "$conf/usb.agent" ] && [ -d /run/nanokvm-agent ]; then /usr/libexec/nanokvm/usb-agent stop || return 1; fi
     # Retire RNDIS and release NCM too when USB networking is disabled.
     # An unlinked function otherwise retains usb0 and its endpoint resources.
     for unused in rndis.usb0 ncm.usb0; do
@@ -282,7 +284,14 @@ start_usb_dev(){
         echo 00000000-0000-0000-0000-000000000000 > os_desc/container_id || return 1
     fi
 
-    if [ -e $conf/usb.acm ]
+    # Windows asks for the Microsoft OS descriptors once per vendor ID,
+    # product ID and bcdDevice, and remembers a device without them. The
+    # computer agent's interface needs them (WinUSB), so the composition with
+    # it has revisions of its own.
+    if [ -e $conf/usb.agent ]
+    then
+        if [ -e $conf/usb.acm ]; then echo 0x0513 > bcdDevice; else echo 0x0512 > bcdDevice; fi
+    elif [ -e $conf/usb.acm ]
     then
         echo 0x0511 > bcdDevice
     else
@@ -391,7 +400,7 @@ start_usb_dev(){
         ln -s functions/ncm.usb0 configs/c.1/
     fi
 
-    if [ -e $conf/usb.ncm ] || [ -e $conf/usb.rndis0 ]
+    if [ -e $conf/usb.ncm ] || [ -e $conf/usb.rndis0 ] || [ -e $conf/usb.agent ]
     then
         # Microsoft OS 1.0 extended compatibility descriptor
         echo 1 > os_desc/use
@@ -636,6 +645,13 @@ start_usb_dev(){
         for i in 0 1; do ln -s "functions/ffs.ipp$i" configs/c.1/ || return 1; done
     fi
 
+    # The computer agent: a vendor interface with one bulk endpoint each way,
+    # which the server talks to through nkos-agent.
+    if [ -e "$conf/usb.agent" ]; then
+        /usr/libexec/nanokvm/usb-agent start || return 1
+        ln -s functions/ffs.agent configs/c.1/ || return 1
+    fi
+
     # The webcam for the computer: the browser's camera as a UVC camera with
     # MJPEG and H.264 frames, one isochronous IN endpoint, and its
     # microphone in the audio function (above). Linked last to keep the other
@@ -667,6 +683,10 @@ stop_usb_dev(){
     if [ -d /run/nanokvm-ipp ]; then
         rm -f /sys/kernel/config/usb_gadget/g0/configs/c.1/ffs.ipp /sys/kernel/config/usb_gadget/g0/configs/c.1/ffs.ipp[01]
         /usr/libexec/nanokvm/usb-ipp stop || return 1
+    fi
+    if [ -d /run/nanokvm-agent ]; then
+        rm -f /sys/kernel/config/usb_gadget/g0/configs/c.1/ffs.agent
+        /usr/libexec/nanokvm/usb-agent stop || return 1
     fi
 }
 

@@ -40,7 +40,7 @@ const char *const settings_text = R"(
  etc/kvm/monitor_portrait_resolution etc/kvm/monitor_edid_sha256 etc/kvm/monitor_identity
  etc/kvm/shortcuts.json etc/kvm/server.yaml etc/kvm/ssh_stop etc/kvm/ssh-keys-only.conf etc/kvm/mdns_disabled
  etc/kvm/hevc_vi_direct etc/kvm/watermark.json etc/kvm/camera_watermark.json etc/kvm/hdmi_disable etc/kvm/hdmi_idle_timeout etc/kvm/hdmi_audio_disable etc/kvm/atx etc/kvm/atx-leds etc/kvm/screen-text-off
- etc/kvm/rtsp.json etc/kvm/vnc.json etc/kvm/firewall.json etc/kvm/external-sign-in.json
+ etc/kvm/rtsp.json etc/kvm/vnc.json etc/kvm/computer-agent.json etc/kvm/firewall.json etc/kvm/external-sign-in.json
  etc/kvm/mcp.json etc/kvm/ai-control.mode etc/kvm/ai-tools.json etc/kvm/autostart.list etc/kvm/host-sensors
  etc/kvm/wifi.ssid etc/kvm/wifi.pass etc/kvm/wifi.disabled etc/kvm/wifi.band_preference etc/kvm/wifi.country etc/kvm/wifi.vht etc/kvm/wifi.he
  etc/kvm/wifi.ap.enabled etc/kvm/wifi.ap.ssid etc/kvm/wifi.ap.pass etc/kvm/wifi.ap.band etc/kvm/wifi.ap.channel
@@ -90,6 +90,8 @@ const std::vector<SettingsGroup> &groups()
 		{"rtsp", {"etc/kvm/rtsp.json"}, {"etc/kvm/rtsp.json"}},
 		// The VNC server (on/off, port, password, sign-in), in the same way.
 		{"vnc", {"etc/kvm/vnc.json"}, {"etc/kvm/vnc.json"}},
+		// The agent on the computer (what it may do, and the key the computer approved), in the same way.
+		{"computer-agent", {"etc/kvm/computer-agent.json"}, {"etc/kvm/computer-agent.json"}},
 		// The AI agent's model and key; a backup from before ZeroClaw leaves the device's as it is.
 		{"zeroclaw", {"etc/kvm/zeroclaw.json"}, {"etc/kvm/zeroclaw.json"}},
 		// The node identity and the networks joined with it. Without identity.secret ZeroTier had not started:
@@ -523,7 +525,7 @@ bool portable(const std::string &p)
 		"etc/kvm/bmc/config.json", "etc/kvm/cron/crontabs/root", "etc/kvm/cache/wol", "etc/netbird/config.json",
 		"var/lib/tailscale/tailscaled.state", "etc/kvm/acme/settings.json", "etc/kvm/server.yaml", "etc/kvm/server.crt",
 		"etc/kvm/server.key", "etc/hostname", "etc/hosts", "etc/kvm/ssh_stop", "etc/kvm/usb-before-rustdesk.json",
-		"etc/kvm/mcp.json", "etc/kvm/autostart.list", "etc/kvm/zeroclaw.json", "etc/kvm/rtsp.json", "etc/kvm/vnc.json", "etc/kvm/firewall.json",
+		"etc/kvm/mcp.json", "etc/kvm/autostart.list", "etc/kvm/zeroclaw.json", "etc/kvm/rtsp.json", "etc/kvm/vnc.json", "etc/kvm/computer-agent.json", "etc/kvm/firewall.json",
 		// The passwords for the directory and the provider.
 		"etc/kvm/external-sign-in.json",
 		// Notification channels hold tokens and passwords; the addresses are this device's login history.

@@ -60,7 +60,7 @@ struct Cost {
 };
 // Sorted by name, as Go writes the map.
 const std::vector<std::pair<std::string, Cost>> costs = {
-	{"absolute", {1, 0}}, {"audio", {0, 1}}, {"disk", {1, 1}}, {"hid", {3, 1}},
+	{"absolute", {1, 0}}, {"agent", {1, 1}}, {"audio", {0, 1}}, {"disk", {1, 1}}, {"hid", {3, 1}},
 	{"keyboard", {1, 1}}, {"network", {2, 1}}, {"printer", {2, 2}}, {"relative", {1, 0}},
 	{"serial", {2, 1}}, {"webcam", {2, 0}},
 };
@@ -412,7 +412,7 @@ std::string gadget_mode_at(const std::string &gadget, std::string &error)
 		return {};
 	}
 	std::string key = gotext::trim_space(data), mode;
-	if (key == "0x0510" || key == "0x0511" || key == "0x0710" || key == "0x0711") mode = "normal";
+	if (key == "0x0510" || key == "0x0511" || key == "0x0512" || key == "0x0513" || key == "0x0710" || key == "0x0711") mode = "normal";
 	else if (key == "0x0623" || key == "0x0624" || key == "0x0720" || key == "0x0721") mode = "hid-only";
 	else {
 		log::error("invalid mode flag: {}", key);
@@ -445,7 +445,8 @@ std::string gadget_mode_at(const std::string &gadget, std::string &error)
 			while (t.size() > 1 && t.back() == '/') t.pop_back();
 			std::string function = t.substr(t.rfind('/') == std::string::npos ? 0 : t.rfind('/') + 1);
 			if (function.starts_with("rndis.") || function.starts_with("ncm.") || function.starts_with("mass_storage.") ||
-			    function.starts_with("uac1.") || function == "ffs.ipp0" || function == "ffs.ipp1" || function == "uvc.0")
+			    function.starts_with("uac1.") || function == "ffs.ipp0" || function == "ffs.ipp1" || function == "ffs.agent" ||
+			    function == "uvc.0")
 				return "normal";
 		}
 	}
@@ -472,6 +473,7 @@ Composition read_composition(const std::string &dir, const std::string &gadget)
 	s.printer = s.mode != "hid-only" && device_exists(join(dir, "usb.printer"));
 	s.audio = s.mode != "hid-only" && device_exists(join(dir, "usb.audio"));
 	s.webcam = s.mode != "hid-only" && device_exists(join(dir, "usb.webcam"));
+	s.agent = s.mode != "hid-only" && device_exists(join(dir, "usb.agent"));
 	s.identity = read_identity(dir);
 	s.storage_identity = read_storage_identity(dir);
 	s.user_disk = disk && gotext::trim_space(read(join(dir, "usb.userdisk")).value_or("")) == user_disk_image;
@@ -499,14 +501,15 @@ std::pair<int, int> endpoint_usage(const Composition &s)
 	add("audio", s.audio);
 	add("printer", s.printer);
 	add("webcam", s.webcam);
+	add("agent", s.agent);
 	return {in, out};
 }
 
 std::string validate(const Composition &s)
 {
 	if (s.mode != "normal" && s.mode != "hid-only") return "invalid USB mode";
-	if (s.mode == "hid-only" && (s.network || s.disk || s.audio || s.printer || s.webcam))
-		return "USB network, disk, audio, printer and webcam are unavailable in HID-only mode";
+	if (s.mode == "hid-only" && (s.network || s.disk || s.audio || s.printer || s.webcam || s.agent))
+		return "USB network, disk, audio, printer, webcam and the computer agent are unavailable in HID-only mode";
 	auto [in, out] = endpoint_usage(s);
 	auto budget = endpoint_budget();
 	if (in > budget.in || out > budget.out || in + out > budget.total) return "USB endpoint budget exceeded";
@@ -519,7 +522,7 @@ std::string validate(const Composition &s)
 bool empty(const Composition &s)
 {
 	return !s.keyboard && !s.relative && !s.absolute && !s.network && !s.disk && !s.serial && !s.audio && !s.printer &&
-	       !s.webcam;
+	       !s.webcam && !s.agent;
 }
 
 bool enabled(const Composition &s, const std::string &device)
@@ -529,6 +532,7 @@ bool enabled(const Composition &s, const std::string &device)
 	if (device == "printer") return s.printer;
 	if (device == "audio") return s.audio;
 	if (device == "webcam") return s.webcam;
+	if (device == "agent") return s.agent;
 	if (device == "serial") return s.serial;
 	return false;
 }
@@ -546,6 +550,9 @@ Composition with(Composition s, const std::string &device, bool on)
 	} else if (device == "webcam") {
 		s.webcam = on;
 		if (on) s.mode = "normal";
+	} else if (device == "agent") {
+		s.agent = on;
+		if (on) s.mode = "normal";
 	} else if (device == "serial") s.serial = on;
 	return s;
 }
@@ -562,6 +569,7 @@ std::string revision(const Composition &s)
 	text += std::format(":{{{} {} {} {}}}", quote(st.vendor), quote(st.image), quote(st.setup), quote(st.user));
 	if (s.printer) text += ":printer";
 	if (s.webcam) text += ":webcam";
+	if (s.agent) text += ":agent";
 	if (s.image_drives > 1) text += std::format(":drives{}", s.image_drives);
 	unsigned char sum[32];
 	EVP_Digest(text.data(), text.size(), sum, nullptr, EVP_sha256(), nullptr);
@@ -576,15 +584,16 @@ std::string response_json(Composition s, const std::string &role, const std::str
 	// As a host, and switched off, the port presents no function; the composition stays in its flags.
 	if (role != "gadget")
 		s.keyboard = s.relative = s.absolute = s.network = s.disk = s.serial = s.audio = s.printer = s.webcam =
-		    s.user_disk = false;
+		    s.agent = s.user_disk = false;
 	auto [in, out] = endpoint_usage(s);
 	Identity id = normalized(s.identity);
 	StorageIdentity st = normalized(s.storage_identity);
 	using gotext::json_string;
 	std::string j = std::format(R"({{"keyboard":{},"relative":{},"absolute":{},"revision":{},"network":{},"media":false,)"
-	                            R"("disk":{},"serial":{},"audio":{},"printer":{},"webcam":{},"hid":{},"mode":{},)",
+	                            R"("disk":{},"serial":{},"audio":{},"printer":{},"webcam":{},"agent":{},"hid":{},"mode":{},)",
 	                            b(s.keyboard), b(s.relative), b(s.absolute), json_string(revision(s)), b(s.network),
 	                            b(s.disk), b(s.serial), b(s.audio), b(s.printer), b(s.webcam),
+	                            b(s.agent),
 	                            b(s.keyboard || s.relative || s.absolute),
 	                            json_string(s.mode));
 	auto budget = endpoint_budget();
@@ -608,7 +617,7 @@ std::string response_json(Composition s, const std::string &role, const std::str
 // --- boot files ---
 
 const std::vector<std::string> composition_files = [] {
-	std::vector<std::string> v = {"usb.rndis0", "usb.ncm", "usb.disk0", "usb.acm", "usb.audio", "usb.printer", "usb.webcam", "disable_hid",
+	std::vector<std::string> v = {"usb.rndis0", "usb.ncm", "usb.disk0", "usb.acm", "usb.audio", "usb.printer", "usb.webcam", "usb.agent", "disable_hid",
 	                              "usb.disable_keyboard", "usb.disable_relative", "usb.disable_absolute",
 	                              "usb.vid", "usb.pid", "usb.manufacturer", "usb.product", "usb.serialnumber",
 	                              "usb.userdisk", "usb.image_drives"};
@@ -734,7 +743,7 @@ std::string CompositionStore::apply(const Composition &current, const Compositio
 	std::map<std::string, bool> flags = {
 		{"usb.rndis0", false}, {"usb.ncm", candidate.network}, {"usb.disk0", candidate.disk},
 		{"usb.acm", candidate.serial}, {"usb.audio", candidate.audio}, {"usb.printer", candidate.printer},
-		{"usb.webcam", candidate.webcam},
+		{"usb.webcam", candidate.webcam}, {"usb.agent", candidate.agent},
 		{"disable_hid", !candidate.keyboard && !candidate.relative && !candidate.absolute},
 		{"usb.disable_keyboard", !candidate.keyboard}, {"usb.disable_relative", !candidate.relative},
 		{"usb.disable_absolute", !candidate.absolute},
@@ -808,6 +817,7 @@ std::string verify_composition_at(const std::string &root, const Composition &s,
 	if (linked("hid.GS0") != s.keyboard || linked("hid.GS1") != s.relative || linked("hid.GS2") != s.absolute ||
 	    linked("mass_storage.disk0") != s.disk || linked("acm.GS0") != s.serial || linked("uac1.audio0") != (s.audio || s.webcam) ||
 	    linked("ffs.ipp0") != s.printer || linked("ffs.ipp1") != s.printer || linked("uvc.0") != s.webcam ||
+	    linked("ffs.agent") != s.agent ||
 	    (linked("rndis.usb0") || linked("ncm.usb0")) != s.network)
 		return "USB functions do not match the requested composition";
 	// One UAC1 function: the speaker (capture on the gadget) with audio, the webcam's microphone (playback) with webcam.

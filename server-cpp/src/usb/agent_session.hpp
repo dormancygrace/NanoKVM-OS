@@ -1,0 +1,173 @@
+#pragma once
+
+// One session with the agent on the computer: the KVM's side of the IP-KVM OS Services protocol, version 5
+// (https://github.com/jetkvm/os-services, PROTOCOL.md), for the clipboard, terminal and file services. Bytes in,
+// messages out; no files, sockets or clock of its own (usb/agent.cpp has those).
+//
+// The computer is not trusted: whatever breaks the framing or the session service ends the session, and a bad
+// message of another service switches off that service until it registers again. Video is refused (the picture is
+// the capture's); updates and the screen's elements are not asked for.
+
+#include <array>
+#include <cstdint>
+#include <functional>
+#include <map>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace nkos::usb::agent {
+
+inline constexpr std::size_t token_size = 16, seed_size = 32;
+inline constexpr std::size_t max_payload = 64 << 10;
+// What clipboard.set and clipboard.content hold beside their own fields.
+inline constexpr std::size_t max_clipboard_text = 65528;
+inline constexpr std::size_t max_terminals = 4, max_files = 256;
+
+// The KVM's key pair, from its Ed25519 seed. The computer's user approves the fingerprint.
+class Key {
+public:
+	// Empty when the seed is not seed_size bytes.
+	static std::optional<Key> from_seed(std::string_view seed);
+	std::string sign(std::string_view message) const;
+	const std::string &public_key() const { return public_; }
+	std::string fingerprint() const;  // "01:23:45:67:89:AB:CD:EF"
+
+private:
+	std::string seed_, public_;
+};
+
+struct Settings {
+	bool clipboard = true, files = true, terminal = false;
+	bool operator==(const Settings &) const = default;
+};
+
+enum class System { unknown = 0, windows = 1, macos = 2, linux_os = 3 };
+enum class ClipboardStatus { ok = 0, unsupported = 1, empty = 2, denied = 3, failed = 4 };
+enum class FileStatus { ok = 0, failed = 1, cancelled = 2 };
+
+struct File {
+	std::string name;
+	std::uint64_t size = 0;
+};
+
+// Whether a file may be sent under this name: one path component without control characters, valid UTF-8.
+bool valid_file_name(std::string_view name);
+
+class Session {
+public:
+	using Millis = std::int64_t;  // a monotonic clock
+
+	struct Hooks {
+		std::function<void(std::string)> send;
+		// The state below changed.
+		std::function<void()> changed = [] {};
+		std::function<void(std::uint32_t id, std::string_view data)> terminal_output = [](auto, auto) {};
+		// The terminal is gone; reason: closed, exited, busy, unsupported, failed or lost.
+		std::function<void(std::uint32_t id, std::string_view reason)> terminal_ended = [](auto, auto) {};
+		// The computer takes this many more bytes of the file.
+		std::function<void(std::uint32_t id, std::uint64_t bytes)> file_credit = [](auto, auto) {};
+		std::function<void(std::uint32_t id, FileStatus, std::string_view path)> file_done = [](auto, auto, auto) {};
+	};
+
+	Session(std::string token, Key key, Settings settings, Hooks hooks, Millis now);
+
+	// Bytes from the computer. False once the session is over: the connection is to be closed.
+	bool receive(std::string_view data, Millis now);
+	// Call a few times a second. False once the session is over.
+	bool tick(Millis now);
+	// Fails everything that is open (the connection is gone). Nothing is sent after it.
+	void end(std::string reason);
+	bool over() const { return over_; }
+	const std::string &reason() const { return reason_; }
+
+	void apply(const Settings &settings);
+
+	// The user of the computer let this KVM in: a service is registered.
+	bool connected() const { return connected_; }
+	// The user has not approved this KVM.
+	bool refused() const { return refused_; }
+	const std::string &version() const { return version_; }
+	System system() const { return system_; }
+	bool can_read_clipboard() const { return clipboard_flags_ & 1 && settings_.clipboard; }
+	bool can_write_clipboard() const { return clipboard_flags_ & 2 && settings_.clipboard; }
+	// clipboard.set also fills the primary selection: Shift+Insert pastes it everywhere, a terminal too.
+	bool primary_selection() const { return clipboard_flags_ & 4; }
+	bool can_open_terminal() const { return terminal_registered_ && settings_.terminal; }
+	bool can_receive_files() const { return files_registered_ && settings_.files; }
+
+	using ClipboardRead = std::function<void(ClipboardStatus, std::string text, bool truncated)>;
+	using ClipboardWrite = std::function<void(ClipboardStatus)>;
+	void read_clipboard(ClipboardRead done);
+	void write_clipboard(std::string_view text, ClipboardWrite done);
+
+	// 0 when there can be no terminal now.
+	std::uint32_t open_terminal();
+	void terminal_input(std::uint32_t id, std::string_view data);
+	void resize_terminal(std::uint32_t id, unsigned rows, unsigned cols);
+	// The page took this many bytes of the output.
+	void terminal_taken(std::uint32_t id, std::size_t bytes);
+	void close_terminal(std::uint32_t id);
+
+	// The transfer ids of the files, in order; empty when they cannot be sent now.
+	std::vector<std::uint32_t> send_files(const std::vector<File> &files);
+	// The next bytes of a file. False when the computer has not offered the room or the file has no such bytes: the
+	// transfer is cancelled.
+	bool file_data(std::uint32_t id, std::string_view data);
+	void cancel_file(std::uint32_t id);
+
+private:
+	enum Service : std::uint16_t { session = 0, video = 1, clipboard = 2, terminal = 3, file = 4 };
+	struct Terminal {
+		Millis asked = 0;
+		bool opened = false, closing = false;
+		unsigned rows = 0, cols = 0;
+		std::size_t unreturned = 0;  // taken by the page, not yet credited
+		std::uint32_t outstanding = 0;  // received and not credited: at most the window
+	};
+	struct Transfer {
+		std::uint64_t size = 0, sent = 0, allowed = 0;
+		bool ready = false, cancelled = false;
+	};
+	struct Request {
+		Millis asked = 0;
+		ClipboardRead read;
+		ClipboardWrite write;
+	};
+
+	bool find_hello(Millis now);
+	bool message(std::uint16_t service, std::uint16_t kind, std::string_view p, Millis now);
+	bool session_message(std::uint16_t kind, std::string_view p);
+	bool clipboard_message(std::uint16_t kind, std::string_view p);
+	bool terminal_message(std::uint16_t kind, std::string_view p);
+	bool file_message(std::uint16_t kind, std::string_view p);
+	void send(std::uint16_t service, std::uint16_t kind, std::string_view payload);
+	void send_config();
+	void registered();
+	void drop_clipboard();
+	void drop_terminals();
+	void drop_files();
+	void end_terminal(std::uint32_t id, std::string_view reason);
+	void end_file(std::uint32_t id, FileStatus status, std::string_view path);
+	std::uint32_t next_id() { return ++last_id_; }
+
+	std::string token_;
+	Key key_;
+	Settings settings_;
+	Hooks hooks_;
+	Millis started_, heard_, now_, progress_;
+	std::string input_;
+	std::size_t searched_ = 0;
+	std::uint64_t skip_ = 0;  // the rest of a message nobody wants
+	bool open_ = false, over_ = false, connected_ = false, refused_ = false;
+	std::string reason_, version_;
+	System system_ = System::unknown;
+	std::uint32_t clipboard_flags_ = 0, last_id_ = 0;
+	bool terminal_registered_ = false, files_registered_ = false;
+	std::map<std::uint32_t, Request> requests_;
+	std::map<std::uint32_t, Terminal> terminals_;
+	std::map<std::uint32_t, Transfer> transfers_;
+};
+
+} // namespace nkos::usb::agent

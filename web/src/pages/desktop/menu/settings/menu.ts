@@ -46,6 +46,12 @@ export const builtinMenu = [
     icon: 'thermometer',
     title: { key: 'settings.hostSensors.title' }
   },
+  {
+    id: 'computer-agent',
+    order: 55,
+    icon: 'computer-agent',
+    title: { key: 'settings.computerAgent.title' }
+  },
 
   { id: 'network', order: 30, icon: 'network', title: { key: 'settings.network.title' } },
   {

@@ -45,6 +45,7 @@
 #include "extensions/netsvc.hpp"
 #include "system/serial_console.hpp"
 #include "system/serial_ports.hpp"
+#include "usb/agent.hpp"
 #include "usb/host_sensors.hpp"
 #include "system/startpriority.hpp"
 #include "system/ssh_keys.hpp"
@@ -244,6 +245,7 @@ int main(int argc, char **argv)
 	usb::add_routes(router);
 	usb::printer::add_routes(router);
 	usb::webcam::add_routes(router);
+	usb::agent::add_routes(router);
 	usb::microphone::add_routes(router);
 	usb::add_host_sensors_routes(router);
 	storage::add_routes(router);
@@ -372,6 +374,7 @@ int main(int argc, char **argv)
 		system::atx::start();
 		system::panel::start();
 		usb::start_host_sensors();
+		usb::agent::start();
 		system::start_dashboard();
 		system::start_device_settings();
 		system::logs::start();
@@ -382,6 +385,7 @@ int main(int argc, char **argv)
 		// Still on the loop: peers close before the capture they read is released.
 		ai::stop();
 		vnc::stop();
+		usb::agent::stop();
 		video::rtsp::stop();
 		video::webrtc::stop();
 		video::audio::stop();

@@ -173,7 +173,10 @@ export const Dashboard = ({
   // The console's player, or, before it was opened in this tab, the one it would open with.
   const playerMode = useAtomValue(videoModeAtom);
   const mode = playerMode || (video && consoleVideoMode(video.transport, admin));
-  const mjpeg = mode === 'mjpeg';
+  // While only one of the two streams runs, the panel describes that one.
+  const videoRuns = !!video?.videoOutputWidth;
+  const mjpegRuns = !!video?.mjpegOutputWidth;
+  const mjpeg = videoRuns === mjpegRuns ? mode === 'mjpeg' : mjpegRuns;
   const sessions = useAtomValue(videoSessionCountAtom);
   const outputWidth = mjpeg ? video?.mjpegOutputWidth : video?.videoOutputWidth;
   const outputHeight = mjpeg ? video?.mjpegOutputHeight : video?.videoOutputHeight;
@@ -548,7 +551,7 @@ export const Dashboard = ({
               )}
               {line(
                 t('screen.video'),
-                !mode ? '—' : mode === 'h264' ? 'WebRTC' : mjpeg ? 'MJPEG' : 'Direct'
+                mjpeg ? 'MJPEG' : mode === 'h264' ? 'WebRTC' : mode === 'direct' ? 'Direct' : '—'
               )}
               {line(
                 t('dashboard.fps'),

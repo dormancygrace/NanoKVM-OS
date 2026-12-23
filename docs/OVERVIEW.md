@@ -179,9 +179,11 @@ is not shown without one to list; a network interface that is switched off
 has no panel.
 
 The **Video** panel shows the device's codec and the transport the remote
-console plays or would open with (an administrator's is the device's). The
-encoded size is that of a stream that runs now, a dash without one. **Video sessions** counts the viewers in browsers,
-RustDesk clients and the players of the RTSP stream.
+console plays or would open with (an administrator's is the device's). While
+only the other kind of stream runs (MJPEG, or H.264/H.265) it describes that
+one. The encoded size is that of a stream that runs now, a dash without one.
+**Video sessions** counts the viewers in browsers, RustDesk clients and the
+players of the RTSP stream.
 
 The picture is renewed next to a video session as well. It is taken from a
 scaler channel of its own, set up for the one picture: the outputs the video

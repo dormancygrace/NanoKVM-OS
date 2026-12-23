@@ -195,6 +195,8 @@ std::string screen_json()
 	auto [output_width, output_height] = size_of(codec || mjpeg_runs, "stream_");
 	auto [mjpeg_width, mjpeg_height] = size_of(mjpeg_runs, "mjpeg_");
 	auto [video_width, video_height] = size_of(codec.has_value(), "video_");
+	// The Pro's capture writes no size of the video alone.
+	if (codec && video_width == 0) video_width = output_width, video_height = output_height;
 	auto selection = effective_selected_codec();
 	auto stream_codec = selection ? selection : codec;
 	return std::format(

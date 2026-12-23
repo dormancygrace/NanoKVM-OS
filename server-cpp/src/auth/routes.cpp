@@ -46,6 +46,7 @@ struct Call {
 	bool return_token;
 	std::string client;  // login key
 	std::string address;  // the client's address (GetClientIP)
+	std::string user_agent;
 	bool holds_slot = false;  // admitted by begin_login_attempt and not yet released
 };
 
@@ -63,6 +64,7 @@ std::shared_ptr<Call> start(Request &req, Response &res)
 	call->return_token = flag == "true";
 	call->address = client_address(req);
 	call->client = login_key(call->address);
+	call->user_agent = req.header("user-agent");
 	res.pending = true;
 	return call;
 }
@@ -93,7 +95,7 @@ void fail(const std::shared_ptr<Call> &call, std::chrono::milliseconds delay, in
 	finish_after(call, delay);
 }
 
-// set_session_cookie with what the call kept.
+// A new sign-in: set_session_cookie with what the call kept, and its entry in the list of sign-ins.
 void set_cookie(Call &call, const std::string &token)
 {
 	auto line = [](const std::string &name, const std::string &value, int max_age, bool secure) {
@@ -106,6 +108,7 @@ void set_cookie(Call &call, const std::string &token)
 	};
 	if (call.secure_cookie) call.response.add_header("Set-Cookie", line(http_cookie_name, "", -1, true));
 	else call.response.add_header("Set-Cookie", line(cookie_name, "", -1, false));
+	note_sign_in(token, call.address, call.user_agent);
 	call.response.add_header("Set-Cookie", line(call.cookie_name, token,
 	                                            static_cast<int>(config::get().jwt.refresh_token_duration), call.secure_cookie));
 }
@@ -531,6 +534,24 @@ void set_idle(Request &req, Response &res)
 	api::ok(res, idle_answer(req, false));
 }
 
+struct SignInsRsp {
+	std::vector<SignInInfo> signIns;
+};
+
+void end_sign_in(Request &req, Response &res)
+{
+	std::string id = req.param("id");
+	if (id.empty()) return api::err(res, -1, "invalid parameters");
+	if (auto error = end_sign_ins(req, id)) return api::err(res, -2, *error);
+	api::ok(res);
+}
+
+void end_other_sign_ins(Request &req, Response &res)
+{
+	if (auto error = end_sign_ins(req, "")) return api::err(res, -2, *error);
+	api::ok(res);
+}
+
 struct UserInfo {
 	std::string username;
 	std::string role;
@@ -828,6 +849,9 @@ void add_routes(http::Router &r)
 	r.add("POST", "/api/auth/logout", guarded(logout, viewer_guard()));
 	r.add("GET", "/api/auth/idle", guarded([](Request &req, Response &res) { api::ok(res, idle_answer(req, false)); }, viewer_guard()));
 	r.add("POST", "/api/auth/activity", guarded([](Request &req, Response &res) { api::ok(res, idle_answer(req, true)); }, viewer_guard()));
+	r.add("GET", "/api/auth/sign-ins", guarded([](Request &req, Response &res) { api::ok(res, SignInsRsp{list_sign_ins(req)}); }, viewer_guard()));
+	r.add("DELETE", "/api/auth/sign-ins/:id", guarded(end_sign_in, viewer_guard()));
+	r.add("POST", "/api/auth/sign-ins/end-others", guarded(end_other_sign_ins, viewer_guard()));
 
 	Guard admin{{"admin"}};
 	Guard admin_recent{{"admin"}, true};

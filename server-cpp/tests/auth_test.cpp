@@ -10,6 +10,7 @@
 #include "auth/jwt.hpp"
 #include "auth/password.hpp"
 #include "auth/session.hpp"
+#include "auth/sign_ins.hpp"
 #include "auth/store.hpp"
 #include "auth/totp.hpp"
 #include "common/log.hpp"
@@ -391,6 +392,42 @@ void origin_tests()
 	sec.trusted_proxies.clear(), sec.allowed_origins.clear();
 }
 
+
+void sign_in_tests(const std::string &dir)
+{
+	const std::string path = dir + "/sign-ins.json";
+	const std::int64_t now = 1'800'000'000;
+	auto agent = [] { return std::string("Firefox/1\n\xff"); };
+	auth::Token first{"admin", 7, "a1", now - 10, now + 1000}, second{"admin", 7, "b2", now - 5, now + 2000},
+	    other{"ann", 3, "c3", now - 5, now + 2000};
+	{
+		auth::SignIns s(path);
+		CHECK(s.used(first, "192.0.2.1", agent, now) && s.used(second, "192.0.2.2", agent, now + 1), "new sign-ins");
+		CHECK(s.used(other, "192.0.2.3", agent, now + 2) && !s.used(other, "192.0.2.3", agent, now + 3), "a used one is not new");
+		CHECK(s.used(first, "192.0.2.9", agent, now + 4), "another address");
+		CHECK(!s.used(auth::Token{"admin", 7, "", now, now + 1000}, "192.0.2.1", agent, now), "a token without an id");
+		auto all = s.list();
+		CHECK(all.size() == 3 && all[0].id == "a1" && all[0].address == "192.0.2.9" && all[0].seen == now + 4, "latest used first");
+		CHECK(all[0].user_agent == "Firefox/1??", "the client's header as text");
+		CHECK(!s.ended(second) && s.end({"b2", "unknown"}, now + 5) && s.ended(second) && !s.ended(first), "ending one");
+		CHECK(!s.get("b2") && s.get("c3"), "an ended one is not listed");
+		struct stat st{};
+		CHECK(::stat(path.c_str(), &st) == 0 && (st.st_mode & 0777) == 0600, "file mode");
+	}
+	{
+		auth::SignIns s(path);
+		CHECK(s.ended(second) && s.list().size() == 2, "an ended sign-in stays ended after a restart");
+		CHECK(s.forget_user("ann") && !s.forget_user("ann") && s.list().size() == 1, "revoked account");
+		CHECK(s.save(now + 1500) && s.list().empty() && s.ended(second), "expired ones leave the list");
+		CHECK(s.save(now + 2500) && !s.ended(second), "an ended token is forgotten once it has expired");
+		for (size_t i = 0; i < auth::max_sign_ins + 5; ++i)
+			s.used(auth::Token{"admin", 7, "n" + std::to_string(i), now, now + 9000}, "192.0.2.1", agent, now + 3000 + static_cast<long>(i));
+		CHECK(s.list().size() == auth::max_sign_ins && !s.get("n4") && s.get("n5"), "the longest unused leave a full list");
+	}
+	std::ofstream(path) << "{broken";
+	CHECK(auth::SignIns(path).list().empty(), "a damaged file");
+}
+
 } // namespace
 
 int main()
@@ -405,6 +442,7 @@ int main()
 	role_tests();
 	lockout_tests();
 	request_tests();
+	sign_in_tests(dir);
 	origin_tests();
 	std::filesystem::remove_all(dir);
 	return finish("auth");

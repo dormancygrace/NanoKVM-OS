@@ -152,9 +152,9 @@ void* thread_key_handle(void *)
     return nullptr;
 }
 #else
-// The knob drives the display's menu (panel_ui.cpp) and, as a touch does,
-// wakes the display: the turn or press that wakes it does nothing else. The
-// host receives no events.
+// The knob and a finger on the panel drive the display's menu (panel_ui.cpp)
+// and wake the display: the turn, press or touch that wakes it does nothing
+// else. The host receives no events.
 // REL_X counts of the knob for one detent, as measured on the Desk: the two
 // arrive 20 to 100 ms apart.
 #define KNOB_COUNTS_PER_DETENT 2
@@ -187,6 +187,9 @@ void* thread_key_handle(void *)
 	int knob_counts = 0;
 	uint64_t knob_at = 0;
 	bool button_passed = false;
+	// The finger: where it is, and whether the menu follows this touch.
+	int touch_x = 0, touch_y = 0;
+	bool touching = false, touch_passed = false, touch_changed = false;
 	while (kvm_sys_state.key_thread_running) {
 		const bool knob = access("/etc/kvm/lcd_knob_disabled", F_OK) != 0;
 		const bool wanted[] = {knob, knob, access("/etc/kvm/lcd_touch", F_OK) == 0};
@@ -239,8 +242,22 @@ void* thread_key_handle(void *)
 					if (button_passed) panel_button(false);
 					button_passed = false;
 					used = true;
-				} else if (i == TOUCH && e.type == EV_KEY && e.code == BTN_TOUCH && e.value == 1) {
-					used = true;
+				} else if (i == TOUCH && e.type == EV_KEY && e.code == BTN_TOUCH && e.value <= 1) {
+					// Only a touch that lands on a lit display is the menu's, to its end.
+					touching = e.value;
+					if (touching) touch_passed = awake;
+					touch_changed = true;
+					used = touching;
+				} else if (i == TOUCH && e.type == EV_ABS && (e.code == ABS_X || e.code == ABS_Y)) {
+					(e.code == ABS_X ? touch_x : touch_y) = e.value;
+					touch_changed = true;
+				} else if (i == TOUCH && e.type == EV_SYN && e.code == SYN_REPORT && touch_changed) {
+					touch_changed = false;
+					if (touch_passed) {
+						panel_touch(touching, touch_x, touch_y);
+						used = true;
+					}
+					if (!touching) touch_passed = false;
 				}
 				if (used) {
 					oled_auto_sleep_time_update();

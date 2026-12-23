@@ -10,6 +10,9 @@ void panel_start(void);
 // down or up.
 void panel_knob(int steps);
 void panel_button(bool down);
+// A finger on the panel, in the touch controller's coordinates (172 across,
+// 320 along): down while it rests or moves, then up where it last was.
+void panel_touch(bool down, int x, int y);
 // The display thread: one frame of the status or the menu. Returns in how
 // many ms the next one is due.
 int panel_frame(void);

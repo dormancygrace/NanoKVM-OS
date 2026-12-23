@@ -786,7 +786,16 @@ The status shows the device's name, its address, the HDMI mode and what is
 connected. The knob drives a menu: a turn selects a line or changes a value,
 a press opens or applies, a hold of the button goes back, and an action that
 cannot be taken back asks for a hold of two seconds on a screen of its own.
-After 30 seconds without the knob the status returns. The sections:
+After 30 seconds without the knob the status returns. What is drawn follows
+what is selected in a short motion (the sections and the highlight of a list
+glide, a screen slides over the one it leaves), so frames follow one another
+closely only while something moves.
+
+With the touchscreen switched on, a finger does the same: a tap opens what it
+lands on, a drag moves the sections, a long list, the brightness bar or a
+digit of the code, a swipe to the right (or a tap on the title) goes back,
+and holding the panel is holding the knob. A line that acts on the computer
+or the device takes one tap to point at it and one to press it. The sections:
 
 - **Power**: the connected computer's power button, a forced power-off and
   reset. A code of four digits opens it, entered with the knob; it is set
@@ -811,9 +820,9 @@ Under **Settings → Device**, the Pro shows LCD power, sleep time, the code
 for the power buttons and two switches. The layout editor is hidden on Pro.
 The rotary knob is on by default: it wakes the LCD and drives the menu, and
 the turn or press that wakes the LCD does nothing else. The touchscreen is
-off by default. When enabled, the first contact wakes the display. Neither
-input sends anything to the attached computer or overrides an explicitly
-switched-off display.
+off by default. When enabled, a touch wakes the display, and a touch that
+lands on a lit display drives the menu. Neither input sends anything to the
+attached computer or overrides an explicitly switched-off display.
 
 The board service reads the knob as `REL_X` and `KEY_ENTER`. For the
 Desk Hynitron CST8xxT at I²C7 address 0x15, the driver uses GPIO 79 for
@@ -821,8 +830,9 @@ interrupts and GPIO 78 for reset. Opening the input device activates
 the interrupt and closing it holds the controller in reset. The
 controller reports two contacts at once and no third one; the driver
 passes both on as multi-touch slots, and the first one also as
-`BTN_TOUCH` with the single-touch axes, which is what wakes the display.
-There is no touch navigation or controller firmware update.
+`BTN_TOUCH` with the single-touch axes. The board service reads that first
+contact (`BTN_TOUCH`, `ABS_X`, `ABS_Y`) and takes the controller's
+coordinates for the framebuffer's. There is no controller firmware update.
 
 The developer archive (`dev-archive`) and the headless-Linux console helper
 (its script and the read-only disk `usb-gadget` attaches with USB serial and

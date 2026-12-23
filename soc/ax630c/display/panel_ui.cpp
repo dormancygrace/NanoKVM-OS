@@ -1,6 +1,8 @@
 #include "panel_ui.h"
 
+#include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 namespace panel {
@@ -16,6 +18,12 @@ constexpr Colour black = grey(0), white = grey(31), ink = grey(30), soft = grey(
 constexpr int back_hold_ms = 700, confirm_hold_ms = 2000, idle_ms = 30000, confirm_idle_ms = 8000, notice_ms = 2000;
 constexpr uint64_t next_frame = UINT64_MAX; // a notice's end before it was shown
 constexpr int visible_rows = 3, row_height = 38, row_step = 42, list_top = 34;
+// Motion: a frame's time while something moves, a screen's slide over
+// another, and the distance between two sections.
+constexpr int frame_ms = 16, slide_ms = 240, section_step = 105;
+// A finger: it may wander this far and rest this long and still tap; a swipe
+// is at least this long. The panel has some 10 pixels a millimetre.
+constexpr int tap_slop = 16, tap_ms = 600, swipe_length = 28, digit_drag = 24;
 // The durations the web interface offers.
 constexpr int sleep_choices[] = {0, 15, 30, 60, 180, 300, 600, 1800, 3600};
 
@@ -59,6 +67,21 @@ void pill(Canvas &canvas, const char *label, Colour background, Colour colour)
 
 int wrap(int value, int count) { return ((value % count) + count) % count; }
 int clamp(int value, int low, int high) { return value < low ? low : value > high ? high : value; }
+float clampf(float value, float low, float high) { return value < low ? low : value > high ? high : value; }
+
+// A damped spring pulls a motion to rest: `omega` is how fast, `damping`
+// below 1 lets it swing a little past. Returns whether it still moves.
+template <class Motion> bool settle(Motion &motion, float ms, float omega, float damping)
+{
+	// In steps short enough to stay stable.
+	for (float left = ms; left > 0; left -= 4) {
+		const float dt = (left < 4 ? left : 4) / 1000;
+		motion.v += (-omega * omega * motion.x - 2 * damping * omega * motion.v) * dt;
+		motion.x += motion.v * dt;
+	}
+	if (fabsf(motion.x) < 0.004f && fabsf(motion.v) < 0.05f) motion.x = motion.v = 0;
+	return motion.x != 0 || motion.v != 0;
+}
 
 // The text, shortened with an ellipsis to fit the width.
 const char *fit(const PanelFont &font, const char *text, int width, char *buffer, size_t size)
@@ -232,6 +255,24 @@ void Menu::reset()
 	code_length_ = 0;
 	unlocked_ = false;
 	down_ = used_ = false;
+	// A finger still down has nothing more to say.
+	finger_ignored_ = finger_ignored_ || finger_;
+	finger_ = false;
+	still();
+}
+
+// What is drawn is where it belongs: nothing moves into a screen that opens.
+void Menu::still()
+{
+	section_motion_ = focus_motion_ = scroll_motion_ = value_motion_ = Motion();
+	placed_ = false;
+}
+
+// Another line of the list; the highlight glides to it.
+void Menu::focus(int row)
+{
+	focus_motion_.x -= row - focus_;
+	focus_ = row;
 }
 
 void Menu::open(Screen screen)
@@ -239,6 +280,7 @@ void Menu::open(Screen screen)
 	focus_of_[screen_] = focus_;
 	screen_ = screen;
 	focus_ = top_ = 0;
+	still();
 	Row list[max_rows];
 	const int count = rows(screen, list);
 	// A list of choices opens on the one in use.
@@ -266,6 +308,7 @@ void Menu::back()
 	}
 	focus_ = focus_of_[screen_];
 	top_ = 0;
+	still();
 }
 
 void Menu::start(Task task, int argument)
@@ -305,6 +348,7 @@ void Menu::run(uint64_t now)
 			unlocked_ = true;
 			screen_ = POWER;
 			focus_ = top_ = 0;
+			still();
 		} else {
 			notice(T_OK, false, next_frame);
 		}
@@ -316,6 +360,7 @@ void Menu::run(uint64_t now)
 		memset(code_, 0, sizeof(code_));
 		if (screen_ != CODE) screen_ = CODE;
 		edit_ = code_length_ = 0;
+		still();
 		if (reply == REPLY_LOCKED) lock_wait_ = wait > 0 ? wait : 60;
 		else notice(T_WRONG_CODE, true, next_frame);
 		return;
@@ -345,6 +390,7 @@ void Menu::press(uint64_t now)
 		if (now < locked_until_ || code_length_ >= code_digits) return;
 		code_[code_length_++] = char('0' + edit_);
 		edit_ = 0;
+		value_motion_ = Motion();
 		if (code_length_ == code_digits) start(TASK_UNLOCK, 0);
 		return;
 	case CHANNELS:
@@ -382,20 +428,35 @@ void Menu::turn(int steps, uint64_t now)
 	case SECTIONS: {
 		Screen list[max_sections];
 		section_ = wrap(section_ + steps, section_list(list));
+		// What is drawn stays where it was and follows.
+		section_motion_.x = clampf(section_motion_.x - steps, -3, 3);
 		break;
 	}
-	case BRIGHTNESS:
+	case BRIGHTNESS: {
+		const int before = edit_;
 		edit_ = clamp(edit_ + 5 * steps, 10, 100);
+		value_motion_.x -= edit_ - before;
 		host_.brightness(edit_, false);
 		break;
+	}
 	case CODE:
-		if (status_.computer.code_set && now >= locked_until_) edit_ = wrap(edit_ + steps, 10);
+		if (status_.computer.code_set && now >= locked_until_) {
+			edit_ = wrap(edit_ + steps, 10);
+			value_motion_.x = clampf(value_motion_.x - steps, -2, 2);
+		}
 		break;
-	case CHANNELS: focus_ = channel_step(focus_, steps); break;
+	case CHANNELS: {
+		const int before = focus_;
+		focus_ = channel_step(focus_, steps);
+		// The frame glides within a page of four.
+		if (focus_ / 4 == before / 4) focus_motion_.x -= focus_ - before;
+		else focus_motion_ = Motion();
+		break;
+	}
 	case HOLD: back(); break;
 	default: {
 		Row list[max_rows];
-		focus_ = clamp(focus_ + steps, 0, rows(screen_, list) - 1);
+		focus(clamp(focus_ + steps, 0, rows(screen_, list) - 1));
 	}
 	}
 }
@@ -416,6 +477,224 @@ void Menu::button(bool down, uint64_t now)
 	// On HOLD only the time the button stays down counts.
 	if (down_ && !used_ && screen_ != HOLD) press(now);
 	down_ = false;
+}
+
+void Menu::set_brightness(int x)
+{
+	// The bar is the slider, in the steps the knob takes.
+	const int value = clamp(((x - 16) * 100 / 288 + 2) / 5 * 5, 10, 100);
+	if (value == edit_) return;
+	// Under a finger that drags the bar it is where the finger is; after a
+	// tap it glides there.
+	if (finger_moved_) value_motion_ = Motion();
+	else value_motion_.x -= value - edit_;
+	edit_ = value;
+	host_.brightness(edit_, false);
+}
+
+void Menu::touch(bool down, int x, int y, uint64_t now)
+{
+	input_at_ = now;
+	if (!down) {
+		const bool ignored = finger_ignored_ || !finger_ || screen_ != finger_screen_;
+		const bool held = finger_ && finger_screen_ == HOLD;
+		finger_ = finger_ignored_ = false;
+		if (held) down_ = false;
+		if (ignored) return;
+		const int dx = finger_x_ - finger_x0_, dy = finger_y_ - finger_y0_;
+		if (finger_moved_) release(dx, dy);
+		else if (screen_ == HOLD) {
+			// Only a short touch leaves; a hold that was let go stays to be held again.
+			if (!used_ && now - finger_at_ < tap_ms / 2) back();
+		} else if (now - finger_at_ < tap_ms) tap(finger_x0_, finger_y0_, now);
+		return;
+	}
+	if (finger_ignored_) return;
+	if (!finger_) {
+		// A finger that lands while something else goes on is not followed.
+		if (task_ != TASK_NONE || down_) {
+			finger_ignored_ = true;
+			return;
+		}
+		finger_ = true;
+		finger_moved_ = false;
+		finger_axis_ = AXIS_NONE;
+		finger_screen_ = screen_;
+		finger_x0_ = finger_x_ = x;
+		finger_y0_ = finger_y_ = y;
+		finger_at_ = finger_seen_ = now;
+		finger_vx_ = finger_vy_ = 0;
+		if (screen_ == HOLD) {
+			// Holding the panel is holding the knob.
+			down_ = true;
+			used_ = false;
+			down_at_ = now;
+		}
+		return;
+	}
+	if (screen_ != finger_screen_ || task_ != TASK_NONE) {
+		// The screen changed under it.
+		if (finger_screen_ == HOLD) down_ = false;
+		finger_ = false;
+		finger_ignored_ = true;
+		return;
+	}
+	if (now > finger_seen_) {
+		const float ms = float(now - finger_seen_);
+		finger_vx_ = 0.5f * finger_vx_ + 0.5f * (x - finger_x_) / ms;
+		finger_vy_ = 0.5f * finger_vy_ + 0.5f * (y - finger_y_) / ms;
+		finger_seen_ = now;
+	}
+	finger_x_ = x;
+	finger_y_ = y;
+	const int dx = x - finger_x0_, dy = y - finger_y0_;
+	if (!finger_moved_ && (abs(dx) > tap_slop || abs(dy) > tap_slop)) {
+		finger_moved_ = true;
+		finger_axis_ = abs(dx) >= abs(dy) ? AXIS_ACROSS : AXIS_ALONG;
+		drag_from_ = screen_ == SECTIONS ? section_motion_.x : top_ + scroll_motion_.x;
+		drag_steps_ = 0;
+		// A hold that wanders off is let go.
+		if (screen_ == HOLD) down_ = false;
+	}
+	if (finger_moved_) drag(dx, dy, now);
+}
+
+// What follows the finger while it moves.
+void Menu::drag(int dx, int dy, uint64_t now)
+{
+	switch (screen_) {
+	case SECTIONS: {
+		if (finger_axis_ != AXIS_ACROSS) return;
+		Screen list[max_sections];
+		const int count = section_list(list);
+		float shift = drag_from_ - float(dx) / section_step;
+		// The section under the middle is the one selected.
+		const int steps = int(lroundf(shift));
+		section_ = wrap(section_ + steps, count);
+		shift -= steps;
+		drag_from_ -= steps;
+		section_motion_.x = shift;
+		section_motion_.v = 0;
+		return;
+	}
+	case BRIGHTNESS:
+		if (finger_axis_ == AXIS_ACROSS) set_brightness(finger_x_);
+		return;
+	case CODE: {
+		if (finger_axis_ != AXIS_ALONG || !status_.computer.code_set || now < locked_until_) return;
+		// Upwards for the next digit, as the wheel would roll.
+		const int steps = int(lroundf(float(-dy) / digit_drag)) - drag_steps_;
+		if (!steps) return;
+		drag_steps_ += steps;
+		edit_ = wrap(edit_ + steps, 10);
+		value_motion_.x = clampf(value_motion_.x - steps, -2, 2);
+		return;
+	}
+	case HOME: case CHANNELS: case ADDRESS_QR: case HOLD: case SCREENS: return;
+	default: break;
+	}
+	if (finger_axis_ != AXIS_ALONG) return;
+	Row list[max_rows];
+	const int count = rows(screen_, list);
+	if (count <= visible_rows) return;
+	// The list goes with the finger; the highlight stays among the lines shown.
+	const float scroll = clampf(drag_from_ - float(dy) / row_step, 0, count - visible_rows);
+	top_ = int(lroundf(scroll));
+	scroll_motion_.x = scroll - top_;
+	scroll_motion_.v = 0;
+	focus(clamp(focus_, top_, top_ + visible_rows - 1));
+}
+
+// The finger lifted after a drag.
+void Menu::release(int dx, int dy)
+{
+	const bool across = finger_axis_ == AXIS_ACROSS;
+	const bool right = across && dx >= swipe_length, left = across && dx <= -swipe_length;
+	switch (screen_) {
+	case HOME:
+		open(SECTIONS);
+		return;
+	case SECTIONS: {
+		if (!across) {
+			// Downwards, back to the status.
+			if (dy >= swipe_length) back();
+			return;
+		}
+		Screen list[max_sections];
+		const int count = section_list(list);
+		// A flick carries on to the next section; the spring takes its speed.
+		const float speed = clampf(-finger_vx_ * 1000 / section_step, -12, 12);
+		const float shift = section_motion_.x;
+		const int more = speed > 2.5f && shift > 0.08f ? 1 : speed < -2.5f && shift < -0.08f ? -1 : 0;
+		section_ = wrap(section_ + more, count);
+		section_motion_.x = shift - more;
+		section_motion_.v = speed;
+		return;
+	}
+	case CHANNELS: {
+		// A page of four at a time; from the first page, back.
+		const int before = focus_;
+		if (left) focus_ = channel_step(focus_, 4);
+		else if (right && focus_ / 4 > 0) focus_ = channel_step(focus_, -4);
+		else if (right) return back();
+		if (focus_ / 4 != before / 4) focus_motion_ = Motion();
+		else focus_motion_.x -= focus_ - before;
+		return;
+	}
+	case BRIGHTNESS: case HOLD: case SCREENS: return;
+	default:
+		if (right) back();
+		return;
+	}
+}
+
+// A touch that did not move: what is under it is pressed.
+void Menu::tap(int x, int y, uint64_t now)
+{
+	const bool header = screen_ != HOME && screen_ != SECTIONS && screen_ != HOLD;
+	if (header && x < 96 && y < 32) return back();
+	switch (screen_) {
+	case HOME: case CODE: case ADDRESS_QR:
+		press(now);
+		return;
+	case SECTIONS: {
+		Screen list[max_sections];
+		const int count = section_list(list);
+		if (y < 28 || y >= 142) return;
+		if (x >= 108 && x < 212) return press(now);
+		// A neighbour comes to the middle.
+		const int steps = x < 108 ? -1 : 1;
+		section_ = wrap(section_ + steps, count);
+		section_motion_.x = clampf(section_motion_.x - steps, -3, 3);
+		return;
+	}
+	case BRIGHTNESS:
+		if (y >= 84 && y < 130) set_brightness(x);
+		else press(now);
+		return;
+	case CHANNELS: {
+		const int first = focus_ / 4 * 4, column = (x - 8) / 76, channel = first + column;
+		if (x < 8 || column > 3 || y < 32 || y >= 136 || channel >= status_.computer.channels) return;
+		if (channel == focus_) return press(now);
+		if (!status_.computer.channel_on[channel]) return;
+		// The first tap points at a channel, the second switches to it.
+		focus_motion_.x -= channel - focus_;
+		focus_ = channel;
+		return;
+	}
+	case HOLD: case SCREENS: return;
+	default: break;
+	}
+	Row list[max_rows];
+	const int count = rows(screen_, list);
+	const float line = float(y - list_top + 2) / row_step + top_ + scroll_motion_.x;
+	const int row = int(floorf(line));
+	if (y < 32 || row < 0 || row >= count) return;
+	// A line that acts on the computer or the device is pointed at first.
+	const bool guarded = list[row].kind == Row::ACTION || list[row].kind == Row::DANGER;
+	const bool pointed = row == focus_;
+	focus(row);
+	if (pointed || !guarded) press(now);
 }
 
 void Menu::draw_home(Canvas &canvas) const
@@ -476,23 +755,37 @@ void Menu::draw_sections(Canvas &canvas)
 		return looks[0];
 	};
 	char line[96], value[48], buffer[96];
+	// What is drawn is this far from the section selected; the nearest one
+	// is the large tile.
+	const float shift = section_motion_.x;
+	const int nearest = int(lroundf(shift));
 	text(canvas, panel_font_small, 16, 9, tr(T_MENU), muted);
-	snprintf(line, sizeof(line), "%d / %d", section_ + 1, count);
+	snprintf(line, sizeof(line), "%d / %d", wrap(section_ + nearest, count) + 1, count);
 	text(canvas, panel_font_small, 306, 9, line, muted, RIGHT);
-	const auto side = [&](int x, int index) {
-		const Look &section = look(index);
-		box(canvas, x, 44, 82, 82, 14, tile);
-		icon(canvas, section.icon, ICON_LARGE, x + 29, 60, muted);
-		text(canvas, panel_font_small, x + 41, 94, fit(panel_font_small, tr(section.title), 74, buffer, sizeof(buffer)),
-		     muted, CENTRE);
+	const auto tile_at = [&](int index) {
+		const Look &section = look(section_ + index);
+		const float distance = index - shift, away = fabsf(distance);
+		if (away >= 2) return;
+		// How much of the large tile it is: it grows and lights up on the way to the middle.
+		float part = away < 1 ? 1 - away : 0;
+		part = part * part * (3 - 2 * part);
+		const int w = 82 + int(22 * part + 0.5f), h = 82 + int(26 * part + 0.5f);
+		const int cx = 160 + int(lroundf(distance * section_step)), x = cx - w / 2, y = 85 - h / 2;
+		const Colour fill = mix(tile, rgb(0x08140e), part);
+		box(canvas, x, y, w, h, 14, fill);
+		if (part > 0.02f) frame(canvas, x, y, w, h, 14, 2, mix(fill, accent, part));
+		const bool large = part > 0.5f;
+		const PanelIconSize size = large ? ICON_HUGE : ICON_LARGE;
+		icon(canvas, section.icon, size, cx - panel_icon_sizes[size] / 2, y + 16 + int(5 * part + 0.5f),
+		     mix(muted, accent, part));
+		const PanelFont &font = large ? panel_font_title : panel_font_small;
+		text(canvas, font, cx, y + 50 + int(17 * part + 0.5f), fit(font, tr(section.title), w - 8, buffer, sizeof(buffer)),
+		     mix(muted, white, part), CENTRE);
 	};
-	side(14, section_ - 1);
-	side(224, section_ + 1);
-	const Look &section = look(section_);
-	box(canvas, 108, 31, 104, 108, 14, rgb(0x08140e));
-	frame(canvas, 108, 31, 104, 108, 14, 2, accent);
-	icon(canvas, section.icon, ICON_HUGE, 144, 52, accent);
-	text(canvas, panel_font_title, 160, 98, tr(section.title), white, CENTRE);
+	// The nearest last, over its neighbours.
+	static const int order[] = {-2, 2, -1, 1, 0};
+	for (const int index : order) tile_at(nearest + index);
+	const Look &section = look(section_ + nearest);
 	// What the section holds now.
 	const Computer &computer = status_.computer;
 	line[0] = 0;
@@ -517,7 +810,10 @@ void Menu::draw_sections(Canvas &canvas)
 		break;
 	default: snprintf(line, sizeof(line), "%s", status_.version); break;
 	}
-	text(canvas, panel_font_small, 160, 150, fit(panel_font_small, line, 288, buffer, sizeof(buffer)), muted, CENTRE);
+	// It gives way while the sections move.
+	const float settled = clampf(1 - 2.5f * fabsf(shift - nearest), 0, 1);
+	text(canvas, panel_font_small, 160, 150, fit(panel_font_small, line, 288, buffer, sizeof(buffer)),
+	     mix(black, muted, settled), CENTRE);
 }
 
 void Menu::draw_list(Canvas &canvas)
@@ -533,20 +829,40 @@ void Menu::draw_list(Canvas &canvas)
 	Row list[max_rows];
 	const int count = rows(screen_, list);
 	focus_ = clamp(focus_, 0, count - 1);
+	const int before = top_;
 	top_ = clamp(top_, focus_ - visible_rows + 1, focus_);
 	top_ = clamp(top_, 0, count > visible_rows ? count - visible_rows : 0);
+	// The lines stay where they were drawn and follow.
+	if (placed_) scroll_motion_.x -= top_ - before;
+	placed_ = true;
+	const float scroll = top_ + scroll_motion_.x, lit = focus_ + focus_motion_.x;
 	const int width = count > visible_rows ? 290 : 296;
+	const auto row_y = [&](float row) { return list_top + int(lroundf((row - scroll) * row_step)); };
+	const auto shown = [&](int y) { return y > 32 - row_height && y < face_height; };
 	char buffer[96];
-	for (int i = top_; i < count && i < top_ + visible_rows; ++i) {
+	clip(canvas, 0, 32, face_width, face_height - 32);
+	for (int i = 0; i < count; ++i)
+		if (shown(row_y(i))) box(canvas, 12, row_y(i), width, row_height, 10, tile);
+	if (count > 0) {
+		// The highlight glides from line to line and takes each one's colour:
+		// a line with nothing to press is only a little lighter.
+		const auto colour = [&](int i) {
+			const Row &row = list[clamp(i, 0, count - 1)];
+			return row.kind == Row::INFO ? grey(8) : row.kind == Row::DANGER ? danger : accent;
+		};
+		const int under = int(floorf(lit));
+		box(canvas, 12, row_y(lit), width, row_height, 10, mix(colour(under), colour(under + 1), lit - under));
+	}
+	for (int i = 0; i < count; ++i) {
 		const Row &row = list[i];
-		const int y = list_top + (i - top_) * row_step;
+		const int y = row_y(i);
+		if (!shown(y)) continue;
 		const bool risky = row.kind == Row::DANGER, plain = row.kind == Row::INFO;
-		// A line with nothing to press is only outlined.
-		const bool selected = i == focus_ && !plain;
-		box(canvas, 12, y, width, row_height, 10, selected ? (risky ? danger : accent) : tile);
-		if (i == focus_ && plain) frame(canvas, 12, y, width, row_height, 10, 2, faint);
-		const Colour main = selected ? (risky ? on_danger : on_accent) : risky ? danger : ink;
-		const Colour side = selected ? main : muted;
+		// How much of the highlight is on this line.
+		const float near = clampf(1 - fabsf(i - lit), 0, 1);
+		const Colour over = plain ? ink : risky ? on_danger : on_accent;
+		const Colour main = mix(risky ? danger : ink, over, near);
+		const Colour side = mix(muted, plain ? soft : over, near);
 		int x = 24;
 		if (row.icon >= 0) {
 			icon(canvas, PanelIcon(row.icon), ICON_MEDIUM, x, y + 10, main);
@@ -569,10 +885,12 @@ void Menu::draw_list(Canvas &canvas)
 		}
 		text(canvas, panel_font_title, x, y + 9, fit(panel_font_title, row.label, right - x, buffer, sizeof(buffer)), main);
 	}
+	unclip(canvas);
 	if (count > visible_rows) {
 		const int span = visible_rows * row_step - 4, thumb = span * visible_rows / count;
+		const float part = clampf(scroll / (count - visible_rows), 0, 1);
 		box(canvas, 309, list_top, 3, span, 1, track);
-		box(canvas, 309, list_top + (span - thumb) * top_ / (count - visible_rows), 3, thumb, 1, muted);
+		box(canvas, 309, list_top + int((span - thumb) * part + 0.5f), 3, thumb, 1, muted);
 	}
 }
 
@@ -584,7 +902,7 @@ void Menu::draw_brightness(Canvas &canvas) const
 	const int width = text(canvas, panel_font_value, 16, 34, line, white);
 	text(canvas, panel_font_text, 16 + width + 10, 55, tr(T_BRIGHTNESS), muted);
 	box(canvas, 16, 100, 288, 14, 7, track);
-	box(canvas, 16, 100, 288 * edit_ / 100, 14, 7, accent);
+	box(canvas, 16, 100, clamp(int(288 * (edit_ + value_motion_.x) / 100 + 0.5f), 14, 288), 14, 7, accent);
 	text(canvas, panel_font_small, 304, 132, tr(T_DONE), soft, RIGHT);
 }
 
@@ -628,9 +946,18 @@ void Menu::draw_code(Canvas &canvas, uint64_t now) const
 		if (i < code_length_) {
 			box(canvas, x + 20, y + 26, 12, 12, 6, ink);
 		} else if (i == code_length_ && !locked) {
-			char digit[2] = {char('0' + edit_), 0};
+			// The digits roll past like a counter's wheel.
+			const float turned = value_motion_.x;
+			clip(canvas, x, y + 3, 52, 58);
+			for (int next = int(floorf(turned)) - 1; next <= int(floorf(turned)) + 2; ++next) {
+				const float away = next - turned;
+				if (fabsf(away) >= 1.2f) continue;
+				char digit[2] = {char('0' + wrap(edit_ + next, 10)), 0};
+				text(canvas, panel_font_value, x + 26, y + 11 + int(lroundf(away * 46)), digit,
+				     mix(white, tile, clampf(fabsf(away), 0, 1)), CENTRE);
+			}
+			unclip(canvas);
 			frame(canvas, x, y, 52, 64, 10, 2, accent);
-			text(canvas, panel_font_value, x + 26, y + 11, digit, white, CENTRE);
 		}
 	}
 	if (locked) {
@@ -659,7 +986,6 @@ void Menu::draw_channels(Canvas &canvas) const
 		if (current) box(canvas, x, y, 68, 98, 12, accent);
 		else if (on) box(canvas, x, y, 68, 98, 12, tile);
 		else frame(canvas, x, y, 68, 98, 12, 1, faint);
-		if (i == focus_) frame(canvas, x, y, 68, 98, 12, 2, white);
 		const Colour colour = current ? on_accent : on ? white : faint;
 		snprintf(line, sizeof(line), "%d", i + 1);
 		text(canvas, panel_font_value, x + 34, y + 12, line, colour, CENTRE);
@@ -668,6 +994,8 @@ void Menu::draw_channels(Canvas &canvas) const
 		     fit(panel_font_small, computer.channel_name[i][0] ? name : "", 60, buffer, sizeof(buffer)),
 		     current ? on_accent : on ? soft : faint, CENTRE);
 	}
+	if (focus_ >= first && focus_ < first + 4)
+		frame(canvas, 12 + int(lroundf(76 * (focus_ - first + focus_motion_.x))), 34, 68, 98, 12, 2, white);
 	if (focus_ + 1 == computer.channel) snprintf(line, sizeof(line), "%s", tr(T_ON_SCREEN));
 	else snprintf(line, sizeof(line), "%s %d", tr(T_SWITCH_TO), focus_ + 1);
 	text(canvas, panel_font_small, 160, 144, line, soft, CENTRE);
@@ -688,6 +1016,11 @@ void Menu::draw_hold(Canvas &canvas, float part) const
 int Menu::draw(Canvas &canvas, const Status &status, uint64_t now)
 {
 	status_ = status;
+	// The time the motions get; a frame that comes late (after a sleep, or a
+	// slow call) does not move them far.
+	const bool stale = !drawn_at_ || now - drawn_at_ > 1500;
+	const float elapsed = drawn_at_ && now > drawn_at_ ? float(now - drawn_at_ < 100 ? now - drawn_at_ : 100) : 0;
+	drawn_at_ = now;
 	// What the last frame announced.
 	if (task_ != TASK_NONE && task_shown_ && !(task_ == TASK_RESTART && task_argument_)) {
 		run(now);
@@ -701,7 +1034,7 @@ int Menu::draw(Canvas &canvas, const Status &status, uint64_t now)
 	if (notice_ >= 0 && notice_until_ != next_frame && now >= notice_until_) notice_ = -1;
 
 	const uint64_t idle = now - input_at_;
-	if (!down_ && task_ == TASK_NONE && !retime_) {
+	if (!down_ && !finger_ && task_ == TASK_NONE && !retime_) {
 		if (screen_ == HOLD && idle > confirm_idle_ms) back();
 		if (screen_ != HOME && idle > idle_ms) reset();
 	}
@@ -731,6 +1064,26 @@ int Menu::draw(Canvas &canvas, const Status &status, uint64_t now)
 		}
 	}
 
+	if (screen_ != drawn_) {
+		// The canvas still holds the screen that leaves. Deeper screens come
+		// in from the right, and leave to it.
+		static const uint8_t depth[SCREENS] = {0, 1, 2, 2, 2, 2, 3, 2, 3, 3, 2, 3, 4};
+		sliding_ = !stale;
+		if (sliding_) {
+			memcpy(from_.pixels, canvas.pixels, sizeof(from_.pixels));
+			slide_at_ = now;
+			slide_forward_ = depth[screen_] >= depth[drawn_];
+		}
+		drawn_ = screen_;
+	}
+	// A motion the finger holds does not settle.
+	const bool held = finger_ && finger_moved_;
+	bool moving = false;
+	if (!held) moving |= settle(section_motion_, elapsed, 20, 0.8f);
+	if (!held) moving |= settle(scroll_motion_, elapsed, 26, 1);
+	moving |= settle(focus_motion_, elapsed, 30, 0.9f);
+	moving |= settle(value_motion_, elapsed, 28, 1);
+
 	clear(canvas, black);
 	switch (screen_) {
 	case HOME: draw_home(canvas); break;
@@ -742,6 +1095,12 @@ int Menu::draw(Canvas &canvas, const Status &status, uint64_t now)
 	case HOLD: draw_hold(canvas, part); break;
 	default: draw_list(canvas); break;
 	}
+	if (sliding_) {
+		// Fast at first, then easing in.
+		const float left = 1 - float(now - slide_at_) / slide_ms;
+		if (left <= 0) sliding_ = false;
+		else slide(canvas, from_, 1 - left * left * left, slide_forward_);
+	}
 	if (task_ != TASK_NONE && !task_shown_) {
 		// Shown now, run with the next frame.
 		const Text doing = task_ == TASK_UNLOCK ? T_CHECKING : task_ == TASK_CHANNEL ? T_SWITCHING : T_PRESSING;
@@ -751,6 +1110,7 @@ int Menu::draw(Canvas &canvas, const Status &status, uint64_t now)
 	}
 	if (retime_) return 0;
 	if (notice_ >= 0) pill(canvas, tr(notice_), notice_bad_ ? danger : accent, notice_bad_ ? on_danger : on_accent);
+	if (sliding_ || moving) return frame_ms;
 	if (down_ && !used_) return 33;
 	return notice_ >= 0 || now < locked_until_ ? 250 : 1000;
 }

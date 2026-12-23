@@ -18,11 +18,24 @@ constexpr Colour rgb(unsigned value)
 	return Colour((value >> 16 & 0xf8) << 8 | (value >> 8 & 0xfc) << 3 | (value & 0xff) >> 3);
 }
 
+// The colour `part` (0 to 1) of the way from a to b.
+Colour mix(Colour a, Colour b, float part);
+
 struct Canvas {
 	Colour pixels[face_width * face_height];
+	// Drawing stays inside this rectangle (the right and bottom edges are
+	// outside it).
+	int clip_left = 0, clip_top = 0, clip_right = face_width, clip_bottom = face_height;
 };
 
 void clear(Canvas &canvas, Colour colour);
+// Limits drawing to a rectangle; unclip() gives the whole face back.
+void clip(Canvas &canvas, int x, int y, int w, int h);
+void unclip(Canvas &canvas);
+// One screen taking another's place: at `part` 0 the canvas shows `from`, at
+// 1 what it held itself. Forward, its own picture comes in from the right
+// over the old one; backward, the old one leaves to the right from over it.
+void slide(Canvas &canvas, const Canvas &from, float part, bool forward);
 // A filled rectangle with corners of the given radius.
 void box(Canvas &canvas, int x, int y, int w, int h, int radius, Colour colour);
 // Its outline, drawn inside it.

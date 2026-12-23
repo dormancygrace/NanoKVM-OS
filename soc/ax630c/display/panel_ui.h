@@ -4,6 +4,10 @@
 // The mini-display's screens: the status and the menu the knob drives.
 // A turn selects a line or changes a value, a press opens or applies, a
 // hold goes back; a dangerous action asks for a longer hold of its own.
+// A finger does the same on the panel: a tap opens what it lands on, a drag
+// moves the sections, a list or a value, a swipe to the right goes back.
+// What is drawn follows what is selected in a short motion, and one screen
+// slides over another.
 // Nothing here touches the device: it draws on a canvas from the status it
 // is given and asks the Host for every change.
 
@@ -75,8 +79,11 @@ public:
 	// The knob, in the order it happened; `now` is a monotonic time in ms.
 	void turn(int steps, uint64_t now);
 	void button(bool down, uint64_t now);
-	// Draws the frame. Returns in how many ms the next one is due if nothing
-	// happens before.
+	// A finger on the panel, in face pixels: landing and moving (down), then
+	// lifting where it last was.
+	void touch(bool down, int x, int y, uint64_t now);
+	// Draws the frame on the canvas the last one was drawn on. Returns in how
+	// many ms the next one is due if nothing happens before.
 	int draw(Canvas &canvas, const Status &status, uint64_t now);
 	bool at_home() const { return screen_ == HOME; }
 	// Back to the status, as after a sleep.
@@ -93,6 +100,11 @@ private:
 	enum Task { TASK_NONE, TASK_UNLOCK, TASK_PRESS, TASK_CHANNEL, TASK_RESTART };
 	struct Row;
 	static constexpr int max_rows = 10, max_sections = 5;
+	// How far what is drawn is from what is selected, and how fast it moves.
+	struct Motion {
+		float x = 0, v = 0;
+	};
+	enum Axis { AXIS_NONE, AXIS_ACROSS, AXIS_ALONG };
 
 	int rows(Screen screen, Row *out) const;
 	int section_list(Screen *out) const;
@@ -103,6 +115,12 @@ private:
 	void run(uint64_t now);
 	void notice(int text, bool bad, uint64_t now);
 	int channel_step(int from, int steps) const;
+	void still();
+	void focus(int row);
+	void drag(int dx, int dy, uint64_t now);
+	void release(int dx, int dy);
+	void tap(int x, int y, uint64_t now);
+	void set_brightness(int x);
 	void draw_home(Canvas &canvas) const;
 	void draw_sections(Canvas &canvas);
 	void draw_list(Canvas &canvas);
@@ -141,6 +159,26 @@ private:
 	// After a slow call: the times above start with the next frame.
 	bool retime_ = false;
 	int lock_wait_ = 0;     // seconds
+
+	// The sections, in sections; the focus and the top of a list, in rows;
+	// BRIGHTNESS in per cent and CODE in digits.
+	Motion section_motion_, focus_motion_, scroll_motion_, value_motion_;
+	bool placed_ = false;   // the list was drawn since it opened: its top moves in a motion
+	uint64_t drawn_at_ = 0;
+	Screen drawn_ = HOME;   // the screen of the last frame
+	bool sliding_ = false, slide_forward_ = true;
+	uint64_t slide_at_ = 0;
+	Canvas from_;           // the last frame of the screen that leaves
+
+	// The finger: where it landed, where it is and how fast it goes (pixels a ms).
+	bool finger_ = false, finger_moved_ = false, finger_ignored_ = false;
+	Axis finger_axis_ = AXIS_NONE;
+	Screen finger_screen_ = HOME;
+	int finger_x0_ = 0, finger_y0_ = 0, finger_x_ = 0, finger_y_ = 0;
+	uint64_t finger_at_ = 0, finger_seen_ = 0;
+	float finger_vx_ = 0, finger_vy_ = 0;
+	float drag_from_ = 0;   // the motion when the drag began
+	int drag_steps_ = 0;    // CODE: the digits the drag already turned
 };
 
 } // namespace panel

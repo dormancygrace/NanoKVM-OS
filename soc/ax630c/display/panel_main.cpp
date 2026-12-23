@@ -8,6 +8,7 @@
 #include <condition_variable>
 #include <chrono>
 #include <string>
+#include <thread>
 #include <sys/socket.h>
 #include <sys/sysinfo.h>
 #include <sys/un.h>
@@ -28,10 +29,13 @@ const char sleep_file[] = "/etc/kvm/oled_sleep";
 // (server-cpp/src/system/panel.hpp describes the requests).
 const char server_socket[] = "/run/nanokvm/panel.sock";
 
-// The knob's events, from the input thread to the display thread.
+// The knob's and the finger's events, from the input thread to the display
+// thread.
 struct Event {
-	int steps;   // a turn, or 0 for the button
-	bool down;
+	enum Kind { TURN, BUTTON, TOUCH } kind;
+	int steps;   // TURN
+	bool down;   // BUTTON, TOUCH
+	int x, y;    // TOUCH, on the face
 	uint64_t at;
 };
 std::mutex lock;
@@ -248,9 +252,19 @@ void status(panel::Status *s)
 void push(const Event &event)
 {
 	std::lock_guard<std::mutex> guard(lock);
-	if (event_count < int(sizeof(events) / sizeof(*events))) events[event_count++] = event;
+	const int most = int(sizeof(events) / sizeof(*events));
+	// Of a moving finger only the last place counts; its lifting is never lost.
+	const bool moving = event.kind == Event::TOUCH && event_count > 0 && events[event_count - 1].kind == Event::TOUCH &&
+			    events[event_count - 1].down;
+	if (moving && (event.down || event_count == most)) events[event_count - 1] = event;
+	else if (event_count < most) events[event_count++] = event;
 	woken.notify_one();
 }
+
+// What panel_frame() last read of the device, and when: frames follow one
+// another closely while something moves.
+panel::Status known_status;
+uint64_t status_at, frame_at;
 
 } // namespace
 
@@ -264,8 +278,15 @@ void panel_start(void)
 	menu = &the_menu;
 }
 
-void panel_knob(int steps) { push({steps, false, now_ms()}); }
-void panel_button(bool down) { push({0, down, now_ms()}); }
+void panel_knob(int steps) { push({Event::TURN, steps, false, 0, 0, now_ms()}); }
+void panel_button(bool down) { push({Event::BUTTON, 0, down, 0, 0, now_ms()}); }
+
+void panel_touch(bool down, int x, int y)
+{
+	// The controller's coordinates are the framebuffer's: face pixel (x, y)
+	// is its row 319 - x, column y (oled_panel.cpp).
+	push({Event::TOUCH, 0, down, panel::face_width - 1 - y, x, now_ms()});
+}
 
 int panel_frame(void)
 {
@@ -278,15 +299,21 @@ int panel_frame(void)
 		memcpy(pending, events, sizeof(*events) * count);
 		event_count = 0;
 	}
-	menu->settings(settings());
-	for (int i = 0; i < count; ++i) {
-		if (pending[i].steps) menu->turn(pending[i].steps, pending[i].at);
-		else menu->button(pending[i].down, pending[i].at);
+	const uint64_t now = now_ms();
+	if (!status_at || computer_stale || now - status_at >= 250) {
+		status_at = now;
+		menu->settings(settings());
+		status(&known_status);
 	}
-	panel::Status s;
-	status(&s);
-	const int next = menu->draw(canvas, s, now_ms());
+	for (int i = 0; i < count; ++i) {
+		const Event &event = pending[i];
+		if (event.kind == Event::TURN) menu->turn(event.steps, event.at);
+		else if (event.kind == Event::BUTTON) menu->button(event.down, event.at);
+		else menu->touch(event.down, event.x, event.y, event.at);
+	}
+	const int next = menu->draw(canvas, known_status, now_ms());
 	panel_show(canvas.pixels);
+	frame_at = now_ms();
 	return next;
 }
 
@@ -314,9 +341,14 @@ void panel_addresses(const char *eth, const char *wifi)
 
 void panel_wait(int ms)
 {
-	std::unique_lock<std::mutex> guard(lock);
-	woken.wait_for(guard, std::chrono::milliseconds(ms), [] { return event_count > 0 || wake_asked; });
-	wake_asked = false;
+	{
+		std::unique_lock<std::mutex> guard(lock);
+		woken.wait_for(guard, std::chrono::milliseconds(ms), [] { return event_count > 0 || wake_asked; });
+		wake_asked = false;
+	}
+	// A finger reports faster than the panel takes frames.
+	const uint64_t since = now_ms() - frame_at;
+	if (since < 10) std::this_thread::sleep_for(std::chrono::milliseconds(10 - since));
 }
 
 void panel_wake(void)

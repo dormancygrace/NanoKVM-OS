@@ -9,7 +9,8 @@ namespace {
 // Coverage is 0 to 255.
 void blend(Canvas &canvas, int x, int y, Colour colour, unsigned coverage)
 {
-	if (x < 0 || y < 0 || x >= face_width || y >= face_height || !coverage) return;
+	if (x < canvas.clip_left || y < canvas.clip_top || x >= canvas.clip_right || y >= canvas.clip_bottom || !coverage)
+		return;
 	Colour &pixel = canvas.pixels[y * face_width + x];
 	if (coverage >= 255) {
 		pixel = colour;
@@ -75,9 +76,53 @@ void mask(Canvas &canvas, const uint8_t *alpha, int w, int h, int x, int y, Colo
 
 } // namespace
 
+Colour mix(Colour a, Colour b, float part)
+{
+	const unsigned t = unsigned(clamp01(part) * 256 + 0.5f), s = 256 - t;
+	const unsigned r = ((a >> 11) * s + (b >> 11) * t) >> 8;
+	const unsigned g = ((a >> 5 & 0x3f) * s + (b >> 5 & 0x3f) * t) >> 8;
+	const unsigned bl = ((a & 0x1f) * s + (b & 0x1f) * t) >> 8;
+	return Colour(r << 11 | g << 5 | bl);
+}
+
 void clear(Canvas &canvas, Colour colour)
 {
 	for (Colour &pixel : canvas.pixels) pixel = colour;
+}
+
+void clip(Canvas &canvas, int x, int y, int w, int h)
+{
+	canvas.clip_left = x < 0 ? 0 : x;
+	canvas.clip_top = y < 0 ? 0 : y;
+	canvas.clip_right = x + w > face_width ? face_width : x + w;
+	canvas.clip_bottom = y + h > face_height ? face_height : y + h;
+}
+
+void unclip(Canvas &canvas) { clip(canvas, 0, 0, face_width, face_height); }
+
+void slide(Canvas &canvas, const Canvas &from, float part, bool forward)
+{
+	part = clamp01(part);
+	// The picture underneath moves a third as far, and is dimmed while it is
+	// covered.
+	const float under = forward ? part : 1 - part;
+	const int edge = int((forward ? 1 - part : part) * face_width + 0.5f);
+	const int lag = int(under * face_width * 0.3f + 0.5f);
+	const Colour shade = 0;
+	const float dim = under * 0.6f;
+	for (int y = 0; y < face_height; ++y) {
+		Colour *line = canvas.pixels + y * face_width;
+		const Colour *old = from.pixels + y * face_width;
+		if (forward) {
+			// Its own picture from the edge on, the old one before it.
+			for (int x = face_width - 1; x >= edge; --x) line[x] = line[x - edge];
+			for (int x = 0; x < edge; ++x) line[x] = x + lag < face_width ? mix(old[x + lag], shade, dim) : shade;
+		} else {
+			// The old picture from the edge on, its own before it.
+			for (int x = 0; x < edge; ++x) line[x] = x + lag < face_width ? mix(line[x + lag], shade, dim) : shade;
+			for (int x = edge; x < face_width; ++x) line[x] = old[x - edge];
+		}
+	}
 }
 
 void box(Canvas &canvas, int x, int y, int w, int h, int radius, Colour colour)

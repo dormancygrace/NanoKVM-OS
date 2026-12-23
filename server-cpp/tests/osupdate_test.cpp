@@ -1,14 +1,12 @@
 // Public update channels and the exact signed-package set used for beta -> stable.
 #include "check.hpp"
-#include "osupdate/files.hpp"
 #include "osupdate/internal.hpp"
 
-#include <fstream>
 #include <tuple>
 
 using namespace nkos::osupdate;
 
-int main(int, char **argv)
+int main()
 {
 	const std::string pages = "https://dormancygrace.github.io/NanoKVM-OS/";
 	const std::string suffix = "v3.24/riscv64/Packages.adb";
@@ -60,30 +58,5 @@ int main(int, char **argv)
 	         {"5.0.1-r0", "5.0.1-r0", "5.0.2_beta1-r0", stable_channel},
 	         {"5.0.1-r0", "5.0.1-r0", "5.0.2-r0", {}}})
 		CHECK(!offline_eligibility(installed, base, to, selected).empty(), to);
-	// The Pro: versions, the list of updates, and an archive that is authenticated as a whole.
-	CHECK(image_release("v5.4.0") == "5.4.0-r0" && image_release("5.4.0-beta.3") == "5.4.0_beta3-r0" && image_release("v5.4.0-beta") == "5.4.0_beta-r0");
-	for (const auto &bad : {"", "v5.4", "v5.4.0-beta.", "v5.4.0-rc.1", "v5.4.a0", "v5.4.0 ", "v5..0"}) CHECK(image_release(bad).empty(), bad);
-	const std::string url = "https://github.com/dormancygrace/NanoKVM-OS/releases/download/v5.5.0/NanoKVM-OS-Pro-v5.5.0-update.tar";
-	auto list = [](const std::string &address) { return R"({"version":"v5.5.0","url":")" + address + R"(","size":7})"; };
-	auto offer = parse_image_offer(list(url), error);
-	CHECK(offer && offer->version == "v5.5.0" && offer->url == url && offer->size == 7);
-	CHECK(parse_image_offer("{}", error)->version.empty());
-	for (const auto &bad : {std::string("[]"), list("https://example.org/NanoKVM-OS-Pro-v5.5.0-update.tar"), list(url + "?x")})
-		CHECK(!parse_image_offer(bad, error), bad);
-
-	const std::filesystem::path pro = std::filesystem::path(argv[1]) / "pro", out = pro / "out", changed = pro / "changed.tar";
-	auto extract = [&](const std::filesystem::path &bundle, const std::filesystem::path &keys) {
-		std::filesystem::remove_all(out);
-		std::filesystem::create_directory(out);
-		branch.clear();
-		return extract_image(bundle, out, keys, branch);
-	};
-	CHECK(extract(pro / "update.tar", pro / "keys").empty() && branch == "v5.5.0-beta.2" && files::read(out / "kernel.img") == "kernel.img\n");
-	CHECK(!extract(pro / "update.tar", argv[1]).empty() && branch.empty(), "without the key");
-	CHECK(!extract(pro / "unsigned.tar", pro / "keys").empty() && branch.empty(), "unsigned");
-	auto data = *files::read(pro / "update.tar");
-	data[data.find("kernel.img\n")] = 'K';
-	std::ofstream(changed, std::ios::binary) << data;
-	CHECK(!extract(changed, pro / "keys").empty() && branch.empty(), "a changed member");
 	return finish("osupdate");
 }

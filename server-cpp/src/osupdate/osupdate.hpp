@@ -75,8 +75,8 @@ std::string to_json(const ApkStatus &s);
 Error start_apk(const std::string &action);
 
 // Stage only while holding lock(). The detached worker inherits it and takes ownership on success.
-std::string offline_directory();
-std::string offline_bundle();
+inline constexpr const char *offline_directory = "/kvmapp/.os-update/offline";
+inline constexpr const char *offline_bundle = "/kvmapp/.os-update/offline/bundle";
 inline constexpr std::uint64_t max_offline_bytes = 256ULL << 20;
 Error prepare_offline_upload(const UpdateLock &lock);
 void discard_offline_upload(const UpdateLock &lock);
@@ -149,8 +149,7 @@ std::vector<Component> installed_components();
 struct ChannelStatus {
 	std::string channel = "custom";
 	bool available = false, rollback_available = false;
-	bool image = false;  // the Pro: one archive for the whole system
-	bool offline_available() const { return image || (available && channel == "stable" && !rollback_available); }
+	bool offline_available() const { return available && channel == "stable" && !rollback_available; }
 };
 ChannelStatus get_channel();
 std::string to_json(const ChannelStatus &c);

@@ -23,7 +23,7 @@ import zipfile
 import uuid
 
 import addon_packages
-from release_assets import REQUIRED, TECHNICAL, pro_update_name
+from release_assets import REQUIRED, TECHNICAL
 
 _spec = importlib.util.spec_from_file_location('assembler', Path(__file__).with_name('assemble-apk-repo.py'))
 a = importlib.util.module_from_spec(_spec)
@@ -422,7 +422,6 @@ class Store:
         # Permanent README links follow public images rather than the frozen bridge.
         shutil.rmtree(output / 'latest-image')
         a.image_badge(output, sorted(public.values(), key=a.order, reverse=True))
-        pro_channels(output, public.values())
         self.write_catalog(output, feeds)
 
     def render_arch(self, output, public, arch, items):
@@ -533,20 +532,6 @@ class Store:
         if total > LIMIT:
             raise ValueError(f'Pages site {total} bytes exceeds {LIMIT}; deployment refused')
         print(f'Pages: {len(self.snapshots)} snapshots, {total:,} bytes without the documentation')
-
-
-def pro_channels(output, releases):
-    """pro/CHANNEL.json: the newest update of the Pro, an empty object before
-    the first one. The archive carries the signature; this only names it."""
-    (output / 'pro').mkdir()
-    for channel in ('stable', 'beta'):
-        found = {}
-        for release in sorted(releases, key=a.order):
-            tag = release['tag_name']
-            asset = next((x for x in release['assets'] if x['name'] == pro_update_name(tag)), None)
-            if asset and (channel == 'beta' or not a.is_beta(release)):
-                found = {'version': tag, 'url': asset['browser_download_url'], 'size': asset['size']}
-        (output / 'pro' / f'{channel}.json').write_text(json.dumps(found) + '\n')
 
 
 def site_size(site):

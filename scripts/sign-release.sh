@@ -14,7 +14,6 @@
 #   - Both indexes are made anew from the final files and signed.
 #   - BUILD_OFFLINE_UPDATE=true also signs the incremental offline repository
 #     for a public release and its SHA-256 manifest.
-#   - release/pro-update.tar, when there is one, becomes pro-update.signed.tar.
 # apk and abuild-sign come from Alpine's x86_64 minirootfs, checked against
 # platform/sources.lock, and Alpine's signed repository. -d signs with an EC
 # test key in OUTPUT/keys, as platform/build.sh -d does.
@@ -157,11 +156,6 @@ elif [ "${BUILD_OFFLINE_UPDATE:-false}" = true ]; then
     touch "$out/offline-no-baseline"
 fi
 as_root rm -rf "$root/work/keys"
-
-# The Pro's update is one signed archive instead of packages.
-if [ -f "$out/release/pro-update.tar" ]; then
-    python3 "$here/sign-pro-update.py" "$out/release/pro-update.tar" "$eckey" "$version" "$out/release/pro-update.signed.tar"
-fi
 
 # Back to OUTPUT, with packages.json for the new files and the release key's
 # public half in place of the build key's.

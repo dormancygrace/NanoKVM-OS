@@ -509,7 +509,7 @@ std::string validate(const Composition &s)
 {
 	if (s.mode != "normal" && s.mode != "hid-only") return "invalid USB mode";
 	if (s.mode == "hid-only" && (s.network || s.disk || s.audio || s.printer || s.webcam || s.agent))
-		return "USB network, disk, audio, printer, webcam and the computer agent are unavailable in HID-only mode";
+		return "USB network, disk, audio, printer, webcam and NanoKVM Agent are unavailable in HID-only mode";
 	auto [in, out] = endpoint_usage(s);
 	auto budget = endpoint_budget();
 	if (in > budget.in || out > budget.out || in + out > budget.total) return "USB endpoint budget exceeded";

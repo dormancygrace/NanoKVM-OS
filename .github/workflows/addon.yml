@@ -25,6 +25,7 @@ on:
       - scripts/addon_packages.py
       - scripts/next-addon-revision.py
       - addons/host-sensors/**
+      - firmware/services/nanokvm-serial-console.sh
       - addons/model-*/**
       - soc/sg2002/tpu/models/**
       - soc/sg2002/tpu/helpers/cvimodel-dmabuf.c
@@ -162,6 +163,24 @@ jobs:
         if: steps.kind.outputs.kind == 'dotnet'
         run: sh addons/host-sensors/linux/test.sh
 
+      # NanoKVM Agent for the user's session. rustup reads the version from
+      # its rust-toolchain.toml. Built here, not by build-addon.py under
+      # fakeroot.
+      - name: NanoKVM Agent
+        if: steps.kind.outputs.kind == 'dotnet'
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gcc-mingw-w64-x86-64
+          version=$(python3 scripts/build-addon.py --addon "$ADDON" --version-only)
+          cd addons/host-sensors/agent
+          ./prepare.sh
+          cargo clippy --locked --all-targets -- -D warnings
+          cargo test --locked
+          ./build.sh "$version" "$RUNNER_TEMP/agent"
+          file "$RUNNER_TEMP"/agent/*
+          "$RUNNER_TEMP/agent/nanokvm-agent-linux-x86_64" --version
+
       - name: Version
         id: version
         env:
@@ -220,7 +239,7 @@ jobs:
         run: |
           set -euo pipefail
           if [ "$KIND" = dotnet ]; then
-            input=(--dotnet "$RUNNER_TEMP/dotnet/dotnet")
+            input=(--dotnet "$RUNNER_TEMP/dotnet/dotnet" --agent "$RUNNER_TEMP/agent")
           else
             input=(--models "$RUNNER_TEMP/staged/usr/lib/nanokvm-tpu/models")
           fi
@@ -239,7 +258,8 @@ jobs:
           TAG: ${{ steps.version.outputs.tag }}
         run: |
           a=$RUNNER_TEMP/addon
-          docker run --rm -v "$a:$a" -v "$PWD:/src:ro" -e TAG -e ADDON -e GITHUB_SHA alpine:3.25 sh -euc '
+          mkdir -p "$RUNNER_TEMP/setup"
+          docker run --rm -v "$a:$a" -v "$RUNNER_TEMP/setup:/setup" -v "$PWD:/src:ro" -e TAG -e ADDON -e GITHUB_SHA alpine:3.25 sh -euc '
             apk add --no-cache file python3 > /dev/null
             apk=$1/$TAG.apk
             apk adbdump "$apk" | grep -qx "  version: ${TAG#"$ADDON"-}"
@@ -267,6 +287,15 @@ jobs:
                   if path.endswith(".sh"):
                       version = re.search(r"^VERSION=(\S+)$", open(root + path).read(), re.M)
                       assert version and version[1] == recipe["version"], path
+              # The Linux setup is one file with every part in it.
+              setup = root + recipe["agent"]["path"]
+              assert os.stat(setup).st_mode & 0o777 == 0o644, setup
+              assert "\nVERSION=" + recipe["version"] + "\n" in open(setup).read(), setup
+              for arguments in ([], ["sensors"]):
+                  said = subprocess.check_output(["sh", setup, *arguments, "--version"], text=True)
+                  assert recipe["version"] in said, said
+              import shutil
+              shutil.copy(program, "/setup/setup.exe")
           else:
               import hashlib
               assert "nanokvm-tpu-abi=1" in dump.split(), "no TPU ABI dependency"
@@ -286,10 +315,49 @@ jobs:
           path: ${{ runner.temp }}/addon
           retention-days: 14
 
+      - name: Keep the Windows setup for its check
+        if: steps.kind.outputs.kind == 'dotnet'
+        uses: actions/upload-artifact@v7
+        with:
+          name: windows-setup
+          path: ${{ runner.temp }}/setup/setup.exe
+          retention-days: 14
+
+  # The agent's tests on Windows, and its setup as the user runs it: what it
+  # installs, that the parts start, and that nothing stays after removal.
+  windows:
+    name: Windows setup
+    needs: [plan, build]
+    if: contains(needs.plan.outputs.addons, 'nanokvm-host-sensors')
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Test NanoKVM Agent
+        shell: bash
+        working-directory: addons/host-sensors/agent
+        run: |
+          set -euo pipefail
+          ./prepare.sh
+          cargo test --locked
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: windows-setup
+          path: ${{ runner.temp }}/setup
+
+      - name: Install, check and remove
+        shell: pwsh
+        run: addons/host-sensors/windows/test.ps1 "$env:RUNNER_TEMP/setup/setup.exe"
+
   publish:
     name: Stage for Pages (${{ matrix.addon }})
-    if: github.event_name == 'workflow_dispatch' && inputs.dry_run != true
-    needs: [plan, build]
+    # The Windows check is skipped for the model add-ons.
+    if: ${{ !failure() && !cancelled() && github.event_name == 'workflow_dispatch' && inputs.dry_run != true }}
+    needs: [plan, build, windows]
     runs-on: ubuntu-26.04
     strategy:
       fail-fast: false

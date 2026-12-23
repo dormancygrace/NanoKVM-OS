@@ -1,6 +1,6 @@
 #pragma once
 // The screensaver of the NanoKVM Pro's mini-display: its settings and the file
-// that holds them, /etc/kvm/lcd_saver. The board service (soc/ax630c/display)
+// that holds them, /etc/nkos/lcd_saver. The board service (soc/ax630c/display)
 // shows it and changes the settings from the display's menu, the server
 // (server-cpp/src/system/oled.cpp) from the web interface.
 //
@@ -15,7 +15,7 @@
 
 namespace lcd_saver {
 
-constexpr const char *saver_file = "/etc/kvm/lcd_saver";
+constexpr const char *saver_file = "/etc/nkos/lcd_saver";
 
 enum Picture {
 	OFF,

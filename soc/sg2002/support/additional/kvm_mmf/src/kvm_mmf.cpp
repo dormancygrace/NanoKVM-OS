@@ -557,7 +557,7 @@ int mmf_camera_watermark_set(const uint32_t *argb, const int *geometry, int coun
 static bool _vi_direct_setting_on(void)
 {
 	if (wm_on) return false;
-	FILE *setting = fopen("/etc/kvm/hevc_vi_direct", "r");
+	FILE *setting = fopen("/etc/nkos/hevc_vi_direct", "r");
 	if (!setting) return true;
 	const bool off = fgetc(setting) == '0';
 	fclose(setting);

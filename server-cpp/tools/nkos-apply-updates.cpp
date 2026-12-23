@@ -270,7 +270,7 @@ void add_process(Target &t, const Process &p)
 // Only the active profile owned by NanoKVM, never an arbitrary manually started OpenVPN process.
 bool managed_vpn(int pid)
 {
-	auto b = read_file("/etc/kvm/openvpn/active");
+	auto b = read_file("/etc/nkos/openvpn/active");
 	if (!b) return false;
 	std::string id = trim(*b);
 	if (id.empty() || id.find_first_of("/\\. \t\n") != std::string::npos) return false;
@@ -280,7 +280,7 @@ bool managed_vpn(int pid)
 	if (!b) return false;
 	auto args = split(*b, '\0');
 	for (std::size_t i = 0; i < args.size(); i++)
-		if (args[i] == "--config" && i + 1 < args.size() && args[i + 1] == "/etc/kvm/openvpn/" + id + ".ovpn") return true;
+		if (args[i] == "--config" && i + 1 < args.size() && args[i + 1] == "/etc/nkos/openvpn/" + id + ".ovpn") return true;
 	return false;
 }
 

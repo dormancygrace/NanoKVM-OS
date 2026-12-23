@@ -29,7 +29,7 @@ read and dropped, so a talkative task never blocks). **Output** shows it.
 ## Where tasks are kept
 
 Tasks are lines of root's crontab (`/etc/crontabs/root`, kept under
-`/etc/kvm/cron` across updates and by settings backups): a
+`/etc/nkos/cron` across updates and by settings backups): a
 `# nanokvm-task {...}` comment holds each task's settings, and an enabled task
 has its job line after it. Other jobs in the file (Alpine's periodic jobs, the
 package index refresh, lines added over SSH) are shown read-only and never

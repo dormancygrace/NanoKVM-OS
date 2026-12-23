@@ -15,7 +15,7 @@ extra_record="$NANOKVM_IPV6_RUN/ipv6-extra.$interface"
 lock_file="$NANOKVM_IPV6_RUN/ipv6.$interface.lock"
 key="nkos.dhcpv6.$interface"
 # The DNS page decides whether DHCP may set the name servers (99-nanokvm-dns).
-MODE=/etc/kvm/network/dns.mode
+MODE=/etc/nkos/network/dns.mode
 BOOT=/boot/resolv.conf
 
 # A lease's values reach ip and resolv.conf only as address literals and

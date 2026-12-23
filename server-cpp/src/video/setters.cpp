@@ -35,7 +35,7 @@ namespace {
 constexpr int max_quality = 20000;
 constexpr const char *power_cycle_message = "Physical power cycle required after EDID programming; confirm before writing";
 constexpr const char *transport_file = "/kvmapp/kvm/transport";
-constexpr const char *hevc_direct_file = "/etc/kvm/hevc_vi_direct";
+constexpr const char *hevc_direct_file = "/etc/nkos/hevc_vi_direct";
 
 struct Setting {
 	std::string type;

@@ -473,9 +473,9 @@ Outcome replace_keys(int h, int d, const std::string &payload, std::string &erro
 	return Outcome::ok;
 }
 
-constexpr char policy_path[] = "/etc/kvm/ssh-keys-only.conf";
+constexpr char policy_path[] = "/etc/nkos/ssh-keys-only.conf";
 constexpr char sshd_config[] = "/etc/ssh/sshd_config";
-constexpr std::string_view policy_include = "Include /etc/kvm/ssh-keys-only.conf\n";
+constexpr std::string_view policy_include = "Include /etc/nkos/ssh-keys-only.conf\n";
 // Global defaults and a first matching block both matter: a later Match in
 // the device's sshd_config must not reopen a password authentication method.
 constexpr std::string_view policy = R"(AuthenticationMethods publickey
@@ -515,7 +515,7 @@ bool write_policy(bool enabled)
 {
 	if (enabled) return config::atomic_write(policy_path, policy, 0600);
 	if (::unlink(policy_path) != 0 && errno != ENOENT) return false;
-	int dir = ::open("/etc/kvm", O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+	int dir = ::open("/etc/nkos", O_RDONLY | O_DIRECTORY | O_CLOEXEC);
 	if (dir < 0) return false;
 	bool synced = ::fsync(dir) == 0;
 	::close(dir);

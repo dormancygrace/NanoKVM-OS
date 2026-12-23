@@ -260,8 +260,8 @@ void* thread_key_handle(void *)
 		if (i == BUTTON) button_fd = -1;
 	};
 	while (kvm_sys_state.key_thread_running) {
-		const bool knob = access("/etc/kvm/lcd_knob_disabled", F_OK) != 0;
-		const bool wanted[] = {knob, knob, access("/etc/kvm/lcd_touch", F_OK) == 0};
+		const bool knob = access("/etc/nkos/lcd_knob_disabled", F_OK) != 0;
+		const bool wanted[] = {knob, knob, access("/etc/nkos/lcd_touch", F_OK) == 0};
 		const uint64_t now = kvms::ticks_ms();
 		pthread_mutex_lock(&button_lock);
 		for (int i = 0; i < COUNT; ++i) {
@@ -303,8 +303,8 @@ void* thread_key_handle(void *)
 			}
 			if (!(inputs[i].revents & POLLIN)) continue;
 			// A switch can change while poll waits for a sleeping panel.
-			if (i == TOUCH ? access("/etc/kvm/lcd_touch", F_OK) != 0
-			               : access("/etc/kvm/lcd_knob_disabled", F_OK) == 0)
+			if (i == TOUCH ? access("/etc/nkos/lcd_touch", F_OK) != 0
+			               : access("/etc/nkos/lcd_knob_disabled", F_OK) == 0)
 				continue;
 			struct input_event events[32];
 			const ssize_t bytes = read(inputs[i].fd, events, sizeof(events));
@@ -427,7 +427,7 @@ void* thread_sys_handle(void *)
 		// net
 		if(kvm_sys_state.page == 0){
 			// The Wi-Fi state is also the server's (/run/nanokvm/wifi_state,
-			// /etc/kvm/wifi_exist): always kept up to date.
+			// /var/lib/nanokvm/device/wifi_exist): always kept up to date.
 			kvm_update_wifi_state();
 			if (oled_shows_state()) {
 				kvm_update_eth_state();
@@ -497,10 +497,10 @@ int main(int argc, char* argv[])
 	OLED_state = oled_exist();
 	if(OLED_state){
 		printf("oled exist\r\n");
-		system("touch /etc/kvm/oled_exist");
+		system("touch /var/lib/nanokvm/device/oled_exist");
 	} else {
 		printf("oled not exist\r\n");
-		unlink("/etc/kvm/oled_exist");
+		unlink("/var/lib/nanokvm/device/oled_exist");
 	}
 
 	if(kvm_sys_state.sys_thread_running == 0){

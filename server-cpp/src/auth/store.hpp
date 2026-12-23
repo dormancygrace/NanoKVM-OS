@@ -1,6 +1,6 @@
 #pragma once
 
-// The web accounts, /etc/kvm/pwd, as the Go server's authn.Store keeps them: users with a password hash, a role,
+// The web accounts, /etc/nkos/pwd, as the Go server's authn.Store keeps them: users with a password hash, a role,
 // an enabled flag, a token version that revokes their sessions when it changes, the device owner (systemAccount),
 // a forced password change, and TOTP. Thread-safe. Calls that hash a password are slow: run them on the worker.
 
@@ -13,7 +13,7 @@
 
 namespace nkos::auth {
 
-inline constexpr const char *account_file = "/etc/kvm/pwd";
+inline constexpr const char *account_file = "/etc/nkos/pwd";
 
 struct Totp {
 	std::string secret;               // base32, no padding

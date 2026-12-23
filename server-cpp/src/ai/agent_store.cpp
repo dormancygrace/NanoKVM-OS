@@ -1,4 +1,4 @@
-// The agent's files: the model settings (/etc/kvm/zeroclaw.json), the configuration and instructions ZeroClaw
+// The agent's files: the model settings (/etc/nkos/zeroclaw.json), the configuration and instructions ZeroClaw
 // reads from a chat's directory, and the chats the web page lists (chat.json).
 
 #include "ai/agent_internal.hpp"

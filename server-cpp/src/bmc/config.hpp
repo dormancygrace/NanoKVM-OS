@@ -1,6 +1,6 @@
 #pragma once
 
-// What Redfish and IPMI share, as the Go server's pkg/bmc: the settings file (/etc/kvm/bmc/config.json, root only:
+// What Redfish and IPMI share, as the Go server's pkg/bmc: the settings file (/etc/nkos/bmc/config.json, root only:
 // with IPMI on the password is kept as written, since RMCP+ uses it as the key of its handshake) and the power logic
 // that maps BMC power requests to presses of the host's buttons.
 
@@ -11,7 +11,7 @@
 
 namespace nkos::bmc {
 
-inline constexpr const char *config_path = "/etc/kvm/bmc/config.json";
+inline constexpr const char *config_path = "/etc/nkos/bmc/config.json";
 inline constexpr int default_ipmi_port = 623;
 // The power menu's long press (web/src/pages/desktop/menu/power/power-long.tsx).
 inline constexpr int default_hold_seconds = 5;

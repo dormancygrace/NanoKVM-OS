@@ -1,7 +1,7 @@
 #pragma once
 
 // OpenVPN client profiles, as the Go server's service/extensions/openvpn: imported .ovpn profiles normalized to an
-// allowlist of client options (credential files inlined, scripts and plugins refused) in /etc/kvm/openvpn, one
+// allowlist of client options (credential files inlined, scripts and plugins refused) in /etc/nkos/openvpn, one
 // profile enabled at a time (the "active" marker, restored at start), OpenVPN started as a daemon of its own and
 // restarted with a growing delay when it exits by itself, status from its log, sysfs and the link kind (DCO).
 

@@ -48,9 +48,9 @@ namespace {
 
 using namespace std::chrono_literals;
 
-const std::string script_directory = "/etc/kvm/scripts";
+const std::string script_directory = "/etc/nkos/scripts";
 const std::string python_interpreter = "/usr/bin/python3";
-const std::string autostart_list = "/etc/kvm/autostart.list";
+const std::string autostart_list = "/etc/nkos/autostart.list";
 const std::string autostart_run_dir = "/run/nanokvm/autostart";
 constexpr std::size_t output_limit = 64 << 10;  // a Run's and a startup run's output
 constexpr auto run_limit = 50s;                  // a Run answers before the browser stops waiting (60 s)

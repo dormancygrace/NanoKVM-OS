@@ -722,7 +722,7 @@ std::string ups_state(bool light)
 		u.state(light, enabled, running, foreign);
 		read_ups(s);
 		drivers = ups_drivers();
-		usb_host = lstat_ok("/etc/kvm/usb/usb.host");
+		usb_host = lstat_ok("/etc/nkos/usb/usb.host");
 		if (running)
 			if (auto r = output(5, {"upsc", "ups@127.0.0.1"}); r.ok()) values = parse_ups_values(r.out);
 	}

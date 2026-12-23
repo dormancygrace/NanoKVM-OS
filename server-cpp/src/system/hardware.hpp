@@ -14,7 +14,7 @@ struct Hardware {
 	std::string gpio_reset, gpio_power, gpio_power_led, gpio_hdd_led;
 };
 
-// Read once (/etc/kvm/hw, /etc/kvm/board-profile).
+// Read once (/var/lib/nanokvm/device/hw, /var/lib/nanokvm/device/board-profile).
 const Hardware &hardware();
 
 } // namespace nkos::system

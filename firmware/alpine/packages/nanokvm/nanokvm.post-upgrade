@@ -7,11 +7,18 @@ set -eu
 # exists from then on and later updates leave it alone. Lite had no ATX.
 # This is the server's package: its post-upgrade runs in the same apk
 # transaction before the trigger restarts the new server.
-if [ ! -e /etc/kvm/atx ]; then
-    atx_board=$(cat /etc/kvm/board-profile 2>/dev/null || cat /etc/kvm/hw 2>/dev/null || true)
+# nanokvm-base moves the settings to /etc/nkos, before or after this script.
+settings=/etc/nkos
+[ -e "$settings" ] || settings=/etc/kvm
+if [ ! -e "$settings/atx" ]; then
+    atx_board=
+    for board_dir in "$settings" /var/lib/nanokvm/device; do
+        [ -n "$atx_board" ] || atx_board=$(cat "$board_dir/board-profile" 2>/dev/null || cat "$board_dir/hw" 2>/dev/null || true)
+    done
     case "$atx_board" in
-        alpha | beta) mkdir -p /etc/kvm && printf 'on\n' > /etc/kvm/atx ;;
+        alpha | beta) mkdir -p "$settings" && printf 'on\n' > "$settings/atx" ;;
     esac
-    unset atx_board
+    unset atx_board board_dir
 fi
+unset settings
 # ATX switch end

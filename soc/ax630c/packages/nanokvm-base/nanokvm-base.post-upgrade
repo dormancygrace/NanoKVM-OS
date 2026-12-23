@@ -1,4 +1,7 @@
 #!/bin/sh
+# Earlier releases mount the settings at /etc/kvm: /etc/nkos is a link to them
+# until the device restarts (nkos-state).
+/usr/sbin/nkos-update settings-layout || echo "Could not make /etc/nkos; restart the device." >&2
 # Alpine's file is back after an upgrade of its package: the kernel has no bpf
 # syscall (kernel/config).
 sed -i '/^kernel\.unprivileged_bpf_disabled[[:space:]]*=/d' /usr/lib/sysctl.d/00-alpine.conf

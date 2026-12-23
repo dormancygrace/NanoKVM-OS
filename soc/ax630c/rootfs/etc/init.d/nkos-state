@@ -2,31 +2,34 @@
 # The device's settings live in the root file system image, which every
 # install replaces. This keeps them in /media/stock/nkos/state, on the stock
 # system's partition beside the image:
-# - the directories of settings the server and the scripts write (/etc/kvm,
-#   /kvmapp/kvm, /boot and a few under /etc and /var/lib) are bound from
-#   there; a file the image has and the state does not is copied in first,
-#   so settings an image adds still reach the device;
-# - single files under /etc (the host name, time zone, SSH host keys,
-#   machine-id) are copied from there at boot and back at shutdown: a bind
-#   would fail the rename that replaces them.
+# - the settings directory /etc/nkos, /boot, /var/lib/nanokvm and the SSH
+#   logins in /root/.ssh are bound from there; a file the image has and the
+#   state does not is copied in first, so settings an image adds still reach
+#   the device;
+# - nkos-update settings-boot, before /etc/nkos is bound, applies a queued
+#   restore or reset and writes the settings that other programs read at
+#   their own place (docs/SETTINGS-RECOVERY.md); at shutdown settings-sync
+#   collects them again;
+# - machine-id is copied from there at boot and back at shutdown: a bind
+#   would fail the rename that replaces it.
 # - the manual DNS servers are imported from /boot, as on the SG2002.
-#   nkos-ssh-state handles SSH keys and the sshd configuration.
+#   nkos-ssh-state handles the sshd configuration.
 # When the state cannot be used the device starts with the image's settings.
-# Removing /media/stock/nkos/state (from the stock system: /nkos/state)
-# starts over from the image's settings.
+# Removing /media/stock/nkos/state/etc/nkos (from the stock system:
+# /nkos/state/etc/nkos) resets the settings.
 
 description="NanoKVM settings that outlive an image install"
 
 state=/media/stock/nkos/state
-dirs="etc/kvm kvmapp/kvm boot var/lib/nanokvm var/lib/tailscale var/lib/zerotier-one etc/netbird etc/nanokvm-rustdesk"
-files="etc/hostname etc/hosts etc/timezone etc/localtime etc/chrony.conf etc/machine-id
+files="etc/machine-id"
+# Copies that earlier releases kept beside their settings directory.
+legacy_files="etc/hostname etc/hosts etc/timezone etc/localtime etc/chrony.conf
     etc/ssh/ssh_host_ed25519_key etc/ssh/ssh_host_ed25519_key.pub
     etc/ssh/ssh_host_rsa_key etc/ssh/ssh_host_rsa_key.pub
     etc/ssh/ssh_host_ecdsa_key etc/ssh/ssh_host_ecdsa_key.pub
     etc/ssh/ssh_host_mldsa44_ed25519_key etc/ssh/ssh_host_mldsa44_ed25519_key.pub"
-# The full eMMC image has no stock system whose login /init installs: there
-# root's password and authorized keys are the device's settings too.
-[ -e /media/stock/nkos/carrier ] && files="$files etc/shadow root/.ssh/authorized_keys"
+[ -e /media/stock/nkos/carrier ] && legacy_files="$legacy_files etc/shadow root/.ssh/authorized_keys"
+legacy_dirs="kvmapp/kvm var/lib/tailscale var/lib/zerotier-one etc/netbird etc/nanokvm-rustdesk"
 
 depend() {
     need localmount
@@ -57,19 +60,61 @@ start() {
     usable || { eend 1 "$state is not a directory owned by root"; return 1; }
     chmod 0700 "$state"
     rc=0
-    for f in $files; do
+    # The directory's name before /etc/nkos.
+    [ -e "$state/etc/nkos" ] || [ ! -d "$state/etc/kvm" ] || mv "$state/etc/kvm" "$state/etc/nkos" || rc=1
+    for f in $files $legacy_files; do
         [ -e "$state/files/$f" ] || [ -L "$state/files/$f" ] || continue
         mkdir -p "/${f%/*}" && cp -Pp "$state/files/$f" "/$f.nkos" && mv -f "/$f.nkos" "/$f" || rc=1
     done
-    for d in $dirs; do
-        mountpoint -q "/$d" && continue
-        mkdir -p "/$d" "$state/$d" &&
-            merge "/$d" "$state/$d" &&
-            mount --bind "$state/$d" "/$d" || rc=1
+    for d in $legacy_dirs; do
+        [ ! -d "$state/$d" ] || { mkdir -p "/$d" && cp -a "$state/$d/." "/$d/"; } || rc=1
     done
+    # Without one of these its settings would look deleted.
+    if bind boot && bind var/lib/nanokvm && bind_ssh_keys /root/.ssh "$state/root-ssh" &&
+        /usr/sbin/nkos-update settings-boot; then
+        # The settings directory has the earlier copies now.
+        if [ $rc = 0 ]; then
+            for f in $legacy_files; do rm -f "$state/files/$f"; done
+            for d in $legacy_dirs; do rm -rf "${state:?}/$d"; done
+        fi
+    else
+        rc=1
+    fi
+    bind etc/nkos || rc=1
     import /boot/resolv.conf /etc/resolv.conf 644 || rc=1
     eend $rc "some settings could not be restored"
 }
+
+# Bind $1 from the state, with what only the image has copied in.
+bind() {
+    mountpoint -q "/$1" && return 0
+    mkdir -p "/$1" "$state/$1" &&
+        merge "/$1" "$state/$1" &&
+        mount --bind "$state/$1" "/$1"
+}
+
+# Stock keys seed the persistent file once. An absent or empty stock file
+# seeds an empty list, and later stock boots cannot resurrect deleted keys.
+bind_ssh_keys() (
+    local keys=$1 saved=$2 temporary
+    mountpoint -q "$keys" && return 0
+    [ ! -L "$keys" ] || return 1
+    mkdir -p -m 0700 "$keys" || return 1
+    if [ ! -e "$saved" ] && [ ! -L "$saved" ]; then
+        temporary=$(mktemp -d "$saved.XXXXXX") || return 1
+        trap 'if [ -d "$temporary" ]; then rm -f "$temporary/authorized_keys"; rmdir "$temporary"; fi' EXIT
+        [ ! -L "$keys/authorized_keys" ] || return 1
+        if [ -f "$keys/authorized_keys" ]; then
+            cat "$keys/authorized_keys" > "$temporary/authorized_keys" || return 1
+        else
+            : > "$temporary/authorized_keys" || return 1
+        fi
+        chmod 0600 "$temporary/authorized_keys" &&
+            mv -T "$temporary" "$saved" || return 1
+    fi
+    [ -d "$saved" ] && [ ! -L "$saved" ] && [ "$(stat -c %u "$saved")" = 0 ] &&
+        chmod 0700 "$saved" && mount --bind "$saved" "$keys"
+)
 
 # Import the manual resolver configuration from the boot volume.
 import() {
@@ -82,6 +127,12 @@ stop() {
     ebegin "Saving the device settings"
     usable || { eend 0; return 0; }
     rc=0
+    # After a package update the copies of earlier releases are out of date.
+    if /usr/sbin/nkos-update settings-sync; then
+        for f in $legacy_files; do rm -f "$state/files/$f"; done
+    else
+        rc=1
+    fi
     for f in $files; do
         mkdir -p "$state/files/${f%/*}" || { rc=1; continue; }
         if [ -e "/$f" ] || [ -L "/$f" ]; then

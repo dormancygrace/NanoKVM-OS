@@ -31,7 +31,7 @@ namespace {
 
 constexpr const char *etc = "/etc";
 constexpr const char *crond_zone_stale = "/run/nanokvm/crond-zone-stale";
-constexpr const char *web_title_file = "/etc/kvm/web-title";
+constexpr const char *web_title_file = "/etc/nkos/web-title";
 
 struct TimeConfig {
 	std::vector<std::string> servers{"0.pool.ntp.org", "1.pool.ntp.org", "2.pool.ntp.org", "3.pool.ntp.org"};
@@ -169,7 +169,7 @@ std::pair<TimeConfig, std::optional<std::string>> read_config()
 {
 	TimeConfig c;
 	std::string error;
-	if (auto data = read_setting(std::string(etc) + "/kvm/date-time.json", error)) {
+	if (auto data = read_setting(std::string(etc) + "/nkos/date-time.json", error)) {
 		if (auto e = glz::read<glz::opts{.error_on_unknown_keys = false}>(c, *data); e) return {c, "invalid date-time.json"};
 		if (c.dateFormat.empty()) c.dateFormat = "auto";
 		return {c, validate(c)};
@@ -251,7 +251,7 @@ std::optional<std::string> save_config(TimeConfig c)
 	std::vector<std::pair<std::string, std::string>> files = {
 		{std::string(etc) + "/localtime", *tz},
 		{std::string(etc) + "/timezone", c.timezone + "\n"},
-		{std::string(etc) + "/kvm/date-time.json", json + "\n"},
+		{std::string(etc) + "/nkos/date-time.json", json + "\n"},
 	};
 	bool restart = old.servers != c.servers;
 	if (restart) files.push_back({ntp_path, server_config(ntp, c.servers)});

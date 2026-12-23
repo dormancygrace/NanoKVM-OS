@@ -25,15 +25,18 @@ printf '\n%s\n%s\n' '# NanoKVM: after the persistent keys and policy' \
 rm -f /etc/chrony/chrony.conf
 printf '%s\n' 'cfgfile="/etc/chrony.conf"' > /etc/conf.d/chronyd
 printf '%s\n' 'RESOLV_CONF="no" # NanoKVM: openresolv owns /etc/resolv.conf' >> /etc/udhcpc/udhcpc.conf
+# The settings directory, and its name in releases up to 5.4.
+mkdir -p /etc/nkos /var/lib/nanokvm/device
+[ -e /etc/kvm ] || ln -s nkos /etc/kvm
 # crond and the server use /etc/crontabs: a link to the kept directory.
-mkdir -p /etc/kvm/cron/crontabs
-chmod 0700 /etc/kvm/cron/crontabs
-cp -a /etc/crontabs/. /etc/kvm/cron/crontabs/
+mkdir -p /etc/nkos/cron/crontabs
+chmod 0700 /etc/nkos/cron/crontabs
+cp -a /etc/crontabs/. /etc/nkos/cron/crontabs/
 rm -rf /etc/crontabs
-ln -s /etc/kvm/cron/crontabs /etc/crontabs
-# The server keeps the USB settings in /etc/kvm/usb.
-mkdir -p /etc/kvm/usb
-: > /etc/kvm/usb/.layout-v1
+ln -s /etc/nkos/cron/crontabs /etc/crontabs
+# The server keeps the USB settings in /etc/nkos/usb.
+mkdir -p /etc/nkos/usb
+: > /etc/nkos/usb/.layout-v1
 # Root signs in with its password as on the SG2002, within the limits of
 # 10-nanokvm-limits.conf. "root" is for the full eMMC image: on the partition
 # of a stock system /init replaces it.

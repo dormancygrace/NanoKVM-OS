@@ -14,7 +14,7 @@
 set -eu
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin
 payload=/usr/lib/nanokvm/bootloader/fip.bin
-optout=/etc/kvm/bootloader-update.disabled
+optout=/etc/nkos/bootloader-update.disabled
 [ -s "$payload" ] || { echo 'Bootloader payload is missing' >&2; exit 1; }
 if [ -e "$optout" ]; then
     echo "Bootloader update skipped: $optout exists."

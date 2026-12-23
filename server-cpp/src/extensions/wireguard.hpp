@@ -1,7 +1,7 @@
 #pragma once
 
 // WireGuard profiles, as the Go server's service/extensions/wireguard: declarative wg-quick profiles (never hooks)
-// in /etc/kvm/wireguard, one enabled at a time (the "active" marker, restored after a start with a growing delay),
+// in /etc/nkos/wireguard, one enabled at a time (the "active" marker, restored after a start with a growing delay),
 // brought up and down with wg-quick, status from wg show dump; wireguard-tools kept selected in the APK world while
 // there are profiles.
 

@@ -2,7 +2,7 @@
 
 // The USB gadget's composition, role and identity, as the Go server's service/vm virtual-device.go,
 // usb-composition.go, usb-role.go, usb_identity.go and internal/storageidentity, and the status of USB internet
-// sharing (usbinternet.Runtime.ReadStatus). usb-gadget reads the flags in /etc/kvm/usb at every start: which
+// sharing (usbinternet.Runtime.ReadStatus). usb-gadget reads the flags in /etc/nkos/usb at every start: which
 // functions the computer sees (keyboard, relative and absolute mouse, network, virtual disk, serial console,
 // speaker, printer, webcam with its microphone), the port's role (gadget, host, off), the identity the computer sees and the virtual disks' SCSI names.
 //
@@ -20,7 +20,7 @@
 
 namespace nkos::usb {
 
-inline constexpr const char *flags_dir = "/etc/kvm/usb";
+inline constexpr const char *flags_dir = "/etc/nkos/usb";
 inline constexpr const char *gadget_root = "/sys/kernel/config/usb_gadget/g0";
 inline constexpr const char *usb_dev_script = "/usr/libexec/nanokvm/usb-gadget";
 inline constexpr const char *mode_normal_script = "/usr/libexec/nanokvm/usb-normal";

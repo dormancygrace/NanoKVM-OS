@@ -1004,9 +1004,9 @@ std::string host_devices_json(const std::vector<HostDevice> &devices, const std:
 std::string port_power()
 {
 	if constexpr (std::string_view(alpine_arch) == "aarch64") return "pro";
-	if (gotext::trim_space(read("/etc/kvm/hw").value_or("")) == "pcie") return "none";
+	if (gotext::trim_space(read("/var/lib/nanokvm/device/hw").value_or("")) == "pcie") return "none";
 	struct stat st{};
-	if (::stat("/etc/kvm/oled_exist", &st) != 0) return "shared";
+	if (::stat("/var/lib/nanokvm/device/oled_exist", &st) != 0) return "shared";
 	return "board";
 }
 

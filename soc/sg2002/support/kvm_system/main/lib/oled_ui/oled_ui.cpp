@@ -73,7 +73,7 @@ bool same_settings_stamp(const struct stat& left, const struct stat& right)
 bool oled_settings_changed()
 {
     struct stat current = {};
-    const bool present = stat("/etc/kvm/oled_sleep", &current) == 0;
+    const bool present = stat("/etc/nkos/oled_sleep", &current) == 0;
     pthread_mutex_lock(&oled_ip_window.mutex);
     const bool changed = oled_ip_window.settings_stamp_known &&
         (!present || !same_settings_stamp(oled_ip_window.settings_stamp, current));
@@ -282,7 +282,7 @@ int qrencode(char *string)
 // again when either file changes or the preview expires.
 namespace {
 
-const char OLED_LAYOUT_FILE[] = "/etc/kvm/oled_layout";
+const char OLED_LAYOUT_FILE[] = "/etc/nkos/oled_layout";
 const char OLED_PREVIEW_FILE[] = "/run/nanokvm/oled_preview";
 constexpr time_t OLED_PREVIEW_SECONDS = 15;
 
@@ -571,7 +571,7 @@ void oled_auto_sleep(void)
 {
     static int previous = -2;
     int duration = 0;
-    FILE *fp = fopen("/etc/kvm/oled_sleep", "r");
+    FILE *fp = fopen("/etc/nkos/oled_sleep", "r");
     if (fp) {
         char text[16] = {};
         if (fgets(text, sizeof(text), fp)) duration = atoi(text);

@@ -32,7 +32,7 @@ options until renewing.
 
 ## System ownership and behavior
 
-- `/etc/kvm/usb/usb.internet` persists the independent preference. Only the admin
+- `/etc/nkos/usb/usb.internet` persists the independent preference. Only the admin
   API can change it. Missing NCM/uplink is a saved waiting state, not an error.
 - usb-gadget owns the gadget. Its usb-network start/stop hooks call the Alpine
   helper under the USB lock. The script lives in

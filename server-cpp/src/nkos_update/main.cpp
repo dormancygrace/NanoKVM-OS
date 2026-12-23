@@ -1,7 +1,7 @@
 // nkos-update: runs native APK operations detached from NanoKVM-Server, so that upgrading or restarting the web
-// server cannot interrupt a transaction; also the early-boot settings recovery and the scheduled index refresh.
+// server cannot interrupt a transaction; also the settings directory at early boot and the scheduled index refresh.
 // The same command line as the Go helper (server/cmd/nkos-update):
-//   recovery-resume | recovery-reboot | refresh-indexes | apk ACTION
+//   settings-boot | settings-layout | settings-sync | recovery-reboot | refresh-indexes | apk ACTION
 //   apk-inherited ACTION | software-inherited ACTION PACKAGE   (the update lock inherited as descriptor 3)
 
 #include "osupdate/internal.hpp"
@@ -35,8 +35,12 @@ int main(int argc, char **argv)
 	using namespace nkos;
 	std::vector<std::string> args(argv, argv + argc);
 	if (::geteuid() != 0) return fail("root required");
-	if (args.size() == 2 && args[1] == "recovery-resume") {
-		if (auto e = recovery::boot(); !e.empty()) return fail(e);
+	if (args.size() == 2 && (args[1] == "settings-boot" || args[1] == "settings-layout")) {
+		if (auto e = args[1] == "settings-boot" ? recovery::boot() : recovery::package_layout(); !e.empty()) return fail(e);
+		return 0;
+	}
+	if (args.size() == 2 && args[1] == "settings-sync") {
+		if (auto e = recovery::live().sync(); !e.empty()) return fail(e);
 		return 0;
 	}
 	if (args.size() == 2 && args[1] == "recovery-reboot") {

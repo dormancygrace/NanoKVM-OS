@@ -6,7 +6,7 @@ description="NanoKVM mDNS preference"
 # outside it (rc_depend_strict), so this starts D-Bus first.
 depend() { use nanokvm-board net; after nanokvm-network; }
 start() {
-    [ ! -e /etc/kvm/mdns_disabled ] || return 0
+    [ ! -e /etc/nkos/mdns_disabled ] || return 0
     rc-service dbus start && rc-service avahi-daemon start
 }
 stop() { rc-service avahi-daemon stop; }

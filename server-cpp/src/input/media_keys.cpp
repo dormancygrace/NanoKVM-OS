@@ -43,7 +43,7 @@ constexpr std::array<Key, 26> table = {{
 	{"WakeUp", true, hid::system_wake},
 }};
 
-constexpr const char *host_os_file = "/etc/kvm/host-os";
+constexpr const char *host_os_file = "/etc/nkos/host-os";
 constexpr std::uint8_t shift = 0x02, option = 0x04, command = 0x08;
 
 const std::map<std::string_view, std::uint8_t> lock_keys = {

@@ -11,6 +11,7 @@
 #include "recovery/recovery.hpp"
 
 #include <atomic>
+#include <chrono>
 #include <thread>
 
 namespace nkos::recovery {
@@ -92,6 +93,10 @@ void handle(const std::string &action, const std::string &username, const Form &
 
 void add_routes(http::Router &router)
 {
+	std::thread([] {
+		std::this_thread::sleep_for(std::chrono::minutes(1));
+		drop_old();
+	}).detach();
 	auth::Guard admin{{"admin"}};
 	router.add("GET", "/api/system/recovery", auth::guarded([](http::Request &req, http::Response &res) {
 		http::defer(req, res, [](http::Response &out) {

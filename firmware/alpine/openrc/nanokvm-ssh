@@ -9,7 +9,7 @@ depend() {
     after nanokvm-network
 }
 start() {
-    if [ -e /etc/kvm/ssh_stop ]; then
+    if [ -e /etc/nkos/ssh_stop ]; then
         if [ -e /boot/start_ssh_once ]; then
             rm -f /boot/start_ssh_once
         else

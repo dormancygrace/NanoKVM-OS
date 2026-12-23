@@ -92,7 +92,7 @@ std::optional<std::string> match_frequency(std::string_view line)
 
 } // namespace
 
-RadioControl wifi_control{"/etc/kvm", "/sys/class/net/wlan0", "/sys/bus/sdio/devices", "/run/nanokvm-wifi", run_radio_command,
+RadioControl wifi_control{"/etc/nkos", "/sys/class/net/wlan0", "/sys/bus/sdio/devices", "/run/nanokvm-wifi", run_radio_command,
                           wpa_control("/var/run/wpa_supplicant/wlan0"), &band_cache, &ap_channel_cache};
 
 Error write_private(const std::string &path, std::string_view data) { return write_private_file(path, data); }

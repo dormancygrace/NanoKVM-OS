@@ -2,7 +2,7 @@
 # Optional shared CryptoDMA owner (soc/sg2002/modules/hwcrypto).
 case "$1" in
     start|restart)
-        [ -e /etc/kvm/disable_hardware_aes ] || modprobe nanokvm_hwcrypto ||
+        [ -e /etc/nkos/disable_hardware_aes ] || modprobe nanokvm_hwcrypto ||
             echo 'CryptoDMA unavailable; the application uses software AES' >&2
         ;;
     stop)

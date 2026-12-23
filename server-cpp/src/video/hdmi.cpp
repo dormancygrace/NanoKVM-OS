@@ -27,8 +27,8 @@ namespace {
 using Clock = std::chrono::steady_clock;
 using namespace std::chrono_literals;
 
-constexpr const char *disable_file = "/etc/kvm/hdmi_disable";
-constexpr const char *idle_timeout_file = "/etc/kvm/hdmi_idle_timeout";
+constexpr const char *disable_file = "/etc/nkos/hdmi_disable";
+constexpr const char *idle_timeout_file = "/etc/nkos/hdmi_idle_timeout";
 constexpr int max_idle_timeout_minutes = 7 * 24 * 60;
 constexpr auto warmup = 1s;
 // Without viewers the outputs park after this, so a page reload does not park and resume them; before the first

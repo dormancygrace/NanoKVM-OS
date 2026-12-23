@@ -42,7 +42,7 @@ inline std::string mount_device = "/sys/kernel/config/usb_gadget/g0/functions/ma
 inline std::string forced_eject_device = "/sys/kernel/config/usb_gadget/g0/functions/mass_storage.disk0/lun.0/forced_eject";
 inline std::string inquiry_string = "/sys/kernel/config/usb_gadget/g0/functions/mass_storage.disk0/lun.0/inquiry_string";
 inline std::string ro_flag = "/sys/kernel/config/usb_gadget/g0/functions/mass_storage.disk0/lun.0/ro";
-inline std::string usb_flags_dir = "/etc/kvm/usb";
+inline std::string usb_flags_dir = "/etc/nkos/usb";
 inline std::string usb_network_link = "/sys/kernel/config/usb_gadget/g0/configs/c.1/ncm.usb0";
 inline std::string nbd_module = "/sys/module/nbd";
 inline std::string nbd_device = "/dev/nbd0";
@@ -361,8 +361,8 @@ inline std::string usb_internet_run = "/usr/libexec/nanokvm/usb-network";
 inline std::string usb_internet_tool = "/usr/sbin/nkos-usb-internet";
 // usbinternet's flags directory: the new layout once both markers exist, /boot before.
 inline std::string usb_flags_layout_app = "/usr/share/nanokvm/usb-flags-layout";
-inline std::string usb_flags_layout_active = "/etc/kvm/usb/.layout-v1";
-inline std::string usb_flags_layout_dir = "/etc/kvm/usb";
+inline std::string usb_flags_layout_active = "/etc/nkos/usb/.layout-v1";
+inline std::string usb_flags_layout_dir = "/etc/nkos/usb";
 inline std::string usb_flags_legacy_dir = "/boot";
 struct NetbootState {
 	std::string ipxe;

@@ -75,7 +75,7 @@ and i2c-tools packages before upgrading to 5.x. The release depends on
 and the licenses of its parts. Its trigger puts the file on the boot partition
 without ever leaving it with a partly written `fip.bin`; see
 [docs/BOOT.md](../../../docs/BOOT.md#updating-fipbin). A device opts out with
-`/etc/kvm/bootloader-update.disabled`.
+`/etc/nkos/bootloader-update.disabled`.
 
 ## zlib-ng in place of Alpine's zlib
 

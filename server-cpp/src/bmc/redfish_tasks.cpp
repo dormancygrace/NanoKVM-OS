@@ -9,8 +9,8 @@ namespace nkos::bmc::redfish {
 
 namespace {
 
-const std::string tasks_path = task_service_path + "/Tasks";
-const std::string monitors_path = task_service_path + "/TaskMonitors";
+const std::string tasks_path = "/redfish/v1/TaskService/Tasks";
+const std::string monitors_path = "/redfish/v1/TaskService/TaskMonitors";
 constexpr std::size_t max_tasks = 16;
 constexpr const char *retry_after = "2";  // seconds
 

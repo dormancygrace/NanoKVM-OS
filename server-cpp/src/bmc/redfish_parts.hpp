@@ -10,12 +10,14 @@
 
 namespace nkos::bmc::redfish {
 
+// Written out, not put together from each other: on the device, a path built from an inline variable of this header while
+// the variables are initialized came out without its beginning.
 inline const std::string root_s = "/redfish/v1";
-inline const std::string manager_path = root_s + "/Managers/1";
-inline const std::string ethernet_path = manager_path + "/EthernetInterfaces";
-inline const std::string protocol_path = manager_path + "/NetworkProtocol";
-inline const std::string serial_path = manager_path + "/SerialInterfaces";
-inline const std::string task_service_path = root_s + "/TaskService";
+inline const std::string manager_path = "/redfish/v1/Managers/1";
+inline const std::string ethernet_path = "/redfish/v1/Managers/1/EthernetInterfaces";
+inline const std::string protocol_path = "/redfish/v1/Managers/1/NetworkProtocol";
+inline const std::string serial_path = "/redfish/v1/Managers/1/SerialInterfaces";
+inline const std::string task_service_path = "/redfish/v1/TaskService";
 
 inline Json link(const std::string &path) { return Json::object({{"@odata.id", path}}); }
 void write_json(Response &w, int status, const std::string &json);

@@ -16,9 +16,9 @@ namespace nkos::bmc::redfish {
 
 namespace {
 
-const std::string system_path = root_s + "/Systems/1";
-const std::string chassis_path = root_s + "/Chassis/1";
-const std::string sessions_path = root_s + "/SessionService/Sessions";
+const std::string system_path = "/redfish/v1/Systems/1";
+const std::string chassis_path = "/redfish/v1/Chassis/1";
+const std::string sessions_path = "/redfish/v1/SessionService/Sessions";
 const std::string reset_action_path = system_path + "/Actions/ComputerSystem.Reset";
 const std::string thermal_path = chassis_path + "/Thermal";
 const std::string power_path = chassis_path + "/Power";

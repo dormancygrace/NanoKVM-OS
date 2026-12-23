@@ -3,13 +3,16 @@
 
 The add-on is TPU models: files of a directory that soc/sg2002/tpu/models/convert.sh
 and stage.sh made, installed below MODELS_PREFIX, or a .NET program for the
-managed computer (Windows), which the NanoKVM only serves. Its files and
+managed computer (Windows), which the NanoKVM only serves, with the agent of
+the user's session (Rust, for Windows and Linux) in it. Its files and
 lifecycle scripts go with it, packed by apk-tools 3 mkpkg. It has
 the recipe's version and the given revision, never the OS release's.
 RustDesk has a builder of its own (scripts/build-rustdesk-addon.py).
 No device access, signing or publication.
 """
 import argparse
+import base64
+import gzip
 import hashlib
 import json
 import os
@@ -55,6 +58,11 @@ def recipe(name, addons=ADDONS):
                 or not re.fullmatch(r'[A-Za-z0-9._-]+', d['output']) or not d['path'].startswith('/usr/share/nanokvm/')
                 or '..' in Path(d['path']).parts or not re.fullmatch(r'[A-Za-z0-9-]+/[A-Za-z0-9._-]+', d['pawnio'])):
             raise ValueError(f'{name}: bad "dotnet"')
+    if 'agent' in r:
+        a = r['agent']
+        if ('dotnet' not in r or set(a) != {'build', 'setup', 'path'} or not a['path'].startswith('/usr/share/nanokvm/')
+                or '..' in Path(a['path']).parts or not all((directory / a[k]).is_file() for k in ('build', 'setup'))):
+            raise ValueError(f'{name}: bad "agent"')
     for path in r.get('models', []):
         parts = Path(path).parts
         if not path or path.startswith('/') or '..' in parts or '.' in parts:
@@ -109,15 +117,48 @@ def pawnio_file(data, output, record):
     return path, dict(record, sha256=hashlib.sha256(data).hexdigest(), size=len(data))
 
 
-def build_dotnet(r, dotnet, pawnio, output):
+# What the Linux setup carries: its name for the part, and the file. The
+# console script is the one of the NanoKVM's serial console page.
+CONSOLE_SCRIPT = ROOT / 'firmware/services/nanokvm-serial-console.sh'
+
+
+def build_agent(r, output):
+    """Build the recipe's agent for the user's session: the directory with
+    the programs of build.sh."""
+    out = output / 'agent'
+    subprocess.run([str(r['directory'] / r['agent']['build']), r['version'], str(out)], check=True)
+    for name, magic in (('nanokvm-agent.exe', b'MZ'), ('nanokvm-agent-linux-x86_64', b'\x7fELF'),
+                        ('nanokvm-agent-linux-aarch64', b'\x7fELF')):
+        if not (out / name).is_file() or not (out / name).read_bytes().startswith(magic):
+            raise SystemExit(f"{r['name']}: the build made no {name}")
+    return out
+
+
+def linux_setup(r, agent):
+    """The Linux setup: the recipe's script with the version and, at its
+    end, the programs (gzip, base64), so that it is one file to run."""
+    script = (r['directory'] / r['agent']['setup']).read_text()
+    script, count = re.subn(r'^VERSION=0\.0\.0$', f"VERSION={r['version']}", script, flags=re.M)
+    if count != 1 or not script.endswith('\nexit\n'):
+        raise SystemExit(f"{r['name']}: the setup script needs one VERSION=0.0.0 and exit as its last line")
+    parts = {'sensors': r['directory'] / 'linux/nanokvm-sensors.sh', 'console': CONSOLE_SCRIPT,
+             'agent-x86_64': agent / 'nanokvm-agent-linux-x86_64', 'agent-aarch64': agent / 'nanokvm-agent-linux-aarch64'}
+    for name, path in parts.items():
+        data = base64.encodebytes(gzip.compress(path.read_bytes(), 9, mtime=0)).decode()
+        script += f'#BEGIN {name}\n{data}#END {name}\n'
+    return script.encode()
+
+
+def build_dotnet(r, dotnet, pawnio, output, agent=None):
     """Build the recipe's .NET program (a single exe) with the PawnIO
-    installer inside."""
+    installer and the user's agent inside."""
     d = r['dotnet']
     env = dict(os.environ, DOTNET_CLI_TELEMETRY_OPTOUT='1', DOTNET_NOLOGO='1')
     out = output / 'dotnet'
     # bin/ and obj/ go to the stage, not into the source tree.
     subprocess.run([str(dotnet), 'build', str(r['directory'] / d['project']), '-c', 'Release', '-o', str(out),
-                    f'-p:PawnIoSetup={pawnio}', f"-p:BaseIntermediateOutputPath={output / 'obj'}/",
+                    f'-p:PawnIoSetup={pawnio}', *([f"-p:NanoKvmAgent={agent / 'nanokvm-agent.exe'}"] if agent else []),
+                    f"-p:BaseIntermediateOutputPath={output / 'obj'}/",
                     # The agent reports the add-on's version, and its setup
                     # compares it with the installed agent's.
                     f"-p:Version={r['version']}",
@@ -162,9 +203,10 @@ def model_files(r, models):
     return files
 
 
-def payload(r, binary, root, source, models=None):
-    """The package's files below root: its .NET program (binary) or its models
-    (the directory models), the recipe's files and licences, and source."""
+def payload(r, binary, root, source, models=None, agent=None):
+    """The package's files below root: its .NET program (binary) with the
+    programs for the user's session (the directory agent), or its models (the
+    directory models), the recipe's files and licences, and source."""
     def install(src, dest, mode):
         path = root / dest.lstrip('/')
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -173,12 +215,19 @@ def payload(r, binary, root, source, models=None):
     if 'dotnet' in r:
         # Served to the managed computer, never run on the NanoKVM.
         install(binary, r['dotnet']['path'], 0o644)
+    if agent:
+        setup = root / r['agent']['path'].lstrip('/')
+        setup.write_bytes(linux_setup(r, agent))
+        setup.chmod(0o644)
+        install(agent / 'THIRD-PARTY.txt', f"/usr/share/licenses/{r['name']}/agent-THIRD-PARTY.txt", 0o644)
     for path in r.get('models', []):
         install(models / path, f'{MODELS_PREFIX}/{path}', 0o644)
     for dest, item in r['files'].items():
         install(r['directory'] / item['source'], dest, int(item['mode'], 8))
     for license in r['licenses']:
-        install(ROOT / license, f"/usr/share/licenses/{r['name']}/{Path(license).name}", 0o644)
+        # The agent's licence is a file of its own beside the package's.
+        parent = '' if '/' not in license else Path(license).parent.name + '-'
+        install(ROOT / license, f"/usr/share/licenses/{r['name']}/{parent}{Path(license).name}", 0o644)
     record = root / 'usr/share' / r['name'] / 'source.json'
     record.parent.mkdir(parents=True, exist_ok=True)
     record.write_text(json.dumps(source, indent=2) + '\n')
@@ -211,6 +260,8 @@ def main():
     parser.add_argument('--dotnet', type=Path, help='the dotnet program of a .NET SDK (a dotnet add-on)')
     parser.add_argument('--pawnio', type=Path,
                         help='a PawnIO_setup.exe to use instead of downloading the latest release (a dotnet add-on)')
+    parser.add_argument('--agent', type=Path,
+                        help="the output of the agent's build.sh to use instead of building it (a dotnet add-on)")
     parser.add_argument('--models', type=Path,
                         help='the staged models, OUTPUT/usr/lib/nanokvm-tpu/models of soc/sg2002/tpu/models/stage.sh (a model add-on)')
     parser.add_argument('--apk', type=Path, help='host apk-tools 3 with mkpkg')
@@ -246,18 +297,20 @@ def main():
     with tempfile.TemporaryDirectory(prefix=f"build-{r['name']}-") as stage:
         stage = Path(stage)
         source = {'commit': args.commit, 'url': args.source_url, 'package_version': version}
-        binary = None
+        binary = agent = None
+        if 'agent' in r:
+            agent = args.agent.resolve() if args.agent else build_agent(r, stage)
         if 'dotnet' in r:
             if args.pawnio:
                 pawnio, source['pawnio'] = pawnio_file(args.pawnio.read_bytes(), stage, {'file': args.pawnio.name})
             else:
                 pawnio, source['pawnio'] = pawnio_latest(r['dotnet']['pawnio'], stage)
-            binary, source['dotnet'] = build_dotnet(r, args.dotnet.resolve(), pawnio, stage)
+            binary, source['dotnet'] = build_dotnet(r, args.dotnet.resolve(), pawnio, stage, agent)
         else:
             source['converter'] = converter()
             source['models'] = model_files(r, args.models.resolve())
         files = stage / 'payload'
-        payload(r, binary, files, source, args.models and args.models.resolve())
+        payload(r, binary, files, source, args.models and args.models.resolve(), agent)
         # mkpkg records file owners: never ship a developer's UID. Run under
         # fakeroot, or as root.
         for path in [files, *files.rglob('*')]:

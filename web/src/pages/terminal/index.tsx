@@ -15,7 +15,8 @@ import {
   kvmSwitchOwner,
   portLabel,
   portOwnerName,
-  reservedPort
+  reservedPort,
+  usbSerialPort
 } from '@/lib/serial-ports.ts';
 import { terminalStatusAtom, useXtermAtom } from '@/jotai/graphics';
 import { Head } from '@/components/head.tsx';
@@ -29,8 +30,6 @@ import { SerialProfilePicker } from './serial-profile-picker.tsx';
 import { attachSerial } from './serial.ts';
 import { attachShell, type ShellText } from './shell.ts';
 import { buildSerialQuery } from './validater.ts';
-
-const usbPort = '/dev/ttyGS0';
 
 // alone: the page has the whole window, with nothing around it that leads
 // back.
@@ -96,14 +95,14 @@ const TerminalPage = ({ alone, kind }: { alone: boolean; kind?: string }) => {
   // remote screen: an address without a kind opens it.
   const [stored] = useState(() => {
     const port = readSerialSession().get('port');
-    if (port) return port === usbPort ? 'usb' : 'serial';
+    if (port) return port === usbSerialPort ? 'usb' : 'serial';
     return readShellSession() !== '' || params.get('popout') === '1' ? 'shell' : undefined;
   });
   // the serial port and its parameters, as a query; '' until they are given
   const [portQuery, setPortQuery] = useState(() => {
     const session = readSerialSession();
     const port = session.get('port');
-    return port && port !== usbPort ? session.toString() : '';
+    return port && port !== usbSerialPort ? session.toString() : '';
   });
   // the parameters of the serial port are being asked again
   const [asking, setAsking] = useState(false);
@@ -143,7 +142,7 @@ const TerminalPage = ({ alone, kind }: { alone: boolean; kind?: string }) => {
   const started = tab !== undefined && !form && !checking;
   const serial =
     tab === 'usb'
-      ? new URLSearchParams({ port: usbPort }).toString()
+      ? new URLSearchParams({ port: usbSerialPort }).toString()
       : tab === 'serial'
         ? portQuery
         : '';
@@ -384,7 +383,7 @@ const TerminalSession = ({ query, onRefused }: { query: string; onRefused?: () =
         engine,
         terminalEle,
         serialQuery,
-        searchParams.get('port') === usbPort,
+        searchParams.get('port') === usbSerialPort,
         serialText(),
         refused
       );

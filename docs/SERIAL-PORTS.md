@@ -7,6 +7,7 @@ A serial port of the NanoKVM has one user at a time. The server keeps one list o
 | Holder | How long | Name shown |
 | --- | --- | --- |
 | Web terminal on a serial port | while the page is open (a session) | `the serial terminal` |
+| IPMI Serial over LAN | while a client has the console open (a session) | `IPMI Serial over LAN` |
 | Serial console check and test | while it runs (a session) | `the serial console check`, `the serial console test` |
 | Computer sensors (USB serial mode) | while the mode is set (a service) | `the host sensors` |
 | UPS driver (NUT) | while the UPS is enabled (a service) | `the UPS driver (NUT)` |
@@ -14,6 +15,8 @@ A serial port of the NanoKVM has one user at a time. The server keeps one list o
 | XH-HK4401 KVM switch | while it is enabled (a service) | `XH-HK4401 switch` |
 
 The NUT driver runs outside the server. The server holds its port for it while the UPS is enabled, from the server's start on, so nothing else can take it in between.
+
+The web terminal and [Serial over LAN](BMC.md#serial-console-over-ipmi-serial-over-lan) are the one exception to a single user: both are the host's console for a person, so they open one port together, with the same speed and format. The holder shown is the one that opened it first.
 
 ## Rules
 

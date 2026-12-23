@@ -343,9 +343,15 @@ add_executable(NanoKVM-Server
   src/standby/standby.cpp
   src/bmc/config.cpp
   src/bmc/ipmi.cpp
+  src/bmc/ipmi_sensors.cpp
+  src/bmc/ipmi_sol.cpp
   src/bmc/redfish.cpp
+  src/bmc/redfish_manager.cpp
+  src/bmc/redfish_tasks.cpp
   src/bmc/service.cpp
+  src/bmc/ssdp.cpp
   src/bmc/host_sensors_link.cpp
+  src/bmc/serial_console_link.cpp
   src/rustdesk/service.cpp
   src/rustdesk/routes.cpp
   src/rustdesk/bridge.cpp

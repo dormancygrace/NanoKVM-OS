@@ -21,7 +21,9 @@ void add_routes(http::Router &router);
 bool wifi_hardware_present();
 bool initialize_ipv6();          // logs its own failure
 bool ensure_dhcp_integration();  // logs its own failure
-void publish_discovery();
+// What Avahi announces of this device, with the Redfish service of that UUID ("": none; nullopt: as told last). Any
+// thread.
+void publish_discovery(const std::optional<std::string> &redfish_uuid = std::nullopt);
 // Returns true when a firewall rollback owns startup loading of its table.
 bool restore_pending_trial();
 void start_firewall();

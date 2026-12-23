@@ -9,6 +9,7 @@
 #include "bmc/config.hpp"
 #include "bmc/ipmi.hpp"
 #include "bmc/redfish.hpp"
+#include "bmc/ssdp.hpp"
 #include "http/router.hpp"
 #include "storage/storage.hpp"
 
@@ -40,6 +41,14 @@ struct HostSensorsStatus {
 extern std::function<HostSensorsStatus()> host_sensors_status;
 // Sets host_sensors_status from the USB family's sensors store. Before add_routes.
 void link_host_sensors();
+
+// The device's serial port as the console of IPMI's Serial over LAN.
+extern std::function<std::shared_ptr<ipmi::SerialConsole>(const std::string &port, int baud)> serial_console;
+// Sets serial_console to the ports of the serial terminal, which a web page shares. Before add_routes.
+void link_serial_console();
+
+// Redfish was switched on (the UUID of its service root) or off (""), for the announcement of _redfish._tcp.
+extern std::function<void(const std::string &uuid)> announce_redfish;
 
 // The security notifications (service/notify): a web-style lockout, IPMI's attempt limit, a login.
 extern std::function<void(const std::string &address, int failures, int minutes)> notify_login_locked_out;
@@ -75,7 +84,9 @@ struct Settings {
 	bool redfish = false, ipmi = false;
 	std::string username, password;
 	long long ipmi_port = 0, hold_seconds = 0;
-	std::optional<bool> power_led_connected, virtual_media;
+	std::optional<bool> power_led_connected, virtual_media, discovery, sol;
+	std::string sol_port;    // "" keeps it
+	long long sol_baud = 0;  // 0 keeps it
 };
 
 class Service {
@@ -116,6 +127,7 @@ private:
 	std::unique_ptr<Run> ipmi_;
 	std::mutex redfish_mu_;
 	std::shared_ptr<redfish::Handler> redfish_;
+	std::unique_ptr<ssdp::Responder> ssdp_;
 	std::thread keeper_;
 	std::atomic<bool> closing_{false};
 };

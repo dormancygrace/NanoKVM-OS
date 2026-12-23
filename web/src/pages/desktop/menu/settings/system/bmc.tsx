@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Alert, Button, Form, Input, InputNumber, message, Switch, Tabs } from 'antd';
+import { Alert, Button, Form, Input, InputNumber, message, Select, Switch, Tabs } from 'antd';
 import { useAtom, useAtomValue } from 'jotai';
 import { ChevronDownIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -11,15 +11,126 @@ import {
   type BmcStatus,
   type IpmiDaemonStatus
 } from '@/api/bmc.ts';
+import { getSerialPorts, type SerialPort } from '@/api/hid-backend.ts';
 import { formatDeviceTime } from '@/lib/date-time.ts';
+import {
+  consoleOwners,
+  portLabel,
+  portOptions,
+  serverMessage,
+  usbSerialPort
+} from '@/lib/serial-ports.ts';
 import { pollWhileVisible } from '@/lib/visible-poll.ts';
 import { bmcTabAtom } from '@/jotai/settings.ts';
 import { timePreferencesAtom } from '@/hooks/useDeviceTime.ts';
+import { PortOptionLabel } from '@/components/serial-port-option.tsx';
 import { PageLoading } from '@/components/ui/page-loading.tsx';
 import { Panel, SettingRow, SettingsSection, StatusBadge } from '@/components/ui/settings.tsx';
 
+// The settings the server takes back as they are stored: the password stays.
+const storedSettings = (status: BmcStatus): BmcSettings => ({
+  redfish: status.redfish,
+  ipmi: status.ipmi,
+  username: status.username,
+  password: '',
+  ipmiPort: status.ipmiPort,
+  holdSeconds: status.holdSeconds,
+  powerLedConnected: status.powerLedConnected,
+  virtualMedia: status.virtualMedia,
+  discovery: status.discovery,
+  sol: status.sol,
+  solPort: status.solPort,
+  solBaud: status.solBaud
+});
+
+// The settings that apply at once, each on its own.
+type Immediate = 'redfish' | 'ipmi' | 'discovery' | 'sol' | 'solPort' | 'solBaud';
+
+const solSpeeds = [9600, 19200, 38400, 57600, 115200];
+
+// Serial over LAN: the switch, and the port and speed while it is on.
+const SerialConsoleRows = ({
+  status,
+  switching,
+  disabled,
+  onChange
+}: {
+  status: BmcStatus;
+  switching?: Immediate;
+  disabled: boolean;
+  onChange: (patch: Partial<Pick<BmcSettings, Immediate>>) => void;
+}) => {
+  const { t } = useTranslation('translation', { keyPrefix: 'settings.bmc' });
+  const [ports, setPorts] = useState<SerialPort[]>([]);
+  useEffect(() => {
+    if (!status.sol) return;
+    const read = () =>
+      getSerialPorts()
+        .then((response) => {
+          if (response.code === 0) setPorts(response.data.ports);
+        })
+        // Not known: the ports stay choosable, and the console says when its port is taken.
+        .catch(() => undefined);
+    void read();
+    return pollWhileVisible(() => void read(), 5000);
+  }, [status.sol]);
+  return (
+    <>
+      <SettingRow label={t('sol')} description={t('solHint')} htmlFor="bmc-sol">
+        <Switch
+          id="bmc-sol"
+          aria-describedby="bmc-sol-description"
+          checked={status.sol}
+          loading={switching === 'sol'}
+          disabled={disabled}
+          onChange={(sol) => onChange({ sol })}
+        />
+      </SettingRow>
+      {status.sol && (
+        <>
+          <SettingRow
+            label={t('solPort')}
+            description={t('solPortHint', { usb: usbSerialPort })}
+            htmlFor="bmc-sol-port"
+          >
+            <Select
+              id="bmc-sol-port"
+              className="w-64"
+              value={status.solPort}
+              loading={switching === 'solPort'}
+              disabled={disabled}
+              onChange={(solPort) => onChange({ solPort })}
+              optionLabelProp="title"
+              options={portOptions(ports, status.solPort, consoleOwners, [usbSerialPort]).map(
+                (option) => ({
+                  value: option.value,
+                  title: portLabel(option.value),
+                  disabled: option.busy,
+                  label: <PortOptionLabel port={option.port} busy={option.busy} />
+                })
+              )}
+            />
+          </SettingRow>
+          <SettingRow label={t('solBaud')} description={t('solBaudHint')} htmlFor="bmc-sol-baud">
+            <Select
+              id="bmc-sol-baud"
+              className="w-64"
+              value={status.solBaud}
+              loading={switching === 'solBaud'}
+              disabled={disabled}
+              onChange={(solBaud) => onChange({ solBaud })}
+              options={solSpeeds.map((value) => ({ value, label: value }))}
+            />
+          </SettingRow>
+        </>
+      )}
+    </>
+  );
+};
+
 // What the running IPMI daemon reports, refreshed with the page's 5 s poll.
-const IpmiDaemonSection = ({ daemon }: { daemon: IpmiDaemonStatus }) => {
+const IpmiDaemonSection = ({ daemon, sol }: { daemon: IpmiDaemonStatus; sol: boolean }) => {
+  const { t: root } = useTranslation();
   const { t, i18n } = useTranslation('translation', { keyPrefix: 'settings.bmc' });
   const preferences = useAtomValue(timePreferencesAtom);
   const rows: [string, string][] = [
@@ -33,6 +144,12 @@ const IpmiDaemonSection = ({ daemon }: { daemon: IpmiDaemonStatus }) => {
         : t('ipmiNoCommand')
     ]
   ];
+  if (sol)
+    rows.push([
+      t('solStatus'),
+      daemon.solClient ? t('solOpen', { client: daemon.solClient }) : t('solIdle')
+    ]);
+  if (sol && daemon.solError) rows.push([t('solLastError'), serverMessage(root, daemon.solError)]);
   return (
     <SettingsSection title={t('ipmiStatus')} description={t('ipmiStatusHint')}>
       <dl className="m-0 grid grid-cols-[auto_1fr] gap-x-6 gap-y-2 text-sm">
@@ -49,8 +166,8 @@ const IpmiDaemonSection = ({ daemon }: { daemon: IpmiDaemonStatus }) => {
 
 // Services > Redfish and IPMI: both are part of NanoKVM OS and off by
 // default; one tab each, and below them the BMC account for both, with the
-// power options and the IPMI port under Advanced. The two switches apply at
-// once; Save is for the account.
+// power options and the IPMI port under Advanced. The settings in the tabs
+// apply at once; Save is for the account.
 export const BmcSettingsPage = () => {
   const { t } = useTranslation('translation', { keyPrefix: 'settings.bmc' });
   const [activeTab, setActiveTab] = useAtom(bmcTabAtom);
@@ -60,7 +177,7 @@ export const BmcSettingsPage = () => {
   const [loadError, setLoadError] = useState('');
   const [actionError, setActionError] = useState('');
   const [busy, setBusy] = useState(false);
-  const [switching, setSwitching] = useState<'redfish' | 'ipmi'>();
+  const [switching, setSwitching] = useState<Immediate>();
   const [showValidationErrors, setShowValidationErrors] = useState(false);
   const [form] = Form.useForm<BmcSettings>();
   const dirty = useRef(false);
@@ -135,6 +252,7 @@ export const BmcSettingsPage = () => {
     if (!previous || !begin()) return;
     const submittedEdit = edits.current;
     const settings = {
+      ...storedSettings(previous),
       ...values,
       ipmi: Boolean(values.ipmi),
       ipmiPort: values.ipmiPort ?? previous.ipmiPort,
@@ -164,10 +282,34 @@ export const BmcSettingsPage = () => {
     }
   };
 
-  // A switch applies at once with the stored account, not with fields being
-  // edited. Turning one on needs a stored password: until the account is
-  // saved the switch stays on the page and Save turns it on.
-  const toggle = async (key: 'redfish' | 'ipmi', on: boolean) => {
+  // Applies one setting at once with the stored account, not with fields being
+  // edited.
+  const change = async (patch: Partial<Pick<BmcSettings, Immediate>>) => {
+    const previous = stored.current;
+    if (!previous || !begin()) return;
+    const key = Object.keys(patch)[0] as Immediate;
+    setSwitching(key);
+    try {
+      const response = await configureBmc({ ...storedSettings(previous), ...patch });
+      if (!mounted.current) return;
+      if (response.code !== 0) throw new Error(response.msg);
+      show({ ...previous, ...patch });
+      setActionError('');
+    } catch (err) {
+      if (mounted.current) {
+        form.setFieldsValue({ redfish: previous.redfish, ipmi: previous.ipmi });
+        setActionError(err instanceof Error ? err.message : t('failed'));
+      }
+    } finally {
+      await refresh(true);
+      operation.current = false;
+      if (mounted.current) setSwitching(undefined);
+    }
+  };
+
+  // Turning a protocol on needs a stored password: until the account is saved
+  // the switch stays on the page and Save turns it on.
+  const toggle = (key: 'redfish' | 'ipmi', on: boolean) => {
     const previous = stored.current;
     if (!previous) return;
     if (operation.current) {
@@ -179,34 +321,7 @@ export const BmcSettingsPage = () => {
       edits.current++;
       return;
     }
-    if (!begin()) return;
-    setSwitching(key);
-    try {
-      const response = await configureBmc({
-        redfish: previous.redfish,
-        ipmi: previous.ipmi,
-        username: previous.username,
-        password: '',
-        ipmiPort: previous.ipmiPort,
-        holdSeconds: previous.holdSeconds,
-        powerLedConnected: previous.powerLedConnected,
-        virtualMedia: previous.virtualMedia,
-        [key]: on
-      });
-      if (!mounted.current) return;
-      if (response.code !== 0) throw new Error(response.msg);
-      show({ ...previous, [key]: on });
-      setActionError('');
-    } catch (err) {
-      if (mounted.current) {
-        form.setFieldValue(key, previous[key]);
-        setActionError(err instanceof Error ? err.message : t('failed'));
-      }
-    } finally {
-      await refresh(true);
-      operation.current = false;
-      if (mounted.current) setSwitching(undefined);
-    }
+    void change({ [key]: on });
   };
 
   // The page has no <form> element (see below): Enter submits by hand.
@@ -252,21 +367,39 @@ export const BmcSettingsPage = () => {
               // Rendered while hidden: a save sends the fields of every tab.
               forceRender: true,
               children: (
-                <SettingRow
-                  label={t('redfishEnable')}
-                  description={t('redfishHint', { host: window.location.host })}
-                  htmlFor="bmc-redfish"
-                >
-                  <Form.Item name="redfish" valuePropName="checked" noStyle>
-                    <Switch
-                      id="bmc-redfish"
-                      aria-describedby="bmc-redfish-description"
-                      loading={switching === 'redfish'}
-                      disabled={busy || !!switching}
-                      onChange={(on) => void toggle('redfish', on)}
-                    />
-                  </Form.Item>
-                </SettingRow>
+                <div className="space-y-4">
+                  <SettingRow
+                    label={t('redfishEnable')}
+                    description={t('redfishHint', { host: window.location.host })}
+                    htmlFor="bmc-redfish"
+                  >
+                    <Form.Item name="redfish" valuePropName="checked" noStyle>
+                      <Switch
+                        id="bmc-redfish"
+                        aria-describedby="bmc-redfish-description"
+                        loading={switching === 'redfish'}
+                        disabled={busy || !!switching}
+                        onChange={(on) => toggle('redfish', on)}
+                      />
+                    </Form.Item>
+                  </SettingRow>
+                  {status.redfish && (
+                    <SettingRow
+                      label={t('discovery')}
+                      description={t('discoveryHint')}
+                      htmlFor="bmc-discovery"
+                    >
+                      <Switch
+                        id="bmc-discovery"
+                        aria-describedby="bmc-discovery-description"
+                        checked={status.discovery}
+                        loading={switching === 'discovery'}
+                        disabled={busy || !!switching}
+                        onChange={(discovery) => void change({ discovery })}
+                      />
+                    </SettingRow>
+                  )}
+                </div>
               )
             },
             {
@@ -289,14 +422,22 @@ export const BmcSettingsPage = () => {
                         aria-describedby="bmc-ipmi-description"
                         loading={switching === 'ipmi'}
                         disabled={busy || !!switching}
-                        onChange={(on) => void toggle('ipmi', on)}
+                        onChange={(on) => toggle('ipmi', on)}
                       />
                     </Form.Item>
                   </SettingRow>
                   {ipmi && <Alert type="warning" title={t('ipmiWarning')} showIcon />}
+                  {status.ipmi && (
+                    <SerialConsoleRows
+                      status={status}
+                      switching={switching}
+                      disabled={busy || !!switching}
+                      onChange={(patch) => void change(patch)}
+                    />
+                  )}
                   {/* The badge above already says when it is stopped. */}
                   {status.ipmiRunning && status.ipmiDaemon && (
-                    <IpmiDaemonSection daemon={status.ipmiDaemon} />
+                    <IpmiDaemonSection daemon={status.ipmiDaemon} sol={status.sol} />
                   )}
                 </div>
               )

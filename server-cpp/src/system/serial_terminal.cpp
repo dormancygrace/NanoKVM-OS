@@ -17,6 +17,7 @@
 #include <cstdint>
 #include <cstring>
 #include <fcntl.h>
+#include <filesystem>
 #include <map>
 #include <regex>
 #include <set>
@@ -24,6 +25,7 @@
 #include <sys/ioctl.h>
 #include <termios.h>
 #include <unistd.h>
+#include <utility>
 
 namespace nkos::system::serial_terminal {
 
@@ -34,11 +36,15 @@ constexpr std::size_t max_pending_output = 256 << 10;
 // Page input that waits for the device (flow control asserted, nothing at the other end) beyond this ends the page:
 // Go queued 32 messages of at most 64 KiB.
 constexpr std::size_t max_pending_input = 2 << 20;
+// A tap's sender is told to wait earlier: it repeats what was not taken.
+constexpr std::size_t max_pending_tap_input = 16 << 10;
 constexpr std::size_t read_size = 4096;
+constexpr auto break_time = std::chrono::milliseconds(250);
 constexpr auto detach_period = std::chrono::minutes(1);
 constexpr int missing_session = 4404, replaced_page = 4409, ended_session = 4411;
 
 const char *disconnected_notice = "The serial device was disconnected.";
+const char *open_failed_notice = "The serial port could not be opened.";
 
 const std::map<int, speed_t> bauds{
 	{50, B50}, {75, B75}, {110, B110}, {134, B134}, {150, B150}, {200, B200}, {300, B300}, {600, B600},
@@ -143,6 +149,7 @@ struct PageMessage {
 constexpr glz::opts lenient{.error_on_unknown_keys = false};
 
 struct Serial;
+struct PortTap;
 std::map<std::string, std::shared_ptr<Serial>> sessions;
 
 std::string session_id()
@@ -158,10 +165,20 @@ std::string session_id()
 	return id;
 }
 
+struct PortTap : Tap, std::enable_shared_from_this<PortTap> {
+	std::weak_ptr<Serial> serial;
+	TapCallbacks callbacks;
+	bool write(std::string_view data) override;
+	void send_break() override;
+	void close() override;
+};
+
 struct Serial : std::enable_shared_from_this<Serial> {
 	Settings settings;
 	http::Auth owner;
 	std::string id;
+	bool paged = false;  // a page has the terminal, connected or within detach_period
+	std::shared_ptr<PortTap> tap;
 	std::uint64_t auth_id = 0, attachment = 0;
 	http::WebSocket *ws = nullptr;
 	int fd = -1;
@@ -183,7 +200,7 @@ struct Serial : std::enable_shared_from_this<Serial> {
 	{
 		if (ws) {
 			ws->close(replaced_page, "serial terminal reattached");
-			input.clear();
+			if (!tap) input.clear();
 		}
 		ws = &socket;
 		++attachment;
@@ -196,16 +213,39 @@ struct Serial : std::enable_shared_from_this<Serial> {
 		if (ws != &socket) return;
 		ws = nullptr;
 		if (ended) return;
-		if (socket.closing() && socket.close_code_ == auth::session_revoked_close_code) return end_device();
-		input.clear();
+		if (socket.closing() && socket.close_code_ == auth::session_revoked_close_code) return end_page();
+		if (!tap) input.clear();
 		if (pending.size() > max_pending_output) pending.erase(0, pending.size() - max_pending_output);
 		if (paused) {
 			paused = false;
 			http::pause_fd(watch, false);
 		}
 		loop::after(detach_period, [weak = weak_from_this(), current = attachment] {
-			if (auto s = weak.lock(); s && !s->ws && s->attachment == current) s->end_device();
+			if (auto s = weak.lock(); s && !s->ws && s->paged && s->attachment == current) s->end_page();
 		});
+	}
+
+	// The page is gone for good: the port too, unless a tap still uses it.
+	void end_page()
+	{
+		if (!tap || ended) return end_device();
+		paged = false;
+		++attachment;
+		pending.clear();
+		if (auth_id) auth::leave_session(auth_id);
+		auth_id = 0;
+		// The next page is another session: this one's name does not open it.
+		rename_session();
+	}
+
+	void rename_session()
+	{
+		auto self = shared_from_this();
+		std::string next = session_id();
+		if (next.empty() || sessions.contains(next)) return end_device();
+		sessions.erase(id);
+		id = std::move(next);
+		sessions.emplace(id, self);
 	}
 
 	// Text after the device's output that reached the page: queued before the close.
@@ -240,32 +280,31 @@ struct Serial : std::enable_shared_from_this<Serial> {
 		}
 		release = nullptr;
 		if (auth_id) auth::leave_session(auth_id);
+		auth_id = 0;
+		auto self = shared_from_this();
 		sessions.erase(id);
+		if (auto t = std::exchange(tap, nullptr); t && t->callbacks.ended) t->callbacks.ended();
 	}
 
-	void open(http::WebSocket &socket)
+	// The device for a page or a tap; the reason when it is not to be had.
+	std::string open_device(const std::string &who)
 	{
-		ws = &socket;
 		std::string conflict;
-		auto claim = claim_serial_port(settings.device, "the serial terminal", &conflict);
+		auto claim = claim_serial_port(settings.device, who, &conflict);
 		if (!claim) {
 			ended = true;
-			notice("The serial port is not free: " + conflict + ".");
-			ws->close(ended_session, "serial terminal could not open");
-			return;
+			return "The serial port is not free: " + conflict + ".";
 		}
 		release = std::move(*claim);
 		OpenError why = OpenError::none;
 		fd = open_serial(settings, why);
 		if (fd < 0) {
-			switch (why) {
-			case OpenError::busy: notice("The serial port is in use by another program."); break;
-			case OpenError::missing: notice("The serial port is not available."); break;
-			default: notice("The serial port could not be opened."); break;
-			}
-			ws->close(ended_session, "serial terminal could not open");
 			end_device();
-			return;
+			switch (why) {
+			case OpenError::busy: return "The serial port is in use by another program.";
+			case OpenError::missing: return "The serial port is not available.";
+			default: return open_failed_notice;
+			}
 		}
 		auto weak = weak_from_this();
 		watch = http::watch_fd(fd, http::FdCallbacks{
@@ -284,17 +323,37 @@ struct Serial : std::enable_shared_from_this<Serial> {
 			::ioctl(fd, TIOCNXCL);
 			::close(fd);
 			fd = -1;
-			return finish("The serial port could not be opened.");
+			end_device();
+			return open_failed_notice;
 		}
+		sessions.emplace(id, shared_from_this());
+		return {};
+	}
+
+	void open(http::WebSocket &socket)
+	{
+		ws = &socket;
+		if (auto e = open_device("the serial terminal"); !e.empty()) {
+			notice(e);
+			ws->close(ended_session, "serial terminal could not open");
+			return;
+		}
+		ws = nullptr;
+		join(socket);
+	}
+
+	// The page as the terminal's owner.
+	void join(http::WebSocket &socket)
+	{
+		paged = true;
+		owner = *socket.request().auth;
 		// Keep the device tied to its original sign-in while there is no WebSocket.
-		auth_id = auth::join_session(socket.request(), [weak] {
+		auth_id = auth::join_session(socket.request(), [weak = weak_from_this()] {
 			if (auto s = weak.lock()) {
 				if (s->ws) s->ws->close(auth::session_revoked_close_code, "session expired or revoked");
-				s->end_device();
+				s->end_page();
 			}
 		});
-		sessions.emplace(id, shared_from_this());
-		ws = nullptr;
 		attach(socket);
 	}
 
@@ -303,13 +362,14 @@ struct Serial : std::enable_shared_from_this<Serial> {
 		char buf[read_size];
 		ssize_t n = ::read(fd, buf, sizeof buf);
 		if (n > 0) {
+			if (tap) tap->callbacks.output({buf, static_cast<std::size_t>(n)});
+			if (!paged) return;
 			pending.append(buf, static_cast<std::size_t>(n));
-			if (!ws) {
-				if (pending.size() > max_pending_output) pending.erase(0, pending.size() - max_pending_output);
-				return;
-			}
+			// A page that reads slowly must not hold up the tap.
+			if ((!ws || tap) && pending.size() > max_pending_output) pending.erase(0, pending.size() - max_pending_output);
+			if (!ws) return;
 			ws->wake();
-			if (pending.size() > max_pending_output && !paused) {
+			if (!tap && pending.size() > max_pending_output && !paused) {
 				paused = true;
 				http::pause_fd(watch, true);
 			}
@@ -347,6 +407,11 @@ struct Serial : std::enable_shared_from_this<Serial> {
 			}
 		}
 		if (input.size() + data.size() > max_pending_input) return finish();
+		send(data);
+	}
+
+	void send(std::string_view data)
+	{
 		bool idle = input.empty();
 		input.append(data);
 		if (idle) write_device();
@@ -366,6 +431,43 @@ struct Serial : std::enable_shared_from_this<Serial> {
 
 };
 
+bool PortTap::write(std::string_view data)
+{
+	auto s = serial.lock();
+	if (!s || s->ended || s->input.size() + data.size() > max_pending_tap_input) return false;
+	s->send(data);
+	return true;
+}
+
+void PortTap::send_break()
+{
+	auto s = serial.lock();
+	if (!s || s->ended || s->fd < 0) return;
+	::ioctl(s->fd, TIOCSBRK);
+	loop::after(break_time, [weak = serial] {
+		if (auto s = weak.lock(); s && !s->ended && s->fd >= 0) ::ioctl(s->fd, TIOCCBRK);
+	});
+}
+
+void PortTap::close()
+{
+	auto s = serial.lock();
+	callbacks = {};
+	if (!s || s->tap.get() != this) return;
+	auto self = shared_from_this();
+	s->tap = nullptr;
+	if (!s->paged) s->end_device();
+}
+
+// The terminal that has the device, under any of its names.
+std::shared_ptr<Serial> open_terminal(const std::string &device)
+{
+	std::error_code e;
+	for (const auto &[id, s] : sessions)
+		if (!s->ended && (s->settings.device == device || std::filesystem::equivalent(s->settings.device, device, e))) return s;
+	return nullptr;
+}
+
 struct Page : http::WsHandler {
 	Settings settings;
 	std::string resume_id;
@@ -378,11 +480,23 @@ struct Page : http::WsHandler {
 		const auto &account = *socket.request().auth;
 		if (!resume_id.empty()) {
 			auto it = sessions.find(resume_id);
-			if (it == sessions.end() || !(it->second->settings == settings) || !it->second->owned_by(account))
+			if (it == sessions.end() || !it->second->paged || !(it->second->settings == settings) || !it->second->owned_by(account))
 				return socket.close(missing_session, "serial terminal session unavailable");
 			serial = it->second;
 			serial->attach(socket);
 			return;
+		}
+		// Serial over LAN has the port alone: the page joins it.
+		if (auto open = open_terminal(settings.device); open && !open->paged) {
+			if (!(open->settings == settings)) {
+				const auto &s = open->settings;
+				socket.send(http::make_message("\r\n\x1b[31mThe serial port is open for IPMI Serial over LAN with " + std::to_string(s.baud) +
+				                               " baud, 8 data bits, no parity, 1 stop bit and no flow control: use the same settings "
+				                               "here.\x1b[0m\r\n"));
+				return socket.close(ended_session, "serial terminal could not open");
+			}
+			serial = open;
+			return open->join(socket);
 		}
 		auto id = session_id();
 		if (id.empty() || sessions.contains(id)) return socket.close(1011, "cannot create serial session");
@@ -412,6 +526,34 @@ struct Page : http::WsHandler {
 };
 
 } // namespace
+
+std::shared_ptr<Tap> open_tap(const Settings &settings, const std::string &owner, TapCallbacks callbacks, std::string &error)
+{
+	auto serial = open_terminal(settings.device);
+	if (serial && serial->tap) {
+		error = "The serial port is not free: " + settings.device + " is in use by " + owner + ".";
+		return nullptr;
+	}
+	if (!serial) {
+		auto id = session_id();
+		if (id.empty() || sessions.contains(id)) {
+			error = open_failed_notice;
+			return nullptr;
+		}
+		serial = std::make_shared<Serial>(settings, http::Auth{}, std::move(id));
+		if (error = serial->open_device(owner); !error.empty()) return nullptr;
+	}
+	auto tap = std::make_shared<PortTap>();
+	tap->serial = serial;
+	tap->callbacks = std::move(callbacks);
+	serial->tap = tap;
+	// The page no longer holds up the reads.
+	if (serial->paused) {
+		serial->paused = false;
+		http::pause_fd(serial->watch, false);
+	}
+	return tap;
+}
 
 std::optional<std::function<void()>> claim_serial_port(const std::string &device, const std::string &owner, std::string *conflict)
 {

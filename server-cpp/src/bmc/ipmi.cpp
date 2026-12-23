@@ -1,5 +1,6 @@
 #include "bmc/ipmi.hpp"
 
+#include "bmc/ipmi_wire.hpp"
 #include "network/util.hpp"
 
 #include <openssl/crypto.h>
@@ -18,9 +19,8 @@ constexpr std::uint8_t rmcp_version = 0x06, class_asf = 0x06, class_ipmi = 0x07;
 constexpr std::uint8_t auth_type_none = 0x00, auth_type_rmcp = 0x06;
 constexpr std::uint8_t payload_ipmi = 0x00, payload_open_request = 0x10, payload_open_response = 0x11,
                        payload_rakp1 = 0x12, payload_rakp2 = 0x13, payload_rakp3 = 0x14, payload_rakp4 = 0x15,
-                       payload_encrypted = 0x80, payload_authenticated = 0x40;
-constexpr std::uint8_t net_fn_chassis = 0x00, net_fn_app = 0x06;
-constexpr std::uint8_t priv_operator = 3, priv_admin = 4;
+                       payload_sol = 0x01, payload_encrypted = 0x80, payload_authenticated = 0x40;
+constexpr std::uint8_t priv_admin = 4;
 constexpr std::size_t max_sessions = 8;
 constexpr std::int64_t second = 1'000'000'000;
 constexpr std::int64_t session_timeout = 60 * second;
@@ -36,30 +36,11 @@ constexpr std::size_t max_events = 32;
 constexpr std::uint8_t status_ok = 0x00, status_no_resources = 0x01, status_invalid_session = 0x02,
                        status_invalid_role = 0x09, status_unauthorized_name = 0x0D, status_invalid_integrity = 0x0F,
                        status_invalid_auth_alg = 0x10, status_invalid_integrity_alg = 0x11;
-// Completion codes.
-constexpr std::uint8_t cc_ok = 0x00, cc_node_busy = 0xC0, cc_invalid_command = 0xC1, cc_request_too_short = 0xC7,
-                       cc_out_of_range = 0xC9, cc_invalid_field = 0xCC, cc_insufficient_priv = 0xD4,
-                       cc_not_in_this_state = 0xD5, cc_priv_exceeded = 0x81;
-
 constexpr std::uint8_t auth_hmac_sha1 = 0x01, auth_hmac_sha256 = 0x03;
 constexpr std::uint8_t integrity_hmac_sha1_96 = 0x01, integrity_hmac_sha256_128 = 0x04;
 constexpr std::uint8_t conf_aes_cbc_128 = 0x01;
 
 Bytes rmcp_header(std::uint8_t cls) { return {rmcp_version, 0x00, 0xFF, cls}; }
-
-std::uint32_t le32(const Bytes &b, std::size_t at)
-{
-	return static_cast<std::uint32_t>(b[at]) | static_cast<std::uint32_t>(b[at + 1]) << 8 |
-	       static_cast<std::uint32_t>(b[at + 2]) << 16 | static_cast<std::uint32_t>(b[at + 3]) << 24;
-}
-
-Bytes le32(std::uint32_t v)
-{
-	return {static_cast<std::uint8_t>(v), static_cast<std::uint8_t>(v >> 8), static_cast<std::uint8_t>(v >> 16),
-	        static_cast<std::uint8_t>(v >> 24)};
-}
-
-void append(Bytes &out, const Bytes &more) { out.insert(out.end(), more.begin(), more.end()); }
 
 std::uint8_t checksum(Bytes::const_iterator begin, Bytes::const_iterator end)
 {
@@ -161,7 +142,7 @@ const Server::Suite *Server::suite_for(std::uint8_t auth, std::uint8_t integrity
 	return nullptr;
 }
 
-Server::Server() : work_(std::make_shared<Work>())
+Server::Server() : output_(new_output()), work_(std::make_shared<Work>())
 {
 	now = [] {
 		return static_cast<std::int64_t>(
@@ -218,6 +199,12 @@ Server::~Server()
 void Server::finish()
 {
 	{
+		// A client of Serial over LAN hears of it with the next due().
+		std::lock_guard lock(mu_);
+		end_sol(true);
+	}
+	on_wake({});
+	{
 		std::lock_guard lock(work_->mu);
 		work_->finished = true;
 		work_->cv.notify_all();
@@ -257,7 +244,8 @@ Stats Server::stats()
 {
 	std::lock_guard lock(mu_);
 	std::int64_t t = now();
-	Stats s{0, 0, last_command_, last_command_at_};
+	Stats s{0, 0, last_command_, last_command_at_, "", sol_error_};
+	if (auto it = sessions_.find(sol_.session); sol_.session && it != sessions_.end()) s.sol_client = host_of(it->second.addr);
 	for (const auto &[id, se] : sessions_)
 		if (se.active && t - se.last_used <= session_timeout) s.sessions++;
 	for (const auto &[host, f] : failed_)
@@ -397,7 +385,12 @@ void Server::expire()
 	while (failed_.size() > max_tracked) evict_oldest_failure();
 	for (auto it = sessions_.begin(); it != sessions_.end();) {
 		std::int64_t limit = it->second.active ? session_timeout : pending_timeout;
-		it = t - it->second.last_used > limit ? sessions_.erase(it) : std::next(it);
+		if (t - it->second.last_used <= limit) {
+			++it;
+			continue;
+		}
+		if (it->first == sol_.session) end_sol(false);
+		it = sessions_.erase(it);
 	}
 }
 
@@ -426,9 +419,10 @@ Bytes Server::v20(const Bytes &p, const std::string &addr)
 	case payload_open_request: return open_session(payload, addr);
 	case payload_rakp1: return rakp1(payload, addr);
 	case payload_rakp3: return rakp3(payload, addr);
+	case payload_sol:
 	case payload_ipmi: {
 		// ipmitool without -C asks for the cipher suites this way, before it opens a session.
-		if (session_id == 0) return pre_session_message(payload);
+		if (session_id == 0) return ptype == payload_ipmi ? pre_session_message(payload) : Bytes{};
 		auto it = sessions_.find(session_id);
 		if (it == sessions_.end() || !it->second.active || it->second.addr != addr) return {};
 		return message(it->second, p, seq, length);
@@ -630,14 +624,17 @@ Bytes Server::message(Session &se, const Bytes &p, std::uint32_t seq, std::size_
 	if (!se.accept_seq(seq)) return {};
 	Bytes plain;
 	if (!decrypt(se.k2, Bytes(p.begin() + 12, p.begin() + 12 + static_cast<long>(length)), plain)) return {};
+	if ((ptype & 0x3F) == payload_sol) return sol_packet(se, plain);
 	Request req;
 	if (!parse_message(plain, req)) return {};
 	se.last_used = now();
 	Bytes msg = command(se, req);
 	if (msg.empty()) return {};
 	Bytes reply = sealed(se, msg);
-	if (req.net_fn == net_fn_app && req.cmd == 0x3C && req.data.size() >= 4 && le32(req.data, 0) == se.managed_id)
+	if (req.net_fn == net_fn_app && req.cmd == 0x3C && req.data.size() >= 4 && le32(req.data, 0) == se.managed_id) {
+		if (se.managed_id == sol_.session) end_sol(false);
 		sessions_.erase(se.managed_id);
+	}
 	return reply;
 }
 
@@ -660,13 +657,13 @@ bool Server::encrypt(const Bytes &key, const Bytes &plain, Bytes &out)
 	return ok;
 }
 
-// A reply encrypted and signed in the session.
-Bytes Server::sealed(Session &se, const Bytes &msg)
+// A payload encrypted and signed in the session.
+Bytes Server::sealed(Session &se, const Bytes &msg, std::uint8_t type)
 {
 	Bytes payload;
 	if (!encrypt(se.k2, msg, payload)) return {};
 	se.seq_out++;
-	Bytes out = {auth_type_rmcp, static_cast<std::uint8_t>(payload_ipmi | payload_encrypted | payload_authenticated)};
+	Bytes out = {auth_type_rmcp, static_cast<std::uint8_t>(type | payload_encrypted | payload_authenticated)};
 	append(out, le32(se.console_id));
 	append(out, le32(se.seq_out));
 	out.push_back(static_cast<std::uint8_t>(payload.size()));
@@ -687,8 +684,10 @@ Bytes Server::sealed(Session &se, const Bytes &msg)
 
 Bytes Server::command(Session &se, const Request &req)
 {
-	if (req.net_fn == net_fn_app && req.cmd == 0x01) // Get Device ID
-		return req.reply(cc_ok, {0x20, 0x01, static_cast<std::uint8_t>(firmware_major & 0x7F), firmware_minor, 0x02, 0x80, 0, 0, 0, 0, 0});
+	if (req.net_fn == net_fn_app && req.cmd == 0x01) { // Get Device ID: a chassis device, also with sensors and their SDRs
+		const std::uint8_t support = sensors.on() ? 0x83 : 0x80;
+		return req.reply(cc_ok, {0x20, 0x01, static_cast<std::uint8_t>(firmware_major & 0x7F), firmware_minor, 0x02, support, 0, 0, 0, 0, 0});
+	}
 	if (req.net_fn == net_fn_app && req.cmd == 0x38) return req.reply(cc_ok, auth_capabilities());
 	if (req.net_fn == net_fn_app && req.cmd == 0x54) { // Get Channel Cipher Suites
 		auto [cc, data] = cipher_suites(req.data);
@@ -711,6 +710,12 @@ Bytes Server::command(Session &se, const Request &req)
 		return req.reply(cc_ok, {state, 0x00, 0x00});
 	}
 	if (req.net_fn == net_fn_chassis && req.cmd == 0x02) return chassis_control(se, req);
+	if (req.net_fn == net_fn_sensor || req.net_fn == net_fn_storage) {
+		auto [cc, data] = sensors.command(req.net_fn, req.cmd, req.data, now());
+		return req.reply(cc, data);
+	}
+	if ((req.net_fn == net_fn_app && req.cmd >= 0x48 && req.cmd <= 0x4F) || req.net_fn == net_fn_transport)
+		return payload_command(se, req);
 	return req.reply(cc_invalid_command);
 }
 

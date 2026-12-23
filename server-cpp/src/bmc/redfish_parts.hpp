@@ -1,0 +1,56 @@
+#pragma once
+
+// What the parts of the Redfish service share: the paths, the answers and the tasks.
+
+#include "bmc/json.hpp"
+#include "bmc/redfish.hpp"
+
+#include <condition_variable>
+#include <deque>
+
+namespace nkos::bmc::redfish {
+
+inline const std::string root_s = "/redfish/v1";
+inline const std::string manager_path = root_s + "/Managers/1";
+inline const std::string ethernet_path = manager_path + "/EthernetInterfaces";
+inline const std::string protocol_path = manager_path + "/NetworkProtocol";
+inline const std::string serial_path = manager_path + "/SerialInterfaces";
+inline const std::string task_service_path = root_s + "/TaskService";
+
+inline Json link(const std::string &path) { return Json::object({{"@odata.id", path}}); }
+void write_json(Response &w, int status, const std::string &json);
+void write_error(Response &w, int status, const std::string &id, const std::string &message);
+void write_media_result(Response &w, const MediaError &error);
+Json collection(const std::string &path, const std::string &type, const std::string &name, const std::vector<std::string> &members);
+// "2026-12-23T00:12:34Z".
+std::string utc_time(std::chrono::system_clock::time_point t);
+
+// The actions that take longer than a client waits: one at a time, on a thread of its own, which holds everything it
+// needs and may outlive the handler. A finished task stays to be asked about until newer ones take its place.
+class Tasks : public std::enable_shared_from_this<Tasks> {
+public:
+	// Runs action, and returns its result when it ends within wait; else id names the task it has become.
+	MediaError run(const std::string &name, std::chrono::milliseconds wait, std::function<MediaError()> action, std::string &id);
+	// 202 with the monitor of the task.
+	void accepted(Response &w, const std::string &id);
+	// The task service's resources below task_service_path (GET); false when there is no such resource.
+	bool get(Response &w, const std::string &at);
+
+private:
+	struct Task {
+		std::string id, name;  // no id: answered in time, not a task
+		std::chrono::system_clock::time_point started, ended;
+		bool done = false;
+		MediaError result;
+	};
+	Json resource(const Task &task) const;
+	std::shared_ptr<Task> find(const std::string &id) const;
+
+	std::mutex mu_;
+	std::condition_variable finished_;
+	std::shared_ptr<Task> running_;
+	std::deque<std::shared_ptr<Task>> tasks_;
+	int last_ = 0;
+};
+
+} // namespace nkos::bmc::redfish

@@ -3,7 +3,8 @@
 // The serial terminal (GET /api/vm/terminal?port=...): the page's bytes go to a tty device and back, without a pty
 // or a program. The device is held across brief page disconnects with exclusive access (flock against another server, TIOCEXCL
 // against other programs) and raw line settings; one holder per device within the server (claim_serial_port, the
-// registry of system/serial_ports.hpp), as the console probe and the functions configured on a port also open it. Loop thread only.
+// registry of system/serial_ports.hpp), as the console probe and the functions configured on a port also open it.
+// IPMI's Serial over LAN is the one reader and writer that shares the port with a page (Tap). Loop thread only.
 
 #include "http/router.hpp"
 #include "http/websocket.hpp"
@@ -12,6 +13,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 
 namespace nkos::system::serial_terminal {
 
@@ -31,6 +33,25 @@ struct Settings {
 std::optional<Settings> settings_from_query(const http::Request &request, std::string &error);
 
 std::shared_ptr<http::WsHandler> make_page(Settings settings, std::string resume_id);
+
+// A second user of a port beside its page: both read everything the device sends, and what either sends goes to the
+// device in the order it arrives. Whoever comes first opens the port with its own line settings; the page can leave
+// and return while the tap stays, and the other way round.
+struct Tap {
+	virtual ~Tap() = default;
+	// Bytes for the device; false when it does not take them now (nothing of data was kept).
+	virtual bool write(std::string_view data) = 0;
+	// A break condition of a quarter of a second.
+	virtual void send_break() = 0;
+	// Ends it; neither callback runs afterwards.
+	virtual void close() = 0;
+};
+struct TapCallbacks {
+	std::function<void(std::string_view)> output;
+	std::function<void()> ended;  // the device went away
+};
+// Joins the page that has the device, or opens the device for owner; nullptr with error when it is not to be had.
+std::shared_ptr<Tap> open_tap(const Settings &settings, const std::string &owner, TapCallbacks callbacks, std::string &error);
 
 // Takes the device for owner in the server's registry of serial ports (system/serial_ports.hpp) for as long as it
 // is used; nullopt while another owner has it (a page, the console probe, a function configured on the port), with

@@ -30,6 +30,12 @@ struct Config {
 	bool power_led_disconnected = false;
 	// Redfish also offers the virtual drive.
 	bool virtual_media = false;
+	// Redfish can be found on the network: SSDP and _redfish._tcp.
+	bool discovery = true;
+	// IPMI's Serial over LAN: the port of the device wired to the host's serial console, and its speed (8N1).
+	bool sol = false;
+	std::string sol_port = "/dev/ttyS1";
+	long long sol_baud = 115200;
 };
 
 // Empty when valid, else the message.

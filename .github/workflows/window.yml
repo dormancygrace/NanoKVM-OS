@@ -16,7 +16,7 @@ jobs:
         working-directory: addons/host-sensors/agent
         run: |
           ./prepare.sh; cargo test --locked --no-run
-          exe=$(ls target/debug/deps/nanokvm_agent-*.exe | head -1); echo "$exe"; nproc
+          exe=$(find target/debug -name "nanokvm_agent-*.exe" | head -1); echo "$exe"; nproc
           one() { local a=$(date +%s%3N); "$exe" --exact "$1" >/tmp/o 2>&1; echo "$? $(( $(date +%s%3N) - a )) ms $1"; }
           "$exe" --list | sed -n 's/: test$//p' | tr -d '\r' > /tmp/list; wc -l /tmp/list
           while read -r t; do one "$t"; done < /tmp/list | sort -k2 -n -r | head -15

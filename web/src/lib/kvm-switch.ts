@@ -3,7 +3,7 @@ import type { TFunction } from 'i18next';
 import { atom, getDefaultStore, useAtomValue } from 'jotai';
 
 import { getKvmSwitch, kvmSwitchEvent, type KvmSwitchStatus } from '@/api/kvm-switch.ts';
-import { pollWhileVisible } from '@/lib/visible-poll.ts';
+import { browserPollEnv, pollWhileVisible } from '@/lib/visible-poll.ts';
 import { client } from '@/lib/websocket.ts';
 
 // The mark of each channel, by its number: on its button and around the screen of its computer.
@@ -94,6 +94,10 @@ let opening: Promise<unknown> | undefined;
 function watch() {
   if (users++ === 0) {
     let skipped = 0;
+    // Before the poll's own listener: the read on return to the tab is never one of the skipped.
+    const stopListening = browserPollEnv.onVisibilityChange(() => {
+      skipped = offEvery;
+    });
     const stopPolling = pollWhileVisible(() => {
       if (!store.get(kvmSwitchAtom)?.enabled && ++skipped < offEvery) return;
       skipped = 0;
@@ -101,6 +105,7 @@ function watch() {
     }, interval);
     const off = client.on(kvmSwitchEvent, received);
     stop = () => {
+      stopListening();
       stopPolling();
       off();
     };

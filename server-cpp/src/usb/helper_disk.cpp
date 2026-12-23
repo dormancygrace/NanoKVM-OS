@@ -47,30 +47,30 @@ const char *readme = R"(NanoKVM helper disk
 
 This disk comes from the NanoKVM's virtual USB drive. It is read-only.
 
-NanoKVM-Agent-Setup-Windows.exe
-    NanoKVM Agent for Windows. It gives the NanoKVM this computer's
+NanoKVM-OS-Agent-Setup-Windows.exe
+    NanoKVM OS Agent for Windows. It gives the NanoKVM this computer's
     clipboard, takes files from it, opens a terminal for it, and sends it
     temperatures, voltages, fan speeds and load. What the NanoKVM may use is
-    chosen in its settings (Settings > Computer > NanoKVM Agent).
+    chosen in its settings (Settings > Computer > NanoKVM OS Agent).
     Double-click it: it installs the agent, updates an older one, or removes
     it. It offers to install the PawnIO driver, which processor and board
     sensors need.
     From an administrator's console instead:
-        NanoKVM-Agent-Setup-Windows.exe install
-        NanoKVM-Agent-Setup-Windows.exe uninstall
-        NanoKVM-Agent-Setup-Windows.exe --help
+        NanoKVM-OS-Agent-Setup-Windows.exe install
+        NanoKVM-OS-Agent-Setup-Windows.exe uninstall
+        NanoKVM-OS-Agent-Setup-Windows.exe --help
 
-NanoKVM-Agent-Setup-Linux.sh
+NanoKVM-OS-Agent-Setup-Linux.sh
     The same for Linux, and the login console below. As the user of the
     desktop, with this disk mounted on /mnt:
-        sh /mnt/NanoKVM-Agent-Setup-Linux.sh              ask what to install
+        sh /mnt/NanoKVM-OS-Agent-Setup-Linux.sh              ask what to install
                                                           or remove
-        sh /mnt/NanoKVM-Agent-Setup-Linux.sh install
-        sh /mnt/NanoKVM-Agent-Setup-Linux.sh uninstall
+        sh /mnt/NanoKVM-OS-Agent-Setup-Linux.sh install
+        sh /mnt/NanoKVM-OS-Agent-Setup-Linux.sh uninstall
     On a computer without a desktop, as root, the sensors alone:
-        sh /mnt/NanoKVM-Agent-Setup-Linux.sh sensors install
-        sh /mnt/NanoKVM-Agent-Setup-Linux.sh sensors uninstall
-        sh /mnt/NanoKVM-Agent-Setup-Linux.sh --help
+        sh /mnt/NanoKVM-OS-Agent-Setup-Linux.sh sensors install
+        sh /mnt/NanoKVM-OS-Agent-Setup-Linux.sh sensors uninstall
+        sh /mnt/NanoKVM-OS-Agent-Setup-Linux.sh --help
 
 NanoKVM-Serial-Console-Setup-Linux.sh
     A login console on the NanoKVM's USB serial port for a Linux computer.
@@ -315,8 +315,8 @@ void Composer::reconcile(bool wanted)
 	std::vector<File> files = {{"README.txt", crlf}};
 	// The console helper is part of NanoKVM OS; an image without it is still better than none.
 	if (std::string script; read_file(console_script, script)) files.push_back({"NanoKVM-Serial-Console-Setup-Linux.sh", script});
-	files.push_back({"NanoKVM-Agent-Setup-Windows.exe", agent_data});
-	if (std::string script; read_file(linux_agent, script)) files.push_back({"NanoKVM-Agent-Setup-Linux.sh", script});
+	files.push_back({"NanoKVM-OS-Agent-Setup-Windows.exe", agent_data});
+	if (std::string script; read_file(linux_agent, script)) files.push_back({"NanoKVM-OS-Agent-Setup-Linux.sh", script});
 	std::string image, error;
 	if (!build(files, image, error)) {
 		log::error("helper disk: {}", error);
@@ -328,7 +328,7 @@ void Composer::reconcile(bool wanted)
 		log::error("helper disk: {}", e);
 		return;
 	}
-	if (written) log::info("helper disk: built with NanoKVM Agent");
+	if (written) log::info("helper disk: built with NanoKVM OS Agent");
 	built_from = sig;
 }
 

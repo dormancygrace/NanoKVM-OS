@@ -44,7 +44,7 @@ The installation guides cover NanoKVM Lite, Cube and PCIe (SG2002). [NanoKVM Pro
 - [Redfish and IPMI](BMC.md)
 - [MCP client setup and configurations](MCP.md)
 - [Computer sensors](HOST-SENSORS.md)
-- [NanoKVM Agent: clipboard, files, terminal and sensors of the computer](COMPUTER-AGENT.md)
+- [NanoKVM OS Agent: clipboard, files, terminal and sensors of the computer](COMPUTER-AGENT.md)
 - [CH9329 keyboard and mouse](CH9329.md)
 - [XH-HK4401 KVM switch](XH-HK4401.md)
 - [Serial port ownership](SERIAL-PORTS.md)

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds NanoKVM Agent for every computer it runs on, into the directory
+# Builds NanoKVM OS Agent for every computer it runs on, into the directory
 # given: nanokvm-agent.exe (Windows x64), nanokvm-agent-linux-x86_64 and
 # nanokvm-agent-linux-aarch64 (static, for any distribution), and the licences
 # of the libraries in them (THIRD-PARTY.txt).

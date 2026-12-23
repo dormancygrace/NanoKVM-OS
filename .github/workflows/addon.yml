@@ -163,10 +163,10 @@ jobs:
         if: steps.kind.outputs.kind == 'dotnet'
         run: sh addons/host-sensors/linux/test.sh
 
-      # NanoKVM Agent for the user's session. rustup reads the version from
+      # NanoKVM OS Agent for the user's session. rustup reads the version from
       # its rust-toolchain.toml. Built here, not by build-addon.py under
       # fakeroot.
-      - name: NanoKVM Agent
+      - name: NanoKVM OS Agent
         if: steps.kind.outputs.kind == 'dotnet'
         run: |
           set -euo pipefail
@@ -341,7 +341,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Test NanoKVM Agent
+      - name: Test NanoKVM OS Agent
         shell: bash
         working-directory: addons/host-sensors/agent
         run: |

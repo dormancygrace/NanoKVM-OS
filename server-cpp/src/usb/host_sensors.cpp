@@ -685,7 +685,7 @@ void serve_agent(http::Request &req, http::Response &res, const std::string &pat
 {
 	http::defer(req, res, [path, name, type](http::Response &out) {
 		std::string sum;
-		if (!file_sha256(path, sum)) return out.text(404, "NanoKVM Agent is not in this NanoKVM's packages");
+		if (!file_sha256(path, sum)) return out.text(404, "NanoKVM OS Agent is not in this NanoKVM's packages");
 		out.set_header("Content-Disposition", "attachment; filename=\"" + name + "\"");
 		out.set_header("Cache-Control", "no-cache");
 		out.set_header("X-Checksum-Sha256", sum);
@@ -816,8 +816,8 @@ void add_host_sensors_routes(http::Router &router)
 		router.add("GET", url, [=](http::Request &req, http::Response &res) { serve_agent(req, res, file, name, type); });
 	};
 	const std::string program = "application/octet-stream", script = "text/x-shellscript; charset=utf-8";
-	serve("/nanokvm-agent-setup.exe", agent_file, "NanoKVM-Agent-Setup-Windows.exe", program);
-	serve("/nanokvm-agent-setup.sh", linux_agent_file, "NanoKVM-Agent-Setup-Linux.sh", script);
+	serve("/nanokvm-agent-setup.exe", agent_file, "NanoKVM-OS-Agent-Setup-Windows.exe", program);
+	serve("/nanokvm-agent-setup.sh", linux_agent_file, "NanoKVM-OS-Agent-Setup-Linux.sh", script);
 	serve("/nanokvm-sensors.exe", agent_file, "nanokvm-sensors.exe", program);
 	serve("/nanokvm-sensors.sh", linux_sensors_file, "nanokvm-sensors.sh", script);
 }

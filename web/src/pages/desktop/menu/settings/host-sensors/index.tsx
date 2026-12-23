@@ -21,7 +21,7 @@ import { Panel, SettingRow, SettingsSection, StatusBadge } from '@/components/ui
 
 import type { HostSensorsMode, HostSensorsSettings, WatchdogAction } from './state.ts';
 
-// The part of Computer > NanoKVM Agent about the computer's sensors: how the
+// The part of Computer > NanoKVM OS Agent about the computer's sensors: how the
 // reports arrive, the watchdog, and the last report with the readings chosen
 // to be shown. agentHint says why the agent sends none.
 export const HostSensorsSections = ({

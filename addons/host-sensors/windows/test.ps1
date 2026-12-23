@@ -1,11 +1,11 @@
-# The setup of NanoKVM Agent on a Windows without a NanoKVM, as an
+# The setup of NanoKVM OS Agent on a Windows without a NanoKVM, as an
 # administrator: installs both parts, looks that they start and that the
 # sensors reach the user's part, and removes everything again.
 #   test.ps1 SETUP.EXE [PICTURES]   (a directory for pictures of the window's pages)
 param([Parameter(Mandatory)] [string] $Setup, [string] $Pictures)
 $ErrorActionPreference = 'Stop'
 $folder = Join-Path $env:ProgramFiles 'NanoKVM'
-$tasks = 'NanoKVM Sensors', 'NanoKVM Agent'
+$tasks = 'NanoKVM Sensors', 'NanoKVM OS Agent'
 
 # The programs' output and exit code. Start-Process waits for a program
 # without a console too.
@@ -37,7 +37,7 @@ foreach ($task in $tasks) {
     $found = Get-ScheduledTask -TaskName $task
     Write-Output "task: $task, $($found.State), as $($found.Principal.UserId)$($found.Principal.GroupId), $($found.Principal.RunLevel)"
 }
-if ((Get-ScheduledTask 'NanoKVM Agent').Principal.RunLevel -ne 'Limited') { throw 'The part of the user has more than the rights of the user' }
+if ((Get-ScheduledTask 'NanoKVM OS Agent').Principal.RunLevel -ne 'Limited') { throw 'The part of the user has more than the rights of the user' }
 
 $agent = Invoke-Program (Join-Path $folder 'nanokvm-agent.exe') '--version'
 Write-Output "agent: $agent"
@@ -53,9 +53,12 @@ if (Get-Process explorer -ErrorAction SilentlyContinue) {
     Write-Output "the user's part runs"
 }
 
-# Again over the installed one, while it runs: an update.
+# Again over the installed one, while it runs: an update. The task of a build
+# before the program had this name goes.
+$null = Register-ScheduledTask -TaskName 'NanoKVM Agent' -Action (New-ScheduledTaskAction -Execute (Join-Path $folder 'nanokvm-agent.exe') -Argument '--run')
 Invoke-Program $Setup 'install', '--no-driver'
 $null = Get-Report
+if (Get-ScheduledTask -TaskName 'NanoKVM Agent' -ErrorAction SilentlyContinue) { throw 'The task of the former name stayed' }
 
 Invoke-Program $Setup 'uninstall'
 foreach ($task in $tasks) {

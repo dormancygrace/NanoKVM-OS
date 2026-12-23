@@ -20,7 +20,7 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>nanokvm.ico</ApplicationIcon>
     <!-- What Windows shows for the file, also when it asks for administrator rights. -->
-    <AssemblyTitle>NanoKVM Agent: setup and sensors</AssemblyTitle>
+    <AssemblyTitle>NanoKVM OS Agent: setup and sensors</AssemblyTitle>
     <Description>Connects this computer with the NanoKVM plugged into it</Description>
     <!-- The add-on's version: scripts/build-addon.py passes the recipe's. -->
     <Version>1.2.0</Version>

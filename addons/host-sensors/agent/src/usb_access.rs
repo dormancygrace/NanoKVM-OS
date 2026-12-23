@@ -20,7 +20,7 @@ use std::{
 const POLL: Duration = Duration::from_millis(250);
 
 const TITLE: &str = "Allow USB access?";
-const TEXT: &str = "NanoKVM Agent cannot open the KVM's USB device. This computer \
+const TEXT: &str = "NanoKVM OS Agent cannot open the KVM's USB device. This computer \
 does not allow it yet.\n\n\
 To allow it, select Allow USB Access and enter an administrator password.";
 const WARNING_TITLE: &str = "USB access not allowed";
@@ -145,7 +145,7 @@ fn shell_quote(text: &str) -> String {
 
 fn warning_text(reason: &str, command: &str) -> String {
     format!(
-        "NanoKVM Agent could not allow USB access: {reason}.\n\n\
+        "NanoKVM OS Agent could not allow USB access: {reason}.\n\n\
          To allow it, run this command in a terminal:\n\n{command}"
     )
 }

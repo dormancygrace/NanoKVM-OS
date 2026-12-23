@@ -1,6 +1,6 @@
-# NanoKVM Agent
+# NanoKVM OS Agent
 
-NanoKVM Agent is a small program on the computer the NanoKVM is plugged into.
+NanoKVM OS Agent is a small program on the computer the NanoKVM is plugged into.
 It shares that computer's clipboard with the remote console, takes files,
 opens a terminal and sends the computer's [sensors](HOST-SENSORS.md).
 Everything goes over the USB cable; the computer needs no network.
@@ -17,16 +17,16 @@ Windows may ask before it starts ("More info", "Run anyway").
 
 ## Setting it up
 
-1. In **Settings > Computer > USB > Mode**, turn on **NanoKVM Agent** and
+1. In **Settings > Computer > USB > Mode**, turn on **NanoKVM OS Agent** and
    apply. It takes one bulk IN and one bulk OUT endpoint, so it fits next to
    the keyboard, both pointers and the virtual disk
    ([endpoint budget](USB-COMPOSITION.md)). USB reconnects for a moment.
 2. On the computer, open the **NANOKVM** disk ([below](#the-nanokvm-disk)):
-   - **Windows:** double-click `NanoKVM-Agent-Setup-Windows.exe`. Its window
+   - **Windows:** double-click `NanoKVM-OS-Agent-Setup-Windows.exe`. Its window
      shows the installed version, lets you choose the parts, and installs,
      updates or removes them, in English, Russian or Czech as Windows is. It
      asks for administrator rights.
-   - **Linux:** run `sh NanoKVM-Agent-Setup-Linux.sh` in a terminal as the user
+   - **Linux:** run `sh NanoKVM-OS-Agent-Setup-Linux.sh` in a terminal as the user
      of the desktop, not as root. It asks which part to install or remove, and
      once for the administrator's password, to let the desktop's users open the
      NanoKVM's USB device.
@@ -44,7 +44,7 @@ agent never updates itself.
 
 | | Windows, an administrator's console | Linux |
 | --- | --- | --- |
-| Everything | `NanoKVM-Agent-Setup-Windows.exe install` | `sh NanoKVM-Agent-Setup-Linux.sh install` |
+| Everything | `NanoKVM-OS-Agent-Setup-Windows.exe install` | `sh NanoKVM-OS-Agent-Setup-Linux.sh install` |
 | Without the sensors | `install --no-sensors` | |
 | The sensors alone | `install --no-user` | `sensors install` (root) |
 | Login console on USB serial | | `console apply`, `console undo` (root) |
@@ -53,7 +53,7 @@ agent never updates itself.
 
 On Windows the programs are in `Program Files\NanoKVM`, with two scheduled
 tasks: **NanoKVM Sensors** runs as SYSTEM from the start of Windows, and
-**NanoKVM Agent** runs at the sign-in of each user with that user's rights and
+**NanoKVM OS Agent** runs at the sign-in of each user with that user's rights and
 no more. On Linux the agent is in `~/.local/share/nanokvm-agent`, started by
 the systemd user unit `nanokvm-agent.service` (without systemd, by the
 desktop's autostart). Removing it keeps the list of the NanoKVMs the user
@@ -99,7 +99,7 @@ setup, which the agent does not reach.
 
 ## Who may use it
 
-The three switches in **Settings > Computer > NanoKVM Agent** turn each
+The three switches in **Settings > Computer > NanoKVM OS Agent** turn each
 part on and off for everyone. The clipboard and files are on; the terminal is
 off until an administrator turns it on.
 
@@ -126,7 +126,7 @@ All under `/api/vm/computer-agent`:
 
 | Request | Meaning |
 | --- | --- |
-| `GET` | Whether the USB function is on, the fingerprint, whether the computer waits for approval, the version, whether it is NanoKVM Agent (`ours`), the switches, and what works now |
+| `GET` | Whether the USB function is on, the fingerprint, whether the computer waits for approval, the version, whether it is NanoKVM OS Agent (`ours`), the switches, and what works now |
 | `PUT` `{"clipboard","files","terminal"}` | The switches (an administrator) |
 | `POST clipboard/read` | `{"text","truncated"}` |
 | `POST clipboard/write` `{"text"}` | Puts the text into the computer's clipboard |
@@ -146,7 +146,7 @@ on Windows, so no driver is installed there.
 
 The protocol is version 5 of
 [IP-KVM OS Services](https://github.com/jetkvm/os-services/blob/main/PROTOCOL.md),
-published by JetKVM. NanoKVM Agent adds one service to it, the sensors:
+published by JetKVM. NanoKVM OS Agent adds one service to it, the sensors:
 
 - `session.info` carries `"nanokvm_agent": true`, which is how the NanoKVM
   tells it from another program.

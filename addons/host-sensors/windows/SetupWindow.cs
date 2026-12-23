@@ -1,4 +1,4 @@
-// The window of NanoKVM Agent (setup.xaml): a double click on the setup, and
+// The window of NanoKVM OS Agent (setup.xaml): a double click on the setup, and
 // the question whether to allow a NanoKVM, which nanokvm-agent.exe asks with
 // this program. In the language of Windows and in its light or dark colours.
 using Microsoft.Win32;
@@ -186,7 +186,7 @@ namespace NanoKvmSensors
             public void ShowChoice(Installed installed)
             {
                 Version agent = installed.Agent;
-                Page("ChoosePage", "NanoKVM Agent",
+                Page("ChoosePage", "NanoKVM OS Agent",
                      agent == null ? Texts.Get("version", AgentVersion)
                      : Own > agent ? Texts.Get("versionOlder", agent.ToString(3), AgentVersion)
                      : Own == agent ? Texts.Get("versionSame", AgentVersion)
@@ -236,7 +236,7 @@ namespace NanoKvmSensors
 
             public void ShowWork(string step)
             {
-                Page("WorkPage", "NanoKVM Agent", Texts.Get("version", AgentVersion));
+                Page("WorkPage", "NanoKVM OS Agent", Texts.Get("version", AgentVersion));
                 Text("Step").Text = Texts.Get(step);
                 Buttons(false, false, "close");
                 Button("Close").IsEnabled = false;
@@ -244,7 +244,7 @@ namespace NanoKvmSensors
 
             public void ShowResult(bool good, string heading, string text)
             {
-                Page("ResultPage", Texts.Get(heading), "NanoKVM Agent " + AgentVersion);
+                Page("ResultPage", Texts.Get(heading), "NanoKVM OS Agent " + AgentVersion);
                 Text("Result").Text = text;
                 ((System.Windows.Shapes.Path)window.FindName("Mark")).Data = Geometry.Parse(good ? "M8.5 14.5 L12.5 18.5 L20 10.5" : "M10 10 L18 18 M18 10 L10 18");
                 if (!good) ((System.Windows.Shapes.Ellipse)window.FindName("Badge")).SetResourceReference(System.Windows.Shapes.Shape.FillProperty, "Danger");
@@ -457,9 +457,9 @@ namespace NanoKvmSensors
                 ["installed"] = new[] { "Installed and running", "Установлено и работает", "Nainstalováno a běží" },
                 ["installedText"] = new[]
                 {
-                    "In the NanoKVM, open Settings > Computer > NanoKVM Agent. When the NanoKVM connects, this computer asks whether to allow it.",
-                    "На странице NanoKVM откройте Настройки > Компьютер > NanoKVM Agent. Когда NanoKVM подключится, этот компьютер спросит, разрешить ли ему доступ.",
-                    "Na stránce NanoKVM otevřete Nastavení > Počítač > NanoKVM Agent. Až se NanoKVM připojí, tento počítač se zeptá, zda mu povolit přístup.",
+                    "In the NanoKVM, open Settings > Computer > NanoKVM OS Agent. When the NanoKVM connects, this computer asks whether to allow it.",
+                    "На странице NanoKVM откройте Настройки > Компьютер > NanoKVM OS Agent. Когда NanoKVM подключится, этот компьютер спросит, разрешить ли ему доступ.",
+                    "Na stránce NanoKVM otevřete Nastavení > Počítač > NanoKVM OS Agent. Až se NanoKVM připojí, tento počítač se zeptá, zda mu povolit přístup.",
                 },
                 ["removed"] = new[] { "Removed", "Удалено", "Odebráno" },
                 ["removedText"] = new[]
@@ -488,9 +488,9 @@ namespace NanoKvmSensors
                 ["fingerprint"] = new[] { "Fingerprint", "Отпечаток", "Otisk" },
                 ["allowHint"] = new[]
                 {
-                    "Allow it only if Settings > Computer > NanoKVM Agent on its page shows the same fingerprint.",
-                    "Разрешайте, только если на его странице в разделе Настройки > Компьютер > NanoKVM Agent показан такой же отпечаток.",
-                    "Povolte ho, jen pokud jeho stránka v Nastavení > Počítač > NanoKVM Agent ukazuje stejný otisk.",
+                    "Allow it only if Settings > Computer > NanoKVM OS Agent on its page shows the same fingerprint.",
+                    "Разрешайте, только если на его странице в разделе Настройки > Компьютер > NanoKVM OS Agent показан такой же отпечаток.",
+                    "Povolte ho, jen pokud jeho stránka v Nastavení > Počítač > NanoKVM OS Agent ukazuje stejný otisk.",
                 },
                 ["another"] = new[] { "This is not the NanoKVM you allowed before.", "Это не тот NanoKVM, который вы разрешили раньше.", "Toto není NanoKVM, který jste povolili dříve." },
                 ["allow"] = new[] { "Allow", "Разрешить", "Povolit" },

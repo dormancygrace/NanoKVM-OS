@@ -1,7 +1,7 @@
 #pragma once
 
 // The managed computer's sensors, as the Go server's service/vm/host_sensors.go, helper_disk.go and
-// host_watchdog.go: NanoKVM Agent on the computer sends a report every few seconds through its own USB link
+// host_watchdog.go: NanoKVM OS Agent on the computer sends a report every few seconds through its own USB link
 // (usb/agent.hpp), over the USB serial port (the server then holds /dev/ttyGS0) or the USB network (POST
 // /api/host-sensors from usb0 only), per /etc/kvm/host-sensors (off, agent, serial, network). While on, or while the
 // agent's USB link is, the helper disk carries the setup of the agent. The host watchdog

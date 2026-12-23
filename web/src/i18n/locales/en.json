@@ -2114,8 +2114,8 @@
           "description": "Present this browser's camera and microphone to the connected computer as a USB camera (MJPEG or H.264, up to 1920x1080) and a microphone (48 kHz mono)"
         },
         "agent": {
-          "title": "NanoKVM Agent",
-          "description": "The connection of NanoKVM Agent, the program on the computer that shares the clipboard, takes files, opens a terminal and sends the sensors"
+          "title": "NanoKVM OS Agent",
+          "description": "The connection of NanoKVM OS Agent, the program on the computer that shares the clipboard, takes files, opens a terminal and sends the sensors"
         }
       },
       "storageIdentity": {
@@ -3348,7 +3348,7 @@
         "off": "Off",
         "serial": "USB serial",
         "network": "USB network",
-        "agent": "NanoKVM Agent"
+        "agent": "NanoKVM OS Agent"
       },
       "choose": "Choose readings",
       "save": "Save",
@@ -3619,10 +3619,10 @@
       "usbOpen": "USB mode"
     },
     "computerAgent": {
-      "title": "NanoKVM Agent",
-      "about": "NanoKVM Agent is a small program on the computer. It shares the clipboard with this page, takes files, opens a terminal and sends the computer's sensors. Everything goes over the USB cable: the computer needs no network.",
+      "title": "NanoKVM OS Agent",
+      "about": "NanoKVM OS Agent is a small program on the computer. It shares the clipboard with this page, takes files, opens a terminal and sends the computer's sensors. Everything goes over the USB cable: the computer needs no network.",
       "usbOff": "The USB connection for the agent is off",
-      "usbOffHint": "Turn on \"NanoKVM Agent\" in the USB mode. The sensors also work without it, over USB serial or the USB network.",
+      "usbOffHint": "Turn on \"NanoKVM OS Agent\" in the USB mode. The sensors also work without it, over USB serial or the USB network.",
       "usbOpen": "Open the USB mode",
       "connection": "Connection",
       "connected": "Connected",
@@ -3651,14 +3651,14 @@
       "diskAttached": "The computer has the NANOKVM disk",
       "diskStale": "The setup appears on the NANOKVM disk after the USB devices reconnect",
       "diskMissing": "The computer has no NANOKVM disk. Reconnect USB; the virtual disk must be on in the USB mode.",
-      "update": "This NanoKVM brings NanoKVM Agent {{version}}: run the setup from the NANOKVM disk again to update.",
-      "otherProgram": "Another program answers on the computer, not NanoKVM Agent. It does not send the sensors.",
+      "update": "This NanoKVM brings NanoKVM OS Agent {{version}}: run the setup from the NANOKVM disk again to update.",
+      "otherProgram": "Another program answers on the computer, not NanoKVM OS Agent. It does not send the sensors.",
       "sensorsUsbOff": "The USB connection for the agent is off: turn it on in the USB mode, or choose another way.",
-      "sensorsWaiting": "Waiting for NanoKVM Agent to connect. It connects while a user is signed in on the computer.",
+      "sensorsWaiting": "Waiting for NanoKVM OS Agent to connect. It connects while a user is signed in on the computer.",
       "reconnect": "Reconnect USB",
       "reconnectConfirm": "The keyboard, mouse, USB network and mounted images disconnect from the computer for a moment.",
-      "windowsHint": "Double-click NanoKVM-Agent-Setup-Windows.exe. It offers the PawnIO driver, which processor and board sensors need.",
-      "linuxHint": "Run sh NanoKVM-Agent-Setup-Linux.sh in a terminal as the user of the desktop. It can also install the sensors alone, on a computer without a desktop, and a login console on the USB serial port."
+      "windowsHint": "Double-click NanoKVM-OS-Agent-Setup-Windows.exe. It offers the PawnIO driver, which processor and board sensors need.",
+      "linuxHint": "Run sh NanoKVM-OS-Agent-Setup-Linux.sh in a terminal as the user of the desktop. It can also install the sensors alone, on a computer without a desktop, and a login console on the USB serial port."
     }
   },
   "picoclaw": {

@@ -9,7 +9,7 @@ import '@xterm/xterm/css/xterm.css';
 
 import { getRecheck } from '@/api/auth.ts';
 import { getSerialPorts, type SerialPort } from '@/api/hid-backend.ts';
-import { requestRecheck } from '@/lib/recheck.ts';
+import { requestRecheck, type RecheckTarget } from '@/lib/recheck.ts';
 import {
   hidBackendOwner,
   kvmSwitchOwner,
@@ -41,9 +41,10 @@ export const Terminal = ({ alone = true, kind }: { alone?: boolean; kind?: strin
   <TerminalPage alone={alone} kind={kind} />
 );
 
-// A shell acts as root: the session confirms its password first (the server
-// refuses the socket otherwise), then the terminal opens.
-const Confirmed = ({ children }: { children: ReactNode }) => {
+// A shell acts as root, and the computer's as its user: the session confirms
+// its password first (the server refuses the socket otherwise), then the
+// terminal opens.
+const Confirmed = ({ target, children }: { target: RecheckTarget; children: ReactNode }) => {
   const { t } = useTranslation();
   const [state, setState] = useState<'checking' | 'ready' | 'declined'>('checking');
   // asked again after a refusal
@@ -55,13 +56,13 @@ const Confirmed = ({ children }: { children: ReactNode }) => {
       const fresh = await getRecheck()
         .then((rsp) => rsp.code === 0 && rsp.data.fresh)
         .catch(() => false);
-      const confirmed = fresh || (await requestRecheck());
+      const confirmed = fresh || (await requestRecheck(target));
       if (active) setState(confirmed ? 'ready' : 'declined');
     })();
     return () => {
       active = false;
     };
-  }, [attempt]);
+  }, [attempt, target]);
 
   if (state === 'ready') return children;
   return (
@@ -295,7 +296,10 @@ const TerminalPage = ({ alone, kind }: { alone: boolean; kind?: string }) => {
           </div>
         ) : started ? (
           // (asked for each terminal: a refusal for one does not stand for the next)
-          <Confirmed key={tab === 'computer' ? tab : serial}>
+          <Confirmed
+            key={tab === 'computer' ? tab : serial}
+            target={tab === 'computer' ? 'computer' : 'device'}
+          >
             <TerminalSession
               query={serial}
               computer={tab === 'computer'}

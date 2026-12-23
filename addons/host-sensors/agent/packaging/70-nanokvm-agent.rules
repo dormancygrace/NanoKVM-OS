@@ -1,5 +1,5 @@
 # Lets the user of the active local session open the KVM's USB interface for
-# NanoKVM Agent, whatever USB vendor and product ID the KVM presents.
+# NanoKVM OS Agent, whatever USB vendor and product ID the KVM presents.
 #
 # The match is on that interface: class ff, subclass 4a, protocol 01. udev's
 # usb_id lists every interface of a USB device in ID_USB_INTERFACES, as

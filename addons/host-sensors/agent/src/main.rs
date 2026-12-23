@@ -1,4 +1,4 @@
-//! NanoKVM Agent: the service on the computer a KVM is plugged into.
+//! NanoKVM OS Agent: the service on the computer a KVM is plugged into.
 //! It shares the clipboard, opens shells, receives files and reports the
 //! computer's sensors, all over the KVM's USB link.
 #![cfg_attr(

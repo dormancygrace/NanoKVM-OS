@@ -52,7 +52,7 @@ nanokvm-sensors $VERSION: send this computer's sensors to the NanoKVM plugged in
   sh $0 status      what is installed and whether it runs
   sh $0 run         the agent itself, until stopped
   sh $0 print       print a report every few seconds instead of sending it
-                    (the NanoKVM Agent of a desktop reads them; no root)
+                    (the NanoKVM OS Agent of a desktop reads them; no root)
   sh $0 --once      print one report and exit
   sh $0 --version   print the version
 

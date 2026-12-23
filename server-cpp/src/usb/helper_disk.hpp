@@ -3,7 +3,7 @@
 // The helper disk, as the Go server's helperdisk package and service/vm/helper_disk.go: the small read-only FAT12
 // disk the computer sees next to the virtual drive (a LUN of it, set up by usb-gadget), with the programs to run there.
 // NanoKVM OS ships one with the serial console helper alone; while the computer sensors or the agent's USB link are on,
-// the server puts together another with that helper and the setup of NanoKVM Agent, and usb-gadget attaches it instead. Same layout as the
+// the server puts together another with that helper and the setup of NanoKVM OS Agent, and usb-gadget attaches it instead. Same layout as the
 // build's: no partition table, files in the root directory with VFAT long names, fixed timestamps, so the same files
 // give the same bytes.
 

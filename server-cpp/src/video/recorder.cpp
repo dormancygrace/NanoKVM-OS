@@ -11,6 +11,7 @@
 #include "video/hdmi.hpp"
 #include "video/mp4.hpp"
 #include "video/saved_recordings.hpp"
+#include "video/screen_text.hpp"
 #include "video/screen_watch.hpp"
 #include "video/source.hpp"
 #include "video/videogate.hpp"
@@ -49,7 +50,7 @@ constexpr auto starving_patience = 8s;
 // What the ring keeps at least, and how much it gives up or takes back at a time.
 constexpr std::size_t least_blocks = 8, step_blocks = 8;
 constexpr auto regrow_after = 60s;
-// While the crash watch reads the screen and a crash is saved, less memory is left to everything else, and for this
+// While the text on the screen is read and a crash is saved, less memory is left to everything else, and for this
 // long after: the reading takes about 70 MiB for some seconds, and the ring would give up what is about to be saved.
 constexpr std::int64_t busy_reserve_kib = 16 * 1024;
 constexpr auto busy_after = 10s;
@@ -401,7 +402,7 @@ void Recorder::check()
 	else if (signal && !videogate::working()) join();
 	if (!store) return;
 
-	if (videogate::working() || save) busy_until = now + busy_after;
+	if (videogate::working() || screen_text::reading() || save) busy_until = now + busy_after;
 	auto available = meminfo_kib("MemAvailable");
 	auto least = now < busy_until ? busy_reserve_kib : reserve_kib;
 	bool starving = subscribed && vision::hdmi_signal_active() && now - picture_at > starving_patience;

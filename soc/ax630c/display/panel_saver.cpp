@@ -87,12 +87,37 @@ Clock lay_out(const lcd_saver::Saver &saver, const SaverScene &scene, uint64_t m
 	return c;
 }
 
+// The time around `x`, every digit in the middle of a place as wide as the
+// widest of them: what does not change with the minute stays where it is.
+void draw_time(Canvas &canvas, int x, int y, const char *time, Colour colour)
+{
+	static const int digit_width = [] {
+		int widest = 0;
+		for (char digit[] = "0"; *digit <= '9'; ++*digit) {
+			const int width = text_width(panel_font_clock, digit);
+			if (width > widest) widest = width;
+		}
+		return widest;
+	}();
+	const auto place = [](const char *character) {
+		return *character >= '0' && *character <= '9' ? digit_width : text_width(panel_font_clock, character);
+	};
+	int width = 0;
+	char character[] = " ";
+	for (const char *at = time; (*character = *at); ++at) width += place(character);
+	int left = x - width / 2;
+	for (const char *at = time; (*character = *at); ++at) {
+		text(canvas, panel_font_clock, left + place(character) / 2, y, character, colour, CENTRE);
+		left += place(character);
+	}
+}
+
 void draw_clock(Canvas &canvas, const Clock &c, const lcd_saver::Saver &saver, const SaverScene &scene)
 {
 	const Colour bright = rgb(0xf5f5f5), soft = rgb(0xcfcfcf), muted = rgb(0x8c8c8c), faint = rgb(0x4a4a4a);
 	// A text's y is its ascent above the line it stands on.
 	int base = c.top + digits_height, gap = first_gap;
-	text(canvas, panel_font_clock, c.x, base - panel_font_clock.ascent, scene.clock, bright, CENTRE);
+	draw_time(canvas, c.x, base - panel_font_clock.ascent, scene.clock, bright);
 	if (c.date) {
 		base += gap + date_height;
 		gap = next_gap;

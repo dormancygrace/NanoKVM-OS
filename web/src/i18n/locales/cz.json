@@ -2316,7 +2316,7 @@
       "trial": {
         "title": "Aktualizace je nainstalována na zkoušku",
         "applying": "Instalace aktualizace…",
-        "waiting": "Zkontrolujte, že vše funguje, a aktualizaci ponechte. Jinak se zařízení za {{time}} restartuje a vrátí se k verzi před aktualizací. Vrátí se i nastavení změněná od té doby.",
+        "waiting": "Zkontrolujte, že vše funguje, a aktualizaci ponechte. Jinak se zařízení za {{time}} restartuje a vrátí se k předchozí verzi. Aktualizaci zruší i každý dřívější restart, a to včetně nastavení změněných od té doby.",
         "keeping": "Aktualizace se ponechává. Nevypínejte zařízení…",
         "undoing": "Aktualizace se vrací zpět. Zařízení se restartuje…",
         "keep": "Ponechat aktualizaci",

@@ -1286,7 +1286,7 @@
       "trial": {
         "title": "Update installed on trial",
         "applying": "Installing the update…",
-        "waiting": "Check that everything works and keep the update. Otherwise the device restarts in {{time}} and returns to the version from before the update. Settings changed since then are undone too.",
+        "waiting": "Check that everything works and keep the update. Otherwise the device restarts in {{time}} and returns to the previous version. Any restart before that undoes the update too, together with the settings changed since.",
         "keeping": "Keeping the update. Do not turn off the device…",
         "undoing": "Undoing the update. The device restarts…",
         "keep": "Keep update",

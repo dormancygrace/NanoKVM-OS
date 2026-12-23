@@ -3,11 +3,14 @@ import { Alert, Button, Popconfirm, Progress, Select, Switch } from 'antd';
 import { useTranslation } from 'react-i18next';
 
 import {
+  deleteSavedCrash,
   getRecorder,
   recorderDownloadUrl,
+  savedCrashUrl,
   setRecorder,
   type RecorderClip,
-  type RecorderStatus
+  type RecorderStatus,
+  type SavedCrash
 } from '@/api/stream.ts';
 import { requestErrorText } from '@/lib/request-error.ts';
 import { pollWhileVisible } from '@/lib/visible-poll.ts';
@@ -29,7 +32,7 @@ const lastMinutes = [2, 10, 30];
 
 // Video > Recorder: the last minutes of the screen in the device's memory,
 // to be downloaded after something happened.
-export const RecorderPage = () => {
+export const RecorderPage = ({ navigate }: { navigate: (tab: string) => void }) => {
   const { t } = useTranslation('translation', { keyPrefix: 'videoSettings.recorder' });
   const [status, setStatus] = useState<RecorderStatus>();
   const [saving, setSaving] = useState(false);
@@ -54,10 +57,10 @@ export const RecorderPage = () => {
     return pollWhileVisible(read, 3000);
   }, [read]);
 
-  const save = (change: Parameters<typeof setRecorder>[0]) => {
+  const send = (request: ReturnType<typeof setRecorder>) => {
     changes.current++;
     setSaving(true);
-    setRecorder(change)
+    request
       .then((rsp) => {
         if (rsp.code !== 0) return setError(requestErrorText(rsp, t('failed')));
         setError(null);
@@ -69,6 +72,8 @@ export const RecorderPage = () => {
         setSaving(false);
       });
   };
+
+  const save = (change: Parameters<typeof setRecorder>[0]) => send(setRecorder(change));
 
   if (!status) return null;
 
@@ -106,10 +111,60 @@ export const RecorderPage = () => {
             </Button>
           </SettingRow>
         )}
+        {status.enabled && (
+          <SettingRow
+            label={t('saveCrashes')}
+            description={t('saveCrashesHint')}
+            htmlFor="recorder-save-crashes"
+          >
+            <Switch
+              id="recorder-save-crashes"
+              checked={status.save_crashes}
+              loading={saving}
+              onChange={(save_crashes) => save({ save_crashes })}
+            />
+          </SettingRow>
+        )}
       </SettingsSection>
 
       {error && <Alert type="error" showIcon message={error} />}
       {status.enabled && status.error && <Alert type="warning" showIcon message={status.error} />}
+      {status.enabled && status.save_crashes && !status.can_detect && (
+        <Alert
+          type="warning"
+          showIcon
+          message={t('cannotDetect')}
+          action={
+            <Button size="small" onClick={() => navigate('ai-screen-text')}>
+              {t('openScreenText')}
+            </Button>
+          }
+        />
+      )}
+      {status.save_error && (
+        <Alert type="error" showIcon message={t('notSaved', { reason: status.save_error })} />
+      )}
+
+      {(status.saved.length > 0 || status.saving) && (
+        <SettingsSection
+          title={t('saved')}
+          description={t('savedHint')}
+          actions={status.saving && <StatusBadge tone="info">{t('savingCrash')}</StatusBadge>}
+        >
+          {status.saved.length > 0 && (
+            <Panel flush>
+              {status.saved.map((crash) => (
+                <SavedRow
+                  key={crash.id}
+                  crash={crash}
+                  busy={saving}
+                  onDelete={() => send(deleteSavedCrash(crash.id))}
+                />
+              ))}
+            </Panel>
+          )}
+        </SettingsSection>
+      )}
 
       {status.enabled && (
         <SettingsSection
@@ -201,6 +256,50 @@ const ClipRow = ({ clip, seconds }: { clip: RecorderClip; seconds: number }) => 
       <Button href={recorderDownloadUrl(clip.id, seconds)} download>
         {t('download')}
       </Button>
+    </div>
+  );
+};
+
+const SavedRow = ({
+  crash,
+  busy,
+  onDelete
+}: {
+  crash: SavedCrash;
+  busy: boolean;
+  onDelete: () => void;
+}) => {
+  const { t, i18n } = useTranslation('translation', { keyPrefix: 'videoSettings.recorder' });
+  const time = new Date(crash.time).toLocaleString(i18n.language.replace('_', '-'), {
+    dateStyle: 'medium',
+    timeStyle: 'medium'
+  });
+  const size = crash.parts.reduce((sum, part) => sum + part, 0);
+  return (
+    <div className="border-line flex flex-wrap items-center justify-between gap-3 border-b px-4 py-3 last:border-b-0">
+      <div className="min-w-0">
+        <div className="text-fg-strong text-sm">{t(crash.kind)}</div>
+        <div className="text-fg-muted text-xs">
+          {time} · {(size / 1048576).toFixed(1)} MiB
+        </div>
+      </div>
+      <div className="flex flex-wrap gap-2">
+        {crash.parts.map((_, index) => (
+          <Button key={index} href={savedCrashUrl(crash.id, index + 1)} download>
+            {crash.parts.length > 1 ? t('downloadPart', { part: index + 1 }) : t('download')}
+          </Button>
+        ))}
+        <Popconfirm
+          title={t('deleteSavedConfirm')}
+          okText={t('deleteSaved')}
+          okButtonProps={{ danger: true }}
+          onConfirm={onDelete}
+        >
+          <Button danger loading={busy}>
+            {t('deleteSaved')}
+          </Button>
+        </Popconfirm>
+      </div>
     </div>
   );
 };

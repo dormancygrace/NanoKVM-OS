@@ -592,7 +592,7 @@
       "title": "Recorder",
       "description": "Keeps the last minutes of the computer's screen in the device's memory, so that you can see afterwards what happened. New video replaces the oldest.",
       "enable": "Record all the time",
-      "enableHint": "Everything on the screen is recorded, passwords included. Only administrators can download it. The recording is lost when NanoKVM restarts or loses power.",
+      "enableHint": "Everything on the screen is recorded, passwords included. Only administrators can download it. What is not saved to the card is lost when NanoKVM restarts or loses power.",
       "memory": "Memory",
       "memoryValue": "{{used}} of {{limit}} MiB",
       "memoryHint": "How long a recording fits depends on the picture: a still screen takes little, full-screen motion takes the most. When the device runs short of memory, the recorder gives up a part of its own.",
@@ -612,7 +612,20 @@
       "download": "Download MP4",
       "clear": "Delete the recording",
       "clearConfirm": "Delete everything that is recorded?",
-      "failed": "The change was not applied. Try again."
+      "failed": "The change was not applied. Try again.",
+      "saveCrashes": "Save crashes to the card",
+      "saveCrashesHint": "When a blue screen or a kernel panic appears, up to 3 minutes before it and the crash itself are saved. The 5 latest recordings are kept.",
+      "cannotDetect": "Crashes are not recognised yet: install text recognition and turn it on.",
+      "openScreenText": "Open",
+      "saved": "Saved crashes",
+      "savedHint": "These recordings are on the card and stay after a restart.",
+      "savingCrash": "Saving",
+      "notSaved": "The last crash was not saved: {{reason}}",
+      "bsod": "Blue screen",
+      "panic": "Kernel panic",
+      "downloadPart": "MP4, part {{part}}",
+      "deleteSaved": "Delete",
+      "deleteSavedConfirm": "Delete this recording?"
     }
   },
   "capture": {
@@ -3318,7 +3331,8 @@
         "settings": "Settings",
         "system": "NanoKVM",
         "journal": "Journal"
-      }
+      },
+      "recording": "Recording"
     },
     "files": {
       "menu": "Files",

@@ -1,16 +1,20 @@
 // The incident recorder's memory (video/clip_store) and its MP4 files (video/mp4): what the ring keeps and forgets,
-// that a reader's part is not overwritten, and that a file's index describes the bytes that follow it.
+// that a reader's part is not overwritten, and that a file's index describes the bytes that follow it. And the crashes
+// saved on the card (video/saved_recordings): which go when a new one comes, and that no unfinished file is left.
 
 #include "check.hpp"
 #include "video/clip_store.hpp"
 #include "video/mp4.hpp"
 #include "video/parameter_sets.hpp"
+#include "video/saved_recordings.hpp"
 
 #include <algorithm>
 #include <cstring>
+#include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <random>
+#include <unistd.h>
 
 using namespace nkos::video;
 
@@ -244,6 +248,63 @@ int convert(Codec codec, const char *from, const char *to)
 	return finish("recorder_test convert");
 }
 
+void test_saved()
+{
+	namespace fs = std::filesystem;
+	auto data = fs::temp_directory_path() / ("nkos-saved-" + std::to_string(::getpid()));
+	fs::remove_all(data);
+	fs::create_directories(data);
+	saved::Place place{data.string(), false, 0};
+	auto save = [&](const std::string &id, std::size_t part, const std::string &text) {
+		std::string error;
+		auto w = saved::Writer::create(place, id, part, error);
+		CHECK(w && error.empty(), error);
+		return w && w->write(text).empty() && w->commit().empty();
+	};
+	CHECK(saved::list(place).empty());
+	CHECK(saved::make_room(place, 1).empty());
+	for (int n = 1; n <= 5; n++) CHECK(save(saved::recording_id(1000 + n, n % 2 ? "bsod" : "panic"), 1, "first"));
+	CHECK(save("1005-bsod", 2, "second one"));
+	auto list = saved::list(place);
+	CHECK(list.size() == 5 && list.at(0).id == "1005-bsod" && list.at(0).parts == std::vector<std::uint64_t>({5, 10}));
+	CHECK(list.at(4).id == "1001-bsod" && list.at(3).kind == "panic" && list.at(3).at == 1002);
+
+	// A sixth takes the place of the oldest; one that can never fit removes nothing.
+	auto huge = place;
+	huge.reserve = std::uint64_t(1) << 62;
+	CHECK(!saved::make_room(huge, 1).empty() && saved::list(place).size() == 5);
+	CHECK(saved::make_room(place, 1).empty());
+	list = saved::list(place);
+	CHECK(list.size() == 4 && list.back().id == "1002-panic");
+
+	// Given up, and left by a power loss.
+	{
+		std::string error;
+		auto w = saved::Writer::create(place, "2000-panic", 1, error);
+		CHECK(w && w->write("half").empty());
+	}
+	CHECK(!fs::exists(place.folder() + "/2000-panic-1.mp4.part"));
+	std::ofstream(place.folder() + "/2001-panic-1.mp4.part") << "half";
+	saved::clean(place);
+	CHECK(!fs::exists(place.folder() + "/2001-panic-1.mp4.part"));
+	CHECK(saved::list(place).size() == 4);
+
+	std::int64_t size = 0;
+	int fd = saved::open_part(place, "1005-bsod", 2, size);
+	CHECK(fd >= 0 && size == 10);
+	if (fd >= 0) ::close(fd);
+	CHECK(saved::open_part(place, "1005-bsod", 3, size) < 0);
+	for (const char *id : {"", "x", "1005", "1005-", "1005-other", "../1005-bsod", "1005-bsod/..", "-bsod"})
+		CHECK(!saved::valid_id(id) && saved::open_part(place, id, 1, size) < 0 && !saved::remove(place, id).empty(), id);
+	CHECK(saved::remove(place, "1005-bsod").empty() && saved::list(place).size() == 3);
+	CHECK(!fs::exists(place.folder() + "/1005-bsod-2.mp4"));
+	// Not the card: nothing is written.
+	saved::Place none{data.string(), true, 0};
+	std::string error;
+	CHECK(!saved::Writer::create(none, "3000-bsod", 1, error) && !error.empty());
+	fs::remove_all(data);
+}
+
 } // namespace
 
 int main(int argc, char **argv)
@@ -251,5 +312,6 @@ int main(int argc, char **argv)
 	if (argc == 5) return convert(std::string(argv[2]) == "h264" ? Codec::h264 : Codec::h265, argv[3], argv[4]);
 	test_ring();
 	test_mp4();
+	test_saved();
 	return finish("recorder_test");
 }

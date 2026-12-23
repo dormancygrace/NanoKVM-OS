@@ -5,11 +5,13 @@
 #include "common/log.hpp"
 #include "common/loop.hpp"
 #include "config/config.hpp"
-#include "storage/go.hpp"
+#include "storage/internal.hpp"
 #include "system/failsafe.hpp"
 #include "video/clip_store.hpp"
 #include "video/hdmi.hpp"
 #include "video/mp4.hpp"
+#include "video/saved_recordings.hpp"
+#include "video/screen_watch.hpp"
 #include "video/source.hpp"
 #include "video/videogate.hpp"
 #include "video/vision.hpp"
@@ -17,6 +19,7 @@
 #include <glaze/glaze.hpp>
 
 #include <algorithm>
+#include <atomic>
 #include <charconv>
 #include <chrono>
 #include <ctime>
@@ -24,6 +27,7 @@
 #include <fstream>
 #include <optional>
 #include <sstream>
+#include <unistd.h>
 
 namespace nkos::video::recorder {
 
@@ -49,8 +53,14 @@ constexpr auto regrow_after = 60s;
 constexpr auto download_patience = 60s;
 constexpr std::size_t download_window = 1u << 20, download_piece = 128u << 10;
 
+// What is saved of a crash: this long before the screen changed to it, and after.
+constexpr std::int64_t saved_before_us = 180'000'000, saved_after_us = 60'000'000;
+// How much goes to the card at a time.
+constexpr std::size_t save_piece = 512u << 10;
+
 struct Settings {
 	bool enabled = false;
+	bool save_crashes = false;
 };
 
 Settings load_settings()
@@ -95,6 +105,7 @@ std::int64_t wall_ms(std::int64_t steady_us)
 }
 
 struct Download;
+struct Save;
 
 struct Recorder : Subscriber {
 	Settings settings;
@@ -106,6 +117,9 @@ struct Recorder : Subscriber {
 	std::string error;
 	Clock::time_point signal_at{}, picture_at{}, shrunk_at{}, key_asked{};
 	std::vector<std::weak_ptr<Download>> downloads;
+	std::shared_ptr<Save> save;           // the crash being saved
+	std::vector<saved::Recording> saved;  // on the card, as last read
+	std::string save_error;               // why the last crash was not saved
 
 	// It takes part in no lag, holds no H.264 profile down and refuses none.
 	bool reports_lag() const override { return true; }
@@ -135,30 +149,30 @@ struct Recorder : Subscriber {
 	}
 	void check();
 	void apply();
-	void end_downloads();
+	// The downloads and the save under way: what they read is about to go.
+	void end_readers();
 };
 
 Recorder recorder;
 
-// --- downloads ---
+// --- MP4 files from the ring ---
 
-// One MP4 on its way to a browser. The ring keeps what it has yet to read; the recording goes on beside it.
-struct Download : std::enable_shared_from_this<Download> {
-	std::shared_ptr<http::Stream> stream = std::make_shared<http::Stream>();
+// Reads the samples of some GOPs in order. The ring keeps what is yet to be read; the recording goes on beside it.
+struct Reading {
 	std::shared_ptr<ClipStore::Pin> pin;
 	std::vector<ClipStore::Gop> gops;
 	std::size_t gop = 0;
 	std::uint64_t at = 0;  // the next sample's header in the ring
-	std::uint64_t queued = 0, progress = 0;
-	Clock::time_point progress_at = Clock::now();
 
 	bool finished() const { return gop == gops.size(); }
+	// Not after the recording was deleted.
+	bool possible() const { return recorder.store && recorder.store->holds(at); }
 
 	// Up to about a piece of samples, without their headers.
-	std::string next()
+	std::string next(std::size_t piece)
 	{
 		std::string out;
-		while (!finished() && out.size() < download_piece) {
+		while (!finished() && out.size() < piece) {
 			ClipStore::Header header;
 			recorder.store->read(at, reinterpret_cast<unsigned char *>(&header), sizeof header);
 			std::size_t had = out.size();
@@ -168,8 +182,52 @@ struct Download : std::enable_shared_from_this<Download> {
 			if (at >= gops[gop].end && ++gop < gops.size()) at = gops[gop].begin;
 			pin->from = at;
 		}
+		if (finished()) pin.reset();
 		return out;
 	}
+};
+
+// One MP4 file: its beginning and the samples that follow.
+struct File {
+	std::string head;
+	Reading samples;
+	std::uint64_t size = 0;
+	std::int64_t created = 0;  // seconds since 1970
+};
+
+// The GOPs, of one clip and with pictures, as a file.
+std::optional<File> make_file(const ClipFormat &format, std::vector<ClipStore::Gop> gops)
+{
+	mp4::Track track;
+	track.format = format;
+	std::uint64_t bytes = 0;
+	for (const auto &gop : gops) {
+		track.gop_samples.push_back(gop.samples);
+		recorder.store->samples(gop, [&](const ClipStore::Sample &s) { track.samples.push_back({s.size, s.at_us}); });
+		bytes += gop.bytes;
+	}
+	track.end_us = gops.back().end_us;
+	track.created = wall_ms(gops.front().start_us) / 1000;
+	auto head = mp4::file_head(track);
+	if (!head) return std::nullopt;
+	File file;
+	file.size = head->size() + bytes;
+	file.head = std::move(*head);
+	file.created = track.created;
+	file.samples.at = gops.front().begin;
+	file.samples.pin = recorder.store->pin(file.samples.at);
+	file.samples.gops = std::move(gops);
+	return file;
+}
+
+// --- downloads ---
+
+// One MP4 on its way to a browser.
+struct Download : std::enable_shared_from_this<Download> {
+	std::shared_ptr<http::Stream> stream = std::make_shared<http::Stream>();
+	Reading samples;
+	std::uint64_t queued = 0, progress = 0;
+	Clock::time_point progress_at = Clock::now();
 
 	void pump()
 	{
@@ -181,26 +239,111 @@ struct Download : std::enable_shared_from_this<Download> {
 		} else if (now - progress_at > download_patience) {
 			return stream->abort();
 		}
-		while (!finished() && queued - std::min(queued, stream->written()) < download_window) {
-			// The recording was deleted meanwhile.
-			if (!recorder.store || !recorder.store->holds(at)) return stream->abort();
-			auto piece = next();
+		while (!samples.finished() && queued - std::min(queued, stream->written()) < download_window) {
+			if (!samples.possible()) return stream->abort();
+			auto piece = samples.next(download_piece);
 			queued += piece.size();
 			stream->write(std::move(piece));
 		}
-		if (finished()) {
-			pin.reset();
-			return stream->end();
-		}
+		if (samples.finished()) return stream->end();
 		loop::after(10ms, [self = shared_from_this()] { self->pump(); });
 	}
 };
 
-void Recorder::end_downloads()
+// --- saving a crash ---
+
+void list_saved()
+{
+	loop::blocking([] {
+		auto list = saved::list({});
+		loop::post([list = std::move(list)]() mutable { recorder.saved = std::move(list); });
+	});
+}
+
+// The files of one crash on their way to the card, a piece at a time: read on the loop, written on the blocking pool.
+struct Save : std::enable_shared_from_this<Save> {
+	std::string id;
+	std::vector<File> files;
+	std::size_t file = 0;
+	std::unique_ptr<saved::Writer> writer;  // of the blocking pool while it works
+	bool cancelled = false;
+
+	// Runs work, which gives "" or an error, on the blocking pool, then `then` on the loop.
+	void run(std::function<std::string(Save &)> work, void (Save::*then)())
+	{
+		loop::blocking([self = shared_from_this(), work = std::move(work), then] {
+			auto error = work(*self);
+			loop::post([self, error = std::move(error), then] {
+				if (!error.empty()) return self->end(error);
+				if (self->cancelled) return self->end("the recording was deleted");
+				((*self).*then)();
+			});
+		});
+	}
+
+	void start()
+	{
+		std::uint64_t bytes = 0;
+		for (const auto &f : files) bytes += f.size;
+		run([bytes](Save &) { return saved::make_room({}, bytes); }, &Save::begin_file);
+	}
+
+	void begin_file()
+	{
+		if (file == files.size()) return end({});
+		run(
+			[](Save &s) {
+				std::string error;
+				s.writer = saved::Writer::create({}, s.id, s.file + 1, error);
+				return s.writer ? s.writer->write(s.files[s.file].head) : error;
+			},
+			&Save::go_on);
+	}
+
+	void go_on()
+	{
+		auto &samples = files[file].samples;
+		if (samples.finished()) {
+			run(
+				[](Save &s) {
+					auto error = s.writer->commit();
+					s.writer.reset();
+					return error;
+				},
+				&Save::file_done);
+			return;
+		}
+		if (!samples.possible()) return end("the recording was deleted");
+		run([piece = samples.next(save_piece)](Save &s) { return s.writer->write(piece); }, &Save::go_on);
+	}
+
+	void file_done()
+	{
+		file++;
+		begin_file();
+	}
+
+	void end(const std::string &error)
+	{
+		for (auto &f : files) f.samples.pin.reset();
+		if (error.empty()) log::info("recorder: the crash is saved as {}", id);
+		else log::warn("recorder: the crash is not saved{}: {}", file > 0 ? " whole" : "", error);
+		if (recorder.save.get() == this) {
+			recorder.save_error = error;
+			recorder.save.reset();
+		}
+		// The unfinished file is removed off the loop.
+		loop::blocking([self = shared_from_this()] { self->writer.reset(); });
+		list_saved();
+	}
+};
+
+void Recorder::end_readers()
 {
 	for (auto &weak : downloads)
-		if (auto d = weak.lock(); d && !d->finished()) d->stream->abort();
+		if (auto d = weak.lock(); d && !d->samples.finished()) d->stream->abort();
 	downloads.clear();
+	if (save) save->cancelled = true;
 }
 
 // --- recording ---
@@ -281,7 +424,7 @@ void Recorder::apply()
 		return;
 	}
 	leave();
-	end_downloads();
+	end_readers();
 	store.reset();
 	held = false;
 	error.clear();
@@ -314,30 +457,41 @@ std::string status_json()
 	                    : recorder.held            ? "held"
 	                    : recorder.subscribed && Clock::now() - recorder.picture_at < 3s ? "recording"
 	                                                                                      : "waiting";
-	return std::format(R"({{"enabled":{},"held":{},"state":"{}","error":{},"capacity":{},"limit":{},"used":{},"bytes":{},"clips":[{}]}})",
+	std::string saved;
+	for (const auto &r : recorder.saved) {
+		if (recorder.save && r.id == recorder.save->id) continue;  // not whole yet
+		std::string parts;
+		for (auto size : r.parts) parts += (parts.empty() ? "" : ",") + std::to_string(size);
+		if (!saved.empty()) saved += ',';
+		saved += std::format(R"({{"id":"{}","kind":"{}","time":{},"parts":[{}]}})", r.id, r.kind, r.at * 1000, parts);
+	}
+	return std::format(R"({{"enabled":{},"held":{},"state":"{}","error":{},"capacity":{},"limit":{},"used":{},"bytes":{},"clips":[{}],)"
+	                   R"("save_crashes":{},"can_detect":{},"saving":{},"save_error":{},"saved":[{}]}})",
 	                   recorder.settings.enabled, recorder.held, state, api::quote(recorder.error), recorder.full_blocks * mib,
 	                   recorder.store ? recorder.store->blocks() * mib : 0, recorder.store ? recorder.store->allocated() * mib : 0,
-	                   bytes, clips);
+	                   bytes, clips, recorder.settings.save_crashes, screen_watch::available(), recorder.save != nullptr,
+	                   api::quote(recorder.save_error), saved);
 }
 
 struct Change {
-	std::optional<bool> enabled, held, clear;
+	std::optional<bool> enabled, held, clear, save_crashes;
 };
 
 void change(http::Request &req, http::Response &res)
 {
 	Change c;
 	if (glz::read<glz::opts{.error_on_unknown_keys = false}>(c, req.body)) return api::err(res, -1, "invalid arguments");
-	if (c.enabled && *c.enabled != recorder.settings.enabled) {
-		Settings next = recorder.settings;
-		next.enabled = *c.enabled;
+	Settings next = recorder.settings;
+	next.enabled = c.enabled.value_or(next.enabled);
+	next.save_crashes = c.save_crashes.value_or(next.save_crashes);
+	if (next.enabled != recorder.settings.enabled || next.save_crashes != recorder.settings.save_crashes) {
 		if (!save_settings(next)) return api::err(res, -2, "the setting could not be saved");
 		recorder.settings = next;
 		recorder.apply();
 	}
 	if (recorder.settings.enabled) {
 		if (c.clear.value_or(false)) {
-			recorder.end_downloads();
+			recorder.end_readers();
 			recorder.store->clear();
 			recorder.ask_key();
 		}
@@ -358,6 +512,21 @@ std::optional<std::int64_t> number(const http::Request &req, const char *name)
 	return v;
 }
 
+// An MP4 to be saved by the browser, named by its time and what the name ends with.
+void set_file_headers(http::Response &res, std::int64_t at, const std::string &end, std::uint64_t size)
+{
+	std::time_t time = at;
+	std::tm local{};
+	::localtime_r(&time, &local);
+	char name[64];
+	std::strftime(name, sizeof name, "nanokvm-%Y%m%d-%H%M%S", &local);
+	res.content_type = "video/mp4";
+	res.set_header("Content-Disposition", storage::go::format_media_type("attachment", "filename", name + end + ".mp4"));
+	res.set_header("X-Content-Type-Options", "nosniff");
+	res.set_header("Cache-Control", "no-store");
+	res.set_header("Content-Length", std::to_string(size));
+}
+
 // GET /api/stream/recorder/download?clip=ID[&last=SECONDS]: the clip, or its end, from a key picture on.
 void download(http::Request &req, http::Response &res)
 {
@@ -365,42 +534,22 @@ void download(http::Request &req, http::Response &res)
 	auto last = number(req, "last");
 	const auto *clip = id && recorder.store ? recorder.store->clip(static_cast<std::uint64_t>(*id)) : nullptr;
 	if (!clip) return res.text(404, "the recording is no longer there");
-	auto d = std::make_shared<Download>();
+	std::vector<ClipStore::Gop> gops;
 	for (const auto &gop : recorder.store->gops())
-		if (gop.clip == clip->id && gop.samples > 0) d->gops.push_back(gop);
-	if (last && *last > 0 && *last < 1'000'000 && !d->gops.empty()) {
-		std::int64_t from = d->gops.back().end_us - *last * 1'000'000;
-		std::erase_if(d->gops, [from](const auto &gop) { return gop.end_us <= from; });
+		if (gop.clip == clip->id && gop.samples > 0) gops.push_back(gop);
+	if (last && *last > 0 && *last < 1'000'000 && !gops.empty()) {
+		std::int64_t from = gops.back().end_us - *last * 1'000'000;
+		std::erase_if(gops, [from](const auto &gop) { return gop.end_us <= from; });
 	}
-	if (d->gops.empty()) return res.text(404, "the recording is no longer there");
+	if (gops.empty()) return res.text(404, "the recording is no longer there");
 
-	mp4::Track track;
-	track.format = clip->format;
-	std::uint64_t bytes = 0;
-	for (const auto &gop : d->gops) {
-		track.gop_samples.push_back(gop.samples);
-		recorder.store->samples(gop, [&](const ClipStore::Sample &s) { track.samples.push_back({s.size, s.at_us}); });
-		bytes += gop.bytes;
-	}
-	track.end_us = d->gops.back().end_us;
-	track.created = wall_ms(d->gops.front().start_us) / 1000;
-	auto head = mp4::file_head(track);
-	if (!head) return res.text(500, "the recording cannot be written as MP4");
-
-	d->at = d->gops.front().begin;
-	d->pin = recorder.store->pin(d->at);
+	auto file = make_file(clip->format, std::move(gops));
+	if (!file) return res.text(500, "the recording cannot be written as MP4");
+	auto d = std::make_shared<Download>();
+	d->samples = std::move(file->samples);
 	std::erase_if(recorder.downloads, [](const auto &w) { return w.expired(); });
 	recorder.downloads.push_back(d);
-	std::time_t at = track.created;
-	std::tm local{};
-	::localtime_r(&at, &local);
-	char name[64];
-	std::strftime(name, sizeof name, "nanokvm-%Y%m%d-%H%M%S.mp4", &local);
-	res.content_type = "video/mp4";
-	res.set_header("Content-Disposition", storage::go::format_media_type("attachment", "filename", name));
-	res.set_header("X-Content-Type-Options", "nosniff");
-	res.set_header("Cache-Control", "no-store");
-	res.set_header("Content-Length", std::to_string(head->size() + bytes));
+	set_file_headers(res, file->created, "", file->size);
 	res.done = true;
 	if (req.method == "HEAD") return;
 	res.stream = d->stream;
@@ -408,9 +557,75 @@ void download(http::Request &req, http::Response &res)
 		if (auto d = weak.lock()) d->stream->abort();
 	});
 	d->stream->on_close = [session] { auth::leave_session(session); };
-	d->queued = head->size();
-	d->stream->write(std::move(*head));
+	d->queued = file->head.size();
+	d->stream->write(std::move(file->head));
 	loop::after(1ms, [d] { d->pump(); });
+}
+
+// GET /api/stream/recorder/saved/download?id=ID&part=N: a file of a saved crash.
+void download_saved(http::Request &req, http::Response &res)
+{
+	auto part = number(req, "part");
+	std::string id = req.query_value("id");
+	if (!part || !saved::valid_id(id)) return res.text(404, "the recording is no longer there");
+	res.pending = true;
+	auto stream = std::make_shared<http::Stream>();
+	auto revoked = std::make_shared<std::atomic<bool>>(false);
+	auto session = auth::join_session(req, [stream, revoked] {
+		revoked->store(true);
+		stream->abort();
+	});
+	stream->on_close = [session] { auth::leave_session(session); };
+	loop::blocking([request = req.id, head = req.method == "HEAD", headers = res.headers, id, part = *part, stream, revoked, session] {
+		http::Response out;
+		out.headers = headers;
+		std::int64_t size = 0;
+		int fd = saved::open_part({}, id, static_cast<std::size_t>(part), size);
+		if (fd < 0) {
+			out.text(404, "the recording is no longer there");
+		} else {
+			auto dash = id.find('-');
+			std::int64_t at = std::strtoll(id.c_str(), nullptr, 10);
+			set_file_headers(out, at, id.substr(dash) + "-" + std::to_string(part), static_cast<std::uint64_t>(size));
+			out.done = true;
+			if (!head) out.stream = stream;
+		}
+		bool sends = out.stream != nullptr;
+		http::complete(request, std::move(out));
+		if (sends)
+			if (auto e = storage::pump_file(request, stream, revoked, fd, size, id)) log::warn("recorder: download of {}: {}", id, e.text);
+		if (fd >= 0) ::close(fd);
+		// A stream that was never attached never closes.
+		loop::post([stream, session] {
+			if (!stream->wsi_) auth::leave_session(session);
+		});
+	});
+}
+
+struct Deletion {
+	std::string id;
+};
+
+// POST /api/stream/recorder/saved/delete {"id"}
+void delete_saved(http::Request &req, http::Response &res)
+{
+	Deletion d;
+	if (glz::read<glz::opts{.error_on_unknown_keys = false}>(d, req.body) || !saved::valid_id(d.id))
+		return api::err(res, -1, "invalid arguments");
+	if (recorder.save && recorder.save->id == d.id) return api::err(res, -2, "the recording is still being saved");
+	res.pending = true;
+	loop::blocking([request = req.id, headers = res.headers, id = d.id] {
+		auto error = saved::remove({}, id);
+		auto list = saved::list({});
+		loop::post([request, headers, error, list = std::move(list)]() mutable {
+			recorder.saved = std::move(list);
+			http::Response out;
+			out.headers = headers;
+			if (error.empty()) api::send(out, 0, "success", status_json());
+			else api::err(out, -3, error);
+			http::complete(request, std::move(out));
+		});
+	});
 }
 
 } // namespace
@@ -428,6 +643,39 @@ void start()
 	recorder.apply();
 	hdmi::add_keep_capture([] { return recorder.settings.enabled && !recorder.held; });
 	recorder.check();
+	// What a stop during a save left goes, before a save of this run.
+	loop::blocking([] {
+		saved::clean({});
+		list_saved();
+	});
+}
+
+bool saves_crashes() { return recorder.settings.enabled && recorder.settings.save_crashes && !recorder.held; }
+
+std::string save_crash(std::string_view message, Clock::time_point since)
+{
+	if (!saves_crashes() || !recorder.store || recorder.save) return {};
+	std::int64_t at = std::chrono::duration_cast<std::chrono::microseconds>(since.time_since_epoch()).count();
+	auto save = std::make_shared<Save>();
+	save->id = saved::recording_id(wall_ms(at) / 1000, message == "screen.bsod" ? "bsod" : "panic");
+	// A file for each clip: a stop screen often comes in another resolution.
+	const auto &all = recorder.store->gops();
+	for (std::size_t i = 0; i < all.size();) {
+		std::vector<ClipStore::Gop> gops;
+		auto id = all[i].clip;
+		for (; i < all.size() && all[i].clip == id; i++)
+			if (all[i].samples > 0 && all[i].end_us > at - saved_before_us && all[i].start_us < at + saved_after_us) gops.push_back(all[i]);
+		const auto *clip = recorder.store->clip(id);
+		if (gops.empty() || !clip) continue;
+		if (auto file = make_file(clip->format, std::move(gops))) save->files.push_back(std::move(*file));
+	}
+	if (save->files.empty()) {
+		log::warn("recorder: nothing of the crash was recorded");
+		return {};
+	}
+	recorder.save = save;
+	save->start();
+	return save->id;
 }
 
 void give_way()
@@ -439,7 +687,7 @@ void stop()
 {
 	recorder.running = false;
 	recorder.leave();
-	recorder.end_downloads();
+	recorder.end_readers();
 	recorder.store.reset();
 }
 
@@ -452,6 +700,8 @@ void add_routes(http::Router &router)
 	}, admin));
 	router.add("POST", "/api/stream/recorder", auth::guarded(change, admin));
 	router.add("GET", "/api/stream/recorder/download", auth::guarded(download, admin));
+	router.add("GET", "/api/stream/recorder/saved/download", auth::guarded(download_saved, admin));
+	router.add("POST", "/api/stream/recorder/saved/delete", auth::guarded(delete_saved, admin));
 }
 
 } // namespace nkos::video::recorder

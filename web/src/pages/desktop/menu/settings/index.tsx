@@ -440,7 +440,7 @@ export const Settings = ({
   const adminPages: Partial<Record<BuiltinMenuId, ReactNode>> = isAdmin
     ? {
         'video-watermark': <WatermarkPage />,
-        'video-recorder': <RecorderPage />,
+        'video-recorder': <RecorderPage navigate={changeTab} />,
         'host-sound': <SoundPage />,
         'host-input': <InputPage />,
         usb: null,
@@ -486,7 +486,7 @@ export const Settings = ({
         'system-upkeep': null,
         'system-updates': <Updates />,
         'system-health': null,
-        'system-events': <Events />,
+        'system-events': <Events navigate={changeTab} />,
         files: <Files />,
         'system-diagnostics': <Diagnostics />,
         ai: null,

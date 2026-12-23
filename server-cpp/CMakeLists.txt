@@ -323,6 +323,7 @@ add_executable(NanoKVM-Server
   src/video/mp4.cpp
   src/video/parameter_sets.cpp
   src/video/recorder.cpp
+  src/video/saved_recordings.cpp
   src/video/routes.cpp
   src/video/rtsp.cpp
   src/video/screen.cpp

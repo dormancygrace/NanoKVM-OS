@@ -63,6 +63,14 @@ export type RecorderClip = {
   bytes: number;
 };
 
+// A crash saved on the card; parts are the sizes of its files.
+export type SavedCrash = {
+  id: string;
+  kind: 'bsod' | 'panic';
+  time: number;
+  parts: number[];
+};
+
 export type RecorderStatus = {
   enabled: boolean;
   held: boolean;
@@ -74,13 +82,25 @@ export type RecorderStatus = {
   used: number;
   bytes: number;
   clips: RecorderClip[];
+  // Crashes on the screen are saved on the card; can_detect: what recognises
+  // them is installed and on.
+  save_crashes: boolean;
+  can_detect: boolean;
+  saving: boolean;
+  save_error: string;
+  saved: SavedCrash[];
 };
 
 export function getRecorder() {
   return http.request<RecorderStatus>({ method: 'get', url: '/api/stream/recorder' });
 }
 
-export function setRecorder(change: { enabled?: boolean; held?: boolean; clear?: boolean }) {
+export function setRecorder(change: {
+  enabled?: boolean;
+  held?: boolean;
+  clear?: boolean;
+  save_crashes?: boolean;
+}) {
   return http.post<RecorderStatus>('/api/stream/recorder', change);
 }
 
@@ -89,4 +109,14 @@ export function recorderDownloadUrl(clip: number, last: number) {
   const query = new URLSearchParams({ clip: String(clip) });
   if (last > 0) query.set('last', String(last));
   return getBaseUrl('http') + '/api/stream/recorder/download?' + query;
+}
+
+// part counts from 1.
+export function savedCrashUrl(id: string, part: number) {
+  const query = new URLSearchParams({ id, part: String(part) });
+  return getBaseUrl('http') + '/api/stream/recorder/saved/download?' + query;
+}
+
+export function deleteSavedCrash(id: string) {
+  return http.post<RecorderStatus>('/api/stream/recorder/saved/delete', { id });
 }

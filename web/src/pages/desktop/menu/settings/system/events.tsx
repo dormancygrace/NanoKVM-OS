@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Alert, Input, Select } from 'antd';
+import { Alert, Button, Input, Select } from 'antd';
 import { useAtomValue } from 'jotai';
 import { useTranslation } from 'react-i18next';
 
@@ -17,6 +17,8 @@ type Entry = {
   severity: 'info' | 'warning' | 'critical';
   title: string;
   body: string;
+  // The recording saved with a crash (Video > Recorder), or empty.
+  recording?: string;
 };
 
 const tones = { info: 'neutral', warning: 'warning', critical: 'danger' } as const;
@@ -26,7 +28,7 @@ const KINDS = ['power', 'hdmi', 'screen', 'security', 'action', 'settings', 'sys
 
 // System > Event log: what happened to the host and who did what to it, as
 // the server's journal keeps it (server-cpp/src/system/journal.cpp), newest first.
-export const Events = () => {
+export const Events = ({ navigate }: { navigate: (tab: string) => void }) => {
   const { t, i18n } = useTranslation('translation', { keyPrefix: 'settings.events' });
   const timePreferences = useAtomValue(timePreferencesAtom);
   const [entries, setEntries] = useState<Entry[]>();
@@ -120,6 +122,13 @@ export const Events = () => {
               </div>
               {entry.body && (
                 <span className="text-sm break-words whitespace-pre-wrap">{entry.body}</span>
+              )}
+              {entry.recording && (
+                <div>
+                  <Button size="small" onClick={() => navigate('video-recorder')}>
+                    {t('recording')}
+                  </Button>
+                </div>
               )}
             </li>
           ))}

@@ -6,7 +6,6 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/ioctl.h>
-#include <sys/mman.h>
 #include <unistd.h>
 
 namespace {
@@ -19,13 +18,14 @@ const char backlight_power[] = "/sys/class/backlight/backlight/bl_power";
 const char backlight_level[] = "/sys/class/backlight/backlight/brightness";
 const char backlight_most[] = "/sys/class/backlight/backlight/max_brightness";
 
-uint16_t *fb;
+int fb = -1;
 unsigned fb_stride; // in pixels
 
-// What the framebuffer holds, as far as it was written here: only pixels
-// that change are written, so the driver sends the panel no more than that.
-// The framebuffer belongs to the boot screen until the first picture.
-uint16_t shown[face_width * face_height];
+// What the framebuffer holds, as it was written here, in its own layout:
+// only lines that change are written, so the driver sends the panel no more
+// than that. The framebuffer belongs to the boot screen until the first
+// picture.
+uint16_t *frame;
 bool first_frame = true;
 int lit = -1;
 
@@ -58,24 +58,23 @@ bool panel_open(void)
 	if (fd < 0) return false;
 	fb_var_screeninfo var{};
 	fb_fix_screeninfo fix{};
-	void *map = MAP_FAILED;
 	if (ioctl(fd, FBIOGET_VSCREENINFO, &var) == 0 && ioctl(fd, FBIOGET_FSCREENINFO, &fix) == 0 &&
 	    var.xres == fb_width && var.yres == fb_height && var.bits_per_pixel == 16 &&
 	    fix.line_length >= fb_width * 2 && fix.smem_len >= fix.line_length * fb_height)
-		map = mmap(nullptr, fix.smem_len, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
-	close(fd);
-	if (map == MAP_FAILED) {
+		frame = static_cast<uint16_t *>(calloc(fb_height, fix.line_length));
+	if (!frame) {
 		fprintf(stderr, "panel: /dev/fb0 is not the %ux%u RGB565 panel\n", fb_width, fb_height);
+		close(fd);
 		return false;
 	}
-	fb = static_cast<uint16_t *>(map);
+	fb = fd;
 	fb_stride = fix.line_length / 2;
 	return true;
 }
 
 bool panel_write(const uint8_t *run, int len)
 {
-	if (!fb || len < 1) return false;
+	if (fb < 0 || len < 1) return false;
 	if (run[0] != command_mode) return true;
 	// The parameters of other commands are not 0xae or 0xaf as the board
 	// service sends them (0x8d takes 0x10 or 0x14).
@@ -88,17 +87,40 @@ bool panel_write(const uint8_t *run, int len)
 
 void panel_show(const uint16_t *face)
 {
-	if (!fb) return;
+	if (fb < 0) return;
+	int first = fb_height, last = -1;
 	for (int x = 0; x < face_width; ++x) {
-		uint16_t *line = fb + (fb_height - 1 - x) * fb_stride;
+		const int row = fb_height - 1 - x;
+		uint16_t *line = frame + row * fb_stride;
+		bool changed = first_frame;
 		for (int y = 0; y < face_height; ++y) {
 			const uint16_t pixel = face[y * face_width + x];
-			uint16_t &known = shown[y * face_width + x];
-			if (!first_frame && known == pixel) continue;
-			known = line[y] = pixel;
+			if (line[y] == pixel) continue;
+			line[y] = pixel;
+			changed = true;
 		}
+		if (!changed) continue;
+		if (row < first) first = row;
+		if (row > last) last = row;
 	}
 	first_frame = false;
+	if (last < 0) return;
+	// The lines that changed go to the framebuffer in one write, and the
+	// flush waits until the driver has sent them: the panel never gets a
+	// picture half drawn, and the next one is not drawn while this one is
+	// still on its way.
+	const size_t line_bytes = fb_stride * sizeof(*frame);
+	const ssize_t length = ssize_t((last - first + 1) * line_bytes);
+	static bool failed;
+	if (pwrite(fb, frame + first * fb_stride, size_t(length), off_t(first * line_bytes)) != length) {
+		if (!failed) perror("panel: /dev/fb0");
+		failed = true;
+		// As a whole, the next time.
+		first_frame = true;
+		return;
+	}
+	failed = false;
+	fsync(fb);
 }
 
 void panel_brightness(int percent)

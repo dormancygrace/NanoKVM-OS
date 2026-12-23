@@ -13,6 +13,7 @@ respawn_max=0
 
 depend() {
     need net
+    provide nanokvm-app # what the RustDesk service needs
     after nkos-watchdog nkos-usb nkos-video
 }
 

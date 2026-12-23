@@ -55,7 +55,7 @@ jobs:
           all='^\.github/workflows/ci[.]yml$'
           changed() { grep -zqP "$all|$1" "$files" && echo true || echo false; }
           {
-            echo "pro=$(changed '^soc/ax630c/|^soc/sg2002/(llvm/(release|fetch$)|support/|modules/aic8800/|rootfs/|scripts/|tpu/models/|tpu/helpers/ocr-script[.]hpp$|sources[.]lock)|^platform/|^server-cpp/|^web/|^firmware/(alpine|services|probes/edid120)/|^kvmapp/(system/|zeroclaw/instructions[.]md$)|^[.]github/actions/(firmware-runner|llvm-fetch)/|^scripts/(check-upstream|build-serial-console-disk)[.]py$')"
+            echo "pro=$(changed '^soc/ax630c/|^soc/sg2002/(llvm/(release|fetch$)|support/|modules/aic8800/|rootfs/|scripts/|tpu/models/|tpu/helpers/ocr-script[.]hpp$|sources[.]lock)|^platform/|^server-cpp/|^web/|^firmware/(alpine|services|probes/edid120)/|^kvmapp/(system/|zeroclaw/instructions[.]md$)|^addons/(rustdesk/|host-sensors/addon[.]json$)|^[.]github/actions/(firmware-runner|llvm-fetch)/|^scripts/(check-upstream|build-serial-console-disk)[.]py$')"
             echo "web=$(changed '^web/|^\.nvmrc$')"
             echo "rustdesk=$(changed '^addons/rustdesk/')"
             echo "assembly=$(changed '^soc/sg2002/(cpu/go-crypto-c906|crypto/openssl-c906)/|^addons/rustdesk/src/(poly1305|salsa20)_c906[.]S$|^soc/sg2002/kernel/[0-9]+-crypto-')"
@@ -92,6 +92,13 @@ jobs:
             echo "C906_ROOT=$RUNNER_TEMP/llvm/c906/tool"
           } >> "$GITHUB_ENV"
       - uses: ./.github/actions/llvm-fetch
+      # rustup reads addons/rustdesk/rust-toolchain.toml.
+      - name: Rust
+        run: |
+          if ! command -v rustup > /dev/null; then
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none
+            echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          fi
       - name: Build and verify the Pro installer
         run: |
           source firmware/alpine/release.env

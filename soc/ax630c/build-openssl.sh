@@ -30,3 +30,4 @@ for lib in libcrypto.so.3 libssl.so.3; do
     test -s "$lib.alpine"
     diff -u "$lib.alpine" "$lib.pro"
 done
+test -x apps/openssl

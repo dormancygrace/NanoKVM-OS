@@ -77,22 +77,46 @@ printf '%s\n' "$alpine_repo/main" \
 # for the USB network's DHCP and DNS; openresolv, which keeps the DNS servers
 # of each source (DHCP, DHCPv6, manual) apart as on the SG2002; tzdata for
 # the time zone setting.
-chroot "$r" /sbin/apk --no-cache add "${image_packages[@]}"
+# The base set of the SG2002 comes from its recipes, so that a package added
+# there is not forgotten here.
+base_packages=()
+for p in $(sed -n 's/^depends="\(.*\)"$/\1/p' "$repo"/firmware/alpine/packages/nanokvm-{release,base}/APKBUILD); do
+    case ${p%%[<>=]*} in
+        !*) ;;
+        nanokvm-exfatprogs1) base_packages+=(exfatprogs) ;;
+        # Installed below.
+        nanokvm-openssl3 | nanokvm-zlib | nanokvm-rustdesk | nanokvm-host-sensors) ;;
+        # Files of the image, or the Pro has its own.
+        nanokvm | nanokvm-app-helpers | nanokvm-ipmi-server | nanokvm-base | nanokvm-keys | nanokvm-web | \
+        nanokvm-kernel | nanokvm-kmod | nanokvm-firmware | nanokvm-bootloader | nanokvm-musl | nanokvm-tpu | \
+        nanokvm-model-screen) ;;
+        nanokvm*) echo "Decide what the Pro does for ${p%%[<>=]*} of the SG2002" >&2; exit 1 ;;
+        *) base_packages+=("${p%%[<>=]*}") ;;
+    esac
+done
+[ ${#base_packages[@]} -gt 20 ]
+chroot "$r" /sbin/apk --no-cache add "${image_packages[@]}" "${base_packages[@]}"
+# The network services are there: the server does not install them again.
+mkdir -p "$r/etc/kvm"
+: > "$r/etc/kvm/base-packages"
 # Let apk replace the distribution library and track the new owner.
 # Only locally built packages are installed offline without signatures.
+install_local() { # PAYLOAD NAME VERSION LICENSE DESCRIPTION [mkpkg option...]
+    apk.static mkpkg -I "name:$2" -I "version:$3" -I arch:aarch64 -I "license:$4" -I "description:$5" "${@:6}" \
+        -F "$1" -o "$r/tmp/$2.apk"
+    chroot "$r" /sbin/apk --no-network --repositories-file /dev/null --allow-untrusted add "/tmp/$2.apk"
+    rm "$r/tmp/$2.apk"
+}
 zver=$(awk '$2 == "ZLIBNG_VERSION" {gsub(/"/, "", $3); print $3}' "$server/zlib/zlib.h")
 test -n "$zver"
 payload="$r/tmp/nkos-zlib"
 install -Dm755 "$server/zlib/libz.so.1" "$payload/usr/lib/libz.so.1"
 llvm-strip "$payload/usr/lib/libz.so.1"
 install -Dm644 "$server/zlib-src/LICENSE.md" "$payload/usr/share/licenses/nanokvm-zlib/LICENSE.md"
-apk.static mkpkg -I name:nanokvm-zlib -I "version:$zver-r0" -I arch:aarch64 -I license:Zlib \
-    -I "description:zlib-ng for NanoKVM Pro" -I "depends:so:libc.musl-aarch64.so.1" \
-    -I "provides:zlib=1.3.2-r100 so:libz.so.1=1.3.2" -I replaces:zlib \
-    -F "$payload" -o "$r/tmp/nanokvm-zlib.apk"
-chroot "$r" /sbin/apk --no-network --repositories-file /dev/null --allow-untrusted add /tmp/nanokvm-zlib.apk
+install_local "$payload" nanokvm-zlib "$zver-r0" Zlib "zlib-ng for NanoKVM Pro" \
+    -I "depends:so:libc.musl-aarch64.so.1" -I "provides:zlib=1.3.2-r100 so:libz.so.1=1.3.2" -I replaces:zlib
 cmp "$payload/usr/lib/libz.so.1" "$r/usr/lib/libz.so.1"
-rm -rf "$payload" "$r/tmp/nanokvm-zlib.apk"
+rm -rf "$payload"
 # Preserve Alpine's TLS configuration. Refuse to displace a newer package.
 ssl=$server/openssl
 ver=$(awk -F= '/^(MAJOR|MINOR|PATCH)=/ {v[$1]=$2} END {print v["MAJOR"] "." v["MINOR"] "." v["PATCH"]}' "$ssl/VERSION.dat")
@@ -108,17 +132,31 @@ cp "$r"/etc/ssl/{ct_log_list,openssl}.cnf{,.dist} "$payload/etc/ssl/"
 install -m755 "$ssl"/lib{crypto,ssl}.so.3 "$payload/usr/lib/"
 install -m755 "$ssl"/engines/{afalg,capi,loader_attic,padlock}.so "$payload/usr/lib/engines-3/"
 install -Dm755 "$ssl/providers/legacy.so" "$payload/usr/lib/ossl-modules/legacy.so"
+install -Dm755 "$ssl/apps/openssl" "$payload/usr/bin/openssl"
 install -Dm644 "$ssl/LICENSE.txt" "$payload/usr/share/licenses/nanokvm-openssl/LICENSE.txt"
-llvm-strip --strip-unneeded "$payload"/usr/lib/{*.so.3,*/*.so}
-apk.static mkpkg -I name:nanokvm-openssl -I "version:$ver-r0" -I arch:aarch64 -I license:Apache-2.0 \
-    -I "description:OpenSSL for NanoKVM Pro" -I "depends:so:libc.musl-aarch64.so.1" \
-    -I "provides:libcrypto3=$ver-r0 libssl3=$ver-r0 so:libcrypto.so.3=3 so:libssl.so.3=3" \
-    -I "replaces:libcrypto3 libssl3" -F "$payload" -o "$r/tmp/nanokvm-openssl.apk"
-chroot "$r" /sbin/apk --no-network --repositories-file /dev/null --allow-untrusted add /tmp/nanokvm-openssl.apk
+llvm-strip --strip-unneeded "$payload"/usr/{bin/openssl,lib/*.so.3,lib/*/*.so}
+install_local "$payload" nanokvm-openssl "$ver-r0" Apache-2.0 "OpenSSL for NanoKVM Pro" \
+    -I "depends:so:libc.musl-aarch64.so.1" -I "replaces:openssl libcrypto3 libssl3" \
+    -I "provides:openssl=$ver-r0 libcrypto3=$ver-r0 libssl3=$ver-r0 so:libcrypto.so.3=3 so:libssl.so.3=3 cmd:openssl=$ver-r0"
 for lib in libcrypto.so.3 libssl.so.3; do
     cmp "$payload/usr/lib/$lib" "$r/usr/lib/$lib"
 done
-rm -rf "$payload" "$r/tmp/nanokvm-openssl.apk"
+rm -rf "$payload"
+# One provider owns OpenSSL, as on the SG2002: ours, built for these cores.
+! grep -qxE 'P:(openssl|libcrypto3|libssl3)' "$r/lib/apk/db/installed" ||
+    { echo "rootfs: Alpine's OpenSSL is installed" >&2; exit 1; }
+# RustDesk, and the agents for the managed computer. Both stay off until they
+# are switched on. Their packages take effect here without the versions of the
+# server that the SG2002's ones ask for: the image is built as one set.
+cp -r "$server/rustdesk" "$r/tmp/payload"
+rustdesk=$repo/firmware/alpine/packages/nanokvm-rustdesk/nanokvm-rustdesk
+install_local "$r/tmp/payload" nanokvm-rustdesk "$(cat "$server/rustdesk.version")" AGPL-3.0-only \
+    "RustDesk HDMI and USB HID endpoint for NanoKVM OS" -I depends:openrc --script "pre-deinstall:$rustdesk.pre-deinstall"
+rm -rf "$r/tmp/payload"
+cp -r "$server/host-sensors" "$r/tmp/payload"
+install_local "$r/tmp/payload" nanokvm-host-sensors "$(cat "$server/host-sensors.version")" \
+    "$(jq -r .license "$repo/addons/host-sensors/addon.json")" "$(jq -r .description "$repo/addons/host-sensors/addon.json")"
+rm -rf "$r/tmp/payload"
 
 # root's password where no stock system provides one (the full eMMC image):
 # "root", as on the SG2002 system. On the stock partition /init replaces it.

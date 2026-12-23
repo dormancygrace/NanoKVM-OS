@@ -3,7 +3,7 @@ on: { push: { branches: [claude/scratch-window] } }
 permissions: { contents: write, actions: read }
 jobs:
   server:
-    strategy: { fail-fast: false, matrix: { os: [windows-2022, windows-2025] } }
+    strategy: { fail-fast: false, matrix: { os: [windows-2022] } }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     steps:
@@ -11,36 +11,17 @@ jobs:
         with: { ref: claude/computer-agent, persist-credentials: true }
       - shell: pwsh
         run: Get-ComputerInfo OsName, OsVersion, OsBuildNumber, WindowsInstallationType | Format-List; (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\NET Framework Setup\NDP\v4\Full').Version
-      - uses: actions/download-artifact@v8
-        with: { name: windows-setup, path: '${{ runner.temp }}/setup', run-id: 51419573386, github-token: '${{ github.token }}' }
-      - name: Driver
-        if: always()
-        shell: pwsh
-        run: |
-          $o = "$env:RUNNER_TEMP/driver.txt"
-          $p = Start-Process "$env:RUNNER_TEMP/setup/setup.exe" 'install','--yes' -PassThru -NoNewWindow -RedirectStandardOutput $o
-          if (-not $p.WaitForExit(90000)) {
-            "still running after 90 s"
-            Get-Process | Where-Object { $_.MainWindowTitle -or $_.Name -match 'pawn|nanokvm|setup' } | Format-Table Id, Name, MainWindowTitle -AutoSize
-            Get-CimInstance Win32_Process | Where-Object Name -match 'pawn|nanokvm|setup' | Format-List ProcessId, ParentProcessId, CommandLine
-            Add-Type -AssemblyName System.Windows.Forms, System.Drawing
-            $b = New-Object Drawing.Bitmap 1024, 768; [Drawing.Graphics]::FromImage($b).CopyFromScreen(0, 0, 0, 0, $b.Size)
-            mkdir "$env:RUNNER_TEMP/pictures" -Force | Out-Null; $b.Save("$env:RUNNER_TEMP/pictures/screen.png")
-            Get-Process | Where-Object Name -match 'pawn' | Stop-Process -Force; $p.WaitForExit(20000)
-          }
-          "install with the driver: exit $($p.ExitCode)"; Get-Content $o
-          Start-Sleep 5
-          Get-CimInstance Win32_SystemDriver | Where-Object Name -match 'pawn' | Format-List Name, State, Status, PathName
-          Get-ScheduledTask 'NanoKVM*' | Format-Table TaskName, State
-          Get-WinEvent -LogName System -MaxEvents 200 | Where-Object Message -match 'pawn' | Select-Object -First 5 | Format-List TimeCreated, Message
-          Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\PawnIO' | Format-List DisplayName, DisplayVersion
-          Get-Content "$env:ProgramData\NanoKVM\nanokvm-sensors.log" -Tail 8
-          $p = Start-Process "$env:RUNNER_TEMP/setup/setup.exe" 'uninstall' -Wait -PassThru -NoNewWindow
       - name: Agent tests
-        if: always()
         shell: bash
         working-directory: addons/host-sensors/agent
         run: |
           ./prepare.sh; cargo test --locked --no-run
-          for i in 1 2 3; do echo "round $i"; cargo test --locked shell_echoes -- --nocapture 2>&1 | tail -5; done
-          for i in 1 2; do echo "all $i"; cargo test --locked -- --test-threads=2 2>&1 | grep -E 'FAILED|test result|panicked|took|wrote' ; done
+          exe=$(ls target/debug/deps/nanokvm_agent-*.exe | head -1); echo "$exe"; nproc
+          one() { local a=$(date +%s%3N); "$exe" --exact "$1" >/tmp/o 2>&1; echo "$? $(( $(date +%s%3N) - a )) ms $1"; }
+          "$exe" --list | sed -n 's/: test$//p' | tr -d '\r' > /tmp/list; wc -l /tmp/list
+          while read -r t; do one "$t"; done < /tmp/list | sort -k2 -n -r | head -15
+          for n in 1 2 4; do for i in 1 2; do echo "threads $n"; "$exe" --test-threads=$n 2>&1 | grep -E 'FAILED|test result|took|wrote' || true; done; done
+          for t in terminal session clipboard; do echo "only $t"; "$exe" "$t" --test-threads=2 2>&1 | grep -E 'FAILED|test result|took|wrote' || true; done
+          echo "without terminal"; "$exe" --skip terminal --test-threads=2 2>&1 | grep -E 'FAILED|test result|took|wrote' || true
+          ( "$exe" --test-threads=2 > /tmp/all 2>&1 & )
+          powershell -c '1..6 | % { Get-Counter "\Process(*)\% Processor Time" -ErrorAction SilentlyContinue | % CounterSamples | sort CookedValue -Descending | select -First 7 | % { "$($_.InstanceName) $([int]$_.CookedValue)" }; "--" }'

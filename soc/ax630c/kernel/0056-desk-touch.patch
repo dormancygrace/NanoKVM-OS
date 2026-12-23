@@ -1,9 +1,10 @@
-Subject: [PATCH] arm64: axera: wire the Desk CST8xxT first contact to evdev
+Subject: [PATCH] arm64: axera: wire the Desk CST8xxT contacts to evdev
 
-The Desk reports a gesture, contact count and first point at register
-one as on CST816x. Use only the first contact for local wake-up.
-Leave reset and interrupt handling inactive until an input consumer
-opens the device. No controller firmware operations.
+The Desk reports a gesture, a contact count and two six-byte contact
+entries from register zero. Report both contacts as multi-touch slots;
+the first one stays on BTN_TOUCH and the single-touch axes for local
+wake-up. Leave reset and interrupt handling inactive until an input
+consumer opens the device. No controller firmware operations.
 
 diff --git a/arch/arm64/boot/dts/axera/ax630c-nanokvm-pro.dts b/arch/arm64/boot/dts/axera/ax630c-nanokvm-pro.dts
 --- a/arch/arm64/boot/dts/axera/ax630c-nanokvm-pro.dts
@@ -31,10 +32,11 @@ diff --git a/arch/arm64/boot/dts/axera/ax630c-nanokvm-pro.dts b/arch/arm64/boot/
 diff --git a/drivers/input/touchscreen/hynitron-cst816x.c b/drivers/input/touchscreen/hynitron-cst816x.c
 --- a/drivers/input/touchscreen/hynitron-cst816x.c
 +++ b/drivers/input/touchscreen/hynitron-cst816x.c
-@@ -11,9 +11,11 @@
+@@ -11,13 +11,21 @@
  #include <linux/gpio/consumer.h>
  #include <linux/i2c.h>
  #include <linux/input.h>
++#include <linux/input/mt.h>
 +#include <linux/input/touchscreen.h>
  #include <linux/unaligned.h>
  #include <linux/interrupt.h>
@@ -43,7 +45,43 @@ diff --git a/drivers/input/touchscreen/hynitron-cst816x.c b/drivers/input/touchs
  
  #define CST816X_RD_REG		0x01
  #define CST816X_NUM_KEYS	5
-@@ -127,7 +129,35 @@
+ 
++#define CST8XXT_RD_REG		0x00
++#define CST8XXT_MAX_CONTACTS	2
++#define CST8XXT_EVENT_UP	1
++#define CST8XXT_EVENT_NONE	3
++
+ struct cst816x_touch {
+ 	u8 gest;
+ 	u8 active;
+@@ -25,10 +33,26 @@
+ 	u16 abs_y;
+ } __packed;
+ 
++struct cst8xxt_point {
++	u8 xh;		/* event in bits 7:6, X in bits 3:0 */
++	u8 xl;
++	u8 yh;		/* contact number in bits 7:4, Y in bits 3:0 */
++	u8 yl;
++	u8 unused[2];
++} __packed;
++
++struct cst8xxt_report {
++	u8 unused;
++	u8 gest;
++	u8 count;
++	struct cst8xxt_point point[CST8XXT_MAX_CONTACTS];
++} __packed;
++
+ struct cst816x_priv {
+ 	struct i2c_client *client;
+ 	struct gpio_desc *reset;
+ 	struct input_dev *input;
++	struct touchscreen_properties prop;
+ 	unsigned int keycode[CST816X_NUM_KEYS];
+ 	unsigned int keycodemax;
+ };
+@@ -127,7 +151,35 @@
  	return true;
  }
  
@@ -71,35 +109,77 @@ diff --git a/drivers/input/touchscreen/hynitron-cst816x.c b/drivers/input/touchs
 +
 +	disable_irq(priv->client->irq);
 +	/* Reset can discard the release of a contact held across close. */
-+	input_report_key(input, BTN_TOUCH, 0);
++	input_mt_sync_frame(input);
 +	input_sync(input);
 +	gpiod_set_value_cansleep(priv->reset, 1);
 +}
 +
-+static int cst816x_prepare_input(struct cst816x_priv *priv)
++static int cst816x_prepare_input(struct cst816x_priv *priv, bool desk)
  {
  	priv->input = devm_input_allocate_device(&priv->client->dev);
  	if (!priv->input)
-@@ -154,7 +184,8 @@
+@@ -154,7 +206,17 @@
  		input_set_capability(priv->input, EV_KEY, priv->keycode[i]);
  	}
  
 -	return input_register_device(priv->input);
-+	touchscreen_parse_properties(priv->input, false, NULL);
-+	return 0;
++	if (!desk) {
++		touchscreen_parse_properties(priv->input, false, NULL);
++		return 0;
++	}
++
++	input_set_abs_params(priv->input, ABS_MT_POSITION_X, 0, 240, 0, 0);
++	input_set_abs_params(priv->input, ABS_MT_POSITION_Y, 0, 240, 0, 0);
++	touchscreen_parse_properties(priv->input, true, &priv->prop);
++	/* The first contact stays on BTN_TOUCH, ABS_X and ABS_Y. */
++	return input_mt_init_slots(priv->input, CST8XXT_MAX_CONTACTS,
++				   INPUT_MT_DIRECT | INPUT_MT_DROP_UNUSED);
  }
  
  static void cst816x_reset(struct cst816x_priv *priv)
-@@ -181,7 +212,7 @@
+@@ -181,8 +243,40 @@
  				 priv->keycode[cst816x_gest_idx(tch.gest)],
  				 tch.active);
  
 -	input_report_key(priv->input, BTN_TOUCH, tch.active);
 +	input_report_key(priv->input, BTN_TOUCH, !!tch.active);
++
++	input_sync(priv->input);
++
++	return IRQ_HANDLED;
++}
++
++static irqreturn_t cst8xxt_irq_cb(int irq, void *cookie)
++{
++	struct cst816x_priv *priv = cookie;
++	struct cst8xxt_report report;
++
++	if (cst816x_i2c_read_register(priv, CST8XXT_RD_REG, &report, sizeof(report)))
++		return IRQ_HANDLED;
++
++	/* An unused entry holds filler: no valid event or contact number. */
++	for (int i = 0; (report.count & 0x0f) && i < CST8XXT_MAX_CONTACTS; i++) {
++		const struct cst8xxt_point *point = &report.point[i];
++		unsigned int event = point->xh >> 6;
++		unsigned int id = point->yh >> 4;
++
++		if (id >= CST8XXT_MAX_CONTACTS || event == CST8XXT_EVENT_UP ||
++		    event == CST8XXT_EVENT_NONE)
++			continue;
++
++		input_mt_slot(priv->input, id);
++		input_mt_report_slot_state(priv->input, MT_TOOL_FINGER, true);
++		touchscreen_report_pos(priv->input, &priv->prop,
++				       (point->xh & 0x0f) << 8 | point->xl,
++				       (point->yh & 0x0f) << 8 | point->yl, true);
++	}
  
++	/* Releases the contacts this report does not hold. */
++	input_mt_sync_frame(priv->input);
  	input_sync(priv->input);
  
-@@ -191,6 +222,7 @@
+ 	return IRQ_HANDLED;
+@@ -191,6 +285,7 @@
  static int cst816x_probe(struct i2c_client *client)
  {
  	struct device *dev = &client->dev;
@@ -107,7 +187,7 @@ diff --git a/drivers/input/touchscreen/hynitron-cst816x.c b/drivers/input/touchs
  	struct cst816x_priv *priv;
  	int error;
  
-@@ -200,29 +232,46 @@
+@@ -200,29 +295,46 @@
  
  	priv->client = client;
  
@@ -126,7 +206,7 @@ diff --git a/drivers/input/touchscreen/hynitron-cst816x.c b/drivers/input/touchs
  		dev_warn(dev, "no gestures found in dt\n");
  
 -	error = cst816x_register_input(priv);
-+	error = cst816x_prepare_input(priv);
++	error = cst816x_prepare_input(priv, desk);
  	if (error)
  		return dev_err_probe(dev, error, "input register failed\n");
  
@@ -148,7 +228,7 @@ diff --git a/drivers/input/touchscreen/hynitron-cst816x.c b/drivers/input/touchs
 +
  	error = devm_request_threaded_irq(dev, client->irq,
 -					  NULL, cst816x_irq_cb, IRQF_ONESHOT,
-+					  NULL, cst816x_irq_cb,
++					  NULL, desk ? cst8xxt_irq_cb : cst816x_irq_cb,
 +					  IRQF_ONESHOT | (desk ? IRQF_NO_AUTOEN | IRQF_TRIGGER_FALLING : 0),
  					  dev_driver_string(dev), priv);
  	if (error)
@@ -159,7 +239,7 @@ diff --git a/drivers/input/touchscreen/hynitron-cst816x.c b/drivers/input/touchs
  }
  
  static const struct i2c_device_id cst816x_id[] = {
-@@ -233,6 +282,7 @@
+@@ -233,6 +345,7 @@
  
  static const struct of_device_id cst816x_of_match[] = {
  	{ .compatible = "hynitron,cst816s", },

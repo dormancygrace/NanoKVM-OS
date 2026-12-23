@@ -20,6 +20,7 @@ import { getEncoderCodec } from '@/lib/encoder';
 import { http } from '@/lib/http';
 import { formatVersion } from '@/lib/version';
 import {
+  captureOffAtom,
   captureReadyAtom,
   isHdmiEnabledAtom,
   videoModeAtom,
@@ -183,6 +184,7 @@ export const Dashboard = ({
   const [extraFailed, setExtraFailed] = useState(false);
   const enabled = useAtomValue(isHdmiEnabledAtom);
   const ready = useAtomValue(captureReadyAtom);
+  const off = useAtomValue(captureOffAtom);
   const mode = useAtomValue(videoModeAtom);
   const sessions = useAtomValue(videoSessionCountAtom);
   const outputWidth = mode === 'mjpeg' ? video?.mjpegOutputWidth : video?.videoOutputWidth;
@@ -526,8 +528,9 @@ export const Dashboard = ({
           admin ? 'device' : undefined
         )}
         {/* A panel shows what is in use: with the capture switched off there
-            is no video to describe. */}
-        {(!ready || enabled) &&
+            is no video to describe (nor while the device has not answered
+            and it was off the last time). */}
+        {!off &&
           section(
             t('videoSettings.title'),
             <dl className="text-sm">

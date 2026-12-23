@@ -66,8 +66,9 @@ const Tile = ({ sensor, host }: { sensor: HostSensor; host: string }) => {
   );
 };
 
-// The tiles in even rows, as many a row as the card's width takes. Old
-// readings stay, dimmed: the last known state of a computer that went silent.
+// The tiles in even rows, as many a row as the card's width takes, all of one
+// height: the tallest's. Old readings stay, dimmed: the last known state of a
+// computer that went silent.
 const Tiles = ({
   sensors,
   host,
@@ -91,7 +92,7 @@ const Tiles = ({
   return (
     <dl
       ref={list}
-      className={clsx('m-0 grid gap-2', dimmed && 'opacity-60')}
+      className={clsx('m-0 grid auto-rows-fr gap-2', dimmed && 'opacity-60')}
       style={{
         gridTemplateColumns: `repeat(${tileColumns(sensors.length, width)}, minmax(0, 1fr))`
       }}

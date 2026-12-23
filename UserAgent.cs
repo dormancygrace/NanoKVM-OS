@@ -1,4 +1,4 @@
-// The part of NanoKVM Agent that runs in the signed-in user's session: the
+// The part of NanoKVM OS Agent that runs in the signed-in user's session: the
 // program nanokvm-agent.exe (addons/host-sensors/agent), which this setup
 // carries, installs and starts. It owns the USB link to the NanoKVM, and it
 // takes the sensor reports from this program over a named pipe.
@@ -18,7 +18,9 @@ namespace NanoKvmSensors
 {
     internal static partial class Program
     {
-        private const string UserTaskName = "NanoKVM Agent";
+        private const string UserTaskName = "NanoKVM OS Agent";
+        // The task of the builds before the program had this name.
+        private const string FormerUserTaskName = "NanoKVM Agent";
         private const string UserAgentName = "nanokvm-agent";
 
         // The pipe with the last report. Each connection gets that report
@@ -76,7 +78,7 @@ namespace NanoKvmSensors
                     catch (Exception e)
                     {
                         // Another program has a pipe of this name.
-                        if (said != e.Message) Log("the pipe for NanoKVM Agent: " + e.Message);
+                        if (said != e.Message) Log("the pipe for NanoKVM OS Agent: " + e.Message);
                         said = e.Message;
                         Thread.Sleep(30000);
                     }
@@ -143,7 +145,12 @@ namespace NanoKvmSensors
         // its session with the NanoKVM; what is left after that is ended.
         private static void StopUserAgent()
         {
-            if (File.Exists(UserAgentPath())) Schtasks("/End /TN \"" + UserTaskName + "\"", true);
+            if (File.Exists(UserAgentPath()))
+            {
+                Schtasks("/End /TN \"" + UserTaskName + "\"", true);
+                Schtasks("/End /TN \"" + FormerUserTaskName + "\"", true);
+            }
+            Schtasks("/Delete /F /TN \"" + FormerUserTaskName + "\"", true);
             EndPrograms(UserAgentName, UserAgentPath());
             // Its question whether to allow a NanoKVM is this program's
             // window. The sensors, the same program, are ended before.

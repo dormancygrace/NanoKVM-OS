@@ -1,4 +1,4 @@
-// The setup and the sensors part of NanoKVM Agent for Windows. The program
+// The setup and the sensors part of NanoKVM OS Agent for Windows. The program
 // nanokvm-agent.exe, which it installs, serves the clipboard, files and a
 // terminal in the user's session: see UserAgent.cs. The window is in
 // SetupWindow.cs. This program reads this computer's sensors (temperatures,
@@ -96,10 +96,10 @@ namespace NanoKvmSensors
         }
 
         private const string Usage =
-@"NanoKVM Agent: setup, and the part that sends this computer's sensors to the
+@"NanoKVM OS Agent: setup, and the part that sends this computer's sensors to the
 NanoKVM plugged into it.
 
-On the NanoKVM's helper disk this program is NanoKVM-Agent-Setup-Windows.exe.
+On the NanoKVM's helper disk this program is NanoKVM-OS-Agent-Setup-Windows.exe.
 
   (no arguments, a double click)  a window that installs the agent, updates an
                                 older installed one, or removes it
@@ -131,7 +131,7 @@ Options:
 Without --serial or --network each report goes through the user's part when
 that is connected to the NanoKVM, to the serial port when the NanoKVM has one,
 and to the USB network otherwise. The NanoKVM takes one of the three:
-Settings > Computer > NanoKVM Agent.
+Settings > Computer > NanoKVM OS Agent.
 
 Processor and board sensors need administrator rights and the PawnIO driver
 (https://pawnio.eu, GPL-2.0; its installer is inside this program). Without
@@ -736,7 +736,7 @@ them the report is marked as limited.";
                     if (pipe.HasReader)
                     {
                         Close();
-                        State("NanoKVM Agent takes the reports");
+                        State("NanoKVM OS Agent takes the reports");
                         return;
                     }
                 }

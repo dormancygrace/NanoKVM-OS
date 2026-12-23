@@ -61,6 +61,9 @@ struct Host {
 	void (*language)(int language);
 	// False when the restart could not be asked for.
 	bool (*reboot)();
+	// Whether the knob's button is down and everything it did has reached the
+	// menu: a hold counts only then, as a release may be on its way.
+	bool (*knob_held)();
 	// Fills side x side modules (1 is dark) and returns the side, 0 on failure.
 	int (*qr)(const char *text, uint8_t *modules);
 	// The server's part. These take their time: the frame that says so is
@@ -73,14 +76,16 @@ struct Host {
 class Menu {
 public:
 	Menu(const Host &host, const Settings &settings);
-	// The knob, in the order it happened; `now` is a monotonic time in ms.
+	// The knob, in the order it happened; `now` is the monotonic time in ms
+	// at which it happened, not the one at which it was read.
 	void turn(int steps, uint64_t now);
 	void button(bool down, uint64_t now);
 	// The input was lost (an event dropped, the knob switched off or gone):
 	// what was held is let go without acting, and only a fresh press counts.
 	void cancel();
-	// Draws the frame. Returns in how many ms the next one is due if nothing
-	// happens before.
+	// Draws the frame. `now` is no later than the time up to which the knob's
+	// events were all passed in: a hold is measured against it. Returns in
+	// how many ms the next frame is due if nothing happens before.
 	int draw(Canvas &canvas, const Status &status, uint64_t now);
 	bool at_home() const { return screen_ == HOME; }
 	// Back to the status, as after a sleep.

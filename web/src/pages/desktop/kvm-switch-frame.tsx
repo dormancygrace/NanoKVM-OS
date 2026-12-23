@@ -23,7 +23,12 @@ export const KvmSwitchFrame = () => {
     setConfirming(n);
     try {
       const rsp = await confirmKvmChannel(n, id);
-      if (rsp.code === 0) setStatus((previous) => ({ ports: previous?.ports, ...rsp.data }));
+      if (rsp.code === 0)
+        setStatus((previous) => ({
+          ports: previous?.ports,
+          outputs: previous?.outputs,
+          ...rsp.data
+        }));
       else void message.error(rsp.msg || t('settings.kvmSwitch.failed'));
     } catch {
       void message.error(t('settings.kvmSwitch.failed'));

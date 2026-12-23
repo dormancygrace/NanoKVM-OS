@@ -319,14 +319,22 @@ struct Lane::State {
 
 namespace {
 
+// A report of command_keys(). mutex: it is either written or given up, never written after it was given up.
+struct Command {
+	std::mutex mutex;
+	bool abandoned = false;
+	std::promise<std::string> written;
+};
+
 struct Job {
-	enum Kind { report, media, close_lane, release_all, open, close_devices, open_retry, hold, forget } kind;
+	enum Kind { report, media, command, close_lane, release_all, open, close_devices, open_retry, hold, forget } kind;
 	std::shared_ptr<Lane::State> lane;
 	Report data;
 	std::function<void(bool ok)> done;  // close_devices, open_retry, release_all: on the writer thread
 	Functions which{true, true, true};   // release_all: the devices to release
 	bool global = true;                  // release_all: everything, the media and system keys too
 	std::uint64_t epoch = 0;             // report, media: the barrier count when it was queued
+	std::shared_ptr<Command> command_report;  // command
 };
 
 class Writer {
@@ -464,6 +472,7 @@ private:
 				break;
 			}
 			case Job::close_lane: close_lane(*job.lane); break;
+			case Job::command: command(*job.command_report, job.data.data); break;
 			case Job::report:
 				retry_owed();
 				if (mouse_) mouse_report(*job.lane, job.data);
@@ -590,6 +599,20 @@ private:
 		owed_keyboard_ = false;  // the report is the keyboard's whole state
 		note(r, Outcome::written);
 		post_complete(r, true);
+	}
+
+	void command(Command &c, const Bytes &data)
+	{
+		std::lock_guard lock(c.mutex);
+		if (c.abandoned) return;
+		if (keyboard_.disabled) return c.written.set_value("the keyboard is turned off");
+		std::string error;
+		if (write_keyboard(data, error)) {
+			owed_keyboard_ = false;
+			return c.written.set_value("");
+		}
+		owe(owed_keyboard_);
+		c.written.set_value(error.empty() ? "the keyboard did not take the report" : error);
 	}
 
 	void mouse_report(Lane::State &lane, Report &r)
@@ -1227,6 +1250,25 @@ void forget_target()
 
 void block_input(bool blocked) { admission_blocked = blocked; }
 bool input_blocked() { return admission_blocked; }
+
+std::string command_keys(std::vector<std::uint8_t> report, std::chrono::milliseconds timeout)
+{
+	if (!admission_blocked) return "the input is not stopped";
+	auto command = std::make_shared<Command>();
+	auto written = command->written.get_future();
+	Job job{Job::command, nullptr, {}};
+	job.data.data = std::move(report);
+	job.command_report = command;
+	keyboard_writer.push(std::move(job));
+	if (written.wait_for(timeout) != std::future_status::ready) {
+		std::lock_guard lock(command->mutex);
+		if (written.wait_for(std::chrono::seconds(0)) != std::future_status::ready) {
+			command->abandoned = true;
+			return "the keyboard did not take the report in time";
+		}
+	}
+	return written.get();
+}
 
 void set_backend(std::shared_ptr<Backend> backend)
 {

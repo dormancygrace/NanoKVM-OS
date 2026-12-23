@@ -9,6 +9,7 @@
 // itself has said so since the port was opened and since the last command. A switch that does not report (variant
 // 2 told over the UART, any variant that stays silent) leaves a requested channel that is not confirmed.
 
+#include "kvmswitch/switch.hpp"
 #include "kvmswitch/xh_hk4401_proto.hpp"
 #include "system/serial_ports.hpp"
 
@@ -34,56 +35,29 @@ struct Settings {
 };
 std::string validate(const Settings &settings);
 
-enum class Link {
-	stopped,
-	offline,   // the port cannot be opened or was lost
-	silent,    // the port is open and the switch has said nothing (yet, or for too long)
-	online,    // the switch reports
-};
-const char *link_name(Link link);
+using kvmswitch::Events;
+using kvmswitch::Link;
+using kvmswitch::link_name;
+using kvmswitch::Result;
+using kvmswitch::Status;
 
-struct Status {
-	Link link = Link::stopped;
-	std::string last_error;
-	int channel = 0;         // the last channel the switch reported since the port was opened; 0: none
-	bool confirmed = false;  // channel is what the switch says now (nothing was asked since)
-	int requested = 0;       // the channel last asked for and not confirmed since; 0: none
-	std::uint64_t reports = 0;
-};
-
-enum class Result {
-	confirmed,    // the switch reported the channel after the command
-	unconfirmed,  // the command was written; this variant gives no report to confirm it
-	no_report,    // the command was written and the switch did not report the channel in time
-	not_sent,     // nothing was written: the port is not open
-};
-
-struct Events {
-	// The switch reports a channel that nobody asked for over the UART: its own buttons were used (or it switched
-	// by itself). Also its first report after the port was opened, with initial true. On the device's thread.
-	std::function<void(int channel, bool initial)> changed_by_switch;
-	// Every report of a channel when no command waits for one, on the device's thread: keep it short.
-	std::function<void(int channel)> report;
-	// The status changed.
-	std::function<void()> status;
-};
-
-class Device {
+class Device : public Switch {
 public:
 	Device(Settings settings, Events events);
-	~Device();
+	~Device() override;
 	Device(const Device &) = delete;
 	Device &operator=(const Device &) = delete;
 
 	// Takes the port in the registry and starts the thread; the conflict text when the port is another owner's.
-	std::string start();
-	void stop();
+	std::string start() override;
+	void stop() override;
 
 	// Asks for channel (1..settings.channels) and waits for the confirmation the variant gives. One at a time. Blocking for up to
 	// the confirmation timeout: not from the loop thread.
-	Result select(int channel, std::string &error);
+	Result select(int channel, std::string &error) override;
 
-	Status status() const;
+	Status status() const override;
+	bool reports() const override { return reports_periodically(static_cast<Variant>(settings_.variant)); }
 	const Settings &settings() const { return settings_; }
 
 private:

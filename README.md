@@ -48,7 +48,7 @@ These features cover Lite, Cube and PCIe. See [Pro Desk support](PRO_STATUS.md) 
 | Feature | What you can do |
 | --- | --- |
 | 🎬&nbsp;[Video](https://dormancygrace.github.io/NanoKVM-OS/docs/VIDEO.html) | Stream H.264 or H.265 over Direct or WebRTC, use MJPEG or record a session. Compatible receivers support up to 4K, ultrawide and portrait modes. |
-| 🖱️&nbsp;[Control](https://dormancygrace.github.io/NanoKVM-OS/docs/OVERVIEW.html) | Use the browser keyboard and mouse, touch controls or RustDesk. Switch between four computers with the [XH-HK4401](docs/XH-HK4401.md) and send keyboard and mouse input over UART with a [CH9329](docs/CH9329.md). |
+| 🖱️&nbsp;[Control](https://dormancygrace.github.io/NanoKVM-OS/docs/OVERVIEW.html) | Use the browser keyboard and mouse, touch controls or RustDesk. Switch between computers with a [KVM switch](docs/KVM-SWITCHES.md) and send keyboard and mouse input over UART with a [CH9329](docs/CH9329.md). |
 | 🔌&nbsp;[USB](https://dormancygrace.github.io/NanoKVM-OS/docs/USB-COMPOSITION.html) | In **Gadget mode**, share [Internet access](https://dormancygrace.github.io/NanoKVM-OS/docs/USB-INTERNET-SHARING.html), play USB audio or open a [serial console](https://dormancygrace.github.io/NanoKVM-OS/docs/USB-SERIAL.html) over the same cable. Switch to **Host mode** to connect a USB camera or UPS. |
 | 💿&nbsp;[Media](https://dormancygrace.github.io/NanoKVM-OS/docs/STORAGE-TRANSFER-SAFETY.html) | Mount an ISO from your computer, a URL or SMB. Download images via BitTorrent or [boot over the network](https://dormancygrace.github.io/NanoKVM-OS/docs/NETBOOT.html). |
 | 🌐&nbsp;[VPN](https://dormancygrace.github.io/NanoKVM-OS/docs/VPN.html) | Connect through WireGuard, OpenVPN, Tailscale, NetBird or ZeroTier. |

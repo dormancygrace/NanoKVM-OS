@@ -85,7 +85,8 @@ std::string status()
 	if (atx::leds_enabled())
 		if (auto leds = gpio::current_leds()) led = leds->power ? 1 : 0;
 	kvmswitch::Config sw = kvmswitch::current();
-	int channels = sw.enabled ? sw.device.channels : 0;
+	// The panel has room for eight.
+	int channels = sw.enabled ? std::min(sw.device.channels, 8) : 0;
 	std::string out = std::format("ok {} {} {} {} {}\n", lines.gpio_power.empty() ? 0 : 1, code_set() ? 1 : 0, led, channels,
 	                              channels ? kvmswitch::channel_now() : 0);
 	for (int i = 0; i < channels; i++) {

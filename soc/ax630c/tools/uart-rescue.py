@@ -15,6 +15,7 @@ import binascii
 import os
 import re
 import select
+import struct
 import sys
 import termios
 import time
@@ -46,6 +47,14 @@ def cpio(name, data):
         out += bytes(-len(out) % 4) + d
         out += bytes(-len(out) % 4)
     return out
+
+
+def ramdisk(data):
+    """The legacy image header: this U-Boot takes no bare archive."""
+    def header(crc):
+        return struct.pack('>7I4B32s', 0x27051956, crc, 0, len(data), 0, 0, binascii.crc32(data),
+                           5, 22, 3, 0, b'nkos-rescue')  # Linux, arm64, ramdisk, not compressed
+    return header(binascii.crc32(header(0))) + data
 
 
 class Port:
@@ -102,7 +111,7 @@ class Port:
 
 
 def stop(port, seconds):
-    print('Waiting for U-Boot. Restart the device now.')
+    print('Waiting for U-Boot. Restart the device now.', flush=True)
     if port.wait(re.escape(AUTOBOOT), seconds) is None:
         sys.exit('\nU-Boot did not start.')
     end = time.time() + 15
@@ -160,14 +169,14 @@ def main():
     args = p.parse_args()
     port = Port(args.port, open(args.log, 'ab'))
     stop(port, args.wait)
-    port.command('mw.l 0x04840000 0')  # the watchdog would reset an open prompt after 150 s
+    port.command('mw.l 0x04840000 0')  # the watchdog would reset an open prompt after some minutes
     if args.action == 'stop':
         print('\nU-Boot waits at its prompt. "reset" starts the device again.')
         return
     if args.keep_slot:
         port.command('if test "${bootsystem}" = B; then mw.l 0x02390028 20; else mw.l 0x02390028 10; fi')
     kernel, fdt = load_kernel(port, args.slot)
-    size = upload(port, cpio('init', INIT.encode()))
+    size = upload(port, ramdisk(cpio('init', INIT.encode())))
     arm_watchdog(port)
     port.seen = b''
     port.send(f'booti {kernel} {INITRD:x}:{size:x} {fdt}\r'.encode())

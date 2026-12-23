@@ -26,6 +26,12 @@ constexpr int frame_ms = 16, slide_ms = 240, section_step = 105;
 // A finger: it may wander this far and rest this long and still tap; a swipe
 // is at least this long. The panel has some 10 pixels a millimetre.
 constexpr int tap_slop = 16, tap_ms = 600, swipe_length = 28, digit_drag = 24;
+// A screen the finger takes along goes on its way when let go this far (of
+// the width, of the height), or sooner when it was flicked (pixels a ms).
+constexpr float back_pull = 0.22f, page_pull = 0.3f, flick = 0.35f;
+// The brightness bar keeps clear of the panel's ends: on the Desk the touch
+// controller reported fingers from 17 to 292 of the 320 along, no further.
+constexpr int bar_left = 40, bar_width = 240;
 // The durations the web interface offers.
 constexpr int sleep_choices[] = {0, 15, 30, 60, 180, 300, 600, 1800, 3600};
 
@@ -270,8 +276,10 @@ void Menu::reset()
 // What is drawn is where it belongs: nothing moves into a screen that opens.
 void Menu::still()
 {
-	section_motion_ = focus_motion_ = scroll_motion_ = value_motion_ = Motion();
+	section_motion_ = focus_motion_ = scroll_motion_ = value_motion_ = pull_ = Motion();
 	placed_ = false;
+	pull_axis_ = PULL_NONE;
+	pull_shown_ = false;
 }
 
 // Another line of the list; the highlight glides to it.
@@ -316,6 +324,19 @@ void Menu::open(Screen screen)
 	}
 }
 
+// Where back() leads from here.
+Menu::Screen Menu::parent() const
+{
+	switch (screen_) {
+	case HOME: case SECTIONS: case SCREENS: return HOME;
+	case ADDRESS_QR: return NETWORK;
+	case BRIGHTNESS: case SLEEP: return DISPLAY;
+	case LANGUAGE: return SYSTEM;
+	case HOLD: return held_ == HELD_RESTART ? SYSTEM : POWER;
+	default: return SECTIONS;
+	}
+}
+
 void Menu::back()
 {
 	if (screen_ == BRIGHTNESS) host_.brightness(settings_.brightness, false);
@@ -330,13 +351,10 @@ void Menu::back()
 		return;
 	}
 	// Only the confirmation returns to an open power section.
-	case CODE: case POWER: lock(); screen_ = SECTIONS; break;
-	case CHANNELS: case NETWORK: case DISPLAY: case SYSTEM: screen_ = SECTIONS; break;
-	case ADDRESS_QR: screen_ = NETWORK; break;
-	case BRIGHTNESS: case SLEEP: screen_ = DISPLAY; break;
-	case LANGUAGE: screen_ = SYSTEM; break;
-	case HOLD: screen_ = held_ == HELD_RESTART ? SYSTEM : POWER; break;
+	case CODE: case POWER: lock(); break;
+	default: break;
 	}
+	screen_ = parent();
 	focus_ = focus_of_[screen_];
 	top_ = 0;
 	still();
@@ -535,7 +553,7 @@ void Menu::button(bool down, uint64_t now)
 void Menu::set_brightness(int x)
 {
 	// The bar is the slider, in the steps the knob takes.
-	const int value = clamp(((x - 16) * 100 / 288 + 2) / 5 * 5, 10, 100);
+	const int value = clamp(((x - bar_left) * 100 / bar_width + 2) / 5 * 5, 10, 100);
 	if (value == edit_) return;
 	// Under a finger that drags the bar it is where the finger is; after a
 	// tap it glides there.
@@ -594,13 +612,42 @@ void Menu::touch(bool down, int x, int y, uint64_t now)
 		finger_axis_ = abs(dx) >= abs(dy) ? AXIS_ACROSS : AXIS_ALONG;
 		drag_from_ = screen_ == SECTIONS ? section_motion_.x : top_ + scroll_motion_.x;
 		drag_steps_ = 0;
+		// The screen itself goes with the finger: down or up between the
+		// status and the menu, to the right to where it came from.
+		const bool paged = finger_axis_ == AXIS_ALONG && (screen_ == HOME || screen_ == SECTIONS);
+		const bool backed = finger_axis_ == AXIS_ACROSS && dx > 0 && swipes_back();
+		pull_axis_ = paged ? PULL_PAGE : backed ? PULL_BACK : PULL_NONE;
+		pull_ = Motion();
+		pull_fresh_ = paged;
+		pull_shown_ = false;
+		if (pull_axis_ != PULL_NONE) sliding_ = false;
 	}
 	if (finger_moved_) drag(dx, dy, now);
+}
+
+// Whether a finger that goes to the right takes the screen back. The
+// brightness bar is the finger's own, and so are the channels' later pages.
+bool Menu::swipes_back() const
+{
+	switch (screen_) {
+	case HOME: case SECTIONS: case SCREENS: return false;
+	case CHANNELS: return focus_ / 4 == 0;
+	case BRIGHTNESS: return finger_y0_ < 84 || finger_y0_ >= 130;
+	default: return true;
+	}
 }
 
 // What follows the finger while it moves.
 void Menu::drag(int dx, int dy, uint64_t now)
 {
+	if (pull_axis_ == PULL_BACK) {
+		pull_.x = clampf(float(dx) / face_width, 0, 1);
+		return;
+	}
+	if (pull_axis_ == PULL_PAGE) {
+		pull_.x = clampf(float(dy) / face_height, -1, 1);
+		return;
+	}
 	switch (screen_) {
 	case SECTIONS: {
 		if (finger_axis_ != AXIS_ACROSS) return;
@@ -617,7 +664,8 @@ void Menu::drag(int dx, int dy, uint64_t now)
 		return;
 	}
 	case BRIGHTNESS:
-		if (finger_axis_ == AXIS_ACROSS) set_brightness(finger_x_);
+		// The bar goes with a finger that landed on it.
+		if (finger_axis_ == AXIS_ACROSS && finger_y0_ >= 84 && finger_y0_ < 130) set_brightness(finger_x_);
 		return;
 	case CODE: {
 		if (finger_axis_ != AXIS_ALONG || !status_.computer.code_set || now < locked_until_) return;
@@ -647,6 +695,30 @@ void Menu::drag(int dx, int dy, uint64_t now)
 // The finger lifted after a drag.
 void Menu::release(int dx, int dy)
 {
+	if (pull_axis_ == PULL_BACK) {
+		// Far enough or flicked, the screen goes; otherwise it returns.
+		const float at = pull_.x;
+		const bool shown = pull_shown_;
+		if (at < back_pull && !(dx >= swipe_length && finger_vx_ > flick)) return;
+		back();
+		carried_ = true;
+		carry_ = at;
+		kept_ = shown;
+		return;
+	}
+	if (pull_axis_ == PULL_PAGE) {
+		const int way = dy > 0 ? 1 : -1;
+		const float at = pull_.x;
+		const bool shown = pull_shown_;
+		if (fabsf(at) < page_pull && !(abs(dy) >= swipe_length && finger_vy_ * way > flick)) return;
+		if (screen_ == HOME) open(SECTIONS);
+		else back();
+		// The screen that comes is this far from its place.
+		carried_ = true;
+		carry_ = at - way;
+		kept_ = shown;
+		return;
+	}
 	const bool across = finger_axis_ == AXIS_ACROSS;
 	const bool right = across && dx >= swipe_length, left = across && dx <= -swipe_length;
 	switch (screen_) {
@@ -654,11 +726,7 @@ void Menu::release(int dx, int dy)
 		open(SECTIONS);
 		return;
 	case SECTIONS: {
-		if (!across) {
-			// Downwards, back to the status.
-			if (dy >= swipe_length) back();
-			return;
-		}
+		if (!across) return;
 		Screen list[max_sections];
 		const int count = section_list(list);
 		// A flick carries on to the next section; the spring takes its speed.
@@ -941,11 +1009,11 @@ void Menu::draw_brightness(Canvas &canvas) const
 	char line[16];
 	header(canvas, tr(T_DISPLAY));
 	snprintf(line, sizeof(line), "%d%%", edit_);
-	const int width = text(canvas, panel_font_value, 16, 34, line, white);
-	text(canvas, panel_font_text, 16 + width + 10, 55, tr(T_BRIGHTNESS), muted);
-	box(canvas, 16, 100, 288, 14, 7, track);
-	box(canvas, 16, 100, clamp(int(288 * (edit_ + value_motion_.x) / 100 + 0.5f), 14, 288), 14, 7, accent);
-	text(canvas, panel_font_small, 304, 132, tr(T_DONE), soft, RIGHT);
+	const int width = text(canvas, panel_font_value, bar_left, 34, line, white);
+	text(canvas, panel_font_text, bar_left + width + 10, 55, tr(T_BRIGHTNESS), muted);
+	box(canvas, bar_left, 100, bar_width, 14, 7, track);
+	box(canvas, bar_left, 100, clamp(int(bar_width * (edit_ + value_motion_.x) / 100 + 0.5f), 14, bar_width), 14, 7, accent);
+	text(canvas, panel_font_small, bar_left + bar_width, 132, tr(T_DONE), soft, RIGHT);
 }
 
 void Menu::draw_qr(Canvas &canvas) const
@@ -1055,6 +1123,30 @@ void Menu::draw_hold(Canvas &canvas, float part) const
 	if (!restarting) text(canvas, panel_font_small, 138, 112, tr(T_RELEASE), muted);
 }
 
+// The screen back() leads to, as it will look, with nothing changed here.
+void Menu::draw_parent(Canvas &canvas)
+{
+	const Screen screen = screen_;
+	const int focus = focus_, top = top_;
+	const bool placed = placed_;
+	const Motion section = section_motion_, lit = focus_motion_, scroll = scroll_motion_;
+	screen_ = parent();
+	focus_ = focus_of_[screen_];
+	top_ = 0;
+	placed_ = false;
+	section_motion_ = focus_motion_ = scroll_motion_ = Motion();
+	clear(canvas, black);
+	if (screen_ == SECTIONS) draw_sections(canvas);
+	else draw_list(canvas);
+	screen_ = screen;
+	focus_ = focus;
+	top_ = top;
+	placed_ = placed;
+	section_motion_ = section;
+	focus_motion_ = lit;
+	scroll_motion_ = scroll;
+}
+
 int Menu::draw(Canvas &canvas, const Status &status, uint64_t now)
 {
 	status_ = status;
@@ -1113,12 +1205,23 @@ int Menu::draw(Canvas &canvas, const Status &status, uint64_t now)
 		// The canvas still holds the screen that leaves. Deeper screens come
 		// in from the right, and leave to it.
 		static const uint8_t depth[SCREENS] = {0, 1, 2, 2, 2, 2, 3, 2, 3, 3, 2, 3, 4};
-		sliding_ = !stale;
+		// The menu comes down over the status and leaves upwards, or the
+		// way the finger took it.
+		const bool paged = (screen_ == SECTIONS && drawn_ == HOME) || (screen_ == HOME && drawn_ == SECTIONS);
+		sliding_ = !stale && !paged;
+		if (!stale && !kept_) memcpy(from_.pixels, canvas.pixels, sizeof(from_.pixels));
 		if (sliding_) {
-			memcpy(from_.pixels, canvas.pixels, sizeof(from_.pixels));
-			slide_at_ = now;
 			slide_forward_ = depth[screen_] >= depth[drawn_];
+			// Carried on from the finger: the time at which the slide is that far.
+			const float done = carried_ && !slide_forward_ ? 1 - cbrtf(1 - clampf(carry_, 0, 1)) : 0;
+			slide_at_ = now - uint64_t(done * slide_ms);
+		} else if (!stale) {
+			pull_axis_ = PULL_PAGE;
+			pull_ = Motion();
+			pull_.x = carried_ ? carry_ : screen_ == SECTIONS ? -1 : 1;
+			pull_fresh_ = false;
 		}
+		carried_ = kept_ = false;
 		drawn_ = screen_;
 	}
 	// A motion the finger holds does not settle.
@@ -1128,6 +1231,10 @@ int Menu::draw(Canvas &canvas, const Status &status, uint64_t now)
 	if (!held) moving |= settle(scroll_motion_, elapsed, 26, 1);
 	moving |= settle(focus_motion_, elapsed, 30, 0.9f);
 	moving |= settle(value_motion_, elapsed, 28, 1);
+	if (pull_axis_ != PULL_NONE && !held) {
+		moving |= settle(pull_, elapsed, 20, 1);
+		if (pull_.x == 0 && pull_.v == 0) pull_axis_ = PULL_NONE;
+	}
 
 	clear(canvas, black);
 	switch (screen_) {
@@ -1139,6 +1246,26 @@ int Menu::draw(Canvas &canvas, const Status &status, uint64_t now)
 	case ADDRESS_QR: draw_qr(canvas); break;
 	case HOLD: draw_hold(canvas, part); break;
 	default: draw_list(canvas); break;
+	}
+	if (pull_axis_ == PULL_BACK && pull_.x > 0) {
+		// The screen as it is, to the right over the one it came from.
+		memcpy(from_.pixels, canvas.pixels, sizeof(from_.pixels));
+		pull_shown_ = true;
+		draw_parent(canvas);
+		slide(canvas, from_, pull_.x, false);
+	} else if (pull_axis_ == PULL_PAGE && pull_.x != 0) {
+		const int offset = int(lroundf(pull_.x * face_height));
+		if (pull_fresh_) {
+			// Under the finger: the other of the two as it would open now.
+			memcpy(from_.pixels, canvas.pixels, sizeof(from_.pixels));
+			pull_shown_ = true;
+			clear(canvas, black);
+			if (screen_ == HOME) draw_sections(canvas);
+			else draw_home(canvas);
+			page(canvas, from_, offset, false);
+		} else {
+			page(canvas, from_, offset, true);
+		}
 	}
 	if (sliding_) {
 		// Fast at first, then easing in.

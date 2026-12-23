@@ -1,6 +1,8 @@
 #include "panel_gfx.h"
 
 #include <math.h>
+#include <stdlib.h>
+#include <string.h>
 
 namespace panel {
 
@@ -122,6 +124,26 @@ void slide(Canvas &canvas, const Canvas &from, float part, bool forward)
 			for (int x = 0; x < edge; ++x) line[x] = x + lag < face_width ? mix(line[x + lag], shade, dim) : shade;
 			for (int x = edge; x < face_width; ++x) line[x] = old[x - edge];
 		}
+	}
+}
+
+void page(Canvas &canvas, const Canvas &second, int offset, bool canvas_is_main)
+{
+	if (offset > face_height) offset = face_height;
+	if (offset < -face_height) offset = -face_height;
+	if (offset == 0 && canvas_is_main) return;
+	const size_t line = sizeof(Colour) * face_width;
+	// Lines of the main picture that stay in sight, and where the other's
+	// lines go: above them when the main one moved down, below otherwise.
+	const int kept = face_height - abs(offset);
+	const int main_to = offset > 0 ? offset : 0, main_from = offset > 0 ? 0 : -offset;
+	const int other_to = offset > 0 ? 0 : kept, other_from = offset > 0 ? kept : 0;
+	if (canvas_is_main) {
+		memmove(canvas.pixels + main_to * face_width, canvas.pixels + main_from * face_width, line * kept);
+		memcpy(canvas.pixels + other_to * face_width, second.pixels + other_from * face_width, line * abs(offset));
+	} else {
+		memmove(canvas.pixels + other_to * face_width, canvas.pixels + other_from * face_width, line * abs(offset));
+		memcpy(canvas.pixels + main_to * face_width, second.pixels + main_from * face_width, line * kept);
 	}
 }
 

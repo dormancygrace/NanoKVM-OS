@@ -36,6 +36,11 @@ void unclip(Canvas &canvas);
 // 1 what it held itself. Forward, its own picture comes in from the right
 // over the old one; backward, the old one leaves to the right from over it.
 void slide(Canvas &canvas, const Canvas &from, float part, bool forward);
+// Two pictures one above the other, `offset` lines down: the main one is in
+// place at 0 and the other comes in from above (offset > 0) or from below.
+// The canvas holds the main one, or the other one if `canvas_is_main` is
+// false, and gets the result; `second` is the one it does not hold.
+void page(Canvas &canvas, const Canvas &second, int offset, bool canvas_is_main);
 // A filled rectangle with corners of the given radius.
 void box(Canvas &canvas, int x, int y, int w, int h, int radius, Colour colour);
 // Its outline, drawn inside it.

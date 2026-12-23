@@ -117,11 +117,16 @@ private:
 		float x = 0, v = 0;
 	};
 	enum Axis { AXIS_NONE, AXIS_ACROSS, AXIS_ALONG };
+	// What a finger takes along as a whole: the screen to the right, back to
+	// the one it came from, or the status and the menu, one above the other.
+	enum Pull { PULL_NONE, PULL_BACK, PULL_PAGE };
 
 	int rows(Screen screen, Row *out) const;
 	int section_list(Screen *out) const;
 	void open(Screen screen);
 	void back();
+	Screen parent() const;
+	bool swipes_back() const;
 	void lock();
 	void fail_restart();
 	void press(uint64_t now);
@@ -135,6 +140,7 @@ private:
 	void release(int dx, int dy);
 	void tap(int x, int y, uint64_t now);
 	void set_brightness(int x);
+	void draw_parent(Canvas &canvas);
 	void draw_home(Canvas &canvas) const;
 	void draw_sections(Canvas &canvas);
 	void draw_list(Canvas &canvas);
@@ -184,6 +190,17 @@ private:
 	bool sliding_ = false, slide_forward_ = true;
 	uint64_t slide_at_ = 0;
 	Canvas from_;           // the last frame of the screen that leaves
+
+	// How far the finger has taken the screen: PULL_BACK to the right, in
+	// widths; PULL_PAGE downwards, in heights. Let go, it runs out to 0.
+	Pull pull_axis_ = PULL_NONE;
+	Motion pull_;
+	bool pull_fresh_ = false; // PULL_PAGE: the other screen is drawn anew, not the one in from_
+	bool pull_shown_ = false; // a frame showed the pull: from_ holds the screen as it is, unmoved
+	// The finger let go and the screen changed: its motion goes on from where
+	// the finger left it (carry_), from_ being right already (kept_).
+	bool carried_ = false, kept_ = false;
+	float carry_ = 0;
 
 	// The finger: where it landed, where it is and how fast it goes (pixels a ms).
 	bool finger_ = false, finger_moved_ = false, finger_ignored_ = false;

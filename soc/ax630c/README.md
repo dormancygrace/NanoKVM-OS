@@ -792,9 +792,16 @@ glide, a screen slides over the one it leaves), so frames follow one another
 closely only while something moves.
 
 With the touchscreen switched on, a finger does the same: a tap opens what it
-lands on, a drag moves the sections, a long list, the brightness bar or a
-digit of the code, and a swipe to the right (or a tap on the title) goes
-back. A line that acts on the computer or the device takes one tap to point
+lands on, and a drag moves the sections, a long list or a digit of the code.
+The screens themselves go with the finger. The status and the menu lie one
+above the other: a finger that moves down or up takes one away and brings the
+other, and so does a press of the knob, the menu coming down from above. On
+every screen past the sections a finger that moves to the right takes the
+screen back to the one it came from, which shows underneath; a tap on the
+title does the same. Let go early, the screen returns. The brightness bar
+moves with a finger that lands on it and ends 40 pixels short of the panel's
+ends, because the controller reported fingers only from 17 to 292 of the 320
+along. A line that acts on the computer or the device takes one tap to point
 at it and one to press it, and an action that asks for a hold is confirmed
 with the knob alone. The sections:
 

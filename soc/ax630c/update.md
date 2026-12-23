@@ -1,7 +1,7 @@
 # Updating NanoKVM OS on a Pro
 
 > [!WARNING]
-> I tested an update of the kernel, the return from one that does not work, and power cuts in an emulator. Updates have not run on a real Pro yet.
+> Updates have run on one Pro Desk with an LT6911UXC: packages with a new kernel, and the return from a kernel whose web interface or watchdog stopped. I tested power cuts only in an emulator.
 
 A Pro takes the same updates as the SG2002: signed APK packages, with one OS version for all devices. An update replaces only the packages that changed. See [NanoKVM OS package updates](../../docs/UPDATES.md) for the Updates page, the command line and the channels. The repository of the Pro is `alpine/v3.25/ax630c`, because its packages differ from those of other chips with the same processor architecture.
 

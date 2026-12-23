@@ -53,7 +53,7 @@ write_image() {
     [ "$2" != 6 ] || skip=1
     dd if="$1" of="$dev$2" bs=4096 skip=$skip seek=$skip conv=notrunc,fsync 2> /dev/null
 }
-written() { head -c "$(stat -c %s "$1")" "$dev$(($2 - from_a))" | cmp -s - "$1"; }
+written() { head -c "$(stat -c %s "$1")" "$dev$(($2 - from_a))" 2> /dev/null | cmp -s - "$1"; }
 installed() { if [ "$1" = A ]; then from_a=1; else from_a=0; fi; images written; }
 write_slot() {
     zero 6 4 && settle && images write_image && settle &&
@@ -84,7 +84,10 @@ restart_required() {
 stage() {
     [ "$phase" != commit ] || commit
     release=$(cat "$payload/kernel.release") && [ -d "$payload/modules/$release" ] || fail "The kernel package is incomplete."
-    nkos-optee "$payload/optee.template" "${dev}1" "$run/nkos-optee.img" ||
+    rm -f "$run/nkos-optee.img"
+    { nkos-optee "$payload/optee.template" "${dev}1" "$run/nkos-optee.img" &&
+        [ "$(dd if="$payload/optee.template" bs=4 skip=9 count=8 2> /dev/null | od -An -v -tx1 | tr -d ' \n')" = \
+            "$(sha256sum < "$run/nkos-optee.img" | cut -d ' ' -f 1)" ]; } ||
         fail "The security firmware of this device does not fit the update."
     images fits || fail "The boot images do not fit their partitions."
     link_modules "$release" || fail "The kernel modules cannot be installed."

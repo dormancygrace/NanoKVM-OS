@@ -2,10 +2,17 @@ import { atom } from 'jotai';
 
 import type { ScreenTextSettings } from '@/api/vm.ts';
 import { ControlRegionMode, InputRegion, Resolution } from '@/types';
+import { captureOff, readCaptureOff } from '@/lib/capture-memory.ts';
 import type { ScreenshotSource } from '@/lib/screenshot.ts';
 
 export const isHdmiEnabledAtom = atom(false);
 export const captureReadyAtom = atom(false);
+// The capture is off: the device's answer, or, until it comes, what it said
+// the last time (see capture-memory.ts).
+const captureWasOff = readCaptureOff();
+export const captureOffAtom = atom((get) =>
+  captureOff(get(captureReadyAtom), get(isHdmiEnabledAtom), captureWasOff)
+);
 export const captureBusyAtom = atom(false);
 export const screenshotSourceAtom = atom<ScreenshotSource | null>(null);
 // The recorder is busy (choosing a file, recording or saving): the stream it

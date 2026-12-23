@@ -10,6 +10,8 @@
   "scripts": {
     "dev": "vite",
     "mocked": "vite --mode mocked",
+    "demo:build": "tsc -p demo && vite build --config demo/vite.config.ts",
+    "demo:preview": "vite preview --config demo/vite.config.ts",
     "build": "tsc && vite build && node scripts/precompress.mjs",
     "lint": "eslint . --report-unused-disable-directives --max-warnings 0",
     "format": "prettier --write .",

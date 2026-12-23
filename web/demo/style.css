@@ -1,0 +1,26 @@
+@import '../src/assets/styles/index.css';
+@source './';
+.demo-notice {
+  height: 30px;
+  text-align: center;
+  line-height: 30px;
+  background: var(--color-panel);
+  color: var(--color-fg-muted);
+  font-size: clamp(10px, 2.9vw, 12px);
+}
+.demo-notice a {
+  margin-left: 12px;
+}
+#root > .h-screen > .fixed.inset-0 {
+  top: 30px;
+}
+#root > .h-screen {
+  height: calc(100dvh - 30px);
+}
+#root > .h-screen:has(form) {
+  overflow-y: auto;
+  justify-content: safe center;
+}
+.demo-notice strong {
+  color: var(--color-accent);
+}

@@ -818,8 +818,11 @@ switched-off display.
 The board service reads the knob as `REL_X` and `KEY_ENTER`. For the
 Desk Hynitron CST8xxT at I²C7 address 0x15, the driver uses GPIO 79 for
 interrupts and GPIO 78 for reset. Opening the input device activates
-the interrupt and closing it holds the controller in reset. There is
-no touch navigation or controller firmware update.
+the interrupt and closing it holds the controller in reset. The
+controller reports two contacts at once and no third one; the driver
+passes both on as multi-touch slots, and the first one also as
+`BTN_TOUCH` with the single-touch axes, which is what wakes the display.
+There is no touch navigation or controller firmware update.
 
 The developer archive (`dev-archive`) and the headless-Linux console helper
 (its script and the read-only disk `usb-gadget` attaches with USB serial and
@@ -966,11 +969,11 @@ range by address, and without that the output CRC is wrong.
 ## Factory slot B installation
 
 For a complete local build, set `C906_ROOT` and `LLVM_ROOT` (see [Build](#build))
-and run `NANOKVM_VERSION=v5.4.0 soc/ax630c/build-release.sh OUT` on an
+and run `NANOKVM_VERSION=v5.4.0-beta.3 soc/ax630c/build-release.sh OUT` on an
 x86-64 Linux host with the Release workflow prerequisites. Use a dedicated
 build directory outside the checkout. The local archive is
 `OUT/bundle/nanokvm-pro-slot-b.tar`. Release assembly gives it the versioned
-name `5.4.0-pro-beta.tar` for this example.
+name `5.4.0-pro-beta.3.tar` for this example.
 
 To reuse existing builds, run
 `soc/ax630c/build-slot-b.sh OUT BOOT UBOOT KERNEL ROOTFS` with the

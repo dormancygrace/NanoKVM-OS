@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { memorySize, systemModel, uptimeParts, type HostSystem } from '@/lib/host-sensors.ts';
 
 const Line = ({ label, children }: { label: string; children: ReactNode }) => (
-  <div className="border-line flex justify-between gap-3 border-t py-1.5 text-sm first:border-t-0">
+  <div className="border-line flex break-inside-avoid justify-between gap-3 border-t py-1.5 text-sm first:border-t-0">
     <dt className="text-fg-muted shrink-0">{label}</dt>
     <dd className="m-0 min-w-0 text-right wrap-break-word">{children}</dd>
   </div>

@@ -54,7 +54,7 @@ export const HostState = () => {
 };
 
 const Line = ({ label, children }: { label: string; children: ReactNode }) => (
-  <div className="border-line flex justify-between gap-3 border-t py-1.5 text-sm first:border-t-0">
+  <div className="border-line flex break-inside-avoid justify-between gap-3 border-t py-1.5 text-sm first:border-t-0">
     <dt className="text-fg-muted">{label}</dt>
     <dd className="m-0 min-w-0 text-right break-all">{children}</dd>
   </div>
@@ -74,7 +74,7 @@ export const HostCard = ({ className }: { className?: string }) => {
   const fresh = !!report && !state?.status.stale && !lost;
 
   return (
-    <Panel className={clsx('flex flex-col gap-3', className)}>
+    <Panel className={clsx('@container flex flex-col gap-3', className)}>
       <div className="flex items-center justify-between gap-3">
         <span className="text-fg text-sm font-medium">{t('overview.host.title')}</span>
         {report && !fresh && (
@@ -89,7 +89,9 @@ export const HostCard = ({ className }: { className?: string }) => {
           <div className="text-fg-muted text-sm wrap-break-word">{report.os}</div>
         </div>
       )}
-      <dl className="m-0">
+      {/* A wide card has its lines in two columns, each under a rule: half
+          the height, beside readings that take two rows. */}
+      <dl className="m-0 @[500px]:columns-2 @[500px]:gap-x-8 @[500px]:[&>div:first-child]:border-t">
         {leds && (
           <Line label={t('overview.host.powerStatus')}>
             <HostPowerStatus />

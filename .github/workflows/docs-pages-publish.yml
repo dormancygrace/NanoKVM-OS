@@ -32,7 +32,7 @@ jobs:
         run: |
           git cat-file -e "$REVISION^{commit}"
           if git diff --quiet "$REVISION" HEAD -- docs docs-site .nvmrc \
-              web/public/nanokvm-os-connection.svg .github/actions/build-docs; then
+              web .github/actions/build-docs; then
             echo 'current=true' >> "$GITHUB_OUTPUT"
           else
             status=$?

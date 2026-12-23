@@ -24,3 +24,23 @@ account's own routes (sign-out, password, second factor, idle sign-out). Everyth
 
 The roles are stored in `/etc/kvm/pwd` as `admin`, `user` and `viewer`. A release without the viewer
 role refuses an account file that has one, so before a downgrade change viewers to another role.
+
+## Active sign-ins
+
+**Settings → System → Users and security → Users** lists where the account is signed in: the browser
+or program, the address of its last request, when it was last used and when it signed in. An
+administrator sees the sign-ins of every account. **Sign out** ends one of them, **Sign out others**
+all of the account's own but the one in use.
+
+An ended sign-in is refused from that moment, its video, input, terminal and event connections close,
+and it stays ended after a restart. The other sign-ins of the account are not touched. A shell it left
+running waits for its account as after a closed page (the terminal menu shows the running
+shells). Ending a sign-in does not change the password: when somebody else knew it, change it too, which
+ends all sign-ins of the account.
+
+The list is `/etc/kvm/sign-ins.json`, not part of a settings backup, and keeps the 128 sign-ins used
+last. A sign-in made before this list existed appears with its next request. Redfish, IPMI, SSH and the
+MCP key have their own sign-ins and are not listed.
+
+The routes are `GET /api/auth/sign-ins`, `DELETE /api/auth/sign-ins/{id}` and
+`POST /api/auth/sign-ins/end-others`.

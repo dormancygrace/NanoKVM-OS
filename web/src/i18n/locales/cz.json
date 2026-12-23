@@ -1579,6 +1579,20 @@
         "codesSaved": "Mám je uložené",
         "turnOffHint": "Zadejte heslo a kód z aplikace nebo záložní kód.",
         "newCodesHint": "Současné záložní kódy přestanou platit. Zadejte heslo a kód z aplikace nebo záložní kód."
+      },
+      "signIns": {
+        "title": "Aktivní přihlášení",
+        "description": "Prohlížeče a programy přihlášené do webového rozhraní.",
+        "current": "Tento prohlížeč",
+        "inUse": "právě používáno",
+        "lastUse": "naposledy použito {{time}}",
+        "since": "přihlášeno {{time}}",
+        "unknownClient": "Neznámý program",
+        "end": "Odhlásit",
+        "endConfirm": "Ukončit toto přihlášení? Jeho video a připojení se ihned zavřou.",
+        "endOthers": "Odhlásit ostatní",
+        "endOthersConfirm": "Ukončit všechna vaše ostatní přihlášení?",
+        "failed": "Přihlášení se nepodařilo ukončit."
       }
     },
     "security": {

@@ -827,10 +827,22 @@ with the knob alone. The sections:
 - **KVM channel**: the channels of an XH-HK4401 switch, when one is set up.
 - **Network**: the addresses, the name, the MAC address and the web
   interface's address as a QR code.
-- **Display**: brightness (`/etc/kvm/lcd_brightness`) and the time until
-  sleep (`/etc/kvm/oled_sleep`, the web interface's setting).
+- **Display**: brightness (`/etc/kvm/lcd_brightness`), the screensaver and
+  the time until sleep (`/etc/kvm/oled_sleep`, the web interface's setting).
 - **System**: version, temperature, uptime, the menu's language (English or
   Russian, `/etc/kvm/lcd_language`) and a restart of the NanoKVM.
+
+The screensaver is off by default. Without the knob or a finger for the time
+set, from 30 seconds to an hour, the status only gets darker, or a clock with
+the date and the address, the project's mark or a flight through stars takes
+its place. While it shows, the backlight goes down to a brightness of its own,
+never above the usual one. The turn, press or touch that ends it does nothing
+else, and the menu, with an open power section, is closed when it starts. The
+time until sleep counts from the same moment, so a display that sleeps sooner
+never shows it; the menu and the web interface say so. Its settings are one
+line in `/etc/kvm/lcd_saver`, `clock 300 30`: the picture (`off`, `status`,
+`clock`, `logo` or `stars`), the seconds until it starts and its brightness in
+per cent.
 
 The menu itself changes only the display's own settings. For the computer's
 buttons and the KVM switch it asks the server over
@@ -839,8 +851,8 @@ buttons and the KVM switch it asks the server over
 server checks the code (`/etc/kvm/lcd_code` holds its Argon2id hash) with
 every press and records the press in the journal.
 
-Under **Settings → Device**, the Pro shows LCD power, sleep time, the code
-for the power buttons and two switches. The layout editor is hidden on Pro.
+Under **Settings → Device**, the Pro shows LCD power, sleep time, the
+screensaver, the code for the power buttons and two switches. The layout editor is hidden on Pro.
 The rotary knob is on by default: it wakes the LCD and drives the menu, and
 the turn or press that wakes the LCD does nothing else. The touchscreen is
 off by default. When enabled, a touch wakes the display, and a touch that

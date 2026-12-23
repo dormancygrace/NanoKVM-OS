@@ -1056,6 +1056,22 @@
         "codeSave": "Uložit",
         "codeRemove": "Odebrat kód"
       },
+      "saver": {
+        "title": "Spořič displeje",
+        "help": "Co displej zobrazí, když se chvíli nepoužije ovladač ani dotyk. Otočení, stisk nebo dotyk vrátí běžnou obrazovku.",
+        "picture": {
+          "off": "Vypnuto",
+          "status": "Hlavní obrazovka",
+          "clock": "Hodiny",
+          "logo": "Logo",
+          "stars": "Hvězdy"
+        },
+        "delay": "Spustit spořič po uplynutí",
+        "late": "Displej zhasne dříve, než se spořič spustí. Zvolte zde kratší dobu nebo delší dobu do vypnutí displeje.",
+        "brightness": "Jas spořiče",
+        "brightnessHelp": "Nikdy ne vyšší než běžný jas displeje.",
+        "asUsual": "Jako obvykle"
+      },
       "power": {
         "title": "Napájení NanoKVM",
         "restart": "Restartovat NanoKVM",

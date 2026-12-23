@@ -25,6 +25,10 @@ namespace {
 const char brightness_file[] = "/etc/kvm/lcd_brightness";
 const char language_file[] = "/etc/kvm/lcd_language";
 const char sleep_file[] = "/etc/kvm/oled_sleep";
+// One line, "clock 300 30": the screensaver, the seconds until it starts and
+// its brightness in per cent (server-cpp/src/system/oled.cpp writes it too).
+const char saver_file[] = "/etc/kvm/lcd_saver";
+const char *const saver_names[panel::SAVERS] = {"off", "status", "clock", "logo", "stars"};
 // The server answers here for the computer's buttons and the KVM switch
 // (server-cpp/src/system/panel.hpp describes the requests).
 const char server_socket[] = "/run/nanokvm/panel.sock";
@@ -52,6 +56,11 @@ int staged_count;
 bool staging, staged_lost;
 bool (*button_held)(void);
 bool wake_asked;
+
+// The brightness while none is saved, as the system started with: later the
+// backlight may be the screensaver's, also when this service starts again.
+const char started_file[] = "/run/nanokvm/lcd_brightness";
+int unsaved_brightness = 100;
 
 panel::Menu *menu;
 panel::Canvas canvas;
@@ -81,24 +90,47 @@ int read_number(const char *path, int fallback)
 }
 
 // Settings survive a power cut whole or not at all.
-void save_number(const char *path, int value)
+void save_line(const char *path, const char *line)
 {
 	char temporary[64];
 	snprintf(temporary, sizeof(temporary), "%s.tmp", path);
 	FILE *fp = fopen(temporary, "w");
 	if (!fp) return;
-	const bool written = fprintf(fp, "%d\n", value) > 0;
+	const bool written = fprintf(fp, "%s\n", line) > 0;
 	if (fclose(fp) == 0 && written) rename(temporary, path);
 	else unlink(temporary);
+}
+
+void save_number(const char *path, int value)
+{
+	char line[16];
+	snprintf(line, sizeof(line), "%d", value);
+	save_line(path, line);
+}
+
+void read_saver(panel::Settings *s)
+{
+	char line[48], name[16] = {};
+	int delay = 0, brightness = 0;
+	s->saver = panel::SAVER_OFF;
+	s->saver_delay = 300;
+	s->saver_brightness = 30;
+	read_line(saver_file, line, sizeof(line));
+	if (sscanf(line, "%15s %d %d", name, &delay, &brightness) != 3 || delay < 10 || brightness < 1 || brightness > 100) return;
+	s->saver_delay = delay;
+	s->saver_brightness = brightness;
+	for (int i = 0; i < panel::SAVERS; ++i)
+		if (!strcmp(name, saver_names[i])) s->saver = i;
 }
 
 panel::Settings settings(void)
 {
 	panel::Settings s = {};
-	s.brightness = read_number(brightness_file, panel_brightness_now());
+	s.brightness = read_number(brightness_file, unsaved_brightness);
 	const int sleep = read_number(sleep_file, 0);
 	s.sleep = sleep >= OLED_SLEEP_DELAY_MIN ? sleep : 0;
 	s.language = read_number(language_file, panel::ENGLISH);
+	read_saver(&s);
 	return s;
 }
 
@@ -110,6 +142,13 @@ void host_brightness(int percent, bool save)
 
 void host_sleep(int seconds) { save_number(sleep_file, seconds); }
 void host_language(int language) { save_number(language_file, language); }
+
+void host_saver(int saver, int delay, int brightness)
+{
+	char line[48];
+	snprintf(line, sizeof(line), "%s %d %d", saver_names[saver], delay, brightness);
+	save_line(saver_file, line);
+}
 
 bool host_reboot(void)
 {
@@ -266,6 +305,9 @@ void status(panel::Status *s)
 	struct tm local = {};
 	localtime_r(&now, &local);
 	strftime(s->clock, sizeof(s->clock), "%H:%M", &local);
+	s->weekday = local.tm_wday;
+	s->day = local.tm_mday;
+	s->month = local.tm_mon;
 	computer(&s->computer);
 }
 
@@ -306,10 +348,12 @@ bool paced;     // it was drawn for a pass of the panel
 void panel_start(bool (*held)(void))
 {
 	button_held = held;
-	static const panel::Host host = {host_brightness, host_sleep, host_language, host_reboot, host_knob_held, host_qr,
-					 host_unlock, host_press, host_channel};
+	unsaved_brightness = read_number(started_file, 0);
+	if (unsaved_brightness < 1) save_number(started_file, unsaved_brightness = panel_brightness_now());
+	static const panel::Host host = {host_brightness, host_sleep, host_language, host_saver, host_reboot, host_knob_held,
+					 host_qr, host_unlock, host_press, host_channel};
 	const panel::Settings saved = settings();
-	if (access(brightness_file, F_OK) == 0) panel_brightness(saved.brightness);
+	panel_brightness(saved.brightness);
 	static panel::Menu the_menu(host, saved);
 	menu = &the_menu;
 }
@@ -356,7 +400,8 @@ int panel_frame(void)
 	// server is asked), and what the knob does meanwhile belongs to this frame.
 	const uint64_t now = now_ms();
 	// While something moves it waits: it could cost the motion a frame.
-	if (!status_at || computer_stale || now - status_at >= (in_motion ? 1000 : 250)) {
+	const bool moves = in_motion || menu->saver_shown();
+	if (!status_at || computer_stale || now - status_at >= (moves ? 1000 : 250)) {
 		status_at = now;
 		menu->settings(settings());
 		status(&known_status);
@@ -407,6 +452,8 @@ int panel_frame(void)
 void panel_addresses(const char *eth, const char *wifi)
 {
 	using namespace panel;
+	// In full light, whatever showed before.
+	if (menu) menu->rouse();
 	clear(canvas, 0);
 	const bool both = eth[0] && wifi[0];
 	const Colour label = rgb(0xa5a2a5), white = 0xffff;
@@ -448,8 +495,15 @@ void panel_wake(void)
 
 void panel_asleep(void)
 {
-	std::lock_guard<std::mutex> guard(lock);
-	event_count = 0;
-	events_lost = false;
-	if (menu) menu->reset();
+	{
+		std::lock_guard<std::mutex> guard(lock);
+		event_count = 0;
+		events_lost = false;
+	}
+	if (!menu) return;
+	menu->rouse();
+	menu->reset();
+	// The backlight comes on before the next frame: not over an old picture.
+	panel::clear(canvas, 0);
+	panel_show(canvas.pixels);
 }

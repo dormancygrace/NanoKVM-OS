@@ -216,6 +216,42 @@ void ring(Canvas &canvas, int cx, int cy, int radius, int thickness, float part,
 		}
 }
 
+void stroke(Canvas &canvas, const Point *points, int count, float thickness, Colour colour)
+{
+	const float half = thickness / 2;
+	float left = points[0].x, right = left, top = points[0].y, bottom = top;
+	for (int i = 1; i < count; ++i) {
+		left = fminf(left, points[i].x);
+		right = fmaxf(right, points[i].x);
+		top = fminf(top, points[i].y);
+		bottom = fmaxf(bottom, points[i].y);
+	}
+	const auto within = [](float value, int low, int high) { return value < low ? low : value > high ? high : int(value); };
+	const int x0 = within(floorf(left - half - 1), canvas.clip_left, canvas.clip_right);
+	const int x1 = within(ceilf(right + half + 1), canvas.clip_left, canvas.clip_right);
+	const int y0 = within(floorf(top - half - 1), canvas.clip_top, canvas.clip_bottom);
+	const int y1 = within(ceilf(bottom + half + 1), canvas.clip_top, canvas.clip_bottom);
+	for (int py = y0; py < y1; ++py)
+		for (int px = x0; px < x1; ++px) {
+			const float x = px + 0.5f, y = py + 0.5f;
+			// To the nearest piece of the line, squared.
+			float nearest = 1e9f;
+			for (int i = 0; i < count; ++i) {
+				const Point &a = points[i], &b = points[i + 1 < count ? i + 1 : i];
+				const float dx = b.x - a.x, dy = b.y - a.y, length = dx * dx + dy * dy;
+				const float along = length > 0 ? clamp01(((x - a.x) * dx + (y - a.y) * dy) / length) : 0;
+				const float ex = x - a.x - along * dx, ey = y - a.y - along * dy;
+				nearest = fminf(nearest, ex * ex + ey * ey);
+			}
+			if (nearest >= (half + 0.5f) * (half + 0.5f)) continue;
+			// The root is only worth its time at the edge.
+			const bool whole = half > 0.5f && nearest <= (half - 0.5f) * (half - 0.5f);
+			blend(canvas, px, py, colour, whole ? 255 : unsigned(clamp01(half + 0.5f - sqrtf(nearest)) * 255));
+		}
+}
+
+void dim(Canvas &canvas, float part) { dimmed(canvas.pixels, canvas.pixels, face_width * face_height, part); }
+
 int text_width(const PanelFont &font, const char *utf8)
 {
 	int width = 0;

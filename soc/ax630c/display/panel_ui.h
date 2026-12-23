@@ -13,6 +13,7 @@
 // is given and asks the Host for every change.
 
 #include "panel_gfx.h"
+#include "panel_saver.h"
 
 #include <stddef.h>
 
@@ -43,6 +44,7 @@ struct Status {
 	int temperature;     // degrees Celsius, negative when unknown
 	long uptime_minutes;
 	char clock[6];       // HH:MM
+	int weekday, day, month; // 0 to 6 from Sunday, 1 to 31, 0 to 11
 	Computer computer;
 };
 
@@ -52,6 +54,9 @@ struct Settings {
 	int brightness; // per cent, 10 to 100
 	int sleep;      // seconds until the display sleeps, 0 for never
 	int language;
+	int saver;            // a Saver
+	int saver_delay;      // seconds without the knob or a finger until it starts
+	int saver_brightness; // per cent while it shows, never more than `brightness`; 100 leaves that alone
 };
 
 constexpr int qr_side_max = 33; // QR version 4
@@ -65,6 +70,7 @@ struct Host {
 	void (*brightness)(int percent, bool save);
 	void (*sleep)(int seconds);
 	void (*language)(int language);
+	void (*saver)(int saver, int delay, int brightness);
 	// False when the restart could not be asked for.
 	bool (*reboot)();
 	// Whether the knob's button is down and everything it did has reached the
@@ -102,13 +108,17 @@ public:
 	bool at_home() const { return screen_ == HOME; }
 	// Back to the status, as after a sleep.
 	void reset();
+	// The display was off or showed something else: the screensaver ends and
+	// its delay starts with the next frame.
+	void rouse();
+	bool saver_shown() const { return saver_on_; }
 	// Settings changed elsewhere (the web interface writes the same files).
 	void settings(const Settings &settings);
 
 private:
 	enum Screen {
-		HOME, SECTIONS, CODE, POWER, CHANNELS, NETWORK, ADDRESS_QR, DISPLAY, BRIGHTNESS, SLEEP, SYSTEM, LANGUAGE, HOLD,
-		SCREENS
+		HOME, SECTIONS, CODE, POWER, CHANNELS, NETWORK, ADDRESS_QR, DISPLAY, BRIGHTNESS, SLEEP,
+		SAVER, SAVER_STYLE, SAVER_DELAY, SAVER_LEVEL, SYSTEM, LANGUAGE, HOLD, SCREENS
 	};
 	enum Held { HELD_RESTART, HELD_POWER_LONG, HELD_RESET };
 	enum Task { TASK_NONE, TASK_UNLOCK, TASK_PRESS, TASK_CHANNEL, TASK_RESTART };
@@ -142,6 +152,10 @@ private:
 	void release(int dx, int dy);
 	void tap(int x, int y, uint64_t now);
 	void set_brightness(int x);
+	void start_saver();
+	void wake();
+	bool wakes(bool used);
+	int saver_frame(Canvas &canvas, uint64_t shown);
 	void draw_parent(Canvas &canvas);
 	void draw_home(Canvas &canvas) const;
 	void draw_sections(Canvas &canvas);
@@ -182,6 +196,14 @@ private:
 	// After a slow call: the times above start with the next frame.
 	bool retime_ = false;
 	int lock_wait_ = 0;     // seconds
+
+	// The screensaver. It covers the screen that was open (the status, unless
+	// the menu itself asked to see it), and what ends it does nothing else.
+	bool saver_on_ = false, saver_fresh_ = false;
+	uint64_t saver_from_ = 0; // when its first frame was shown, us
+	int saver_lit_ = 0;       // the brightness it has set
+	bool roused_ = true;      // idle_from_ is the next frame's time
+	uint64_t idle_from_ = 0;  // its delay counts from here, or from the last input
 
 	// The sections, in sections; the focus and the top of a list, in rows;
 	// BRIGHTNESS in per cent and CODE in digits.

@@ -1835,6 +1835,22 @@
         "codeSave": "Save",
         "codeRemove": "Remove the code"
       },
+      "saver": {
+        "title": "Screensaver",
+        "help": "What the screen shows after a while without the knob or a touch. Using either one brings the usual screen back.",
+        "picture": {
+          "off": "Off",
+          "status": "Main screen",
+          "clock": "Clock",
+          "logo": "Logo",
+          "stars": "Stars"
+        },
+        "delay": "Start the screensaver after",
+        "late": "The screen turns off before the screensaver starts. Choose a shorter time here or a longer one before the screen turns off.",
+        "brightness": "Screensaver brightness",
+        "brightnessHelp": "Never brighter than the screen’s usual brightness.",
+        "asUsual": "As usual"
+      },
       "power": {
         "title": "NanoKVM power",
         "restart": "Reboot NanoKVM",

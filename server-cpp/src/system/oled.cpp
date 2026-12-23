@@ -33,6 +33,10 @@ namespace {
 constexpr bool lcd = std::string_view(alpine_arch) == "aarch64";
 constexpr const char *touch_enabled = "/etc/kvm/lcd_touch";
 constexpr const char *knob_disabled = "/etc/kvm/lcd_knob_disabled";
+// The LCD's screensaver in one line, "clock 300 30": its picture, the seconds
+// without the knob or a finger until it starts and its brightness in per cent.
+// The board service (soc/ax630c/display/panel_main.cpp) reads and writes it.
+constexpr const char *saver_file = "/etc/kvm/lcd_saver";
 constexpr const char *exist_file = "/etc/kvm/oled_exist";
 constexpr const char *sleep_file = "/etc/kvm/oled_sleep";
 constexpr const char *layout_file = "/etc/kvm/oled_layout";
@@ -365,6 +369,26 @@ bool write_run_or_etc(const char *path, const std::string &data)
 	return config::atomic_write(path, data, 0644);
 }
 
+struct Saver {
+	std::string picture = "off";
+	long long delay = 300, brightness = 30;
+
+	bool valid() const
+	{
+		static const std::set<std::string> pictures = {"off", "status", "clock", "logo", "stars"};
+		static const std::set<long long> delays = {30, 60, 180, 300, 600, 1800, 3600}, levels = {5, 10, 30, 50, 100};
+		return pictures.count(picture) && delays.count(delay) && levels.count(brightness);
+	}
+};
+
+Saver read_saver()
+{
+	Saver s;
+	std::istringstream in(read(saver_file).value_or(""));
+	if (in >> s.picture >> s.delay >> s.brightness && s.valid()) return s;
+	return {};
+}
+
 } // namespace
 
 void add_oled_routes(http::Router &router)
@@ -373,9 +397,13 @@ void add_oled_routes(http::Router &router)
 	router.add("GET", "/api/vm/oled", auth::guarded([](http::Request &, http::Response &res) {
 		auto send = [&](bool present, long long sleep) {
 			std::string inputs;
-			if constexpr (lcd)
-				inputs = std::format(R"(,"lcd":{{"touch":{},"knob":{},"code":{}}})",
-				                     ::access(touch_enabled, F_OK) == 0, ::access(knob_disabled, F_OK) != 0, panel::code_set());
+			if constexpr (lcd) {
+				const Saver saver = read_saver();
+				inputs = std::format(
+				    R"(,"lcd":{{"touch":{},"knob":{},"code":{},"saver":{{"picture":{},"delay":{},"brightness":{}}}}})",
+				    ::access(touch_enabled, F_OK) == 0, ::access(knob_disabled, F_OK) != 0, panel::code_set(),
+				    api::quote(saver.picture), saver.delay, saver.brightness);
+			}
 			api::send(res, 0, "success", std::format(R"({{"exist":{},"sleep":{}{}}})", present, sleep, inputs));
 		};
 		if (::access(exist_file, F_OK) != 0) return send(false, 0);
@@ -421,6 +449,20 @@ void add_oled_routes(http::Router &router)
 			} else if (::unlink(path) && errno != ENOENT) {
 				return api::err(res, -2, "failed to save LCD input");
 			}
+			api::ok(res);
+		}, admin));
+		router.add("POST", "/api/vm/lcd/saver", auth::guarded([](http::Request &req, http::Response &res) {
+			auto params = api::Params::bind(req);
+			if (!params) return api::err(res, -1, "invalid arguments");
+			bool ok = true;
+			auto picture = params->string("picture", ok);
+			auto delay = params->integer("delay", ok);
+			auto brightness = params->integer("brightness", ok);
+			if (!ok || !picture || !delay || !brightness) return api::err(res, -1, "invalid arguments");
+			const Saver saver{*picture, *delay, *brightness};
+			if (!saver.valid()) return api::err(res, -1, "invalid LCD screensaver");
+			if (!write_run_or_etc(saver_file, std::format("{} {} {}\n", saver.picture, saver.delay, saver.brightness)))
+				return api::err(res, -2, "failed to save the LCD screensaver");
 			api::ok(res);
 		}, admin));
 		// The code that opens the computer's power buttons in the display's menu: four digits, "" removes it.

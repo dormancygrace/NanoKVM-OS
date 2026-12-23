@@ -46,6 +46,102 @@ function LCDInput({ input, initial }: { input: keyof api.LCDInputs; initial: boo
   );
 }
 
+const saverPictures: api.LCDSaver['picture'][] = ['off', 'status', 'clock', 'logo', 'stars'];
+const saverDelays = [30, 60, 180, 300, 600, 1800, 3600];
+const saverLevels = [100, 50, 30, 10, 5];
+
+// `sleep` is when the screen turns off, counted from the same moment as the
+// screensaver's delay: with no more than that it would never show. Below 0 the
+// screen is switched off, and the settings wait for it with what was chosen.
+function LCDScreensaver({ initial, sleep }: { initial: api.LCDSaver; sleep: number }) {
+  const { t } = useTranslation();
+  const [saver, setSaver] = useState(initial);
+  const [saving, setSaving] = useState(false);
+
+  async function change(value: Partial<api.LCDSaver>) {
+    const next = { ...saver, ...value };
+    setSaving(true);
+    try {
+      const rsp = await api.setLCDSaver(next);
+      if (rsp.code === 0) setSaver(next);
+      else showRequestError(rsp, 'settings.device.lcd.failed');
+    } catch (err) {
+      showRequestError(err, 'settings.device.lcd.failed');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  if (sleep < 0) return null;
+  return (
+    <>
+      <SettingRow
+        label={t('settings.device.saver.title')}
+        description={t('settings.device.saver.help')}
+        htmlFor="device-lcd-saver"
+      >
+        <Select
+          id="device-lcd-saver"
+          aria-describedby="device-lcd-saver-description"
+          style={{ width: 180 }}
+          value={saver.picture}
+          loading={saving}
+          disabled={saving}
+          options={saverPictures.map((value) => ({
+            value,
+            label: t(`settings.device.saver.picture.${value}`)
+          }))}
+          onChange={(picture) => change({ picture })}
+        />
+      </SettingRow>
+      {saver.picture !== 'off' && (
+        <>
+          <SettingRow
+            label={t('settings.device.saver.delay')}
+            description={
+              sleep > 0 && sleep <= saver.delay ? (
+                <span className="text-warning">{t('settings.device.saver.late')}</span>
+              ) : undefined
+            }
+            htmlFor="device-lcd-saver-delay"
+          >
+            <Select
+              id="device-lcd-saver-delay"
+              aria-describedby="device-lcd-saver-delay-description"
+              style={{ width: 180 }}
+              value={saver.delay}
+              disabled={saving}
+              options={saverDelays.map((value) => ({
+                value,
+                label: t(`settings.device.oled.${value}`)
+              }))}
+              onChange={(delay) => change({ delay })}
+            />
+          </SettingRow>
+          <SettingRow
+            label={t('settings.device.saver.brightness')}
+            description={t('settings.device.saver.brightnessHelp')}
+            htmlFor="device-lcd-saver-brightness"
+          >
+            <Select
+              id="device-lcd-saver-brightness"
+              aria-describedby="device-lcd-saver-brightness-description"
+              style={{ width: 180 }}
+              value={saver.brightness}
+              disabled={saving}
+              options={saverLevels.map((value) => ({
+                value,
+                label: value === 100 ? t('settings.device.saver.asUsual') : `${value} %`
+              }))}
+              onChange={(brightness) => change({ brightness })}
+            />
+          </SettingRow>
+        </>
+      )}
+    </>
+  );
+}
+
 // The code that opens the computer's power buttons in the LCD's menu. It is
 // only ever sent, never read back: the device says whether one is set.
 function LCDCode({ initial }: { initial: boolean }) {
@@ -221,6 +317,7 @@ export const Oled = () => {
         )}
         {lcd && isOLEDExist && (
           <>
+            {lcd.saver && <LCDScreensaver initial={lcd.saver} sleep={sleep} />}
             <LCDInput input="touch" initial={lcd.touch} />
             <LCDInput input="knob" initial={lcd.knob} />
             <LCDCode initial={lcd.code} />

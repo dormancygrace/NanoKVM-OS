@@ -34,6 +34,11 @@ constexpr float back_pull = 0.22f, page_pull = 0.3f, flick = 0.35f;
 constexpr int bar_left = 40, bar_width = 240;
 // The durations the web interface offers.
 constexpr int sleep_choices[] = {0, 15, 30, 60, 180, 300, 600, 1800, 3600};
+constexpr int saver_delays[] = {30, 60, 180, 300, 600, 1800, 3600};
+constexpr int saver_levels[] = {100, 50, 30, 10, 5};
+// The screen that is left goes dark in this time, and the screensaver comes
+// up from the dark in the same; the backlight takes both.
+constexpr int saver_fade_ms = 450;
 
 enum Text {
 	T_MENU, T_NETWORK, T_DISPLAY, T_SYSTEM, T_NO_NETWORK, T_NO_ADDRESS, T_NO_SIGNAL, T_FPS, T_NAME, T_QR, T_NO_LINK,
@@ -41,7 +46,9 @@ enum Text {
 	T_LANGUAGE, T_RESTART, T_RESTART_DEVICE, T_HOLD, T_HOLD_KNOB, T_RESTARTING, T_RELEASE, T_DAYS, T_HOURS,
 	T_POWER, T_CHANNEL, T_ON, T_OFF, T_POWER_BUTTON, T_PRESS, T_FORCE_OFF, T_FORCE_OFF_LONG, T_RESET, T_RESET_LONG,
 	T_ENTER_CODE, T_CODE_HINT, T_NO_CODE, T_NO_CODE_HINT, T_NO_CODE_WHERE, T_WRONG_CODE, T_WAIT, T_CHECKING,
-	T_PRESSING, T_SWITCHING, T_OK, T_FAILED, T_CHANNEL_N, T_SWITCH_TO, T_ON_SCREEN, T_COUNT
+	T_PRESSING, T_SWITCHING, T_OK, T_FAILED, T_CHANNEL_N, T_SWITCH_TO, T_ON_SCREEN, T_SAVER,
+	T_SAVER_STYLE, T_SAVER_DELAY, T_SAVER_LEVEL, T_SAVER_SHOW, T_SAVER_LATE, T_AS_USUAL, T_SAVER_OFF, T_SAVER_HOME,
+	T_SAVER_CLOCK, T_SAVER_LOGO, T_SAVER_STARS, T_COUNT
 };
 const char *const texts[LANGUAGES][T_COUNT] = {
 	{"Menu", "Network", "Display", "System", "NO NETWORK", "No address", "No HDMI signal", "fps", "Name",
@@ -51,7 +58,8 @@ const char *const texts[LANGUAGES][T_COUNT] = {
 	 "Power", "KVM channel", "On", "Off", "Power button", "press", "Force off", "Force power off", "Reset",
 	 "Computer reset", "Enter the code", "Turn: digit · Press: next", "No code is set",
 	 "Set it in the web interface:", "Settings > Device", "Wrong code", "Wait", "Checking", "Pressing", "Switching",
-	 "Done", "Failed", "Channel", "Press: switch to", "On the screen now"},
+	 "Done", "Failed", "Channel", "Press: switch to", "On the screen now", "Screensaver", "Picture", "Start after",
+	 "Brightness", "Show it now", "Display sleeps first", "As usual", "Off", "Main screen", "Clock", "Logo", "Stars"},
 	{"Меню", "Сеть", "Экран", "Система", "НЕТ СЕТИ", "Нет адреса", "Нет сигнала HDMI", "кадр/с", "Имя",
 	 "Адрес QR-кодом", "нет связи", "Откройте в браузере", "Яркость", "Гаснет через", "Никогда", "с", "мин",
 	 "Нажмите: готово", "Версия", "Температура", "Время работы", "Язык", "Перезагрузка", "Перезагрузить NanoKVM",
@@ -60,9 +68,20 @@ const char *const texts[LANGUAGES][T_COUNT] = {
 	 "Выключение силой", "Reset", "Сброс компьютера", "Введите код", "Поворот: цифра · Нажатие: дальше",
 	 "Код не задан", "Задайте его в веб-интерфейсе:", "Настройки > Устройство", "Неверный код", "Подождите",
 	 "Проверяю", "Нажимаю", "Переключаю", "Готово", "Не удалось", "Канал", "Нажмите: переключить на",
-	 "Сейчас на экране"},
+	 "Сейчас на экране", "Заставка", "Картинка", "Включать через", "Яркость", "Показать сейчас", "Экран гаснет раньше",
+	 "Как обычно", "Выключена", "Главный экран", "Часы", "Логотип", "Звёзды"},
 };
 const char *const language_names[LANGUAGES] = {"English", "Русский"};
+const char *const weekdays[LANGUAGES][7] = {
+	{"Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"},
+	{"Воскресенье", "Понедельник", "Вторник", "Среда", "Четверг", "Пятница", "Суббота"},
+};
+const char *const months[LANGUAGES][12] = {
+	{"January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November",
+	 "December"},
+	{"января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября",
+	 "декабря"},
+};
 
 void pill(Canvas &canvas, const char *label, Colour background, Colour colour)
 {
@@ -124,7 +143,7 @@ void header(Canvas &canvas, const char *title)
 } // namespace
 
 struct Menu::Row {
-	enum Kind { INFO, OPEN, CHOICE, ACTION, DANGER };
+	enum Kind { INFO, OPEN, CHOICE, SHOW, ACTION, DANGER };
 	Kind kind;
 	int icon; // a PanelIcon, or -1
 	char label[64], value[64];
@@ -140,6 +159,8 @@ void Menu::settings(const Settings &settings)
 	settings_ = settings;
 	settings_.brightness = clamp(settings_.brightness, 10, 100);
 	settings_.language = clamp(settings_.language, 0, LANGUAGES - 1);
+	settings_.saver = clamp(settings_.saver, SAVER_OFF, SAVERS - 1);
+	settings_.saver_brightness = clamp(settings_.saver_brightness, 1, 100);
 }
 
 const char *Menu::tr(int id) const { return texts[settings_.language][id]; }
@@ -155,6 +176,10 @@ void Menu::duration(int seconds, char *out, size_t size) const
 int Menu::rows(Screen screen, Row *out) const
 {
 	int n = 0;
+	const auto level = [&](int percent, char *to, size_t size) {
+		if (percent >= 100) snprintf(to, size, "%s", tr(T_AS_USUAL));
+		else snprintf(to, size, "%d%%", percent);
+	};
 	const auto add = [&](Row::Kind kind, int icon, const char *label, const char *value) -> Row & {
 		Row &row = out[n++];
 		row = Row();
@@ -181,8 +206,46 @@ int Menu::rows(Screen screen, Row *out) const
 	case DISPLAY:
 		snprintf(value, sizeof(value), "%d%%", settings_.brightness);
 		add(Row::OPEN, ICON_SCREEN, tr(T_BRIGHTNESS), value).target = BRIGHTNESS;
+		add(Row::OPEN, ICON_SAVER, tr(T_SAVER), tr(T_SAVER_OFF + settings_.saver)).target = SAVER;
 		duration(settings_.sleep, value, sizeof(value));
 		add(Row::OPEN, ICON_MOON, tr(T_SLEEP), value).target = SLEEP;
+		break;
+	case SAVER:
+		add(Row::OPEN, -1, tr(T_SAVER_STYLE), tr(T_SAVER_OFF + settings_.saver)).target = SAVER_STYLE;
+		if (settings_.saver == SAVER_OFF) break;
+		duration(settings_.saver_delay, value, sizeof(value));
+		add(Row::OPEN, -1, tr(T_SAVER_DELAY), value).target = SAVER_DELAY;
+		if (settings_.sleep > 0 && settings_.sleep <= settings_.saver_delay) {
+			// It would never show.
+			duration(settings_.sleep, value, sizeof(value));
+			add(Row::INFO, -1, tr(T_SAVER_LATE), value);
+		}
+		level(settings_.saver_brightness, value, sizeof(value));
+		add(Row::OPEN, -1, tr(T_SAVER_LEVEL), value).target = SAVER_LEVEL;
+		add(Row::SHOW, -1, tr(T_SAVER_SHOW), "");
+		break;
+	case SAVER_STYLE:
+		for (int i = 0; i < SAVERS; ++i) {
+			Row &row = add(Row::CHOICE, -1, tr(T_SAVER_OFF + i), "");
+			row.choice = i;
+			row.current = i == settings_.saver;
+		}
+		break;
+	case SAVER_DELAY:
+		for (const int seconds : saver_delays) {
+			duration(seconds, value, sizeof(value));
+			Row &row = add(Row::CHOICE, -1, value, "");
+			row.choice = seconds;
+			row.current = seconds == settings_.saver_delay;
+		}
+		break;
+	case SAVER_LEVEL:
+		for (const int percent : saver_levels) {
+			level(percent, value, sizeof(value));
+			Row &row = add(Row::CHOICE, -1, value, "");
+			row.choice = percent;
+			row.current = percent == settings_.saver_brightness;
+		}
 		break;
 	case SLEEP:
 		for (const int seconds : sleep_choices) {
@@ -330,7 +393,8 @@ Menu::Screen Menu::parent() const
 	switch (screen_) {
 	case HOME: case SECTIONS: case SCREENS: return HOME;
 	case ADDRESS_QR: return NETWORK;
-	case BRIGHTNESS: case SLEEP: return DISPLAY;
+	case BRIGHTNESS: case SLEEP: case SAVER: return DISPLAY;
+	case SAVER_STYLE: case SAVER_DELAY: case SAVER_LEVEL: return SAVER;
 	case LANGUAGE: return SYSTEM;
 	case HOLD: return held_ == HELD_RESTART ? SYSTEM : POWER;
 	default: return SECTIONS;
@@ -477,13 +541,21 @@ void Menu::press(uint64_t now)
 	} else if (row.kind == Row::CHOICE) {
 		if (screen_ == SLEEP) host_.sleep(settings_.sleep = row.choice);
 		else if (screen_ == LANGUAGE) host_.language(settings_.language = row.choice);
+		else {
+			(screen_ == SAVER_STYLE ? settings_.saver : screen_ == SAVER_DELAY ? settings_.saver_delay
+									    : settings_.saver_brightness) = row.choice;
+			host_.saver(settings_.saver, settings_.saver_delay, settings_.saver_brightness);
+		}
 		back();
+	} else if (row.kind == Row::SHOW) {
+		start_saver();
 	}
 }
 
 void Menu::turn(int steps, uint64_t now)
 {
 	input_at_ = now;
+	if (wakes(steps != 0)) return;
 	if (down_ || !steps || task_ != TASK_NONE) return;
 	switch (screen_) {
 	case HOME: case ADDRESS_QR: case SCREENS: break;
@@ -526,6 +598,7 @@ void Menu::turn(int steps, uint64_t now)
 void Menu::button(bool down, uint64_t now)
 {
 	input_at_ = now;
+	if (wakes(down)) return;
 	if (task_ != TASK_NONE) {
 		down_ = false;
 		return;
@@ -566,6 +639,11 @@ void Menu::set_brightness(int x)
 void Menu::touch(bool down, int x, int y, uint64_t now)
 {
 	input_at_ = now;
+	if (wakes(down)) {
+		// It is not followed until it lifts.
+		finger_ignored_ = down;
+		return;
+	}
 	if (!down) {
 		const bool ignored = finger_ignored_ || !finger_ || screen_ != finger_screen_;
 		finger_ = finger_ignored_ = false;
@@ -929,7 +1007,9 @@ void Menu::draw_sections(Canvas &canvas)
 void Menu::draw_list(Canvas &canvas)
 {
 	const Text title = screen_ == POWER ? T_POWER : screen_ == NETWORK ? T_NETWORK : screen_ == DISPLAY ? T_DISPLAY
-			   : screen_ == SLEEP ? T_SLEEP : screen_ == LANGUAGE ? T_LANGUAGE : T_SYSTEM;
+			   : screen_ == SLEEP ? T_SLEEP : screen_ == SAVER ? T_SAVER : screen_ == SAVER_STYLE ? T_SAVER_STYLE
+			   : screen_ == SAVER_DELAY ? T_SAVER_DELAY : screen_ == SAVER_LEVEL ? T_SAVER_LEVEL
+			   : screen_ == LANGUAGE ? T_LANGUAGE : T_SYSTEM;
 	header(canvas, tr(title));
 	if (screen_ == POWER && status_.computer.power_led >= 0) {
 		const bool on = status_.computer.power_led > 0;
@@ -1123,6 +1203,71 @@ void Menu::draw_hold(Canvas &canvas, float part) const
 	if (!restarting) text(canvas, panel_font_small, 138, 112, tr(T_RELEASE), muted);
 }
 
+void Menu::start_saver()
+{
+	saver_on_ = saver_fresh_ = true;
+	saver_lit_ = settings_.brightness;
+}
+
+// The screen it covered is back at once, in its own light.
+void Menu::wake()
+{
+	if (!saver_on_) return;
+	saver_on_ = false;
+	if (saver_lit_ != settings_.brightness) host_.brightness(settings_.brightness, false);
+	still();
+	sliding_ = carried_ = kept_ = false;
+	drawn_ = screen_;
+}
+
+// Whether the input only concerns a screensaver: what uses the knob or the
+// panel ends it.
+bool Menu::wakes(bool used)
+{
+	if (!saver_on_) return false;
+	if (used) wake();
+	return true;
+}
+
+void Menu::rouse()
+{
+	wake();
+	roused_ = true;
+}
+
+int Menu::saver_frame(Canvas &canvas, uint64_t shown)
+{
+	if (saver_fresh_) {
+		saver_fresh_ = false;
+		saver_from_ = shown;
+		memcpy(from_.pixels, canvas.pixels, sizeof(from_.pixels));
+	}
+	const uint64_t ms = (shown - saver_from_) / 1000;
+	const float part = clampf(float(ms) / (2 * saver_fade_ms), 0, 1);
+	int next = 1000;
+	// The status that only gets darker stays where it is.
+	if (part < 0.5f && !(settings_.saver == SAVER_HOME && drawn_ == HOME)) {
+		memcpy(canvas.pixels, from_.pixels, sizeof(canvas.pixels));
+		dim(canvas, 2 * part);
+	} else {
+		clear(canvas, black);
+		if (settings_.saver == SAVER_HOME) {
+			draw_home(canvas);
+		} else {
+			char date[64];
+			snprintf(date, sizeof(date), "%s, %d %s", weekdays[settings_.language][clamp(status_.weekday, 0, 6)],
+				 status_.day, months[settings_.language][clamp(status_.month, 0, 11)]);
+			const char *address = status_.eth_link && status_.eth_ip[0] ? status_.eth_ip : status_.wifi_ip;
+			next = draw_saver(canvas, settings_.saver, {status_.clock, date, address, status_.viewers}, ms);
+		}
+		if (part < 1 && !(settings_.saver == SAVER_HOME && drawn_ == HOME)) dim(canvas, 2 - 2 * part);
+	}
+	const int low = settings_.saver_brightness < settings_.brightness ? settings_.saver_brightness : settings_.brightness;
+	const int lit = settings_.brightness + int(lroundf((low - settings_.brightness) * part));
+	if (lit != saver_lit_) host_.brightness(saver_lit_ = lit, false);
+	return part < 1 ? frame_ms : next;
+}
+
 // The screen back() leads to, as it will look, with nothing changed here.
 void Menu::draw_parent(Canvas &canvas)
 {
@@ -1181,6 +1326,23 @@ int Menu::draw(Canvas &canvas, const Status &status, uint64_t now, uint64_t show
 		reset();
 	if (screen_ == CHANNELS && status_.computer.channels <= 0) reset();
 
+	if (roused_) {
+		roused_ = false;
+		idle_from_ = now;
+	}
+	const uint64_t rest = idle_from_ > input_at_ ? idle_from_ : input_at_;
+	if (!saver_on_ && settings_.saver != SAVER_OFF && !down_ && !finger_ && task_ == TASK_NONE && !retime_ && notice_ < 0 &&
+	    now >= rest + uint64_t(settings_.saver_delay) * 1000) {
+		reset();
+		start_saver();
+	}
+	// Switched off elsewhere.
+	if (settings_.saver == SAVER_OFF) wake();
+	if (saver_on_) {
+		moving_ = false;
+		return saver_frame(canvas, shown);
+	}
+
 	float part = task_ == TASK_RESTART ? 1 : 0;
 	if (down_ && !used_) {
 		// A hold that looks complete may have ended already, its release not
@@ -1207,7 +1369,7 @@ int Menu::draw(Canvas &canvas, const Status &status, uint64_t now, uint64_t show
 	if (screen_ != drawn_) {
 		// The canvas still holds the screen that leaves. Deeper screens come
 		// in from the right, and leave to it.
-		static const uint8_t depth[SCREENS] = {0, 1, 2, 2, 2, 2, 3, 2, 3, 3, 2, 3, 4};
+		static const uint8_t depth[SCREENS] = {0, 1, 2, 2, 2, 2, 3, 2, 3, 3, 3, 4, 4, 4, 2, 3, 4};
 		// The menu comes down over the status and leaves upwards, or the
 		// way the finger took it.
 		const bool paged = (screen_ == SECTIONS && drawn_ == HOME) || (screen_ == HOME && drawn_ == SECTIONS);

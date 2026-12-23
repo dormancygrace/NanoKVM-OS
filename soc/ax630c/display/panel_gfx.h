@@ -45,6 +45,14 @@ void page(Canvas &canvas, const Canvas &second, int offset, bool canvas_is_main)
 void box(Canvas &canvas, int x, int y, int w, int h, int radius, Colour colour);
 // Its outline, drawn inside it.
 void frame(Canvas &canvas, int x, int y, int w, int h, int radius, int thickness, Colour colour);
+struct Point {
+	float x, y;
+};
+// A line with round ends and joints through the points, which may lie
+// between pixels; one point alone is a dot of that thickness.
+void stroke(Canvas &canvas, const Point *points, int count, float thickness, Colour colour);
+// The whole picture on its way to black: at `part` 1 it is.
+void dim(Canvas &canvas, float part);
 // A ring around (cx, cy), `part` of it (0 to 1, clockwise from the top) in
 // `colour` and the rest in `track`.
 void ring(Canvas &canvas, int cx, int cy, int radius, int thickness, float part, Colour colour, Colour track);

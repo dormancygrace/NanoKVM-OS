@@ -251,7 +251,18 @@ export function setManualRegions(
 
 export type LCDInputs = { touch: boolean; knob: boolean };
 // The LCD's switches and whether the code for the power buttons is set.
-export type LCDSettings = LCDInputs & { code: boolean };
+export type LCDSettings = LCDInputs & { code: boolean; saver?: LCDSaver };
+// The LCD's screensaver: seconds without the knob or a finger until it
+// starts, and the brightness in per cent it is limited to (100: as usual).
+export type LCDSaver = {
+  picture: 'off' | 'status' | 'clock' | 'logo' | 'stars';
+  delay: number;
+  brightness: number;
+};
+
+export function setLCDSaver(saver: LCDSaver) {
+  return http.post('/api/vm/lcd/saver', saver);
+}
 
 export function setLCDInput(input: keyof LCDInputs, enabled: boolean) {
   return http.post('/api/vm/lcd/input', { input, enabled });

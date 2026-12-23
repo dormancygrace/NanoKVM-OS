@@ -10,7 +10,7 @@ The installer overwrites the five boot components in slot B and creates /nkos on
 
 Save any data you need on another machine, including any previous slot B images. Have a copy of the appropriate factory recovery image, a USB data cable and physical access to the board. Use stable power and wired Ethernet. Confirm that you can sign in to the factory system and that its root login is private. The new system inherits the factory root login and Ethernet address on this installation path. Its SSH host key changes. Verify it locally before trusting a new key.
 
-Download **`5.4.0-pro-beta.3.tar`** and **`SHA256SUMS.v5.4.0`** from [NanoKVM OS v5.4.0](https://github.com/dormancygrace/NanoKVM-OS/releases/tag/v5.4.0). The Pro Desk installer is Beta 3. It requires a first install from slot A and cannot update an earlier beta in place. Later versions [update themselves](https://github.com/dormancygrace/NanoKVM-OS/blob/main/soc/ax630c/update.md).
+Download **`5.4.0-pro-beta.3.tar`** and **`SHA256SUMS.v5.4.0`** from [NanoKVM OS v5.4.0](https://github.com/dormancygrace/NanoKVM-OS/releases/tag/v5.4.0). The Pro Desk installer is Beta 3. It requires a first install from slot A and cannot update an earlier beta in place. Later versions take [package updates](https://github.com/dormancygrace/NanoKVM-OS/blob/main/soc/ax630c/update.md).
 
 For a local build, use `sha256sum -c nanokvm-pro-slot-b.tar.sha256` and extract `nanokvm-pro-slot-b.tar` instead. Both archives extract to the same directory.
 

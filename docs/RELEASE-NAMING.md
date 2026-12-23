@@ -14,9 +14,11 @@ uses it for the filename and original-installation metadata.
 | Stock migration package | `nanokvm_4.0.0.tar.gz` | `nanokvm_4.0.0.tar.gz` (for `v4.0.0-beta.2`) |
 | [Pro factory installer](../soc/ax630c/slot-b.md) | `5.4.0-pro-beta.tar` | `5.4.0-pro-beta.2.tar` (for `v5.4.0-beta.2`) |
 | [Pro stock migration package](../soc/ax630c/migration.md) | `nanokvm_pro_5.4.0.tar.gz` | `nanokvm_pro_5.4.0-beta.2.tar.gz` |
-| [Pro update](../soc/ax630c/update.md) | `NanoKVM-OS-Pro-v5.4.0-update.tar` | `NanoKVM-OS-Pro-v5.4.0-beta.2-update.tar` |
 
-For a 5.x GitHub Release, select `pro_installer` in the Release workflow.
+One release has one version for all devices. Every 5.x release, `packages_only` included, also publishes the
+[packages of the Pro](../soc/ax630c/update.md), in `alpine/v3.25/ax630c`.
+
+To include the installers of the Pro in a 5.x GitHub Release, select `pro_installer` in the Release workflow.
 This option is independent of the SG2002 image and stock installer. Leave
 `packages_only` off. For example, when the next stable minor version on
 `main` is v5.4.0, select `stable` and `minor`. Use `dry_run` to inspect
@@ -24,14 +26,14 @@ This option is independent of the SG2002 image and stock installer. Leave
 `release-test-keys` artifact before creating a draft.
 
 The workflow runs `soc/ax630c/build-release.sh` and includes the finished
-installer, the stock migration package and the signed update in the public checksums. The stock
+installer and the stock migration package in the public checksums. The stock
 updater of the Pro takes only packages whose top directory is
 `nanokvm_pro_<version>`, so the migration package keeps that name. The suffix `pro-beta` describes
 the maturity of the Pro port. Numbered betas keep their sequence number
 before `.tar` so successive installers have distinct filenames. The full tag
 appears in the installed OS and the checksum filename. Keep downloads from
 different tags in separate directories. This installer is for a first
-installation from the factory OS and is excluded from the OTA repository.
+installation from the factory OS and is not in the package repository.
 
 The ZIP contains the same stem with `.img`. The checksum filename includes the
 full tag so you can keep several release manifests in one directory. Historical releases may include an identical
@@ -54,6 +56,8 @@ Numbered `installed-db.N` files preserve each distinct resulting APK world and p
 inventory so later releases can plan for every supported upgrade path. When a
 release also shipped an SD image, its stock inventory is another baseline.
 Beta releases and Pages-only OTA publications omit this download.
+The Pro has its own, `NanoKVM-OS-<tag>-ax630c-offline.tar`. Its first baseline is a stable release with
+`pro_installer`, whose slot B archive has the package state of the image.
 
 Releases that include an SD image also include the
 [stock migration package](STOCK-INSTALL.md). Its numeric `nanokvm_X.Y.Z.tar.gz`

@@ -121,7 +121,7 @@ The checklist tracks individual milestones on this Pro Desk. A check covers only
 - [ ] Screen Watch notifications from a live HDMI source
 - [ ] Add-ons
 - [x] RAM standby storage release on the loop-backed Pro root
-- [ ] [Signed updates with automatic rollback](soc/ax630c/update.md), online and from a file, on hardware
+- [ ] [Package updates](soc/ax630c/update.md), online and from a file, with the return to the previous kernel, on hardware
 - [x] Factory firmware migration
 - [x] [Slot B installation and return to stock](soc/ax630c/slot-b.md)
 - [x] [Full migration from stock](soc/ax630c/migration.md) on hardware

@@ -133,8 +133,9 @@ release.
 
 ### The add-on repository
 
-Add-ons are in a repository of their own, one for both channels:
-`https://dormancygrace.github.io/NanoKVM-OS/addons/v3.24/riscv64/Packages.adb`.
+Add-ons are in a repository of their own, one for both channels and every
+Alpine branch: `https://dormancygrace.github.io/NanoKVM-OS/addons/riscv64/Packages.adb`.
+Installed versions read its copy at the earlier address, `addons/v3.24/riscv64/`.
 Devices read it from `/etc/apk/repositories.d/nanokvm-addons.list`, a file of
 `nanokvm-base` (from 3.5.0), so the update channel, which rewrites the OS line
 of `/etc/apk/repositories`, leaves it alone. It holds the newest three releases
@@ -176,9 +177,10 @@ changes before publication:
 
 The last directory before `Packages.adb` selects the chip: `riscv64` for the
 SG2002, which had it first, and `ax630c` for the Pro, for example
-`stable/alpine/v3.25/ax630c/` and `addons/v3.25/ax630c/`. A second chip of the
+`stable/alpine/v3.25/ax630c/` and `addons/ax630c/`. A second chip of the
 same architecture gets its own, because the packages have the same names and
-other contents. Their APK architecture stays that of Alpine (`ARCHES` in
+other contents: each chip has its own compiler flags, and code for one CPU may
+use instructions that another aarch64 CPU lacks. Their APK architecture stays that of Alpine (`ARCHES` in
 `scripts/addon_packages.py`). A directory appears once a candidate for it is
 published. The original bridge, Legacy and the Alpine 3.24 add-on path are
 specific to the SG2002.

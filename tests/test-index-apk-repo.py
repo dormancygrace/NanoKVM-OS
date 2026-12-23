@@ -202,7 +202,7 @@ class ChannelRepositoryTests(unittest.TestCase):
                         self.assertIn(f'nanokvm-release-{head}-r0.apk', files)
                         other = next(v for b, v in heads.items() if b != branch)
                         self.assertNotIn(f'nanokvm-release-{other}-r0.apk', files)
-                self.assertTrue((site / 'addons/v3.24/riscv64').is_dir())
+                self.assertTrue((site / 'addons/riscv64').is_dir())
                 self.assertFalse((site / 'legacy/alpine/v3.25').exists())
                 self.assertFalse(list(site.rglob('ax630c')))
                 add('v5.2.0', alpine_branch='3.25', arch='ax630c')
@@ -211,11 +211,12 @@ class ChannelRepositoryTests(unittest.TestCase):
                     name = tag + '.apk'
                     catalog.add('addon', tag, {name: catalog.put(name, arch.encode())}, sha, arch=arch)
                 catalog.render(site, published)
-                for arch, branch in (('riscv64', '3.24'), ('ax630c', '3.25')):
+                for arch, old in (('riscv64', 'v3.24'), ('ax630c', '')):
                     repo = site / 'stable/alpine/v3.25' / arch
                     self.assertEqual((repo / 'nanokvm-release-5.2.0-r0.apk').read_text(), 'v5.2.0' + arch)
                     self.assertEqual((repo / name).read_text(), arch)
-                    self.assertEqual((site / 'addons' / ('v' + branch) / arch / name).read_text(), arch)
+                    for feed in {'', old}:
+                        self.assertEqual((site / 'addons' / feed / arch / name).read_text(), arch)
                 add('v5.3.0', alpine_branch='3.25')
                 catalog.render(site, published)
                 self.assertIn('os/ax630c/v5.2.0', catalog.snapshots)

@@ -98,7 +98,7 @@ jobs:
               testkeys=$(mktemp -d)
               openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out "$testkeys/test.key"
               openssl pkey -in "$testkeys/test.key" -pubout -out "$testkeys/test.pub"
-              for addonrepo in /site/addons/v*/*; do
+              for addonrepo in $(find /site/addons -name addons.json -exec dirname {} \;); do
                 python3 /scripts/index-apk-repo.py --repo "$addonrepo" --keys /keys --addons
                 apk --allow-untrusted --sign-key "$testkeys/test.key" adbsign --reset-signatures "$addonrepo/Packages.pending.adb"
                 apk --keys-dir "$testkeys" verify "$addonrepo/Packages.pending.adb"
@@ -116,10 +116,7 @@ jobs:
                 mkdir -p "$root/etc/apk/keys" "$root/etc/apk/repositories.d"
                 cp /keys/*.pub "$testkeys/test.pub" "$root/etc/apk/keys/"
                 echo "$repo/Packages.pending.adb" > "$root/etc/apk/repositories"
-                for addonrepo in /site/addons/v*/"$feed"; do
-                  [ -d "$addonrepo" ] || continue
-                  echo "$addonrepo/Packages.pending.adb" >> "$root/etc/apk/repositories.d/nanokvm-addons.list"
-                done
+                echo "/site/addons/$feed/Packages.pending.adb" > "$root/etc/apk/repositories.d/nanokvm-addons.list"
                 apk --root "$root" --arch "$arch" add --initdb --no-scripts
                 apk --root "$root" --arch "$arch" update
                 apk --root "$root" --arch "$arch" search -e nanokvm-release | grep "^nanokvm-release-"
@@ -245,7 +242,7 @@ jobs:
           sudo install -d -m 0700 "$s/signing"
           sudo install -m 0600 "$k/release.key" "$s/signing/"
           sudo install -m 0644 "$k/nkos-release-ec-b8e89b66.pub" "$s/signing/"
-          for index in site/alpine/v*/*/Packages.pending.adb site/*/alpine/v*/*/Packages.pending.adb site/addons/v*/*/Packages.pending.adb; do
+          for index in site/alpine/v*/*/Packages.pending.adb site/*/alpine/v*/*/Packages.pending.adb site/addons/*/Packages.pending.adb site/addons/v*/*/Packages.pending.adb; do
             repo=$(dirname "$index")
             sudo install -m 0644 "$repo/Packages.pending.adb" "$s/Packages.adb"
             sudo chroot "$s" /sbin/apk --allow-untrusted --sign-key /signing/release.key \

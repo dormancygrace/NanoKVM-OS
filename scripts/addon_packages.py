@@ -98,7 +98,7 @@ def manifest(data, arch='riscv64'):
         if not re.fullmatch(r'[a-z0-9][a-z0-9+_.-]*[.]apk', name):
             raise ValueError(f'Invalid add-on filename: {name}')
         if not (item['url'].startswith(SOURCES) or re.fullmatch(
-                r'https://dormancygrace[.]github[.]io/NanoKVM-OS/(?:package-store/objects/[a-f0-9]{64}|addons/v[0-9.]+/' + arch + r')/'
+                r'https://dormancygrace[.]github[.]io/NanoKVM-OS/(?:package-store/objects/[a-f0-9]{64}|addons/(?:v[0-9.]+/)?' + arch + r')/'
                 + re.escape(name), item['url'])):
             raise ValueError(f'Invalid add-on source: {name}')
         if not re.fullmatch(r'[a-f0-9]{64}', item['sha256']):

@@ -1,7 +1,7 @@
 #pragma once
 
 // Session checks of the API, as the Go server's middleware package: the token from "Authorization: Bearer" or the
-// session cookie, the account's token version, the idle sign-out, the forced password change, roles and the
+// session cookie (or an API token, auth/api_tokens.hpp, from "Authorization: Bearer" or as the password of "Basic"), the account's token version, the idle sign-out, the forced password change, roles and the
 // recent password confirmation; the client address and scheme behind trusted proxies; the session cookies.
 // Loop thread only.
 
@@ -100,6 +100,16 @@ std::vector<SignInInfo> list_sign_ins(const http::Request &request);
 // Ends one of the listed sign-ins, or with an empty id every other one of the request's account: the tokens are refused
 // and their connections close. Returns the error's text.
 std::optional<std::string> end_sign_ins(const http::Request &request, const std::string &id);
+
+// The API tokens of the request's account, or of every account for an administrator.
+struct ApiToken;
+std::vector<ApiToken> list_api_tokens(const http::Request &request);
+// Makes one for the request's account; the text is given once. Its role is at most the account's.
+std::optional<std::string> create_api_token(const http::Request &request, const std::string &name, const std::string &role, int days, std::string &error);
+// Deletes a listed one and closes what it has open. Returns the error's text.
+std::optional<std::string> delete_api_token(const http::Request &request, const std::string &id);
+// The account has another name now, or (to empty) is gone: its tokens follow it.
+void move_api_tokens(const std::string &from, const std::string &to);
 
 // Ends every open session of username (streams, sockets) and runs the revoke hooks.
 void revoke_user_sessions(const std::string &username);

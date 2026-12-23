@@ -2833,6 +2833,29 @@
         "endOthers": "Sign out others",
         "endOthersConfirm": "End all your other sign-ins?",
         "failed": "The sign-in was not ended."
+      },
+      "apiTokens": {
+        "title": "API tokens",
+        "description": "For programs that use the API without a password, such as a monitoring panel.",
+        "openapi": "Description of the API (OpenAPI)",
+        "create": "Create a token",
+        "name": "Name",
+        "namePlaceholder": "Where the token is used",
+        "nameRequired": "Enter a name",
+        "lifetime": "Valid for",
+        "days": "{{days}} days",
+        "noExpiry": "no expiry",
+        "expires": "until {{date}}",
+        "expired": "expired {{date}}",
+        "unused": "not used yet",
+        "used": "last used {{date}} from {{address}}",
+        "deleteConfirm": "Delete the token? Programs that use it lose access at once.",
+        "createdTitle": "The token is ready",
+        "once": "Copy the token now: it is not shown again.",
+        "saved": "Done",
+        "createFailed": "The token was not created",
+        "deleteFailed": "The token was not deleted",
+        "copyFailed": "The token was not copied: select and copy it by hand"
       }
     },
     "security": {

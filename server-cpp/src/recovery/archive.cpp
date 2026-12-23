@@ -46,7 +46,7 @@ const char *const settings_text = R"(
  etc/kvm/wifi.ap.enabled etc/kvm/wifi.ap.ssid etc/kvm/wifi.ap.pass etc/kvm/wifi.ap.band etc/kvm/wifi.ap.channel
  etc/kvm/wifi.ap.hidden etc/kvm/wifi.ap.subnet etc/kvm/wifi.ap.internet etc/kvm/wifi.ap.dns
  etc/kvm/usb-before-rustdesk.json
- etc/kvm/zeroclaw.json etc/kvm/pwd
+ etc/kvm/zeroclaw.json etc/kvm/pwd etc/kvm/api-tokens.json
  kvmapp/kvm/fps kvmapp/kvm/qlty kvmapp/kvm/bitrate kvmapp/kvm/res kvmapp/kvm/type
  kvmapp/kvm/transport kvmapp/kvm/mjpeg_chroma kvmapp/kvm/ap.pass
  boot/hostname.prefix boot/eth.mac boot/eth.disabled boot/eth.nodhcp boot/eth.vlan boot/eth.link boot/hostname
@@ -77,6 +77,8 @@ struct SettingsGroup {
 const std::vector<SettingsGroup> &groups()
 {
 	static const std::vector<SettingsGroup> list{
+		// The accounts' API tokens (their hashes); a backup from before them leaves the device's as they are.
+		{"api-tokens", {"etc/kvm/api-tokens.json"}, {"etc/kvm/api-tokens.json"}},
 		// A fixed Ethernet link mode; a backup from before it, or of a device on autonegotiation, leaves the device's
 		// as it is.
 		{"ethernet-link", {"boot/eth.link"}, {"boot/eth.link"}},
@@ -500,7 +502,7 @@ bool allowed(const std::string &p)
 
 bool users(const std::string &p)
 {
-	return p == "etc/kvm/pwd" || p == "root/.ssh/authorized_keys" || p == "etc/kvm/ssh-keys-only.conf";
+	return p == "etc/kvm/pwd" || p == "etc/kvm/api-tokens.json" || p == "root/.ssh/authorized_keys" || p == "etc/kvm/ssh-keys-only.conf";
 }
 
 bool portable(const std::string &p)

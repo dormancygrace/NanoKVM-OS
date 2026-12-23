@@ -3,6 +3,7 @@
 
 #include "api/request.hpp"
 #include "api/response.hpp"
+#include "auth/api_tokens.hpp"
 #include "auth/brute_force.hpp"
 #include "auth/jwt.hpp"
 #include "auth/password.hpp"
@@ -534,6 +535,51 @@ void set_idle(Request &req, Response &res)
 	api::ok(res, idle_answer(req, false));
 }
 
+struct ApiTokenInfo {
+	std::string id, name, username, role;
+	std::int64_t created = 0, expires = 0, used = 0;  // seconds; 0: never, not yet
+	std::string address;
+};
+struct ApiTokensRsp {
+	std::vector<ApiTokenInfo> tokens;
+};
+struct NewApiTokenRsp {
+	std::string token;
+};
+
+void get_api_tokens(Request &req, Response &res)
+{
+	ApiTokensRsp data;
+	for (const auto &t : list_api_tokens(req)) data.tokens.push_back({t.id, t.name, t.username, t.role, t.created, t.expires, t.used, t.address});
+	api::ok(res, data);
+}
+
+void add_api_token(Request &req, Response &res)
+{
+	res.set_header("Cache-Control", "no-store");
+	bool ok = true;
+	auto params = api::Params::bind(req);
+	std::optional<std::string> name, role;
+	std::optional<long long> days;
+	if (params) {
+		name = params->string("name", ok);
+		role = params->string("role", ok);
+		days = params->integer("days", ok);
+	}
+	if (!params || !ok || !name || !role || days.value_or(0) < 0 || days.value_or(0) > max_api_token_days)
+		return api::err(res, -1, "invalid parameters");
+	std::string error;
+	auto token = create_api_token(req, *name, *role, static_cast<int>(days.value_or(0)), error);
+	if (!token) return api::err(res, -2, error);
+	api::ok(res, NewApiTokenRsp{*token});
+}
+
+void remove_api_token(Request &req, Response &res)
+{
+	if (auto error = delete_api_token(req, req.param("id"))) return api::err(res, -2, *error);
+	api::ok(res);
+}
+
 struct SignInsRsp {
 	std::vector<SignInInfo> signIns;
 };
@@ -624,6 +670,7 @@ void update_user(Request &req, Response &res)
 	bool changed = false;
 	auto updated = store().update(req.auth ? req.auth->username : "", username, patch, changed, error);
 	if (!updated) return api::err(res, -2, error);
+	if (updated->username != username) move_api_tokens(username, updated->username);
 	if (changed) revoke_user_sessions(username);
 	api::ok(res);
 	log::info("user updated: {}", updated->username);
@@ -633,6 +680,7 @@ void delete_user(Request &req, Response &res)
 {
 	std::string username = req.param("username"), error;
 	if (!store().remove(req.auth ? req.auth->username : "", username, error)) return api::err(res, -1, error);
+	move_api_tokens(username, "");
 	revoke_user_sessions(username);
 	api::ok(res);
 	log::info("user deleted: {}", username);
@@ -852,6 +900,10 @@ void add_routes(http::Router &r)
 	r.add("GET", "/api/auth/sign-ins", guarded([](Request &req, Response &res) { api::ok(res, SignInsRsp{list_sign_ins(req)}); }, viewer_guard()));
 	r.add("DELETE", "/api/auth/sign-ins/:id", guarded(end_sign_in, viewer_guard()));
 	r.add("POST", "/api/auth/sign-ins/end-others", guarded(end_other_sign_ins, viewer_guard()));
+
+	r.add("GET", "/api/auth/tokens", guarded(get_api_tokens, viewer_guard()));
+	r.add("POST", "/api/auth/tokens", guarded(add_api_token, Guard{.recent_auth = true, .viewer = true}));
+	r.add("DELETE", "/api/auth/tokens/:id", guarded(remove_api_token, viewer_guard()));
 
 	Guard admin{{"admin"}};
 	Guard admin_recent{{"admin"}, true};

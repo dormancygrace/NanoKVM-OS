@@ -142,6 +142,7 @@ def linux_setup(r, agent):
     if count != 1 or not script.endswith('\nexit\n'):
         raise SystemExit(f"{r['name']}: the setup script needs one VERSION=0.0.0 and exit as its last line")
     parts = {'sensors': r['directory'] / 'linux/nanokvm-sensors.sh', 'console': CONSOLE_SCRIPT,
+             'window': r['directory'] / 'linux/window.py',
              'agent-x86_64': agent / 'nanokvm-agent-linux-x86_64', 'agent-aarch64': agent / 'nanokvm-agent-linux-aarch64'}
     for name, path in parts.items():
         data = base64.encodebytes(gzip.compress(path.read_bytes(), 9, mtime=0)).decode()

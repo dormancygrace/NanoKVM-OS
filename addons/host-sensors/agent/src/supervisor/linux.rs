@@ -23,6 +23,20 @@ const USB_DEVICES: &str = "/sys/bus/usb/devices";
 /// matches.
 const AGENT_INTERFACE: [u8; 3] = [0xff, 0x4a, 0x01];
 
+/// The setup's window (addons/host-sensors/linux/window.py), which the setup
+/// installs beside the program, as a command. It exits with 3 where the
+/// computer has no GTK 4 for it. None without the window.
+pub fn window(arguments: &[&str]) -> Option<std::process::Command> {
+    let program = std::env::current_exe().ok()?.with_file_name("window.py");
+    if !program.is_file() {
+        return None;
+    }
+    // The distribution's Python has its GTK, not another one in PATH.
+    let mut window = std::process::Command::new("/usr/bin/python3");
+    window.arg(program).args(arguments);
+    Some(window)
+}
+
 pub fn install_usb_access() -> Result<(), Box<dyn Error>> {
     require_root()?;
     std::fs::write(USB_RULE_PATH, USB_RULE)

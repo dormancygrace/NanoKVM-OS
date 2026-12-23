@@ -5,7 +5,7 @@ It shares that computer's clipboard with the remote console, takes files,
 opens a terminal and sends the computer's [sensors](HOST-SENSORS.md).
 Everything goes over the USB cable; the computer needs no network.
 
-| Part | Windows 11 x64 (10 from version 1809, not tested) | Linux, x86-64 and ARM64 |
+| Part | Windows 11 and Windows Server 2022 and 2025, x64 (Windows 10 from version 1809, not tested) | Linux, x86-64 and ARM64 |
 | --- | --- | --- |
 | Clipboard, files, terminal | for each user who signs in | for the desktop user who installs it (X11 or Wayland) |
 | Sensors | a task of the system, before anyone signs in | with the desktop agent, or alone as a system service |
@@ -26,13 +26,20 @@ Windows may ask before it starts ("More info", "Run anyway").
      shows the installed version, lets you choose the parts, and installs,
      updates or removes them, in English, Russian or Czech as Windows is. It
      asks for administrator rights.
+     On Windows Server without Desktop Experience, and over SSH, the same
+     file shows the same choices as a menu in the console.
    - **Linux:** run `sh NanoKVM-OS-Agent-Setup-Linux.sh` in a terminal as the user
-     of the desktop, not as root. It asks which part to install or remove, and
-     once for the administrator's password, to let the desktop's users open the
-     NanoKVM's USB device.
+     of the desktop, not as root. On a desktop it opens a window, elsewhere a
+     menu in the terminal (`menu` asks for the menu on a desktop too). It asks
+     once for the administrator's password, among others to let the desktop's
+     users open the NanoKVM's USB device. The window needs Python 3 with GTK 4
+     (`python3-gi` and `gir1.2-gtk-4.0` on Debian and Ubuntu) and `pkexec`;
+     without them there is the menu.
 3. The agent asks on the computer's screen whether to allow this NanoKVM.
-   Compare the fingerprint with the one in **Settings > Computer > NanoKVM
-   Agent** and allow it only if they are the same. This is needed once.
+   On Windows Server without Desktop Experience and on a Linux desktop
+   without GTK 4 the question is a plain system message.
+   Compare the fingerprint with the one in **Settings > Computer >
+   NanoKVM OS Agent** and allow it only if they are the same. This is needed once.
 
 The page then shows **Connected**, the computer's system and the agent's
 version. After a restart of the NanoKVM server the agent takes about half a

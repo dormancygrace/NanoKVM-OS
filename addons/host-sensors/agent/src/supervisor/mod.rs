@@ -34,8 +34,16 @@ const USAGE: &str = "usage: nanokvm-agent [--install | --uninstall | --run | \
 const USAGE: &str = "usage: nanokvm-agent [--run | --stop | --approve-kvm <fingerprint> | \
                      --forget-kvm <fingerprint> | --version]";
 
-/// What the user sees after opening the program.
+/// What the user sees after opening the program, where the window of the
+/// Windows setup does not say it.
 const OPENED: &str = "NanoKVM OS Agent is running, and starts each time you sign in.";
+
+fn opened_text(error: Option<&str>) -> String {
+    match error {
+        None => OPENED.into(),
+        Some(error) => format!("NanoKVM OS Agent could not start: {error}."),
+    }
+}
 
 /// What this invocation does.
 #[derive(Debug, PartialEq, Eq)]
@@ -103,11 +111,8 @@ impl Action {
             Self::Open => {
                 let result = platform::open();
                 match &result {
-                    Ok(()) => platform::tell_user(OPENED, false),
-                    Err(error) => platform::tell_user(
-                        &format!("NanoKVM OS Agent could not start: {error}."),
-                        true,
-                    ),
+                    Ok(()) => platform::tell_opened(None),
+                    Err(error) => platform::tell_opened(Some(&error.to_string())),
                 }
                 result
             }
@@ -322,17 +327,30 @@ mod platform {
         run("systemctl", &["--user", "restart", UNIT]).map_err(Into::into)
     }
 
-    /// Prints the message, or shows it as a desktop notification when a file
-    /// manager started the program. `perform` also prints errors to stderr.
-    pub fn tell_user(text: &str, error: bool) {
+    /// Prints whether the program opened, or shows it as a desktop
+    /// notification when a file manager started the program. `perform` also
+    /// prints errors to stderr.
+    pub fn tell_opened(error: Option<&str>) {
         use std::io::IsTerminal;
+        let text = &super::opened_text(error);
         if std::io::stdout().is_terminal() {
-            if !error {
+            if error.is_none() {
                 println!("{text}");
             }
             return;
         }
-        let urgency = if error { "critical" } else { "normal" };
+        let mut arguments = vec!["opened"];
+        arguments.extend(error);
+        let shown = super::linux::window(&arguments)
+            .is_some_and(|mut window| window.status().is_ok_and(|status| status.success()));
+        if shown {
+            return;
+        }
+        let urgency = if error.is_some() {
+            "critical"
+        } else {
+            "normal"
+        };
         let _ = std::process::Command::new("notify-send")
             .args(["--urgency", urgency, "NanoKVM OS Agent", text])
             .status();
@@ -354,15 +372,26 @@ mod platform {
         Ok(())
     }
 
-    pub fn tell_user(text: &str, error: bool) {
-        use winapi::um::winuser::{MessageBoxW, MB_ICONERROR, MB_ICONINFORMATION, MB_OK};
+    /// Shows whether the program opened, in the window of the setup's
+    /// program, which is installed beside this one. Without it, in a message
+    /// box.
+    pub fn tell_opened(error: Option<&str>) {
+        use winapi::um::winuser::{
+            MessageBoxW, SetProcessDPIAware, MB_ICONERROR, MB_ICONINFORMATION, MB_OK,
+        };
+        if window(error).is_ok_and(|status| status.success()) {
+            return;
+        }
+        let text = &super::opened_text(error);
         let wide = |text: &str| -> Vec<u16> { text.encode_utf16().chain([0]).collect() };
-        let icon = if error {
+        let icon = if error.is_some() {
             MB_ICONERROR
         } else {
             MB_ICONINFORMATION
         };
         unsafe {
+            // Without it Windows scales the text up as a picture.
+            SetProcessDPIAware();
             MessageBoxW(
                 std::ptr::null_mut(),
                 wide(text).as_ptr(),
@@ -370,6 +399,17 @@ mod platform {
                 MB_OK | icon,
             );
         }
+    }
+
+    fn window(error: Option<&str>) -> std::io::Result<std::process::ExitStatus> {
+        use std::os::windows::process::CommandExt;
+        let program = std::env::current_exe()?.with_file_name("nanokvm-sensors.exe");
+        std::process::Command::new(program)
+            .arg("opened")
+            .args(error)
+            // It is a console program: without a console window.
+            .creation_flags(winapi::um::winbase::CREATE_NO_WINDOW)
+            .status()
     }
 }
 

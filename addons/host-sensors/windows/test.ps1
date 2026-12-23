@@ -60,6 +60,14 @@ Invoke-Program $Setup 'install', '--no-driver'
 $null = Get-Report
 if (Get-ScheduledTask -TaskName 'NanoKVM Agent' -ErrorAction SilentlyContinue) { throw 'The task of the former name stayed' }
 
+# The driver too, on a computer without it; it stays after the removal.
+$pawnio = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\PawnIO'
+if (-not (Test-Path $pawnio)) {
+    Invoke-Program $Setup 'install', '--yes'
+    Write-Output "driver: PawnIO $((Get-ItemProperty $pawnio).DisplayVersion)"
+    $null = Get-Report
+}
+
 Invoke-Program $Setup 'uninstall'
 foreach ($task in $tasks) {
     if (Get-ScheduledTask -TaskName $task -ErrorAction SilentlyContinue) { throw "The task $task stayed" }

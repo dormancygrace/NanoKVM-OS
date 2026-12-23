@@ -148,6 +148,25 @@ def alpine_packages(branch, arch, packages, path, prefix):
             for name in sorted(packages)]
 
 
+def recipe_dependencies(root, path):
+    """The Alpine packages that the recipes below path name."""
+    packages = set()
+    for recipe in (root / path).glob('*/APKBUILD'):
+        for assignment in re.findall(r'^(?:make)?depends=(.*)$', recipe.read_text(), re.M):
+            if not re.fullmatch(r'"[^"\n]*"', assignment):
+                raise ValueError('Unsupported APK dependency expression in ' + str(recipe.relative_to(root)))
+            for item in assignment[1:-1].split():
+                if item.startswith(('!', 'nanokvm-')):
+                    continue
+                name = re.split(r'[<>=~]', item)[0]
+                if name == 'nanokvm':
+                    continue
+                if not re.fullmatch(r'[a-zA-Z0-9+_.-]+', name):
+                    raise ValueError('Unrecognized APK dependency: ' + item)
+                packages.add(name)
+    return packages
+
+
 PRO_ALPINE = 'soc/ax630c/alpine.sh'
 
 
@@ -157,9 +176,9 @@ def pro_alpine_inputs(root):
         r'alpine-minirootfs-\1\.[0-9]+-aarch64\.tar\.gz\s')))
     text = (root / PRO_ALPINE).read_text()
     groups = re.findall(r'^(\w+)_packages=\(([^()]*)\)$', text, re.M)
-    if sorted(k for k, _ in groups) != ['boot', 'image', 'server']:
-        raise ValueError('Expected one Pro boot, server and image package list')
-    packages = {'busybox', 'apk-tools'}
+    if sorted(k for k, _ in groups) != ['boot', 'server', 'service']:
+        raise ValueError('Expected one Pro boot, server and service package list')
+    packages = {'busybox', 'apk-tools', 'exfatprogs'} | recipe_dependencies(root, 'soc/ax630c/packages')
     for group, names in groups:
         if not names.split() or not all(re.fullmatch(r'[a-zA-Z0-9+_.-]+', n) for n in names.split()):
             raise ValueError('Invalid Pro package list: ' + group)
@@ -180,20 +199,7 @@ def check_alpine_inventory(root=ROOT):
     path = 'firmware/alpine/packages'
     try:
         branch = current_pin(root, dict(path='scripts/build-alpine-packages.sh', pattern=r'ALPINE_VERSION="([0-9.]+)"'))
-        packages = set()
-        for recipe in (root / path).glob('*/APKBUILD'):
-            for assignment in re.findall(r'^(?:make)?depends=(.*)$', recipe.read_text(), re.M):
-                if not re.fullmatch(r'"[^"\n]*"', assignment):
-                    raise ValueError('Unsupported APK dependency expression in ' + str(recipe.relative_to(root)))
-                for item in assignment[1:-1].split():
-                    if item.startswith(('!', 'nanokvm-')):
-                        continue
-                    name = re.split(r'[<>=~]', item)[0]
-                    if name == 'nanokvm':
-                        continue
-                    if not re.fullmatch(r'[a-zA-Z0-9+_.-]+', name):
-                        raise ValueError('Unrecognized APK dependency: ' + item)
-                    packages.add(name)
+        packages = recipe_dependencies(root, path)
         # Optional VPN packages use the same repository resolver as Software.
         tools = (root / 'server-cpp/src/extensions/vpn.cpp').read_text()
         match = re.search(r'std::map<std::string, std::string> tools\{(.+?)\};', tools, re.S)

@@ -340,6 +340,9 @@ add_executable(NanoKVM-Server
   src/video/screen_watch.cpp
   src/video/screen_watch_core.cpp
   src/video/videogate.cpp
+  src/vnc/rfb.cpp
+  src/vnc/viewer.cpp
+  src/vnc/vnc.cpp
   src/standby/core.cpp
   src/standby/standby.cpp
   src/bmc/config.cpp

@@ -77,6 +77,7 @@ export const builtinMenu = [
   { id: 'services-bmc', order: 10, icon: 'server', title: { key: 'settings.bmc.title' } },
   { id: 'services-rustdesk', order: 20, icon: 'rustdesk', title: { text: 'RustDesk' } },
   { id: 'services-rtsp', order: 30, icon: 'cast', title: { text: 'RTSP' } },
+  { id: 'services-vnc', order: 35, icon: 'cast', title: { text: 'VNC' } },
   { id: 'network-webrtc', order: 40, icon: 'radio-tower', title: { text: 'WebRTC' } },
 
   // What watches the device and its surroundings, and what acts by itself.

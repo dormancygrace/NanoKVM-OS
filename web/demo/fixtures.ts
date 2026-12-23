@@ -286,6 +286,19 @@ const settings: Record<string, object> = {
     error: '',
     streaming: false
   },
+  '/api/vnc': {
+    enabled: false,
+    port: 5900,
+    password: '',
+    unencrypted: false,
+    layout: 'en',
+    layouts: ['en'],
+    running: false,
+    error: '',
+    problem: '',
+    problemAddress: '',
+    viewers: []
+  },
   '/api/camera': { present: false, enabled: false, devices: [] },
   '/api/extensions/acme/status': service,
   '/api/extensions/vpn/versions': {},

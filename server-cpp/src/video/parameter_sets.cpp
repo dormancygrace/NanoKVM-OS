@@ -265,8 +265,12 @@ std::optional<Bytes> with_colour(const Bytes &rbsp, BitReader &r, const std::fun
 	return w.data;
 }
 
-// Stop immediately before vui_parameters_present_flag.
-bool skip_h264_sps(BitReader &r)
+struct PictureSize {
+	std::uint32_t width = 0, height = 0;
+};
+
+// Stop immediately before vui_parameters_present_flag. size gets the cropped picture size (4:2:0 pictures).
+bool skip_h264_sps(BitReader &r, PictureSize *size = nullptr)
 {
 	std::uint32_t profile = r.bits(8);
 	r.skip(16);  // constraint flags, level_idc
@@ -274,7 +278,8 @@ bool skip_h264_sps(BitReader &r)
 	switch (profile) {
 	case 100: case 110: case 122: case 244: case 44: case 83: case 86: case 118: case 128: case 138: case 139:
 	case 134: case 135:
-		if (r.ue() == 3) r.skip(1);  // chroma_format_idc, separate_colour_plane_flag
+		if (std::uint32_t chroma = r.ue(); chroma == 3) r.skip(1);  // chroma_format_idc, separate_colour_plane_flag
+		else if (chroma != 1) size = nullptr;
 		r.ue();                      // bit_depth_luma_minus8
 		r.ue();                      // bit_depth_chroma_minus8
 		r.skip(1);                   // qpprime_y_zero_transform_bypass_flag
@@ -299,12 +304,29 @@ bool skip_h264_sps(BitReader &r)
 	}
 	r.ue();                         // max_num_ref_frames
 	r.skip(1);                      // gaps_in_frame_num_value_allowed_flag
-	r.ue();                         // pic_width_in_mbs_minus1
-	r.ue();                         // pic_height_in_map_units_minus1
-	if (r.bits(1) == 0) r.skip(1);  // frame_mbs_only_flag, mb_adaptive_frame_field_flag
-	r.skip(1);                      // direct_8x8_inference_flag
-	if (r.bits(1) == 1) r.ue(), r.ue(), r.ue(), r.ue();  // frame cropping
-	return !r.failed;
+	std::uint32_t width = r.ue();   // pic_width_in_mbs_minus1
+	std::uint32_t height = r.ue();  // pic_height_in_map_units_minus1
+	std::uint32_t fields = 1;
+	if (r.bits(1) == 0) {  // frame_mbs_only_flag
+		fields = 2;
+		r.skip(1);  // mb_adaptive_frame_field_flag
+	}
+	r.skip(1);  // direct_8x8_inference_flag
+	std::uint32_t left = 0, right = 0, top = 0, bottom = 0;
+	if (r.bits(1) == 1) {  // frame cropping
+		left = r.ue();
+		right = r.ue();
+		top = r.ue();
+		bottom = r.ue();
+	}
+	if (r.failed) return false;
+	if (size && width < 1024 && height < 1024 && left < 8192 && right < 8192 && top < 8192 && bottom < 8192) {
+		width = (width + 1) * 16;
+		height = (height + 1) * 16 * fields;
+		if (2 * (left + right) < width && 2 * fields * (top + bottom) < height)
+			*size = {width - 2 * (left + right), height - 2 * fields * (top + bottom)};
+	}
+	return true;
 }
 
 std::optional<Bytes> h264_sps_with_colour(const unsigned char *nal, std::size_t size)
@@ -525,6 +547,42 @@ void fix_parameter_sets(Codec codec, bool colour, Frame &frame)
 	std::memmove(data + shift, prefix.data(), prefix.size());
 	frame.offset += shift;
 	frame.size -= shift;
+}
+
+bool idr_picture(Codec codec, const Frame &frame)
+{
+	if (!frame.key()) return false;
+	const bool h264 = codec == Codec::h264;
+	const unsigned char *p = frame.data(), *end = p + frame.size;
+	for (; p + 3 < end; p++) {
+		if (p[0] || p[1] || p[2] != 1) continue;
+		unsigned type = h264 ? p[3] & 0x1f : (p[3] >> 1) & 0x3f;
+		if (h264 ? type == 5 : type == 19 || type == 20) return true;
+		if (h264 ? type >= 1 && type <= 4 : type <= 31) return false;  // another picture's slice
+	}
+	return false;
+}
+
+bool h264_picture_size(const Frame &frame, int &width, int &height)
+{
+	const unsigned char *data = frame.data();
+	for (std::size_t at = start_code(data, frame.size, 0); at != std::string_view::npos;) {
+		std::size_t nal = at + 3, next = start_code(data, frame.size, nal);
+		if (nal >= frame.size) return false;
+		unsigned type = data[nal] & 0x1f;
+		if (type == h264_sps) {
+			Bytes rbsp = unescape(data + nal + 1, std::min(next, frame.size) - nal - 1);
+			BitReader r{rbsp};
+			PictureSize size;
+			if (!skip_h264_sps(r, &size) || size.width == 0) return false;
+			width = static_cast<int>(size.width);
+			height = static_cast<int>(size.height);
+			return true;
+		}
+		if (type >= 1 && type <= 5) return false;  // the slices come after the parameter sets
+		at = next;
+	}
+	return false;
 }
 
 } // namespace nkos::video

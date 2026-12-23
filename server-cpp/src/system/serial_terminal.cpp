@@ -39,7 +39,6 @@ constexpr std::size_t max_pending_input = 2 << 20;
 // A tap's sender is told to wait earlier: it repeats what was not taken.
 constexpr std::size_t max_pending_tap_input = 16 << 10;
 constexpr std::size_t read_size = 4096;
-constexpr auto break_time = std::chrono::milliseconds(250);
 constexpr auto detach_period = std::chrono::minutes(1);
 constexpr int missing_session = 4404, replaced_page = 4409, ended_session = 4411;
 
@@ -169,7 +168,7 @@ struct PortTap : Tap, std::enable_shared_from_this<PortTap> {
 	std::weak_ptr<Serial> serial;
 	TapCallbacks callbacks;
 	bool write(std::string_view data) override;
-	void send_break() override;
+	bool send_break(bool at_once) override;
 	void close() override;
 };
 
@@ -439,14 +438,17 @@ bool PortTap::write(std::string_view data)
 	return true;
 }
 
-void PortTap::send_break()
+bool PortTap::send_break(bool at_once)
 {
 	auto s = serial.lock();
-	if (!s || s->ended || s->fd < 0) return;
+	if (!s || s->ended || s->fd < 0) return true;
+	int queued = 0;
+	if (!at_once && (!s->input.empty() || (::ioctl(s->fd, TIOCOUTQ, &queued) == 0 && queued > 0))) return false;
 	::ioctl(s->fd, TIOCSBRK);
 	loop::after(break_time, [weak = serial] {
 		if (auto s = weak.lock(); s && !s->ended && s->fd >= 0) ::ioctl(s->fd, TIOCCBRK);
 	});
+	return true;
 }
 
 void PortTap::close()
@@ -466,6 +468,19 @@ std::shared_ptr<Serial> open_terminal(const std::string &device)
 	for (const auto &[id, s] : sessions)
 		if (!s->ended && (s->settings.device == device || std::filesystem::equivalent(s->settings.device, device, e))) return s;
 	return nullptr;
+}
+
+// Whether the two set the line alike, whatever they call the device.
+bool same_line(const Settings &a, Settings b)
+{
+	b.device = a.device;
+	return a == b;
+}
+
+std::string line_text(const Settings &s)
+{
+	return std::to_string(s.baud) + " baud, " + std::to_string(s.data_bits) + " data bits, parity " + s.parity + ", " +
+	       std::to_string(s.stop_bits) + " stop bit" + (s.stop_bits == 1 ? "" : "s") + ", flow control " + s.flow;
 }
 
 struct Page : http::WsHandler {
@@ -488,11 +503,9 @@ struct Page : http::WsHandler {
 		}
 		// Serial over LAN has the port alone: the page joins it.
 		if (auto open = open_terminal(settings.device); open && !open->paged) {
-			if (!(open->settings == settings)) {
-				const auto &s = open->settings;
-				socket.send(http::make_message("\r\n\x1b[31mThe serial port is open for IPMI Serial over LAN with " + std::to_string(s.baud) +
-				                               " baud, 8 data bits, no parity, 1 stop bit and no flow control: use the same settings "
-				                               "here.\x1b[0m\r\n"));
+			if (!same_line(open->settings, settings)) {
+				socket.send(http::make_message("\r\n\x1b[31mThe serial port is open for IPMI Serial over LAN with " +
+				                               line_text(open->settings) + ": use the same settings here.\x1b[0m\r\n"));
 				return socket.close(ended_session, "serial terminal could not open");
 			}
 			serial = open;
@@ -532,6 +545,11 @@ std::shared_ptr<Tap> open_tap(const Settings &settings, const std::string &owner
 	auto serial = open_terminal(settings.device);
 	if (serial && serial->tap) {
 		error = "The serial port is not free: " + settings.device + " is in use by " + owner + ".";
+		return nullptr;
+	}
+	if (serial && !same_line(serial->settings, settings)) {
+		error = "The serial port is open in the web terminal with " + line_text(serial->settings) + "; Serial over LAN needs " +
+		        line_text(settings) + ".";
 		return nullptr;
 	}
 	if (!serial) {

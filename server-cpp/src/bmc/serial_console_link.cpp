@@ -5,6 +5,7 @@
 #include "system/serial_terminal.hpp"
 
 #include <condition_variable>
+#include <deque>
 
 namespace nkos::bmc {
 
@@ -14,6 +15,9 @@ using system::serial_terminal::Tap;
 
 constexpr auto open_timeout = std::chrono::seconds(2);
 constexpr auto retry = std::chrono::milliseconds(100);  // while the terminal's own queue is full
+// A break waits this many times for the bytes before it; then it goes ahead of them, since it can be what gets a
+// stuck host going.
+constexpr int break_retries = 10;
 // Written here and not yet by the loop: the terminal bounds its own queue, this bounds what is on the way to it.
 constexpr std::size_t max_on_the_way = 4 << 10;
 
@@ -25,7 +29,11 @@ struct Line {
 	std::string error;
 	std::function<void(std::string_view)> output;
 	std::function<void()> ended;
-	std::string input;      // for the loop to write
+	// For the loop to write, in this order; an empty one is a break, of which there is one at a time.
+	std::deque<std::string> input;
+	std::size_t waiting = 0;  // bytes in input
+	bool breaking = false;    // a break is in input, or on the line
+	int break_tries = 0;      // the loop's
 	bool scheduled = false; // it will
 	std::shared_ptr<Tap> tap;  // the loop's
 };
@@ -52,22 +60,34 @@ void open_line(const std::shared_ptr<Line> &line, const system::serial_terminal:
 
 void write_line(const std::shared_ptr<Line> &line)
 {
-	std::shared_ptr<Tap> tap;
-	std::string data;
-	{
-		std::lock_guard lock(line->mu);
-		line->scheduled = false;
-		if (line->closed || !line->tap) return;
-		tap = line->tap;
-		data = line->input;
+	// It stays scheduled for as long as it runs or waits: a second one would write into the break.
+	std::unique_lock lock(line->mu);
+	auto wait = std::chrono::milliseconds(0);
+	while (!line->closed && line->tap && !line->input.empty() && !wait.count()) {
+		auto tap = line->tap;
+		const std::string data = line->input.front();
+		// Outside the lock: the device can end in it.
+		lock.unlock();
+		const bool taken = data.empty() ? tap->send_break(line->break_tries >= break_retries) : tap->write(data);
+		lock.lock();
+		if (data.empty()) line->break_tries = taken ? 0 : line->break_tries + 1;
+		if (data.empty() && taken) {
+			line->input.pop_front();
+			// What follows is not written into the break.
+			loop::after(system::serial_terminal::break_time, [line] {
+				{
+					std::lock_guard lock(line->mu);
+					line->breaking = false;
+				}
+				write_line(line);
+			});
+			return;
+		}
+		if (!taken) wait = retry;
+		else line->waiting -= data.size(), line->input.pop_front();
 	}
-	// Outside the lock: the device can end in it.
-	const bool taken = tap->write(data);
-	std::lock_guard lock(line->mu);
-	if (taken) line->input.erase(0, data.size());
-	if (line->input.empty() || line->scheduled) return;
-	line->scheduled = true;
-	loop::after(retry, [line] { write_line(line); });
+	line->scheduled = wait.count() && !line->closed;
+	if (line->scheduled) loop::after(wait, [line] { write_line(line); });
 }
 
 struct Port : ipmi::SerialConsole {
@@ -87,25 +107,23 @@ struct Port : ipmi::SerialConsole {
 		}
 		return line->error;
 	}
-	bool write(std::string_view data) override
+	bool write(std::string_view data, bool send_break) override
 	{
 		std::lock_guard lock(line->mu);
-		const bool room = line->input.size() + data.size() <= max_on_the_way;
-		if (room) line->input.append(data);
-		if (room && !line->scheduled) {
+		if (line->waiting + data.size() > max_on_the_way || (send_break && line->breaking)) return false;
+		if (send_break) {
+			line->input.emplace_back();
+			line->breaking = true;
+		}
+		if (!data.empty()) {
+			line->input.emplace_back(data);
+			line->waiting += data.size();
+		}
+		if (!line->scheduled) {
 			line->scheduled = true;
 			loop::post([line = line] { write_line(line); });
 		}
-		return room;
-	}
-	void send_break() override
-	{
-		loop::post([line = line] {
-			std::unique_lock lock(line->mu);
-			auto tap = line->closed ? nullptr : line->tap;
-			lock.unlock();
-			if (tap) tap->send_break();
-		});
+		return true;
 	}
 	void close() override
 	{

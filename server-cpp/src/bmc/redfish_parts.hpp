@@ -37,6 +37,7 @@ public:
 	void accepted(Response &w, const std::string &id);
 	// The task service's resources below task_service_path (GET); false when there is no such resource.
 	bool get(Response &w, const std::string &at);
+	void retire();
 
 private:
 	struct Task {

@@ -335,6 +335,7 @@ void Service::use_redfish(const Config &config)
 		h->on_login = [](const std::string &user, const std::string &addr) {
 			loop::blocking([user, addr] { notify_login_succeeded(user + " (Redfish)", addr); });
 		};
+		h->tasks = tasks_;
 		h->sensors = sensors_;
 		if (config.virtual_media && media_) h->media = media_;
 		if (on_redfish) on_redfish(*h);
@@ -518,6 +519,7 @@ std::string Service::configure(const Settings &settings)
 	std::string error;
 	Config config = load(config_path_, error);
 	if (!error.empty()) return error;
+	const Config before = config;
 	config.redfish = settings.redfish;
 	config.ipmi = settings.ipmi;
 	config.username = settings.username;
@@ -538,6 +540,7 @@ std::string Service::configure(const Settings &settings)
 		if (fd >= 0) ::close(fd);
 		return e;
 	}
+	if (config.username != before.username || config.password != before.password) redfish::retire_tasks(*tasks_);
 	use_redfish(config);
 	apply_ipmi(config, fd);
 	return {};

@@ -9,6 +9,7 @@
 #include "http/router.hpp"
 #include "http/websocket.hpp"
 
+#include <chrono>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -41,16 +42,19 @@ struct Tap {
 	virtual ~Tap() = default;
 	// Bytes for the device; false when it does not take them now (nothing of data was kept).
 	virtual bool write(std::string_view data) = 0;
-	// A break condition of a quarter of a second.
-	virtual void send_break() = 0;
+	// A break condition of break_time, during which nothing should be written; false when bytes written before it are
+	// still on their way, unless it is to go at_once.
+	virtual bool send_break(bool at_once) = 0;
 	// Ends it; neither callback runs afterwards.
 	virtual void close() = 0;
 };
+inline constexpr auto break_time = std::chrono::milliseconds(250);
 struct TapCallbacks {
 	std::function<void(std::string_view)> output;
 	std::function<void()> ended;  // the device went away
 };
-// Joins the page that has the device, or opens the device for owner; nullptr with error when it is not to be had.
+// Joins the page that has the device with the same line settings, or opens the device for owner; nullptr with error
+// when it is not to be had.
 std::shared_ptr<Tap> open_tap(const Settings &settings, const std::string &owner, TapCallbacks callbacks, std::string &error);
 
 // Takes the device for owner in the server's registry of serial ports (system/serial_ports.hpp) for as long as it

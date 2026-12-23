@@ -25,6 +25,15 @@ std::string utc_time(std::chrono::system_clock::time_point t)
 	return {text, std::strftime(text, sizeof text, "%Y-%m-%dT%H:%M:%SZ", &tm)};
 }
 
+std::shared_ptr<Tasks> make_tasks() { return std::make_shared<Tasks>(); }
+void retire_tasks(Tasks &tasks) { tasks.retire(); }
+
+void Tasks::retire()
+{
+	std::lock_guard lock(mu_);
+	tasks_.clear();
+}
+
 MediaError Tasks::run(const std::string &name, std::chrono::milliseconds wait, std::function<MediaError()> action, std::string &id)
 {
 	auto task = std::make_shared<Task>();
@@ -91,8 +100,7 @@ void Tasks::accepted(Response &w, const std::string &id)
 {
 	std::lock_guard lock(mu_);
 	auto task = find(id);
-	if (!task) return;
-	write_json(w, 202, resource(*task).str());
+	write_json(w, 202, task ? resource(*task).str() : "{}");  // none: retired in the meantime
 	w.set("Location", monitors_path + "/" + id);
 	w.set("Retry-After", retry_after);
 }
@@ -139,7 +147,7 @@ bool Tasks::get(Response &w, const std::string &at)
 bool Handler::task_route(const Request &r, Response &w, const std::string &at)
 {
 	Response found;
-	if ((at != task_service_path && !at.starts_with(task_service_path + "/")) || !tasks_->get(found, at)) return false;
+	if ((at != task_service_path && !at.starts_with(task_service_path + "/")) || !tasks->get(found, at)) return false;
 	get(r, w, [] { return std::string(); });
 	if (w.status == 200) w = std::move(found);
 	return true;

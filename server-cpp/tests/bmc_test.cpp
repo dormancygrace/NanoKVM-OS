@@ -193,8 +193,7 @@ struct Line : bmc::ipmi::SerialConsole {
 		if (refusal.empty()) output = o, ended = e, is_open = true;
 		return refusal;
 	}
-	bool write(std::string_view data) override { return taking ? typed += data, true : false; }
-	void send_break() override { breaks++; }
+	bool write(std::string_view data, bool send_break) override { return taking ? typed += data, breaks += send_break, true : false; }
 	void close() override { is_open = false; }
 };
 
@@ -314,9 +313,11 @@ void sol_tests()
 	CHECK(c.sol(Bytes{5, 0, 0, 0} + text("root\r")) == Bytes({0, 5, 5, 0}), "typed");
 	CHECK(c.sol(Bytes{5, 0, 0, 0} + text("root\r")) == Bytes({0, 5, 5, 0}) && line->typed == "root\r", "typed twice");
 	line->taking = false;
-	CHECK(c.sol({6, 0, 0, 0, 'x'}) == Bytes({0, 6, 0, 0x60}), "the host does not read");
+	CHECK(c.sol({6, 0, 0, 0x10, 'x'}) == Bytes({0, 6, 0, 0x60}), "the host does not read");
+	CHECK(c.sol({6, 0, 0, 0x10, 'x'}) == Bytes({0, 6, 0, 0x60}) && !line->breaks, "nor does it get the break");
 	line->taking = true;
-	CHECK(c.sol({6, 0, 0, 0x10, 'x'}) == Bytes({0, 6, 1, 0}) && line->typed == "root\rx" && line->breaks == 1, "read again, with a break");
+	CHECK(c.sol({6, 0, 0, 0x10, 'x'}) == Bytes({0, 6, 1, 0}) && line->typed == "root\rx" && line->breaks == 1, "read again, with one break");
+	CHECK(c.sol({6, 0, 0, 0x10, 'x'}) == Bytes({0, 6, 1, 0}) && line->breaks == 1, "the same break again");
 
 	CHECK(other.command(6, 0x49, deactivate).first == 0 && !line->is_open, "ended by another client");
 	CHECK(c.due() == Bytes({0, 0, 0, 0x10}) && c.command(6, 1).first == 0xFF, "its client hears of it");
@@ -360,6 +361,11 @@ void sensor_tests()
 	source->list.erase(source->list.begin());
 	next();
 	CHECK(value(1) == -1000 && value(2) == -8, "a sensor that is gone keeps its number");
+	source->list = {{"x", "Температура блока питания", "current", "", 0.000001, "Температура блока питания"},
+	                {"y", "Температура блока питания", "current", "", 1e-12, "   "}, {"z", "Ток", "voltage", "CPU", 1e12, "Ток"}};
+	next();
+	CHECK(std::abs(value(5) - 0.000001) < 1e-7 && value(6) == 0 && value(7) > 1e10, "values at the ends of the scale");
+	CHECK(name(5) == "Sensor" && name(6) == "Sensor 2" && name(7) == "CPU", "names in another script");
 	source->fresh = false;
 	next();
 	CHECK(value(3) == -1000 && !record(3).empty(), "a silent agent");
@@ -449,10 +455,17 @@ void redfish_tests()
 	const std::string monitor = header(w, "Location");
 	CHECK(w.status == 202 && serve(t, "GET", monitor).status == 401 && serve(t, "GET", monitor, at_once).status == 202, "accepted");
 	CHECK(serve(t, "POST", insert, at_once, image).status == 409, "a second one meanwhile");
+	// The settings are saved meanwhile: another handler for the same drive.
+	Handler saved("admin", "correct-horse", {}, power_of(board));
+	saved.media = drive, saved.tasks = t.tasks;
+	CHECK(serve(saved, "GET", monitor, at_once).status == 202 && serve(saved, "POST", insert, at_once, image).status == 409, "a save");
 	drive->go.set_value();
 	for (int i = 0; i < 500 && serve(t, "GET", monitor, at_once).status == 202; i++) std::this_thread::sleep_for(std::chrono::milliseconds(10));
 	CHECK(serve(t, "GET", monitor, at_once).status == 400, "the monitor's end");
 	CHECK(serve(t, "GET", "/redfish/v1/TaskService/Tasks/1", at_once).body.contains(R"("TaskState":"Exception")"), "the task");
+	bmc::redfish::retire_tasks(*t.tasks);
+	CHECK(serve(saved, "GET", monitor, at_once).status == 404, "another account");
+	CHECK(header(serve(saved, "POST", insert, at_once, image), "Location") == "/redfish/v1/TaskService/TaskMonitors/2", "an address used again");
 
 	// Searches: DMTF's own (python-redfish-library), and what is no search for this service.
 	auto search = [](const std::string &st, const char *man = "\"ssdp:discover\"") {

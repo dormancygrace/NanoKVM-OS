@@ -121,6 +121,7 @@ private:
 	std::string config_path_;
 	Atx &atx_;
 	std::shared_ptr<redfish::Media> media_;
+	std::shared_ptr<redfish::Tasks> tasks_ = redfish::make_tasks();  // of media_, whatever the settings become
 	std::shared_ptr<redfish::Sensors> sensors_;
 	redfish::Info info_;
 	std::array<std::uint8_t, 16> guid_;

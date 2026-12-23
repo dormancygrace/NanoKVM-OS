@@ -39,9 +39,8 @@ struct SerialConsole {
 	// Opens the port; output (what the host sends) and ended (the port went away) run on any thread until close()
 	// returned. The reason when the port is not to be had.
 	virtual std::string open(std::function<void(std::string_view)> output, std::function<void()> ended) = 0;
-	// Bytes for the host; false when none of them could be taken now.
-	virtual bool write(std::string_view data) = 0;
-	virtual void send_break() = 0;
+	// A break condition, when asked for, and then bytes for the host; false when neither could be taken now.
+	virtual bool write(std::string_view data, bool send_break) = 0;
 	virtual void close() = 0;
 };
 

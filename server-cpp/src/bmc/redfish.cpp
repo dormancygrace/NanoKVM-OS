@@ -183,9 +183,9 @@ void Response::set(const std::string &name, const std::string &value)
 }
 
 Handler::Handler(std::string username, std::string password, Info info, std::unique_ptr<Power> power)
-	: username_(std::move(username)), password_(std::move(password)), info_(std::move(info)), power_(std::move(power)),
-	  tasks_(std::make_shared<Tasks>())
+	: username_(std::move(username)), password_(std::move(password)), info_(std::move(info)), power_(std::move(power))
 {
+	tasks = make_tasks();
 	interfaces = [] { return network::interfaces(); };
 	now = [] {
 		return static_cast<std::int64_t>(
@@ -800,10 +800,10 @@ void Handler::insert_media(const Request &r, Response &w)
 		if (current.inserted) return {true, media_in_use};
 		// RFC 7240: the client may ask to be answered at once. Several preferences share the header.
 		const bool at_once = lower(r.header("prefer")).contains("respond-async");
-		return tasks_->run("Insert virtual media", at_once ? std::chrono::milliseconds(0) : answer_within,
-		                   [media = media, request] { return media->insert(request, insert_timeout); }, task);
+		return tasks->run("Insert virtual media", at_once ? std::chrono::milliseconds(0) : answer_within,
+		                  [media = media, request] { return media->insert(request, insert_timeout); }, task);
 	});
-	if (!task.empty()) tasks_->accepted(w, task);
+	if (!task.empty()) tasks->accepted(w, task);
 }
 
 // --- sensors -------------------------------------------------------------------------------------------------------

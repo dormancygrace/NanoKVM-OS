@@ -203,8 +203,8 @@ Bytes Server::sol_packet(Session &se, const Bytes &p)
 	std::uint8_t status = 0;
 	if (number != sol_.seen) {
 		const std::string_view data(reinterpret_cast<const char *>(p.data()) + header_size, p.size() - header_size);
-		if (operation & operation_break) console->send_break();
-		if (data.empty() || console->write(data)) {
+		const bool send_break = operation & operation_break;
+		if ((data.empty() && !send_break) || console->write(data, send_break)) {
 			sol_.seen = number;
 			sol_.taken = static_cast<std::uint8_t>(std::min<std::size_t>(data.size(), 0xFF));
 		} else {

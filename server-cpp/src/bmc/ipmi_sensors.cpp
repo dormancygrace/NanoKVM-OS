@@ -17,6 +17,7 @@ constexpr std::size_t max_name = 16;
 constexpr std::int64_t read_interval = 1'000'000'000;
 constexpr std::uint8_t sdr_version = 0x51, full_record = 0x01;
 constexpr std::size_t record_header = 5;
+constexpr int min_exponent = -8, max_exponent = 7;
 
 // The agent's kinds: IPMI's sensor type and base unit.
 struct Kind {
@@ -50,9 +51,10 @@ bool Sensors::Sensor::take(double reading)
 	is_signed |= flips;
 	// A quarter of room, never finer than before, in steps of 1, 1.2, 1.5 ... 8 and their tens.
 	const double need = std::max(size * 1.25 / limit, multiplier ? step() : 0);
-	for (exponent = static_cast<int>(std::floor(std::log10(need))) - 1;; exponent++)
+	// The record has four signed bits for the exponent: a smaller value reads as 0, a larger one as the largest.
+	for (exponent = std::clamp(static_cast<int>(std::floor(std::log10(need))) - 1, min_exponent, max_exponent);; exponent++)
 		for (int m : {10, 12, 15, 20, 25, 30, 40, 50, 60, 80})
-			if (multiplier = m; step() >= need || exponent >= 7) return true;
+			if (multiplier = m; step() >= need || (exponent == max_exponent && m == 80)) return true;
 }
 
 std::uint8_t Sensors::Sensor::raw() const
@@ -65,20 +67,26 @@ std::uint8_t Sensors::Sensor::raw() const
 // 16 characters of ASCII that no other sensor has.
 std::string Sensors::name_for(const redfish::Reading &reading) const
 {
-	std::string name;
-	for (char c : reading.label.empty() ? reading.name : reading.label)
-		if (c >= 0x20 && c < 0x7F) name += c;
+	auto trimmed = [](std::string s) {
+		s.erase(s.find_last_not_of(' ') + 1);
+		return s.erase(0, std::min(s.find_first_not_of(' '), s.size()));
+	};
+	// What is left of a name in another script can be blanks alone.
+	auto ascii = [&](const std::string &s) {
+		std::string out;
+		for (char c : s)
+			if (c >= 0x20 && c < 0x7F) out += c;
+		return trimmed(out);
+	};
+	std::string name = ascii(reading.label);
+	if (name.empty()) name = ascii(reading.name);
 	if (auto e = entities.find(reading.context); e != entities.end()) {
 		const std::string prefix = e->second.prefix;
-		if (::strncasecmp(name.c_str(), prefix.c_str(), prefix.size()) != 0) name = prefix + " " + name;
+		if (::strncasecmp(name.c_str(), prefix.c_str(), prefix.size()) != 0) name = trimmed(prefix + " " + name);
 	}
 	if (name.size() < 2) name = "Sensor";
 	auto taken = [this](const std::string &n) { return std::ranges::any_of(list_, [&](const Sensor &s) { return s.name == n; }); };
-	auto cut = [&name](std::size_t size) {
-		std::string n = name.substr(0, size);
-		while (n.back() == ' ') n.pop_back();
-		return n;
-	};
+	auto cut = [&](std::size_t size) { return trimmed(name.substr(0, size)); };
 	std::string result = cut(max_name);
 	for (int i = 2; taken(result); i++) {
 		const std::string number = " " + std::to_string(i);

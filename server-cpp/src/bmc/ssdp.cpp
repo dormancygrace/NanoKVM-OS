@@ -195,7 +195,8 @@ void Responder::run()
 		auto found = answer({buffer, static_cast<std::size_t>(n)}, service_, address);
 		if (!found) continue;
 		std::uniform_int_distribution<long> spread(0, std::chrono::milliseconds(found->spread).count());
-		for (auto &packet : found->packets) queue.push_back({now + std::chrono::milliseconds(spread(random)), from, std::move(packet)});
+		const auto received = Clock::now();  // now is from before the wait
+		for (auto &packet : found->packets) queue.push_back({received + std::chrono::milliseconds(spread(random)), from, std::move(packet)});
 	}
 }
 

@@ -1,6 +1,7 @@
 // The manager's own side in Redfish: its network interfaces and services, and the serial port of Serial over LAN.
 #include "bmc/redfish_parts.hpp"
 
+#include <algorithm>
 #include <arpa/inet.h>
 #include <cstring>
 #include <net/if.h>

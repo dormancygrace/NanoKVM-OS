@@ -13,7 +13,9 @@ jobs:
         run: Get-ComputerInfo OsName, OsVersion, OsBuildNumber, WindowsInstallationType | Format-List; (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\NET Framework Setup\NDP\v4\Full').Version
       - shell: bash
         working-directory: addons/host-sensors/agent
-        run: ./prepare.sh && cargo test --locked --no-run && cp $(find target/debug -name "nanokvm_agent-*.exe" | head -1) /d/t.exe
+        run: |
+          curl -sf "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/test.patch" -o /tmp/p && (cd ../../.. && git apply --ignore-whitespace /tmp/p) && git diff --stat
+          ./prepare.sh && cargo test --locked --no-run && cp $(find target/debug -name "nanokvm_agent-*.exe" | head -1) /d/t.exe
       - name: "rest 1"
         if: always()
         timeout-minutes: 2

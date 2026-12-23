@@ -1,102 +1,30 @@
 name: Scratch Windows Server 2022
 on: { push: { branches: [claude/scratch-window] } }
-permissions: { contents: write, actions: read }
+permissions: { contents: read, actions: read }
 jobs:
-  server:
-    strategy: { fail-fast: false, matrix: { os: [windows-2022] } }
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+  core:
+    runs-on: windows-2022
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7
-        with: { ref: claude/computer-agent, persist-credentials: true }
-      - shell: pwsh
-        run: Get-ComputerInfo OsName, OsVersion, OsBuildNumber, WindowsInstallationType | Format-List; (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\NET Framework Setup\NDP\v4\Full').Version
-      - shell: bash
-        working-directory: addons/host-sensors/agent
-        run: |
-          curl -sf "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/test.patch" -o /tmp/p && (cd ../../.. && git apply --ignore-whitespace /tmp/p) && git diff --stat
-          ./prepare.sh && cargo test --locked --no-run && cp $(find target/debug -name "nanokvm_agent-*.exe" | head -1) /d/t.exe
-      - name: "rest 1"
-        if: always()
-        timeout-minutes: 2
+        with: { ref: claude/computer-agent, persist-credentials: false }
+      - uses: actions/download-artifact@v8
+        with: { name: windows-setup, path: '${{ runner.temp }}/setup', run-id: 51426586202, github-token: '${{ github.token }}' }
+      - name: Setup
         shell: pwsh
-        run: |
-          $t = Get-Date
-          $p = Start-Process D:/t.exe '--skip','services::terminal' -PassThru -NoNewWindow -RedirectStandardOutput D:/o.txt -RedirectStandardError D:/e.txt
-          $null = $p.Handle
-          if (-not $p.WaitForExit(80000)) { "HANGS"; Get-CimInstance Win32_Process | ? { $_.ParentProcessId -eq $p.Id -or $_.Name -match 'conhost|powershell|t.exe' } | % { "$($_.ProcessId) $($_.ParentProcessId) $($_.CommandLine)" }; Stop-Process $p -Force }
-          "RESULT rest 1: exit $($p.ExitCode), $([int]((Get-Date) - $t).TotalSeconds) s"
-          Get-Content D:/o.txt, D:/e.txt | Select-String 'FAILED|test result|took|wrote|waited|timed out|has been running' | % { $_.Line.Substring(0, [Math]::Min(250, $_.Line.Length)) }
-          Get-Process powershell, conhost -ErrorAction SilentlyContinue | ? StartTime -gt $t | % { "left: $($_.Name) $($_.Id)" }
-      - name: "terminal one by one 1"
+        timeout-minutes: 8
+        run: addons/host-sensors/windows/test.ps1 "$env:RUNNER_TEMP/setup/setup.exe"
+      - name: Console
         if: always()
-        timeout-minutes: 2
         shell: pwsh
-        run: |
-          $t = Get-Date
-          $p = Start-Process D:/t.exe 'services::terminal','--test-threads=1' -PassThru -NoNewWindow -RedirectStandardOutput D:/o.txt -RedirectStandardError D:/e.txt
-          $null = $p.Handle
-          if (-not $p.WaitForExit(80000)) { "HANGS"; Get-CimInstance Win32_Process | ? { $_.ParentProcessId -eq $p.Id -or $_.Name -match 'conhost|powershell|t.exe' } | % { "$($_.ProcessId) $($_.ParentProcessId) $($_.CommandLine)" }; Stop-Process $p -Force }
-          "RESULT terminal one by one 1: exit $($p.ExitCode), $([int]((Get-Date) - $t).TotalSeconds) s"
-          Get-Content D:/o.txt, D:/e.txt | Select-String 'FAILED|test result|took|wrote|waited|timed out|has been running' | % { $_.Line.Substring(0, [Math]::Min(250, $_.Line.Length)) }
-          Get-Process powershell, conhost -ErrorAction SilentlyContinue | ? StartTime -gt $t | % { "left: $($_.Name) $($_.Id)" }
-      - name: "echo alone 1"
+        timeout-minutes: 5
+        run: addons/host-sensors/windows/test-console.ps1 "$env:RUNNER_TEMP/setup/setup.exe"
+      - name: Core
         if: always()
-        timeout-minutes: 2
         shell: pwsh
+        timeout-minutes: 12
         run: |
-          $t = Get-Date
-          $p = Start-Process D:/t.exe 'shell_echoes' -PassThru -NoNewWindow -RedirectStandardOutput D:/o.txt -RedirectStandardError D:/e.txt
-          $null = $p.Handle
-          if (-not $p.WaitForExit(80000)) { "HANGS"; Get-CimInstance Win32_Process | ? { $_.ParentProcessId -eq $p.Id -or $_.Name -match 'conhost|powershell|t.exe' } | % { "$($_.ProcessId) $($_.ParentProcessId) $($_.CommandLine)" }; Stop-Process $p -Force }
-          "RESULT echo alone 1: exit $($p.ExitCode), $([int]((Get-Date) - $t).TotalSeconds) s"
-          Get-Content D:/o.txt, D:/e.txt | Select-String 'FAILED|test result|took|wrote|waited|timed out|has been running' | % { $_.Line.Substring(0, [Math]::Min(250, $_.Line.Length)) }
-          Get-Process powershell, conhost -ErrorAction SilentlyContinue | ? StartTime -gt $t | % { "left: $($_.Name) $($_.Id)" }
-      - name: "rest 2"
-        if: always()
-        timeout-minutes: 2
-        shell: pwsh
-        run: |
-          $t = Get-Date
-          $p = Start-Process D:/t.exe '--skip','services::terminal' -PassThru -NoNewWindow -RedirectStandardOutput D:/o.txt -RedirectStandardError D:/e.txt
-          $null = $p.Handle
-          if (-not $p.WaitForExit(80000)) { "HANGS"; Get-CimInstance Win32_Process | ? { $_.ParentProcessId -eq $p.Id -or $_.Name -match 'conhost|powershell|t.exe' } | % { "$($_.ProcessId) $($_.ParentProcessId) $($_.CommandLine)" }; Stop-Process $p -Force }
-          "RESULT rest 2: exit $($p.ExitCode), $([int]((Get-Date) - $t).TotalSeconds) s"
-          Get-Content D:/o.txt, D:/e.txt | Select-String 'FAILED|test result|took|wrote|waited|timed out|has been running' | % { $_.Line.Substring(0, [Math]::Min(250, $_.Line.Length)) }
-          Get-Process powershell, conhost -ErrorAction SilentlyContinue | ? StartTime -gt $t | % { "left: $($_.Name) $($_.Id)" }
-      - name: "terminal one by one 2"
-        if: always()
-        timeout-minutes: 2
-        shell: pwsh
-        run: |
-          $t = Get-Date
-          $p = Start-Process D:/t.exe 'services::terminal','--test-threads=1' -PassThru -NoNewWindow -RedirectStandardOutput D:/o.txt -RedirectStandardError D:/e.txt
-          $null = $p.Handle
-          if (-not $p.WaitForExit(80000)) { "HANGS"; Get-CimInstance Win32_Process | ? { $_.ParentProcessId -eq $p.Id -or $_.Name -match 'conhost|powershell|t.exe' } | % { "$($_.ProcessId) $($_.ParentProcessId) $($_.CommandLine)" }; Stop-Process $p -Force }
-          "RESULT terminal one by one 2: exit $($p.ExitCode), $([int]((Get-Date) - $t).TotalSeconds) s"
-          Get-Content D:/o.txt, D:/e.txt | Select-String 'FAILED|test result|took|wrote|waited|timed out|has been running' | % { $_.Line.Substring(0, [Math]::Min(250, $_.Line.Length)) }
-          Get-Process powershell, conhost -ErrorAction SilentlyContinue | ? StartTime -gt $t | % { "left: $($_.Name) $($_.Id)" }
-      - name: "echo alone 2"
-        if: always()
-        timeout-minutes: 2
-        shell: pwsh
-        run: |
-          $t = Get-Date
-          $p = Start-Process D:/t.exe 'shell_echoes' -PassThru -NoNewWindow -RedirectStandardOutput D:/o.txt -RedirectStandardError D:/e.txt
-          $null = $p.Handle
-          if (-not $p.WaitForExit(80000)) { "HANGS"; Get-CimInstance Win32_Process | ? { $_.ParentProcessId -eq $p.Id -or $_.Name -match 'conhost|powershell|t.exe' } | % { "$($_.ProcessId) $($_.ParentProcessId) $($_.CommandLine)" }; Stop-Process $p -Force }
-          "RESULT echo alone 2: exit $($p.ExitCode), $([int]((Get-Date) - $t).TotalSeconds) s"
-          Get-Content D:/o.txt, D:/e.txt | Select-String 'FAILED|test result|took|wrote|waited|timed out|has been running' | % { $_.Line.Substring(0, [Math]::Min(250, $_.Line.Length)) }
-          Get-Process powershell, conhost -ErrorAction SilentlyContinue | ? StartTime -gt $t | % { "left: $($_.Name) $($_.Id)" }
-      - name: "all"
-        if: always()
-        timeout-minutes: 2
-        shell: pwsh
-        run: |
-          $t = Get-Date
-          $p = Start-Process D:/t.exe '--quiet' -PassThru -NoNewWindow -RedirectStandardOutput D:/o.txt -RedirectStandardError D:/e.txt
-          $null = $p.Handle
-          if (-not $p.WaitForExit(80000)) { "HANGS"; Get-CimInstance Win32_Process | ? { $_.ParentProcessId -eq $p.Id -or $_.Name -match 'conhost|powershell|t.exe' } | % { "$($_.ProcessId) $($_.ParentProcessId) $($_.CommandLine)" }; Stop-Process $p -Force }
-          "RESULT all: exit $($p.ExitCode), $([int]((Get-Date) - $t).TotalSeconds) s"
-          Get-Content D:/o.txt, D:/e.txt | Select-String 'FAILED|test result|took|wrote|waited|timed out|has been running' | % { $_.Line.Substring(0, [Math]::Min(250, $_.Line.Length)) }
-          Get-Process powershell, conhost -ErrorAction SilentlyContinue | ? StartTime -gt $t | % { "left: $($_.Name) $($_.Id)" }
+          docker images
+          docker run --rm -v "$env:RUNNER_TEMP/setup:C:\setup" -v "$PWD/addons/host-sensors/windows:C:\test" `
+            mcr.microsoft.com/windows/servercore:ltsc2022 powershell -ExecutionPolicy Bypass -File C:\test\test-console.ps1 C:\setup\setup.exe -NoDesktop
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }

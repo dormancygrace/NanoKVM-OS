@@ -834,16 +834,24 @@ with the knob alone. The sections:
   Russian, `/etc/kvm/lcd_language`) and a restart of the NanoKVM.
 
 The screensaver is off by default. Without the knob or a finger for the time
-set, from 30 seconds to an hour, the status only gets darker, or a clock with
-the date and the address, the project's mark, a flight through stars or the
-clock in front of the stars takes its place. While it shows, the backlight goes down to a brightness of its own,
-never above the usual one. The turn, press or touch that ends it does nothing
-else, and the menu, with an open power section, is closed when it starts. The
-time until sleep counts from the same moment, so a display that sleeps sooner
-never shows it; the menu and the web interface say so. Its settings are one
-line in `/etc/kvm/lcd_saver`, `clock 300 30`: the picture (`off`, `status`,
-`clock`, `logo`, `stars` or `clock-stars`), the seconds until it starts and its
-brightness in per cent.
+set, from 30 seconds to an hour, the status only gets darker, or one of the
+pictures takes its place: a clock, a clock in front of stars, the project's
+mark or a flight through stars. Each picture keeps settings of its own:
+whether the backlight goes down and to which brightness (never above the usual
+one), what the clock shows with the time (date, address, viewers, HDMI, USB,
+ATX, Wi-Fi), whether it moves by a pixel now and then (off by default), how
+many stars there are, their speed and colour, and the mark's. The web interface
+has all of them, the display's menu the picture, the time until it starts and
+the picture's brightness.
+
+The turn, press or touch that ends the screensaver does nothing else, and the
+menu, with an open power section, is closed when it starts. The time until
+sleep counts from the same moment, so a display that sleeps sooner never shows
+it; the menu and the web interface say so. The settings are in
+`/etc/kvm/lcd_saver`, one a line: `picture clock`, `delay 300` and, for each
+picture, `clock.brightness 30`. What is missing or invalid has its default.
+[lcd_saver.hpp](../sg2002/support/additional/kvm/include/lcd_saver.hpp), which
+the board service and the server share, lists the names and the values.
 
 The menu itself changes only the display's own settings. For the computer's
 buttons and the KVM switch it asks the server over

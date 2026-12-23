@@ -25,10 +25,6 @@ namespace {
 const char brightness_file[] = "/etc/kvm/lcd_brightness";
 const char language_file[] = "/etc/kvm/lcd_language";
 const char sleep_file[] = "/etc/kvm/oled_sleep";
-// One line, "clock 300 30": the screensaver, the seconds until it starts and
-// its brightness in per cent (server-cpp/src/system/oled.cpp writes it too).
-const char saver_file[] = "/etc/kvm/lcd_saver";
-const char *const saver_names[panel::SAVERS] = {"off", "status", "clock", "clock-stars", "logo", "stars"};
 // The server answers here for the computer's buttons and the KVM switch
 // (server-cpp/src/system/panel.hpp describes the requests).
 const char server_socket[] = "/run/nanokvm/panel.sock";
@@ -90,13 +86,13 @@ int read_number(const char *path, int fallback)
 }
 
 // Settings survive a power cut whole or not at all.
-void save_line(const char *path, const char *line)
+void save_text(const char *path, const char *text)
 {
 	char temporary[64];
 	snprintf(temporary, sizeof(temporary), "%s.tmp", path);
 	FILE *fp = fopen(temporary, "w");
 	if (!fp) return;
-	const bool written = fprintf(fp, "%s\n", line) > 0;
+	const bool written = fputs(text, fp) >= 0;
 	if (fclose(fp) == 0 && written) rename(temporary, path);
 	else unlink(temporary);
 }
@@ -104,23 +100,19 @@ void save_line(const char *path, const char *line)
 void save_number(const char *path, int value)
 {
 	char line[16];
-	snprintf(line, sizeof(line), "%d", value);
-	save_line(path, line);
+	snprintf(line, sizeof(line), "%d\n", value);
+	save_text(path, line);
 }
 
-void read_saver(panel::Settings *s)
+std::string read_all(const char *path)
 {
-	char line[48], name[16] = {};
-	int delay = 0, brightness = 0;
-	s->saver = panel::SAVER_OFF;
-	s->saver_delay = 300;
-	s->saver_brightness = 30;
-	read_line(saver_file, line, sizeof(line));
-	if (sscanf(line, "%15s %d %d", name, &delay, &brightness) != 3 || delay < 10 || brightness < 1 || brightness > 100) return;
-	s->saver_delay = delay;
-	s->saver_brightness = brightness;
-	for (int i = 0; i < panel::SAVERS; ++i)
-		if (!strcmp(name, saver_names[i])) s->saver = i;
+	std::string text;
+	FILE *fp = fopen(path, "r");
+	if (!fp) return text;
+	char part[1024];
+	for (size_t length; text.size() < 8192 && (length = fread(part, 1, sizeof(part), fp)) > 0;) text.append(part, length);
+	fclose(fp);
+	return text;
 }
 
 panel::Settings settings(void)
@@ -130,7 +122,7 @@ panel::Settings settings(void)
 	const int sleep = read_number(sleep_file, 0);
 	s.sleep = sleep >= OLED_SLEEP_DELAY_MIN ? sleep : 0;
 	s.language = read_number(language_file, panel::ENGLISH);
-	read_saver(&s);
+	s.saver = lcd_saver::read_saver(read_all(lcd_saver::saver_file));
 	return s;
 }
 
@@ -143,12 +135,7 @@ void host_brightness(int percent, bool save)
 void host_sleep(int seconds) { save_number(sleep_file, seconds); }
 void host_language(int language) { save_number(language_file, language); }
 
-void host_saver(int saver, int delay, int brightness)
-{
-	char line[48];
-	snprintf(line, sizeof(line), "%s %d %d", saver_names[saver], delay, brightness);
-	save_line(saver_file, line);
-}
+void host_saver(const lcd_saver::Saver &saver) { save_text(lcd_saver::saver_file, lcd_saver::write_saver(saver).c_str()); }
 
 bool host_reboot(void)
 {

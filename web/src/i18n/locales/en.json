@@ -1848,9 +1848,38 @@
         },
         "delay": "Start the screensaver after",
         "late": "The screen turns off before the screensaver starts. Choose a shorter time here or a longer one before the screen turns off.",
-        "brightness": "Screensaver brightness",
-        "brightnessHelp": "Never brighter than the screen’s usual brightness.",
-        "asUsual": "As usual"
+        "own": "{{picture}}: settings",
+        "ownHelp": "Every screensaver keeps its own.",
+        "shows": "Show with the time",
+        "show": {
+          "date": "Date",
+          "address": "Address",
+          "viewers": "Viewers",
+          "hdmi": "HDMI",
+          "usb": "USB",
+          "atx": "ATX",
+          "wifi": "Wi-Fi"
+        },
+        "shift": "Move the clock",
+        "shiftHelp": "The clock moves by a pixel now and then, so no part of the screen shows the same thing for hours.",
+        "amount": "Number of stars",
+        "amounts": {
+          "0": "Few",
+          "1": "Usual",
+          "2": "Many"
+        },
+        "speed": "Speed",
+        "speeds": {
+          "0": "Slow",
+          "1": "Usual",
+          "2": "Fast"
+        },
+        "colour": "Colour",
+        "colourStars": "Some of the stars are slightly tinted. Without it they are all white.",
+        "colourLogo": "The logo changes colour when it touches an edge.",
+        "dim": "Dim the screen",
+        "brightness": "Brightness",
+        "brightnessHelp": "Never brighter than the screen’s usual brightness."
       },
       "power": {
         "title": "NanoKVM power",

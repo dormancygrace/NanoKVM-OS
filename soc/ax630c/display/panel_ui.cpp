@@ -34,8 +34,6 @@ constexpr float back_pull = 0.22f, page_pull = 0.3f, flick = 0.35f;
 constexpr int bar_left = 40, bar_width = 240;
 // The durations the web interface offers.
 constexpr int sleep_choices[] = {0, 15, 30, 60, 180, 300, 600, 1800, 3600};
-constexpr int saver_delays[] = {30, 60, 180, 300, 600, 1800, 3600};
-constexpr int saver_levels[] = {100, 50, 30, 10, 5};
 // The screen that is left goes dark in this time, and the screensaver comes
 // up from the dark in the same; the backlight takes both.
 constexpr int saver_fade_ms = 450;
@@ -161,8 +159,6 @@ void Menu::settings(const Settings &settings)
 	settings_ = settings;
 	settings_.brightness = clamp(settings_.brightness, 10, 100);
 	settings_.language = clamp(settings_.language, 0, LANGUAGES - 1);
-	settings_.saver = clamp(settings_.saver, SAVER_OFF, SAVERS - 1);
-	settings_.saver_brightness = clamp(settings_.saver_brightness, 1, 100);
 }
 
 const char *Menu::tr(int id) const { return texts[settings_.language][id]; }
@@ -178,10 +174,6 @@ void Menu::duration(int seconds, char *out, size_t size) const
 int Menu::rows(Screen screen, Row *out) const
 {
 	int n = 0;
-	const auto level = [&](int percent, char *to, size_t size) {
-		if (percent >= 100) snprintf(to, size, "%s", tr(T_AS_USUAL));
-		else snprintf(to, size, "%d%%", percent);
-	};
 	const auto add = [&](Row::Kind kind, int icon, const char *label, const char *value) -> Row & {
 		Row &row = out[n++];
 		row = Row();
@@ -208,45 +200,53 @@ int Menu::rows(Screen screen, Row *out) const
 	case DISPLAY:
 		snprintf(value, sizeof(value), "%d%%", settings_.brightness);
 		add(Row::OPEN, ICON_SCREEN, tr(T_BRIGHTNESS), value).target = BRIGHTNESS;
-		add(Row::OPEN, ICON_SAVER, tr(T_SAVER), tr(T_SAVER_OFF + settings_.saver)).target = SAVER;
+		add(Row::OPEN, ICON_SAVER, tr(T_SAVER), tr(T_SAVER_OFF + settings_.saver.picture)).target = SAVER;
 		duration(settings_.sleep, value, sizeof(value));
 		add(Row::OPEN, ICON_MOON, tr(T_SLEEP), value).target = SLEEP;
 		break;
 	case SAVER:
-		add(Row::OPEN, -1, tr(T_SAVER_STYLE), tr(T_SAVER_OFF + settings_.saver)).target = SAVER_STYLE;
-		if (settings_.saver == SAVER_OFF) break;
-		duration(settings_.saver_delay, value, sizeof(value));
+		add(Row::OPEN, -1, tr(T_SAVER_STYLE), tr(T_SAVER_OFF + settings_.saver.picture)).target = SAVER_STYLE;
+		if (settings_.saver.picture == lcd_saver::OFF) break;
+		duration(settings_.saver.delay, value, sizeof(value));
 		add(Row::OPEN, -1, tr(T_SAVER_DELAY), value).target = SAVER_DELAY;
-		if (settings_.sleep > 0 && settings_.sleep <= settings_.saver_delay) {
+		if (settings_.sleep > 0 && settings_.sleep <= settings_.saver.delay) {
 			// It would never show.
 			duration(settings_.sleep, value, sizeof(value));
 			add(Row::INFO, -1, tr(T_SAVER_LATE), value);
 		}
-		level(settings_.saver_brightness, value, sizeof(value));
+		// Each picture has its own; the rest of its settings are the web
+		// interface's.
+		if (saver_dims()) snprintf(value, sizeof(value), "%d%%", settings_.saver[lcd_saver::BRIGHTNESS]);
+		else snprintf(value, sizeof(value), "%s", tr(T_AS_USUAL));
 		add(Row::OPEN, -1, tr(T_SAVER_LEVEL), value).target = SAVER_LEVEL;
 		add(Row::SHOW, -1, tr(T_SAVER_SHOW), "");
 		break;
 	case SAVER_STYLE:
-		for (int i = 0; i < SAVERS; ++i) {
+		for (int i = 0; i < lcd_saver::PICTURES; ++i) {
 			Row &row = add(Row::CHOICE, -1, tr(T_SAVER_OFF + i), "");
 			row.choice = i;
-			row.current = i == settings_.saver;
+			row.current = i == settings_.saver.picture;
 		}
 		break;
 	case SAVER_DELAY:
-		for (const int seconds : saver_delays) {
+		for (const int seconds : lcd_saver::delays) {
 			duration(seconds, value, sizeof(value));
 			Row &row = add(Row::CHOICE, -1, value, "");
 			row.choice = seconds;
-			row.current = seconds == settings_.saver_delay;
+			row.current = seconds == settings_.saver.delay;
 		}
 		break;
 	case SAVER_LEVEL:
-		for (const int percent : saver_levels) {
-			level(percent, value, sizeof(value));
+		if (lcd_saver::has(settings_.saver.picture, lcd_saver::DIM)) {
+			Row &row = add(Row::CHOICE, -1, tr(T_AS_USUAL), "");
+			row.choice = 0;
+			row.current = !saver_dims();
+		}
+		for (const int percent : lcd_saver::levels) {
+			snprintf(value, sizeof(value), "%d%%", percent);
 			Row &row = add(Row::CHOICE, -1, value, "");
 			row.choice = percent;
-			row.current = percent == settings_.saver_brightness;
+			row.current = saver_dims() && percent == settings_.saver[lcd_saver::BRIGHTNESS];
 		}
 		break;
 	case SLEEP:
@@ -544,9 +544,14 @@ void Menu::press(uint64_t now)
 		if (screen_ == SLEEP) host_.sleep(settings_.sleep = row.choice);
 		else if (screen_ == LANGUAGE) host_.language(settings_.language = row.choice);
 		else {
-			(screen_ == SAVER_STYLE ? settings_.saver : screen_ == SAVER_DELAY ? settings_.saver_delay
-									    : settings_.saver_brightness) = row.choice;
-			host_.saver(settings_.saver, settings_.saver_delay, settings_.saver_brightness);
+			lcd_saver::Saver &saver = settings_.saver;
+			if (screen_ == SAVER_STYLE) saver.picture = row.choice;
+			else if (screen_ == SAVER_DELAY) saver.delay = row.choice;
+			else {
+				saver[lcd_saver::DIM] = row.choice > 0;
+				if (row.choice > 0) saver[lcd_saver::BRIGHTNESS] = row.choice;
+			}
+			host_.saver(saver);
 		}
 		back();
 	} else if (row.kind == Row::SHOW) {
@@ -1205,6 +1210,9 @@ void Menu::draw_hold(Canvas &canvas, float part) const
 	if (!restarting) text(canvas, panel_font_small, 138, 112, tr(T_RELEASE), muted);
 }
 
+// Whether the chosen picture turns the backlight down.
+bool Menu::saver_dims() const { return !lcd_saver::has(settings_.saver.picture, lcd_saver::DIM) || settings_.saver[lcd_saver::DIM]; }
+
 void Menu::start_saver()
 {
 	saver_on_ = saver_fresh_ = true;
@@ -1248,23 +1256,25 @@ int Menu::saver_frame(Canvas &canvas, uint64_t shown)
 	const float part = clampf(float(ms) / (2 * saver_fade_ms), 0, 1);
 	int next = 1000;
 	// The status that only gets darker stays where it is.
-	if (part < 0.5f && !(settings_.saver == SAVER_HOME && drawn_ == HOME)) {
+	if (part < 0.5f && !(settings_.saver.picture == lcd_saver::STATUS && drawn_ == HOME)) {
 		memcpy(canvas.pixels, from_.pixels, sizeof(canvas.pixels));
 		dim(canvas, 2 * part);
 	} else {
 		clear(canvas, black);
-		if (settings_.saver == SAVER_HOME) {
+		if (settings_.saver.picture == lcd_saver::STATUS) {
 			draw_home(canvas);
 		} else {
 			char date[64];
 			snprintf(date, sizeof(date), "%s, %d %s", weekdays[settings_.language][clamp(status_.weekday, 0, 6)],
 				 status_.day, months[settings_.language][clamp(status_.month, 0, 11)]);
 			const char *address = status_.eth_link && status_.eth_ip[0] ? status_.eth_ip : status_.wifi_ip;
-			next = draw_saver(canvas, settings_.saver, {status_.clock, date, address, status_.viewers}, ms);
+			next = draw_saver(canvas, settings_.saver,
+					  {status_.clock, date, address, status_.viewers, status_.hdmi, status_.usb, status_.atx,
+					   status_.wifi_module, status_.wifi_link}, ms);
 		}
-		if (part < 1 && !(settings_.saver == SAVER_HOME && drawn_ == HOME)) dim(canvas, 2 - 2 * part);
+		if (part < 1 && !(settings_.saver.picture == lcd_saver::STATUS && drawn_ == HOME)) dim(canvas, 2 - 2 * part);
 	}
-	const int low = settings_.saver_brightness < settings_.brightness ? settings_.saver_brightness : settings_.brightness;
+	const int low = settings_.saver.brightness(settings_.brightness);
 	const int lit = settings_.brightness + int(lroundf((low - settings_.brightness) * part));
 	if (lit != saver_lit_) host_.brightness(saver_lit_ = lit, false);
 	return part < 1 ? frame_ms : next;
@@ -1333,13 +1343,13 @@ int Menu::draw(Canvas &canvas, const Status &status, uint64_t now, uint64_t show
 		idle_from_ = now;
 	}
 	const uint64_t rest = idle_from_ > input_at_ ? idle_from_ : input_at_;
-	if (!saver_on_ && settings_.saver != SAVER_OFF && !down_ && !finger_ && task_ == TASK_NONE && !retime_ && notice_ < 0 &&
-	    now >= rest + uint64_t(settings_.saver_delay) * 1000) {
+	if (!saver_on_ && settings_.saver.picture != lcd_saver::OFF && !down_ && !finger_ && task_ == TASK_NONE && !retime_ && notice_ < 0 &&
+	    now >= rest + uint64_t(settings_.saver.delay) * 1000) {
 		reset();
 		start_saver();
 	}
 	// Switched off elsewhere.
-	if (settings_.saver == SAVER_OFF) wake();
+	if (settings_.saver.picture == lcd_saver::OFF) wake();
 	if (saver_on_) {
 		moving_ = false;
 		return saver_frame(canvas, shown);

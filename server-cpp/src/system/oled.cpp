@@ -10,6 +10,7 @@
 #include "common/arch.hpp"
 #include "common/log.hpp"
 #include "config/config.hpp"
+#include "lcd_saver.hpp"
 #include "system/panel.hpp"
 
 #include <glaze/glaze.hpp>
@@ -18,12 +19,14 @@
 #include <cstdint>
 #include <format>
 #include <fstream>
+#include <map>
 #include <optional>
 #include <set>
 #include <sstream>
 #include <string>
 #include <sys/stat.h>
 #include <unistd.h>
+#include <variant>
 #include <vector>
 
 namespace nkos::system {
@@ -33,10 +36,6 @@ namespace {
 constexpr bool lcd = std::string_view(alpine_arch) == "aarch64";
 constexpr const char *touch_enabled = "/etc/kvm/lcd_touch";
 constexpr const char *knob_disabled = "/etc/kvm/lcd_knob_disabled";
-// The LCD's screensaver in one line, "clock 300 30": its picture, the seconds
-// without the knob or a finger until it starts and its brightness in per cent.
-// The board service (soc/ax630c/display/panel_main.cpp) reads and writes it.
-constexpr const char *saver_file = "/etc/kvm/lcd_saver";
 constexpr const char *exist_file = "/etc/kvm/oled_exist";
 constexpr const char *sleep_file = "/etc/kvm/oled_sleep";
 constexpr const char *layout_file = "/etc/kvm/oled_layout";
@@ -369,24 +368,50 @@ bool write_run_or_etc(const char *path, const std::string &data)
 	return config::atomic_write(path, data, 0644);
 }
 
-struct Saver {
-	std::string picture = "off";
-	long long delay = 300, brightness = 30;
-
-	bool valid() const
-	{
-		static const std::set<std::string> pictures = {"off", "status", "clock", "logo", "stars", "clock-stars"};
-		static const std::set<long long> delays = {30, 60, 180, 300, 600, 1800, 3600}, levels = {5, 10, 30, 50, 100};
-		return pictures.count(picture) && delays.count(delay) && levels.count(brightness);
-	}
+// The LCD's screensaver (lcd_saver.hpp), a request's or the device's: each picture with the settings it has.
+struct SaverRequest {
+	std::string picture;
+	long long delay = 0;
+	std::map<std::string, std::map<std::string, std::variant<bool, double>>> pictures;
 };
 
-Saver read_saver()
+std::string saver_json(const lcd_saver::Saver &saver)
 {
-	Saver s;
-	std::istringstream in(read(saver_file).value_or(""));
-	if (in >> s.picture >> s.delay >> s.brightness && s.valid()) return s;
-	return {};
+	std::string out = std::format(R"({{"picture":"{}","delay":{},"pictures":{{)", lcd_saver::picture_names[saver.picture], saver.delay);
+	for (int picture = lcd_saver::OFF + 1; picture < lcd_saver::PICTURES; ++picture) {
+		out += std::format(R"({}"{}":{{)", picture > lcd_saver::OFF + 1 ? "," : "", lcd_saver::picture_names[picture]);
+		bool more = false;
+		for (int option = 0; option < lcd_saver::OPTIONS; ++option) {
+			if (!lcd_saver::has(picture, option)) continue;
+			const int value = saver.value[picture][option];
+			out += std::format(R"({}"{}":{})", more ? "," : "", lcd_saver::options[option].name,
+			                   lcd_saver::options[option].flag ? (value ? "true" : "false") : std::to_string(value));
+			more = true;
+		}
+		out += "}";
+	}
+	return out + "}}";
+}
+
+// What the request sets, over what is saved; false if any of it makes no sense.
+bool set_saver(const SaverRequest &request, lcd_saver::Saver &saver)
+{
+	const int chosen = lcd_saver::picture_of(request.picture.c_str());
+	if (chosen < 0 || !lcd_saver::among(lcd_saver::delays, request.delay)) return false;
+	saver.picture = chosen;
+	saver.delay = int(request.delay);
+	for (auto &[name, settings] : request.pictures) {
+		const int picture = lcd_saver::picture_of(name.c_str());
+		if (picture < 0) return false;
+		for (auto &[key, given] : settings) {
+			const int option = lcd_saver::option_of(picture, key.c_str());
+			if (option < 0 || lcd_saver::options[option].flag != std::holds_alternative<bool>(given)) return false;
+			const double value = std::holds_alternative<bool>(given) ? std::get<bool>(given) : std::get<double>(given);
+			if (value < 0 || value > 100 || value != double(int(value)) || !lcd_saver::valid(option, int(value))) return false;
+			saver.value[picture][option] = int(value);
+		}
+	}
+	return true;
 }
 
 } // namespace
@@ -398,11 +423,9 @@ void add_oled_routes(http::Router &router)
 		auto send = [&](bool present, long long sleep) {
 			std::string inputs;
 			if constexpr (lcd) {
-				const Saver saver = read_saver();
-				inputs = std::format(
-				    R"(,"lcd":{{"touch":{},"knob":{},"code":{},"saver":{{"picture":{},"delay":{},"brightness":{}}}}})",
-				    ::access(touch_enabled, F_OK) == 0, ::access(knob_disabled, F_OK) != 0, panel::code_set(),
-				    api::quote(saver.picture), saver.delay, saver.brightness);
+				inputs = std::format(R"(,"lcd":{{"touch":{},"knob":{},"code":{},"saver":{}}})",
+				                     ::access(touch_enabled, F_OK) == 0, ::access(knob_disabled, F_OK) != 0, panel::code_set(),
+				                     saver_json(lcd_saver::read_saver(read(lcd_saver::saver_file).value_or(""))));
 			}
 			api::send(res, 0, "success", std::format(R"({{"exist":{},"sleep":{}{}}})", present, sleep, inputs));
 		};
@@ -452,16 +475,12 @@ void add_oled_routes(http::Router &router)
 			api::ok(res);
 		}, admin));
 		router.add("POST", "/api/vm/lcd/saver", auth::guarded([](http::Request &req, http::Response &res) {
-			auto params = api::Params::bind(req);
-			if (!params) return api::err(res, -1, "invalid arguments");
-			bool ok = true;
-			auto picture = params->string("picture", ok);
-			auto delay = params->integer("delay", ok);
-			auto brightness = params->integer("brightness", ok);
-			if (!ok || !picture || !delay || !brightness) return api::err(res, -1, "invalid arguments");
-			const Saver saver{*picture, *delay, *brightness};
-			if (!saver.valid()) return api::err(res, -1, "invalid LCD screensaver");
-			if (!write_run_or_etc(saver_file, std::format("{} {} {}\n", saver.picture, saver.delay, saver.brightness)))
+			SaverRequest request;
+			if (req.body.size() > 16 * 1024 || glz::read<glz::opts{.error_on_unknown_keys = false}>(request, req.body))
+				return api::err(res, -1, "invalid arguments");
+			auto saver = lcd_saver::read_saver(read(lcd_saver::saver_file).value_or(""));
+			if (!set_saver(request, saver)) return api::err(res, -1, "invalid LCD screensaver");
+			if (!write_run_or_etc(lcd_saver::saver_file, lcd_saver::write_saver(saver)))
 				return api::err(res, -2, "failed to save the LCD screensaver");
 			api::ok(res);
 		}, admin));

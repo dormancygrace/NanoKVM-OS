@@ -54,9 +54,7 @@ struct Settings {
 	int brightness; // per cent, 10 to 100
 	int sleep;      // seconds until the display sleeps, 0 for never
 	int language;
-	int saver;            // a Saver
-	int saver_delay;      // seconds without the knob or a finger until it starts
-	int saver_brightness; // per cent while it shows, never more than `brightness`; 100 leaves that alone
+	lcd_saver::Saver saver;
 };
 
 constexpr int qr_side_max = 33; // QR version 4
@@ -70,7 +68,7 @@ struct Host {
 	void (*brightness)(int percent, bool save);
 	void (*sleep)(int seconds);
 	void (*language)(int language);
-	void (*saver)(int saver, int delay, int brightness);
+	void (*saver)(const lcd_saver::Saver &saver);
 	// False when the restart could not be asked for.
 	bool (*reboot)();
 	// Whether the knob's button is down and everything it did has reached the
@@ -152,6 +150,7 @@ private:
 	void release(int dx, int dy);
 	void tap(int x, int y, uint64_t now);
 	void set_brightness(int x);
+	bool saver_dims() const;
 	void start_saver();
 	void wake();
 	bool wakes(bool used);

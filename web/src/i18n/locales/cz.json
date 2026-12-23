@@ -1069,9 +1069,38 @@
         },
         "delay": "Spustit spořič po uplynutí",
         "late": "Displej zhasne dříve, než se spořič spustí. Zvolte zde kratší dobu nebo delší dobu do vypnutí displeje.",
-        "brightness": "Jas spořiče",
-        "brightnessHelp": "Nikdy ne vyšší než běžný jas displeje.",
-        "asUsual": "Jako obvykle"
+        "own": "{{picture}}: nastavení",
+        "ownHelp": "Každý spořič má vlastní.",
+        "shows": "Zobrazit spolu s časem",
+        "show": {
+          "date": "Datum",
+          "address": "Adresa",
+          "viewers": "Diváci",
+          "hdmi": "HDMI",
+          "usb": "USB",
+          "atx": "ATX",
+          "wifi": "Wi-Fi"
+        },
+        "shift": "Posouvat hodiny",
+        "shiftHelp": "Hodiny se občas posunou o pixel, aby obraz nestál celé hodiny na jednom místě.",
+        "amount": "Počet hvězd",
+        "amounts": {
+          "0": "Málo",
+          "1": "Obvykle",
+          "2": "Hodně"
+        },
+        "speed": "Rychlost",
+        "speeds": {
+          "0": "Pomalu",
+          "1": "Obvykle",
+          "2": "Rychle"
+        },
+        "colour": "Barva",
+        "colourStars": "Některé hvězdy jsou lehce barevné. Bez toho jsou všechny bílé.",
+        "colourLogo": "Logo změní barvu, když se dotkne okraje.",
+        "dim": "Ztlumit displej",
+        "brightness": "Jas",
+        "brightnessHelp": "Nikdy ne vyšší než běžný jas displeje."
       },
       "power": {
         "title": "Napájení NanoKVM",

@@ -1,6 +1,6 @@
 # NanoKVM Pro — Development status
 
-![Status: in development](https://img.shields.io/badge/status-in%20development-orange)
+![Status: public beta 3](https://img.shields.io/badge/status-Beta%203-yellow)
 ![Architecture: ARM64](https://img.shields.io/badge/architecture-ARM64-blue)
 ![SoC: AX630C](https://img.shields.io/badge/SoC-AX630C-blue)
 ![Linux 7.4](https://img.shields.io/badge/Linux-7.4-green)
@@ -10,7 +10,7 @@
 
 ## Trying NanoKVM OS from the factory system
 
-1. Download **`5.4.0-pro-beta.2.tar`** from [v5.4.0-beta.2](https://github.com/dormancygrace/NanoKVM-OS/releases/tag/v5.4.0-beta.2). Use the checksum command in the release notes in place of the guide’s checksum manifest step.
+1. Download **`5.4.0-pro-beta.3.tar`** and **`SHA256SUMS.v5.4.0`** from [v5.4.0](https://github.com/dormancygrace/NanoKVM-OS/releases/tag/v5.4.0). The Pro installer is **Beta 3**. It cannot update an earlier beta in place.
 2. Connect wired Ethernet and sign in to the factory system as root over SSH. Follow the [checksum, preflight and installation steps](soc/ax630c/slot-b.md#before-installation). This is a first install. It requires the factory partition layout, no existing `/nkos` and at least 1.25 GiB free after extraction.
 3. The installer replaces five boot components in **slot B** and writes `/nkos/rootfs.img` on the factory filesystem. It adds a startup service to the factory filesystem and preserves the boot partitions of **slot A**, the SPL and the partition layout. Reboot only after the installer confirms success.
 4. Look up the Pro in your router's DHCP leases and open its address over HTTPS. The wired MAC address and root login carry over. The SSH host key changes. The web interface starts with fresh settings and its own login (`admin` / `admin`). Change the password on first sign-in.
@@ -19,7 +19,13 @@ I verified SSH, the HTTPS response, [return to A and a second boot of B](soc/ax6
 
 ## Video and inference
 
-At 2560×1440 I measured **47 fps JPEG, 60.1 fps H.264 and 60.6 fps H.265** on the local hardware encoders. Browser frame rates remain unverified. The [earlier software path](https://github.com/dormancygrace/NanoKVM-OS/pull/1453) took 76 ms per full-resolution JPEG.
+[Local encoder measurements](https://github.com/dormancygrace/NanoKVM-OS/pull/1531) on a Pro Desk with LT6911UXC, using a static HDMI test chart. These figures measure encoded frames per second before network transport and browser playback.
+
+| HDMI input | MJPEG | H.264 | H.265 |
+| --- | ---: | ---: | ---: |
+| 1920 × 1080 at 120 Hz | 74.0 | 109.0 | 110.1 |
+| 2560 × 1440 at 60 Hz | 45.5 | 60.5 | 60.6 |
+| 3840 × 2160 at 30 Hz | 19.6 | 29.9 | 29.5 |
 
 Video and the NPU share a 256 MiB CMA pool. In a concurrent test, MobileNetV2 averaged 1.842 ms per inference over 1,500 runs while the video path scaled to 1080p and encoded H.265 at 46.7 fps.
 
@@ -76,10 +82,11 @@ The checklist tracks individual milestones on this Pro Desk. A check covers only
 - [x] Hardware H.265 encoding
 - [x] [HDMI audio capture through I²S and Opus encoding](https://github.com/dormancygrace/NanoKVM-OS/pull/1518) on Pro Desk-B with LT6911UXC
 - [x] HDMI audio source selection in the web UI
-- [x] HDMI audio playback in Chrome from 48, 44.1 and 32 kHz sources
+- [x] [HDMI audio playback in Chrome](https://github.com/dormancygrace/NanoKVM-OS/pull/1547) from 48, 44.1 and 32 kHz sources
 - [x] NPU acceleration
 - [x] USB DWC3 device controller initialization
 - [x] Three HID functions, NCM and ACM together (7 IN and 3 OUT)
+- [x] [USB 2.0 host and device role switching](https://github.com/dormancygrace/NanoKVM-OS/pull/1526) in simulation
 - [ ] Physical USB host peripherals and VBUS
 - [x] [Host detects the keyboard, mouse and absolute pointer](https://github.com/dormancygrace/NanoKVM-OS/pull/1441)
 - [x] [USB networking with DHCP and HTTPS](https://github.com/dormancygrace/NanoKVM-OS/pull/1459)
@@ -89,6 +96,9 @@ The checklist tracks individual milestones on this Pro Desk. A check covers only
 - [ ] Mount and boot an ISO on the connected computer
 - [x] [Status screen framebuffer and backlight](https://github.com/dormancygrace/NanoKVM-OS/pull/1470)
 - [x] [Display wakes on simulated knob turns and presses](https://github.com/dormancygrace/NanoKVM-OS/pull/1471)
+- [x] Separate LCD wake settings for touch and the rotary knob
+- [x] [UART1 and UART2 internal loopback](https://github.com/dormancygrace/NanoKVM-OS/pull/1544) at 9600, 115200 and 921600 baud
+- [ ] Electrical tests at the external UART connectors
 - [ ] Visual check of the panel, touchscreen and physical controls
 - [x] ATX line discovery by Device Tree name
 - [ ] Power, reset and LED checks on a connected ATX header
@@ -118,7 +128,7 @@ The checklist tracks individual milestones on this Pro Desk. A check covers only
 
 - [ ] Internal integration testing
 - [ ] Community testing
-- [ ] Public beta
+- [x] [Public beta](https://github.com/dormancygrace/NanoKVM-OS/releases/tag/v5.4.0)
 - [ ] First stable release
 
 ## 📊 Early performance measurements

@@ -1,6 +1,7 @@
 #include "bmc/redfish.hpp"
 
 #include "bmc/json.hpp"
+#include "bmc/redfish_parts.hpp"
 #include "common/base64.hpp"
 #include "common/path.hpp"
 #include "network/util.hpp"
@@ -15,12 +16,9 @@ namespace nkos::bmc::redfish {
 
 namespace {
 
-constexpr const char *root = "/redfish/v1";
-const std::string root_s = root;
-const std::string system_path = root_s + "/Systems/1";
-const std::string chassis_path = root_s + "/Chassis/1";
-const std::string manager_path = root_s + "/Managers/1";
-const std::string sessions_path = root_s + "/SessionService/Sessions";
+const std::string system_path = "/redfish/v1/Systems/1";
+const std::string chassis_path = "/redfish/v1/Chassis/1";
+const std::string sessions_path = "/redfish/v1/SessionService/Sessions";
 const std::string reset_action_path = system_path + "/Actions/ComputerSystem.Reset";
 const std::string thermal_path = chassis_path + "/Thermal";
 const std::string power_path = chassis_path + "/Power";
@@ -37,10 +35,10 @@ constexpr int max_failures = 5;
 constexpr std::int64_t fail_window = 60 * second;
 // Bounds the login counters: a client that never comes back leaves its entry, and IPv6 gives a client many addresses.
 constexpr std::size_t max_tracked = 1024;
-// An InsertMedia answers when the computer has the medium, or with the reason it did not connect.
+// An InsertMedia ends when the computer has the medium, or with the reason it did not connect.
 constexpr auto insert_timeout = std::chrono::seconds(45);
 
-Json link(const std::string &path) { return Json::object({{"@odata.id", path}}); }
+} // namespace
 
 void write_json(Response &w, int status, const std::string &json)
 {
@@ -75,6 +73,8 @@ Json collection(const std::string &path, const std::string &type, const std::str
 	                     {"Members", list},
 	                     {"Members@odata.count", static_cast<int>(members.size())}});
 }
+
+namespace {
 
 bool equal_fold_ascii(std::string_view a, std::string_view b)
 {
@@ -135,6 +135,31 @@ Json health(bool fresh)
 	return Json::object({{"State", "Enabled"}, {"Health", "OK"}});
 }
 
+// The OData metadata document: which schemas the resources follow, by reference to DMTF's.
+std::string metadata()
+{
+	static const std::pair<const char *, const char *> schemas[] = {
+		{"ServiceRoot", "v1_15_0"}, {"ComputerSystem", "v1_20_0"}, {"Chassis", "v1_23_0"}, {"Manager", "v1_18_0"},
+		{"EthernetInterface", "v1_9_0"}, {"ManagerNetworkProtocol", "v1_9_0"}, {"SerialInterface", "v1_1_8"},
+		{"SessionService", "v1_1_9"}, {"Session", "v1_7_0"}, {"TaskService", "v1_2_1"}, {"Task", "v1_7_2"},
+		{"VirtualMedia", "v1_6_0"}, {"Thermal", "v1_7_1"}, {"Power", "v1_7_1"}, {"Sensor", "v1_7_0"}, {"Message", "v1_1_1"},
+		{"ComputerSystemCollection", ""}, {"ChassisCollection", ""}, {"ManagerCollection", ""},
+		{"EthernetInterfaceCollection", ""}, {"SerialInterfaceCollection", ""}, {"SessionCollection", ""},
+		{"TaskCollection", ""}, {"VirtualMediaCollection", ""}, {"SensorCollection", ""},
+	};
+	std::string out = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+	                  "<edmx:Edmx xmlns:edmx=\"http://docs.oasis-open.org/odata/ns/edmx\" Version=\"4.0\">\n";
+	for (const auto &[name, version] : schemas) {
+		const std::string schema = name;
+		out += "<edmx:Reference Uri=\"http://redfish.dmtf.org/schemas/v1/" + schema + "_v1.xml\"><edmx:Include Namespace=\"" + schema + "\"/>";
+		if (*version) out += "<edmx:Include Namespace=\"" + schema + "." + version + "\"/>";
+		out += "</edmx:Reference>\n";
+	}
+	return out + "<edmx:DataServices><Schema xmlns=\"http://docs.oasis-open.org/odata/ns/edm\" Namespace=\"Service\">"
+	             "<EntityContainer Name=\"Service\" Extends=\"ServiceRoot.v1_15_0.ServiceContainer\"/>"
+	             "</Schema></edmx:DataServices>\n</edmx:Edmx>";
+}
+
 // Whether path is in a VirtualMedia collection, and under which resource.
 std::optional<std::string> media_base(const std::string &path)
 {
@@ -160,6 +185,8 @@ void Response::set(const std::string &name, const std::string &value)
 Handler::Handler(std::string username, std::string password, Info info, std::unique_ptr<Power> power)
 	: username_(std::move(username)), password_(std::move(password)), info_(std::move(info)), power_(std::move(power))
 {
+	use_tasks(make_tasks());
+	interfaces = [] { return network::interfaces(); };
 	now = [] {
 		return static_cast<std::int64_t>(
 			std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());
@@ -361,12 +388,13 @@ Response Handler::serve(const Request &r)
 			                     {"@odata.type", "#ServiceRoot.v1_15_0.ServiceRoot"},
 			                     {"Id", "RootService"},
 			                     {"Name", "NanoKVM Redfish Service"},
-			                     {"RedfishVersion", "1.15.0"},
+			                     {"RedfishVersion", version},
 			                     {"UUID", info_.uuid},
 			                     {"Systems", link(root_s + "/Systems")},
 			                     {"Chassis", link(root_s + "/Chassis")},
 			                     {"Managers", link(root_s + "/Managers")},
 			                     {"SessionService", link(root_s + "/SessionService")},
+			                     {"Tasks", link(task_service_path)},
 			                     {"Links", Json::object({{"Sessions", link(sessions_path)}})}})
 			    .str();
 		});
@@ -375,10 +403,15 @@ Response Handler::serve(const Request &r)
 	if (path == root_s + "/odata") {
 		get(r, w, [] {
 			Json services = Json::array();
-			for (const char *name : {"Systems", "Chassis", "Managers", "SessionService"})
+			for (const char *name : {"Systems", "Chassis", "Managers", "SessionService", "TaskService"})
 				services.items.push_back(Json::object({{"name", name}, {"kind", "Singleton"}, {"url", root_s + "/" + name}}));
 			return Json::object({{"@odata.context", root_s + "/$metadata"}, {"value", services}}).str();
 		});
+		return w;
+	}
+	if (path == root_s + "/$metadata") {
+		get(r, w, metadata);
+		if (w.status == 200) w.set("Content-Type", "application/xml; charset=utf-8");
 		return w;
 	}
 	if (path == sessions_path && r.method == "POST") {
@@ -413,6 +446,7 @@ Response Handler::serve(const Request &r)
 		});
 	} else if (path == manager_path) {
 		get(r, w, [this] { return manager_json(); });
+	} else if (manager_route(r, w, path) || task_route(r, w, path)) {
 	} else if (auto base = media ? media_base(path) : std::nullopt) {
 		media_route(r, w, *base, path);
 	} else if (path == root_s + "/SessionService") {
@@ -457,6 +491,10 @@ std::string Handler::system_json()
 		{"Links", Json::object({{"Chassis", Json::array({link(chassis_path)})}, {"ManagedBy", Json::array({link(manager_path)})}})},
 	});
 	if (media) system["VirtualMedia"] = link(system_path + media_suffix);
+	if (const auto &c = info_.settings; c.ipmi)
+		system["SerialConsole"] = Json::object(
+			{{"MaxConcurrentSessions", 1},
+		     {"IPMI", Json::object({{"ServiceEnabled", c.sol}, {"Port", static_cast<std::int64_t>(c.ipmi_port)}})}});
 	// Without a power LED the state is not known; Redfish has no "unknown" value, so the property is left out.
 	bool on = false, known = false;
 	if (!power_->status(on, known) && known) system["PowerState"] = power_state(on);
@@ -494,7 +532,13 @@ std::string Handler::manager_json()
 		{"Name", "NanoKVM"},
 		{"ManagerType", "BMC"},
 		{"Model", "NanoKVM"},
+		{"Manufacturer", "NanoKVM OS"},
 		{"FirmwareVersion", info_.firmware_version},
+		{"DateTime", utc_time(std::chrono::system_clock::now())},
+		{"DateTimeLocalOffset", "+00:00"},
+		{"EthernetInterfaces", link(ethernet_path)},
+		{"NetworkProtocol", link(protocol_path)},
+		{"SerialInterfaces", link(serial_path)},
 		{"UUID", info_.uuid},
 		{"Status", Json::object({{"State", "Enabled"}, {"Health", "OK"}})},
 		{"Links", Json::object({{"ManagerForServers", Json::array({link(system_path)})},
@@ -701,6 +745,13 @@ std::string Handler::medium_json(const std::string &base)
 	return medium.str();
 }
 
+void write_media_result(Response &w, const MediaError &err)
+{
+	if (err.in_use) write_error(w, 409, "ResourceInUse", err.text);
+	else if (err) write_error(w, 400, "ActionParameterValueError", err.text);
+	else w.status = 204;
+}
+
 // An action that changes the medium, carried out even if the client disconnects.
 void Handler::media_action(const Request &r, Response &w, const std::function<MediaError()> &action)
 {
@@ -709,14 +760,12 @@ void Handler::media_action(const Request &r, Response &w, const std::function<Me
 		write_error(w, 405, "OperationNotAllowed", "Use POST for actions.");
 		return;
 	}
-	MediaError err = action();
-	if (err.in_use) write_error(w, 409, "ResourceInUse", err.text);
-	else if (err) write_error(w, 400, "ActionParameterValueError", err.text);
-	else w.status = 204;
+	write_media_result(w, action());
 }
 
 void Handler::insert_media(const Request &r, Response &w)
 {
+	std::string task;
 	media_action(r, w, [&]() -> MediaError {
 		auto body = decode(r.body, 8192);
 		MediaRequest request;
@@ -749,8 +798,12 @@ void Handler::insert_media(const Request &r, Response &w)
 		Medium current;
 		if (auto e = media->medium(current); !e.empty()) return {false, e};
 		if (current.inserted) return {true, media_in_use};
-		return media->insert(request, insert_timeout);
+		// RFC 7240: the client may ask to be answered at once. Several preferences share the header.
+		const bool at_once = lower(r.header("prefer")).contains("respond-async");
+		return tasks_->run(generation_, "Insert virtual media", at_once ? std::chrono::milliseconds(0) : answer_within,
+		                   [media = media, request] { return media->insert(request, insert_timeout); }, task);
 	});
+	if (!task.empty()) tasks_->accepted(generation_, w, task);
 }
 
 // --- sensors -------------------------------------------------------------------------------------------------------

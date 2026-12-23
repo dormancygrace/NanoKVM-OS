@@ -11,8 +11,8 @@ from Sipeed's SDK, and a full eMMC image replaces the stock system.
 | Path | Contents |
 |---|---|
 | `kernel/` | Patches for the [pinned Linux kernel](../../platform/sources.lock) (applied after `platform/kernel/`) and the kernel `config` |
-| `bringup/` | The bring-up `/init`, its DHCP script and `initramfs.sh`, which stages the initramfs |
-| `rootfs/` | The services and settings of the root file system image, and `nkos-boot-ok.c` |
+| `bringup/` | The bring-up `/init`, its DHCP script, `nkos-migrate`, which finishes a [migration from stock](migration.md), and `initramfs.sh`, which stages the initramfs |
+| `rootfs/` | The services and settings of the root file system image, `nkos-boot-ok.c`, and `nkos-slots`, which installs [updates](update.md) |
 | `uboot/` | Patches for U-Boot v2026.10, the board's defconfig among them |
 | `boot/` | Patches for the boot stages (TF-A) |
 | `sources.lock` | The Arm GNU toolchain and the pinned paths of Sipeed's AX620E SDK |
@@ -25,8 +25,10 @@ from Sipeed's SDK, and a full eMMC image replaces the stock system.
 | `build-boot.sh` | Builds the first-stage loader, its DDR-init partition and TF-A |
 | `build-fdl.sh` | Builds the two download agents of the boot ROM's USB download mode |
 | `build-image.sh` | Assembles the full eMMC image and, with the agents, the AXDL bundle |
-| `build-release.sh` | Builds the boot chain, kernel, server, root filesystem and slot B installer for the [Release workflow](../../docs/RELEASE-NAMING.md) |
+| `build-release.sh` | Builds the boot chain, kernel, server, root filesystem, slot B installer, stock migration package and update for the [Release workflow](../../docs/RELEASE-NAMING.md) |
 | `build-slot-b.sh` | Builds the [first-install package](slot-b.md) for the factory system in A |
+| `build-migration.sh` | Builds the [package that replaces the factory system](migration.md) |
+| `build-update.sh` | Builds the [update of an installed NanoKVM OS](update.md) |
 
 ## Kernel
 
@@ -36,10 +38,11 @@ pin controller, GPIO, watchdog, Ethernet (stmmac) and USB (DWC3) glue, the
 eMMC controller integration, PWM, I2S, the panel and the HDMI receiver's
 management driver, the device tree and the bring-up `/init`. They are
 GPL-2.0. Patches 0001-0013 and 0015 are their files unchanged and keep their
-author. The `/init` in `bringup/` is theirs with three changes: it sets the
+author. The `/init` in `bringup/` is theirs with four changes: it sets the
 stock root partition read-only (`BLKROSET`) before mounting it, it takes
-root's `authorized_keys` from it for the SSH login, and it boots the root
-file system image when one boot of it is armed (see Root file system).
+root's `authorized_keys` from it for the SSH login, it boots the root
+file system image when one boot of it is armed (see Root file system), and
+it finishes a [migration from the stock system](migration.md).
 
 On top of them:
 
@@ -751,6 +754,12 @@ the stock system's (`/init` installs them). When the state directory cannot
 be used the device starts with the image's settings; removing it (`/nkos/state`
 on the stock system) starts over from them.
 
+Packages added with `apk` are in the image, so `nkos-packages` lists them in
+the state directory at shutdown, with the services that were enabled. A new
+image installs them from the repositories at its first boot. It tries until
+the network is there, and gives up a package that the repositories no longer
+have.
+
 IPv6 follows the network settings as on the SG2002: `ethernet` and `wifi`
 run `ipv6` for the interface they bring up, which turns IPv6 on or off
 and starts the DHCPv6 client (`dhcpv6`) where the setting asks for it. The
@@ -1059,7 +1068,9 @@ stock U-Boot shows the eMMC to the computer as a disk, and Etcher, Rufus or
 `dd` writes `nanokvm-pro-emmc.img.xz` to it. That mode belongs to the stock
 U-Boot, so it is gone once the image is written. The way back is the boot
 ROM's download mode with an AXDL bundle (below): Sipeed's `.axp` returns the
-stock system, and `nanokvm-pro.axp` writes this one again.
+stock system, and `nanokvm-pro.axp` writes this one again. The
+[migration package](migration.md) writes the same system, except the two
+first stages, from a running stock system.
 
 I build the early stages with nanokvm-llvm and `-mtune=ax630c` too.
 
@@ -1113,8 +1124,8 @@ SSH directory over `/root/.ssh`. eth0 gets a locally administered address derive
 chip UID, which the first-stage loader leaves in on-chip RAM. The factory
 address lives on the stock root partition, which the image replaces, so the
 DHCP lease is not the stock system's. On the first boot `nkos-data` grows
-the file system to the end of the eMMC. An update writes a new image to
-`/media/stock/nkos`, as on the stock partition.
+the file system to the end of the eMMC. An [update](update.md)
+writes its image beside it as `/nkos/trial.img`.
 
 ### AXDL bundle
 

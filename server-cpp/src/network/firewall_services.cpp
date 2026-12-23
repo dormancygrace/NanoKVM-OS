@@ -60,6 +60,7 @@ std::string identify(std::string_view owners, const std::string &protocol, int p
 			                          port == ports.staged.https)) return "https";
 			if (protocol == "tcp" && port == ports.rtsp) return "rtsp";
 			if (protocol == "udp" && port == ports.ipmi) return "ipmi";
+			if (protocol == "udp" && port == 1900) return "ssdp";
 			continue;
 		}
 		auto exe = eval_symlinks("/proc/" + std::to_string(pid) + "/exe");

@@ -2,7 +2,7 @@
 # build.sh SOURCES OUTPUT: NanoKVM-Server and its helpers from the unpacked inputs of platform/sources.lock.
 #
 # SOURCES holds: libwebsockets/, glaze/, rapidyaml.hpp, libdatachannel/ (with deps/libjuice, deps/libsrtp,
-# deps/usrsctp, deps/plog filled in), libjpeg-turbo/, libspng/, live555/, curl/, transmission/. The environment gives
+# deps/usrsctp, deps/plog filled in), libjpeg-turbo/, libspng/, xz/, zstd/, live555/, curl/, transmission/. The environment gives
 # the rest:
 #   NANOKVM_LLVM_SDK  the LLVM build's output directory (its toolchain.cmake, sysroot and libraries)
 #   CROSS     the binary utilities' prefix (LLVM's bin/llvm-)
@@ -126,6 +126,9 @@ NANOKVM_WERROR=0 "$CMAKE" -S "$src/libjpeg-turbo" -B "$deps/turbo.build" -G Ninj
 ninja -C "$deps/turbo.build" -j "$JOBS" install >> "$deps/turbo.log" 2>&1 || { tail -20 "$deps/turbo.log" >&2; exit 1; }
 [ -d "$deps/turbo/lib" ] || ln -s lib64 "$deps/turbo/lib"
 
+log "liblzma and libzstd (the decoders of compressed images)"
+PATH=$(dirname "$CMAKE"):$PATH bash "$here/build-unpack.sh" "$src/xz" "$src/zstd" "$deps/unpack" "$CFLAGS" "$toolchain"
+
 log "libcurl (to link against; the image's libcurl.so.4 runs)"
 NANOKVM_WERROR=0 "$CMAKE" -S "$src/curl" -B "$deps/curl.build" -G Ninja -DCMAKE_TOOLCHAIN_FILE="$toolchain" -DCMAKE_BUILD_TYPE=Release \
     -DBUILD_SHARED_LIBS=ON -DBUILD_STATIC_LIBS=OFF -DBUILD_CURL_EXE=OFF -DBUILD_TESTING=OFF -DBUILD_LIBCURL_DOCS=OFF \
@@ -157,7 +160,7 @@ NANOKVM_WERROR=0 "$CMAKE" -S "$tree/server-cpp" -B "$out/build" -G Ninja -DCMAKE
     "-DCMAKE_C_FLAGS=$CFLAGS" "-DCMAKE_CXX_FLAGS=$CFLAGS" \
     -DLWS_ROOT="$deps/lws" -DOPENSSL_ROOT="$OPENSSL" -DGLAZE_ROOT="$src/glaze" -DRYML_HEADER="$src/rapidyaml.hpp" \
     -DKVM_INCLUDE="$tree/kvm-include" -DKVM_LIB_DIR="$NATIVE" -DTURBOJPEG_ROOT="$deps/turbo" \
-    -DSPNG_SRC="$out/build/ext/spng" -DZLIB_ROOT="$ZLIB" -DCURL_INCLUDE="$src/curl/include" -DCURL_LIB="$curl_lib" \
+    -DSPNG_SRC="$out/build/ext/spng" -DZLIB_ROOT="$ZLIB" -DUNPACK_ROOT="$deps/unpack" -DCURL_INCLUDE="$src/curl/include" -DCURL_LIB="$curl_lib" \
     -DLDC_ROOT="$deps/ldc" -DLIVE555_SRC="$out/build/ext/live555" \
     -DTRANSMISSION_SRC="$src/transmission" -DTRANSMISSION_ROOT="$deps/transmission" -DTORRENT_OPT="$torrent_opt" -DLIVE555_OPT="${NKOS_OPT_LIVE555:-}" -DSPNG_OPT="${NKOS_OPT_SPNG:-}" ${pgo_seed:-} > "$out/server.cmake.log" 2>&1 || { tail -30 "$out/server.cmake.log" >&2; exit 1; }
 ninja -C "$out/build" -j "$JOBS" > "$out/server.log" 2>&1 || { grep -E "error|FAILED" "$out/server.log" | head -30 >&2; exit 1; }

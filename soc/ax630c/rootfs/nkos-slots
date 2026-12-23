@@ -1,0 +1,159 @@
+#!/bin/sh
+# Updates of NanoKVM OS on a Pro (../update.md).
+#
+#   nkos-slots stage DIR VERSION   install a verified update beside this system
+#   nkos-slots confirm             confirm this boot (service nkos-boot-ok)
+#   nkos-slots boot                finish or undo an update (service nkos-slots)
+#   nkos-slots status
+#
+# An update is one set: the boot images and the root file system image, which
+# has the modules of that kernel. The set goes to slot B with its root file
+# system in trial.img; slot A and rootfs.img, the pair a power-on starts,
+# stay as they are. The next restart tries slot B. Once the new system has
+# proved itself there it copies its boot images to slot A and renames
+# trial.img to rootfs.img. Until then every other start is the old system.
+#
+# update-state holds one line, and none when there is no update:
+#   trial VERSION [online]   slot B is being written or tried. Only a start
+#                            from slot B goes on; one from slot A means that
+#                            it failed, and slot B becomes a copy of A again.
+#   commit VERSION           the new system works. The rest is copying, which
+#                            any later start repeats, from either slot.
+#
+# Beside a stock system in slot A, slot B is the only one of NanoKVM OS: it is
+# replaced where it is, and a new system that fails ends in the stock one.
+# shellcheck disable=SC3040,SC1091 # busybox ash has pipefail; slots.sh
+set -u -o pipefail
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+dev=${NKOS_DEV:-/dev/mmcblk0p}
+nkos=${NKOS_DIR:-/media/stock/nkos}
+. "${NKOS_LIB:-/usr/libexec/nanokvm}/slots.sh"
+record=$nkos/update-state
+trial=$nkos/trial.img
+root=$nkos/rootfs.img
+
+say() { echo "$*"; }
+fail() { echo "$*" >&2; exit 1; }
+sha() { sha256sum | cut -d' ' -f1; }
+carrier() { [ -e "$nkos/carrier" ]; }
+slot() { nkos-boot-ok --slot; }
+write() { echo "$2" > "$1.new" && sync && mv -f "$1.new" "$1" && sync; }
+# "installed" or "failed", for the web interface.
+finish() { write "$nkos/update-result" "$1 $version" && rm -f "$record" && sync; }
+default_route() { [ -n "$(ip route show default; ip -6 route show default)" ]; }
+drop_trial() { rm -f "$trial"; }
+adopt_trial() { [ ! -e "$trial" ] || mv -f "$trial" "$root"; }
+
+# Slot B is what it was before the update; beside a stock system there is
+# nothing to restore it from, and it stays empty.
+discard() {
+    if carrier; then copy_slot B drop_trial; else zero 6 4 && drop_trial && settle; fi
+}
+
+# The images of slot B: file, partition, its size in KiB.
+images() {
+    "$1" atf.img 4 256 && "$1" optee.img 11 1024 && "$1" dtb.img 13 1024 && "$1" kernel.img 15 65536 &&
+        "$1" uboot.img 6 1536
+}
+fits() { [ -s "$1" ] && [ "$(stat -c %s "$1")" -le $(($3 * 1024)) ]; }
+# U-Boot without its header, which write_slot adds last.
+write_image() {
+    skip=0
+    [ "$2" != 6 ] || skip=1
+    dd if="$1" of="$dev$2" bs=4096 skip=$skip seek=$skip conv=notrunc,fsync 2> /dev/null
+}
+written() { head -c "$(stat -c %s "$1")" "$dev$2" | cmp -s - "$1"; }
+write_slot() {
+    zero 6 4 && settle && mv -f "$trial.new" "$trial" && images write_image && settle &&
+        dd if=uboot.img of="${dev}6" bs=4096 count=1 conv=notrunc,fsync 2> /dev/null && settle && images written
+}
+
+stage() {
+    cd "$1" || exit 1
+    [ -z "$phase" ] || fail "An update is waiting. Restart the device first."
+    version=$2
+    carrier || [ "$(slot)" = B ] || fail "This system did not start from slot B."
+    read -r root_size root_sha < rootfs || fail "The update is incomplete."
+    [ "$(df -Pk "$nkos" | awk 'NR == 2 {print $4}')" -ge $((root_size / 1024 + 65536)) ] ||
+        fail "Not enough free storage: the update needs $((root_size / 1048576 + 64)) MiB."
+    say "Preparing the boot images"
+    rm -f optee.img
+    nkos-optee optee.template "${dev}1" optee.img &&
+        [ "$(sha < optee.img)" = "$(dd if=optee.template bs=4 skip=9 count=8 2> /dev/null | od -An -v -tx1 | tr -d ' \n')" ] ||
+        fail "The security firmware of this device does not fit the update."
+    images fits || fail "The boot images do not fit their partitions."
+    say "Unpacking the new system"
+    gunzip -c rootfs.img.gz > "$trial.new" && settle && [ "$(sha < "$trial.new")" = "$root_sha" ] ||
+        { rm -f "$trial.new"; fail "The new system does not unpack."; }
+    say "Writing slot B"
+    online=
+    ! default_route || online=" online"
+    if write "$record" "trial $version$online" && write_slot && nkos-boot-ok --try-b; then
+        rm -f "$nkos/update-result"
+        say "NanoKVM OS $version starts with the next restart."
+        return
+    fi
+    discard && rm -f "$record" && sync
+    fail "Slot B could not be written."
+}
+
+# The web server has been up for half a minute, within five, and the device
+# has a route to the network if it had one before the update.
+healthy() {
+    steady=0 last=
+    for _ in $(seq 60); do
+        sleep 5
+        pid=$(netstat -ltnp 2> /dev/null | sed -n 's|.* \([0-9]*\)/NanoKVM-Server.*|\1|p' | head -n 1)
+        if [ -n "$pid" ] && [ "$pid" = "$last" ] && { [ -z "$online" ] || default_route; }; then
+            steady=$((steady + 1))
+            [ $steady -lt 6 ] || return 0
+        else
+            steady=0
+        fi
+        last=$pid
+    done
+    return 1
+}
+
+commit() {
+    pending=
+    [ ! -e "$trial" ] && same_slots || pending=1
+    copy_slot A adopt_trial || fail "NanoKVM OS $version: cannot copy it to slot A; the next start tries again."
+    finish installed
+    say "NanoKVM OS $version is installed."
+    # The previous system finished this: it was cut off right after the trial.
+    [ -z "$pending" ] || [ "$(slot)" = B ] || reboot
+}
+
+boot() {
+    rm -f "$trial.new"
+    case $phase:$(slot) in
+        trial:A)
+            say "NanoKVM OS $version did not start; restoring slot B."
+            discard && finish failed ;;
+        trial:B)
+            if ! carrier; then
+                adopt_trial && finish installed
+            elif healthy; then
+                nkos-boot-ok && write "$record" "commit $version" && commit
+            else
+                say "NanoKVM OS $version does not work here; restarting into the previous version."
+                reboot
+            fi ;;
+        commit:*) commit ;;
+    esac
+}
+
+phase='' version='' online=''
+[ ! -e "$record" ] || read -r phase version online < "$record"
+case ${1:-} in
+    stage | boot)
+        exec 9> "$nkos/update.lock"
+        flock -n 9 || fail "Another update is running."
+        [ "$1" = boot ] || [ $# = 3 ] || exit 2
+        "$@" ;;
+    # A trial stays unconfirmed until nkos-slots boot has seen it work.
+    confirm) if [ "$phase:$(slot)" = trial:B ] && carrier; then say "trying NanoKVM OS $version"; else nkos-boot-ok; fi ;;
+    status) say "slot $(slot)${phase:+, $phase $version}" ;;
+    *) sed -n 2,7p "$0" >&2; exit 2 ;;
+esac

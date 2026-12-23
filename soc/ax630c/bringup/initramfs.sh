@@ -56,6 +56,7 @@ cp -L "$R/lib/ld-musl-aarch64.so.1" "$T/lib/"
 cp -L "$R/bin/busybox.static" "$T/bin/busybox"
 cp -L "$R/usr/sbin/dropbear" "$R/usr/bin/dropbearkey" "$T/bin/"
 cp "$here/udhcpc.script" "$T/udhcpc.script"
+cp "$here/nkos-migrate" "$here/slots.sh" "$T/"
 printf 'root:x:0:0:root:/root:/bin/sh\n' > "$T/passwd"
 printf 'root:x:0:\ntty:x:5:\n' > "$T/group"
 
@@ -68,6 +69,8 @@ printf 'root:x:0:\ntty:x:5:\n' > "$T/group"
     echo "nod /dev/kmsg 0644 0 0 c 1 11"
     echo "file /init $T/init 0755 0 0"
     echo "file /bin/busybox $T/bin/busybox 0755 0 0"
+    echo "file /bin/nkos-migrate $T/nkos-migrate 0755 0 0"
+    echo "file /bin/slots.sh $T/slots.sh 0644 0 0"
     echo "file /bin/dropbear $T/bin/dropbear 0755 0 0"
     echo "file /bin/dropbearkey $T/bin/dropbearkey 0755 0 0"
     echo "file /lib/ld-musl-aarch64.so.1 $T/lib/ld-musl-aarch64.so.1 0755 0 0"
@@ -83,5 +86,9 @@ printf 'root:x:0:\ntty:x:5:\n' > "$T/group"
         [ "$a" = busybox ] || echo "slink /bin/$a busybox 0777 0 0"
     done
 } > "$T/list"
+# What nkos-migrate runs; the shell has the rest built in.
+for a in sh awk cat cmp cut dd gunzip head mkdir mount sed sha256sum sync tail tar tr umount; do
+    grep -q "^slink /bin/$a " "$T/list" || { echo "the static busybox has no $a" >&2; exit 1; }
+done
 [ "$(grep -c '^slink /bin/' "$T/list")" -gt 50 ] || { echo "busybox --list failed (needs qemu-aarch64 or binfmt)" >&2; exit 1; }
 echo "initramfs list: $(grep -c . "$T/list") entries"

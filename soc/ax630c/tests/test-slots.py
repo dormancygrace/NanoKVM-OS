@@ -1,0 +1,180 @@
+#!/usr/bin/env python3
+"""Cut the power at every write of an update of a Pro (rootfs/nkos-slots).
+
+  sudo test-slots.py BUSYBOX...
+
+Files stand in for the partitions, and the first stage's choice of a slot is
+played here. After each cut the device must start one whole system, the boot
+images and the root file system of the same version, and end with it in both
+slots.
+"""
+from concurrent.futures import ProcessPoolExecutor
+import hashlib
+import importlib.util
+import os
+from pathlib import Path
+import struct
+import subprocess
+import sys
+import tempfile
+
+spec = importlib.util.spec_from_file_location('migration', Path(__file__).with_name('test-migration.py'))
+migration = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(migration)
+HERE, BUSYBOX = migration.HERE, migration.BUSYBOX
+APPLETS = 'awk cat cmp cut dd df flock gunzip head mv od rm sed seq sha256sum stat sync tr'
+PARTS = {'atf': 3, 'uboot': 5, 'optee': 10, 'dtb': 12, 'kernel': 14}
+WRAPPER = migration.WRAPPER.replace('dd*of=*|', 'dd*of=*|mv*|rm*|')
+# The register is a file: the slot that runs, and "+" once it is confirmed.
+STUBS = {
+    'nkos-boot-ok': 'case ${1:-} in --slot) cut -c1 {t}/reg ;; --try-b) echo B+ > {t}/reg ;; *) sed -i "s/+*$/+/" {t}/reg ;; esac',
+    'nkos-optee': 'cp "$(dirname "$1")/optee.new" "$3"',
+    'netstat': '[ ! -e {t}/healthy ] || echo "tcp 0 0 :::80 :::* LISTEN 7/NanoKVM-Server"',
+    'ip': '[ ! -e {t}/healthy ] || echo default', 'sleep': '', 'reboot': 'echo > {t}/reboot',
+}
+
+
+class Device:
+    def __init__(self, t, carrier=True):
+        self.t, self.nkos, self.carrier = t, t / 'nkos', carrier
+        for name in 'bin', 'nkos', 'update':
+            (t / name).mkdir()
+        for name in APPLETS.split():
+            self.program(name, WRAPPER.replace('{name}', name).replace('{busybox}', ' '.join(BUSYBOX)))
+        for name, body in STUBS.items():
+            self.program(name, '#!/bin/sh\n' + body + '\n')
+        script = (HERE / 'rootfs/nkos-slots').read_text()
+        path = 'export PATH=/usr/sbin:/usr/bin:/sbin:/bin\n'
+        assert path in script
+        (t / 'script').write_text(script.replace(path, f'echo $$ > {t}/pid\nexport PATH={t}/bin:/bin\n'))
+        self.reset()
+
+    def program(self, name, text):
+        path = self.t / 'bin' / name
+        path.write_text(text.replace('{t}', str(self.t)))
+        path.chmod(0o755)
+
+    @staticmethod
+    def image(name, version):
+        return f'{name} {version} '.encode() * 900
+
+    def reset(self):
+        for path in self.nkos.iterdir():
+            path.unlink()
+        (self.nkos / 'rootfs.img').write_bytes(self.image('rootfs', 'old'))
+        if self.carrier:
+            (self.nkos / 'carrier').touch()
+        for name, part in PARTS.items():
+            for number in part, part + 1:
+                (self.t / f'p{number}').write_bytes(self.image(name, 'old').ljust(1 << 16, b'\0'))
+            (self.t / f'update/{name}.img').write_bytes(self.image(name, 'new'))
+        update = self.t / 'update'
+        optee, root = self.image('optee', 'new'), self.image('rootfs', 'new')
+        (update / 'optee.new').write_bytes(optee)
+        (update / 'optee.template').write_bytes(struct.pack('<I32x', 0) + hashlib.sha256(optee).digest() + bytes(99))
+        (update / 'rootfs').write_text(f'{len(root)} {hashlib.sha256(root).hexdigest()}\n')
+        with open(update / 'rootfs.img.gz', 'wb') as out:
+            subprocess.run(['gzip', '-c'], input=root, stdout=out, check=True)
+        (self.t / 'reg').write_text('A+' if self.carrier else 'B+')
+        (self.t / 'healthy').touch()
+
+    def run(self, *command, cut=0):
+        (self.t / 'count').write_text('0')
+        (self.t / 'reboot').unlink(missing_ok=True)
+        status = subprocess.run([*BUSYBOX, 'sh', self.t / 'script', *command], capture_output=True, env={
+            'NKOS_DEV': f'{self.t}/p', 'NKOS_DIR': str(self.nkos), 'NKOS_LIB': str(HERE / 'bringup'),
+            'CUT': str(cut)}).returncode
+        return status, int((self.t / 'count').read_text())
+
+    def stage(self, cut=0):
+        return self.run('stage', str(self.t / 'update'), 'new', cut=cut)
+
+    def restart(self, power=False):
+        """The first stage: the slot it starts. One without a header resets into the other."""
+        slot, confirmed = ('A', True) if power else ((self.t / 'reg').read_text().strip() + ' ')[:2]
+        if not power and confirmed != '+':
+            slot = 'AB'[slot == 'A']
+        if not self.system(slot):
+            slot = 'AB'[slot == 'A']
+            assert self.system(slot), 'neither slot starts'
+        (self.t / 'reg').write_text(slot)
+        return self.system(slot)
+
+    def system(self, slot):
+        """The version a slot starts, whole; None without U-Boot's header."""
+        if slot == 'A' and not self.carrier:
+            return 'stock'
+        if not any((self.t / f'p{5 + (slot == "B")}').read_bytes()[:1024]):
+            return None
+        trial = self.nkos / 'trial.img'
+        root = (trial if slot == 'B' and trial.exists() else self.nkos / 'rootfs.img').read_bytes()
+        version = 'new' if root == self.image('rootfs', 'new') else 'old'
+        for name, part in [('rootfs', None), *PARTS.items()]:
+            data = (self.t / f'p{part + (slot == "B")}').read_bytes() if part else root
+            image = self.image(name, version)
+            assert data[:len(image)] == image, f'slot {slot} mixes two systems: {name}'
+        return version
+
+    def settle(self, power=False):
+        """Start until the update is over; the version that is left."""
+        for _ in range(5):
+            version = self.restart(power)
+            if version == 'stock':
+                self.system('B')  # asserts that it is whole, if it starts at all
+                return version
+            self.run('confirm')
+            assert self.run('boot')[0] == 0
+            power = False
+            if not (self.t / 'reboot').exists():
+                break
+        assert not {'trial.img', 'trial.img.new', 'update-state'} & {p.name for p in self.nkos.iterdir()}
+        assert self.system('B') == version and self.system('A') == (version if self.carrier else 'stock')
+        return version
+
+
+def scenario(device, name, cut=0):
+    """Returns the number of writes of the step that is cut, and the version left."""
+    device.reset()
+    if name == 'stage':
+        status, writes = device.stage(cut)
+        assert status == 0 or cut
+        return writes, device.settle(power=bool(cut))
+    assert device.stage()[0] == 0
+    if name == 'undo':
+        (device.t / 'healthy').unlink()
+        assert device.restart() == 'new'
+        assert device.run('confirm')[0] == 0 and device.run('boot')[0] == 0 and (device.t / 'reboot').exists()
+    assert device.restart() == ('old' if name == 'undo' else 'new')
+    device.run('confirm')
+    status, writes = device.run('boot', cut=cut)
+    assert status == 0 or cut
+    (device.t / 'healthy').touch()
+    return writes, device.settle(power=True)
+
+
+def cut_power(name, carrier, cuts):
+    with tempfile.TemporaryDirectory(prefix='nkos-slots.') as t:
+        device = Device(Path(t), carrier)
+        return [scenario(device, name, cut)[1] for cut in cuts]
+
+
+def main():
+    allowed = {('stage', True): {'old'}, ('finish', True): {'old', 'new'}, ('undo', True): {'old'},
+               ('stage', False): {'stock'}, ('finish', False): {'stock'}}
+    with ProcessPoolExecutor(os.cpu_count()) as pool:
+        for (name, carrier), left in allowed.items():
+            with tempfile.TemporaryDirectory(prefix='nkos-slots.') as t:
+                writes, version = scenario(Device(Path(t), carrier), name)
+            assert version == ('stock' if not carrier and name != 'stage' else 'old' if name == 'undo' else 'new'), (name, version)
+            cuts = [f'{n}{how}' for n in range(1, writes + 1) for how in ('half', '')]
+            jobs = os.cpu_count()
+            results = [v for part in pool.map(cut_power, [name] * jobs, [carrier] * jobs,
+                                              [cuts[i::jobs] for i in range(jobs)]) for v in part]
+            assert set(results) <= left, (name, carrier, set(results))
+            assert name != 'finish' or not carrier or 'new' in results
+            print(f'{name}{"" if carrier else " beside stock"}: {len(cuts)} power cuts, left ' +
+                  ', '.join(f'{results.count(v)} {v}' for v in sorted(set(results))))
+
+
+if __name__ == '__main__':
+    main()

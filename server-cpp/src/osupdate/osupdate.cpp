@@ -848,9 +848,11 @@ ApkStatus get_apk_status()
 {
 	ApkStatus s;
 	if (auto data = files::read(std::string(apk_state_dir) + "/state.json")) decode_apk_status(*data, s);
+	if (s.state == "idle" && image_updates())
+		if (s.message = image_failure(); !s.message.empty()) s.state = "failed";
 	if (s.state == "ready") {
 		Error e;
-		if (auto installed = installed_versions(e)) {
+		if (auto installed = image_updates() ? image_installed() : installed_versions(e)) {
 			s.upgrades = pending_upgrades(s.upgrades, *installed);
 			if (s.upgrades.empty()) s.state = "up-to-date";
 		}
@@ -906,16 +908,16 @@ Error prepare_offline_upload(const UpdateLock &)
 	if (!get_channel().offline_available()) return "Offline updates require an installed Stable release on the Stable channel";
 	// A crash during upload or installation can leave the prior bundle here. The lock excludes any live owner.
 	std::error_code ec;
-	std::filesystem::remove_all(offline_directory, ec);
+	std::filesystem::remove_all(offline_directory(), ec);
 	if (ec) return "cannot clear the previous offline update: " + ec.message();
-	if (::mkdir(offline_directory, 0700) < 0) return oserr::path_error("mkdir", offline_directory, errno);
+	if (::mkdir(offline_directory().c_str(), 0700) < 0) return oserr::path_error("mkdir", offline_directory(), errno);
 	return {};
 }
 
 void discard_offline_upload(const UpdateLock &)
 {
 	std::error_code ec;
-	std::filesystem::remove_all(offline_directory, ec);
+	std::filesystem::remove_all(offline_directory(), ec);
 }
 
 Error start_offline(const UpdateLock &l)
@@ -1002,6 +1004,7 @@ int channel_line(const std::string &data, const std::string &lists, std::string 
 
 ChannelStatus get_channel()
 {
+	if (image_updates()) return image_channel();
 	auto data = files::read(repositories_path);
 	if (!data) return ChannelStatus{};
 	std::string branch;
@@ -1049,6 +1052,18 @@ Error set_channel(const std::string &channel)
 	auto notice_lock = lock_notice(false, busy, e);
 	if (!e.empty()) return e;
 	if (!notice_lock) return "update check is running; try again when it finishes";
+	auto clear = [] {
+		UpdateNotice cleared;
+		cleared.state = "never";
+		cleared.updates = std::vector<SoftwareUpdate>{};
+		if (auto e = save_notice(cleared); !e.empty()) return e;
+		return save_apk_status(ApkStatus{});
+	};
+	if (image_updates()) {
+		if (get_channel().channel == channel) return "";
+		if (auto err = clear(); !err.empty()) return err;
+		return set_image_channel(channel);
+	}
 	auto db_lock = lock_community_db(e);
 	if (!db_lock) return e;
 	int err = 0;
@@ -1062,11 +1077,7 @@ Error set_channel(const std::string &channel)
 	auto lines = split(*data, "\n");
 	lines[static_cast<std::size_t>(i)] = std::string(pages) + (channel == "beta" ? "beta/" : "stable/") +
 	                                     "alpine/" + branch + "/" + alpine_arch + "/Packages.adb";
-	UpdateNotice cleared;
-	cleared.state = "never";
-	cleared.updates = std::vector<SoftwareUpdate>{};
-	if (auto err2 = save_notice(cleared); !err2.empty()) return err2;
-	if (auto err2 = save_apk_status(ApkStatus{}); !err2.empty()) return err2;
+	if (auto err2 = clear(); !err2.empty()) return err2;
 	return write_repositories(gostr::join(lines, "\n"));
 }
 

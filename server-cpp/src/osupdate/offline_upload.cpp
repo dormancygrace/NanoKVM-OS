@@ -27,12 +27,12 @@ struct Stage {
 		if (!lock) return error;
 		if (auto e = prepare_offline_upload(*lock); !e.empty()) return e;
 		struct statvfs space{};
-		if (statvfs(offline_directory, &space) != 0) return "Cannot determine the free space for the update";
+		if (statvfs(offline_directory().c_str(), &space) != 0) return "Cannot determine the free space for the update";
 		const std::uint64_t free = static_cast<std::uint64_t>(space.f_bavail) * space.f_frsize;
 		constexpr std::uint64_t reserve = 16ULL << 20;
 		capacity = std::min<std::uint64_t>(max_offline_bytes, free > reserve ? free - reserve : 0);
 		if (!capacity || (length && *length > capacity)) return "Not enough free space for the update bundle";
-		writer = http::FileWriter::open(offline_bundle, O_CREAT | O_EXCL | O_NOFOLLOW, 0600, error);
+		writer = http::FileWriter::open(offline_bundle(), O_CREAT | O_EXCL | O_NOFOLLOW, 0600, error);
 		return error;
 	}
 

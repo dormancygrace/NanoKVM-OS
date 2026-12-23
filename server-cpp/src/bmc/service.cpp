@@ -4,6 +4,7 @@
 #include "common/gojson.hpp"
 #include "common/log.hpp"
 #include "common/loop.hpp"
+#include "config/config.hpp"
 #include "network/util.hpp"
 #include "storage/go.hpp"
 #include "storage/storage.hpp"
@@ -18,6 +19,7 @@
 #include <cstring>
 #include <ctime>
 #include <net/if.h>
+#include <netdb.h>
 #include <netinet/in.h>
 #include <poll.h>
 #include <sys/eventfd.h>
@@ -27,6 +29,8 @@
 namespace nkos::bmc {
 
 std::function<HostSensorsStatus()> host_sensors_status = [] { return HostSensorsStatus{}; };
+std::function<std::shared_ptr<ipmi::SerialConsole>(const std::string &, int)> serial_console;
+std::function<void(const std::string &)> announce_redfish = [](const std::string &) {};
 std::function<void(const std::string &, int, int)> notify_login_locked_out = [](const std::string &, int, int) {};
 std::function<void(const std::string &, int, int)> notify_login_attempts_limited = [](const std::string &, int, int) {};
 std::function<void(const std::string &, const std::string &)> notify_login_succeeded = [](const std::string &, const std::string &) {};
@@ -63,7 +67,23 @@ std::string address_string(const sockaddr_in6 &a)
 
 bool same_ipmi(const Config &a, const Config &b)
 {
-	return a.username == b.username && a.password == b.password && a.ipmi_port == b.ipmi_port && a.hold_seconds == b.hold_seconds;
+	return a.username == b.username && a.password == b.password && a.ipmi_port == b.ipmi_port && a.hold_seconds == b.hold_seconds &&
+	       a.sol == b.sol && a.sol_port == b.sol_port && a.sol_baud == b.sol_baud;
+}
+
+// The address back from address_string's form.
+bool parse_address(const std::string &text, sockaddr_in6 &out)
+{
+	std::string host, port;
+	if (!network::split_host_port(text, host, port)) return false;
+	addrinfo hints{}, *found = nullptr;
+	hints.ai_family = AF_INET6;
+	hints.ai_socktype = SOCK_DGRAM;
+	hints.ai_flags = AI_NUMERICHOST | AI_NUMERICSERV | AI_V4MAPPED;
+	if (::getaddrinfo(host.c_str(), port.c_str(), &hints, &found) != 0) return false;
+	std::memcpy(&out, found->ai_addr, sizeof out);
+	::freeaddrinfo(found);
+	return true;
 }
 
 // The JSON of a Go time.Time: RFC 3339 with nanoseconds (trailing zeros dropped) in the local zone, "Z" for UTC.
@@ -172,7 +192,8 @@ struct AgentSensors : redfish::Sensors {
 			std::string id = network::hex_encode(std::string(reinterpret_cast<char *>(sum), 6));
 			if (!seen.insert(id).second) continue;  // a second reading of the same name is a duplicate
 			auto ctx = contexts.find(sensor.type);
-			out.push_back({id, sensor.hardware + " " + sensor.name, sensor.kind, ctx == contexts.end() ? "" : ctx->second, sensor.value});
+			out.push_back({id, sensor.hardware + " " + sensor.name, sensor.kind, ctx == contexts.end() ? "" : ctx->second, sensor.value,
+			               sensor.name});
 		}
 		fresh = true;
 	}
@@ -247,14 +268,30 @@ struct Service::Run {
 	std::shared_ptr<ipmi::Server> server;
 	int fd = -1, wake = -1;
 	std::thread thread;
-	std::atomic<bool> done{false};
+	std::atomic<bool> done{false}, stop{false};
 	// The server stops to give the socket to its successor.
 	std::atomic<bool> hand_over{false};
-	// Ends the serving thread and waits for it.
-	void end()
+	void rouse()
 	{
 		std::uint64_t one = 1;
 		if (wake >= 0 && ::write(wake, &one, sizeof one) < 0) {}
+	}
+	// What Serial over LAN has to send now, and how long the thread may wait for a packet (poll's timeout).
+	int send_due()
+	{
+		std::chrono::nanoseconds wait{};
+		for (const auto &[addr, packet] : server->due(wait)) {
+			sockaddr_in6 to{};
+			if (parse_address(addr, to))
+				::sendto(fd, packet.data(), packet.size(), MSG_NOSIGNAL, reinterpret_cast<sockaddr *>(&to), sizeof to);
+		}
+		return wait.count() < 0 ? -1 : static_cast<int>(std::chrono::ceil<std::chrono::milliseconds>(wait).count());
+	}
+	// Ends the serving thread and waits for it.
+	void end()
+	{
+		stop = true;
+		rouse();
 		if (thread.joinable()) thread.join();
 		if (wake >= 0) ::close(wake);
 		wake = -1;
@@ -284,7 +321,12 @@ void Service::use_redfish(const Config &config)
 	if (config.redfish && validate(config).empty()) {
 		// 0: the long press.
 		auto power = std::make_unique<Power>(atx_, std::chrono::seconds(config.hold_seconds), "Redfish");
-		h = std::make_shared<redfish::Handler>(config.username, config.password, info_, std::move(power));
+		redfish::Info info = info_;
+		const auto &web = config::get();
+		info.tls = web.proto == "https";
+		info.http_port = web.port.http, info.https_port = web.port.https;
+		info.settings = config;
+		h = std::make_shared<redfish::Handler>(config.username, config.password, std::move(info), std::move(power));
 		// The security events cover the BMC account as the web login.
 		h->on_lockout = [](const std::string &addr, int failures, std::chrono::seconds lock) {
 			notify_login_locked_out(addr, failures, static_cast<int>((lock.count() + 59) / 60));
@@ -293,12 +335,25 @@ void Service::use_redfish(const Config &config)
 		h->on_login = [](const std::string &user, const std::string &addr) {
 			loop::blocking([user, addr] { notify_login_succeeded(user + " (Redfish)", addr); });
 		};
+		h->use_tasks(tasks_);
 		h->sensors = sensors_;
 		if (config.virtual_media && media_) h->media = media_;
 		if (on_redfish) on_redfish(*h);
 	}
-	std::lock_guard lock(redfish_mu_);
-	redfish_ = std::move(h);
+	const bool found = h && config.discovery;
+	{
+		std::lock_guard lock(redfish_mu_);
+		redfish_ = std::move(h);
+	}
+	announce_redfish(found ? info_.uuid : "");
+	if (!found) {
+		ssdp_.reset();
+	} else if (!ssdp_) {
+		const auto &web = config::get();
+		const bool tls = web.proto == "https";
+		ssdp_ = std::make_unique<ssdp::Responder>(
+			ssdp::Service{info_.uuid, redfish::version, tls ? "https" : "http", tls ? web.port.https : web.port.http});
+	}
 }
 
 std::shared_ptr<redfish::Handler> Service::redfish()
@@ -343,6 +398,10 @@ void Service::serve_ipmi(const Config &config, int fd)
 	server->firmware_minor = minor;
 	server->log = [](const std::string &m) { log::warn("{}", m); };
 	server->power = std::make_shared<Power>(atx_, std::chrono::seconds(config.hold_seconds), "IPMI");
+	server->sensors.source = sensors_;
+	server->port = static_cast<std::uint16_t>(config.ipmi_port);
+	server->baud = static_cast<int>(config.sol_baud);
+	if (config.sol && serial_console) server->console = serial_console(config.sol_port, server->baud);
 	server->on_event = [](const ipmi::Event &e) {
 		// IPMI counts every login, failed or not: its own message.
 		if (e.kind == "lockout") notify_login_attempts_limited(e.address, e.attempts, e.minutes);
@@ -354,19 +413,22 @@ void Service::serve_ipmi(const Config &config, int fd)
 	run->config = config;
 	run->server = server;
 	run->fd = fd;
-	run->wake = ::eventfd(0, EFD_CLOEXEC);
+	run->wake = ::eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK);
 	Run *r = run.get();
+	server->on_wake([r] { r->rouse(); });
 	r->thread = std::thread([r] {
 		std::vector<std::uint8_t> buf(1024);
 		std::string failure;
 		for (;;) {
 			pollfd fds[2] = {{r->fd, POLLIN, 0}, {r->wake, POLLIN, 0}};
-			if (::poll(fds, 2, -1) < 0) {
+			if (::poll(fds, 2, r->send_due()) < 0) {
 				if (errno == EINTR) continue;
 				failure = network::errno_text(errno);
 				break;
 			}
-			if (fds[1].revents) break;
+			if (r->stop) break;
+			std::uint64_t count;
+			if (fds[1].revents && ::read(r->wake, &count, sizeof count) < 0) {}
 			if (!fds[0].revents) continue;
 			sockaddr_in6 from{};
 			socklen_t len = sizeof from;
@@ -380,6 +442,7 @@ void Service::serve_ipmi(const Config &config, int fd)
 			if (!reply.empty()) ::sendto(r->fd, reply.data(), reply.size(), MSG_NOSIGNAL, reinterpret_cast<sockaddr *>(&from), len);
 		}
 		r->server->finish();
+		r->send_due();
 		if (!r->hand_over && !failure.empty()) {
 			// The socket failed: free the port.
 			::close(r->fd);
@@ -431,6 +494,8 @@ bool Service::status(std::string &json, std::string &error)
 		ipmi::Stats s = ipmi_->server->stats();
 		json += ",\"ipmiDaemon\":{\"port\":" + std::to_string(ipmi_->config.ipmi_port) + ",\"sessions\":" + std::to_string(s.sessions) +
 		        ",\"lockedOut\":" + std::to_string(s.locked_out) + ",\"lastCommand\":" + gojson::quote(s.last_command);
+		if (!s.sol_client.empty()) json += ",\"solClient\":" + gojson::quote(s.sol_client);
+		if (!s.sol_error.empty()) json += ",\"solError\":" + gojson::quote(s.sol_error);
 		if (s.last_command_at)
 			json += ",\"lastCommandAt\":" +
 			        gojson::quote(json_time(s.last_command_at));
@@ -441,7 +506,10 @@ bool Service::status(std::string &json, std::string &error)
 	json += ",\"ipmiPort\":" + std::to_string(config.ipmi_port);
 	json += ",\"holdSeconds\":" + std::to_string(config.hold_seconds);
 	json += ",\"powerLedConnected\":" + std::string(config.power_led_disconnected ? "false" : "true");
-	json += ",\"virtualMedia\":" + std::string(config.virtual_media ? "true" : "false") + "}";
+	json += ",\"virtualMedia\":" + std::string(config.virtual_media ? "true" : "false");
+	json += ",\"discovery\":" + std::string(config.discovery ? "true" : "false");
+	json += ",\"sol\":" + std::string(config.sol ? "true" : "false");
+	json += ",\"solPort\":" + gojson::quote(config.sol_port) + ",\"solBaud\":" + std::to_string(config.sol_baud) + "}";
 	return true;
 }
 
@@ -451,6 +519,7 @@ std::string Service::configure(const Settings &settings)
 	std::string error;
 	Config config = load(config_path_, error);
 	if (!error.empty()) return error;
+	const Config before = config;
 	config.redfish = settings.redfish;
 	config.ipmi = settings.ipmi;
 	config.username = settings.username;
@@ -459,6 +528,10 @@ std::string Service::configure(const Settings &settings)
 	config.hold_seconds = settings.hold_seconds;
 	if (settings.power_led_connected) config.power_led_disconnected = !*settings.power_led_connected;
 	if (settings.virtual_media) config.virtual_media = *settings.virtual_media;
+	if (settings.discovery) config.discovery = *settings.discovery;
+	if (settings.sol) config.sol = *settings.sol;
+	if (!settings.sol_port.empty()) config.sol_port = settings.sol_port;
+	if (settings.sol_baud) config.sol_baud = settings.sol_baud;
 	if (auto e = validate(config); !e.empty()) return e;
 	// The new IPMI port is taken before anything changes: a port that cannot be used leaves everything as it was.
 	int fd = ipmi_socket(config, error);
@@ -467,6 +540,7 @@ std::string Service::configure(const Settings &settings)
 		if (fd >= 0) ::close(fd);
 		return e;
 	}
+	if (config.username != before.username || config.password != before.password) redfish::retire_tasks(*tasks_);
 	use_redfish(config);
 	apply_ipmi(config, fd);
 	return {};
@@ -529,6 +603,10 @@ std::optional<Settings> bind_settings(const http::Request &req)
 		b.integer("holdSeconds", "", s.hold_seconds);
 		if (b.boolean("powerLedConnected", "", flag)) s.power_led_connected = flag;
 		if (b.boolean("virtualMedia", "", flag)) s.virtual_media = flag;
+		if (b.boolean("discovery", "", flag)) s.discovery = flag;
+		if (b.boolean("sol", "", flag)) s.sol = flag;
+		b.str("solPort", "", s.sol_port);
+		b.integer("solBaud", "", s.sol_baud);
 	}
 	if (!b.ok()) return std::nullopt;
 	return s;
@@ -547,7 +625,7 @@ void add_routes(http::Router &router)
 		r.path = req.path;
 		r.body = req.body;
 		r.peer = req.peer;
-		for (const char *name : {"x-auth-token", "authorization", "sec-fetch-site", "content-type"})
+		for (const char *name : {"x-auth-token", "authorization", "sec-fetch-site", "content-type", "prefer"})
 			if (auto v = req.header(name); !v.empty()) r.headers[name] = v;
 		http::defer(req, res, [&s, r = std::move(r)](http::Response &out) {
 			auto handler = s.redfish();

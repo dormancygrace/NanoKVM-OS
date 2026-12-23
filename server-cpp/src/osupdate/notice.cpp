@@ -181,7 +181,7 @@ UpdateNotice get_notice()
 	UpdateNotice n;
 	if (auto data = files::read(notice_path())) decode_notice(*data, n);
 	Error e;
-	if (auto installed = installed_versions(e)) {
+	if (auto installed = image_updates() ? image_installed() : installed_versions(e)) {
 		std::vector<SoftwareUpdate> current;
 		if (n.updates)
 			for (auto u : *n.updates) {
@@ -272,6 +272,17 @@ Error check_updates(bool network)
 	if (network) n.attempt_at = now;
 	else if (n.checked_at == 0) return "";
 	Error err;
+	if (image_updates()) {
+		if (!network) return "";
+		if (auto updates = check_image(err)) {
+			n.updates = std::move(*updates);
+			n.checked_at = now;
+		}
+		n.state = err.empty() ? "ok" : "failed";
+		n.message = err;
+		if (auto save = save_notice(n); !save.empty()) return save;
+		return err;
+	}
 	auto repos = nanokvm_repositories(err);
 	if (repos && repos->empty()) {
 		n.state = "unavailable";
@@ -359,7 +370,9 @@ Components get_components()
 	std::map<std::string, std::string> available;
 	for (const auto &u : *get_notice().updates) available[u.name] = u.available;
 	Components c;
-	for (auto comp : installed_components()) {
+	auto components = installed_components();
+	if (image_updates()) components.insert(components.begin(), Component{"nanokvm", image_release(installed_version()), ""});
+	for (auto comp : components) {
 		auto it = available.find(comp.name);
 		comp.available = it == available.end() ? "" : it->second;
 		c.packages.push_back(comp);

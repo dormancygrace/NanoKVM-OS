@@ -736,6 +736,23 @@
       "needsVideoMemory": "The HDMI input {{size}} needs more video memory. Restart the device to use the updated system.",
       "restart": "Restart device",
       "restartConfirm": "Restart the device now? Video and remote input stop for about a minute."
+    },
+    "delay": {
+      "title": "Delay by stage",
+      "on": "Shown",
+      "off": "Hidden",
+      "capture": "Capture",
+      "encode": "Encoding",
+      "network": "Network",
+      "decode": "Decoding",
+      "display": "Buffer, display",
+      "total": "Total",
+      "totalPartial": "Total, measured part",
+      "ms": "{{value}} ms",
+      "sent": "sent {{value}} fps",
+      "shown": "shown {{value}} fps",
+      "rtt": "round trip {{value}}",
+      "loss": "loss {{value}} %"
     }
   },
   "keyboard": {

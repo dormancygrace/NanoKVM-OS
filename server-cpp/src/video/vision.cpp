@@ -56,6 +56,8 @@ Frame take()
 	nk_capture_slot &slot = shared->slot[next_slot];
 	Frame frame;
 	frame.result = slot.result;
+	frame.capture_us = slot.capture_us;
+	frame.encode_us = slot.encode_us;
 	if (frame.result >= 0) {
 		if (slot.size == 0 || slot.size != slot.total) {
 			frame.result = -2;

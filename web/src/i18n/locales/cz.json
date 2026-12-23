@@ -136,7 +136,24 @@
     "encoderUnsupported": "V tomto režimu není zvolený kodek tímto prohlížečem podporován.",
     "activeEncoderUnsupported": "{{codec}} je využíván jiným prohlížečem, což znamená, že tento prohlížeč nemůže přehrávat ve zvoleném režimu. Zkuste jiný videorežim nebo kompatibilní prohlížeč.",
     "encoderStateFailed": "Nebylo možné načíst nastavení aktivního proudu. Zkuste se znovu připojit.",
-    "mjpegFallback": "MJPEG není k dispozici když je HDMI vstup 3840 × 2160, takže je namísto toho zobrazen proud videa."
+    "mjpegFallback": "MJPEG není k dispozici když je HDMI vstup 3840 × 2160, takže je namísto toho zobrazen proud videa.",
+    "delay": {
+      "title": "Zpoždění po krocích",
+      "on": "Zobrazeno",
+      "off": "Skryto",
+      "capture": "Snímání",
+      "encode": "Kódování",
+      "network": "Síť",
+      "decode": "Dekódování",
+      "display": "Buffer a zobrazení",
+      "total": "Celkem",
+      "totalPartial": "Celkem z naměřeného",
+      "ms": "{{value}} ms",
+      "sent": "odesláno {{value}} sn./s",
+      "shown": "zobrazeno {{value}} sn./s",
+      "rtt": "tam a zpět {{value}}",
+      "loss": "ztráty {{value}} %"
+    }
   },
   "keyboard": {
     "ctrlAltDel": {

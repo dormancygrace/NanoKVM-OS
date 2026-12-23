@@ -36,7 +36,7 @@ void panel_show(const uint16_t *face);
 constexpr int64_t panel_sync_least = 8000000, panel_sync_most = 40000000; // a believable pass
 constexpr int64_t panel_sync_blank = 1012000; // of a pass, before the first row is shown
 constexpr int64_t panel_sync_byte_least = 100, panel_sync_byte_most = 160; // one byte on the bus
-constexpr int64_t panel_sync_lead = 800000; // from the flush to the first pixel on the bus
+constexpr int64_t panel_sync_lead = 1500000; // from the flush to the first pixel on the bus, give or take 1 ms
 constexpr int64_t panel_sync_guard = 1500000; // kept clear at both ends of the window
 
 // When to flush a picture so that sending it does not cross the panel's

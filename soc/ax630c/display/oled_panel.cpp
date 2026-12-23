@@ -29,6 +29,8 @@ unsigned fb_stride; // in pixels
 // than that. The framebuffer belongs to the boot screen until the first
 // picture.
 uint16_t *frame;
+// The same picture as the face has it.
+uint16_t drawn[face_width * face_height];
 bool first_frame = true;
 int lit = -1;
 
@@ -219,23 +221,28 @@ bool panel_write(const uint8_t *run, int len)
 void panel_show(const uint16_t *face)
 {
 	if (fb < 0) return;
-	int first = fb_height, last = -1, left = fb_width, right = -1;
-	if (first_frame) left = 0, right = fb_width - 1;
-	for (int x = 0; x < face_width; ++x) {
-		const int row = fb_height - 1 - x;
-		uint16_t *line = frame + row * fb_stride;
-		bool changed = first_frame;
-		for (int y = 0; y < face_height; ++y) {
-			const uint16_t pixel = face[y * face_width + x];
-			if (line[y] == pixel) continue;
-			line[y] = pixel;
-			changed = true;
-			if (y < left) left = y;
-			if (y > right) right = y;
+	// The changed part of the face, then turned into the framebuffer's rows.
+	int from = face_width, to = -1, left = face_height, right = -1;
+	for (int y = 0; y < face_height; ++y) {
+		const uint16_t *line = face + y * face_width;
+		uint16_t *old = drawn + y * face_width;
+		int x = 0, end = face_width - 1;
+		if (!first_frame) {
+			if (!memcmp(line, old, face_width * sizeof(*line))) continue;
+			while (line[x] == old[x]) ++x;
+			while (line[end] == old[end]) --end;
 		}
-		if (!changed) continue;
-		if (row < first) first = row;
-		if (row > last) last = row;
+		memcpy(old + x, line + x, size_t(end - x + 1) * sizeof(*line));
+		if (x < from) from = x;
+		if (end > to) to = end;
+		if (left > y) left = y;
+		right = y;
+	}
+	const int first = fb_height - 1 - to, last = to < 0 ? -1 : fb_height - 1 - from;
+	for (int row = first; row <= last; ++row) {
+		uint16_t *line = frame + row * fb_stride;
+		const uint16_t *column = face + fb_height - 1 - row;
+		for (int y = left; y <= right; ++y) line[y] = column[y * face_width];
 	}
 	first_frame = false;
 	if (last < 0) {

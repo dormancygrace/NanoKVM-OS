@@ -76,6 +76,26 @@ void mask(Canvas &canvas, const uint8_t *alpha, int w, int h, int x, int y, Colo
 		}
 }
 
+// The pixels from x to `end` of line y, covered whole.
+void fill(Canvas &canvas, int x, int end, int y, Colour colour)
+{
+	if (y < canvas.clip_top || y >= canvas.clip_bottom) return;
+	if (x < canvas.clip_left) x = canvas.clip_left;
+	if (end > canvas.clip_right) end = canvas.clip_right;
+	Colour *line = canvas.pixels + y * face_width;
+	for (; x < end; ++x) line[x] = colour;
+}
+
+// A line on its way to black, as mix() would have it at `part`.
+void dimmed(Colour *to, const Colour *from, int count, float part)
+{
+	const unsigned s = 256 - unsigned(clamp01(part) * 256 + 0.5f);
+	for (int i = 0; i < count; ++i) {
+		const unsigned pixel = from[i];
+		to[i] = Colour(((pixel & 0xf800) * s >> 8 & 0xf800) | ((pixel & 0x07e0) * s >> 8 & 0x07e0) | (pixel & 0x1f) * s >> 8);
+	}
+}
+
 } // namespace
 
 Colour mix(Colour a, Colour b, float part)
@@ -110,20 +130,22 @@ void slide(Canvas &canvas, const Canvas &from, float part, bool forward)
 	const float under = forward ? part : 1 - part;
 	const int edge = int((forward ? 1 - part : part) * face_width + 0.5f);
 	const int lag = int(under * face_width * 0.3f + 0.5f);
-	const Colour shade = 0;
+	const int seen = edge < face_width - lag ? edge : face_width - lag;
 	const float dim = under * 0.6f;
+	const size_t rest = sizeof(Colour) * (face_width - edge);
 	for (int y = 0; y < face_height; ++y) {
 		Colour *line = canvas.pixels + y * face_width;
 		const Colour *old = from.pixels + y * face_width;
 		if (forward) {
 			// Its own picture from the edge on, the old one before it.
-			for (int x = face_width - 1; x >= edge; --x) line[x] = line[x - edge];
-			for (int x = 0; x < edge; ++x) line[x] = x + lag < face_width ? mix(old[x + lag], shade, dim) : shade;
+			memmove(line + edge, line, rest);
+			dimmed(line, old + lag, seen, dim);
 		} else {
 			// The old picture from the edge on, its own before it.
-			for (int x = 0; x < edge; ++x) line[x] = x + lag < face_width ? mix(line[x + lag], shade, dim) : shade;
-			for (int x = edge; x < face_width; ++x) line[x] = old[x - edge];
+			dimmed(line, line + lag, seen, dim);
+			memcpy(line + edge, old, rest);
 		}
+		for (int x = seen; x < edge; ++x) line[x] = 0;
 	}
 }
 
@@ -147,21 +169,37 @@ void page(Canvas &canvas, const Canvas &second, int offset, bool canvas_is_main)
 	}
 }
 
+// Only the corners need their coverage worked out, which is slow: a box
+// covers most of its pixels whole, and a frame leaves most of its alone.
 void box(Canvas &canvas, int x, int y, int w, int h, int radius, Colour colour)
 {
-	for (int py = 0; py < h; ++py)
-		for (int px = 0; px < w; ++px)
+	for (int py = 0; py < h; ++py) {
+		const bool corners = py < radius || py >= h - radius;
+		const int left = corners ? (radius < w ? radius : w) : 0;
+		const int right = corners ? (w - radius > left ? w - radius : left) : w;
+		for (int px = 0; px < left; ++px)
 			blend(canvas, x + px, y + py, colour, unsigned(rounded(px, py, w, h, radius) * 255));
+		fill(canvas, x + left, x + right, y + py, colour);
+		for (int px = right; px < w; ++px)
+			blend(canvas, x + px, y + py, colour, unsigned(rounded(px, py, w, h, radius) * 255));
+	}
 }
 
 void frame(Canvas &canvas, int x, int y, int w, int h, int radius, int thickness, Colour colour)
 {
 	const float inner = radius > thickness ? radius - thickness : 0;
-	for (int py = 0; py < h; ++py)
+	const int side = radius > thickness ? radius : thickness;
+	for (int py = 0; py < h; ++py) {
+		const bool corners = py < side || py >= h - side;
+		// Where the hole begins and ends on this line, if it has any.
+		const int margin = corners ? side : thickness;
+		const bool hole_here = py >= thickness && py < h - thickness && w > 2 * margin;
 		for (int px = 0; px < w; ++px) {
+			if (hole_here && px == margin) px = w - margin;
 			const float hole = rounded(px - thickness, py - thickness, w - 2 * thickness, h - 2 * thickness, inner);
 			blend(canvas, x + px, y + py, colour, unsigned(clamp01(rounded(px, py, w, h, radius) - hole) * 255));
 		}
+	}
 }
 
 void ring(Canvas &canvas, int cx, int cy, int radius, int thickness, float part, Colour colour, Colour track)

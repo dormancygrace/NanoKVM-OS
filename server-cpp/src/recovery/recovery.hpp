@@ -123,6 +123,9 @@ struct Engine {
 	// Brings the directory and the files that other programs read elsewhere together. The one that changed since the
 	// last time wins, the outer one when both did. All errors, one per line; the rest is done.
 	Error sync() const;
+	// The services sync has turned on (true) or off since the last call. At boot OpenRC has already chosen what it
+	// starts.
+	std::map<std::string, bool> changed_services() const;
 
 private:
 	std::vector<std::string> settings(Error &error) const;
@@ -146,8 +149,6 @@ Engine live();
 bool available();
 // Reboot: nkos-update recovery-reboot, detached.
 Error reboot();
-// Deletes the settings from before a reset or restore, which are kept until the server runs with the new ones.
-void drop_old();
 
 // A settings file under root, read or written (nullptr deletes) without following links, bounded to limit bytes.
 std::optional<File> read(const std::string &root, const std::string &name, std::size_t limit, Error &error);

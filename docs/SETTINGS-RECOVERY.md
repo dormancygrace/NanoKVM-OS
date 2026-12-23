@@ -74,7 +74,9 @@ Choose one restore mode:
 
 Restore only to the same or a newer application version. Backups made by 5.4
 and earlier restore too, also those of 4.x: their files go to the present places, and settings those backups could
-not hold stay as they are on the device. Review the exact file paths, skipped settings and package inventory
+not hold stay as they are on the device. They do not say whether Tailscale,
+NetBird or ZeroTier starts at boot: if it is off, for example after a reset, the
+preview lists it as skipped, and you turn it on in Settings. Review the exact file paths, skipped settings and package inventory
 before confirming. Binaries are not restored or installed automatically: install
 missing packages from Software. Sessions are invalidated on restore/reset.
 

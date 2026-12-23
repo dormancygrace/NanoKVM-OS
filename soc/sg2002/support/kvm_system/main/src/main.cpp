@@ -190,14 +190,22 @@ void* thread_key_handle(void *)
 	// The finger: where it is, and whether the menu follows this touch.
 	int touch_x = 0, touch_y = 0;
 	bool touching = false, touch_passed = false, touch_changed = false;
+	// An input that goes away, or loses events, may never report a release:
+	// what the menu was told is held is let go without acting.
+	const auto lost = [&](int i) {
+		if (inputs[i].fd >= 0) close(inputs[i].fd);
+		inputs[i].fd = -1;
+		button_passed = touching = touch_passed = touch_changed = false;
+		knob_counts = 0;
+		panel_cancel();
+	};
 	while (kvm_sys_state.key_thread_running) {
 		const bool knob = access("/etc/kvm/lcd_knob_disabled", F_OK) != 0;
 		const bool wanted[] = {knob, knob, access("/etc/kvm/lcd_touch", F_OK) == 0};
 		const uint64_t now = kvms::ticks_ms();
 		for (int i = 0; i < COUNT; ++i) {
 			if (!wanted[i]) {
-				if (inputs[i].fd >= 0) close(inputs[i].fd);
-				inputs[i].fd = -1;
+				if (inputs[i].fd >= 0) lost(i);
 				retry_at[i] = 0;
 			} else if (inputs[i].fd < 0 && now >= retry_at[i]) {
 				// A device may appear late or return after a disconnect.
@@ -208,8 +216,7 @@ void* thread_key_handle(void *)
 		if (poll(inputs, COUNT, 1000) <= 0) continue;
 		for (int i = 0; i < COUNT; ++i) {
 			if (inputs[i].revents & (POLLERR | POLLHUP | POLLNVAL)) {
-				close(inputs[i].fd);
-				inputs[i].fd = -1;
+				lost(i);
 				continue;
 			}
 			if (!(inputs[i].revents & POLLIN)) continue;
@@ -219,10 +226,21 @@ void* thread_key_handle(void *)
 				continue;
 			struct input_event events[32];
 			const ssize_t bytes = read(inputs[i].fd, events, sizeof(events));
+			if (bytes < (ssize_t)sizeof(*events)) {
+				lost(i);
+				continue;
+			}
 			const bool awake = !kvm_oled_state.oled_sleep_state && !OLED_IsDisabled();
 			for (ssize_t n = 0; n < bytes / (ssize_t)sizeof(*events); ++n) {
 				const auto &e = events[n];
 				bool used = false;
+				if (e.type == EV_SYN && e.code == SYN_DROPPED) {
+					// The kernel dropped events: a release may be among them.
+					button_passed = touching = touch_passed = touch_changed = false;
+					knob_counts = 0;
+					panel_cancel();
+					continue;
+				}
 				if (i == KNOB && e.type == EV_REL && e.code == REL_X && e.value) {
 					used = true;
 					// Counts left over from an earlier turn do not add up.

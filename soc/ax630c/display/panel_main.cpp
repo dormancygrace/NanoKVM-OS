@@ -42,6 +42,9 @@ std::mutex lock;
 std::condition_variable woken;
 Event events[32];
 int event_count;
+// An event was dropped, or the input thread lost its place: what is queued
+// may lack a release, so none of it is acted on.
+bool events_lost;
 bool wake_asked;
 
 panel::Menu *menu;
@@ -102,10 +105,12 @@ void host_brightness(int percent, bool save)
 void host_sleep(int seconds) { save_number(sleep_file, seconds); }
 void host_language(int language) { save_number(language_file, language); }
 
-void host_reboot(void)
+bool host_reboot(void)
 {
 	sync();
-	if (system("reboot") != 0) fprintf(stderr, "panel: reboot failed\n");
+	if (system("reboot") == 0) return true;
+	fprintf(stderr, "panel: reboot failed\n");
+	return false;
 }
 
 int host_qr(const char *text, uint8_t *modules)
@@ -253,11 +258,12 @@ void push(const Event &event)
 {
 	std::lock_guard<std::mutex> guard(lock);
 	const int most = int(sizeof(events) / sizeof(*events));
-	// Of a moving finger only the last place counts; its lifting is never lost.
-	const bool moving = event.kind == Event::TOUCH && event_count > 0 && events[event_count - 1].kind == Event::TOUCH &&
-			    events[event_count - 1].down;
-	if (moving && (event.down || event_count == most)) events[event_count - 1] = event;
+	// Of a moving finger only the last place counts.
+	const bool moving = event.kind == Event::TOUCH && event.down && event_count > 0 &&
+			    events[event_count - 1].kind == Event::TOUCH && events[event_count - 1].down;
+	if (moving) events[event_count - 1] = event;
 	else if (event_count < most) events[event_count++] = event;
+	else events_lost = true;
 	woken.notify_one();
 }
 
@@ -288,16 +294,32 @@ void panel_touch(bool down, int x, int y)
 	push({Event::TOUCH, 0, down, panel::face_width - 1 - y, x, now_ms()});
 }
 
+void panel_cancel(void)
+{
+	std::lock_guard<std::mutex> guard(lock);
+	events_lost = true;
+	woken.notify_one();
+}
+
 int panel_frame(void)
 {
 	if (!menu) return 1000;
 	Event pending[sizeof(events) / sizeof(*events)];
 	int count;
+	bool lost;
 	{
 		std::lock_guard<std::mutex> guard(lock);
 		count = event_count;
 		memcpy(pending, events, sizeof(*events) * count);
 		event_count = 0;
+		lost = events_lost;
+		events_lost = false;
+	}
+	if (lost) {
+		// A press without its release must not become a hold: nothing that
+		// was queued counts, and the next press starts afresh.
+		count = 0;
+		menu->cancel();
 	}
 	const uint64_t now = now_ms();
 	if (!status_at || computer_stale || now - status_at >= 250) {
@@ -343,7 +365,7 @@ void panel_wait(int ms)
 {
 	{
 		std::unique_lock<std::mutex> guard(lock);
-		woken.wait_for(guard, std::chrono::milliseconds(ms), [] { return event_count > 0 || wake_asked; });
+		woken.wait_for(guard, std::chrono::milliseconds(ms), [] { return event_count > 0 || events_lost || wake_asked; });
 		wake_asked = false;
 	}
 	// A finger reports faster than the panel takes frames.
@@ -362,5 +384,6 @@ void panel_asleep(void)
 {
 	std::lock_guard<std::mutex> guard(lock);
 	event_count = 0;
+	events_lost = false;
 	if (menu) menu->reset();
 }

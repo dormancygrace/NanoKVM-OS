@@ -16,6 +16,8 @@ constexpr Colour black = grey(0), white = grey(31), ink = grey(30), soft = grey(
 		 accent = rgb(0x45e9a0), on_accent = rgb(0x04291a), danger = rgb(0xf87171), on_danger = rgb(0x2a0606);
 
 constexpr int back_hold_ms = 700, confirm_hold_ms = 2000, idle_ms = 30000, confirm_idle_ms = 8000, notice_ms = 2000;
+// A restart that was asked for and did not come is given up after this long.
+constexpr int restart_ms = 60000;
 constexpr uint64_t next_frame = UINT64_MAX; // a notice's end before it was shown
 constexpr int visible_rows = 3, row_height = 38, row_step = 42, list_top = 34;
 // Motion: a frame's time while something moves, a screen's slide over
@@ -251,10 +253,14 @@ void Menu::reset()
 	screen_ = HOME;
 	section_ = focus_ = top_ = 0;
 	memset(focus_of_, 0, sizeof(focus_of_));
-	memset(code_, 0, sizeof(code_));
-	code_length_ = 0;
-	unlocked_ = false;
+	lock();
 	down_ = used_ = false;
+	// Nothing that was asked for outlives the screen it was asked on.
+	task_ = TASK_NONE;
+	task_argument_ = 0;
+	task_shown_ = retime_ = false;
+	lock_wait_ = 0;
+	notice_ = -1;
 	// A finger still down has nothing more to say.
 	finger_ignored_ = finger_ignored_ || finger_;
 	finger_ = false;
@@ -273,6 +279,22 @@ void Menu::focus(int row)
 {
 	focus_motion_.x -= row - focus_;
 	focus_ = row;
+}
+
+// The power section closes: the code is asked for again.
+void Menu::lock()
+{
+	memset(code_, 0, sizeof(code_));
+	code_length_ = 0;
+	unlocked_ = false;
+}
+
+void Menu::cancel()
+{
+	down_ = used_ = false;
+	// A finger that may still be down is not followed any further.
+	finger_ignored_ = finger_ignored_ || finger_;
+	finger_ = false;
 }
 
 void Menu::open(Screen screen)
@@ -299,8 +321,17 @@ void Menu::back()
 	if (screen_ == BRIGHTNESS) host_.brightness(settings_.brightness, false);
 	switch (screen_) {
 	case HOME: case SCREENS: return;
-	case SECTIONS: screen_ = HOME; break;
-	case CODE: case POWER: case CHANNELS: case NETWORK: case DISPLAY: case SYSTEM: screen_ = SECTIONS; break;
+	// The status starts the menu afresh, the next time.
+	case SECTIONS: {
+		const bool down = down_, used = used_;
+		reset();
+		down_ = down;
+		used_ = used;
+		return;
+	}
+	// Only the confirmation returns to an open power section.
+	case CODE: case POWER: lock(); screen_ = SECTIONS; break;
+	case CHANNELS: case NETWORK: case DISPLAY: case SYSTEM: screen_ = SECTIONS; break;
 	case ADDRESS_QR: screen_ = NETWORK; break;
 	case BRIGHTNESS: case SLEEP: screen_ = DISPLAY; break;
 	case LANGUAGE: screen_ = SYSTEM; break;
@@ -330,8 +361,9 @@ void Menu::run(uint64_t now)
 {
 	const Task task = task_;
 	if (task == TASK_RESTART) {
+		if (!host_.reboot()) return fail_restart();
 		task_argument_ = 1; // asked for; the screen stays
-		host_.reboot();
+		restart_at_ = now;
 		return;
 	}
 	task_ = TASK_NONE;
@@ -365,6 +397,18 @@ void Menu::run(uint64_t now)
 		else notice(T_WRONG_CODE, true, next_frame);
 		return;
 	}
+	notice(T_FAILED, true, next_frame);
+}
+
+// The restart did not happen: the menu is usable again, and says so.
+void Menu::fail_restart()
+{
+	task_ = TASK_NONE;
+	task_argument_ = 0;
+	task_shown_ = false;
+	down_ = used_ = false;
+	if (screen_ == HOLD) back();
+	retime_ = true;
 	notice(T_FAILED, true, next_frame);
 }
 
@@ -474,8 +518,17 @@ void Menu::button(bool down, uint64_t now)
 		down_at_ = now;
 		return;
 	}
-	// On HOLD only the time the button stays down counts.
-	if (down_ && !used_ && screen_ != HOLD) press(now);
+	if (down_ && !used_) {
+		// The two events tell how long it was held, also when no frame was
+		// drawn in between. On HOLD only a hold that a frame saw complete acts.
+		const uint64_t held = now - down_at_;
+		if (screen_ == HOLD) {
+		} else if (held >= back_hold_ms && screen_ != HOME) {
+			back();
+		} else {
+			press(now);
+		}
+	}
 	down_ = false;
 }
 
@@ -497,16 +550,11 @@ void Menu::touch(bool down, int x, int y, uint64_t now)
 	input_at_ = now;
 	if (!down) {
 		const bool ignored = finger_ignored_ || !finger_ || screen_ != finger_screen_;
-		const bool held = finger_ && finger_screen_ == HOLD;
 		finger_ = finger_ignored_ = false;
-		if (held) down_ = false;
 		if (ignored) return;
 		const int dx = finger_x_ - finger_x0_, dy = finger_y_ - finger_y0_;
 		if (finger_moved_) release(dx, dy);
-		else if (screen_ == HOLD) {
-			// Only a short touch leaves; a hold that was let go stays to be held again.
-			if (!used_ && now - finger_at_ < tap_ms / 2) back();
-		} else if (now - finger_at_ < tap_ms) tap(finger_x0_, finger_y0_, now);
+		else if (now - finger_at_ < tap_ms) tap(finger_x0_, finger_y0_, now);
 		return;
 	}
 	if (finger_ignored_) return;
@@ -524,17 +572,10 @@ void Menu::touch(bool down, int x, int y, uint64_t now)
 		finger_y0_ = finger_y_ = y;
 		finger_at_ = finger_seen_ = now;
 		finger_vx_ = finger_vy_ = 0;
-		if (screen_ == HOLD) {
-			// Holding the panel is holding the knob.
-			down_ = true;
-			used_ = false;
-			down_at_ = now;
-		}
 		return;
 	}
 	if (screen_ != finger_screen_ || task_ != TASK_NONE) {
 		// The screen changed under it.
-		if (finger_screen_ == HOLD) down_ = false;
 		finger_ = false;
 		finger_ignored_ = true;
 		return;
@@ -553,8 +594,6 @@ void Menu::touch(bool down, int x, int y, uint64_t now)
 		finger_axis_ = abs(dx) >= abs(dy) ? AXIS_ACROSS : AXIS_ALONG;
 		drag_from_ = screen_ == SECTIONS ? section_motion_.x : top_ + scroll_motion_.x;
 		drag_steps_ = 0;
-		// A hold that wanders off is let go.
-		if (screen_ == HOLD) down_ = false;
 	}
 	if (finger_moved_) drag(dx, dy, now);
 }
@@ -641,7 +680,7 @@ void Menu::release(int dx, int dy)
 		else focus_motion_.x -= focus_ - before;
 		return;
 	}
-	case BRIGHTNESS: case HOLD: case SCREENS: return;
+	case BRIGHTNESS: case SCREENS: return;
 	default:
 		if (right) back();
 		return;
@@ -682,7 +721,10 @@ void Menu::tap(int x, int y, uint64_t now)
 		focus_ = channel;
 		return;
 	}
-	case HOLD: case SCREENS: return;
+	// What asks for a hold is confirmed with the knob alone: a release the
+	// panel does not report must not become one. A tap leaves.
+	case HOLD: return back();
+	case SCREENS: return;
 	default: break;
 	}
 	Row list[max_rows];
@@ -1032,6 +1074,7 @@ int Menu::draw(Canvas &canvas, const Status &status, uint64_t now)
 		lock_wait_ = 0;
 	}
 	if (notice_ >= 0 && notice_until_ != next_frame && now >= notice_until_) notice_ = -1;
+	if (task_ == TASK_RESTART && task_argument_ && now - restart_at_ > restart_ms) fail_restart();
 
 	const uint64_t idle = now - input_at_;
 	if (!down_ && !finger_ && task_ == TASK_NONE && !retime_) {

@@ -793,9 +793,10 @@ closely only while something moves.
 
 With the touchscreen switched on, a finger does the same: a tap opens what it
 lands on, a drag moves the sections, a long list, the brightness bar or a
-digit of the code, a swipe to the right (or a tap on the title) goes back,
-and holding the panel is holding the knob. A line that acts on the computer
-or the device takes one tap to point at it and one to press it. The sections:
+digit of the code, and a swipe to the right (or a tap on the title) goes
+back. A line that acts on the computer or the device takes one tap to point
+at it and one to press it, and an action that asks for a hold is confirmed
+with the knob alone. The sections:
 
 - **Power**: the connected computer's power button, a forced power-off and
   reset. A code of four digits opens it, entered with the knob; it is set

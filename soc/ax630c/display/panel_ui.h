@@ -5,7 +5,8 @@
 // A turn selects a line or changes a value, a press opens or applies, a
 // hold goes back; a dangerous action asks for a longer hold of its own.
 // A finger does the same on the panel: a tap opens what it lands on, a drag
-// moves the sections, a list or a value, a swipe to the right goes back.
+// moves the sections, a list or a value, a swipe to the right goes back. A
+// hold is the knob's alone.
 // What is drawn follows what is selected in a short motion, and one screen
 // slides over another.
 // Nothing here touches the device: it draws on a canvas from the status it
@@ -63,7 +64,8 @@ struct Host {
 	void (*brightness)(int percent, bool save);
 	void (*sleep)(int seconds);
 	void (*language)(int language);
-	void (*reboot)();
+	// False when the restart could not be asked for.
+	bool (*reboot)();
 	// Fills side x side modules (1 is dark) and returns the side, 0 on failure.
 	int (*qr)(const char *text, uint8_t *modules);
 	// The server's part. These take their time: the frame that says so is
@@ -82,6 +84,10 @@ public:
 	// A finger on the panel, in face pixels: landing and moving (down), then
 	// lifting where it last was.
 	void touch(bool down, int x, int y, uint64_t now);
+	// The input was lost (an event dropped, the knob or the touchscreen
+	// switched off or gone): what was held is let go without acting, and only
+	// a fresh press or touch counts.
+	void cancel();
 	// Draws the frame on the canvas the last one was drawn on. Returns in how
 	// many ms the next one is due if nothing happens before.
 	int draw(Canvas &canvas, const Status &status, uint64_t now);
@@ -110,6 +116,8 @@ private:
 	int section_list(Screen *out) const;
 	void open(Screen screen);
 	void back();
+	void lock();
+	void fail_restart();
 	void press(uint64_t now);
 	void start(Task task, int argument);
 	void run(uint64_t now);
@@ -153,6 +161,7 @@ private:
 	Task task_ = TASK_NONE;
 	int task_argument_ = 0;
 	bool task_shown_ = false;
+	uint64_t restart_at_ = 0; // TASK_RESTART: when it was asked for
 	int notice_ = -1;       // a text shown for a moment
 	bool notice_bad_ = false;
 	uint64_t notice_until_ = 0;

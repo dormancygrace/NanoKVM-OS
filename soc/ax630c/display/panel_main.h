@@ -13,6 +13,9 @@ void panel_button(bool down);
 // A finger on the panel, in the touch controller's coordinates (172 across,
 // 320 along): down while it rests or moves, then up where it last was.
 void panel_touch(bool down, int x, int y);
+// The input was lost: the knob or the touchscreen was switched off, went
+// away or dropped events. What was held is let go without acting.
+void panel_cancel(void);
 // The display thread: one frame of the status or the menu. Returns in how
 // many ms the next one is due.
 int panel_frame(void);

@@ -3,6 +3,12 @@
 kvm_sys_state_t kvm_sys_state;
 kvm_oled_state_t kvm_oled_state;
 
+#ifdef NKOS_PANEL_FB
+#include <algorithm>
+#include <sys/ioctl.h>
+static bool panel_button_held(void);
+#endif
+
 void* thread_oled_handle(void *)
 {
 	oled_publish_default_layout();
@@ -19,11 +25,18 @@ void* thread_oled_handle(void *)
 	kvm_oled_splash();
 #ifdef NKOS_PANEL_FB
 	OLED_Display_On();  // Also restore the backlight after a service restart.
+	panel_start(panel_button_held);
 #endif
 
     while(kvm_sys_state.oled_thread_running)
     {
 		oled_auto_sleep();
+#ifdef NKOS_PANEL_FB
+		// The status, the knob's menu or the addresses, in colour; the knob
+		// ends the wait for the next frame.
+		panel_wait(OLED_IsDisabled() && !OLED_IPWindowActive() ? OLED_DELAY : kvm_panel_disp());
+		continue;
+#endif
         if (OLED_IsDisabled() && !OLED_IPWindowActive()) { kvms::sleep_ms(OLED_DELAY); continue; }
 		// printf("[kvmd]thread_oled_handle - while\n");
 		uint8_t page_changed = (kvm_oled_state.page == kvm_sys_state.page)? 0:1;
@@ -145,7 +158,12 @@ void* thread_key_handle(void *)
     return nullptr;
 }
 #else
-// Local LCD inputs only wake the display. The host receives no events.
+// The knob drives the display's menu (panel_ui.cpp) and, as a touch does,
+// wakes the display: the turn or press that wakes it does nothing else. The
+// host receives no events.
+// REL_X counts of the knob for one detent, as measured on the Desk: the two
+// arrive 20 to 100 ms apart.
+#define KNOB_COUNTS_PER_DETENT 2
 static int open_input(const char *name)
 {
 	const size_t length = strlen(name);
@@ -165,6 +183,46 @@ static int open_input(const char *name)
 	return -1;
 }
 
+// When an input event happened, in microseconds of the menu's clock
+// (CLOCK_MONOTONIC), or 0 when that cannot be told. A device that took
+// EVIOCSCLOCKID stamps its events on that clock; another stamps on the wall
+// clock, `wall_ahead` of it, which holds as long as nobody set the clock
+// meanwhile.
+static int64_t clock_us(clockid_t clock)
+{
+	struct timespec ts;
+	clock_gettime(clock, &ts);
+	return (int64_t)ts.tv_sec * 1000000 + ts.tv_nsec / 1000;
+}
+static int64_t event_us(const struct input_event &e, bool monotonic, int64_t wall_ahead, int64_t now)
+{
+	int64_t at = (int64_t)e.input_event_sec * 1000000 + (int64_t)e.input_event_usec;
+	if (!monotonic) at -= wall_ahead;
+	// Not from the future, and not older than the thread can be late.
+	return at > 0 && at <= now && now - at < 5000000 ? at : 0;
+}
+
+// The input devices' state that the display thread asks about: held by the
+// input thread from before it reads until all it read is passed on.
+static pthread_mutex_t button_lock = PTHREAD_MUTEX_INITIALIZER;
+static int button_fd = -1;
+static int inputs_pending;	// events read and not passed on yet
+
+// Asked before a hold of the button counts: it is down and nothing it did is
+// still on its way. A release read late would otherwise let the hold complete.
+static bool panel_button_held(void)
+{
+	bool held = false;
+	pthread_mutex_lock(&button_lock);
+	struct pollfd unread = {button_fd, POLLIN, 0};
+	unsigned char keys[KEY_MAX / 8 + 1] = {};
+	if (button_fd >= 0 && !inputs_pending && poll(&unread, 1, 0) == 0 &&
+	    ioctl(button_fd, EVIOCGKEY(sizeof(keys)), keys) >= 0)
+		held = keys[KEY_ENTER / 8] >> (KEY_ENTER % 8) & 1;
+	pthread_mutex_unlock(&button_lock);
+	return held;
+}
+
 void* thread_key_handle(void *)
 {
 	enum { BUTTON, KNOB, TOUCH, COUNT };
@@ -172,26 +230,73 @@ void* thread_key_handle(void *)
 	struct pollfd inputs[COUNT];
 	for (auto &input : inputs) input = {-1, POLLIN, 0};
 	uint64_t retry_at[COUNT] = {};
+	bool monotonic[COUNT] = {};
+	int knob_counts = 0;
+	uint64_t knob_at = 0;
+	bool button_passed = false;
+	// What was read and is not passed on yet. The devices are read one after
+	// another, but the menu gets their events in the order they happened.
+	struct Timed {
+		int64_t us;
+		int input;
+		struct input_event e;
+	};
+	static Timed pending[128];
+	int pending_count = 0;
+	// An input that goes away, or loses events, may never report a release:
+	// what the menu was told is held is let go without acting, and nothing
+	// that was read before counts.
+	const auto lost = [&]() {
+		button_passed = false;
+		knob_counts = 0;
+		pending_count = 0;
+		panel_cancel();
+	};
+	const auto shut = [&](int i) {
+		if (inputs[i].fd >= 0) close(inputs[i].fd);
+		inputs[i].fd = -1;
+		if (i == BUTTON) button_fd = -1;
+	};
 	while (kvm_sys_state.key_thread_running) {
 		const bool knob = access("/etc/kvm/lcd_knob_disabled", F_OK) != 0;
 		const bool wanted[] = {knob, knob, access("/etc/kvm/lcd_touch", F_OK) == 0};
 		const uint64_t now = kvms::ticks_ms();
+		pthread_mutex_lock(&button_lock);
 		for (int i = 0; i < COUNT; ++i) {
 			if (!wanted[i]) {
-				if (inputs[i].fd >= 0) close(inputs[i].fd);
-				inputs[i].fd = -1;
+				if (inputs[i].fd >= 0) {
+					shut(i);
+					lost();
+				}
 				retry_at[i] = 0;
 			} else if (inputs[i].fd < 0 && now >= retry_at[i]) {
 				// A device may appear late or return after a disconnect.
 				inputs[i].fd = open_input(names[i]);
 				retry_at[i] = now + 1000;
+				// The menu measures holds on its own clock.
+				int clock = CLOCK_MONOTONIC;
+				monotonic[i] = inputs[i].fd >= 0 && ioctl(inputs[i].fd, EVIOCSCLOCKID, &clock) == 0;
+				if (i == BUTTON) button_fd = inputs[i].fd;
 			}
 		}
-		if (poll(inputs, COUNT, 1000) <= 0) continue;
+		inputs_pending = pending_count;
+		pthread_mutex_unlock(&button_lock);
+		// poll() looks at every device after this moment: what happened up to
+		// it is either read in this round or was read before. What happens
+		// later may be read from one device while an older event of another
+		// is still unread, so it waits for the next round.
+		int64_t known = clock_us(CLOCK_MONOTONIC);
+		const int64_t wall_ahead = clock_us(CLOCK_REALTIME) - known;
+		const int ready = poll(inputs, COUNT, pending_count ? 0 : 1000);
+		if (ready < 0 || (ready == 0 && !pending_count)) continue;
+		pthread_mutex_lock(&button_lock);
+		bool broken = false;
+		const int first = pending_count;
 		for (int i = 0; i < COUNT; ++i) {
+			if (inputs[i].fd < 0) continue;
 			if (inputs[i].revents & (POLLERR | POLLHUP | POLLNVAL)) {
-				close(inputs[i].fd);
-				inputs[i].fd = -1;
+				shut(i);
+				broken = true;
 				continue;
 			}
 			if (!(inputs[i].revents & POLLIN)) continue;
@@ -201,14 +306,78 @@ void* thread_key_handle(void *)
 				continue;
 			struct input_event events[32];
 			const ssize_t bytes = read(inputs[i].fd, events, sizeof(events));
-			for (ssize_t n = 0; n < bytes / (ssize_t)sizeof(*events); ++n) {
+			if (bytes < (ssize_t)sizeof(*events)) {
+				shut(i);
+				broken = true;
+				continue;
+			}
+			const int count = bytes / (ssize_t)sizeof(*events);
+			for (int n = 0; n < count; ++n) {
 				const auto &e = events[n];
-				if ((i == KNOB && e.type == EV_REL && e.code == REL_X && e.value) ||
-				    (i == BUTTON && e.type == EV_KEY && e.code == KEY_ENTER && e.value == 0) ||
-				    (i == TOUCH && e.type == EV_KEY && e.code == BTN_TOUCH && e.value == 1))
-					oled_auto_sleep_time_update();
+				// The kernel dropped events: a release may be among them.
+				const bool dropped = e.type == EV_SYN && e.code == SYN_DROPPED;
+				// A key's repeats and the ends of reports say nothing here.
+				const bool meant = (i == KNOB && e.type == EV_REL && e.code == REL_X && e.value) ||
+					(i == BUTTON && e.type == EV_KEY && e.code == KEY_ENTER && e.value <= 1) ||
+					(i == TOUCH && e.type == EV_KEY && e.code == BTN_TOUCH && e.value == 1);
+				if (dropped || (meant && pending_count == int(sizeof(pending) / sizeof(*pending)))) broken = true;
+				else if (meant) pending[pending_count++] = {0, i, e};
+			}
+			// More of it may be unread: this device is known only up to here.
+			if (count == int(sizeof(events) / sizeof(*events))) {
+				const int64_t last = event_us(events[count - 1], monotonic[i], wall_ahead, clock_us(CLOCK_MONOTONIC));
+				if (last < known) known = last;
 			}
 		}
+		const int64_t read_at = clock_us(CLOCK_MONOTONIC);
+		for (int n = first; n < pending_count; ++n) {
+			// An event without its time cannot be put in its place.
+			pending[n].us = event_us(pending[n].e, monotonic[pending[n].input], wall_ahead, read_at);
+			if (!pending[n].us) broken = true;
+		}
+		// Something is missing or has no place in time: nothing read counts.
+		if (broken) lost();
+		std::stable_sort(pending, pending + pending_count, [](const Timed &a, const Timed &b) { return a.us < b.us; });
+		const bool awake = !kvm_oled_state.oled_sleep_state && !OLED_IsDisabled();
+		int passed = 0;
+		// The display takes the round as a whole.
+		panel_batch(true);
+		for (; passed < pending_count && pending[passed].us <= known; ++passed) {
+			const int i = pending[passed].input;
+			const auto &e = pending[passed].e;
+			const uint64_t at = uint64_t(pending[passed].us / 1000);
+			bool used = false;
+			if (i == KNOB) {
+				used = true;
+				// Counts left over from an earlier turn do not add up.
+				if (at - knob_at > 500) knob_counts = 0;
+				knob_at = at;
+				knob_counts += e.value;
+				const int steps = knob_counts / KNOB_COUNTS_PER_DETENT;
+				knob_counts -= steps * KNOB_COUNTS_PER_DETENT;
+				if (awake && steps) panel_knob(steps, at);
+			} else if (i == BUTTON && e.value == 1) {
+				// Only a press seen awake is the menu's, with its release.
+				button_passed = awake;
+				if (awake) panel_button(true, at);
+				used = awake;
+			} else if (i == BUTTON) {
+				if (button_passed) panel_button(false, at);
+				button_passed = false;
+				used = true;
+			} else {
+				used = true;
+			}
+			if (used) {
+				oled_auto_sleep_time_update();
+				panel_wake();
+			}
+		}
+		panel_batch(false);
+		pending_count -= passed;
+		memmove(pending, pending + passed, sizeof(*pending) * pending_count);
+		inputs_pending = pending_count;
+		pthread_mutex_unlock(&button_lock);
 	}
 	for (auto &input : inputs)
 		if (input.fd >= 0) close(input.fd);

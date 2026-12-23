@@ -38,6 +38,7 @@
 #include "system/logs.hpp"
 #include "system/notify.hpp"
 #include "system/oled.hpp"
+#include "system/panel.hpp"
 #include "system/live_status.hpp"
 #include "system/time_settings.hpp"
 #include "system/scripts.hpp"
@@ -350,6 +351,7 @@ int main(int argc, char **argv)
 		ai::start();
 		input::jiggler::start();
 		system::atx::start();
+		system::panel::start();
 		usb::start_host_sensors();
 		system::start_dashboard();
 		system::start_device_settings();
@@ -367,6 +369,7 @@ int main(int argc, char **argv)
 	});
 	rustdesk::stop();
 	video::webrtc::cleanup();
+	system::panel::stop();
 	system::atx::stop();
 	input::jiggler::stop();
 	kvmswitch::stop();

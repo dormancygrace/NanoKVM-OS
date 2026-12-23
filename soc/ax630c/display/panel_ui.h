@@ -1,0 +1,160 @@
+#ifndef PANEL_UI_H_
+#define PANEL_UI_H_
+
+// The mini-display's screens: the status and the menu the knob drives.
+// A turn selects a line or changes a value, a press opens or applies, a
+// hold goes back; a dangerous action asks for a longer hold of its own.
+// Nothing here touches the device: it draws on a canvas from the status it
+// is given and asks the Host for every change.
+
+#include "panel_gfx.h"
+
+#include <stddef.h>
+
+namespace panel {
+
+constexpr int max_channels = 8;
+
+// The connected computer's controls, which the server holds.
+struct Computer {
+	bool power;       // its power and reset buttons can be pressed from here
+	bool code_set;    // the code that opens them is set
+	int power_led;    // 1 on, 0 off, negative when unknown
+	int channels;     // of the KVM switch in front of it, 0 without one
+	int channel;      // the one in use, 0 when unknown
+	bool channel_on[max_channels];
+	char channel_name[max_channels][24]; // empty for "Channel n"
+};
+
+struct Status {
+	char hostname[40];
+	char eth_ip[16], wifi_ip[16]; // empty without an address
+	char mac[18];
+	bool eth_link, wifi_module, wifi_link, hdmi, usb, atx;
+	int viewers, width, height, fps;
+	const char *codec;   // "H.265", or nullptr while nothing is encoded
+	char version[32];
+	int temperature;     // degrees Celsius, negative when unknown
+	long uptime_minutes;
+	char clock[6];       // HH:MM
+	Computer computer;
+};
+
+enum Language { ENGLISH, RUSSIAN, LANGUAGES };
+
+struct Settings {
+	int brightness; // per cent, 10 to 100
+	int sleep;      // seconds until the display sleeps, 0 for never
+	int language;
+};
+
+constexpr int qr_side_max = 33; // QR version 4
+constexpr int code_digits = 4;
+
+enum Button { BUTTON_POWER, BUTTON_POWER_LONG, BUTTON_RESET };
+enum Reply { REPLY_OK, REPLY_WRONG_CODE, REPLY_LOCKED, REPLY_FAILED };
+
+struct Host {
+	// Applied at once; saved when the value is accepted.
+	void (*brightness)(int percent, bool save);
+	void (*sleep)(int seconds);
+	void (*language)(int language);
+	// False when the restart could not be asked for.
+	bool (*reboot)();
+	// Whether the knob's button is down and everything it did has reached the
+	// menu: a hold counts only then, as a release may be on its way.
+	bool (*knob_held)();
+	// Fills side x side modules (1 is dark) and returns the side, 0 on failure.
+	int (*qr)(const char *text, uint8_t *modules);
+	// The server's part. These take their time: the frame that says so is
+	// drawn before the call. wait is how long a locked code stays locked.
+	Reply (*unlock)(const char *code, int *wait_seconds);
+	Reply (*press)(Button button, const char *code);
+	Reply (*channel)(int channel);
+};
+
+class Menu {
+public:
+	Menu(const Host &host, const Settings &settings);
+	// The knob, in the order it happened; `now` is the monotonic time in ms
+	// at which it happened, not the one at which it was read.
+	void turn(int steps, uint64_t now);
+	void button(bool down, uint64_t now);
+	// The input was lost (an event dropped, the knob switched off or gone):
+	// what was held is let go without acting, and only a fresh press counts.
+	void cancel();
+	// Draws the frame. `now` is no later than the time up to which the knob's
+	// events were all passed in: a hold is measured against it. Returns in
+	// how many ms the next frame is due if nothing happens before.
+	int draw(Canvas &canvas, const Status &status, uint64_t now);
+	bool at_home() const { return screen_ == HOME; }
+	// Back to the status, as after a sleep.
+	void reset();
+	// Settings changed elsewhere (the web interface writes the same files).
+	void settings(const Settings &settings);
+
+private:
+	enum Screen {
+		HOME, SECTIONS, CODE, POWER, CHANNELS, NETWORK, ADDRESS_QR, DISPLAY, BRIGHTNESS, SLEEP, SYSTEM, LANGUAGE, HOLD,
+		SCREENS
+	};
+	enum Held { HELD_RESTART, HELD_POWER_LONG, HELD_RESET };
+	enum Task { TASK_NONE, TASK_UNLOCK, TASK_PRESS, TASK_CHANNEL, TASK_RESTART };
+	struct Row;
+	static constexpr int max_rows = 10, max_sections = 5;
+
+	int rows(Screen screen, Row *out) const;
+	int section_list(Screen *out) const;
+	void open(Screen screen);
+	void back();
+	void lock();
+	void fail_restart();
+	void press(uint64_t now);
+	void start(Task task, int argument);
+	void run(uint64_t now);
+	void notice(int text, bool bad, uint64_t now);
+	int channel_step(int from, int steps) const;
+	void draw_home(Canvas &canvas) const;
+	void draw_sections(Canvas &canvas);
+	void draw_list(Canvas &canvas);
+	void draw_code(Canvas &canvas, uint64_t now) const;
+	void draw_channels(Canvas &canvas) const;
+	void draw_brightness(Canvas &canvas) const;
+	void draw_qr(Canvas &canvas) const;
+	void draw_hold(Canvas &canvas, float part) const;
+	const char *tr(int id) const;
+	void duration(int seconds, char *out, size_t size) const;
+	void channel_name(int channel, char *out, size_t size) const;
+
+	Host host_;
+	Settings settings_;
+	Status status_; // of the last frame
+	Screen screen_ = HOME;
+	int section_ = 0;       // on SECTIONS
+	int focus_ = 0, top_ = 0; // of a list; on CHANNELS the channel pointed at
+	int focus_of_[SCREENS] = {}; // where each list was left
+	int edit_ = 0;          // BRIGHTNESS: the value shown; CODE: the digit shown
+	bool down_ = false, used_ = false; // the button, and whether this press already acted
+	uint64_t down_at_ = 0, input_at_ = 0;
+	// The code as entered so far; kept while the power section stays open.
+	char code_[code_digits + 1] = {};
+	int code_length_ = 0;
+	bool unlocked_ = false;
+	uint64_t locked_until_ = 0;
+	Held held_ = HELD_RESTART; // what HOLD asks for
+	// The server's part of an action: asked for, then run once a frame has said so.
+	Task task_ = TASK_NONE;
+	int task_argument_ = 0;
+	bool task_shown_ = false;
+	uint64_t restart_at_ = 0; // TASK_RESTART: when it was asked for
+	int notice_ = -1;       // a text shown for a moment
+	bool notice_bad_ = false;
+	uint64_t notice_until_ = 0;
+	// After a slow call: the times above start with the next frame.
+	bool retime_ = false;
+	int lock_wait_ = 0;     // seconds
+};
+
+} // namespace panel
+
+#endif // PANEL_UI_H_

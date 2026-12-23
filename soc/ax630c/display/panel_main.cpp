@@ -1,0 +1,409 @@
+#include "panel_main.h"
+
+#include "config.h"
+#include "oled_panel.h"
+#include "panel_ui.h"
+
+#include <mutex>
+#include <condition_variable>
+#include <chrono>
+#include <string>
+#include <sys/socket.h>
+#include <sys/sysinfo.h>
+#include <sys/un.h>
+#include <time.h>
+
+extern "C" {
+#include "qr.h"
+}
+
+extern kvm_sys_state_t kvm_sys_state;
+
+namespace {
+
+const char brightness_file[] = "/etc/kvm/lcd_brightness";
+const char language_file[] = "/etc/kvm/lcd_language";
+const char sleep_file[] = "/etc/kvm/oled_sleep";
+// The server answers here for the computer's buttons and the KVM switch
+// (server-cpp/src/system/panel.hpp describes the requests).
+const char server_socket[] = "/run/nanokvm/panel.sock";
+
+// The knob's events, from the input thread to the display thread.
+struct Event {
+	int steps;   // a turn, or 0 for the button
+	bool down;
+	uint64_t at;
+};
+std::mutex lock;
+std::condition_variable woken;
+Event events[32];
+int event_count;
+// An event was dropped, or the input thread lost its place: what is queued
+// may lack a release, so none of it is acted on.
+bool events_lost;
+// Between panel_batch(true) and (false) events gather here and join the queue
+// together: no frame sees a turn without the press that came with it.
+Event staged[32];
+int staged_count;
+bool staging, staged_lost;
+bool (*button_held)(void);
+bool wake_asked;
+
+panel::Menu *menu;
+panel::Canvas canvas;
+
+uint64_t now_ms(void)
+{
+	struct timespec ts;
+	clock_gettime(CLOCK_MONOTONIC, &ts);
+	return uint64_t(ts.tv_sec) * 1000 + ts.tv_nsec / 1000000;
+}
+
+bool read_line(const char *path, char *out, size_t size)
+{
+	out[0] = 0;
+	FILE *fp = fopen(path, "r");
+	if (!fp) return false;
+	const bool read = fgets(out, size, fp) != nullptr;
+	fclose(fp);
+	out[strcspn(out, "\r\n")] = 0;
+	return read;
+}
+
+int read_number(const char *path, int fallback)
+{
+	char text[16];
+	return read_line(path, text, sizeof(text)) && text[0] ? atoi(text) : fallback;
+}
+
+// Settings survive a power cut whole or not at all.
+void save_number(const char *path, int value)
+{
+	char temporary[64];
+	snprintf(temporary, sizeof(temporary), "%s.tmp", path);
+	FILE *fp = fopen(temporary, "w");
+	if (!fp) return;
+	const bool written = fprintf(fp, "%d\n", value) > 0;
+	if (fclose(fp) == 0 && written) rename(temporary, path);
+	else unlink(temporary);
+}
+
+panel::Settings settings(void)
+{
+	panel::Settings s = {};
+	s.brightness = read_number(brightness_file, panel_brightness_now());
+	const int sleep = read_number(sleep_file, 0);
+	s.sleep = sleep >= OLED_SLEEP_DELAY_MIN ? sleep : 0;
+	s.language = read_number(language_file, panel::ENGLISH);
+	return s;
+}
+
+void host_brightness(int percent, bool save)
+{
+	panel_brightness(percent);
+	if (save) save_number(brightness_file, percent);
+}
+
+void host_sleep(int seconds) { save_number(sleep_file, seconds); }
+void host_language(int language) { save_number(language_file, language); }
+
+bool host_reboot(void)
+{
+	sync();
+	if (system("reboot") == 0) return true;
+	fprintf(stderr, "panel: reboot failed\n");
+	return false;
+}
+
+// A release may be unread on the device or waiting in the queue.
+bool host_knob_held(void)
+{
+	// In this order: what the input thread reads after it answered is newer.
+	if (!button_held || !button_held()) return false;
+	std::lock_guard<std::mutex> guard(lock);
+	return !event_count && !events_lost;
+}
+
+int host_qr(const char *text, uint8_t *modules)
+{
+	// Version 3, 29 modules a side, holds an https address with room to spare.
+	const int side = 29;
+	int error = QR_ERR_NONE;
+	QRCode *qr = qrInit(3, QR_EM_8BIT, 1, 4, &error);
+	if (!qr) return 0;
+	const bool made = qrAddData(qr, (const qr_byte_t *)text, strlen(text)) && qrFinalize(qr);
+	if (made)
+		for (int row = 0; row < side; ++row)
+			for (int column = 0; column < side; ++column)
+				modules[row * side + column] = qrIsBlacke(qr, row, column) ? 1 : 0;
+	qrDestroy(qr);
+	return made ? side : 0;
+}
+
+// The server's answer to one request, empty when it gave none in time.
+std::string ask(const std::string &request, int seconds)
+{
+	std::string reply;
+	const int fd = socket(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0);
+	if (fd < 0) return reply;
+	sockaddr_un addr = {};
+	addr.sun_family = AF_UNIX;
+	snprintf(addr.sun_path, sizeof(addr.sun_path), "%s", server_socket);
+	const timeval limit = {seconds, 0};
+	setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &limit, sizeof(limit));
+	setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &limit, sizeof(limit));
+	char text[1024];
+	if (connect(fd, reinterpret_cast<sockaddr *>(&addr), sizeof(addr)) == 0 &&
+	    send(fd, request.data(), request.size(), MSG_NOSIGNAL) == ssize_t(request.size())) {
+		const ssize_t length = recv(fd, text, sizeof(text), 0);
+		if (length > 0) reply.assign(text, size_t(length));
+	}
+	close(fd);
+	return reply;
+}
+
+panel::Reply reply_of(const std::string &reply, int *wait_seconds)
+{
+	if (reply == "ok") return panel::REPLY_OK;
+	if (reply == "wrong") return panel::REPLY_WRONG_CODE;
+	if (reply.compare(0, 7, "locked ") == 0) {
+		if (wait_seconds) *wait_seconds = atoi(reply.c_str() + 7);
+		return panel::REPLY_LOCKED;
+	}
+	if (!reply.empty()) fprintf(stderr, "panel: the server answered: %s\n", reply.c_str());
+	return panel::REPLY_FAILED;
+}
+
+// Asked for again at the next frame.
+bool computer_stale = true;
+
+panel::Reply host_unlock(const char *code, int *wait_seconds)
+{
+	return reply_of(ask(std::string("unlock ") + code, 5), wait_seconds);
+}
+
+panel::Reply host_press(panel::Button button, const char *code)
+{
+	const char *name = button == panel::BUTTON_RESET ? "reset" : button == panel::BUTTON_POWER_LONG ? "power-long" : "power";
+	computer_stale = true;
+	return reply_of(ask(std::string("press ") + name + " " + code, 12), nullptr);
+}
+
+panel::Reply host_channel(int channel)
+{
+	computer_stale = true;
+	return reply_of(ask("channel " + std::to_string(channel), 30), nullptr);
+}
+
+// What the server says of the computer; nothing of it while it does not answer.
+void computer(panel::Computer *out)
+{
+	static panel::Computer known = {};
+	static uint64_t asked_at = 0;
+	const uint64_t now = now_ms();
+	if (computer_stale || now - asked_at >= 1000) {
+		computer_stale = false;
+		asked_at = now;
+		known = panel::Computer();
+		known.power_led = -1;
+		const std::string reply = ask("status", 1);
+		int power = 0, code = 0, used = 0;
+		if (sscanf(reply.c_str(), "ok %d %d %d %d %d\n%n", &power, &code, &known.power_led, &known.channels, &known.channel,
+			   &used) >= 5 && used > 0) {
+			known.power = power;
+			known.code_set = code;
+			if (known.channels < 0 || known.channels > panel::max_channels) known.channels = 0;
+			size_t at = size_t(used);
+			for (int i = 0; i < known.channels && at < reply.size(); ++i) {
+				const size_t end = reply.find('\n', at);
+				const std::string line = reply.substr(at, end == std::string::npos ? end : end - at);
+				known.channel_on[i] = line[0] == '1';
+				if (line.size() > 2) snprintf(known.channel_name[i], sizeof(known.channel_name[i]), "%s", line.c_str() + 2);
+				if (end == std::string::npos) break;
+				at = end + 1;
+			}
+		} else {
+			known.channels = known.channel = 0;
+		}
+	}
+	*out = known;
+}
+
+void address(char *out, size_t size, const uint8_t *from)
+{
+	snprintf(out, size, "%.15s", reinterpret_cast<const char *>(from));
+}
+
+void status(panel::Status *s)
+{
+	*s = panel::Status();
+	if (gethostname(s->hostname, sizeof(s->hostname) - 1) != 0) snprintf(s->hostname, sizeof(s->hostname), "NanoKVM");
+	s->eth_link = kvm_sys_state.eth_state >= 1;
+	s->wifi_module = kvm_sys_state.wifi_state >= 0;
+	s->wifi_link = kvm_sys_state.wifi_state == 1;
+	if (s->eth_link) address(s->eth_ip, sizeof(s->eth_ip), kvm_sys_state.eth_addr);
+	if (s->wifi_link) address(s->wifi_ip, sizeof(s->wifi_ip), kvm_sys_state.wifi_addr);
+	read_line("/sys/class/net/eth0/address", s->mac, sizeof(s->mac));
+	s->hdmi = kvm_sys_state.hdmi_state == 1;
+	s->usb = kvm_sys_state.usb_state == 1;
+	s->atx = kvm_sys_state.atx == 1;
+	s->viewers = kvm_sys_state.viewers;
+	s->width = kvm_sys_state.hdmi_width;
+	s->height = kvm_sys_state.hdmi_height;
+	s->fps = kvm_sys_state.now_fps;
+	s->codec = kvm_sys_state.type == KVM_TYPE_MJPG ? "MJPEG" : kvm_sys_state.type == KVM_TYPE_H264 ? "H.264"
+		: kvm_sys_state.type == KVM_TYPE_H265 ? "H.265" : nullptr;
+	if (!read_line("/kvmapp/version", s->version, sizeof(s->version))) snprintf(s->version, sizeof(s->version), "--");
+	const int millidegrees = read_number("/sys/class/thermal/thermal_zone0/temp", -1);
+	s->temperature = millidegrees < 0 ? -1 : millidegrees / 1000;
+	struct sysinfo info = {};
+	s->uptime_minutes = sysinfo(&info) == 0 ? info.uptime / 60 : 0;
+	const time_t now = time(nullptr);
+	struct tm local = {};
+	localtime_r(&now, &local);
+	strftime(s->clock, sizeof(s->clock), "%H:%M", &local);
+	computer(&s->computer);
+}
+
+void push(const Event &event)
+{
+	std::lock_guard<std::mutex> guard(lock);
+	const int most = int(sizeof(events) / sizeof(*events));
+	if (staging) {
+		// With its batch, or not at all.
+		if (staged_count < most) staged[staged_count++] = event;
+		else staged_lost = true;
+		return;
+	}
+	if (event_count < most) events[event_count++] = event;
+	else events_lost = true;
+	woken.notify_one();
+}
+
+} // namespace
+
+void panel_start(bool (*held)(void))
+{
+	button_held = held;
+	static const panel::Host host = {host_brightness, host_sleep, host_language, host_reboot, host_knob_held, host_qr,
+					 host_unlock, host_press, host_channel};
+	const panel::Settings saved = settings();
+	if (access(brightness_file, F_OK) == 0) panel_brightness(saved.brightness);
+	static panel::Menu the_menu(host, saved);
+	menu = &the_menu;
+}
+
+void panel_knob(int steps, uint64_t at) { push({steps, false, at}); }
+void panel_button(bool down, uint64_t at) { push({0, down, at}); }
+
+void panel_batch(bool open)
+{
+	std::lock_guard<std::mutex> guard(lock);
+	if (open) {
+		staging = true;
+		staged_count = 0;
+		staged_lost = false;
+		return;
+	}
+	staging = false;
+	const int most = int(sizeof(events) / sizeof(*events));
+	if (staged_lost || event_count + staged_count > most) {
+		events_lost = true;
+	} else {
+		memcpy(events + event_count, staged, sizeof(*staged) * staged_count);
+		event_count += staged_count;
+	}
+	staged_count = 0;
+	woken.notify_one();
+}
+
+void panel_cancel(void)
+{
+	std::lock_guard<std::mutex> guard(lock);
+	events_lost = true;
+	// What the batch held came before the loss.
+	staged_count = 0;
+	woken.notify_one();
+}
+
+int panel_frame(void)
+{
+	if (!menu) return 1000;
+	// Before the events are taken: reading the status can take its time (the
+	// server is asked), and what the knob does meanwhile belongs to this frame.
+	menu->settings(settings());
+	panel::Status s;
+	status(&s);
+	Event pending[sizeof(events) / sizeof(*events)];
+	int count;
+	bool lost;
+	uint64_t taken;
+	{
+		std::lock_guard<std::mutex> guard(lock);
+		count = event_count;
+		memcpy(pending, events, sizeof(*events) * count);
+		event_count = 0;
+		lost = events_lost;
+		events_lost = false;
+		// The frame's time, taken with the events: a hold is measured up to
+		// it, not up to when the frame gets drawn.
+		taken = now_ms();
+	}
+	if (lost) {
+		// A press without its release must not become a hold: nothing that
+		// was queued counts, and the next press starts afresh.
+		count = 0;
+		menu->cancel();
+	}
+	for (int i = 0; i < count; ++i) {
+		if (pending[i].steps) menu->turn(pending[i].steps, pending[i].at);
+		else menu->button(pending[i].down, pending[i].at);
+	}
+	const int next = menu->draw(canvas, s, taken);
+	panel_show(canvas.pixels);
+	return next;
+}
+
+void panel_addresses(const char *eth, const char *wifi)
+{
+	using namespace panel;
+	clear(canvas, 0);
+	const bool both = eth[0] && wifi[0];
+	const Colour label = rgb(0xa5a2a5), white = 0xffff;
+	if (!eth[0] && !wifi[0]) {
+		text(canvas, panel_font_title, face_width / 2, 76, "--", white, CENTRE);
+	} else if (!both) {
+		const char *one = eth[0] ? eth : wifi;
+		text(canvas, panel_font_small, face_width / 2, 46, eth[0] ? "ETHERNET" : "WI-FI", label, CENTRE);
+		text(canvas, text_width(panel_font_value, one) <= 300 ? panel_font_value : panel_font_title, face_width / 2, 62, one,
+		     white, CENTRE);
+	} else {
+		text(canvas, panel_font_small, face_width / 2, 30, "ETHERNET", label, CENTRE);
+		text(canvas, panel_font_title, face_width / 2, 46, eth, white, CENTRE);
+		text(canvas, panel_font_small, face_width / 2, 92, "WI-FI", label, CENTRE);
+		text(canvas, panel_font_title, face_width / 2, 108, wifi, white, CENTRE);
+	}
+	panel_show(canvas.pixels);
+}
+
+void panel_wait(int ms)
+{
+	std::unique_lock<std::mutex> guard(lock);
+	woken.wait_for(guard, std::chrono::milliseconds(ms), [] { return event_count > 0 || events_lost || wake_asked; });
+	wake_asked = false;
+}
+
+void panel_wake(void)
+{
+	std::lock_guard<std::mutex> guard(lock);
+	wake_asked = true;
+	woken.notify_one();
+}
+
+void panel_asleep(void)
+{
+	std::lock_guard<std::mutex> guard(lock);
+	event_count = 0;
+	events_lost = false;
+	if (menu) menu->reset();
+}

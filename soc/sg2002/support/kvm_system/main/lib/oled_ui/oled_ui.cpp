@@ -431,6 +431,24 @@ void oled_layout_status(bool force)
 
 } // namespace
 
+#ifdef NKOS_PANEL_FB
+// The mini-display's frame: the addresses while a switched-off display shows
+// a new one, else the status or the knob's menu. Returns in how many ms the
+// next frame is due.
+int kvm_panel_disp(void)
+{
+    char eth_addr[16] = {};
+    char wifi_addr[16] = {};
+    bool wifi_module = false;
+    if (copy_ip_window_snapshot(eth_addr, wifi_addr, sizeof(eth_addr), wifi_module)) {
+        panel_addresses(eth_addr, wifi_module ? wifi_addr : "");
+        return OLED_DELAY;
+    }
+    if (kvm_oled_state.oled_sleep_state || OLED_IsDisabled()) return OLED_DELAY;
+    return panel_frame();
+}
+#endif
+
 void kvm_main_ui_disp(uint8_t first_disp, uint8_t subpage_changed)
 {
     if (OLED_IPWindowActive()) {
@@ -540,6 +558,9 @@ static void oled_set_sleep_state(uint8_t sleeping)
 	if(sleeping){
 		OLED_Clear();
 		OLED_Display_Off();
+#ifdef NKOS_PANEL_FB
+		panel_asleep();
+#endif
 	} else {
 		OLED_Display_On();
 	}

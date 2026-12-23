@@ -1,0 +1,144 @@
+#!/usr/bin/env python3
+"""Write panel_assets.cpp: the fonts and icons of the mini-display's menu.
+
+  panel-assets.py FONT_DIR > panel_assets.cpp
+
+FONT_DIR holds Inter 4.0 (Inter-Medium.otf and Inter-SemiBold.otf, SIL Open
+Font License 1.1; the fonts-inter package of Debian and Ubuntu installs them
+in /usr/share/fonts/opentype/inter). The icons are Lucide's (ISC License),
+drawn by rsvg-convert. Pillow renders the glyphs.
+
+Every picture is a coverage mask, four bits a pixel, rows from the top, each
+row of a glyph starting in a new byte's high half.
+"""
+
+import io
+from pathlib import Path
+import subprocess
+import sys
+
+from PIL import Image, ImageDraw, ImageFont
+
+LATIN = "".join(chr(c) for c in range(0x20, 0x7F))
+CYRILLIC = "".join(chr(c) for c in range(0x410, 0x450)) + "Ёё"
+TEXT = LATIN + CYRILLIC + "·×…°–"
+# name, file, pixel size, characters
+FONTS = [
+    ("small", "Inter-Medium.otf", 11, TEXT),
+    ("text", "Inter-Medium.otf", 13, TEXT),
+    ("title", "Inter-SemiBold.otf", 15, TEXT),
+    ("value", "Inter-SemiBold.otf", 34, "0123456789.:%-× "),
+]
+
+ICON_SIZES = (14, 18, 24, 32)
+# Lucide 0.5xx shapes in its 24-unit box, stroke width 2.
+ICONS = {
+    "power": '<path d="M12 2v10"/><path d="M18.4 6.6a9 9 0 1 1-12.77.04"/>',
+    "reset": '<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/>',
+    "switch": '<path d="M8 3 4 7l4 4"/><path d="M4 7h16"/><path d="m16 21 4-4-4-4"/><path d="M20 17H4"/>',
+    "network": '<rect x="16" y="16" width="6" height="6" rx="1"/><rect x="2" y="16" width="6" height="6" rx="1"/>'
+               '<rect x="9" y="2" width="6" height="6" rx="1"/>'
+               '<path d="M5 16v-3a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v3"/><path d="M12 12V8"/>',
+    "screen": '<circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/>'
+              '<path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/>'
+              '<path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/>',
+    "system": '<path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033'
+              ' 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0'
+              ' 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051'
+              'a2.34 2.34 0 0 0 3.319-1.915"/><circle cx="12" cy="12" r="3"/>',
+    "eye": '<path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1'
+           '-19.876 0"/><circle cx="12" cy="12" r="3"/>',
+    "back": '<path d="m15 18-6-6 6-6"/>',
+    "check": '<path d="M20 6 9 17l-5-5"/>',
+    "moon": '<path d="M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268'
+            'c.344-.215.825-.004.803.401"/>',
+    "language": '<circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/>'
+                '<path d="M2 12h20"/>',
+    "info": '<circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/>',
+    "knob": '<circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="1"/>',
+    # The project's mark, from boot-logo.svg, in a 64-unit box.
+    "logo": None,
+}
+LOGO = ('<svg xmlns="http://www.w3.org/2000/svg" width="{0}" height="{0}" viewBox="0 0 64 64">'
+        '<path d="M25 8 5 28 25 48M39 16 59 36 39 56" fill="none" stroke="#fff" stroke-width="10"'
+        ' stroke-linecap="round" stroke-linejoin="round"/><rect x="26" y="26" width="12" height="12" rx="3"'
+        ' fill="#fff"/></svg>')
+LUCIDE = ('<svg xmlns="http://www.w3.org/2000/svg" width="{0}" height="{0}" viewBox="0 0 24 24" fill="none"'
+          ' stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">{1}</svg>')
+
+
+def pack(image):
+    """Four bits a pixel; every row starts a byte."""
+    out = bytearray()
+    for y in range(image.height):
+        row = [(image.getpixel((x, y)) + 8) // 17 for x in range(image.width)]
+        if len(row) % 2:
+            row.append(0)
+        out.extend(row[i] << 4 | row[i + 1] for i in range(0, len(row), 2))
+    return bytes(out)
+
+
+def array(name, data):
+    lines = [f"const uint8_t {name}[] = {{"]
+    for i in range(0, len(data), 24):
+        lines.append("\t" + ",".join(str(b) for b in data[i:i + 24]) + ",")
+    lines.append("};")
+    return "\n".join(lines)
+
+
+def font(name, path, size, characters):
+    face = ImageFont.truetype(str(path), size, layout_engine=ImageFont.Layout.BASIC)
+    ascent, descent = face.getmetrics()
+    glyphs, data = [], bytearray()
+    for ch in sorted(set(characters)):
+        box = face.getbbox(ch, anchor="ls")  # relative to the pen on the baseline
+        advance = round(face.getlength(ch))
+        if box is None or box[2] <= box[0] or box[3] <= box[1]:
+            glyphs.append((ord(ch), 0, 0, 0, 0, advance, len(data)))
+            continue
+        left, top, right, bottom = box
+        image = Image.new("L", (right - left, bottom - top))
+        ImageDraw.Draw(image).text((-left, -top), ch, font=face, fill=255, anchor="ls")
+        glyphs.append((ord(ch), image.width, image.height, left, -top, advance, len(data)))
+        data.extend(pack(image))
+    out = [array(f"{name}_alpha", data), f"const PanelGlyph {name}_glyphs[] = {{"]
+    out += [f"\t{{{code},{w},{h},{left},{top},{advance},{offset}}}," for code, w, h, left, top, advance, offset in glyphs]
+    out += ["};", f"}} // namespace\nconst PanelFont panel_font_{name} = "
+            f"{{{name}_glyphs, {len(glyphs)}, {ascent}, {descent}, {name}_alpha}};\nnamespace {{"]
+    return "\n".join(out)
+
+
+def icon(shape, size):
+    svg = LOGO.format(size) if shape is None else LUCIDE.format(size, shape)
+    png = subprocess.run(["rsvg-convert"], input=svg.encode(), stdout=subprocess.PIPE, check=True).stdout
+    with Image.open(io.BytesIO(png)) as image:
+        if image.size != (size, size):
+            raise ValueError("unexpected icon size")
+        return pack(image.getchannel("A"))
+
+
+def main():
+    fonts = Path(sys.argv[1])
+    out = ["// Generated by panel-assets.py: Inter 4.0 glyphs (SIL Open Font License 1.1) and",
+           "// Lucide icons (ISC License) as four-bit coverage masks. Do not edit.",
+           '#include "panel_assets.h"', "", "namespace {"]
+    for name, file, size, characters in FONTS:
+        out.append(font(name, fonts / file, size, characters))
+    data, offsets = bytearray(), []
+    for shape in ICONS.values():
+        for size in ICON_SIZES:
+            offsets.append(len(data))
+            data.extend(icon(shape, size))
+    out.append(array("icon_alpha", data))
+    out.append("} // namespace")
+    out.append(f"const uint8_t panel_icon_sizes[{len(ICON_SIZES)}] = {{{', '.join(map(str, ICON_SIZES))}}};")
+    out.append(f"const uint8_t *const panel_icon_alpha[{len(ICONS)}][{len(ICON_SIZES)}] = {{")
+    for i, name in enumerate(ICONS):
+        row = ", ".join(f"icon_alpha + {offsets[i * len(ICON_SIZES) + j]}" for j in range(len(ICON_SIZES)))
+        out.append(f"\t{{{row}}}, // {name}")
+    out.append("};")
+    print("\n".join(out))
+
+
+if __name__ == "__main__":
+    main()

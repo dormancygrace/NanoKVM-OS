@@ -7,7 +7,10 @@
 #include "system/gpio.hpp"
 #include "system/hardware.hpp"
 #include "system/journal.hpp"
+#include "system/serial_ports.hpp"
 
+#include <algorithm>
+#include <array>
 #include <atomic>
 #include <cctype>
 #include <cstdio>
@@ -71,6 +74,9 @@ std::string validate(const Config &c)
 	if (c.ipmi_port < 1 || c.ipmi_port > 65535) return "the IPMI port must be 1-65535";
 	if (c.hold_seconds < 0 || c.hold_seconds > 30)
 		return "the power button hold must be 1-30 s, or 0 for the power menu's long press";
+	if (!std::ranges::count(system::serial_ports::known_ports, c.sol_port)) return "the serial port of Serial over LAN is not known";
+	if (!std::ranges::count(std::array{9600, 19200, 38400, 57600, 115200}, c.sol_baud))
+		return "the speed of Serial over LAN must be 9600, 19200, 38400, 57600 or 115200 baud";
 	return {};
 }
 
@@ -96,6 +102,10 @@ Config load(const std::string &path, std::string &error)
 		b.integer("holdSeconds", "", c.hold_seconds);
 		b.boolean("powerLedDisconnected", "", c.power_led_disconnected);
 		b.boolean("virtualMedia", "", c.virtual_media);
+		b.boolean("discovery", "", c.discovery);
+		b.boolean("sol", "", c.sol);
+		b.str("solPort", "", c.sol_port);
+		b.integer("solBaud", "", c.sol_baud);
 	}
 	if (!whole || !b.ok()) {
 		error = "read " + path + ": the settings are not valid JSON";
@@ -115,6 +125,11 @@ std::string marshal(const Config &c)
 	out += "  \"holdSeconds\": " + std::to_string(c.hold_seconds);
 	if (c.power_led_disconnected) out += ",\n  \"powerLedDisconnected\": true";
 	if (c.virtual_media) out += ",\n  \"virtualMedia\": true";
+	const Config defaults;
+	if (!c.discovery) out += ",\n  \"discovery\": false";
+	if (c.sol) out += ",\n  \"sol\": true";
+	if (c.sol_port != defaults.sol_port) out += ",\n  \"solPort\": " + gojson::quote(c.sol_port);
+	if (c.sol_baud != defaults.sol_baud) out += ",\n  \"solBaud\": " + std::to_string(c.sol_baud);
 	return out + "\n}";
 }
 

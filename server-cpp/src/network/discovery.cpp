@@ -1,5 +1,5 @@
 // The NanoKVMs on the local network, as the Go server's service/network/discovery.go: the DNS-SD service file Avahi
-// publishes (_nanokvm._tcp), and GET /api/network/peers, which asks each link with one-shot mDNS questions and reads
+// publishes (_nanokvm._tcp, and _redfish._tcp while Redfish is on), and GET /api/network/peers, which asks each link with one-shot mDNS questions and reads
 // the answers. DNS messages are packed and parsed as golang.org/x/net/dns/dnsmessage does, so the same records
 // survive the same malformed answers.
 
@@ -18,6 +18,7 @@
 #include <poll.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
+#include <mutex>
 #include <unistd.h>
 
 namespace nkos::network {
@@ -438,20 +439,27 @@ std::string peers_json(const std::vector<Peer> &peers)
 	return out + "]";
 }
 
-std::string discovery_service(const std::string &proto, int http_port, int https_port, const std::string &model)
+std::string discovery_service(const std::string &proto, int http_port, int https_port, const std::string &model,
+                              const std::string &redfish_uuid)
 {
 	std::string scheme = "https";
 	int port = https_port;
 	if (proto != "https") scheme = "http", port = http_port;
+	std::string redfish;
+	if (!redfish_uuid.empty())
+		redfish = "  <service>\n    <type>_redfish._tcp</type>\n    <port>" + std::to_string(port) +
+		          "</port>\n    <txt-record>txtvers=1</txt-record>\n    <txt-record>path=/redfish/v1/</txt-record>\n"
+		          "    <txt-record>proto=" + scheme + "</txt-record>\n    <txt-record>uuid=" + redfish_uuid +
+		          "</txt-record>\n  </service>\n";
 	return std::string("<?xml version=\"1.0\" standalone='no'?>\n"
 	                   "<!DOCTYPE service-group SYSTEM \"avahi-service.dtd\">\n"
-	                   "<!-- Written by NanoKVM-Server at start; changes are replaced. -->\n"
+	                   "<!-- Written by NanoKVM-Server; changes are replaced. -->\n"
 	                   "<service-group>\n"
 	                   "  <name replace-wildcards=\"yes\">%h</name>\n"
 	                   "  <service>\n"
 	                   "    <type>") +
 	       discovery_type + "</type>\n    <port>" + std::to_string(port) + "</port>\n    <txt-record>proto=" + scheme +
-	       "</txt-record>\n    <txt-record>model=" + model + "</txt-record>\n  </service>\n</service-group>\n";
+	       "</txt-record>\n    <txt-record>model=" + model + "</txt-record>\n  </service>\n" + redfish + "</service-group>\n";
 }
 
 void publish_discovery_file(const std::string &want)
@@ -472,10 +480,14 @@ void publish_discovery_file(const std::string &want)
 	}
 }
 
-void publish_discovery()
+void publish_discovery(const std::optional<std::string> &redfish_uuid)
 {
+	static std::mutex mu;
+	static std::string redfish;
+	std::lock_guard lock(mu);
+	if (redfish_uuid) redfish = *redfish_uuid;
 	const auto &conf = config::get();
-	publish_discovery_file(discovery_service(conf.proto, conf.port.http, conf.port.https, system::hardware().version));
+	publish_discovery_file(discovery_service(conf.proto, conf.port.http, conf.port.https, system::hardware().version, redfish));
 }
 
 // browsePeers: every link the device is on, then each link once or twice more for what its answers left out.

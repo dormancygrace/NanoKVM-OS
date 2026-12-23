@@ -33,6 +33,9 @@ plog       https://github.com/SergiusTheBest/plog.git        94899e0b926ac1b0f47
 # Image codecs: libjpeg-turbo for every JPEG, libspng (on the image's zlib-ng) for PNG.
 libjpeg-turbo https://github.com/libjpeg-turbo/libjpeg-turbo/releases/download/3.2.2/libjpeg-turbo-3.2.2.tar.gz 6d47c2b56790451c118a7a5d6a905c7a0f0ca51ba7adeaf5321f576d95ed385a
 libspng    https://github.com/randy408/libspng/archive/refs/tags/v0.7.4.tar.gz 47ec02be6c0a6323044600a9221b049f63e1953faf816903e7383d4dc4234487
+# Decoders of compressed images (.xz, .zst), linked into the server without their encoders; .gz takes the image's zlib-ng.
+xz         https://github.com/tukaani-project/xz/releases/download/v5.8.5/xz-5.8.5.tar.gz 7393bd41ebac79c9817547f27b599a55db5574978f5902453f5a9e6665fec789
+zstd       https://github.com/facebook/zstd/releases/download/v1.6.0/zstd-1.6.0.tar.gz 2ba599ae2a257976278e7e71e998433a387bfd18aa7b78678229fd5d84f5e9b8
 # Build-time curl headers and link library. The image uses Alpine libcurl with nanokvm-openssl.
 curl       https://curl.se/download/curl-8.24.0.tar.xz        fc2186817a3966cc99567da5d7284bcd5ed0538d654a634f666ebeeeebe4b174
 # Image downloads by BitTorrent (nkos-torrent): Transmission's release archive, with its bundled libraries.

@@ -39,6 +39,10 @@ public:
 		drained_ = std::move(drained);
 	}
 	bool resume();
+	// Turns what is queued into what the file gets, on the writer's thread: once per queued piece, then with an empty
+	// piece and end set. Set before the first write.
+	using Out = std::function<WriteError(std::string_view data)>;
+	void through(std::function<WriteError(std::string_view data, bool end, const Out &out)> filter) { filter_ = std::move(filter); }
 	// Whether the request is held for the disk now (a stall timer must not count that time). Loop thread.
 	bool holding() const { return holding_; }
 	void finish(std::function<void(const WriteError &error)> done);
@@ -50,6 +54,7 @@ public:
 private:
 	FileWriter() = default;
 	void run();
+	WriteError put(std::string_view data);
 	int fd_ = -1;
 	std::thread thread_;
 	std::mutex mutex_;
@@ -58,6 +63,7 @@ private:
 	std::atomic<bool> holding_{false};
 	bool resume_pending_ = false;
 	std::function<void()> drained_;
+	std::function<WriteError(std::string_view, bool, const Out &)> filter_;
 	std::deque<std::string> queue_;
 	std::size_t queued_ = 0;
 	bool finishing_ = false, aborting_ = false;

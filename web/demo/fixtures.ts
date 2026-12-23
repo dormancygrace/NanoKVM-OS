@@ -243,7 +243,11 @@ const settings: Record<string, object> = {
     ipmiPort: 623,
     holdSeconds: 5,
     powerLedConnected: true,
-    virtualMedia: true
+    virtualMedia: true,
+    discovery: true,
+    sol: false,
+    solPort: '/dev/ttyS1',
+    solBaud: 115200
   },
   '/api/rustdesk/status': {
     running: false,

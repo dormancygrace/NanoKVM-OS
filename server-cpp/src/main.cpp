@@ -274,6 +274,8 @@ int main(int argc, char **argv)
 	network::add_routes(router);
 	// After every router.use: BMC adds the /redfish middleware; it also starts IPMI.
 	bmc::link_host_sensors();
+	bmc::link_serial_console();
+	bmc::announce_redfish = [](const std::string &uuid) { network::publish_discovery(uuid); };
 	bmc::notify_login_locked_out = notify::login_locked_out;
 	bmc::notify_login_attempts_limited = notify::login_attempts_limited;
 	bmc::notify_login_succeeded = notify::login_succeeded;

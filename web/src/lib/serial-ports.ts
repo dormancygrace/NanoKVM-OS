@@ -17,11 +17,16 @@ const ownerKeys: Record<string, string> = {
   'CH9329 HID backend': 'ch9329',
   'XH-HK4401 switch': 'kvmSwitch',
   'the UPS driver (NUT)': 'ups',
-  'the serial terminal': 'terminal'
+  'the serial terminal': 'terminal',
+  'IPMI Serial over LAN': 'sol'
 };
 
 export const hidBackendOwner = 'CH9329 HID backend';
 export const kvmSwitchOwner = 'XH-HK4401 switch';
+// The web terminal and Serial over LAN share a port: neither is in the way of the other.
+export const consoleOwners = ['the serial terminal', 'IPMI Serial over LAN'];
+// The NanoKVM's end of the USB serial port that the computer sees.
+export const usbSerialPort = '/dev/ttyGS0';
 
 // Who has the port, for a person: a function of this device by its name in the interface, anything else as the
 // server names it.
@@ -39,10 +44,15 @@ export const reservedPort = (ports: SerialPort[], device: string) =>
   ports.find((port) => port.device === device && port.owner !== '' && port.hold === 'service');
 
 // The ports to choose from for one function: free ones and the one this function already has; a port in use
-// by another function stays in the list, marked, but cannot be picked.
-export function portOptions(ports: SerialPort[], current: string, ownOwners: string[]) {
+// by another function stays in the list, marked, but cannot be picked. extra: devices offered after the UARTs.
+export function portOptions(
+  ports: SerialPort[],
+  current: string,
+  ownOwners: string[],
+  extra: string[] = []
+) {
   const known = new Map(ports.map((port) => [port.device, port]));
-  const devices = [...uartPorts];
+  const devices = [...uartPorts, ...extra];
   // a port that is configured and not one of the two (an adapter, an older setting) stays choosable as it is
   if (current && !devices.includes(current)) devices.unshift(current);
   return devices.map((device) => {

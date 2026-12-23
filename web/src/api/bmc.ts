@@ -12,6 +12,12 @@ export type BmcStatus = {
   holdSeconds: number;
   powerLedConnected: boolean;
   virtualMedia: boolean;
+  // Redfish answers searches of the network (SSDP, mDNS).
+  discovery: boolean;
+  // IPMI Serial over LAN, with its port and speed.
+  sol: boolean;
+  solPort: string;
+  solBaud: number;
 };
 
 export type IpmiDaemonStatus = {
@@ -23,6 +29,10 @@ export type IpmiDaemonStatus = {
   lastCommand: string;
   // RFC 3339; absent before the first power command.
   lastCommandAt?: string;
+  // The address that has the serial console open.
+  solClient?: string;
+  // Why the serial console could not be opened the last time.
+  solError?: string;
 };
 
 export type BmcSettings = {
@@ -35,6 +45,10 @@ export type BmcSettings = {
   holdSeconds: number;
   powerLedConnected: boolean;
   virtualMedia: boolean;
+  discovery: boolean;
+  sol: boolean;
+  solPort: string;
+  solBaud: number;
 };
 
 export const getBmcStatus = () =>

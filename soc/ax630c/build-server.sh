@@ -36,7 +36,7 @@ dl=$out/downloads
 img=$out/images  # used by web() from component-functions
 export img
 lock_files
-fetch cups libwebsockets glaze rapidyaml libjpeg-turbo libspng live555 curl transmission \
+fetch cups libwebsockets glaze rapidyaml libjpeg-turbo libspng xz zstd live555 curl transmission \
     libdatachannel libjuice libsrtp usrsctp plog alpine-aarch64 node pnpm tinyalsa opus zlib-ng openssl
 prepare_server
 # The web UI, as for the SG2002: OUT/images/web.

@@ -249,13 +249,13 @@ source "$repo/soc/sg2002/build-steps.sh"
 
 # NanoKVM-Server (server-cpp) and its helpers, from the inputs pinned in
 # sources.lock: libwebsockets, glaze, rapidyaml, libdatachannel with its
-# libjuice, libsrtp, usrsctp and plog, libjpeg-turbo, libspng, live555, Transmission and curl's
+# libjuice, libsrtp, usrsctp and plog, libjpeg-turbo, libspng, xz, zstd, live555, Transmission and curl's
 # headers; OpenSSL and zlib-ng of the tools step, libkvm of the native step.
 prepare_server() {
     local s=$out/server src=$out/server/src name file dep
     rm -rf "$s" "${img:?}/server"
     mkdir -p "$src" "$img/server"
-    for name in cups libwebsockets glaze rapidyaml libjpeg-turbo libspng live555 curl transmission; do
+    for name in cups libwebsockets glaze rapidyaml libjpeg-turbo libspng xz zstd live555 curl transmission; do
         file=$(lock "$name" | awk '{ print $2 }')
         file=$dl/${file##*/}
         case $name in

@@ -37,6 +37,27 @@ Browser uploads accept .iso (ISO 9660 or UDF volume recognition descriptors)
 and .img (nonempty raw images made of complete 512-byte sectors). Detection is
 a format check, not a guarantee that an image boots on a particular computer.
 
+### Compressed images
+
+An upload or a URL whose name ends in .iso or .img and then .gz, .xz or .zst
+(`openwrt.img.gz`) is unpacked as it arrives and saved under the name without
+the last ending. Neither the packed file nor a second copy is written to the
+card. The first bytes of the file tell which of the three formats it is.
+
+- The 128 MiB reserve and the available space bound the unpacked size, whatever
+  the file announces. The format check above runs on the unpacked image.
+- The decoder may take half of the memory available when it starts. An .xz or
+  .zst that asks for a larger window is refused before the memory is allocated,
+  with the size it needs. `xz -6` needs 9 MiB and `zstd -19` 8 MiB.
+- A SHA-256 is that of the packed file, as projects publish it.
+- A file that ends early or is damaged is refused. Data after the last gzip
+  member is ignored, as gzip does (OpenWrt appends a signature there).
+- A lost connection continues the download with a range request. A restart of
+  the server does not continue it, since the decoder's state is gone.
+- The decoder runs at nice 10 on the transfer's own thread.
+
+bzip2 and archives (.zip, .7z, .tar) are not unpacked.
+
 ## Restart cleanup
 
 At service startup, cleanup examines only the data directory's immediate

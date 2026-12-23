@@ -92,8 +92,31 @@ bool FileWriter::resume()
 	return !request_open(request_) || pause_request_body(request_, false);
 }
 
+WriteError FileWriter::put(std::string_view data)
+{
+	for (std::size_t off = 0; off < data.size();) {
+		ssize_t n = ::write(fd_, data.data() + off, data.size() - off);
+		if (n < 0 && errno == EINTR) continue;
+		if (n <= 0) {
+			int code = n < 0 ? errno : EIO;
+			return {n < 0 ? std::strerror(code) : "short write", code};
+		}
+		off += static_cast<std::size_t>(n);
+		written_ += static_cast<std::uint64_t>(n);
+	}
+	return {};
+}
+
 void FileWriter::run()
 {
+	// One queued piece can become many: an abort ends it in between.
+	const Out out = [this](std::string_view data) {
+		{
+			std::lock_guard lock(mutex_);
+			if (aborting_) return WriteError{"aborted"};
+		}
+		return put(data);
+	};
 	while (true) {
 		std::string chunk;
 		{
@@ -104,18 +127,7 @@ void FileWriter::run()
 			chunk = std::move(queue_.front());
 			queue_.pop_front();
 		}
-		WriteError failure;
-		for (std::size_t off = 0; off < chunk.size();) {
-			ssize_t n = ::write(fd_, chunk.data() + off, chunk.size() - off);
-			if (n < 0 && errno == EINTR) continue;
-			if (n <= 0) {
-				int code = n < 0 ? errno : EIO;
-				failure = {n < 0 ? std::strerror(code) : "short write", code};
-				break;
-			}
-			off += static_cast<std::size_t>(n);
-			written_ += static_cast<std::uint64_t>(n);
-		}
+		WriteError failure = filter_ ? filter_(chunk, false, out) : put(chunk);
 		std::lock_guard lock(mutex_);
 		queued_ -= chunk.size();
 		if (failure) {
@@ -134,6 +146,7 @@ void FileWriter::run()
 		std::lock_guard lock(mutex_);
 		result = error_;
 	}
+	if (!result && filter_) result = filter_({}, true, out);
 	if (!result && ::fsync(fd_) != 0) {
 		int code = errno;
 		result = {std::strerror(code), code};

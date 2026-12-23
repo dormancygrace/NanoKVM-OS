@@ -28,7 +28,8 @@ import { MenuTitle } from '@/components/ui/menu.tsx';
 
 const imageUpdatedEvent = 'nanokvm:image-updated';
 const isTorrentFile = (name: string) => /\.torrent$/i.test(name);
-const isImageOrTorrent = (name: string) => /\.(iso|img|torrent)$/i.test(name);
+const isImage = (name: string) => /\.(iso|img)(\.(gz|xz|zst))?$/i.test(name);
+const isImageOrTorrent = (name: string) => isImage(name) || isTorrentFile(name);
 // The server takes a body of at most 8 MiB: 6 MiB become 8 MiB of base64, less room for the JSON around it.
 const maxTorrentFile = (6 << 20) - (64 << 10);
 
@@ -469,7 +470,7 @@ export const DownloadImage = ({
   function upload(file: File | null) {
     if (!file || localUpload) return;
 
-    if (!file || !/\.(iso|img)$/i.test(file.name)) {
+    if (!file || !isImage(file.name)) {
       setStatus('failed');
       setLog(t('download.imageFileRequired'));
       return;
@@ -684,7 +685,7 @@ export const DownloadImage = ({
                 <Input
                   id="file-upload"
                   type="file"
-                  accept=".iso,.img,.torrent"
+                  accept=".iso,.img,.gz,.xz,.zst,.torrent"
                   onChange={handleFileChange}
                   disabled={status === 'in_progress'}
                   className="hidden"

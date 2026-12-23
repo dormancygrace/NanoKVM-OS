@@ -14,6 +14,12 @@ The service type is `_nanokvm._tcp` (DNS-SD). An announcement carries:
 - `proto`: `https` or `http`, as the web interface is served;
 - `model`: the board (`PCIE`, `Alpha`, `Beta`).
 
+While [Redfish](BMC.md) is on, and its **Answer searches of the network** too,
+the same device is also announced as `_redfish._tcp`, with `path`
+(`/redfish/v1/`), `proto` and the `uuid` of the Redfish service. Redfish tools
+that search by SSDP are answered as well; see
+[Finding the Redfish service](BMC.md#finding-the-redfish-service).
+
 It is announced by the mDNS service of the device. With mDNS switched off
 (**Settings > Network > General**) nothing is announced, and the device still
 finds the others.

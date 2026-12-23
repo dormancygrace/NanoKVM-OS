@@ -602,7 +602,8 @@ struct Peer {
 	bool self = false;
 };
 std::string peers_json(const std::vector<Peer> &peers);
-std::string discovery_service(const std::string &proto, int http_port, int https_port, const std::string &model);
+std::string discovery_service(const std::string &proto, int http_port, int https_port, const std::string &model,
+                              const std::string &redfish_uuid = {});
 // A DNS message's question for name and type (mDNS, unicast answer asked); empty when the name cannot be packed.
 std::string discovery_query(const std::string &name, std::uint16_t type);
 struct SRV {

@@ -35,9 +35,9 @@ WORKFLOWS = {'release.yml': 'os', 'rustdesk.yml': 'addon', 'addon.yml': 'addon',
 BRIDGE = 'v4.3.2'
 # Existing catalogs and releases predate the Alpine branch field.
 LEGACY_ALPINE = '3.24'
-# Installed NanoKVM versions on both Alpine branches use this add-on feed.
-ADDON_ALPINE = LEGACY_ALPINE
-ADDON_BRANCHES = {'riscv64': ADDON_ALPINE, 'ax630c': '3.25'}
+# Where the add-ons of a chip are served. The later entries are copies for
+# installed versions that read an older address, whatever their Alpine branch.
+ADDON_FEEDS = {'riscv64': ('addons/riscv64', 'addons/v3.24/riscv64'), 'ax630c': ('addons/ax630c',)}
 # The original stable URL stops at the bridge. Only its updater can opt in to v5.
 OS_FEEDS = ('', 'legacy', 'stable', 'beta')
 SAFE = re.compile(r'[A-Za-z0-9][A-Za-z0-9+_.-]*')
@@ -173,7 +173,7 @@ class Store:
         url = BASE + '/' + path
         if path in self.served:
             feed = self.served[path]
-            if (not re.fullmatch(r'(?:(?:(?:beta|legacy|stable|testing)/)?alpine|' + a.ADDON_DIR + r')/v[0-9.]+/(?:riscv64|ax630c)/[A-Za-z0-9][A-Za-z0-9+_.-]*[.]apk', feed)
+            if (not re.fullmatch(r'(?:(?:(?:beta|legacy|stable|testing)/)?alpine/v[0-9.]+|addons(?:/v[0-9.]+)?)/(?:riscv64|ax630c)/[A-Za-z0-9][A-Za-z0-9+_.-]*[.]apk', feed)
                     or feed.rsplit('/', 1)[1] != path.rsplit('/', 1)[1]):
                 raise ValueError('Invalid catalog feed path')
             # Feed names are not content addresses: key the cached copy by hash.
@@ -426,7 +426,7 @@ class Store:
 
     def render_arch(self, output, public, arch, items):
         releases, pins, payloads = [], {}, {}
-        addon_branch = ADDON_BRANCHES[arch]
+        addon_feeds = ADDON_FEEDS[arch]
         for item in items:
             files = item['files']
             if item.get('packages_only'):
@@ -447,7 +447,7 @@ class Store:
                 name = item['tag'] + '.apk'
                 f = files[name]
                 # addons.json names where the add-on is served: its feed.
-                url = f'{BASE}/{a.ADDON_DIR}/v{addon_branch}/{arch}/{name}'
+                url = f'{BASE}/{addon_feeds[0]}/{name}'
                 payloads[url] = payloads[BASE + '/' + f['path']]
                 pins[name] = {'url': url, 'sha256': f['sha256'], 'size': f['size']}
         releases.sort(key=a.order, reverse=True)
@@ -468,7 +468,7 @@ class Store:
                     dest = directory if arch == 'riscv64' and branch == release_branch(head) else Path(temp)
                     a.assemble(dest, matching, 1, branch, a.ROOT / 'firmware/alpine/keys',
                                fetch=lambda url: payloads[url], channel='beta' if feed == 'beta' else 'stable',
-                               base=pins, prefix=feed, addon_branch=addon_branch, arch=arch)
+                               base=pins, prefix=feed, addon_feed=addon_feeds[0], arch=arch)
                     relative = Path('alpine') / ('v' + branch) / arch
                     if dest != directory:
                         (directory / relative.parent).mkdir(parents=True, exist_ok=True)
@@ -480,8 +480,9 @@ class Store:
                 index.write_text(index.read_text() + '<p><a href="' + BASE +
                                  '/updates/' + tag + '/">Source and checksums</a></p>\n')
         # Also without add-ons: the devices of this directory read its index.
-        a.assemble_addons(output, addon_branch, pins, fetch=lambda url: payloads[url], arch=arch)
-        feeds.append(output / a.ADDON_DIR / ('v' + addon_branch) / arch)
+        for feed in addon_feeds:
+            a.assemble_addons(output, feed, pins, fetch=lambda url: payloads[url])
+            feeds.append(output / feed)
         for item in items:
             if not item.get('packages_only'):
                 continue
@@ -541,8 +542,8 @@ def site_size(site):
 def repositories(site):
     """The APK repositories of a Pages tree: the directories the sign job signs."""
     site = Path(site)
-    repos = {site / f'{a.ADDON_DIR}/v{ADDON_ALPINE}/riscv64'}
-    for pattern in ('alpine/v*/*', '*/alpine/v*/*', 'addons/v*/*'):
+    repos = {site / feed for feed in ADDON_FEEDS['riscv64']}
+    for pattern in ('alpine/v*/*', '*/alpine/v*/*', 'addons/[!v]*', 'addons/v*/*'):
         for path in site.glob(pattern):
             if path.is_dir():
                 addon_packages.architecture(path.name)

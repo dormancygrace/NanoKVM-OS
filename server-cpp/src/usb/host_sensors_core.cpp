@@ -380,7 +380,7 @@ std::string read_mode(const std::string &path)
 	int err = 0;
 	if (!read_file(path, data, err) && err != ENOENT) log::error("host sensors setting: open {}: {}", path, gotext::errno_text(err));
 	std::string mode = gotext::trim_space(data);
-	return mode == "serial" || mode == "network" ? mode : "off";
+	return mode == "agent" || mode == "serial" || mode == "network" ? mode : "off";
 }
 
 namespace {
@@ -438,7 +438,7 @@ std::string state_json(const StateInputs &in)
 	                   R"("serial":{{"port":{},"state":{}}},"status":{},"view":{},)"
 	                   R"("watchdog":{{"action":{},"armed":{},"last":{},"minutes":{}}}}})",
 	                   in.agent_json, json_string(in.agent_version), b(in.disk_attached), b(in.disk_stale),
-	                   b(in.mode != "off"), in.linux_agent_json, json_string(in.mode), addresses,
+	                   b(in.disk_wanted), in.linux_agent_json, json_string(in.mode), addresses,
 	                   json_string(in.serial_port), json_string(in.serial_state), in.status_json, in.view_json,
 	                   json_string(in.watchdog_action), b(in.watchdog_armed), json_string(in.watchdog_last),
 	                   in.watchdog_minutes);

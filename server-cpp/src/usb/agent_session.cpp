@@ -56,6 +56,7 @@ Pkey private_key(std::string_view seed)
 struct Info {
 	std::string version;
 	std::vector<std::string> displays;
+	bool nanokvm_agent = false;
 };
 
 } // namespace
@@ -213,7 +214,7 @@ bool Session::receive(std::string_view data, Millis now)
 				break;
 			}
 			// Nothing asked for a picture; and a service or kind of a later version is passed over.
-			if (frame || service > file) {
+			if (frame || (service > file && service != sensors)) {
 				at += envelope_size;
 				auto here = std::min<std::uint64_t>(size, input_.size() - at);
 				at += here;
@@ -282,6 +283,9 @@ bool Session::message(std::uint16_t service, std::uint16_t kind, std::string_vie
 	case clipboard: return clipboard_message(kind, p);
 	case terminal: return terminal_message(kind, p);
 	case file: return file_message(kind, p);
+	case sensors:
+		if (kind == 1 && settings_.sensors) hooks_.sensors_report(p);
+		return true;
 	case video:
 		// The computer waits for the wanted state: off, with a size, which the message needs all the same.
 		if (kind == 1 && p != std::string(16, '\0')) {
@@ -321,8 +325,9 @@ bool Session::session_message(std::uint16_t kind, std::string_view p)
 		    !text::valid_utf8(info.version) || info.displays.size() > 64)
 			return false;
 		registered();
-		if (info.version != version_) {
+		if (info.version != version_ || info.nanokvm_agent != ours_) {
 			version_ = info.version;
+			ours_ = info.nanokvm_agent;
 			hooks_.changed();
 		}
 		return true;
@@ -335,7 +340,8 @@ void Session::send_config()
 {
 	auto b = [](bool v) { return v ? "true" : "false"; };
 	send(session, 5, std::string(R"({"terminal_enabled":)") + b(settings_.terminal) + R"(,"files_enabled":)" +
-	                     b(settings_.files) + R"(,"capture_display":"","clipboard_primary":true})");
+	                     b(settings_.files) + R"(,"nanokvm_sensors":)" + b(settings_.sensors) +
+	                     R"(,"capture_display":"","clipboard_primary":true})");
 }
 
 void Session::apply(const Settings &settings)

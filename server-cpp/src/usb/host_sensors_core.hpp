@@ -2,7 +2,7 @@
 
 // What the managed computer reports about itself, as the Go server's hostsensors package: temperatures, voltages,
 // fan speeds and the like, and what it is (System: its model, firmware, processor, memory, addresses, time since
-// boot), read there by an agent (nanokvm-sensors) and sent over the USB serial port or the USB network. The computer
+// boot), read there by NanoKVM Agent and sent through its USB link, over the USB serial port or the USB network. The computer
 // is not trusted: a report is bounded and checked before anything of it is kept, and only the last one is kept. Also
 // the page's choice of readings and the overview's (View). Any thread (the store locks itself).
 
@@ -115,7 +115,7 @@ View read_view(const std::string &path);
 
 // --- the settings page's state (service/vm/host_sensors.go) ---
 
-// hostSensorsMode: "serial" or "network" from the file, else "off".
+// hostSensorsMode: "agent", "serial" or "network" from the file, else "off".
 std::string read_mode(const std::string &path);
 // hostSensorsAddonVersion: the package version of the agents (the part before '-'), "" when unknown.
 std::string addon_version(const std::string &source_json);
@@ -129,7 +129,7 @@ struct StateInputs {
 	std::string mode, serial_port, serial_state;
 	std::vector<std::string> addresses;
 	std::string agent_json, linux_agent_json, agent_version, status_json, view_json;
-	bool disk_attached = false, disk_stale = false;
+	bool disk_attached = false, disk_stale = false, disk_wanted = false;
 	std::string watchdog_action;
 	long long watchdog_minutes = 0;
 	bool watchdog_armed = false;

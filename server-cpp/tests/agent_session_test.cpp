@@ -40,7 +40,7 @@ std::string hello(const std::string &t = token) { return message(0, 1, num(5, 2)
 
 struct Computer {
 	std::deque<std::string> sent;
-	std::string output, ended, path;
+	std::string output, ended, path, report;
 	std::uint64_t credit = 0;
 	std::vector<std::pair<std::uint32_t, FileStatus>> done;
 	std::int64_t now = 1000;
@@ -54,6 +54,7 @@ struct Computer {
 		hooks.terminal_ended = [this](std::uint32_t, std::string_view r) { ended = r; };
 		hooks.file_credit = [this](std::uint32_t, std::uint64_t n) { credit += n; };
 		hooks.file_done = [this](std::uint32_t id, FileStatus status, std::string_view p) { done.emplace_back(id, status), path = p; };
+		hooks.sensors_report = [this](std::string_view json) { report = json; };
 		s = std::make_unique<Session>(token, *Key::from_seed(std::string(32, 'k')), settings, hooks, now);
 	}
 	bool give(const std::string &data) { return s->receive(data, now); }
@@ -97,7 +98,7 @@ void handshake()
 	CHECK(EVP_DigestVerifyInit(ctx.get(), nullptr, nullptr, nullptr, pub.get()) == 1);
 	CHECK(EVP_DigestVerify(ctx.get(), reinterpret_cast<const unsigned char *>(ready.data()) + 52, 64,
 	                       reinterpret_cast<const unsigned char *>(signed_text.data()), signed_text.size()) == 1);
-	CHECK(c.next(0, 5) == R"({"terminal_enabled":true,"files_enabled":true,"capture_display":"","clipboard_primary":true})");
+	CHECK(c.next(0, 5) == R"({"terminal_enabled":true,"files_enabled":true,"nanokvm_sensors":false,"capture_display":"","clipboard_primary":true})");
 	CHECK(c.sent.empty());
 	auto print = Key::from_seed(std::string(32, 'k'))->fingerprint();
 	CHECK(print.size() == 23 && std::ranges::count(print, ':') == 7, print);
@@ -306,6 +307,29 @@ void files()
 	CHECK(!c.give(0, 3, ""));
 }
 
+// The sensors are taken while they are wanted, and no other program than ours is asked for a version of ours.
+void sensors()
+{
+	Computer c;
+	c.open();
+	CHECK(c.give(0x4e01, 1, "{}") && c.report.empty());
+	Settings settings{true, true, true};
+	settings.sensors = true;
+	c.s->apply(settings);
+	CHECK(c.next(0, 5).find(R"("nanokvm_sensors":true)") != std::string::npos);
+	std::string wire = message(0x4e01, 1, R"({"v":1})");
+	CHECK(c.give(wire.substr(0, 11)) && c.report.empty());
+	CHECK(c.give(wire.substr(11)) && c.report == R"({"v":1})");
+	CHECK(c.give(0x4e01, 2, "a later kind"));
+	CHECK(!c.s->ours());
+	CHECK(c.give(0, 6, R"({"version":"1.2.0","displays":[],"nanokvm_agent":true})"));
+	CHECK(c.s->ours() && c.s->version() == "1.2.0");
+	settings.sensors = false;
+	c.s->apply(settings);
+	c.report.clear();
+	CHECK(c.give(wire) && c.report.empty());
+}
+
 } // namespace
 
 int main()
@@ -315,5 +339,6 @@ int main()
 	clipboard();
 	terminal();
 	files();
+	sensors();
 	return finish("agent_session_test");
 }

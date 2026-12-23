@@ -22,15 +22,16 @@ namespace {
 
 constexpr std::size_t sector = 512;
 constexpr std::size_t sectors_per_cluster = 8;  // 4 KiB
-constexpr std::size_t total_sectors = 24576;    // 12 MiB: room for the agents, few enough clusters for FAT12
+constexpr std::size_t total_sectors = size / sector;  // almost 16 MiB: the most clusters FAT12 has, and not one more
 constexpr std::size_t reserved_sectors = 1;
 constexpr std::size_t fats = 2;
 constexpr std::size_t root_entries = 224;
-constexpr std::size_t sectors_per_fat = 9;
+constexpr std::size_t sectors_per_fat = 12;
 constexpr unsigned char media = 0xf8;
 constexpr std::size_t root_sectors = root_entries * 32 / sector;
 constexpr std::size_t data_sector = reserved_sectors + fats * sectors_per_fat + root_sectors;
 constexpr std::size_t data_clusters = (total_sectors - data_sector) / sectors_per_cluster;
+static_assert(data_clusters < 4085 && (data_clusters + 2) * 3 / 2 < sectors_per_fat * sector);
 constexpr std::uint16_t fat_date = (2026 - 1980) << 9 | 1 << 5 | 1;  // 2026-01-01
 constexpr unsigned char attr_archive = 0x20, attr_label = 0x08;
 constexpr const char *label = "NANOKVM    ";
@@ -46,25 +47,30 @@ const char *readme = R"(NanoKVM helper disk
 
 This disk comes from the NanoKVM's virtual USB drive. It is read-only.
 
-NanoKVM-Sensors-Setup-Windows.exe
-    The computer sensors agent for Windows. It sends this computer's
-    temperatures, voltages and fan speeds to the NanoKVM (Settings >
-    Services > Computer sensors). Double-click it: it installs the agent,
-    updates an older one, or removes it. It offers to install the PawnIO
-    driver, which processor and board sensors need.
+NanoKVM-Agent-Setup-Windows.exe
+    NanoKVM Agent for Windows. It gives the NanoKVM this computer's
+    clipboard, takes files from it, opens a terminal for it, and sends it
+    temperatures, voltages, fan speeds and load. What the NanoKVM may use is
+    chosen in its settings (Settings > Computer > NanoKVM Agent).
+    Double-click it: it installs the agent, updates an older one, or removes
+    it. It offers to install the PawnIO driver, which processor and board
+    sensors need.
     From an administrator's console instead:
-        NanoKVM-Sensors-Setup-Windows.exe install
-        NanoKVM-Sensors-Setup-Windows.exe uninstall
-        NanoKVM-Sensors-Setup-Windows.exe --help
+        NanoKVM-Agent-Setup-Windows.exe install
+        NanoKVM-Agent-Setup-Windows.exe uninstall
+        NanoKVM-Agent-Setup-Windows.exe --help
 
-NanoKVM-Sensors-Setup-Linux.sh
-    The computer sensors agent for Linux (the kernel's sensors, hwmon). As
-    root, with this disk mounted on /mnt:
-        sh /mnt/NanoKVM-Sensors-Setup-Linux.sh              ask: install,
-                                                            update or remove
-        sh /mnt/NanoKVM-Sensors-Setup-Linux.sh install
-        sh /mnt/NanoKVM-Sensors-Setup-Linux.sh uninstall
-        sh /mnt/NanoKVM-Sensors-Setup-Linux.sh --help
+NanoKVM-Agent-Setup-Linux.sh
+    The same for Linux, and the login console below. As the user of the
+    desktop, with this disk mounted on /mnt:
+        sh /mnt/NanoKVM-Agent-Setup-Linux.sh              ask what to install
+                                                          or remove
+        sh /mnt/NanoKVM-Agent-Setup-Linux.sh install
+        sh /mnt/NanoKVM-Agent-Setup-Linux.sh uninstall
+    On a computer without a desktop, as root, the sensors alone:
+        sh /mnt/NanoKVM-Agent-Setup-Linux.sh sensors install
+        sh /mnt/NanoKVM-Agent-Setup-Linux.sh sensors uninstall
+        sh /mnt/NanoKVM-Agent-Setup-Linux.sh --help
 
 NanoKVM-Serial-Console-Setup-Linux.sh
     A login console on the NanoKVM's USB serial port for a Linux computer.
@@ -288,9 +294,9 @@ std::string publish(const std::string &path, const std::string &image, bool &wri
 	return {};
 }
 
-void Composer::reconcile(bool sensors_on)
+void Composer::reconcile(bool wanted)
 {
-	if (!sensors_on) {
+	if (!wanted) {
 		built_from.clear();
 		if (::unlink(disk_file.c_str()) != 0 && errno != ENOENT)
 			log::error("helper disk: remove {}: {}", disk_file, gotext::errno_text(errno));
@@ -309,8 +315,8 @@ void Composer::reconcile(bool sensors_on)
 	std::vector<File> files = {{"README.txt", crlf}};
 	// The console helper is part of NanoKVM OS; an image without it is still better than none.
 	if (std::string script; read_file(console_script, script)) files.push_back({"NanoKVM-Serial-Console-Setup-Linux.sh", script});
-	files.push_back({"NanoKVM-Sensors-Setup-Windows.exe", agent_data});
-	if (std::string script; read_file(linux_agent, script)) files.push_back({"NanoKVM-Sensors-Setup-Linux.sh", script});
+	files.push_back({"NanoKVM-Agent-Setup-Windows.exe", agent_data});
+	if (std::string script; read_file(linux_agent, script)) files.push_back({"NanoKVM-Agent-Setup-Linux.sh", script});
 	std::string image, error;
 	if (!build(files, image, error)) {
 		log::error("helper disk: {}", error);
@@ -322,7 +328,7 @@ void Composer::reconcile(bool sensors_on)
 		log::error("helper disk: {}", e);
 		return;
 	}
-	if (written) log::info("helper disk: built with the computer sensors agent");
+	if (written) log::info("helper disk: built with NanoKVM Agent");
 	built_from = sig;
 }
 

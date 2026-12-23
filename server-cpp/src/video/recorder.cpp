@@ -49,6 +49,10 @@ constexpr auto starving_patience = 8s;
 // What the ring keeps at least, and how much it gives up or takes back at a time.
 constexpr std::size_t least_blocks = 8, step_blocks = 8;
 constexpr auto regrow_after = 60s;
+// While the crash watch reads the screen and a crash is saved, less memory is left to everything else, and for this
+// long after: the reading takes about 70 MiB for some seconds, and the ring would give up what is about to be saved.
+constexpr std::int64_t busy_reserve_kib = 16 * 1024;
+constexpr auto busy_after = 10s;
 // A download without progress for this long ends.
 constexpr auto download_patience = 60s;
 constexpr std::size_t download_window = 1u << 20, download_piece = 128u << 10;
@@ -115,7 +119,7 @@ struct Recorder : Subscriber {
 	std::unique_ptr<ClipStore> store;
 	Codec codec = Codec::h265;
 	std::string error;
-	Clock::time_point signal_at{}, picture_at{}, shrunk_at{}, key_asked{};
+	Clock::time_point signal_at{}, picture_at{}, shrunk_at{}, key_asked{}, busy_until{};
 	std::vector<std::weak_ptr<Download>> downloads;
 	std::shared_ptr<Save> save;           // the crash being saved
 	std::vector<saved::Recording> saved;  // on the card, as last read
@@ -397,9 +401,11 @@ void Recorder::check()
 	else if (signal && !videogate::working()) join();
 	if (!store) return;
 
+	if (videogate::working() || save) busy_until = now + busy_after;
 	auto available = meminfo_kib("MemAvailable");
+	auto least = now < busy_until ? busy_reserve_kib : reserve_kib;
 	bool starving = subscribed && vision::hdmi_signal_active() && now - picture_at > starving_patience;
-	if (((available >= 0 && available < reserve_kib) || starving) && store->allocated() > least_blocks) {
+	if (((available >= 0 && available < least) || starving) && store->allocated() > least_blocks) {
 		auto size = std::max(least_blocks, store->allocated() - std::min(store->allocated(), step_blocks));
 		if (now - shrunk_at > regrow_after)
 			log::info("recorder: {}; the recording is cut to {} MiB", starving ? "the encoder gets no memory" : "the device is short of memory", size);
@@ -667,6 +673,8 @@ std::string save_crash(std::string_view message, Clock::time_point since)
 			if (all[i].samples > 0 && all[i].end_us > at - saved_before_us && all[i].start_us < at + saved_after_us) gops.push_back(all[i]);
 		const auto *clip = recorder.store->clip(id);
 		if (gops.empty() || !clip) continue;
+		// Recorded again after the screen was read: the crash is in the file before.
+		if (!save->files.empty() && gops.front().start_us > at) break;
 		if (auto file = make_file(clip->format, std::move(gops))) save->files.push_back(std::move(*file));
 	}
 	if (save->files.empty()) {
@@ -680,6 +688,7 @@ std::string save_crash(std::string_view message, Clock::time_point since)
 
 void give_way()
 {
+	recorder.busy_until = Clock::now() + busy_after;
 	if (recorder.subscribed && !active_codec() && hdmi::viewer_count() == 0) recorder.leave();
 }
 

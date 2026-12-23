@@ -5,6 +5,7 @@
 # Leaves the console it was started from: its own output is to be a pipe.
 param([Parameter(Mandatory)] [string] $Setup, [switch] $NoDesktop)
 $ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue' # a progress bar needs a console
 
 Add-Type -TypeDefinition @'
 using System;

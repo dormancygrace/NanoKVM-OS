@@ -3,7 +3,8 @@ on: { push: { branches: [claude/scratch-window] } }
 permissions: { contents: write, actions: read }
 jobs:
   server:
-    runs-on: windows-2022
+    strategy: { fail-fast: false, matrix: { os: [windows-2022, windows-2025] } }
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v7
@@ -16,8 +17,18 @@ jobs:
         if: always()
         shell: pwsh
         run: |
-          $p = Start-Process "$env:RUNNER_TEMP/setup/setup.exe" 'install','--yes' -Wait -PassThru -NoNewWindow
-          "install with the driver: exit $($p.ExitCode)"
+          $o = "$env:RUNNER_TEMP/driver.txt"
+          $p = Start-Process "$env:RUNNER_TEMP/setup/setup.exe" 'install','--yes' -PassThru -NoNewWindow -RedirectStandardOutput $o
+          if (-not $p.WaitForExit(90000)) {
+            "still running after 90 s"
+            Get-Process | Where-Object { $_.MainWindowTitle -or $_.Name -match 'pawn|nanokvm|setup' } | Format-Table Id, Name, MainWindowTitle -AutoSize
+            Get-CimInstance Win32_Process | Where-Object Name -match 'pawn|nanokvm|setup' | Format-List ProcessId, ParentProcessId, CommandLine
+            Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+            $b = New-Object Drawing.Bitmap 1024, 768; [Drawing.Graphics]::FromImage($b).CopyFromScreen(0, 0, 0, 0, $b.Size)
+            mkdir "$env:RUNNER_TEMP/pictures" -Force | Out-Null; $b.Save("$env:RUNNER_TEMP/pictures/screen.png")
+            Get-Process | Where-Object Name -match 'pawn' | Stop-Process -Force; $p.WaitForExit(20000)
+          }
+          "install with the driver: exit $($p.ExitCode)"; Get-Content $o
           Start-Sleep 5
           Get-CimInstance Win32_SystemDriver | Where-Object Name -match 'pawn' | Format-List Name, State, Status, PathName
           Get-ScheduledTask 'NanoKVM*' | Format-Table TaskName, State

@@ -111,7 +111,21 @@ nothing depends on timing.
 package and a network-breaking one. `NKOS_SU_APK_OPTS` points `start` at it. `tests/manifest.sh` hashes the
 whole root, for byte-exact comparisons.
 
-@@VM@@
+Results on 23 December 2026 in QEMU (x86, F2FS root, FAT `/boot`, a hardware watchdog, `nkos-update` from this tree and
+small test packages). The bootloader was not emulated.
+
+| Scenario | Result |
+|---|---|
+| Nothing to install | no trial |
+| Update installed | on trial, `/boot` unchanged, other updates refused |
+| Kept, then a hard reset | new version, new boot files |
+| Not kept in time | previous version |
+| A package script fails | previous version |
+| Guard killed | the watchdog resets, previous version |
+| Reset in the middle of the transaction | previous version |
+| Undone by hand | previous version |
+| Trials turned off | installed directly |
+| Update to a version without this tool | kept at once, survives a hard reset |
 
 ### On a device, the F2FS mechanism
 

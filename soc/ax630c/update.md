@@ -1,7 +1,7 @@
 # Updating NanoKVM OS on a Pro
 
 > [!WARNING]
-> I tested updates in an emulator, with power cuts, a failed start and a version that does not work. They have not run on a real Pro yet.
+> I tested an update and the return from a version that does not work in an emulator, and power cuts in a separate test. Updates have not run on a real Pro yet.
 
 An update replaces the whole system: the boot images and the root file system, always as one set. It is installed beside the running system and tried with the next restart. If the new version does not work, the device goes back to the previous one by itself.
 

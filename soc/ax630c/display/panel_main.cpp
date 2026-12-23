@@ -385,9 +385,11 @@ int panel_frame(void)
 		else if (event.kind == Event::BUTTON) menu->button(event.down, event.at);
 		else menu->touch(event.down, event.x, event.y, event.at);
 	}
+	// Showing a picture takes as long as the panel takes it: the pause
+	// between frames counts from the frame's start.
+	frame_at = taken;
 	const int next = menu->draw(canvas, known_status, taken);
 	panel_show(canvas.pixels);
-	frame_at = now_ms();
 	return next;
 }
 

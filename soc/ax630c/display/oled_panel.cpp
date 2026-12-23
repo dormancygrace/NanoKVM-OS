@@ -32,11 +32,11 @@ uint16_t *frame;
 bool first_frame = true;
 int lit = -1;
 
-// The panel's tearing-effect line, TE_CHIP's line TE_LINE (pad CDTX_L1P,
-// GPIO2_A13). The panel shows its memory line by line, framebuffer row 0
-// first, TE_SCAN_ROWS rows' worth of time to a pass, and drops this line as
-// a pass begins. Its falling edges come here with the kernel's times.
-const char te_chip[] = "TE_CHIP";
+// The panel's tearing-effect line: pad CDTX_L1P, GPIO2_A13, which no driver
+// claims. The panel shows its memory row by row, framebuffer row 0 first,
+// and holds this line high between two passes: it falls as a pass begins.
+// The falling edges come here with the kernel's times.
+const char te_chip[] = "6000000.gpio";
 constexpr unsigned te_line = 13;
 int te = -1;
 int64_t te_edge;   // the last pass began, ns of CLOCK_MONOTONIC
@@ -51,23 +51,24 @@ int64_t clock_ns(void)
 
 void te_open(void)
 {
-	for (int number = 0; number < 16 && te < 0; ++number) {
+	for (int number = 0; number < 16; ++number) {
 		char path[32];
 		snprintf(path, sizeof(path), "/dev/gpiochip%d", number);
 		const int chip = open(path, O_RDWR | O_CLOEXEC);
 		if (chip < 0) continue;
 		gpiochip_info info{};
-		gpio_v2_line_request request{};
-		request.offsets[0] = te_line;
-		request.num_lines = 1;
-		snprintf(request.consumer, sizeof(request.consumer), "panel-te");
-		request.config.flags = GPIO_V2_LINE_FLAG_INPUT | GPIO_V2_LINE_FLAG_EDGE_FALLING;
-		if (ioctl(chip, GPIO_GET_CHIPINFO_IOCTL, &info) == 0 && !strcmp(info.label, te_chip)) {
+		const bool found = ioctl(chip, GPIO_GET_CHIPINFO_IOCTL, &info) == 0 && !strcmp(info.label, te_chip);
+		if (found) {
+			gpio_v2_line_request request{};
+			request.offsets[0] = te_line;
+			request.num_lines = 1;
+			snprintf(request.consumer, sizeof(request.consumer), "panel-te");
+			request.config.flags = GPIO_V2_LINE_FLAG_INPUT | GPIO_V2_LINE_FLAG_EDGE_FALLING;
 			if (ioctl(chip, GPIO_V2_GET_LINE_IOCTL, &request) == 0) te = request.fd;
 			else perror("panel: tearing-effect line");
-			number = 16;
 		}
 		close(chip);
+		if (found) return;
 	}
 }
 
@@ -125,16 +126,18 @@ void backlight(bool on)
 // the old on the other. They do not meet if the first row's pixels reach the
 // panel after the panel's pass has gone far enough ahead not to be caught
 // up, and the last row's before the next pass comes round: a window that
-// repeats with every pass. This is how long to wait for it, from `since`
-// nanoseconds after a pass began.
+// repeats with every pass, taken here for the bus at its fastest and at its
+// slowest. This is how long to wait for it, from `since` nanoseconds after
+// a pass began.
 int64_t panel_sync_wait(int64_t since, int64_t period, int top, int rows, int columns)
 {
 	if (period < panel_sync_least || period > panel_sync_most || rows < 1 || columns < 1) return 0;
-	const int64_t scan_row = period / panel_sync_scan_rows;
-	const int64_t send_row = columns * 2 * panel_sync_byte;
-	const int64_t apart = (rows - 1) * (scan_row - send_row);
-	int64_t opens = top * scan_row + (apart > 0 ? apart : 0);
-	int64_t closes = period + top * scan_row + (apart < 0 ? apart : 0);
+	const int64_t scan_row = (period - panel_sync_blank) / int(fb_height);
+	// How far the pass gets ahead of the driver over these rows, or behind.
+	const int64_t ahead = (rows - 1) * (scan_row - columns * 2 * panel_sync_byte_least);
+	const int64_t behind = (rows - 1) * (columns * 2 * panel_sync_byte_most - scan_row);
+	int64_t opens = top * scan_row + (ahead > 0 ? ahead : 0);
+	int64_t closes = period + top * scan_row - (behind > 0 ? behind : 0);
 	// No window: the rows take a whole pass longer to send than to show.
 	if (closes <= opens) return 0;
 	const int64_t guard = closes - opens > 4 * panel_sync_guard ? panel_sync_guard : (closes - opens) / 4;
@@ -213,8 +216,10 @@ void panel_show(const uint16_t *face)
 	// Once more after the wait, in case the sleep ran past the window.
 	for (int attempt = 0; attempt < 2; ++attempt) {
 		te_read();
+		if (te < 0) break;
 		const int64_t now = clock_ns();
-		if (te < 0 || now - te_edge >= 4 * te_period) break;
+		// A line gone quiet says nothing of where the pass is now.
+		if (now - te_edge >= 4 * te_period) break;
 		const int64_t wait = panel_sync_wait(now - te_edge, te_period, first, last - first + 1, right - left + 1);
 		if (wait <= 0) break;
 		const int64_t until = now + wait;

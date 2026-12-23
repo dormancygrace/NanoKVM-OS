@@ -768,7 +768,18 @@ The mini-display belongs to the SG2002's board service, `kvm_system`, built
 from its sources with `NKOS_PANEL_FB`. In place of the 128x64 one-bit pages
 it shows colour pictures of the panel's 320x172 face (`/dev/fb0` is 172x320
 portrait, mounted turned: face pixel (x, y) is framebuffer row 319 - x,
-column y), and writes the framebuffer only where a picture changed. Display
+column y), and writes the framebuffer only where a picture changed: the
+changed rows in one `pwrite`, then `fsync`, which returns when the driver has
+sent them. So that a picture does not tear, the service starts it clear of
+the panel's own pass over its memory. The panel's tearing-effect line (pad
+CDTX_L1P, line 13 of `6000000.gpio`, claimed by no driver) is high between
+two passes and falls as one begins; on a Desk it rises every 16.56 ms and
+stays high 1.01 ms. The service takes the falling edges from the GPIO
+character device and holds a picture back until its first row reaches the
+panel after the pass has gone far enough ahead not to be caught up, and its
+last before the next pass comes round, for a bus between 52 and 80 MHz (a
+whole picture was measured at 12 to 15 ms). Without the line, or when it goes
+quiet, pictures go out at once. Display
 off and on switch the backlight. The Pro build has none of the board
 service's I2C, factory reset or Wi-Fi setup code. After boot confirmation,
 `nkos-display` takes over the panel and runs the service.

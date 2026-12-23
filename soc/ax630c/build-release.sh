@@ -40,6 +40,7 @@ key=$out/boot/sdk/tools/imgsign/private.pem
 "$here/build-uboot.sh" -o "$out/uboot" -k "$key"
 "$here/build-kernel.sh" -o "$out/kernel" -s "$out/sysroot" -k "$key"
 "$here/build-server.sh" -o "$out/server"
+"$here/build-rustdesk.sh" "$out/server"
 "$here/build-rootfs.sh" -o "$out/rootfs" -s "$out/sysroot" -m "$out/kernel/modules" -v "$out/server"
 bash "$here/tools/check-image.sh" "$out/rootfs/rootfs.img" "$out/server" > "$out/image-packages.txt"
 "$here/build-slot-b.sh" "$out/bundle" "$out/boot" "$out/uboot" "$out/kernel" "$out/rootfs"

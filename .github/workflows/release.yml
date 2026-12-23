@@ -240,6 +240,15 @@ jobs:
           ! sysctl -n kernel.apparmor_restrict_unprivileged_userns > /dev/null 2>&1 ||
             sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
 
+      # rustup reads addons/rustdesk/rust-toolchain.toml.
+      - name: Rust
+        if: steps.version.outputs.skip != 'true' && env.BUILD_PRO_INSTALLER == 'true'
+        run: |
+          if ! command -v rustup > /dev/null; then
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none
+            echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          fi
+
       - name: Build the NanoKVM Pro installers
         if: steps.version.outputs.skip != 'true' && env.BUILD_PRO_INSTALLER == 'true'
         env:

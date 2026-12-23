@@ -24,6 +24,7 @@ present() {
 # What cannot be installed with the repositories in reach is given up.
 restore() {
     delay=10 tries=0
+    services
     while :; do
         left=
         ! apk --wait 300 update || tries=$((tries + 1))
@@ -35,11 +36,15 @@ restore() {
         delay=$((delay < 900 ? delay * 2 : 1800))
     done
     [ -z "$left" ] || echo "Not available any more:$left"
+    services
+    touch "$done"
+}
+
+services() {
     for s in $(sed -n 's/^service //p' "$list"); do
         [ -x "/etc/init.d/${s##*/}" ] && [ ! -L "/etc/runlevels/$s" ] || continue
         rc-update add "${s##*/}" "${s%/*}" && rc-service "${s##*/}" start
     done
-    touch "$done"
 }
 
 start() {

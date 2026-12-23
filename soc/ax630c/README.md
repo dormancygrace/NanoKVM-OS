@@ -738,6 +738,14 @@ address prefix comes from a hash of eth0's MAC address where the SG2002
 hashes the chip UID. The image also carries `nkos-torrent`, the server's
 BitTorrent helper for disk images.
 
+The image has the base set of the SG2002. `build-rootfs.sh` reads the Alpine
+packages from the recipes of `nanokvm-release` and `nanokvm-base`, and stops
+at a new NanoKVM package until it knows what the Pro does for it. OpenSSL with
+its command and zlib-ng are built here for these cores. `build-rustdesk.sh`
+builds RustDesk from `addons/rustdesk`. The agents for the managed computer
+come from the SG2002's published package. LLDP, SNMP, UPS, OpenVPN and
+RustDesk stay off until you turn them on.
+
 The device's settings outlive an image install: `nkos-state`, first in the
 boot runlevel, keeps them in `/media/stock/nkos/state` (mode 0700) on the
 stock system's partition. The directories the server and the scripts write

@@ -8,6 +8,7 @@ played here. After each cut the device must start a whole set of boot images
 with the modules of its kernel, and end with one set in both slots.
 """
 from concurrent.futures import ProcessPoolExecutor
+import hashlib
 import importlib.util
 import os
 from pathlib import Path
@@ -20,7 +21,7 @@ spec = importlib.util.spec_from_file_location('migration', Path(__file__).with_n
 migration = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(migration)
 HERE, BUSYBOX = migration.HERE, migration.BUSYBOX
-APPLETS = 'awk cat cmp cp cut dd flock head mkdir mv rm sed seq stat sync'
+APPLETS = 'awk cat cmp cp cut dd flock head mkdir mv od rm sed seq sha256sum stat sync tail tr'
 PARTS = {'atf': 3, 'uboot': 5, 'optee': 10, 'dtb': 12, 'kernel': 14}
 WRAPPER = migration.WRAPPER.replace('dd*of=*|', 'dd*of=*|cp*|mv*|rm*|')
 # The register is a file: the slot that runs, and "+" once it is confirmed.
@@ -28,7 +29,7 @@ WRAPPER = migration.WRAPPER.replace('dd*of=*|', 'dd*of=*|cp*|mv*|rm*|')
 STUBS = {
     'nkos-boot-ok': 'case ${1:-} in --slot) cut -c1 {t}/reg ;; --try-b) echo B+t > {t}/reg ;; --tried) grep -q t {t}/reg ;;'
                     ' *) sed -i "s/^\\(.\\)+*/\\1+/" {t}/reg ;; esac',
-    'nkos-optee': 'cat "$1" > "$3"', 'uname': 'cat {t}/running',
+    'nkos-optee': 'set -C; tail -c +69 "$1" > "$3"', 'uname': 'cat {t}/running',
     'netstat': '[ ! -e {t}/healthy ] || echo "tcp 0 0 :::80 :::* LISTEN 7/NanoKVM-Server"',
     'ip': '[ ! -e {t}/healthy ] || echo default', 'sleep': '', 'reboot': 'echo > {t}/reboot',
 }
@@ -82,7 +83,10 @@ class Device:
         shutil.rmtree(payload)
         self.modules('payload/modules', version)
         for name in PARTS:
-            (payload / (name + ('.template' if name == 'optee' else '.img'))).write_bytes(self.image(name, version))
+            image = self.image(name, version)
+            template = bytes(36) + hashlib.sha256(image).digest() + image
+            (payload / (name + ('.template' if name == 'optee' else '.img'))).write_bytes(
+                template if name == 'optee' else image)
         (payload / 'kernel.release').write_text(version + '\n')
 
     def run(self, *command, cut=0):

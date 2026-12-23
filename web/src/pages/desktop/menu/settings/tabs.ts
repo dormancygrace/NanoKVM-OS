@@ -23,7 +23,7 @@ const settingsSets: Record<string, readonly string[]> = {
   video: ['video-general', 'video-watermark'],
   usb: ['usb-composition', 'usb-identity'],
   kvmswitch: ['kvmswitch-connection', 'kvmswitch-channels'],
-  'system-access': ['system-users', 'system-security'],
+  'system-access': ['system-users', 'system-sign-in', 'system-security'],
   'system-upkeep': ['system-updates', 'software-packages'],
   'system-health': ['system-diagnostics', 'system-events']
 };

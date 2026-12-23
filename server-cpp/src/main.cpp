@@ -225,6 +225,7 @@ int main(int argc, char **argv)
 
 	system::journal::watch_changes(router);
 	auth::add_routes(router);
+	auth::add_external_routes(router);
 	video::add_routes(router);
 	vnc::add_routes(router);
 	input::ws::add_routes(router);

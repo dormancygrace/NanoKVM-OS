@@ -299,6 +299,37 @@ const settings: Record<string, object> = {
     problemAddress: '',
     viewers: []
   },
+  '/api/auth/external': {
+    ldap: {
+      enabled: false,
+      server: '',
+      port: 636,
+      security: 'ldaps',
+      ca: '',
+      skipVerify: false,
+      bindDn: '',
+      bindPasswordSet: false,
+      baseDn: '',
+      userFilter: '(uid={username})',
+      groupAttribute: 'memberOf',
+      groupBase: '',
+      groupFilter: '',
+      roles: { admin: [], user: [], viewer: [], otherwise: '' }
+    },
+    oidc: {
+      enabled: false,
+      name: '',
+      issuer: '',
+      clientId: '',
+      clientSecretSet: false,
+      ca: '',
+      scopes: 'openid profile email',
+      usernameClaim: 'preferred_username',
+      groupsClaim: 'groups',
+      roles: { admin: [], user: [], viewer: [], otherwise: '' }
+    },
+    redirectUri: 'https://nanokvm.local/api/auth/oidc/callback'
+  },
   '/api/camera': { present: false, enabled: false, devices: [] },
   '/api/extensions/acme/status': service,
   '/api/extensions/vpn/versions': {},

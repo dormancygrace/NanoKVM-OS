@@ -12,6 +12,7 @@
 #include <cstring>
 #include <ctime>
 #include <regex>
+#include <strings.h>
 #include <sys/stat.h>
 
 namespace nkos::auth {
@@ -115,6 +116,11 @@ std::optional<std::string> validate(int version, std::vector<User> &users)
 	return std::nullopt;
 }
 
+bool same_name(const std::string &a, const std::string &b)
+{
+	return a.size() == b.size() && strcasecmp(a.c_str(), b.c_str()) == 0;
+}
+
 std::uint64_t new_token_version()
 {
 	for (;;) {
@@ -154,6 +160,12 @@ std::int64_t now_ns()
 }
 
 } // namespace
+
+std::string User::origin() const
+{
+	if (password_hash == ldap_mark) return "ldap";
+	return password_hash.starts_with(oidc_mark) ? "oidc" : "";
+}
 
 std::optional<std::string> validate_username(const std::string &username)
 {
@@ -377,6 +389,8 @@ std::optional<User> Store::update(const std::string &actor, const std::string &u
 	int i = index_of(db->users, username);
 	if (i < 0) return error = errors::user_not_found, std::nullopt;
 	User user = db->users[static_cast<size_t>(i)];
+	if (!user.origin().empty() && ((patch.username && *patch.username != username) || (patch.role && *patch.role != user.role)))
+		return error = errors::external_account, std::nullopt;
 	if (patch.username) {
 		if (auto e = validate_username(*patch.username)) return error = *e, std::nullopt;
 		if (*patch.username != username && index_of(db->users, *patch.username) >= 0) return error = errors::user_exists, std::nullopt;
@@ -426,6 +440,7 @@ std::optional<User> Store::set_password(const std::string &username, const std::
 	if (!db) return std::nullopt;
 	int i = index_of(db->users, username);
 	if (i < 0) return error = errors::user_not_found, std::nullopt;
+	if (!db->users[static_cast<size_t>(i)].origin().empty()) return error = errors::external_account, std::nullopt;
 	if (expect)
 		if (auto e = expect(db->users[static_cast<size_t>(i)])) return error = *e, std::nullopt;
 	Database previous = *db;
@@ -452,6 +467,41 @@ std::optional<User> Store::revoke(const std::string &username, std::string &erro
 		save = true;
 		return std::nullopt;
 	}, error);
+}
+
+std::optional<User> Store::sign_in_external(const std::string &username, const std::string &mark, const std::string &role,
+                                            bool &role_changed, std::string &error)
+{
+	role_changed = false;
+	if (auto e = validate_username(username)) return error = *e, std::nullopt;
+	if (!valid_role(role)) return error = "invalid role", std::nullopt;
+	std::lock_guard lock(mutex_);
+	auto db = load(true, error);
+	if (!db) return std::nullopt;
+	User *found = nullptr;
+	if (mark != ldap_mark)
+		for (auto &u : db->users)
+			if (u.password_hash == mark) found = &u;
+	for (auto &u : db->users) {
+		if (found) break;
+		if (!same_name(u.username, username)) continue;
+		if (u.password_hash != mark) return error = errors::name_taken, std::nullopt;
+		found = &u;
+	}
+	if (!found) {
+		db->users.push_back(User{username, mark, role, true, new_token_version(), false, false, std::nullopt});
+		if (!save(*db, error)) return std::nullopt;
+		return db->users.back();
+	}
+	if (!found->enabled) return error = errors::account_disabled, std::nullopt;
+	if (found->role == role) return *found;
+	User user = *found;
+	user.role = role;
+	user.token_version++;
+	*found = user;
+	if (!save(*db, error)) return std::nullopt;
+	role_changed = true;
+	return user;
 }
 
 std::optional<User> Store::modify(const std::string &username,

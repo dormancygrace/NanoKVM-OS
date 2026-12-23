@@ -1,0 +1,198 @@
+#!/busybox sh
+# The rescue system: network and a small web page in the initramfs of boot.sd,
+# for a device whose main system does not start (docs/RESCUE.md). It uses
+# nothing from the root partition, which may be damaged or missing.
+#   rescue start REASON   /init runs this as process 1
+#   rescue job NAME       a repair, for the web page (www/cgi-bin/api)
+export PATH=/
+disk=/dev/mmcblk0
+root=${disk}p2
+run=/run/rescue
+IDLE=900        # seconds without a visitor before the main system gets another chance
+
+now() { cut -d . -f 1 /proc/uptime; }
+mount_root() { mount -t f2fs -o "$1" "$root" /realroot 2> /dev/null; }
+boot_rw() { mount -o remount,rw /boot; }
+boot_ro() { sync; mount -o remount,ro /boot; }
+board() { tr -d '\000' < /sys/firmware/devicetree/base/sipeed,board-revision; }
+
+# What the page shows about the card.
+probe() {
+	system=bad settings=0
+	if mount_root ro,norecovery; then
+		[ ! -L /realroot/sbin/init ] && [ ! -e /realroot/sbin/init ] || system=ok
+		[ ! -d /realroot/etc/nkos ] || settings=1
+		umount /realroot
+	fi
+	previous=0
+	[ ! -s /boot/boot.prev ] || previous=1
+	printf 'reason=%s\nboard=%s\nkernel=%s\nsystem=%s\nprevious=%s\nsettings=%s\n' \
+		"$(cat "$run/reason")" "$(board)" "$(uname -r)" "$system" "$previous" "$settings" > "$run/state.new"
+	mv "$run/state.new" "$run/state"
+}
+
+# The page asks for root's password (the device owner's web password). A root
+# partition that cannot be read has none to compare with: then the page is open.
+password() {
+	mount_root ro,norecovery || return 0
+	hash=$(sed -n 's/^root:\([^:]*\):.*/\1/p' /realroot/etc/shadow)
+	umount /realroot
+	case "$hash" in
+		'$'[0-9]*) ;;
+		*) hash=$(dd if=/dev/urandom bs=24 count=1 2> /dev/null | sha256sum | cut -c 1-48) ;; # no password login
+	esac
+	printf '/:root:%s\n' "$hash"
+}
+
+# The address and name the main system used last (nanokvm-boot-ok), so that a
+# DHCP server gives the same IP address.
+network() {
+	mac=$(sed -n 's/^mac=\([0-9a-f:]\{17\}\)$/\1/p' /boot/rescue.net 2> /dev/null)
+	name=$(sed -n 's/^hostname=\([A-Za-z0-9.-]*\)$/\1/p' /boot/rescue.net 2> /dev/null)
+	[ -z "$mac" ] || ip link set dev eth0 address "$mac"
+	ip link set dev lo up
+	ip link set dev eth0 up
+	# "address/prefix gateway" lines (kvmapp/system/init.d/ethernet).
+	fixed=
+	while read -r address gateway rest; do
+		case "$address" in [0-9]*.*.*.*/[0-9]*) ;; [0-9]*.*.*.*) address=$address/16 ;; *) continue ;; esac
+		ip address add "$address" dev eth0 || continue
+		fixed=1
+		case "$gateway" in [0-9]*.*.*.*) ip route add default via "$gateway" ;; esac
+	done 2> /dev/null < /boot/eth.nodhcp
+	[ -n "$fixed" ] || udhcpc -i eth0 -b -t 5 -T 2 -A 10 -s /rescue/udhcpc ${name:+-x "hostname:$name"} > /dev/null 2>&1
+}
+
+# Back to the main system, with the count of failed starts cleared.
+leave() {
+	if mount_root rw; then
+		rm -f /realroot/var/lib/nkos-boot/tries
+		umount /realroot
+	fi
+	sync
+	reboot -f
+}
+
+start() {
+	mkdir -p "$run" /etc /realroot
+	echo "$1" > "$run/reason"
+	watchdog -T 30 -t 5 /dev/watchdog0
+	mountpoint -q /boot || mount -o ro "${disk}p1" /boot
+	# An empty /boot/rescue asks for the rescue system once.
+	if [ -e /boot/rescue ]; then boot_rw && rm -f /boot/rescue; boot_ro; fi
+	password > /etc/httpd.conf
+	probe
+	now > "$run/seen"
+	network
+	httpd -p 80 -h /rescue/www -c /etc/httpd.conf
+	printf '\nNanoKVM OS rescue system: %s\n' "$1" > /dev/console
+	ip -4 address show dev eth0 | sed -n 's/^ *inet \([^/]*\).*/Open http:\/\/\1/p' > /dev/console
+	setsid sh < /dev/console > /dev/console 2>&1 &
+	while sleep 5; do
+		[ -e "$run/job" ] || [ $(($(now) - $(cat "$run/seen"))) -lt "$IDLE" ] && continue
+		# Without a main system another start would only end here again.
+		! grep -qx system=ok "$run/state" || leave
+		now > "$run/seen"
+	done
+}
+
+# ---- Repairs ----
+
+# fsck.f2fs reports a repair in its exit status; the mount decides.
+do_check() {
+	fsck.f2fs -f -y "$root"
+	mount_root rw || { echo 'The system partition still cannot be mounted.'; return 1; }
+	umount /realroot
+}
+
+# Swaps boot.sd and boot.prev. U-Boot starts boot.prev while boot.sd is missing, so a power loss is harmless.
+do_previous() {
+	[ -s /boot/boot.prev ] || { echo 'There is no previous kernel.'; return 1; }
+	boot_rw || return 1
+	rm -f /boot/boot.arm /boot/boot.swap /boot/boot.swap.sha256
+	result=0
+	for suffix in '' .sha256; do
+		[ ! -e "/boot/boot.sd$suffix" ] || mv "/boot/boot.sd$suffix" "/boot/boot.swap$suffix" || result=1
+		sync
+		[ ! -e "/boot/boot.prev$suffix" ] || mv "/boot/boot.prev$suffix" "/boot/boot.sd$suffix" || result=1
+		sync
+		[ ! -e "/boot/boot.swap$suffix" ] || mv "/boot/boot.swap$suffix" "/boot/boot.prev$suffix" || result=1
+	done
+	boot_ro
+	return "$result"
+}
+
+# The main system starts with default settings and then removes nkos.old. The network files on /boot stay.
+do_reset() {
+	mount_root rw || return 1
+	result=1
+	if [ -d /realroot/etc/nkos ]; then
+		rm -rf /realroot/etc/nkos.old
+		mv /realroot/etc/nkos /realroot/etc/nkos.old && result=0
+	fi
+	umount /realroot && sync || result=1
+	return "$result"
+}
+
+# The SD card image (SD-NanoKVM-OS-*.img.zip) on standard input: its root
+# partition replaces the one on the card, and the packages in it write /boot.
+# The data partition stays. The first MiB is written last, so a root that is
+# not complete never mounts.
+do_reinstall() {
+	[ "$(cat "/sys/class/block/${root#/dev/}/size")" -ge 1572864 ] || { echo 'The system partition is too small.'; return 1; }
+	rm -f "$run/unzip"
+	{ unzip -p -; echo "$?" > "$run/unzip"; } | write_root || { cat > /dev/null; return 1; }
+	[ "$(cat "$run/unzip")" = 0 ] || { echo 'The file is damaged or incomplete.'; return 1; }
+	dd if="$run/first" of="$root" bs=1M conv=notrunc,fsync || return 1
+	rm -f "$run/first"
+	mount_root rw || { echo 'The new system cannot be mounted.'; return 1; }
+	boot_rw && mount -o bind /boot /realroot/boot && mount -t proc proc /realroot/proc &&
+		mount -t sysfs sysfs /realroot/sys && mount -t devtmpfs devtmpfs /realroot/dev &&
+		mount -t tmpfs tmpfs /realroot/run
+	result=$?
+	# activate-kernel makes the boot image for this board; one not selected yet keeps the image that selects it.
+	if [ "$result" = 0 ] && [ "$(board)" != detect ]; then
+		chroot /realroot /usr/libexec/nanokvm/activate-bootloader && chroot /realroot /usr/libexec/nanokvm/activate-kernel
+		result=$?
+	fi
+	for dir in run dev sys proc boot; do umount "/realroot/$dir"; done
+	umount /realroot
+	boot_ro
+	return "$result"
+}
+
+# The layout is fixed (soc/sg2002/scripts/build-alpine-sd-image.py): 4 MiB, a 64 MiB boot and a 768 MiB root partition.
+write_root() {
+	dd bs=1M count=1 iflag=fullblock of="$run/first" || return 1
+	dd if="$run/first" bs=2 skip=223 count=16 of="$run/table"
+	printf '\000\376\377\377\014\376\377\377\000\040\000\000\000\000\002\000\000\376\377\377\203\376\377\377\000\040\002\000\000\000\030\000' |
+		cmp - "$run/table" || { echo 'This is not a NanoKVM OS image for this device.'; return 1; }
+	dd bs=1M count=67 iflag=fullblock of=/dev/null &&
+		dd bs=1M count=1 iflag=fullblock of="$run/first" || return 1
+	dd if="$run/first" bs=4 skip=256 count=1 of="$run/magic"
+	printf '\020\040\365\362' | cmp - "$run/magic" || { echo 'The image has no system partition.'; return 1; }
+	dd if=/dev/zero of="$root" bs=1M count=1 conv=notrunc,fsync || return 1
+	dd bs=1M seek=1 iflag=fullblock of="$root" conv=notrunc,fsync 2> "$run/dd" || { cat "$run/dd"; return 1; }
+	grep -q '^767+0 records out' "$run/dd" || { echo 'The image is incomplete.'; return 1; }
+}
+
+# One repair at a time. $run/result has the last one and its exit status.
+job() {
+	mkdir "$run/job" 2> /dev/null || return 16
+	rm -f "$run/result"
+	echo "$1" > "$run/job/name"
+	("do_$1") > "$run/log" 2>&1
+	result=$?
+	probe
+	printf 'done=%s\nstatus=%s\n' "$1" "$result" > "$run/result"
+	now > "$run/seen"
+	rm -r "$run/job"
+	return "$result"
+}
+
+case "$1" in
+	start) start "$2" ;;
+	leave) leave ;;
+	job) case "$2" in check | previous | reset | reinstall) job "$2" ;; *) exit 2 ;; esac ;;
+	*) exit 2 ;;
+esac

@@ -1,0 +1,60 @@
+#!/sbin/openrc-run
+# shellcheck shell=sh disable=SC2034,SC3043
+description="Record that the system started"
+
+# The initramfs of boot.sd counts starts in $NANOKVM_BOOT_STATE/tries and
+# opens the rescue system at the fourth that did not get here
+# (docs/RESCUE.md). A start counts as good once the server is up, or when the
+# system is shut down in order.
+: "${NANOKVM_BOOT_STATE:=/var/lib/nkos-boot}"
+: "${NANOKVM_RESCUE_NET:=/boot/rescue.net}"
+
+depend() {
+    need localmount
+    use net nanokvm-app
+    after nanokvm-app nanokvm-network
+}
+
+started() {
+    rm -f "$NANOKVM_BOOT_STATE/tries"
+    sync -f "$NANOKVM_BOOT_STATE"
+}
+
+# The rescue system cannot read the root partition when it is damaged, so
+# the address and name for its network are kept on /boot.
+save_network() {
+    local want
+    mountpoint -q "${NANOKVM_RESCUE_NET%/*}" || return 0
+    want="mac=$(cat /sys/class/net/eth0/address)
+hostname=$(cat /etc/hostname)"
+    [ "$want" != "$(cat "$NANOKVM_RESCUE_NET" 2> /dev/null)" ] || return 0
+    printf '%s\n' "$want" > "$NANOKVM_RESCUE_NET.new" && mv "$NANOKVM_RESCUE_NET.new" "$NANOKVM_RESCUE_NET" &&
+        sync -f "$NANOKVM_RESCUE_NET"
+}
+
+watch() {
+    local up=0
+    # In a row: a server that its supervisor keeps restarting answers now and then.
+    while [ "$up" -lt 5 ]; do
+        if /usr/libexec/nanokvm/server-up; then up=$((up + 1)); else up=0; fi
+        sleep 2
+    done
+    started
+    save_network
+}
+
+start() {
+    ebegin "Waiting for the server in the background"
+    mkdir -p "$NANOKVM_BOOT_STATE" /run/nanokvm
+    (watch) < /dev/null > /dev/null 2>&1 &
+    echo $! > /run/nanokvm/boot-ok.pid
+    eend 0
+}
+
+stop() {
+    local pid
+    pid=$(cat /run/nanokvm/boot-ok.pid 2> /dev/null)
+    case "$(tr '\0' ' ' < "/proc/$pid/cmdline" 2> /dev/null)" in *nanokvm-boot-ok*) kill "$pid" 2> /dev/null ;; esac
+    started
+    return 0
+}

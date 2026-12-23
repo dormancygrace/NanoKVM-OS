@@ -10,6 +10,7 @@ The installation guides cover NanoKVM Lite, Cube and PCIe (SG2002). [NanoKVM Pro
 - [Software packages](SOFTWARE-PACKAGE-UPDATES.md): package indexes and packages released on their own
 - [Settings backup, migration and factory reset](SETTINGS-RECOVERY.md)
 - [Boot chain, console and recovery](BOOT.md)
+- [Rescue system](RESCUE.md)
 - [Release naming](RELEASE-NAMING.md)
 
 ## Video and accelerators

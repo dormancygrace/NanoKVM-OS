@@ -7,6 +7,14 @@ dir /dev 755 0 0
 dir /proc 755 0 0
 dir /sys 755 0 0
 file /init @BOOT@/init 755 0 0
+# The rescue system (docs/RESCUE.md).
+dir /rescue 755 0 0
+dir /rescue/www 755 0 0
+dir /rescue/www/cgi-bin 755 0 0
+file /rescue/rescue @BOOT@/rescue/rescue 755 0 0
+file /rescue/udhcpc @BOOT@/rescue/udhcpc 755 0 0
+file /rescue/www/index.html @BOOT@/rescue/index.html 644 0 0
+file /rescue/www/cgi-bin/api @BOOT@/rescue/api 755 0 0
 # Both programs are static (platform/build.sh checks): no /lib.
 file /busybox @TARGET@/bin/busybox 755 0 0
 file /fsck.f2fs @TARGET@/usr/sbin/fsck.f2fs 755 0 0
@@ -24,3 +32,23 @@ slink /sync busybox 777 0 0
 slink /true busybox 777 0 0
 slink /umount busybox 777 0 0
 slink /wc busybox 777 0 0
+slink /chroot busybox 777 0 0
+slink /cmp busybox 777 0 0
+slink /cut busybox 777 0 0
+slink /dd busybox 777 0 0
+slink /head busybox 777 0 0
+slink /httpd busybox 777 0 0
+slink /ip busybox 777 0 0
+slink /mountpoint busybox 777 0 0
+slink /mv busybox 777 0 0
+slink /reboot busybox 777 0 0
+slink /rm busybox 777 0 0
+slink /sed busybox 777 0 0
+slink /setsid busybox 777 0 0
+slink /sha256sum busybox 777 0 0
+slink /tail busybox 777 0 0
+slink /tr busybox 777 0 0
+slink /udhcpc busybox 777 0 0
+slink /uname busybox 777 0 0
+slink /unzip busybox 777 0 0
+slink /watchdog busybox 777 0 0

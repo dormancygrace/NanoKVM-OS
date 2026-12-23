@@ -1,0 +1,32 @@
+#!/busybox sh
+# The web page's requests: GET is the state, POST starts what the query names.
+export PATH=/
+run=/run/rescue
+reply() { printf 'Status: %s\r\nContent-Type: text/plain; charset=utf-8\r\nCache-Control: no-store\r\n\r\n' "$1"; }
+
+cut -d . -f 1 /proc/uptime > "$run/seen"
+if [ "$REQUEST_METHOD" != POST ]; then
+	reply '200 OK'
+	cat "$run/state" "$run/result" 2> /dev/null
+	[ ! -e "$run/job" ] || echo "job=$(cat "$run/job/name")"
+	echo
+	tail -c 6000 "$run/log" 2> /dev/null | tr -d '\000'
+	exit
+fi
+# Another site cannot send this header with the browser's saved password.
+[ "$HTTP_X_RESCUE" = 1 ] || { reply '403 Forbidden'; exit; }
+[ ! -e "$run/job" ] || { reply '409 Conflict'; exit; }
+case "$QUERY_STRING" in
+	check | previous | reset)
+		setsid /rescue/rescue job "$QUERY_STRING" < /dev/null > /dev/null 2>&1 &
+		reply '202 Accepted'
+		;;
+	reinstall)
+		if head -c "$CONTENT_LENGTH" | /rescue/rescue job reinstall > /dev/null 2>&1; then reply '200 OK'; else reply '500 Internal Server Error'; fi
+		;;
+	restart)
+		{ sleep 1; /rescue/rescue leave; } < /dev/null > /dev/null 2>&1 &
+		reply '202 Accepted'
+		;;
+	*) reply '400 Bad Request' ;;
+esac

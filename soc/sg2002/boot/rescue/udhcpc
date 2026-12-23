@@ -1,0 +1,14 @@
+#!/busybox sh
+# The DHCP client's events in the rescue system. Without a DHCP server eth0
+# gets the address the main system falls back to (kvmapp/system/init.d/ethernet).
+export PATH=/
+case "$1" in
+	bound | renew)
+		ip address flush dev "$interface"
+		ip address add "$ip/${mask:-24}" dev "$interface"
+		[ -z "$router" ] || ip route add default via "${router%% *}"
+		;;
+	leasefail)
+		ip -4 address show dev "$interface" | grep -q inet || ip address add 192.168.90.1/22 dev "$interface"
+		;;
+esac

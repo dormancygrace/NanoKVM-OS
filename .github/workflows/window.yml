@@ -1,22 +1,42 @@
-name: Scratch window pictures
+name: Scratch Windows Server 2022
 on: { push: { branches: [claude/scratch-window] } }
-permissions: { contents: write }
+permissions: { contents: write, actions: read }
 jobs:
-  pictures:
-    runs-on: windows-latest
-    timeout-minutes: 15
+  server:
+    runs-on: windows-2022
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v7
-        with: { persist-credentials: true }
-      - run: dotnet build nanokvm-sensors.csproj -c Release -o out
+        with: { ref: claude/computer-agent, persist-credentials: true }
       - shell: pwsh
+        run: Get-ComputerInfo OsName, OsVersion, OsBuildNumber, WindowsInstallationType | Format-List; (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\NET Framework Setup\NDP\v4\Full').Version
+      - uses: actions/download-artifact@v8
+        with: { name: windows-setup, path: '${{ runner.temp }}/setup', run-id: 51419573386, github-token: '${{ github.token }}' }
+      - name: Setup
+        shell: pwsh
+        run: addons/host-sensors/windows/test.ps1 "$env:RUNNER_TEMP/setup/setup.exe" "$env:RUNNER_TEMP/pictures"
+      - name: Driver
+        if: always()
+        shell: pwsh
         run: |
-          $p = Start-Process out/nanokvm-sensors.exe 'setup','--pictures',"$env:RUNNER_TEMP/pictures" -Wait -PassThru -NoNewWindow
-          if ($p.ExitCode) { exit $p.ExitCode }
-      - shell: bash
+          $p = Start-Process "$env:RUNNER_TEMP/setup/setup.exe" 'install' -Wait -PassThru -NoNewWindow
+          "install with the driver: exit $($p.ExitCode)"
+          Start-Sleep 5
+          sc.exe query PawnIO
+          Get-CimInstance Win32_SystemDriver | Where-Object Name -match 'pawn' | Format-List Name, State, Status, PathName
+          Get-ScheduledTask 'NanoKVM*' | Format-Table TaskName, State
+          Get-WinEvent -LogName System -MaxEvents 200 | Where-Object Message -match 'pawn' | Select-Object -First 5 | Format-List TimeCreated, Message
+          $p = Start-Process "$env:RUNNER_TEMP/setup/setup.exe" 'uninstall' -Wait -PassThru -NoNewWindow
+      - name: Agent tests
+        if: always()
+        shell: bash
+        working-directory: addons/host-sensors/agent
+        run: ./prepare.sh && cargo test --locked
+      - if: always()
+        shell: bash
         run: |
           cp -r "$RUNNER_TEMP/pictures" pictures
-          git checkout -q --orphan pictures && git rm -rqf --cached . 
+          git checkout -q --orphan pictures && git rm -rqf --cached .
           git add -f pictures
-          git -c user.name=Claude -c user.email=noreply@anthropic.com commit -qm "Scratch: pictures"
+          git -c user.name=Claude -c user.email=noreply@anthropic.com commit -qm "Scratch: pictures of Server 2022"
           git push -qf origin HEAD:refs/heads/claude/scratch-window-pictures

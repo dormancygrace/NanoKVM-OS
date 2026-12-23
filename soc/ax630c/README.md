@@ -817,9 +817,13 @@ switched-off display.
 
 The board service reads the knob as `REL_X` and `KEY_ENTER`. It times a
 press by the input device's own timestamps, set to `CLOCK_MONOTONIC`, and
-not by when it reads them. A hold counts only while the device reports the
-button down and nothing of it is unread, so a release that arrives late
-cannot complete a hold. A press whose time cannot be told does nothing. For the
+not by when it reads them. The knob and its button are two devices: what
+is read from them is put in the order it happened before the menu gets it,
+a round at a time, so a press never overtakes the turn before it. A hold
+counts only while the device reports the button down and nothing of it is
+unread or waiting, so a release that arrives late cannot complete a hold.
+An event that is lost, or whose time cannot be told, lets go of what is
+held and nothing read with it counts. For the
 Desk Hynitron CST8xxT at I²C7 address 0x15, the driver uses GPIO 79 for
 interrupts and GPIO 78 for reset. Opening the input device activates
 the interrupt and closing it holds the controller in reset. The

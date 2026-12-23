@@ -16,6 +16,9 @@ void panel_start(bool (*held)(void));
 // decides what a press does.
 void panel_knob(int steps, uint64_t at);
 void panel_button(bool down, uint64_t at);
+// What is passed between panel_batch(true) and panel_batch(false) reaches
+// the display together, or not at all if the queue has no room for it.
+void panel_batch(bool open);
 // The input was lost: the knob was switched off, went away or dropped
 // events. What was held is let go without acting.
 void panel_cancel(void);

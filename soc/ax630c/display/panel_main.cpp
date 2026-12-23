@@ -41,6 +41,11 @@ int event_count;
 // An event was dropped, or the input thread lost its place: what is queued
 // may lack a release, so none of it is acted on.
 bool events_lost;
+// Between panel_batch(true) and (false) events gather here and join the queue
+// together: no frame sees a turn without the press that came with it.
+Event staged[32];
+int staged_count;
+bool staging, staged_lost;
 bool (*button_held)(void);
 bool wake_asked;
 
@@ -263,7 +268,14 @@ void status(panel::Status *s)
 void push(const Event &event)
 {
 	std::lock_guard<std::mutex> guard(lock);
-	if (event_count < int(sizeof(events) / sizeof(*events))) events[event_count++] = event;
+	const int most = int(sizeof(events) / sizeof(*events));
+	if (staging) {
+		// With its batch, or not at all.
+		if (staged_count < most) staged[staged_count++] = event;
+		else staged_lost = true;
+		return;
+	}
+	if (event_count < most) events[event_count++] = event;
 	else events_lost = true;
 	woken.notify_one();
 }
@@ -284,10 +296,33 @@ void panel_start(bool (*held)(void))
 void panel_knob(int steps, uint64_t at) { push({steps, false, at}); }
 void panel_button(bool down, uint64_t at) { push({0, down, at}); }
 
+void panel_batch(bool open)
+{
+	std::lock_guard<std::mutex> guard(lock);
+	if (open) {
+		staging = true;
+		staged_count = 0;
+		staged_lost = false;
+		return;
+	}
+	staging = false;
+	const int most = int(sizeof(events) / sizeof(*events));
+	if (staged_lost || event_count + staged_count > most) {
+		events_lost = true;
+	} else {
+		memcpy(events + event_count, staged, sizeof(*staged) * staged_count);
+		event_count += staged_count;
+	}
+	staged_count = 0;
+	woken.notify_one();
+}
+
 void panel_cancel(void)
 {
 	std::lock_guard<std::mutex> guard(lock);
 	events_lost = true;
+	// What the batch held came before the loss.
+	staged_count = 0;
 	woken.notify_one();
 }
 

@@ -1,6 +1,6 @@
 # Computer sensors
 
-The NanoKVM can show what the computer it is plugged into is and how it is doing: its name, system, model, firmware, processor, memory and addresses, and its sensors: temperatures, voltages, fan speeds, power, the load of the processor, memory, disks and network, and whatever else that computer measures. [NanoKVM Agent](COMPUTER-AGENT.md), a program on the computer, reads them and sends a report every few seconds over the USB cable. The NanoKVM keeps the last report and shows it on the **overview** and in **Settings > Computer > NanoKVM Agent**.
+The NanoKVM can show what the computer it is plugged into is and how it is doing: its name, system, model, firmware, processor, memory and addresses, and its sensors: temperatures, voltages, fan speeds, power, the load of the processor, memory, disks and network, and whatever else that computer measures. [NanoKVM OS Agent](COMPUTER-AGENT.md), a program on the computer, reads them and sends a report every few seconds over the USB cable. The NanoKVM keeps the last report and shows it on the **overview** and in **Settings > Computer > NanoKVM OS Agent**.
 
 The package `nanokvm-host-sensors`, part of every NanoKVM OS, carries the agent; it is built and published on its own, so a new agent reaches devices with the next package update. The feature is off until a connection is chosen: until then nothing of it runs, the serial port stays free, the report address refuses and no helper disk image is written.
 
@@ -8,18 +8,18 @@ The part of the agent that reads the sensors is `nanokvm-sensors`: a task of the
 
 ## Setting up
 
-1. Open **Computer > NanoKVM Agent** and choose how the readings arrive:
+1. Open **Computer > NanoKVM OS Agent** and choose how the readings arrive:
 
    | Mode | The NanoKVM needs | Notes |
    | --- | --- | --- |
-   | NanoKVM Agent | NanoKVM Agent in the USB composition | The reports share the agent's USB connection. It works while a user is signed in to the computer. |
+   | NanoKVM OS Agent | NanoKVM OS Agent in the USB composition | The reports share the agent's USB connection. It works while a user is signed in to the computer. |
    | USB serial | USB serial in the USB composition | The NanoKVM holds `/dev/ttyGS0` while the mode is set: the web terminal and the console test cannot use that port. |
    | USB network | the USB network in the USB composition | Reports are taken from the USB network only, never from the LAN, Wi-Fi or a VPN. |
 
    Serial, the USB network and all three HID functions do not fit into the USB endpoint budget together ([USB composition](USB-COMPOSITION.md)); one of the two is enough.
-2. On the computer, run the setup from the **NANOKVM** disk, as in [Setting it up](COMPUTER-AGENT.md#setting-it-up). For a server without a desktop, or readings before anyone signs in, choose USB serial or the USB network here, and on Linux install the sensors alone (`sh NanoKVM-Agent-Setup-Linux.sh sensors install`).
+2. On the computer, run the setup from the **NANOKVM** disk, as in [Setting it up](COMPUTER-AGENT.md#setting-it-up). For a server without a desktop, or readings before anyone signs in, choose USB serial or the USB network here, and on Linux install the sensors alone (`sh NanoKVM-OS-Agent-Setup-Linux.sh sensors install`).
 
-   On Windows the setup installs the PawnIO driver when it is missing (a checkbox), copies the program to `Program Files\NanoKVM`, registers a task that starts it as SYSTEM with Windows, and starts it. It writes its state changes to `%ProgramData%\NanoKVM\nanokvm-sensors.log`. The same from an administrator's console: `NanoKVM-Agent-Setup-Windows.exe install` (with the options below, which become the installed program's) and `uninstall`; the driver stays.
+   On Windows the setup installs the PawnIO driver when it is missing (a checkbox), copies the program to `Program Files\NanoKVM`, registers a task that starts it as SYSTEM with Windows, and starts it. It writes its state changes to `%ProgramData%\NanoKVM\nanokvm-sensors.log`. The same from an administrator's console: `NanoKVM-OS-Agent-Setup-Windows.exe install` (with the options below, which become the installed program's) and `uninstall`; the driver stays.
 
 The page names the version of the agent that reports, and says when NanoKVM OS brings a newer one: run the setup again to update.
 
@@ -29,7 +29,7 @@ While the agent reports, the overview's **Host** card names the computer the way
 
 Beside it the **Computer sensors** card shows up to 12 readings as tiles: the value, a bar where the reading has a top (a share, a temperature), and the part it belongs to. A hot part (80 °C and more) and a nearly full disk, memory or swap (85 % and more) are coloured.
 
-- **Which readings:** in Settings > Computer > NanoKVM Agent, **Choose readings** puts a star beside every reading; the starred ones are the card's, in the order they were starred. To clear all stars, including readings the computer no longer reports, select **Choose automatically** and save. While none is starred the card shows the main ones by itself: the processor's temperature and load, the memory in use, a fan, the graphics card, a drive's temperature and used space, the processor's power, the network's download speed, each where the computer has it.
+- **Which readings:** in Settings > Computer > NanoKVM OS Agent, **Choose readings** puts a star beside every reading; the starred ones are the card's, in the order they were starred. To clear all stars, including readings the computer no longer reports, select **Choose automatically** and save. While none is starred the card shows the main ones by itself: the processor's temperature and load, the memory in use, a fan, the graphics card, a drive's temperature and used space, the processor's power, the network's download speed, each where the computer has it.
 - The checkbox of a reading (whether the page lists it) and its star (whether the overview shows it) are separate.
 - Every signed-in user sees both cards; choosing the readings is an administrator's.
 
@@ -42,9 +42,9 @@ It finds the NanoKVM by itself: the desktop agent asks it for the reports, the s
 The Linux part is a POSIX shell script with no dependency beyond the usual tools (`stty`, `dd`, `ip`, and `curl` or `wget` for the USB network). Alone, without the desktop agent, it is installed as root from the same setup:
 
 ```
-sh NanoKVM-Agent-Setup-Linux.sh sensors install    # options become the service's
-sh NanoKVM-Agent-Setup-Linux.sh sensors uninstall
-sh NanoKVM-Agent-Setup-Linux.sh sensors status
+sh NanoKVM-OS-Agent-Setup-Linux.sh sensors install    # options become the service's
+sh NanoKVM-OS-Agent-Setup-Linux.sh sensors uninstall
+sh NanoKVM-OS-Agent-Setup-Linux.sh sensors status
 ```
 
 `install` copies the script to `/usr/local/sbin/nanokvm-sensors` and starts it as the systemd service `nanokvm-sensors`. Without systemd it says what to start by hand (`run`).
@@ -84,11 +84,11 @@ The computer is not trusted. A report is one JSON object, a line on the serial p
 
 ## Building
 
-`scripts/build-addon.py --addon nanokvm-host-sensors --dotnet <dotnet>` builds the package: [NanoKVM Agent](COMPUTER-AGENT.md#source-and-licence) (Rust; `--agent DIR` takes a finished build), the Linux setup with it inside, and the Windows setup with the sensors (`addons/host-sensors/windows`, .NET Framework 4.7.2, one exe with its libraries inside) with the **latest** release of PawnIO's installer ([namazso/PawnIO.Setup](https://github.com/namazso/PawnIO.Setup)), whose version and SHA-256 are recorded in the package's `source.json`. `--pawnio FILE` uses a local copy instead.
+`scripts/build-addon.py --addon nanokvm-host-sensors --dotnet <dotnet>` builds the package: [NanoKVM OS Agent](COMPUTER-AGENT.md#source-and-licence) (Rust; `--agent DIR` takes a finished build), the Linux setup with it inside, and the Windows setup with the sensors (`addons/host-sensors/windows`, .NET Framework 4.7.2, one exe with its libraries inside) with the **latest** release of PawnIO's installer ([namazso/PawnIO.Setup](https://github.com/namazso/PawnIO.Setup)), whose version and SHA-256 are recorded in the package's `source.json`. `--pawnio FILE` uses a local copy instead.
 
 ## Host watchdog
 
-A server's BMC resets a host that hangs (iLO's ASR, IPMI's watchdog timer). The NanoKVM can do it with the agent's reports: Computer > NanoKVM Agent > Watchdog, off by default.
+A server's BMC resets a host that hangs (iLO's ASR, IPMI's watchdog timer). The NanoKVM can do it with the agent's reports: Computer > NanoKVM OS Agent > Watchdog, off by default.
 
 | Setting | What happens when the watchdog decides the host hung |
 | --- | --- |

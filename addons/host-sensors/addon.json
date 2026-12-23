@@ -2,7 +2,7 @@
   "name": "nanokvm-host-sensors",
   "version": "1.2.0",
   "license": "GPL-3.0-only AND MIT AND MPL-2.0 AND LGPL-2.1-only AND GPL-2.0-or-later",
-  "description": "NanoKVM Agent: the programs for the managed computer (Windows, Linux) that give the NanoKVM its clipboard, files, a terminal and its sensors",
+  "description": "NanoKVM OS Agent: the programs for the managed computer (Windows, Linux) that give the NanoKVM its clipboard, files, a terminal and its sensors",
   "url": "https://github.com/dormancygrace/NanoKVM-OS/blob/main/docs/COMPUTER-AGENT.md",
   "os": "4.2.0",
   "depends": "",

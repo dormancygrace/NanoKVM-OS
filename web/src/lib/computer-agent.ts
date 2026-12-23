@@ -1,4 +1,4 @@
-// NanoKVM Agent on the computer, reached over USB. What it can do now
+// NanoKVM OS Agent on the computer, reached over USB. What it can do now
 // (server-cpp/src/usb/agent.cpp).
 export type ComputerAgent = {
   connected: boolean;

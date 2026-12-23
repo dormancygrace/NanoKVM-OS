@@ -242,7 +242,7 @@ fn mark_as_received(path: &Path) {
         .map_or(0, |since| since.as_secs());
     // The flags of a download that the user has not opened yet, the time,
     // and the program that stored the file.
-    let quarantine = format!("0081;{seconds:08x};NanoKVM Agent;");
+    let quarantine = format!("0081;{seconds:08x};NanoKVM OS Agent;");
     unsafe {
         libc::setxattr(
             path.as_ptr(),
@@ -501,7 +501,7 @@ mod tests {
         assert!(length > 0, "no quarantine attribute");
         let value = std::str::from_utf8(&value[..length as usize]).unwrap();
         assert!(value.starts_with("0081;"), "{value}");
-        assert!(value.ends_with(";NanoKVM Agent;"), "{value}");
+        assert!(value.ends_with(";NanoKVM OS Agent;"), "{value}");
         let _ = fs::remove_dir_all(&dir);
     }
 

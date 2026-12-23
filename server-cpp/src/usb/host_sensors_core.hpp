@@ -2,7 +2,7 @@
 
 // What the managed computer reports about itself, as the Go server's hostsensors package: temperatures, voltages,
 // fan speeds and the like, and what it is (System: its model, firmware, processor, memory, addresses, time since
-// boot), read there by NanoKVM Agent and sent through its USB link, over the USB serial port or the USB network. The computer
+// boot), read there by NanoKVM OS Agent and sent through its USB link, over the USB serial port or the USB network. The computer
 // is not trusted: a report is bounded and checked before anything of it is kept, and only the last one is kept. Also
 // the page's choice of readings and the overview's (View). Any thread (the store locks itself).
 

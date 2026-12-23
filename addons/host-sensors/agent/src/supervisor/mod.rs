@@ -35,7 +35,7 @@ const USAGE: &str = "usage: nanokvm-agent [--run | --stop | --approve-kvm <finge
                      --forget-kvm <fingerprint> | --version]";
 
 /// What the user sees after opening the program.
-const OPENED: &str = "NanoKVM Agent is running, and starts each time you sign in.";
+const OPENED: &str = "NanoKVM OS Agent is running, and starts each time you sign in.";
 
 /// What this invocation does.
 #[derive(Debug, PartialEq, Eq)]
@@ -105,7 +105,7 @@ impl Action {
                 match &result {
                     Ok(()) => platform::tell_user(OPENED, false),
                     Err(error) => platform::tell_user(
-                        &format!("NanoKVM Agent could not start: {error}."),
+                        &format!("NanoKVM OS Agent could not start: {error}."),
                         true,
                     ),
                 }
@@ -334,7 +334,7 @@ mod platform {
         }
         let urgency = if error { "critical" } else { "normal" };
         let _ = std::process::Command::new("notify-send")
-            .args(["--urgency", urgency, "NanoKVM Agent", text])
+            .args(["--urgency", urgency, "NanoKVM OS Agent", text])
             .status();
     }
 }
@@ -366,7 +366,7 @@ mod platform {
             MessageBoxW(
                 std::ptr::null_mut(),
                 wide(text).as_ptr(),
-                wide("NanoKVM Agent").as_ptr(),
+                wide("NanoKVM OS Agent").as_ptr(),
                 MB_OK | icon,
             );
         }
@@ -559,7 +559,7 @@ fn stream_is(stream: std::os::fd::RawFd, file: &std::path::Path) -> bool {
 fn log_path() -> Result<std::path::PathBuf, Box<dyn Error>> {
     Ok(dirs::data_local_dir()
         .ok_or("no local data directory")?
-        .join("NanoKVM Agent/logs/service.log"))
+        .join("NanoKVM OS Agent/logs/service.log"))
 }
 
 /// The log on a computer without systemd.

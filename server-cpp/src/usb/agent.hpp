@@ -1,6 +1,6 @@
 #pragma once
 
-// NanoKVM Agent on the computer (addons/host-sensors/agent): a program of the user that is signed in there, which
+// NanoKVM OS Agent on the computer (addons/host-sensors/agent): a program of the user that is signed in there, which
 // shares its clipboard, takes files, runs a shell for the web page and sends the computer's sensors, over a USB
 // interface of its own (the composition's "agent"). usb/agent_session.hpp speaks its protocol, and nkos-agent
 // (firmware/services/nkos-agent.c) holds the interface.

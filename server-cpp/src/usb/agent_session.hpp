@@ -1,6 +1,6 @@
 #pragma once
 
-// One session with NanoKVM Agent on the computer: its clipboard, terminal, files and sensors. Bytes in, messages out;
+// One session with NanoKVM OS Agent on the computer: its clipboard, terminal, files and sensors. Bytes in, messages out;
 // no files, sockets or clock of its own (usb/agent.cpp has those). The protocol is version 5 of the open IP-KVM OS
 // Services protocol (PROTOCOL.md of https://github.com/jetkvm/os-services) with one service of ours, the sensors:
 // docs/COMPUTER-AGENT.md. Another program that speaks it works too, without the sensors.
@@ -93,7 +93,7 @@ public:
 	// The user has not approved this KVM.
 	bool refused() const { return refused_; }
 	const std::string &version() const { return version_; }
-	// NanoKVM Agent, not another program that speaks the protocol.
+	// NanoKVM OS Agent, not another program that speaks the protocol.
 	bool ours() const { return ours_; }
 	System system() const { return system_; }
 	bool can_read_clipboard() const { return clipboard_flags_ & 1 && settings_.clipboard; }

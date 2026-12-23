@@ -19,7 +19,7 @@ pub fn systemd_unit(executable: &str) -> Result<String, &'static str> {
     let quoted = executable.replace('%', "%%");
     Ok(format!(
         "[Unit]
-Description=NanoKVM Agent
+Description=NanoKVM OS Agent
 After=graphical-session.target
 PartOf=graphical-session.target
 ConditionUser=!@system
@@ -57,7 +57,7 @@ pub fn autostart_entry() -> String {
     format!(
         "[Desktop Entry]
 Type=Application
-Name=NanoKVM Agent
+Name=NanoKVM OS Agent
 Exec=sh -c \"systemctl --user import-environment {variables}; systemctl --user start {SYSTEMD_UNIT}\"
 NoDisplay=true
 ",
@@ -71,7 +71,7 @@ pub fn autostart_entry_without_systemd(program: &str) -> Result<String, &'static
     Ok(format!(
         "[Desktop Entry]
 Type=Application
-Name=NanoKVM Agent
+Name=NanoKVM OS Agent
 Exec={program} --run
 NoDisplay=true
 ",

@@ -1,5 +1,5 @@
 #!/bin/sh
-# NanoKVM Agent for Linux: the setup, in one file. It connects this computer
+# NanoKVM OS Agent for Linux: the setup, in one file. It connects this computer
 # with the NanoKVM plugged into it. It has three parts, each installed on its
 # own:
 #
@@ -10,7 +10,7 @@
 #             computer without a desktop.
 #   console   a login console on the NanoKVM's USB serial port.
 #
-# On the NanoKVM's helper disk this file is NanoKVM-Agent-Setup-Linux.sh.
+# On the NanoKVM's helper disk this file is NanoKVM-OS-Agent-Setup-Linux.sh.
 # scripts/build-addon.py makes it from addons/host-sensors/linux/setup.sh and
 # puts the programs at its end. POSIX sh, with base64 and gzip.
 set -u
@@ -18,7 +18,7 @@ VERSION=0.0.0
 
 usage() {
     cat <<EOF
-NanoKVM Agent $VERSION: the setup for Linux.
+NanoKVM OS Agent $VERSION: the setup for Linux.
 
   sh $0                      ask what to install or remove (in a terminal)
   sh $0 status               what is installed
@@ -41,12 +41,12 @@ NanoKVM Agent $VERSION: the setup for Linux.
   sh $0 console --help       its options
 
 What the NanoKVM may use is chosen in its settings: Settings > Computer >
-NanoKVM Agent.
+NanoKVM OS Agent.
 EOF
 }
 
 die() {
-    echo "NanoKVM Agent: $*" >&2
+    echo "NanoKVM OS Agent: $*" >&2
     exit 1
 }
 
@@ -114,7 +114,7 @@ desktop_install() {
         as_root "$AGENT" --install-usb-access ||
             echo "Not allowed yet. The agent asks again on the desktop when a NanoKVM is connected."
     fi
-    echo "NanoKVM Agent $VERSION is installed and running."
+    echo "NanoKVM OS Agent $VERSION is installed and running."
     echo "When the NanoKVM connects, a window on this desktop asks whether to allow it."
 }
 
@@ -122,7 +122,7 @@ desktop_uninstall() {
     desktop_user remove
     [ -x "$AGENT" ] || die "the desktop agent is not installed for $(id -un)"
     "$AGENT" --uninstall || exit 1
-    echo "NanoKVM Agent is removed for $(id -un)."
+    echo "NanoKVM OS Agent is removed for $(id -un)."
     if [ -e /etc/udev/rules.d/70-nanokvm-agent.rules ]; then
         echo "The USB access rule stays, other users may need it: /etc/udev/rules.d/70-nanokvm-agent.rules"
     fi
@@ -162,7 +162,7 @@ status() {
     _d=$(desktop_version)
     _s=$(sensors_version)
     _c=$(console_state)
-    echo "NanoKVM Agent $VERSION, setup for Linux"
+    echo "NanoKVM OS Agent $VERSION, setup for Linux"
     echo
     echo "  1  Desktop agent of $(id -un): clipboard, files, terminal, sensors   [${_d:-not installed}]"
     echo "  2  Sensors alone, a service for a computer without a desktop   [${_s:-not installed}]"

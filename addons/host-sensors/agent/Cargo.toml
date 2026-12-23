@@ -5,7 +5,7 @@ name = "nanokvm-agent"
 version = "0.0.0"
 edition = "2021"
 license = "MIT"
-description = "NanoKVM Agent: the clipboard, files, a terminal and the sensors of this computer for the NanoKVM plugged into it"
+description = "NanoKVM OS Agent: the clipboard, files, a terminal and the sensors of this computer for the NanoKVM plugged into it"
 publish = false
 
 [lints.clippy]

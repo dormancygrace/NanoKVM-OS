@@ -137,7 +137,7 @@ const aliases: Record<string, string> = {
   // access, what watches and acts is Monitoring and tasks. The pages keep
   // their ids.
   services: 'services-bmc',
-  // The sensors are part of the page of NanoKVM Agent.
+  // The sensors are part of the page of NanoKVM OS Agent.
   'services-host-sensors': 'computer-agent',
   'system-bmc': 'services-bmc',
   'software-rustdesk': 'services-rustdesk',

@@ -24,7 +24,7 @@ import { useHostSensorsSettings } from '../host-sensors/state.ts';
 const systems = { windows: 'Windows', macos: 'macOS', linux: 'Linux' };
 const switches = ['clipboard', 'files', 'terminal'] as const;
 
-// Computer > NanoKVM Agent: the program on the computer that shares its
+// Computer > NanoKVM OS Agent: the program on the computer that shares its
 // clipboard, takes files, opens a terminal and sends the computer's sensors
 // (docs/COMPUTER-AGENT.md).
 export const ComputerAgentPage = () => {

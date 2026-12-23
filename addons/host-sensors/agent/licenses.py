@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Write the licences of the crates that are in NanoKVM Agent's programs.
+"""Write the licences of the crates that are in NanoKVM OS Agent's programs.
 
   licenses.py OUTPUT TARGET...
 
@@ -40,7 +40,7 @@ def main():
         for f in files:
             texts.setdefault(f.read_text(errors='replace').strip(), []).append(name)
     with open(sys.argv[1], 'w') as out:
-        out.write('NanoKVM Agent contains these Rust libraries.\n')
+        out.write('NanoKVM OS Agent contains these Rust libraries.\n')
         if without:
             out.write('\nWithout a licence text in their package:\n' + ''.join(f'  {line}\n' for line in without))
         for text, names in texts.items():

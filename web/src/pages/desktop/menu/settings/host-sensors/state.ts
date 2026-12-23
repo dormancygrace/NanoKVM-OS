@@ -10,7 +10,7 @@ type HostSensorsState = {
   mode: HostSensorsMode;
   serial: { port: string; state: string };
   network: { interface: string; addresses: string[]; path: string };
-  // The setups of NanoKVM Agent, for a download instead of the helper disk.
+  // The setups of NanoKVM OS Agent, for a download instead of the helper disk.
   agent: { path: string; available: boolean; size: number };
   linuxAgent?: { path: string; available: boolean; size: number };
   // The host watchdog: what to do after how long a silence of the agent;
@@ -34,7 +34,7 @@ type HostSensorsState = {
 const url = '/api/vm/host-sensors';
 
 // The state of the sensors, with how it is changed. The settings page of
-// NanoKVM Agent reads it once for all of its sections.
+// NanoKVM OS Agent reads it once for all of its sections.
 export const useHostSensorsSettings = () => {
   const [state, setState] = useState<HostSensorsState>();
   const [saving, setSaving] = useState(false);

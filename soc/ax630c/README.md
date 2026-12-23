@@ -827,12 +827,10 @@ attached computer or overrides an explicitly switched-off display.
 The board service reads the knob as `REL_X` and `KEY_ENTER`. For the
 Desk Hynitron CST8xxT at I²C7 address 0x15, the driver uses GPIO 79 for
 interrupts and GPIO 78 for reset. Opening the input device activates
-the interrupt and closing it holds the controller in reset. The
-controller reports two contacts at once and no third one; the driver
-passes both on as multi-touch slots, and the first one also as
-`BTN_TOUCH` with the single-touch axes. The board service reads that first
-contact (`BTN_TOUCH`, `ABS_X`, `ABS_Y`) and takes the controller's
-coordinates for the framebuffer's. There is no controller firmware update.
+the interrupt and closing it holds the controller in reset. The driver
+reports the first contact; the board service reads it (`BTN_TOUCH`,
+`ABS_X`, `ABS_Y`) and takes the controller's coordinates for the
+framebuffer's. There is no controller firmware update.
 
 The developer archive (`dev-archive`) and the headless-Linux console helper
 (its script and the read-only disk `usb-gadget` attaches with USB serial and

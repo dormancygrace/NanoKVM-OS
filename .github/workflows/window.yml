@@ -1,17 +1,22 @@
 name: Scratch window pictures
 on: { push: { branches: [claude/scratch-window] } }
-permissions: { contents: read }
+permissions: { contents: write }
 jobs:
   pictures:
     runs-on: windows-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
-        with: { persist-credentials: false }
+        with: { persist-credentials: true }
       - run: dotnet build nanokvm-sensors.csproj -c Release -o out
       - shell: pwsh
         run: |
           $p = Start-Process out/nanokvm-sensors.exe 'setup','--pictures',"$env:RUNNER_TEMP/pictures" -Wait -PassThru -NoNewWindow
           if ($p.ExitCode) { exit $p.ExitCode }
-      - uses: actions/upload-artifact@v7
-        with: { name: pictures, path: '${{ runner.temp }}/pictures' }
+      - shell: bash
+        run: |
+          cp -r "$RUNNER_TEMP/pictures" pictures
+          git checkout -q --orphan pictures && git rm -rqf --cached . 
+          git add -f pictures
+          git -c user.name=Claude -c user.email=noreply@anthropic.com commit -qm "Scratch: pictures"
+          git push -qf origin HEAD:refs/heads/claude/scratch-window-pictures

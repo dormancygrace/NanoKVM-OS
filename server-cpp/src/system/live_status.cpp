@@ -9,6 +9,7 @@
 #include "system/failsafe.hpp"
 #include "system/gpio.hpp"
 #include "system/hardware.hpp"
+#include "usb/agent.hpp"
 #include "usb/composition.hpp"
 #include "video/hdmi.hpp"
 #include "video/audio.hpp"
@@ -58,10 +59,10 @@ void add_live_status_route(http::Router &router)
 		bool hdmi_on = hdmi_card && video::audio::hdmi_allowed();
 		std::string audio = std::format(R"({{"audio":{},"hdmi":{},"hdmiCard":{},"hdmiSignal":{},"bitrate":192000,"complexity":3}})",
 		                                audio_enabled(), hdmi_on, hdmi_card, hdmi_on && video::audio::hdmi_source_rate().has_value());
-		std::string data = std::format(R"({{"recovery":{},"hdmi":{},"gpio":{},"input":{},"hostOs":{},"audio":{},"usb":{},"atx":{},"atxLeds":{},"powerOn":{}}})",
+		std::string data = std::format(R"({{"recovery":{},"hdmi":{},"gpio":{},"input":{},"hostOs":{},"audio":{},"usb":{},"atx":{},"atxLeds":{},"powerOn":{},"agent":{}}})",
 		                               failsafe::status_json(), video::hdmi::state_json(), gpio, input_json,
 		                               api::quote(input::media::host_os_name(input::media::host_os())), audio,
-		                               admin ? usb::state_json() : "null", atx_on, leds_on, power_on);
+		                               admin ? usb::state_json() : "null", atx_on, leds_on, power_on, usb::agent::status_json());
 		api::send(res, 0, "success", data);
 	}, auth::viewer_guard()));
 }

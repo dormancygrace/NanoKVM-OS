@@ -182,6 +182,9 @@ install -m 0755 "$server/ipp/nkos-ipp-engine" "$r/usr/libexec/nanokvm/nkos-ipp-e
 install -D -m 0644 "$server/ipp/cups-LICENSE" "$r/usr/share/licenses/nanokvm/cups-LICENSE"
 install -m 0755 "$repo/kvmapp/system/init.d/usb-ipp" "$r/usr/libexec/nanokvm/usb-ipp"
 install -m 0755 "$server/native/nkos-uvc" "$r/usr/libexec/nanokvm/nkos-uvc"
+# The computer agent's interface (usb-agent starts nkos-agent before the bind).
+install -m 0755 "$server/native/nkos-agent" "$r/usr/libexec/nanokvm/nkos-agent"
+install -m 0755 "$repo/kvmapp/system/init.d/usb-agent" "$r/usr/libexec/nanokvm/usb-agent"
 # The status screen on the mini-display (nkos-display).
 install -D -m 0755 "$server/kvm_system/kvm_system" "$r/kvmapp/kvm_system/kvm_system"
 install -m 0755 "$repo/kvmapp/system/init.d/usb-uvc" "$r/usr/libexec/nanokvm/usb-uvc"

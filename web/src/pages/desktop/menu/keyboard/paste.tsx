@@ -1,17 +1,33 @@
 import { ChangeEvent, useEffect, useRef, useState } from 'react';
-import { Button, Divider, Input, Modal, Select } from 'antd';
+import { Button, Checkbox, Divider, Input, Modal, Select } from 'antd';
 import type { InputRef } from 'antd';
 import clsx from 'clsx';
 import { useSetAtom } from 'jotai';
 import { ClipboardIcon, ClipboardPasteIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
+import { writeComputerClipboard } from '@/api/computer-agent.ts';
 import { paste } from '@/api/hid';
+import { clipboardBytes, maxClipboardBytes, pasteKeys } from '@/lib/computer-agent.ts';
+import { KeyboardReport } from '@/lib/keyboard.ts';
 import * as storage from '@/lib/localstorage.ts';
+import { client, MessageEvent } from '@/lib/websocket.ts';
 import { keyboardLockAtom } from '@/jotai/keyboard.ts';
+import { useComputerAgent } from '@/hooks/useComputerAgent.ts';
 import { MenuRow } from '@/components/ui/menu.tsx';
 
 type InputStatus = '' | 'error';
+
+// The most characters the server types.
+const maxTyped = 1024;
+
+function press(keys: readonly string[]) {
+  const keyboard = new KeyboardReport();
+  const send = (report: Uint8Array) =>
+    client.send(new Uint8Array([MessageEvent.Keyboard, ...report]));
+  keys.forEach((key) => send(keyboard.keyDown(key)));
+  send(keyboard.reset());
+}
 
 export const Paste = () => {
   const { t } = useTranslation();
@@ -29,6 +45,13 @@ export const Paste = () => {
   const [status, setStatus] = useState<InputStatus>('');
   const [errMsg, setErrMsg] = useState('');
   const [isLoading, setIsLoading] = useState(false);
+
+  // Through the computer's clipboard, where its program is connected: any
+  // text at once, whatever the keyboard layout. Typing stays for what the
+  // program does not reach, such as a sign-in screen.
+  const agent = useComputerAgent();
+  const [typing, setTyping] = useState(false);
+  const shortcut = typing ? '' : agent.paste;
 
   const inputRef = useRef<InputRef>(null);
 
@@ -76,20 +99,26 @@ export const Paste = () => {
 
   function submit() {
     if (isLoading || !inputValue) return;
+    if (shortcut && clipboardBytes(inputValue) > maxClipboardBytes) {
+      setErrMsg(t('computer.clipboardErrors.toolong'));
+      return;
+    }
     setIsLoading(true);
 
-    paste(inputValue, langue, speed)
+    (shortcut ? writeComputerClipboard(inputValue) : paste(inputValue, langue, speed))
       .then((rsp) => {
         if (rsp.code !== 0) {
-          setErrMsg(rsp.msg);
+          setErrMsg(shortcut ? t('computer.pasteFailed') : rsp.msg);
           return;
         }
+        if (shortcut) press(pasteKeys[shortcut]);
 
         setInputValue('');
         setStatus('');
         setErrMsg('');
         setIsModalOpen(false);
       })
+      .catch(() => setErrMsg(t('error.requestFailed')))
       .finally(() => {
         setIsLoading(false);
       });
@@ -163,7 +192,9 @@ export const Paste = () => {
       >
         <div className="flex flex-col">
           <span className="text-xl">{t('keyboard.paste')}</span>
-          <span className="text-fg-muted text-sm">{t('keyboard.tips')}</span>
+          <span className="text-fg-muted text-sm">
+            {t(shortcut ? 'computer.pasteTips' : 'keyboard.tips')}
+          </span>
         </div>
 
         <Divider style={{ margin: '14px 0' }} />
@@ -187,39 +218,56 @@ export const Paste = () => {
             </Button>
           )}
 
-          <Select
-            aria-label={t('keyboard.pasteLayout')}
-            value={langue}
-            variant="filled"
-            onChange={(value) => {
-              setLangue(value);
-              storage.setPasteLayout(value);
-              setStatus(isValidForLanguage(inputValue, value) ? '' : 'error');
-            }}
-            options={languages}
-          ></Select>
-          <Select
-            aria-label={t('keyboard.pasteSpeed')}
-            value={speed}
-            variant="filled"
-            popupMatchSelectWidth={false}
-            onChange={(value) => {
-              setSpeed(value);
-              storage.setPasteSpeed(value);
-            }}
-            options={[
-              { value: 'normal', label: t('keyboard.pasteSpeedNormal') },
-              { value: 'slow', label: t('keyboard.pasteSpeedSlow') }
-            ]}
-          ></Select>
+          {agent.paste && (
+            <Checkbox
+              checked={typing}
+              onChange={(event) => {
+                setTyping(event.target.checked);
+                setErrMsg('');
+                setInputValue((value) => (event.target.checked ? value.slice(0, maxTyped) : value));
+              }}
+            >
+              {t('computer.pasteTyping')}
+            </Checkbox>
+          )}
+
+          {!shortcut && (
+            <>
+              <Select
+                aria-label={t('keyboard.pasteLayout')}
+                value={langue}
+                variant="filled"
+                onChange={(value) => {
+                  setLangue(value);
+                  storage.setPasteLayout(value);
+                  setStatus(isValidForLanguage(inputValue, value) ? '' : 'error');
+                }}
+                options={languages}
+              ></Select>
+              <Select
+                aria-label={t('keyboard.pasteSpeed')}
+                value={speed}
+                variant="filled"
+                popupMatchSelectWidth={false}
+                onChange={(value) => {
+                  setSpeed(value);
+                  storage.setPasteSpeed(value);
+                }}
+                options={[
+                  { value: 'normal', label: t('keyboard.pasteSpeedNormal') },
+                  { value: 'slow', label: t('keyboard.pasteSpeedSlow') }
+                ]}
+              ></Select>
+            </>
+          )}
         </div>
 
         <Input.TextArea
           ref={inputRef}
           value={inputValue}
-          status={status}
+          status={shortcut ? '' : status}
           showCount
-          maxLength={1024}
+          maxLength={shortcut ? maxClipboardBytes : maxTyped}
           autoSize={{ minRows: 6, maxRows: 12 }}
           placeholder={t('keyboard.placeholder')}
           onFocus={() => setErrMsg('')}

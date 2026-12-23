@@ -1978,6 +1978,10 @@
         "webcam": {
           "title": "Webkamera",
           "description": "Připojený počítač uvidí kameru a mikrofon tohoto prohlížeče jako USB kameru (MJPEG nebo H.264, až 1920x1080) a mikrofon (48 kHz, mono)"
+        },
+        "agent": {
+          "title": "Program v počítači",
+          "description": "Připojení pro program, který sdílí schránku, přijímá soubory a otevírá terminál (Nastavení, Schránka a soubory)"
         }
       },
       "internet": {
@@ -2862,6 +2866,37 @@
       "usbOn": "Zapnuto",
       "usbOff": "Vypnuto",
       "usbOpen": "Režim USB"
+    },
+    "computerAgent": {
+      "title": "Schránka a soubory",
+      "about": "Malý program v počítači sdílí schránku s touto stránkou, přijímá soubory a otevírá terminál. Vše jde přes USB kabel, počítač nepotřebuje síť.",
+      "usbOff": "USB připojení pro program je vypnuté",
+      "usbOffHint": "Zapněte „Program v počítači“ v režimu USB.",
+      "usbOpen": "Otevřít režim USB",
+      "connection": "Připojení",
+      "connected": "Připojeno",
+      "waiting": "Čeká se na program",
+      "waitingHint": "Nainstalujte program do počítače a spusťte ho. Po restartu NanoKVM se vrátí asi za půl minuty.",
+      "approval": "Čeká se na schválení v počítači",
+      "approvalHint": "Program se na obrazovce počítače ptá, zda tomuto KVM věřit. Porovnejte otisk níže s tím, který ukazuje, a schvalte ho. Stačí to jednou.",
+      "version": "verze {{version}}",
+      "fingerprint": "Otisk tohoto NanoKVM",
+      "program": "Program",
+      "programHint": "IP-KVM OS Services od JetKVM, otevřený program pro Windows, macOS a Linux. NanoKVM mluví jeho protokolem.",
+      "download": "Stáhnout z GitHubu",
+      "allowed": "Co smí tato stránka používat",
+      "clipboard": {
+        "title": "Schránka",
+        "description": "Text oběma směry, až 64 KB, a jen na požádání: nic se nekopíruje samo."
+      },
+      "files": {
+        "title": "Soubory do počítače",
+        "description": "Soubory vybrané zde nebo přetažené na vzdálenou obrazovku skončí ve složce stažených souborů počítače."
+      },
+      "terminal": {
+        "title": "Terminál počítače",
+        "description": "Pro správce, po zadání hesla. Funguje s právy přihlášeného uživatele, i když je obrazovka počítače zamčená, proto je vypnutý, dokud ho nezapnete."
+      }
     }
   },
   "picoclaw": {
@@ -3724,5 +3759,48 @@
     "offHint": "Jakmile v nastavení USB zapnete virtuální disk, počítač uvidí jednotky z tohoto zařízení.",
     "setup": "Nastavení USB",
     "notSetUp": "nenastaveno"
+  },
+  "computer": {
+    "title": "Schránka a soubory",
+    "toComputer": "Moje schránka do počítače",
+    "fromComputer": "Schránka počítače sem",
+    "sendFiles": "Poslat soubory do počítače",
+    "terminal": "Terminál počítače",
+    "dropHint": "Soubory lze také přetáhnout na obrazovku počítače.",
+    "dropHere": "Pusťte pro odeslání do počítače",
+    "copiedThere": "Vaše schránka je v počítači",
+    "copiedHere": "Schránka počítače je zkopírována",
+    "ownClipboardEmpty": "Ve vaší schránce není žádný text.",
+    "truncated": "Text byl delší než 64 KB: zkopíroval se jen začátek.",
+    "copy": "Kopírovat",
+    "close": "Zavřít",
+    "pasteTips": "Text projde schránkou počítače a nahradí její obsah. Jakýkoli jazyk a symboly, až 64 KB.",
+    "pasteTyping": "Napsat klávesnicí",
+    "pasteFailed": "Počítač text nepřijal. Napište ho klávesnicí.",
+    "terminalBusy": "Je otevřeno příliš mnoho terminálů počítače. Jeden zavřete a stiskněte Enter.",
+    "terminalUnavailable": "Program v počítači není připojen, nebo je terminál v nastavení vypnutý. Stisknutím Enter to zkusíte znovu.",
+    "terminalFailed": "Počítač nemohl otevřít terminál. Stisknutím Enter to zkusíte znovu.",
+    "clipboardErrors": {
+      "empty": "Ve schránce počítače není žádný text.",
+      "denied": "Počítač odmítl přístup ke schránce.",
+      "failed": "Schránku se nepodařilo zkopírovat.",
+      "unavailable": "Program v počítači není připojen.",
+      "toolong": "Text je delší než 64 KB."
+    },
+    "transfer": {
+      "sending": "Odesílání souborů: {{done}} z {{count}}",
+      "sent": "Soubory jsou v počítači",
+      "failed": "Neodeslaly se všechny soubory",
+      "cancelled": "Odesílání zrušeno",
+      "cancel": "Zrušit",
+      "noFolders": "Složky se neposílají. Zabalte je do archivu.",
+      "tooMany": "Nejvýše {{count}} souborů najednou.",
+      "errors": {
+        "unavailable": "Program v počítači není připojen.",
+        "invalid": "Počítač nepřijme soubor s takovým názvem.",
+        "lost": "Spojení se ztratilo. Pošlete soubory znovu.",
+        "unreadable": "Soubor se v tomto prohlížeči nepodařilo přečíst."
+      }
+    }
   }
 }

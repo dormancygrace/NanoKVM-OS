@@ -7,7 +7,8 @@ export const usbDevices = [
   'serial',
   'audio',
   'printer',
-  'webcam'
+  'webcam',
+  'agent'
 ] as const;
 export type UsbDevice = (typeof usbDevices)[number];
 export type UsbComposition = Record<UsbDevice, boolean> & {
@@ -133,7 +134,8 @@ const none = {
   serial: false,
   audio: false,
   printer: false,
-  webcam: false
+  webcam: false,
+  agent: false
 };
 /*
  * Starting points, in the order shown. The first one is what a fresh install
@@ -179,7 +181,7 @@ export const usbPresets: { id: string; composition: UsbComposition }[] = [
 ];
 
 // The HID-only compatibility profile (USB 1.1 descriptors) has no network,
-// disk, audio, printer or webcam; it is a property of a composition, not a
+// disk, audio, printer, webcam or computer agent; it is a property of a composition, not a
 // preset.
 export function setCompatibilityProfile(
   composition: UsbComposition,
@@ -193,7 +195,8 @@ export function setCompatibilityProfile(
     disk: false,
     audio: false,
     printer: false,
-    webcam: false
+    webcam: false,
+    agent: false
   };
 }
 
@@ -254,7 +257,8 @@ export function toggleDevice(composition: UsbComposition, name: UsbDevice): UsbC
       name === 'disk' ||
       name === 'audio' ||
       name === 'printer' ||
-      name === 'webcam')
+      name === 'webcam' ||
+      name === 'agent')
       ? 'normal'
       : composition.mode;
   return { ...composition, mode, [name]: enabled };
@@ -275,6 +279,7 @@ export function normalizeUsbStatus(status: UsbStatus): UsbStatus {
     ...status,
     printer: status.printer ?? false,
     webcam: status.webcam ?? false,
+    agent: status.agent ?? false,
     audio: status.audio ?? false,
     keyboard: status.keyboard ?? status.hid,
     relative: status.relative ?? status.hid,

@@ -450,7 +450,7 @@ rootfs() {
     # The settings APIs call these; refuse an incomplete root.
     for path in usr/sbin/nkos-usb-internet etc/init.d/nanokvm-usb-internet usr/sbin/iw usr/sbin/ethtool usr/sbin/nanokvm_update_edid etc/init.d/nanokvm-policy \
                 kvmapp/system/bin/usb-audio-capture \
-                usr/sbin/nkos-board-probe usr/sbin/nkos-board-select usr/libexec/nanokvm/nkos-uvc \
+                usr/sbin/nkos-board-probe usr/sbin/nkos-board-select usr/libexec/nanokvm/nkos-uvc usr/libexec/nanokvm/nkos-agent \
                 usr/bin/nanokvm-rustdesk etc/init.d/nanokvm-rustdesk; do
         [ -x "$r/$path" ] || { echo "rootfs: missing $path" >&2; exit 1; }
     done

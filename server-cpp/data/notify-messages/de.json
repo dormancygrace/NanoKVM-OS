@@ -22,6 +22,8 @@
   "action.button": { "title": "Taste gedrückt", "body": "{actor} hat die Taste {button} {seconds} s lang gedrückt." },
   "action.media-inserted": { "title": "Image eingebunden", "body": "{actor} hat {image} in das virtuelle Laufwerk eingelegt." },
   "action.media-ejected": { "title": "Image ausgeworfen", "body": "{actor} hat das Image aus dem virtuellen Laufwerk genommen." },
+  "action.computer-terminal": { "title": "Terminal auf dem Computer", "body": "{actor} hat ein Terminal auf dem Computer geöffnet." },
+  "action.computer-files": { "title": "Dateien an den Computer gesendet", "body": "{actor} hat {files} an den Computer gesendet." },
   "journal.dropped": { "title": "Ereignisse nicht aufgezeichnet", "body": "{count} Ereignisse wurden ausgelassen: mehr, als das Protokoll pro Minute aufnimmt." },
   "watchdog.agent-silent": { "title": "Sensor-Agent schweigt", "body": "Der Sensor-Agent des Hosts hat seit {minutes} min nichts gesendet, der Host antwortet aber im USB-Netzwerk: Der Agent wurde beendet. Es wurde nichts unternommen." },
   "watchdog.host-silent": { "title": "Host antwortet nicht", "body": "Der Sensor-Agent des Hosts hat seit {minutes} min nichts gesendet, und der Host antwortet im USB-Netzwerk nicht. Es wurde nichts gedrückt: Der Watchdog ist auf Benachrichtigen gestellt." },

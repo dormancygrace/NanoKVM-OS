@@ -2,10 +2,13 @@
 
 #include <fcntl.h>
 #include <linux/fb.h>
+#include <linux/gpio.h>
+#include <poll.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/ioctl.h>
+#include <time.h>
 #include <unistd.h>
 
 namespace {
@@ -28,6 +31,70 @@ unsigned fb_stride; // in pixels
 uint16_t *frame;
 bool first_frame = true;
 int lit = -1;
+
+// The panel's tearing-effect line, TE_CHIP's line TE_LINE (pad CDTX_L1P,
+// GPIO2_A13). The panel shows its memory line by line, framebuffer row 0
+// first, TE_SCAN_ROWS rows' worth of time to a pass, and drops this line as
+// a pass begins. Its falling edges come here with the kernel's times.
+const char te_chip[] = "TE_CHIP";
+constexpr unsigned te_line = 13;
+int te = -1;
+int64_t te_edge;   // the last pass began, ns of CLOCK_MONOTONIC
+int64_t te_period; // from pass to pass; 0 until two edges in a row were seen
+
+int64_t clock_ns(void)
+{
+	timespec now{};
+	clock_gettime(CLOCK_MONOTONIC, &now);
+	return int64_t(now.tv_sec) * 1000000000 + now.tv_nsec;
+}
+
+void te_open(void)
+{
+	for (int number = 0; number < 16 && te < 0; ++number) {
+		char path[32];
+		snprintf(path, sizeof(path), "/dev/gpiochip%d", number);
+		const int chip = open(path, O_RDWR | O_CLOEXEC);
+		if (chip < 0) continue;
+		gpiochip_info info{};
+		gpio_v2_line_request request{};
+		request.offsets[0] = te_line;
+		request.num_lines = 1;
+		snprintf(request.consumer, sizeof(request.consumer), "panel-te");
+		request.config.flags = GPIO_V2_LINE_FLAG_INPUT | GPIO_V2_LINE_FLAG_EDGE_FALLING;
+		if (ioctl(chip, GPIO_GET_CHIPINFO_IOCTL, &info) == 0 && !strcmp(info.label, te_chip)) {
+			if (ioctl(chip, GPIO_V2_GET_LINE_IOCTL, &request) == 0) te = request.fd;
+			else perror("panel: tearing-effect line");
+			number = 16;
+		}
+		close(chip);
+	}
+}
+
+// Takes in the edges that have come since the last picture.
+void te_read(void)
+{
+	pollfd waiting{te, POLLIN, 0};
+	while (te >= 0 && poll(&waiting, 1, 0) > 0) {
+		gpio_v2_line_event events[16];
+		const ssize_t length = read(te, events, sizeof(events));
+		if (length < ssize_t(sizeof(events[0]))) {
+			// The line is gone; pictures go out unsynchronised.
+			close(te);
+			te = -1;
+			te_period = 0;
+			return;
+		}
+		for (size_t i = 0; i < size_t(length) / sizeof(events[0]); ++i) {
+			const int64_t at = int64_t(events[i].timestamp_ns);
+			const int64_t since = at - te_edge;
+			// An edge that was missed, or a glitch, says nothing of the period.
+			if (since > panel_sync_least && since < panel_sync_most)
+				te_period = te_period ? (te_period * 7 + since) / 8 : since;
+			te_edge = at;
+		}
+	}
+}
 
 int read_number(const char *path, int fallback)
 {
@@ -52,6 +119,38 @@ void backlight(bool on)
 
 } // namespace
 
+// The driver sends the changed rows top to bottom while the panel shows its
+// memory top to bottom at another speed. Where one passes the other in a row
+// that changes, the panel shows the new picture on one side of that row and
+// the old on the other. They do not meet if the first row's pixels reach the
+// panel after the panel's pass has gone far enough ahead not to be caught
+// up, and the last row's before the next pass comes round: a window that
+// repeats with every pass. This is how long to wait for it, from `since`
+// nanoseconds after a pass began.
+int64_t panel_sync_wait(int64_t since, int64_t period, int top, int rows, int columns)
+{
+	if (period < panel_sync_least || period > panel_sync_most || rows < 1 || columns < 1) return 0;
+	const int64_t scan_row = period / panel_sync_scan_rows;
+	const int64_t send_row = columns * 2 * panel_sync_byte;
+	const int64_t apart = (rows - 1) * (scan_row - send_row);
+	int64_t opens = top * scan_row + (apart > 0 ? apart : 0);
+	int64_t closes = period + top * scan_row + (apart < 0 ? apart : 0);
+	// No window: the rows take a whole pass longer to send than to show.
+	if (closes <= opens) return 0;
+	const int64_t guard = closes - opens > 4 * panel_sync_guard ? panel_sync_guard : (closes - opens) / 4;
+	opens += guard;
+	closes -= guard;
+	// The window repeats: take the one that opens within this pass, which
+	// the one before it may still overlap.
+	closes -= opens / period * period;
+	opens %= period;
+	// When the first pixels would reach the panel if sent now.
+	int64_t at = (since + panel_sync_lead) % period;
+	if (at < 0) at += period;
+	if (at < closes - period || (at >= opens && at < closes)) return 0;
+	return at < opens ? opens - at : opens + period - at;
+}
+
 bool panel_open(void)
 {
 	const int fd = open("/dev/fb0", O_RDWR | O_CLOEXEC);
@@ -69,6 +168,7 @@ bool panel_open(void)
 	}
 	fb = fd;
 	fb_stride = fix.line_length / 2;
+	te_open();
 	return true;
 }
 
@@ -88,7 +188,8 @@ bool panel_write(const uint8_t *run, int len)
 void panel_show(const uint16_t *face)
 {
 	if (fb < 0) return;
-	int first = fb_height, last = -1;
+	int first = fb_height, last = -1, left = fb_width, right = -1;
+	if (first_frame) left = 0, right = fb_width - 1;
 	for (int x = 0; x < face_width; ++x) {
 		const int row = fb_height - 1 - x;
 		uint16_t *line = frame + row * fb_stride;
@@ -98,6 +199,8 @@ void panel_show(const uint16_t *face)
 			if (line[y] == pixel) continue;
 			line[y] = pixel;
 			changed = true;
+			if (y < left) left = y;
+			if (y > right) right = y;
 		}
 		if (!changed) continue;
 		if (row < first) first = row;
@@ -105,6 +208,19 @@ void panel_show(const uint16_t *face)
 	}
 	first_frame = false;
 	if (last < 0) return;
+	// The driver sends the rectangle that holds every change. It starts
+	// where it does not cross the panel's own pass over those rows.
+	// Once more after the wait, in case the sleep ran past the window.
+	for (int attempt = 0; attempt < 2; ++attempt) {
+		te_read();
+		const int64_t now = clock_ns();
+		if (te < 0 || now - te_edge >= 4 * te_period) break;
+		const int64_t wait = panel_sync_wait(now - te_edge, te_period, first, last - first + 1, right - left + 1);
+		if (wait <= 0) break;
+		const int64_t until = now + wait;
+		const timespec then{time_t(until / 1000000000), long(until % 1000000000)};
+		clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &then, nullptr);
+	}
 	// The lines that changed go to the framebuffer in one write, and the
 	// flush waits until the driver has sent them: the panel never gets a
 	// picture half drawn, and the next one is not drawn while this one is

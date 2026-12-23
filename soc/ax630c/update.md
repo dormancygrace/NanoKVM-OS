@@ -18,7 +18,8 @@ The first update needs a version that already has this updater. Versions up to 5
 | | After an update |
 | --- | --- |
 | Settings, accounts, SSH keys, host name, network, `/data` | Kept |
-| Alpine packages you installed, other changes to system files | Gone, because the root file system is new |
+| Alpine packages you installed and services you enabled | Installed and enabled again after the restart, from the repositories. This needs the network. |
+| Other changes to system files | Gone, because the root file system is new |
 | First stage loader and memory setup (`spl`, `ddrinit`) | Never written |
 
 An update needs about 1.3 GiB of free storage beside `/data`.

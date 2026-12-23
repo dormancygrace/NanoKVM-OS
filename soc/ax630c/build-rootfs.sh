@@ -303,11 +303,17 @@ for s in devfs dmesg sysfs; do ln -s "/etc/init.d/$s" "$r/etc/runlevels/sysinit/
 for s in nkos-state nkos-ssh-state swclock hostname bootmisc sysctl seedrng syslog; do ln -s "/etc/init.d/$s" "$r/etc/runlevels/boot/$s"; done
 # nanokvm-network in default, as on the SG2002: after sysctl (boot), so the
 # interfaces it brings up get the default qdisc of sysctl.d.
-for s in nanokvm-network chronyd nanokvm-ssh nanokvm-mdns nkos-policy nkos-data nkos-boot-ok nkos-watchdog nkos-slots nkos-usb nanokvm-usb-internet nkos-video nkos-npu nkos-server nkos-display crond; do ln -s "/etc/init.d/$s" "$r/etc/runlevels/default/$s"; done
+for s in nanokvm-network chronyd nanokvm-ssh nanokvm-mdns nkos-policy nkos-data nkos-boot-ok nkos-watchdog nkos-slots nkos-packages nkos-usb nanokvm-usb-internet nkos-video nkos-npu nkos-server nkos-display crond; do ln -s "/etc/init.d/$s" "$r/etc/runlevels/default/$s"; done
 for s in killprocs savecache mount-ro; do ln -s "/etc/init.d/$s" "$r/etc/runlevels/shutdown/$s"; done
 for l in "$r"/etc/runlevels/*/*; do
     [ -e "$r/etc/init.d/${l##*/}" ] || { echo "rootfs: no service ${l##*/}" >&2; exit 1; }
 done
+# What nkos-packages takes for the image's own.
+mkdir -p "$r/usr/share/nkos"
+{
+    sed -n 's/^\([a-z0-9][^<>=~@]*\).*/package \1/p' "$r/etc/apk/world"
+    (cd "$r/etc/runlevels" && find . -type l) | sed 's|^\./|service |'
+} > "$r/usr/share/nkos/image-packages"
 
 mke2fs -q -t ext4 -L nkos-root -d "$r" -E root_owner=0:0 "$out/rootfs.img" 1G
 gzip -k "$out/rootfs.img"

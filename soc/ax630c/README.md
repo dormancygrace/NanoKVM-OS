@@ -754,6 +754,12 @@ the stock system's (`/init` installs them). When the state directory cannot
 be used the device starts with the image's settings; removing it (`/nkos/state`
 on the stock system) starts over from them.
 
+Packages added with `apk` are in the image, so `nkos-packages` lists them in
+the state directory at shutdown, with the services that were enabled. A new
+image installs them from the repositories at its first boot. It tries until
+the network is there, and gives up a package that the repositories no longer
+have.
+
 IPv6 follows the network settings as on the SG2002: `ethernet` and `wifi`
 run `ipv6` for the interface they bring up, which turns IPv6 on or off
 and starts the DHCPv6 client (`dhcpv6`) where the setting asks for it. The

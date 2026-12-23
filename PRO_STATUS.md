@@ -17,7 +17,7 @@
 
 I verified SSH, the HTTPS response, [return to A and a second boot of B](soc/ax630c/slot-b.md#return-to-slot-a). Returning to A includes a five-minute diagnostic wait and leaves B installed. After power loss, the factory SPL starts A. An [early service on the factory filesystem](soc/ax630c/slot-b.md#after-a-power-cut) requests B once per confirmed boot. I tested the slot selection with a software reset. A physical power cycle and a complete browser session remain unverified.
 
-To replace the factory system instead, see the [migration package](soc/ax630c/migration.md). It reformats the eMMC and keeps the main settings. It has not run on hardware yet.
+To replace the factory system instead, see the [migration package](soc/ax630c/migration.md). It reformats the eMMC and keeps the main settings. It has run on one Pro Desk.
 
 ## Video and inference
 
@@ -124,7 +124,7 @@ The checklist tracks individual milestones on this Pro Desk. A check covers only
 - [ ] [Signed updates with automatic rollback](soc/ax630c/update.md), online and from a file, on hardware
 - [x] Factory firmware migration
 - [x] [Slot B installation and return to stock](soc/ax630c/slot-b.md)
-- [ ] [Full migration from stock](soc/ax630c/migration.md) on hardware
+- [x] [Full migration from stock](soc/ax630c/migration.md) on hardware
 
 ## 📦 Release readiness
 

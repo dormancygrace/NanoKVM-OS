@@ -52,15 +52,17 @@ const Confirmed = ({ target, children }: { target: RecheckTarget; children: Reac
 
   useEffect(() => {
     let active = true;
+    const left = new AbortController();
     void (async () => {
       const fresh = await getRecheck()
         .then((rsp) => rsp.code === 0 && rsp.data.fresh)
         .catch(() => false);
-      const confirmed = fresh || (await requestRecheck(target));
+      const confirmed = fresh || (await requestRecheck(target, left.signal));
       if (active) setState(confirmed ? 'ready' : 'declined');
     })();
     return () => {
       active = false;
+      left.abort();
     };
   }, [attempt, target]);
 

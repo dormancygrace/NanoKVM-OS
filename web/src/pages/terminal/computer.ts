@@ -27,25 +27,37 @@ export function attachComputer(engine: ConsoleEngine, element: HTMLElement, text
   let ws: WebSocket | null = null;
   let disposed = false;
   let waiting = false;
+  // What is typed while a terminal is being opened: it is sent once it is
+  // open. null when none is being opened.
+  let typed: Uint8Array<ArrayBuffer>[] | null = null;
+  const left = new AbortController();
 
   const notice = (message: string) => {
     terminal.writeln(`\r\n\x1b[33m${message}\x1b[0m`);
     waiting = true;
+    typed = null;
   };
   const send = (data: string | Uint8Array<ArrayBuffer>) => {
     if (ws?.readyState === WebSocket.OPEN) ws.send(data);
   };
   // Text is the size of the terminal, bytes are what was typed.
   const sendSize = () => send(JSON.stringify({ rows: terminal.rows, cols: terminal.cols }));
+  const type = (data: Uint8Array<ArrayBuffer>) => {
+    if (typed) typed.push(data);
+    else send(data);
+  };
 
   const connect = () => {
     waiting = false;
+    typed ??= [];
     const socket = new WebSocket(`${getBaseUrl('ws')}/api/vm/computer-agent/terminal`);
     socket.binaryType = 'arraybuffer';
     ws = socket;
     socket.onopen = () => {
-      if (disposed) socket.close();
-      else sendSize();
+      if (disposed) return socket.close();
+      sendSize();
+      typed?.forEach(send);
+      typed = null;
     };
     socket.onmessage = (event: MessageEvent<ArrayBuffer | string>) => {
       if (ws === socket && typeof event.data !== 'string') engine.write(new Uint8Array(event.data));
@@ -66,12 +78,14 @@ export function attachComputer(engine: ConsoleEngine, element: HTMLElement, text
   // confirmation, so confirm first, as the page did when it opened.
   const reconnect = async () => {
     waiting = false;
+    // from the next key on: this Enter is not for the new shell
+    queueMicrotask(() => (typed = []));
     const fresh = await getRecheck()
       .then((rsp) => (rsp.code === 0 ? rsp.data.fresh : null))
       .catch(() => null);
     if (disposed) return;
     if (fresh === null) return notice(text.lost);
-    if (!fresh && !(await requestRecheck('computer'))) {
+    if (!fresh && !(await requestRecheck('computer', left.signal))) {
       if (!disposed) notice(text.declined);
       return;
     }
@@ -81,9 +95,9 @@ export function attachComputer(engine: ConsoleEngine, element: HTMLElement, text
   };
 
   const encoder = new TextEncoder();
-  const input = engine.onData((data) => send(encoder.encode(data)));
+  const input = engine.onData((data) => type(encoder.encode(data)));
   const mouse = terminal.onBinary((data) =>
-    send(Uint8Array.from(data, (c) => c.charCodeAt(0) & 0xff))
+    type(Uint8Array.from(data, (c) => c.charCodeAt(0) & 0xff))
   );
   const enter = terminal.onKey(({ domEvent }) => {
     if (domEvent.key === 'Enter' && waiting) void reconnect();
@@ -102,6 +116,7 @@ export function attachComputer(engine: ConsoleEngine, element: HTMLElement, text
     resize,
     dispose() {
       disposed = true;
+      left.abort();
       observer.disconnect();
       window.removeEventListener('resize', resize, false);
       input.dispose();

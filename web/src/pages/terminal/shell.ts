@@ -38,6 +38,7 @@ export function attachShell(engine: ConsoleEngine, element: HTMLElement, text: S
   let ws: WebSocket | null = null;
   let heartbeat: ReturnType<typeof startHeartbeat> | undefined;
   let disposed = false;
+  const left = new AbortController();
   let retries = 0;
   let retryTimer = 0;
   // What Enter does while the connection is down.
@@ -221,7 +222,7 @@ export function attachShell(engine: ConsoleEngine, element: HTMLElement, text: S
       retry();
       return;
     }
-    if (!fresh && !(await requestRecheck())) {
+    if (!fresh && !(await requestRecheck('device', left.signal))) {
       if (disposed) return;
       notice(text.declined);
       onEnter = () => void reconnect();
@@ -274,6 +275,7 @@ export function attachShell(engine: ConsoleEngine, element: HTMLElement, text: S
     resize,
     dispose() {
       disposed = true;
+      left.abort();
       window.clearTimeout(retryTimer);
       window.clearTimeout(ackTimer);
       heartbeat?.dispose();

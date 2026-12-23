@@ -214,6 +214,20 @@ std::map<std::uint64_t, std::pair<lws *, Session *>> open_requests;
 constexpr int pending_answer_secs = 180;
 std::uint64_t next_id = 1;
 
+// The answer to a request with a body has no deadline here: a script or a disk format takes as long as it takes.
+// lws closes an HTTP/2 connection as idle after 5 s unless a timer runs on one of its streams, and it stops the
+// stream's timer at the end of the body. This one is renewed until the answer exists.
+void hold_connection(std::uint64_t id)
+{
+	auto it = open_requests.find(id);
+	if (it == open_requests.end()) return;
+	auto [wsi, session] = it->second;
+	if (!session->response.pending || lws_get_network_wsi(wsi) == wsi) return;
+	// A paused body holds the connection itself (lws_http_server_pause_body).
+	if (!session->body_paused) lws_set_timeout(wsi, PENDING_TIMEOUT_HTTP_CONTENT, 60);
+	loop::after(std::chrono::seconds(20), [id] { hold_connection(id); });
+}
+
 void forget(Pss *pss)
 {
 	if (!pss || !pss->session) return;
@@ -508,6 +522,8 @@ int handle(lws *wsi, Session &s, const VhostData &vd, int default_timeout_secs =
 			if (it != open_requests.end() && it->second.second->response.pending)
 				lws_set_timeout(it->second.first, PENDING_TIMEOUT_HTTP_CONTENT, seconds);
 		});
+	} else {
+		loop::post([id = s.request.id] { hold_connection(id); });
 	}
 	return 0;
 }
@@ -718,6 +734,7 @@ int callback(lws *wsi, enum lws_callback_reasons reason, void *user, void *in, s
 		if (pss->session->sink) {
 			pss->session->sink_ended = true;
 			pss->session->sink->end(pss->session->request);
+			loop::post([id = pss->session->request.id] { hold_connection(id); });
 			return 0;
 		}
 		return handle(wsi, *pss->session, *vd);
@@ -1086,6 +1103,9 @@ bool pause_request_body(std::uint64_t id, bool pause)
 	if (session->body_paused == pause || (pause && !session->body_expected)) return true;
 	if (lws_http_server_pause_body(wsi, pause ? 1 : 0)) return false;
 	session->body_paused = pause;
+	// Resumed after the body's end: the connection is not held by the pause any more.
+	if (!pause && !session->body_expected)
+		loop::post([id] { hold_connection(id); });
 	return true;
 }
 

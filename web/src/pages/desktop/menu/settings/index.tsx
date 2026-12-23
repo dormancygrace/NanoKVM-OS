@@ -164,6 +164,9 @@ const WatermarkPage = lazyPage(() =>
 const RtspPage = lazyPage(() =>
   import('./services/rtsp.tsx').then((module) => ({ default: module.RtspPage }))
 );
+const VncPage = lazyPage(() =>
+  import('./services/vnc.tsx').then((module) => ({ default: module.VncPage }))
+);
 const VPNList = lazyPage(() =>
   import('./vpn/list').then((module) => ({ default: module.VPNList }))
 );
@@ -466,6 +469,7 @@ export const Settings = ({
           <RustDeskControls onOpenLicenses={() => changeTab('about-licenses')} />
         ),
         'services-rtsp': <RtspPage />,
+        'services-vnc': <VncPage />,
         'services-host-sensors': <HostSensorsPage />,
         'services-notifications': <Notifications />,
         'services-schedule': <ScheduledTasks />,

@@ -70,6 +70,7 @@
 #include "video/audio.hpp"
 #include "video/camera.hpp"
 #include "video/webrtc.hpp"
+#include "vnc/vnc.hpp"
 
 #include "common/loop.hpp"
 #include "common/process.hpp"
@@ -225,6 +226,7 @@ int main(int argc, char **argv)
 	system::journal::watch_changes(router);
 	auth::add_routes(router);
 	video::add_routes(router);
+	vnc::add_routes(router);
 	input::ws::add_routes(router);
 	input::hid_setup::add_routes(router);
 	kvmswitch::add_routes(router);
@@ -333,6 +335,7 @@ int main(int argc, char **argv)
 		// StartScreenWatch: crashes on the host's screen, once the capture runs.
 		video::screen_watch::start();
 		video::rtsp::start();
+		vnc::start();
 		if (!system::failsafe::video_disabled()) system::failsafe::video_phase("ready");
 		// The monitor profile is kept in the HDMI receiver across restarts and reinstalls: it must not exceed the
 		// video memory of this boot, and it must be the saved one after an installation or a write by anything but
@@ -377,6 +380,7 @@ int main(int argc, char **argv)
 	}, [] {
 		// Still on the loop: peers close before the capture they read is released.
 		ai::stop();
+		vnc::stop();
 		video::rtsp::stop();
 		video::webrtc::stop();
 		video::audio::stop();

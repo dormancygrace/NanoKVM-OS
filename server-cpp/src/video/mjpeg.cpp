@@ -175,6 +175,8 @@ struct Client : http::WsHandler, std::enable_shared_from_this<Client> {
 	http::WebSocket *ws = nullptr;
 	std::deque<http::Message> frames;
 	bool resync = true;
+	// Tiled, in this process: what takes the messages instead of a WebSocket (it answers for its own stalls).
+	std::shared_ptr<Sink> sink;
 	// Owned by the capture loop.
 	std::uint64_t generation = 0;
 	Clock::time_point last_offer{};
@@ -184,7 +186,7 @@ struct Client : http::WsHandler, std::enable_shared_from_this<Client> {
 
 	bool stalled(Clock::time_point now)
 	{
-		if (gone() || due()) {
+		if (sink || gone() || due()) {
 			stalled_since = {};
 			return false;
 		}
@@ -205,12 +207,13 @@ struct Client : http::WsHandler, std::enable_shared_from_this<Client> {
 		}
 	}
 
-	bool gone() const { return tiled ? !ws || ws->closing() : !stream || stream->closed(); }
+	bool gone() const { return sink ? false : tiled ? !ws || ws->closing() : !stream || stream->closed(); }
 
 	// Will take a picture now: nothing waits to be written.
 	bool due() const
 	{
 		if (gone()) return false;
+		if (sink) return sink->due();
 		if (tiled) return frames.empty() && ws->queue_.empty();
 		return stream->queue_.empty() ||
 		       (stream->queue_.size() == 1 && stream->front_sent_ == 0 && stream->queue_.back() == part_header);
@@ -231,6 +234,10 @@ struct Client : http::WsHandler, std::enable_shared_from_this<Client> {
 	bool offer_tile(const http::Message &m, bool whole)
 	{
 		if (resync && !whole) return false;
+		if (sink) {
+			resync = !sink->picture(m.storage, m.storage->data() + m.offset, m.size, whole);
+			return !resync;
+		}
 		if (whole) {
 			frames.clear();
 			frames.push_back(m);
@@ -492,7 +499,8 @@ void tick(std::uint64_t generation)
 
 	// Read only when a viewer will take the picture: on a slow link the quality steps down instead.
 	bool read = std::any_of(clients.begin(), clients.end(), [](const auto &c) { return c->due(); });
-	int quality = s.adaptive.next(screen.quality, !read, now);
+	bool behind = !read && std::any_of(clients.begin(), clients.end(), [](const auto &c) { return !c->sink || c->sink->behind(); });
+	int quality = s.adaptive.next(screen.quality, behind, now);
 	if (!read) return;
 
 	// The input may have become 3840x2160 since the viewers connected: native capture refuses it, and the refusal
@@ -646,6 +654,32 @@ void add_routes(http::Router &router)
 			http::complete(id, std::move(out));
 		});
 	}));
+}
+
+bool add_sink(std::shared_ptr<Sink> sink)
+{
+	if (system::failsafe::video_disabled() || blocked()) return false;
+	auto client = std::make_shared<Client>();
+	client->tiled = true;
+	client->sink = std::move(sink);
+	check_tiles();
+	add_client(std::move(client));
+	return true;
+}
+
+void remove_sink(const Sink *sink)
+{
+	for (const auto &c : clients)
+		if (c->sink.get() == sink) return remove_client(c.get());
+}
+
+void refresh_sink(const Sink *sink)
+{
+	for (const auto &c : clients)
+		if (c->sink.get() == sink) {
+			c->resync = true;
+			c->last_offer = {};
+		}
 }
 
 } // namespace nkos::video::mjpeg

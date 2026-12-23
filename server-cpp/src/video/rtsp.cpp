@@ -10,6 +10,7 @@
 #include "video/audio.hpp"
 #include "video/camera.hpp"
 #include "video/hdmi.hpp"
+#include "video/parameter_sets.hpp"
 #include "video/source.hpp"
 
 #include <Base64.hh>
@@ -441,21 +442,8 @@ private:
 		request_keyframe();
 	}
 
-	// The encoder's key frames include the SmartP background pictures, which refer to a long-term picture; a
-	// client starts or resumes only at an IDR picture. Loop thread.
-	static bool idr(const Frame &f)
-	{
-		if (!f.key()) return false;
-		bool h264 = active_codec() == Codec::h264;
-		const unsigned char *p = f.data(), *end = p + f.size;
-		for (; p + 3 < end; p++) {
-			if (p[0] || p[1] || p[2] != 1) continue;
-			unsigned type = h264 ? p[3] & 0x1f : (p[3] >> 1) & 0x3f;
-			if (h264 ? type == 5 : type == 19 || type == 20) return true;
-			if (h264 ? type >= 1 && type <= 4 : type <= 31) return false;  // another picture's slice
-		}
-		return false;
-	}
+	// Loop thread.
+	static bool idr(const Frame &f) { return idr_picture(active_codec().value_or(Codec::h265), f); }
 
 	bool want_key_ = true;
 	bool lagging_ = false;  // dropped pictures (a full queue) until an IDR resumes the clients

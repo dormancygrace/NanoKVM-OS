@@ -13,9 +13,6 @@
 #include <type_traits>
 #include <utility>
 
-namespace nkos::system {
-struct Hardware;
-}
 namespace nkos::video {
 struct VideoPool;
 }
@@ -89,7 +86,7 @@ struct System {
 	Text unique_id_file;                 // differs on every device: the name of its Wi-Fi network
 	Text root_carrier;                   // where the file system with the root's image is mounted; "": a partition
 	Text shutdown_action;                // the inittab line standby leaves out, next to OpenRC's; "": none
-	Answer<bool> lcd_panel;              // a colour panel with touch and a knob, instead of the OLED
+	Text unidentified_board;             // whose wiring to use when board_id() cannot tell; "": none
 };
 
 struct Chip {
@@ -100,18 +97,13 @@ struct Chip {
 	System system;
 };
 
-// The board and its ATX lines (system::hardware() keeps the result).
-system::Hardware detect_hardware();
-// The model's name in the interface; "" when unknown.
-std::string device_model();
-// Who feeds the USB port besides the computer: usb::port_power().
-std::string port_power();
+// Which board this is: its name in devices/<model>/device.yaml. "" while unknown: it is asked again.
+std::string board_id();
 // Whether this is the standard root file system, the only one standby can release.
 bool standard_root(const std::string &source, const std::string &type);
 // The video memory of this boot; none while it cannot be read.
 std::optional<video::VideoPool> video_pool();
-// The board and the HDMI receiver as video/edid_profiles.hpp names them; "" when unknown.
-std::string monitor_board();
+// The HDMI receiver as video/edid_profiles.hpp names it; "" when unknown.
 std::string hdmi_receiver();
 
 } // namespace nkos::soc

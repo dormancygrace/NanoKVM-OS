@@ -65,7 +65,8 @@ inline constexpr Chip chip{
 		.unique_id_file = "/sys/class/cvi-base/base_uid",
 		.root_carrier = "",
 		.shutdown_action = "",
-		.lcd_panel = false,
+		// ATX pins are never guessed.
+		.unidentified_board = "",
 	},
 };
 

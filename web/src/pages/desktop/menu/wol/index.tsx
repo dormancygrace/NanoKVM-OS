@@ -237,6 +237,7 @@ export const Wol = () => {
 
       {isAdmin && (
         <LanScan
+          key={networkInterface}
           networkInterface={networkInterface}
           listed={macList.map((item) => item.mac)}
           onAdded={getMacs}

@@ -9,13 +9,12 @@
 namespace nkos::system {
 
 struct Hardware {
-	std::string board;  // alpha, beta, pcie, lite, pro, or "" when unknown
-	std::string version;  // Alpha, Beta, PCIE (the native application's revision)
+	std::string board;    // device::Board::id, or "" when unknown
+	std::string version;  // Alpha, Beta, PCIE, Pro
 	std::string gpio_reset, gpio_power, gpio_power_led, gpio_hdd_led;
 };
 
-// Read once (soc::detect_hardware).
+// Read once, from the description of the device (device/board.hpp).
 const Hardware &hardware();
-std::string gpio_line(const char *controller, int offset);
 
 } // namespace nkos::system

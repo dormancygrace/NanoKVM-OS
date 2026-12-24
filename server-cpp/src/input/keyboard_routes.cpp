@@ -129,9 +129,10 @@ struct Step {
 // A run of key reports (a paste, a key sequence, a media key) on its own manual session: each report goes to the
 // keyboard writer (a media key's to the mouse writer) gated by the session; a press first checks that the caller still
 // speaks for the tab with input control. A release is written only after a press. The last report is always a
-// release.
+// release. What the first press changed on the computer (a lock key) the closing steps put back, also when the run
+// stops halfway, for whatever reason.
 struct KeyRun : std::enable_shared_from_this<KeyRun> {
-	std::vector<Step> steps;
+	std::vector<Step> steps, closing;
 	std::size_t next = 0;
 	std::shared_ptr<control::ManualSession> manual = control::ManualSession::create();
 	std::shared_ptr<control::Reservation> reservation;
@@ -139,7 +140,7 @@ struct KeyRun : std::enable_shared_from_this<KeyRun> {
 	std::function<bool()> owns = [] { return true; };
 	std::function<bool()> cancelled = [] { return false; };
 	std::function<void(std::string error, bool owner_changed)> finished;
-	bool pressed = false, done = false;
+	bool pressed = false, begun = false, done = false;
 	Report final_release = keyboard_report(0);
 
 	void start() { step(); }
@@ -153,6 +154,7 @@ struct KeyRun : std::enable_shared_from_this<KeyRun> {
 		report.complete_reservation = false;
 		report.complete = [self = shared_from_this(), release = is_release(r), then](bool ok) {
 			if (ok) self->pressed = !release;
+			if (self->pressed) self->begun = true;
 			then(ok);
 		};
 		if (is_keyboard(r)) lane.keyboard(std::move(report));
@@ -163,8 +165,23 @@ struct KeyRun : std::enable_shared_from_this<KeyRun> {
 	{
 		if (done) return;
 		done = true;
-		auto self = shared_from_this();
-		write(final_release, [self, error, owner_changed](bool) {
+		write(final_release, [self = shared_from_this(), error, owner_changed](bool) {
+			if (!self->begun) self->closing.clear();
+			self->next = 0;
+			self->close(error, owner_changed);
+		});
+	}
+
+	void close(const std::string &error, bool owner_changed)
+	{
+		if (next < closing.size()) {
+			Step s = closing[next++];
+			return write(s.report, [self = shared_from_this(), s, error, owner_changed](bool ok) {
+				if (!ok) self->next = self->closing.size();
+				loop::after(s.hold + s.pause, [self, error, owner_changed] { self->close(error, owner_changed); });
+			});
+		}
+		write(final_release, [self = shared_from_this(), error, owner_changed](bool) {
 			self->reservation->complete(error.empty());
 			self->manual->close();
 			if (self->finished) self->finished(error, owner_changed);
@@ -432,25 +449,26 @@ void add_keyboard_routes(http::Router &router)
 			log::error("manual paste failed to acquire HID control");
 			return api::err(res, -3, "HID control is busy");
 		}
-		auto press = [&](KeyChar k) {
-			run->steps.push_back({keyboard_report(k.modifiers, {k.code}), speed.hold, 0ms});
-			run->steps.push_back({keyboard_report(0), 0ms, speed.gap});
+		auto press = [&speed](std::vector<Step> &steps, KeyChar k) {
+			steps.push_back({keyboard_report(k.modifiers, {k.code}), speed.hold, 0ms});
+			steps.push_back({keyboard_report(0), 0ms, speed.gap});
 		};
 		// Alt codes are read from the numeric keypad with Num Lock on; its state is put back at the end.
 		const auto leds = hid::led_status();
 		bool keypad = (*code_input == CodeInput::alt || *code_input == CodeInput::alt_hex) && !coded.empty();
-		bool switch_num_lock = keypad && leds.known && !leds.num_lock;
-		if (switch_num_lock) press({0, num_lock});
+		if (keypad && leds.known && !leds.num_lock) {
+			press(run->steps, {0, num_lock});
+			press(run->closing, {0, num_lock});
+		}
 		for (char32_t r : runes) {
 			if (auto code = coded.find(r); code != coded.end()) {
 				for (auto [modifiers, key] : code->second)
 					run->steps.push_back({keyboard_report(modifiers, {key}), key ? speed.hold : 0ms, key ? 0ms : speed.gap});
 				continue;
 			}
-			press(map.at(r));
-			if (auto f = follow.find(r); f != follow.end()) press(f->second);
+			press(run->steps, map.at(r));
+			if (auto f = follow.find(r); f != follow.end()) press(run->steps, f->second);
 		}
-		if (switch_num_lock) press({0, num_lock});
 		run->owns = [lease = *lease] { return ws::allows_input_lease(lease); };
 		run->cancelled = [id = req.id] { return !http::request_open(id); };
 		std::size_t count = runes.size();

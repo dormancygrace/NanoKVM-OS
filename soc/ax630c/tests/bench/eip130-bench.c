@@ -146,9 +146,47 @@ static void more(int mem){
   uint8_t cv[16];memcpy(cv,iv,16);g=EVP_CIPHER_CTX_new();EVP_EncryptInit_ex(g,EVP_CIPHER_fetch(0,"ChaCha20",0),0,key,cv);EVP_EncryptUpdate(g,c,&l,in,64);
   probe("chacha",7,0,c,tag,32);
   RD(CTRL)=8u<<12;}
+// --- GCM with every form that a TLS record or the ABI request needs ---
+static void aesb(const uint8_t*k,int kl,const uint8_t*i,uint8_t*o){int l;EVP_CIPHER_CTX*c=EVP_CIPHER_CTX_new();EVP_EncryptInit_ex(c,EVP_CIPHER_fetch(0,kl==16?"AES-128-ECB":"AES-256-ECB",0),0,k,0);EVP_CIPHER_CTX_set_padding(c,0);EVP_EncryptUpdate(c,o,&l,i,16);}
+static void gmul(uint8_t*x,const uint8_t*h){uint8_t z[16]={0},v[16];memcpy(v,h,16);
+  for(int i=0;i<128;i++){if(x[i/8]>>(7-i%8)&1)for(int j=0;j<16;j++)z[j]^=v[j];int c=v[15]&1;for(int j=15;j;j--)v[j]=v[j]>>1|v[j-1]<<7;v[0]>>=1;if(c)v[0]^=0xe1;}memcpy(x,z,16);}
+static void gh(uint8_t*x,const uint8_t*h,const uint8_t*p,size_t n){while(n){size_t k=n<16?n:16;for(size_t i=0;i<k;i++)x[i]^=p[i];gmul(x,h);p+=k;n-=k;}}
+static void gref(const uint8_t*k,int kl,const uint8_t*j0,const uint8_t*aad,size_t al,const uint8_t*p,size_t n,uint8_t*c,uint8_t*tag){
+  uint8_t h[16]={0},b[16],e[16],x[16]={0},L[16]={0};aesb(k,kl,h,h);memcpy(b,j0,16);
+  for(size_t o=0;o<n;o+=16){for(int i=15;i>11&&!++b[i];i--);aesb(k,kl,b,e);for(size_t i=0;i<16&&o+i<n;i++)c[o+i]=p[o+i]^e[i];}
+  gh(x,h,aad,al);gh(x,h,c,n);for(int i=0;i<4;i++){L[7-i]=al*8>>(8*i);L[15-i]=n*8>>(8*i);}gh(x,h,L,16);aesb(k,kl,j0,e);for(int i=0;i<16;i++)tag[i]=x[i]^e[i];}
+static void gcm(int mem){
+  if(mem>=0)alloc(mem,1<<20);static const int al[]={0,5,13,16,32},ln[]={1,16,60,64,1216,4096};static const uint32_t cn[]={1,7,0xfffffffe,0xffffffff};
+  static uint8_t p[8192],c[8192];uint8_t tag[16],aad[32],j[16];uint32_t t[64],r[64];int bad=0,all=0;
+  for(int i=0;i<32;i++)aad[i]=200-i*3;for(int i=0;i<8192;i++)p[i]=i*7+(i>>8);memcpy(j,iv,12);
+  {uint8_t w[80],wt[16],J[16];memcpy(J,iv,16);int l;EVP_CIPHER_CTX*g=EVP_CIPHER_CTX_new();EVP_EncryptInit_ex(g,EVP_CIPHER_fetch(0,"AES-128-GCM",0),0,key,iv);EVP_EncryptUpdate(g,0,&l,aad,13);EVP_EncryptUpdate(g,w,&l,p,60);EVP_EncryptFinal_ex(g,w+60,&l);EVP_CIPHER_CTX_ctrl(g,0x10,16,wt);
+   gref(key,16,J,aad,13,p,60,c,tag);printf("own reference %s\n",memcmp(c,w,60)||memcmp(tag,wt,16)?"WRONG":"right");}
+  if(mem<0)return;
+  // which way the lengths are given: exact, or the buffer sizes in blocks
+  for(int round=0;round<2;round++)for(int kl=16;kl<=32;kl+=16)for(int dec=0;dec<2;dec++)for(int same=0;same<2;same++)for(int A=0;A<5;A++)for(int N=0;N<6;N++)for(int C=0;C<4;C++){
+    size_t n=ln[N],m=round?(n+15)&~15ul:n;for(int i=0;i<4;i++)j[15-i]=cn[C]>>(8*i);
+    gref(key,kl,j,aad,al[A],p,n,c,tag);memset(in,0,8192);memset(out,0x55,8192);memcpy(in,dec?c:p,n);memcpy(in+0x10000,aad,32);flush(in,8192);flush(in+0x10000,64);flush(out,8192);
+    uint64_t po=same?pin:pout;uint8_t*o=same?in:out;
+    memset(t,0,256);t[0]=1u<<24;t[2]=n;t[3]=pin;t[5]=m;t[6]=po;t[8]=m;t[9]=pin+0x10000;t[12]=al[A];
+    t[11]=7<<4|(dec?0:1u<<15)|3u<<13|(kl/8-1)<<16|16u<<24;memcpy(t+13,j,16);memcpy(t+17,key,kl);
+    put(MB,t,64);uint32_t s=get(MB,r,40);flush(o,8192);all++;
+    int tx=!memcmp(o,dec?p:c,n),tg=!memcmp(r+6,tag,16),over=0;for(size_t i=n;i<8192;i++)if(o[i]!=(same?0:0x55))over++;
+    if(s>>31||!tx||!tg||(over&&A==0&&C==0)){bad++;if(bad<60||(kl==16&&!same&&!dec&&C==0))printf("round %d key %d %s %s aad %d len %zu ctr %x: %08x text %d tag %d over %d, r2 %08x r6 %08x want %02x%02x%02x%02x\n",round,kl,dec?"dec":"enc",same?"in place":"two buffers",al[A],n,cn[C],s,tx,tg,over,r[2],r[6],tag[3],tag[2],tag[1],tag[0]);}}
+  printf("gcm %d of %d differ\n",bad,all);
+  // time of a whole message, and which words of the token are enough
+  for(int kl=16;kl<=32;kl+=16)for(size_t n=64;n<=65536;n*=4){double v[21];for(int i=0;i<21;i++){memset(t,0,256);t[0]=1u<<24;t[2]=t[5]=t[8]=n;t[3]=pin;t[6]=pout;t[9]=pin+0x10000;t[12]=13;t[11]=7<<4|1u<<15|3u<<13|(kl/8-1)<<16|16u<<24;memcpy(t+13,j,16);memcpy(t+17,key,kl);double a=now();put(MB,t,26);uint32_t s=get(MB,r,10);v[i]=s>>31?-1:now()-a;}printf("gcm%d %zu: %.2f us\n",kl*8,n,med(v,21));}
+  // in place for CTR and CBC, against two buffers
+  for(int mode=1;mode<3;mode++)for(size_t n=16;n<=65536;n*=8){for(size_t i=0;i<n;i++)in[i]=i*13;flush(in,n);flush(out,n);struct op o={"",0,0,mode,16,""};token(t,&o,n);put(MB,t,22);uint32_t a=get(MB,r,1);t[6]=pin;put(MB,t,22);uint32_t b=get(MB,r,1);flush(out,n);flush(in,n);printf("mode %d in place %zu: %08x %08x %s\n",mode,n,a,b,memcmp(in,out,n)?"DIFF":"same");}
+  // hash of whole blocks from a given state, the state back: words 8.. in, 2.. out
+  for(int al2=1;al2<=3;al2+=2){int w=al2==1?5:8;for(int i=0;i<8192;i++)in[i]=i*3;flush(in,8192);memset(t,0,256);t[0]=2u<<24;t[2]=t[5]=1024;t[3]=pin;t[6]=al2|1u<<5;put(MB,t,26);uint32_t a=get(MB,r,12);
+    uint32_t mid[16];memcpy(mid,r,64);memset(t,0,256);t[0]=2u<<24;t[2]=t[5]=1024;t[3]=pin+1024;t[6]=al2|3u<<4;memcpy(t+8,mid+2,w*4);put(MB,t,26);uint32_t b=get(MB,r,12);
+    memset(t,0,256);t[0]=2u<<24;t[2]=t[5]=2048;t[3]=pin;t[6]=al2|1u<<5;uint32_t q[64];put(MB,t,26);uint32_t c2=get(MB,q,12);
+    printf("hash %d in two parts: %08x %08x %08x %s, state",al2,a,b,c2,memcmp(r+2,q+2,w*4)?"DIFF":"same");for(int i=0;i<w;i++)printf(" %08x",mid[2+i]);puts("");}
+}
 int main(int argc,char**argv){
   signal(SIGINT,SIG_IGN);signal(SIGTERM,SIG_IGN);signal(SIGHUP,SIG_IGN);signal(SIGPIPE,SIG_IGN);setvbuf(stdout,0,_IOLBF,0);
-  if(argc<2){printf("eip130-bench info | all | more\n");return 0;}
+  if(argc<2){printf("eip130-bench info | all | more | gcm\n");return 0;}
+  if(!strcmp(argv[1],"ref")){gcm(-1);return 0;}
   int f=open("/dev/mem",O_RDWR|O_SYNC);int mem=open("/dev/mem",O_RDONLY);if(f<0||mem<0)die("open");
   R=mmap(0,0x4000,PROT_READ|PROT_WRITE,MAP_SHARED,f,BASE);if(R==MAP_FAILED)die("mmap");
   uint32_t st=RD(0x3fe0);printf("module %08x ctrl %08x lockout %08x options %08x %08x\n",st,RD(CTRL),RD(0x3f10),RD(0x3ff8),RD(0x3ffc));
@@ -162,6 +200,7 @@ int main(int argc,char**argv){
   printf("nop token: write %.2f engine %.2f read1 %.2f us\n",med(a,64),med(b,64),med(c,64));
   if(!strcmp(argv[1],"info")){RD(CTRL)=8u<<SH;return 0;}
   if(!strcmp(argv[1],"more")){more(mem);printf("end module %08x ctrl %08x\n",RD(0x3fe0),RD(CTRL));RD(CTRL)=8u<<SH;return 0;}
+  if(!strcmp(argv[1],"gcm")){gcm(mem);printf("end module %08x ctrl %08x\n",RD(0x3fe0),RD(CTRL));RD(CTRL)=8u<<SH;return 0;}
   alloc(mem,1<<20);
   for(size_t i=0;i<cap;i++)in[i]=i*131+(i>>8);
   static const size_t sz[]={16,64,256,512,1024,1216,2048,4096,8192,16384,65536,262144,1<<20};

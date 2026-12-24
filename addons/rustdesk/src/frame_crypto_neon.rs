@@ -22,7 +22,7 @@ fn rotated<const L: i32, const R: i32>(x: uint32x4_t) -> uint32x4_t {
     unsafe { vsriq_n_u32::<R>(vshlq_n_u32::<L>(x), x) }
 }
 
-/// XORs `data`, whole groups of 320 bytes, with the key stream from block
+/// XORs the whole groups of 320 bytes in `data` with the key stream from block
 /// `counter`.
 pub fn salsa20_xor(state: &[u32; 16], data: &mut [u8], mut counter: u32) {
     for group in data.as_chunks_mut::<SALSA_GROUP>().0 {
@@ -162,12 +162,13 @@ unsafe fn products(
     unsafe {
         let mut low = [vdupq_n_u64(0); 5];
         let mut high = low;
-        for i in 0..5 {
+        // The explicit five iterations let LLVM unroll this loop on Cortex-A53.
+        for (i, &limb) in (0..5).zip(h) {
             for j in 0..5 {
                 let by = if i + j < 5 { r[j] } else { r5[j] };
                 let k = (i + j) % 5;
-                low[k] = vmlal_u32(low[k], vget_low_u32(h[i]), vget_low_u32(by));
-                high[k] = vmlal_high_u32(high[k], h[i], by);
+                low[k] = vmlal_u32(low[k], vget_low_u32(limb), vget_low_u32(by));
+                high[k] = vmlal_high_u32(high[k], limb, by);
             }
         }
         let mask = vdupq_n_u64(M26);
@@ -182,6 +183,11 @@ unsafe fn products(
             d[1] = vsraq_n_u64::<26>(d[1], d[0]);
             d[0] = vandq_u64(d[0], mask);
         }
-        core::array::from_fn(|i| vuzp1q_u32(vreinterpretq_u32_u64(low[i]), vreinterpretq_u32_u64(high[i])))
+        core::array::from_fn(|i| {
+            vuzp1q_u32(
+                vreinterpretq_u32_u64(low[i]),
+                vreinterpretq_u32_u64(high[i]),
+            )
+        })
     }
 }

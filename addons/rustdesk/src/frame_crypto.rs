@@ -46,11 +46,11 @@ mod vector {
     // the scalar code is as fast.
     pub const POLY_MIN_GROUPS: usize = 4;
 
-    // XORs `data`, whole groups, with the key stream from block `counter`.
+    // XORs the whole groups in `data` with the key stream from block `counter`.
     pub fn salsa20_xor(state: &[u32; 16], data: &mut [u8], counter: u32) {
         let (at, groups) = (data.as_mut_ptr(), data.len() / SALSA_GROUP);
         // SAFETY: the kernel reads 16 state words and reads and writes
-        // groups * 320 bytes at `at`, all inside `data`.
+        // groups * 320 bytes at `at`, leaving the tail in `data` alone.
         unsafe { nanokvm_salsa20_xor_c906(state.as_ptr(), at, at, groups, counter) };
     }
     // Hashes `message`, whole groups, into a sum that starts at zero.
@@ -173,11 +173,11 @@ fn xor_stream(state: &mut [u32; 16], first: &[u8; 64], buffer: &mut [u8]) {
     let mut rest = &mut buffer[32..];
     #[cfg(any(target_arch = "riscv64", target_arch = "aarch64"))]
     {
-        let whole = rest.len() / vector::SALSA_GROUP * vector::SALSA_GROUP;
-        if whole > 0 {
-            vector::salsa20_xor(state, &mut rest[..whole], 1);
-            state[8] = (whole / 64) as u32;
-            rest = &mut rest[whole..];
+        let groups = rest.len() / vector::SALSA_GROUP;
+        if groups > 0 {
+            vector::salsa20_xor(state, rest, 1);
+            state[8] = ((vector::SALSA_GROUP / 64) * groups) as u32;
+            rest = &mut rest[groups * vector::SALSA_GROUP..];
         }
     }
     let (blocks, rest) = rest.as_chunks_mut::<64>();

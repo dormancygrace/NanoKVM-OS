@@ -375,7 +375,7 @@ encodes.
 Production uses the XSalsa20-Poly1305 of `src/frame_crypto.rs`. Its plain
 Rust part (Salsa20 with the 16 state words in registers and whole-word XOR,
 Poly1305 in radix 2^64 with 128-bit products) does short frames, what is left
-over of long ones, and everything in the host tests. On the SG2002, whole
+over of long ones, and everything on x86-64 test hosts. On the SG2002, whole
 groups of five blocks go to two generated C906 kernels, the designs of the
 OS's ChaCha20 and Poly1305: four blocks in XTheadVector lanes and a fifth in
 scalar registers, their instructions interleaved.
@@ -421,8 +421,7 @@ on its 960 round instructions.
 On 64-bit Arm (the NanoKVM Pro) whole groups go through
 `src/frame_crypto_neon.rs`, the same kernels in NEON intrinsics: Salsa20 in
 groups of five blocks, Poly1305 in groups of 64 bytes from four groups on. The
-Pro's Cortex-A53 has no instructions for AES or SHA either, so there is no
-faster cipher to prefer. On a NanoKVM Pro at 1.2 GHz, MB/s:
+following measurements are from a NanoKVM Pro at 1.2 GHz, in MB/s:
 
 | bytes | Salsa20, plain Rust | Salsa20, NEON | Poly1305, plain Rust | Poly1305, NEON |
 | --- | ---: | ---: | ---: | ---: |

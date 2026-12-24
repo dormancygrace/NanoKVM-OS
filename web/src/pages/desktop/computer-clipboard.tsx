@@ -54,6 +54,9 @@ const FilesCard = ({ files }: { files: CopiedFiles }) => {
         ))}
         {more > 0 && <li>{t('computer.copiedFiles.more', { count: more })}</li>}
       </ul>
+      {files.access && (
+        <p className="text-warning m-0 mt-2 text-xs">{t(`computer.copiedFiles.${files.access}`)}</p>
+      )}
       <Button
         className="mt-2"
         size="small"

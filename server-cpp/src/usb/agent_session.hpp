@@ -83,6 +83,7 @@ struct Content {
 	std::optional<std::uint64_t> total;   // the files' bytes, unless they are too many to count
 	std::uint64_t count = 0;
 	std::vector<std::string> names;       // the first of them
+	std::string access;                   // asked or refused: what keeps the agent from reading them
 };
 
 // Whether a file may be sent under this name: one path component without control characters, valid UTF-8.

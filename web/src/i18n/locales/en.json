@@ -4438,7 +4438,9 @@
       "title": "Files copied on the computer",
       "more_one": "and {{count}} more",
       "more_other": "and {{count}} more",
-      "download": "Download"
+      "download": "Download",
+      "asked": "The Mac asks whether the agent may open these files. Allow it on the Mac's screen, and the download goes on.",
+      "refused": "macOS does not let the agent open these files. Allow it on the Mac in System Settings > Privacy & Security > Files and Folders."
     }
   }
 }

@@ -63,7 +63,7 @@ struct Info {
 // As the agent writes it (services/exchange.rs).
 struct Described {
 	int status = -1;
-	std::string kind, text, name;
+	std::string kind, text, name, access;
 	std::uint32_t offer = 0;
 	std::optional<std::uint64_t> size, total;
 	std::uint64_t count = 0;
@@ -763,6 +763,7 @@ bool Session::read_content(std::string_view p)
 		c.total = d.total;
 		c.count = d.count;
 		c.names = std::move(d.names);
+		if (d.access == "asked" || d.access == "refused") c.access = d.access;
 	}
 	done(std::move(c));
 	return true;

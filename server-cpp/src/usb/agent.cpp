@@ -419,8 +419,8 @@ std::string content_json(Content c)
 		                   c.size.value_or(c.text.size()), c.truncated);
 	std::string names;
 	for (auto &name : c.names) names += (names.empty() ? "" : ",") + api::quote(name);
-	return std::format(R"({{"kind":"files","name":{},"offer":"{}","size":{},"count":{},"names":[{}]}})", api::quote(c.name), offer,
-	                   c.total ? std::to_string(*c.total) : "null", c.count, names);
+	return std::format(R"({{"kind":"files","name":{},"offer":"{}","size":{},"count":{},"names":[{}],"access":"{}"}})", api::quote(c.name), offer,
+	                   c.total ? std::to_string(*c.total) : "null", c.count, names, c.access);
 }
 
 void answer_copy(std::uint64_t request, const Content &content)

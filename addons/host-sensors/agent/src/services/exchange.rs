@@ -13,7 +13,7 @@ use std::{
     hash::{DefaultHasher, Hash, Hasher},
     io::{self, Read, Seek, SeekFrom, Write},
     path::{Path, PathBuf},
-    sync::{Arc, Condvar, Mutex, MutexGuard},
+    sync::{mpsc, Arc, Condvar, Mutex, MutexGuard},
     thread,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
@@ -30,6 +30,8 @@ const NAMES_SHOWN: usize = 20;
 /// How long the answer may wait for the size of folders.
 const MEASURE_LIMIT: Duration = Duration::from_millis(500);
 
+/// How long a file may take to open before the Mac is taken to ask its user.
+const ACCESS_WAIT: Duration = Duration::from_millis(400);
 /// A file written this recently may be written again without a new time: some
 /// file systems keep it in steps of two seconds.
 const SETTLED: Duration = Duration::from_secs(3);
@@ -187,13 +189,23 @@ fn describe_text(result: GetResult, offers: &Mutex<Offers>) -> serde_json::Value
 }
 
 /// `size` is the length of the stream, and is known for one file only;
-/// `total` is that of the files, unless counting them takes too long.
+/// `total` is that of the files, unless counting them takes too long;
+/// `access` says what keeps the agent from reading them.
 fn describe_files(files: Vec<PathBuf>, offers: &Mutex<Offers>) -> serde_json::Value {
     let single = single_file(&files);
+    let access = if cfg!(target_os = "macos") {
+        access(&files, ACCESS_WAIT)
+    } else {
+        Access::Open
+    };
     let deadline = Instant::now() + MEASURE_LIMIT;
-    let total = files
-        .iter()
-        .try_fold(0, |sum, file| Some(sum + measure(file, deadline)?));
+    let total = single.or_else(|| {
+        // A look into a folder would wait for the user's answer too.
+        (access == Access::Open).then_some(())?;
+        files
+            .iter()
+            .try_fold(0, |sum, file| Some(sum + measure(file, deadline)?))
+    });
     let names: Vec<String> = files.iter().take(NAMES_SHOWN).map(|f| name_of(f)).collect();
     let name = match (single, files.as_slice()) {
         (Some(_), [file]) => name_of(file),
@@ -208,11 +220,47 @@ fn describe_files(files: Vec<PathBuf>, offers: &Mutex<Offers>) -> serde_json::Va
         "total": total,
         "count": files.len(),
         "names": names,
+        "access": match access {
+            Access::Open => "",
+            Access::Asked => "asked",
+            Access::Refused => "refused",
+        },
         "offer": lock(offers).add(match files.as_slice() {
             [file] if single.is_some() => Offer::File(file.clone()),
             _ => Offer::Archive(files),
         }),
     })
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Access {
+    Open,
+    /// macOS asks the user whether this program may open files of that folder.
+    Asked,
+    Refused,
+}
+
+/// Opens the files, so that macOS asks when they are copied and not when they
+/// are read. The call returns only with the user's answer.
+fn access(files: &[PathBuf], wait: Duration) -> Access {
+    let (answer, answered) = mpsc::channel();
+    let files = files[..files.len().min(NAMES_SHOWN)].to_vec();
+    thread::spawn(move || {
+        let refused = files.iter().any(|file| {
+            let opened = if file.is_dir() {
+                fs::read_dir(file).map(drop)
+            } else {
+                File::open(file).map(drop)
+            };
+            opened.is_err_and(|error| error.kind() == io::ErrorKind::PermissionDenied)
+        });
+        let _ = answer.send(refused);
+    });
+    match answered.recv_timeout(wait) {
+        Ok(false) => Access::Open,
+        Ok(true) => Access::Refused,
+        Err(_) => Access::Asked,
+    }
 }
 
 /// The size of the one plain file that was copied.
@@ -464,7 +512,7 @@ impl Write for Outlet {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::{io::Read, sync::mpsc};
+    use std::io::Read;
 
     fn exchange() -> (Exchange, mpsc::Receiver<ExchangeReply>) {
         let (replies, received) = mpsc::channel();
@@ -557,6 +605,23 @@ mod tests {
                 ok: false
             }
         );
+        fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_file_that_does_not_open_is_waited_for_a_moment() {
+        let folder = folder("access");
+        let plain = folder.join("a.txt");
+        fs::write(&plain, "a").unwrap();
+        let wait = Duration::from_millis(200);
+        assert_eq!(access(&[plain, folder.clone()], wait), Access::Open);
+        // Opening a pipe waits for its other end, as macOS does for an answer.
+        let pipe = folder.join("pipe");
+        let name = std::ffi::CString::new(pipe.to_str().unwrap()).unwrap();
+        assert_eq!(unsafe { libc::mkfifo(name.as_ptr(), 0o600) }, 0);
+        assert_eq!(access(std::slice::from_ref(&pipe), wait), Access::Asked);
+        drop(File::options().write(true).open(&pipe).unwrap());
         fs::remove_dir_all(folder).unwrap();
     }
 

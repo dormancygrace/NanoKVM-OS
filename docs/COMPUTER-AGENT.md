@@ -106,7 +106,9 @@ this browser and the computer:
 - **Ctrl+C** and **Ctrl+X** copy on the computer, and the text comes to this
   browser's clipboard. For files, a card with their names and **Download**
   appears: a browser cannot put files into its clipboard. Several files or a
-  folder come as one ZIP.
+  folder come as one ZIP. macOS asks once per folder, such as Downloads or
+  Desktop, whether the agent may open files there, and again after an update of
+  the agent.
 - **The later copy wins.** If somebody copied something at the computer after
   you did here, Ctrl+V pastes that.
 

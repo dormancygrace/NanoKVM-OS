@@ -4156,7 +4156,9 @@
       "more_few": "a {{count}} další",
       "more_many": "a {{count}} dalších",
       "more_other": "a {{count}} dalších",
-      "download": "Stáhnout"
+      "download": "Stáhnout",
+      "asked": "Mac se ptá, zda agent smí tyto soubory otevřít. Povolte to na obrazovce Macu a stahování bude pokračovat.",
+      "refused": "macOS nedovolí agentovi tyto soubory otevřít. Povolte to na Macu: Nastavení systému > Soukromí a zabezpečení > Soubory a složky."
     }
   },
   "firewall": {

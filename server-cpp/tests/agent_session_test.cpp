@@ -430,8 +430,8 @@ void copied()
 	CHECK(seen.size() == 2 && seen.back().text == "\"я" && !seen.back().files && !seen.back().offer);
 	look();
 	id = c.next(0x4e03, 16);
-	c.give(0x4e03, 2, id + R"({"status":0,"kind":"files","name":"files.zip","size":null,"total":7,"count":2,"names":["a","b"],"offer":3})");
-	CHECK(seen.back().files && seen.back().offer == 3 && !seen.back().size && seen.back().total == 7 && seen.back().names.size() == 2);
+	c.give(0x4e03, 2, id + R"({"status":0,"kind":"files","name":"files.zip","size":null,"total":7,"count":2,"names":["a","b"],"access":"asked","offer":3})");
+	CHECK(seen.back().files && seen.back().offer == 3 && !seen.back().size && seen.back().total == 7 && seen.back().names.size() == 2 && seen.back().access == "asked");
 	look();
 	c.next(0x4e03, 16);
 	c.now += 9000;

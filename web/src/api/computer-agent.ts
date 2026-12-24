@@ -72,6 +72,8 @@ export type CopiedFiles = {
   count: number;
   // The first of them.
   names: string[];
+  // asked: the Mac asks its user whether the agent may open them.
+  access: '' | 'asked' | 'refused';
 };
 
 // wait: for the copy keys, pressed just before, to fill the clipboard.

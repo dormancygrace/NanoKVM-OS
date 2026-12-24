@@ -24,7 +24,9 @@ RustDesk: `addons/rustdesk/pgo/README.md`), writes the renamed profile to `work/
 and builds again with it; commit that file here to build once. `source.json` in the package (`execution_profile`)
 says what was renamed and what still has no counts. A function changed after the recording has no counts either
 and is compiled as without a profile; with more than a tenth of the profile's functions without counts or changed,
-the build fails. Record again after an update of ZeroClaw itself or of the Rust toolchain.
+the build fails. For another chip than the SG2002 the limit is a fifth: it has functions that the recording cannot
+have (about 9,000 for the Pro with the compiler of the recording), and the SG2002's build finds a profile that is
+out of date. Record again after an update of ZeroClaw itself or of the Rust toolchain.
 
 ## The recorded sessions
 

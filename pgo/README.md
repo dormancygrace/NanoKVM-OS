@@ -152,7 +152,8 @@ recording has no counts and is compiled as if it never ran; one whose lines only
 file the recording never ran has no profile at all. The server's build counts all three into
 `profile-fit.json` (the release build's comment shows them); the RustDesk and ZeroClaw builds rename the records of
 functions whose crate hashes changed with a crate update (`scripts/rust_profile_rename.py`) and fail when more
-than a tenth of the profile's functions still have no counts.
+than a tenth of the profile's functions still have no counts (a fifth in ZeroClaw's build for another chip than
+the SG2002, where it was recorded).
 
 Record again when:
 

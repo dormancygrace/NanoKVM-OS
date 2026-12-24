@@ -319,8 +319,12 @@ def main():
         pgo_record['functions_changed'] = log_text.count('function control flow change detected')
         print(f'PGO: {pgo_record["functions"]} functions in the profile, {pgo_record["functions_without_counts"]} '
               f'of this build without counts, {pgo_record["functions_changed"]} changed since the recording')
-        # A function whose control flow changed since the recording loses its counters too.
-        if pgo_record['functions_without_counts'] + pgo_record['functions_changed'] > pgo_record['functions'] // 10:
+        # A function whose control flow changed since the recording loses its counters too. The build for the C906,
+        # where the profile is recorded, tells whether it is out of date. Another chip's has functions of its own
+        # besides (code for its instructions and what the compiler makes of the target): for it, the limit finds a
+        # renaming that did not work.
+        limit = pgo_record['functions'] // (10 if toolchain.cpu == 'c906' else 5)
+        if pgo_record['functions_without_counts'] + pgo_record['functions_changed'] > limit:
             raise SystemExit(f'{pgo_input} does not fit this build (compiler, crates or ZeroClaw changed): record it '
                              f'again (firmware/alpine/packages/nanokvm-zeroclaw/README.md); log: {log_path}')
     binary = target_dir / target / 'release/zeroclaw'

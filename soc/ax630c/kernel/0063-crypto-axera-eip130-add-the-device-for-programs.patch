@@ -16,13 +16,13 @@ must outlive a request without an answer.
 
 Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
 ---
- arch/arm64/boot/dts/axera/ax630c.dtsi    |   6 +
- drivers/crypto/axera/Kconfig             |   4 +-
- drivers/crypto/axera/Makefile            |   2 +-
- drivers/crypto/axera/axera-eip130-user.c | 942 +++++++++++++++++++++++++++++++
- drivers/crypto/axera/axera-eip130.c      | 268 ++++++---
- drivers/crypto/axera/axera-eip130.h      |  71 +++
- 6 files changed, 1198 insertions(+), 95 deletions(-)
+ arch/arm64/boot/dts/axera/ax630c.dtsi    |    6 +
+ drivers/crypto/axera/Kconfig             |    4 +-
+ drivers/crypto/axera/Makefile            |    2 +-
+ drivers/crypto/axera/axera-eip130-user.c | 1004 ++++++++++++++++++++++++++++++
+ drivers/crypto/axera/axera-eip130.c      |  268 +++++---
+ drivers/crypto/axera/axera-eip130.h      |   71 +++
+ 6 files changed, 1260 insertions(+), 95 deletions(-)
 
 diff --git a/arch/arm64/boot/dts/axera/ax630c.dtsi b/arch/arm64/boot/dts/axera/ax630c.dtsi
 index 17f0e99..91af4c1 100644
@@ -67,10 +67,10 @@ index c434797..3c89dae 100644
 +obj-$(CONFIG_CRYPTO_DEV_AXERA_EIP130) += axera-eip130.o axera-eip130-user.o
 diff --git a/drivers/crypto/axera/axera-eip130-user.c b/drivers/crypto/axera/axera-eip130-user.c
 new file mode 100644
-index 0000000..e6c9b4d
+index 0000000..e860052
 --- /dev/null
 +++ b/drivers/crypto/axera/axera-eip130-user.c
-@@ -0,0 +1,942 @@
+@@ -0,0 +1,1004 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
 + * /dev/nanokvm-hwcrypto on the AX630C: the interface of hwcrypto.h, the same
@@ -103,9 +103,6 @@ index 0000000..e6c9b4d
 +
 +/* One HWCRYPTO_RUN, one piece of HWCRYPTO_GCM, one GCM batch. */
 +#define ROOM		SZ_64K
-+/* Associated data of the GCM tokens, behind the text. */
-+#define AAD_ROOM	(HWCRYPTO_GCM_BATCH_MAX * 16)
-+#define BUFFER_SIZE	(ROOM + SZ_4K)
 +#define TOKEN_WORDS	26	/* the longest form used: a hash with its length */
 +#define RESULT_WORDS	10	/* status, and a digest or a tag in words 2 to 9 */
 +#define TOKENS_MAX	(1 + HWCRYPTO_CTR_SHA1_MAX)
@@ -113,6 +110,9 @@ index 0000000..e6c9b4d
 +
 +#define HASH_CONTINUE	(BIT(4) | BIT(5))	/* neither first nor last */
 +#define AES_ENCRYPT	BIT(15)
++#define AES_ECB		(0U << 4)
++#define AES_CBC		(1U << 4)
++#define AES_CTR		(2U << 4)
 +#define AES_GCM		(7U << 4)
 +#define GCM_WHOLE	(3U << 13)	/* hash key and E(J0) from the engine */
 +#define GCM_TAG_16	(16U << 24)
@@ -127,12 +127,13 @@ index 0000000..e6c9b4d
 +	unsigned int results;	/* result words to read */
 +};
 +
-+/* What HWCRYPTO_GCM keeps for a key: a TLS connection sends with one. */
++/* What the GCM requests keep for a key: a TLS connection sends with one. */
 +struct ax_gcm_key {
 +	bool valid;
 +	u32 key_length;
 +	u8 key[32], h[16];
 +	u64 inverse[2];		/* 1/H */
++	u64 squares[13][2];	/* H^(2^i): powers up to the blocks of ROOM + 1 */
 +	struct aes_enckey aes;
 +};
 +
@@ -144,6 +145,7 @@ index 0000000..e6c9b4d
 +	struct ax_token tokens[TOKENS_MAX];
 +	unsigned int count, submitted, completed;
 +	u16 sequence;
++	bool ordered;		/* each token needs the one before it */
 +	int error;
 +	u8 *in, *out;
 +	dma_addr_t in_dma, out_dma;
@@ -194,7 +196,8 @@ index 0000000..e6c9b4d
 +		    t->result[0] & FATAL_ERROR)
 +			u->error = -EIO;
 +		u->completed++;
-+		if (u->submitted < u->count)
++		if (u->submitted < u->count &&
++		    (!u->ordered || u->submitted == u->completed))
 +			ax_submit(u);
 +	}
 +	return true;
@@ -230,7 +233,7 @@ index 0000000..e6c9b4d
 +	u->error = 0;
 +	reinit_completion(&u->done);
 +	ax_submit(u);
-+	if (count > 1)
++	if (count > 1 && !u->ordered)
 +		ax_submit(u);
 +	if (ns <= spin_ns) {
 +		ktime_t end = ktime_add_ms(ktime_get(), TIMEOUT_MS);
@@ -300,22 +303,21 @@ index 0000000..e6c9b4d
 +	return t;
 +}
 +
-+/* A whole message, or a piece that ax_gcm_piece() makes one of. */
-+static void ax_gcm_token(struct ax_user *u, unsigned int i, bool encrypt,
-+			 const u8 *key, u32 key_length, const u8 *j0, u32 offset,
-+			 u32 length, u32 aad_offset, u32 aad_length)
++/*
++ * AES-GCM of a whole message without associated data, the tag in the result.
++ * The buffer sizes in the token are whole blocks: with those of a message of
++ * one byte as they were, the engine hung. It takes no associated data that we
++ * know a token form for, and refuses to decrypt without the expected tag, so
++ * this encrypts only and the callers do the rest.
++ */
++static struct ax_token *ax_gcm_token(struct ax_user *u, unsigned int i, const u8 *key,
++				     u32 key_length, const u8 *j0, u32 offset, u32 length)
 +{
-+	struct ax_token *t = ax_aes_token(u, i, AES_GCM | GCM_WHOLE | GCM_TAG_16,
++	struct ax_token *t = ax_aes_token(u, i, AES_GCM | GCM_WHOLE | GCM_TAG_16 | AES_ENCRYPT,
 +					  key, key_length, j0, offset, length);
 +
 +	t->results = 10;
-+	if (encrypt)
-+		t->words[11] |= AES_ENCRYPT;
-+	if (aad_length) {
-+		t->words[9] = lower_32_bits(u->in_dma + aad_offset);
-+		t->words[10] = upper_32_bits(u->in_dma + aad_offset);
-+		t->words[12] = aad_length;
-+	}
++	return t;
 +}
 +
 +/* SHA over whole blocks from a chaining state to the next one. */
@@ -445,7 +447,7 @@ index 0000000..e6c9b4d
 +	if (hash) {
 +		ax_hash_token(u, 0, r.algorithm == HWCRYPTO_ALG_SHA256, r.state, 0, size);
 +	} else {
-+		static const u8 modes[] = { 0U << 4, 1U << 4, 2U << 4 };
++		static const u8 modes[] = { AES_ECB, AES_CBC, AES_CTR };
 +		bool ctr = r.mode == HWCRYPTO_MODE_CTR;
 +		u32 flags = modes[r.mode] | (r.encrypt || ctr ? AES_ENCRYPT : 0);
 +
@@ -547,17 +549,34 @@ index 0000000..e6c9b4d
 +	put_unaligned_be64(x[1], p + 8);
 +}
 +
-+static struct ax_gcm_key *ax_gcm_key(struct ax_user *u, const struct hwcrypto_gcm_request *q)
++/* H^n; n is at most the blocks of ROOM and one more. */
++static void ax_gf_power(u64 r[2], const struct ax_gcm_key *k, u32 n)
++{
++	bool first = true;
++	unsigned int i;
++
++	for (i = 0; n; i++, n >>= 1) {
++		if (!(n & 1))
++			continue;
++		if (first)
++			memcpy(r, k->squares[i], 16);
++		else
++			ax_gf_mul(r, r, k->squares[i]);
++		first = false;
++	}
++}
++
++static struct ax_gcm_key *ax_gcm_key(struct ax_user *u, const u8 *key, u32 key_length,
++				     const u8 *h)
 +{
 +	struct ax_gcm_key *k;
 +	unsigned int i;
-+	u64 h[2];
 +
 +	for (i = 0; i < 2; i++) {
 +		k = &u->keys[u->recent ^ i];
-+		if (k->valid && k->key_length == q->key_length &&
-+		    !crypto_memneq(k->key, q->key, q->key_length) &&
-+		    !crypto_memneq(k->h, q->h, 16)) {
++		if (k->valid && k->key_length == key_length &&
++		    !crypto_memneq(k->key, key, key_length) &&
++		    !crypto_memneq(k->h, h, 16)) {
 +			u->recent ^= i;
 +			return k;
 +		}
@@ -565,56 +584,73 @@ index 0000000..e6c9b4d
 +	u->recent ^= 1;
 +	k = &u->keys[u->recent];
 +	k->valid = false;
-+	k->key_length = q->key_length;
-+	memcpy(k->key, q->key, q->key_length);
-+	memcpy(k->h, q->h, 16);
-+	ax_gf_load(h, q->h);
-+	ax_gf_invert(k->inverse, h);
-+	memzero_explicit(h, sizeof(h));
-+	if (aes_prepareenckey(&k->aes, q->key, q->key_length))
++	k->key_length = key_length;
++	memcpy(k->key, key, key_length);
++	memcpy(k->h, h, 16);
++	ax_gf_load(k->squares[0], h);
++	for (i = 1; i < ARRAY_SIZE(k->squares); i++)
++		ax_gf_mul(k->squares[i], k->squares[i - 1], k->squares[i - 1]);
++	ax_gf_invert(k->inverse, k->squares[0]);
++	if (aes_prepareenckey(&k->aes, key, key_length))
 +		return NULL;
 +	k->valid = true;
 +	return k;
 +}
 +
++static void ax_gcm_tag(const struct ax_token *t, u8 *tag)
++{
++	unsigned int w;
++
++	for (w = 0; w < 4; w++)
++		put_unaligned_le32(t->result[6 + w], tag + 4 * w);
++}
++
 +/*
-+ * One piece of a message, from the caller's GHASH accumulator xi to the next.
++ * One piece of a message of n blocks, from the caller's GHASH accumulator xi
++ * to the next. The engine computes whole messages; its tag for a text C is
++ *	(G + L) H + E(J0),  G = C1 H^n + ... + Cn H,  L the block of the lengths.
++ * The next accumulator is xi H^n + G: a few multiplications and one AES block
++ * on the CPU, not a hash over the text.
 + *
-+ * The engine only computes whole messages: with associated data A, text C,
-+ * and L the block of their lengths, its tag is
-+ *	(...((A H + C1) H + C2) H ... + Cn) H + L) H + E(J0).
-+ * With A = xi/H the first step puts xi where the caller's own message has it,
-+ * and the new accumulator is (tag + E(J0))/H + L. So the piece costs the CPU
-+ * two multiplications and one AES block, not a hash over the text.
++ * To decrypt, the engine runs CTR over the piece and then encrypts the text
++ * again for the tag: twice the engine's time, no more of the CPU's.
 + */
 +static int ax_gcm_piece(struct ax_user *u, const struct ax_gcm_key *k, bool encrypt,
 +			u8 *xi, u8 *ctr, u32 length)
 +{
++	unsigned int count = encrypt ? 1 : 2;
 +	u8 j0[16], ej0[16], tag[16];
-+	u64 x[2];
-+	unsigned int w;
++	u64 x[2], y[2], power[2];
++	struct ax_token *t;
 +	int err;
 +
-+	ax_gf_load(x, xi);
-+	ax_gf_mul(x, x, k->inverse);
-+	ax_gf_store(x, u->in + ROOM);
 +	memcpy(j0, ctr, 16);
 +	put_unaligned_be32(get_unaligned_be32(ctr + 12) - 1, j0 + 12);
-+	ax_gcm_token(u, 0, encrypt, k->key, k->key_length, j0, 0, length, ROOM, 16);
-+	dma_sync_single_for_device(u->ce->dev, u->in_dma + ROOM, 16, DMA_TO_DEVICE);
++	t = ax_gcm_token(u, count - 1, k->key, k->key_length, j0, 0, length);
++	if (!encrypt) {
++		ax_aes_token(u, 0, AES_CTR | AES_ENCRYPT, k->key, k->key_length, ctr, 0, length);
++		/* From the text to where the same ciphertext is already. */
++		swap(t->words[3], t->words[6]);
++		swap(t->words[4], t->words[7]);
++	}
 +	ax_to_device(u, length, length);
-+	err = ax_run(u, 1, ax_aes_ns(k->key_length, length));
++	u->ordered = true;
++	err = ax_run(u, count, count * ax_aes_ns(k->key_length, length));
++	u->ordered = false;
 +	if (err)
 +		return err;
 +	ax_to_cpu(u, length);
-+	for (w = 0; w < 4; w++)
-+		put_unaligned_le32(u->tokens[0].result[6 + w], tag + 4 * w);
++	ax_gcm_tag(t, tag);
 +	aes_encrypt(&k->aes, ej0, j0);
 +	crypto_xor(tag, ej0, 16);
-+	ax_gf_load(x, tag);
-+	ax_gf_mul(x, x, k->inverse);
-+	x[0] ^= 128;
-+	x[1] ^= 8 * (u64)length;
++	ax_gf_load(y, tag);
++	ax_gf_mul(y, y, k->inverse);
++	y[1] ^= 8 * (u64)length;
++	ax_gf_power(power, k, length / 16);
++	ax_gf_load(x, xi);
++	ax_gf_mul(x, x, power);
++	x[0] ^= y[0];
++	x[1] ^= y[1];
 +	ax_gf_store(x, xi);
 +	put_unaligned_be32(get_unaligned_be32(ctr + 12) + length / 16, ctr + 12);
 +	memzero_explicit(ej0, sizeof(ej0));
@@ -647,7 +683,7 @@ index 0000000..e6c9b4d
 +		err = ax_own(u);
 +		if (err)
 +			break;
-+		k = ax_gcm_key(u, &q);
++		k = ax_gcm_key(u, q.key, q.key_length, q.h);
 +		memcpy(xi, q.xi, 16);
 +		memcpy(ctr, q.ctr, 16);
 +		if (!k)
@@ -656,9 +692,11 @@ index 0000000..e6c9b4d
 +			err = -EFAULT;
 +		else
 +			err = ax_gcm_piece(u, k, q.encrypt, xi, ctr, n);
++		u->stat_submitted[HWCRYPTO_ALG_AES]++;
++		u->stat_completed[HWCRYPTO_ALG_AES] += !err;
 +		if (!err && copy_to_user(out + done, u->out, n))
 +			err = -EFAULT;
-+		ax_clean(u, 1);
++		ax_clean(u, 2);
 +		mutex_unlock(&u->lock);
 +		if (err)
 +			break;
@@ -677,11 +715,31 @@ index 0000000..e6c9b4d
 +
 +/* ---- HWCRYPTO_GCM_BATCH ---- */
 +
++/* Associated data A of one block changes the tag of a text of n blocks by
++ * A H^(n+2) + (its length) H. */
++static void ax_gcm_add_aad(const struct ax_gcm_key *k, const u64 power[2],
++			   const struct hwcrypto_gcm_batch_record *r, u8 *tag)
++{
++	u8 block[16] = {};
++	u64 x[2], y[2];
++
++	memcpy(block, r->aad, r->aad_length);
++	ax_gf_load(x, block);
++	ax_gf_mul(x, x, power);		/* H^(n+1) */
++	x[0] ^= 8 * (u64)r->aad_length;
++	ax_gf_mul(x, x, k->squares[0]);
++	ax_gf_load(y, tag);
++	x[0] ^= y[0];
++	x[1] ^= y[1];
++	ax_gf_store(x, tag);
++}
++
 +static long ax_ioctl_gcm_batch(struct ax_user *u, void __user *arg)
 +{
 +	struct hwcrypto_gcm_batch_request q;
-+	u32 i, total = 0, offset = 0;
-+	u64 ns = 0;
++	const struct ax_gcm_key *k;
++	u32 i, total = 0, offset = 0, blocks = 0;
++	u64 ns = 0, power[2];
 +	int err;
 +
 +	if (copy_from_user(&q, arg, sizeof(q)))
@@ -709,7 +767,8 @@ index 0000000..e6c9b4d
 +		/* The SG2002's room, so that both take the same batches. */
 +		total += 16 + ALIGN(r->length, 16);
 +	}
-+	if (total > HWCRYPTO_GCM_BATCH_BYTES)
++	k = ax_gcm_key(u, q.key, q.key_length, q.h);
++	if (total > HWCRYPTO_GCM_BATCH_BYTES || !k)
 +		goto unlock;
 +	for (i = 0; i < q.count; i++) {
 +		const struct hwcrypto_gcm_batch_record *r = &u->records[i];
@@ -720,14 +779,11 @@ index 0000000..e6c9b4d
 +			goto clean;
 +		}
 +		memset(u->in + offset + r->length, 0, size - r->length);
-+		memcpy(u->in + ROOM + 16 * i, r->aad, 16);
-+		ax_gcm_token(u, i, true, q.key, q.key_length, r->j0, offset, r->length,
-+			     ROOM + 16 * i, r->aad_length);
++		ax_gcm_token(u, i, q.key, q.key_length, r->j0, offset, r->length);
 +		ns += ax_aes_ns(q.key_length, size);
 +		offset += size;
 +	}
 +	u->stat_submitted[HWCRYPTO_ALG_AES]++;
-+	dma_sync_single_for_device(u->ce->dev, u->in_dma + ROOM, 16 * q.count, DMA_TO_DEVICE);
 +	ax_to_device(u, offset, offset);
 +	err = ax_run(u, q.count, ns);
 +	if (err)
@@ -736,17 +792,23 @@ index 0000000..e6c9b4d
 +	ax_to_cpu(u, offset);
 +	for (i = 0, offset = 0; i < q.count; i++) {
 +		const struct hwcrypto_gcm_batch_record *r = &u->records[i];
-+		__le32 tag[4];
-+		unsigned int w;
++		u32 size = ALIGN(r->length, 16);
++		u8 tag[16];
 +
-+		for (w = 0; w < 4; w++)
-+			tag[w] = cpu_to_le32(u->tokens[i].result[6 + w]);
++		ax_gcm_tag(&u->tokens[i], tag);
++		if (r->aad_length) {
++			/* The records of a burst mostly have one length. */
++			if (blocks != size / 16)
++				ax_gf_power(power, k, size / 16 + 1);
++			blocks = size / 16;
++			ax_gcm_add_aad(k, power, r, tag);
++		}
 +		if (copy_to_user(u64_to_user_ptr(r->data), u->out + offset, r->length) ||
 +		    copy_to_user(u64_to_user_ptr(r->data) + r->length, tag, 16)) {
 +			err = -EFAULT;
 +			break;
 +		}
-+		offset += ALIGN(r->length, 16);
++		offset += size;
 +	}
 +clean:
 +	ax_clean(u, q.count);
@@ -806,7 +868,7 @@ index 0000000..e6c9b4d
 +		bytes += p->length;
 +	}
 +	*end = i;
-+	ax_aes_token(u, 0, AES_ENCRYPT, q->key, 16, NULL, 0, stream);
++	ax_aes_token(u, 0, AES_ECB | AES_ENCRYPT, q->key, 16, NULL, 0, stream);
 +	ax_to_device(u, stream, stream);
 +	err = ax_run(u, 1, ax_aes_ns(16, stream));
 +	if (err)
@@ -947,16 +1009,16 @@ index 0000000..e6c9b4d
 +
 +static u8 *ax_buffer(struct ax_dev *ce, enum dma_data_direction dir, dma_addr_t *dma)
 +{
-+	u8 *p = (u8 *)__get_free_pages(GFP_KERNEL | __GFP_ZERO, get_order(BUFFER_SIZE));
++	u8 *p = (u8 *)__get_free_pages(GFP_KERNEL | __GFP_ZERO, get_order(ROOM));
 +
 +	if (!p)
 +		return NULL;
-+	*dma = dma_map_single(ce->dev, p, BUFFER_SIZE, dir);
++	*dma = dma_map_single(ce->dev, p, ROOM, dir);
 +	if (dma_mapping_error(ce->dev, *dma)) {
-+		free_pages((unsigned long)p, get_order(BUFFER_SIZE));
++		free_pages((unsigned long)p, get_order(ROOM));
 +		return NULL;
 +	}
-+	dma_sync_single_for_cpu(ce->dev, *dma, BUFFER_SIZE, dir);
++	dma_sync_single_for_cpu(ce->dev, *dma, ROOM, dir);
 +	return p;
 +}
 +
@@ -991,11 +1053,11 @@ index 0000000..e6c9b4d
 +	if (!err)
 +		return 0;
 +	ce->user = NULL;
-+	dma_unmap_single(ce->dev, u->out_dma, BUFFER_SIZE, DMA_FROM_DEVICE);
-+	free_pages((unsigned long)u->out, get_order(BUFFER_SIZE));
++	dma_unmap_single(ce->dev, u->out_dma, ROOM, DMA_FROM_DEVICE);
++	free_pages((unsigned long)u->out, get_order(ROOM));
 +free_in:
-+	dma_unmap_single(ce->dev, u->in_dma, BUFFER_SIZE, DMA_TO_DEVICE);
-+	free_pages((unsigned long)u->in, get_order(BUFFER_SIZE));
++	dma_unmap_single(ce->dev, u->in_dma, ROOM, DMA_TO_DEVICE);
++	free_pages((unsigned long)u->in, get_order(ROOM));
 +free:
 +	kfree(u);
 +	return err;

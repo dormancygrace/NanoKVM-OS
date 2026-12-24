@@ -1,6 +1,7 @@
 source "$(dirname "$0")/env"
 dl=${NK_GIT_DOWNLOADS:-$dl}
 cd "$B"
+mkdir -p src
 tar -C "$W" -cf - scripts/nanokvm_cpu_profile.py soc/sg2002/scripts/{build-capture,build-mmf,build-mpi-bin,nanokvm_mmf_link}.py soc/sg2002/support/additional/{kvm,kvm_mmf} soc/sg2002/mpi soc/sg2002/sensor/patches platform/sources.lock soc/sg2002/{sources.lock,cpu-profile.json,native,modules/osdrv}|tar xf - -C src
 install -m644 "$D/nanokvm_llvm.py" src/scripts/
 for name in cvi-mpi sensors inih json-c miniz osdrv; do

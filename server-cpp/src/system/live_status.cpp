@@ -12,7 +12,7 @@
 #include "usb/composition.hpp"
 #include "video/hdmi.hpp"
 #include "video/audio.hpp"
-#include "common/arch.hpp"
+#include "device/soc.hpp"
 
 #include <format>
 #include <sys/stat.h>
@@ -54,7 +54,7 @@ void add_live_status_route(http::Router &router)
 		                                f.absolute, f.keyboard || f.relative || f.absolute, f.keyboard, f.relative, caps.backend, caps.pan);
 		// hdmiCard: the receiver's capture card exists, so the setting is offered; hdmi: it can be listened to;
 		// hdmiSignal: the source sends audio.
-		bool hdmi_card = std::string_view(alpine_arch) == "aarch64" && video::audio::hdmi_present();
+		bool hdmi_card = soc::chip.video.hdmi_audio && video::audio::hdmi_present();
 		bool hdmi_on = hdmi_card && video::audio::hdmi_allowed();
 		std::string audio = std::format(R"({{"audio":{},"hdmi":{},"hdmiCard":{},"hdmiSignal":{},"bitrate":192000,"complexity":3}})",
 		                                audio_enabled(), hdmi_on, hdmi_card, hdmi_on && video::audio::hdmi_source_rate().has_value());

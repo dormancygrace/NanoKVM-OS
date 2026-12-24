@@ -4,9 +4,9 @@
 // in /run/nanokvm-apk are the Go helper's, byte for byte: an upgrade from it records with the old binary and applies
 // with this one.
 
-#include "common/arch.hpp"
 #include "common/gojson.hpp"
 #include "common/time.hpp"
+#include "device/soc.hpp"
 
 #include <glaze/glaze.hpp>
 
@@ -311,7 +311,7 @@ Snapshot gather()
 				if ((pid > 1 && p.pid == pid) || (pid == 0 && !values["exec"].empty() && (p.exe == values["exec"] || p.arg0 == values["exec"])))
 					add_process(t, p);
 		}
-		if (name == nkos::app_service) {
+		if (name == nkos::soc::chip.system.service) {
 			push(t.paths, "/kvmapp/server/NanoKVM-Server");
 			t.trees = std::vector<std::string>{"/kvmapp/server/dl_lib", "/kvmapp/kvm_system", "/kvmapp/system/init.d",
 			                                   "/usr/share/nanokvm/edid"};
@@ -585,7 +585,7 @@ std::pair<std::vector<Target>, std::optional<std::vector<std::string>>> plan(con
 	const std::vector<Target> none;
 	const auto &targets = s.targets ? *s.targets : none;
 	for (const auto &t : targets)
-		if (t.name == nkos::app_service && running(t)) app_running = true;
+		if (t.name == nkos::soc::chip.system.service && running(t)) app_running = true;
 	for (const auto &t : targets) {
 		if (!changed(t)) continue;
 		if (retired_legacy(t)) {
@@ -607,9 +607,9 @@ std::pair<std::vector<Target>, std::optional<std::vector<std::string>>> plan(con
 			if (t.kind == "openvpn") app_needed = true;
 		}
 	}
-	if (app_needed && std::none_of(todo.begin(), todo.end(), [](const Target &t) { return t.name == nkos::app_service; }))
+	if (app_needed && std::none_of(todo.begin(), todo.end(), [](const Target &t) { return t.name == nkos::soc::chip.system.service; }))
 		for (const auto &t : targets)
-			if (t.name == nkos::app_service && running(t)) todo.push_back(t);
+			if (t.name == nkos::soc::chip.system.service && running(t)) todo.push_back(t);
 	return {todo, deferred};
 }
 

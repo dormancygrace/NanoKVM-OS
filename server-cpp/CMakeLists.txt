@@ -222,6 +222,9 @@ add_executable(NanoKVM-Server
   src/http/static_files.cpp
   src/kvmswitch/kvmswitch.cpp
   src/kvmswitch/kvmswitch_routes.cpp
+  src/kvmswitch/button.cpp
+  src/kvmswitch/hotkey.cpp
+  src/kvmswitch/tesmart.cpp
   src/kvmswitch/xh_hk4401.cpp
   src/kvmswitch/xh_hk4401_proto.cpp
   src/input/ch9329.cpp

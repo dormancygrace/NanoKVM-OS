@@ -35,7 +35,7 @@ export function useKvmChannelChoice() {
           const result = rsp.data.result;
           // (a switch that cannot say it followed: the screen asks which computer it shows)
           if (result?.needsConfirmation) return;
-          if (result && !result.confirmed && !current.confirms)
+          if (result && !result.confirmed && !current.confirms && !current.trusted)
             void message.info(t('settings.kvmSwitch.notConfirmed'));
           else if (result && !result.usbReady)
             void message.warning(t('settings.kvmSwitch.usbNotReady'));

@@ -551,15 +551,21 @@ def repositories(site):
     return sorted(repos)
 
 
-def check_pages(site, signed):
+def check_pages(site, signed, carried=False):
     """The tree Pages receives: package store, repositories and documentation, within LIMIT.
 
     Before signing, every repository has its pending index; after, its signed
-    index and no pending one.
+    index and no pending one. A documentation run carries over the deployed
+    repositories, so a site from before an add-on address was introduced passes
+    with the older one.
     """
     site = Path(site)
+    addon_feeds = [site / feed for feed in ADDON_FEEDS['riscv64']]
+    absent = {d for d in addon_feeds if not d.exists()} if carried and any(d.is_dir() for d in addon_feeds) else set()
     missing = [p for p in ('index.html', CATALOG, 'docs/index.html') if not (site / p).is_file()]
     for repo in repositories(site):
+        if repo in absent:
+            continue
         if not (repo / ('Packages.adb' if signed else 'Packages.pending.adb')).is_file():
             missing.append(repo.relative_to(site).as_posix() + '/Packages' + ('' if signed else '.pending') + '.adb')
         if signed and (repo / 'Packages.pending.adb').exists():
@@ -735,9 +741,10 @@ def main():
     parser.add_argument('--commit', default=os.environ.get('GITHUB_SHA'))
     parser.add_argument('--check-pages', type=Path, metavar='SITE', help='check the complete tree Pages receives')
     parser.add_argument('--signed', action='store_true', help='with --check-pages: the indexes are signed')
+    parser.add_argument('--carried', action='store_true', help='with --check-pages: the repositories come from the deployed site')
     args = parser.parse_args()
     if args.check_pages:
-        check_pages(args.check_pages, args.signed)
+        check_pages(args.check_pages, args.signed, args.carried)
         return
     if args.stage:
         stage(args.stage, args.kind, args.tag, args.commit, args.packages_only, args.arch)

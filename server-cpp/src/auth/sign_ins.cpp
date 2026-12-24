@@ -19,6 +19,7 @@ constexpr size_t max_user_agent = 256;
 struct File {
 	std::vector<SignIn> signIns;
 	std::map<std::string, std::int64_t> ended;
+	std::map<std::string, OthersEnded> othersEnded;
 };
 
 } // namespace
@@ -39,6 +40,7 @@ void SignIns::load()
 		sign_ins_[id] = std::move(s);
 	}
 	ended_ = std::move(file.ended);
+	others_ended_ = std::move(file.othersEnded);
 }
 
 void SignIns::prune(std::int64_t now)
@@ -72,7 +74,16 @@ bool SignIns::used(const Token &token, const std::string &address, const std::fu
 bool SignIns::ended(const Token &token)
 {
 	load();
-	return !token.id.empty() && ended_.contains(token.id);
+	if (!token.id.empty() && ended_.contains(token.id)) return true;
+	return token.generation < generation(token.username, token.token_version) &&
+	       (token.id.empty() || token.id != others_ended_[token.username].kept);
+}
+
+std::uint64_t SignIns::generation(const std::string &username, std::uint64_t token_version)
+{
+	load();
+	auto it = others_ended_.find(username);
+	return it != others_ended_.end() && it->second.token_version == token_version ? it->second.generation : 0;
 }
 
 std::optional<SignIn> SignIns::get(const std::string &id)
@@ -103,17 +114,26 @@ bool SignIns::end(const std::vector<std::string> &ids, std::int64_t now)
 	return save(now);
 }
 
+bool SignIns::end_others(const Token &current, std::int64_t now)
+{
+	std::uint64_t next = generation(current.username, current.token_version) + 1;
+	others_ended_[current.username] = {current.token_version, next, current.id};
+	std::erase_if(sign_ins_, [&](const auto &e) { return e.second.username == current.username && e.first != current.id; });
+	return save(now);
+}
+
 bool SignIns::forget_user(const std::string &username)
 {
 	load();
-	return std::erase_if(sign_ins_, [&](const auto &e) { return e.second.username == username; }) != 0;
+	auto listed = std::erase_if(sign_ins_, [&](const auto &e) { return e.second.username == username; });
+	return others_ended_.erase(username) + listed != 0;
 }
 
 bool SignIns::save(std::int64_t now)
 {
 	load();
 	prune(now);
-	File file{list(), ended_};
+	File file{list(), ended_, others_ended_};
 	std::string out;
 	if (glz::write_json(file, out)) return false;
 	return config::atomic_write(path_, out, 0600);

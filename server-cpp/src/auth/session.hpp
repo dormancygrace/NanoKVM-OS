@@ -97,9 +97,12 @@ struct SignInInfo {
 void note_sign_in(const std::string &jwt, const std::string &address, const std::string &user_agent);
 // Those of the request's account, or of every account for an administrator.
 std::vector<SignInInfo> list_sign_ins(const http::Request &request);
-// Ends one of the listed sign-ins, or with an empty id every other one of the request's account: the tokens are refused
-// and their connections close. Returns the error's text.
-std::optional<std::string> end_sign_ins(const http::Request &request, const std::string &id);
+// Ends one of the listed sign-ins: its token is refused and its connections close. Returns the error's text.
+std::optional<std::string> end_sign_in(const http::Request &request, const std::string &id);
+// The same for every sign-in of the request's account but the request's own, listed or not.
+std::optional<std::string> end_other_sign_ins(const http::Request &request);
+// What generate() puts into a new token of the account.
+std::uint64_t sign_in_generation(const std::string &username, std::uint64_t token_version);
 
 // The API tokens of the request's account, or of every account for an administrator.
 struct ApiToken;

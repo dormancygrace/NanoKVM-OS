@@ -66,9 +66,9 @@ void jwt_tests()
 		return "{\"username\":\"" + user + "\",\"tokenVersion\":" + std::to_string(version) + ",\"sub\":\"" + sub +
 		       "\",\"exp\":" + std::to_string(std::time(nullptr) + exp) + extra + "}";
 	};
-	auto jwt = auth::generate("admin", 7);
+	auto jwt = auth::generate("admin", 7, 3);
 	auto own = jwt ? auth::parse(*jwt) : std::nullopt;
-	CHECK(own && own->username == "admin" && own->token_version == 7);
+	CHECK(own && own->username == "admin" && own->token_version == 7 && own->generation == 3);
 	CHECK(auth::parse(token(hs256, claims("admin", "admin", 1, 3600))), "control: a well-formed token");
 	struct Case {
 		const char *name;
@@ -424,6 +424,34 @@ void sign_in_tests(const std::string &dir)
 		for (size_t i = 0; i < auth::max_sign_ins + 5; ++i)
 			s.used(auth::Token{"admin", 7, "n" + std::to_string(i), now, now + 9000}, "192.0.2.1", agent, now + 3000 + static_cast<long>(i));
 		CHECK(s.list().size() == auth::max_sign_ins && !s.get("n4") && s.get("n5"), "the longest unused leave a full list");
+	}
+	// All others: the list holds 128 of 200 sign-ins, and one from before the list has not been used since.
+	std::filesystem::remove(path);
+	auto numbered = [now](int i, std::uint64_t generation = 0) {
+		return auth::Token{"admin", 7, "m" + std::to_string(i), now, now + 9000, generation};
+	};
+	const auth::Token kept = numbered(0), before{"admin", 7, "old", now - 900, now + 9000}, no_id{"admin", 7, "", now, now + 9000};
+	{
+		auth::SignIns s(path);
+		CHECK(s.generation("admin", 7) == 0 && !s.ended(before) && !s.ended(no_id), "nothing ended yet");
+		for (int i = 0; i < 200; ++i) s.used(numbered(i), "192.0.2.1", agent, now + i);
+		s.used(other, "192.0.2.3", agent, now + 300);
+		CHECK(!s.get("m0") && s.list().size() == auth::max_sign_ins, "the list is full, the oldest have left it");
+		s.used(kept, "192.0.2.1", agent, now + 400);
+		CHECK(s.end_others(kept, now + 401) && s.generation("admin", 7) == 1, "ending all others");
+	}
+	{
+		auth::SignIns s(path);
+		int valid = 0;
+		for (int i = 0; i < 200; ++i) valid += !s.ended(numbered(i));
+		CHECK(valid == 1 && !s.ended(kept), "after a restart only the kept one is valid, listed or not");
+		CHECK(s.ended(before) && s.ended(no_id), "one from before the list, and one without an id");
+		CHECK(!s.ended(other) && s.list().size() == 2, "another account is not touched");
+		auth::Token fresh = numbered(500, s.generation("admin", 7));
+		CHECK(!s.ended(fresh) && !s.ended(auth::Token{"admin", 8, "v8", now, now + 9000}), "new sign-ins are valid");
+		CHECK(s.end_others(fresh, now + 500) && s.ended(kept) && !s.ended(fresh), "again, from a newer one");
+		CHECK(s.ended(numbered(501, 1)) && !s.ended(numbered(502, s.generation("admin", 7))), "the generation goes on");
+		CHECK(s.forget_user("admin") && s.generation("admin", 7) == 0, "the account's own revocation takes over");
 	}
 	std::ofstream(path) << "{broken";
 	CHECK(auth::SignIns(path).list().empty(), "a damaged file");

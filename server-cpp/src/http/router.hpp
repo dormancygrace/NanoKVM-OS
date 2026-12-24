@@ -31,6 +31,7 @@ struct Auth {
 	std::string session_key;
 	std::int64_t issued = 0, expires = 0;
 	std::string api_token;          // the id of the API token the request came with, empty for a sign-in
+	std::string sign_in_id;         // the id of its token, empty for a token without one
 };
 
 struct Request {

@@ -9,7 +9,7 @@ import { SettingRow } from '@/components/ui/settings.tsx';
 
 import { weekdayName } from '../schedule/when.ts';
 
-const intervals = [15, 30, 60, 120, 300, 600, 900, 1800];
+const intervals = [5, 15, 30, 60, 120, 300, 600, 900, 1800, 3600];
 
 const pad = (value: number) => String(value).padStart(2, '0');
 

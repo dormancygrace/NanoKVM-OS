@@ -18,6 +18,7 @@
 #include "input/ws.hpp"
 #include "usb/gotext.hpp"
 #include "video/audio.hpp"
+#include "video/hdmi.hpp"
 #include "video/screen.hpp"
 #include "video/source.hpp"
 
@@ -69,6 +70,9 @@ bool on_loop(std::function<void()> fn, Clock::time_point deadline)
 	if (!state->cv.wait_until(lock, deadline, [&] { return state->done; })) state->abandoned = true;
 	return state->done;
 }
+
+// The RustDesk clients that receive the video. Loop thread.
+int media_viewers = 0;
 
 // A frame's buffer goes back to the frame pool, which belongs to the loop thread.
 void release_on_loop(video::Frame frame)
@@ -302,7 +306,9 @@ void State::serve_media(Conn &c)
 	video::Codec codec = video::default_codec;
 	if (!on_loop([&] {
 		    failed = video::subscribe(queue.get(), requested);
-		    if (!failed) codec = video::active_codec().value_or(requested.value_or(video::default_codec));
+		    if (failed) return;
+		    codec = video::active_codec().value_or(requested.value_or(video::default_codec));
+		    video::hdmi::set_viewers("rustdesk", ++media_viewers);
 	    }, Clock::now() + 3s))
 		failed = video::SubscribeError{"HDMI encoder is unavailable"};
 	if (failed) {
@@ -316,6 +322,7 @@ void State::serve_media(Conn &c)
 		{
 			q->close();
 			loop::post([q = q] {
+				video::hdmi::set_viewers("rustdesk", --media_viewers);
 				video::unsubscribe(q.get());
 				video::set_viewer_rate(q.get(), 0);
 				std::lock_guard lock(q->mu);

@@ -382,7 +382,7 @@ public:
 	void ended() override
 	{
 		subscribed_ = false;
-		hdmi::set_viewers("rtsp", 0);
+		count_viewers();
 		if (restart_clients) restart_clients();
 	}
 
@@ -399,7 +399,13 @@ public:
 		if (users_ == 0 || --users_ > 0) return;
 		if (subscribed_) unsubscribe(this);
 		subscribed_ = false;
-		hdmi::set_viewers("rtsp", 0);
+		count_viewers();
+	}
+	// Loop thread: how many clients play the video now.
+	void clients(int count)
+	{
+		clients_ = count;
+		count_viewers();
 	}
 	bool active() const { return users_ > 0; }
 
@@ -438,9 +444,11 @@ private:
 			return;
 		}
 		subscribed_ = true;
-		hdmi::set_viewers("rtsp", 1);
+		count_viewers();
 		request_keyframe();
 	}
+	// The clients share this subscription, but each is a viewer. One whose track has not started yet counts too.
+	void count_viewers() { hdmi::set_viewers("rtsp", subscribed_ ? std::max(clients_, 1) : 0); }
 
 	// Loop thread.
 	static bool idr(const Frame &f) { return idr_picture(active_codec().value_or(Codec::h265), f); }
@@ -448,7 +456,7 @@ private:
 	bool want_key_ = true;
 	bool lagging_ = false;  // dropped pictures (a full queue) until an IDR resumes the clients
 	// Loop thread.
-	int users_ = 0;
+	int users_ = 0, clients_ = 0;
 	bool subscribed_ = false, retrying_ = false;
 };
 
@@ -1151,6 +1159,7 @@ public:
 			return;
 		}
 		video_channels_[socket].insert(channel);
+		count_clients();
 	}
 	// RTSP thread: a track of /stream from its SETUP to its end.
 	void stream_set_up(unsigned session, const void *track, int socket) { stream_setups_[{session, track}] = socket; }
@@ -1164,6 +1173,7 @@ public:
 		auto it = video_channels_.find(socket);
 		if (it == video_channels_.end() || !it->second.erase(channel) || !it->second.empty()) return;
 		video_channels_.erase(it);
+		count_clients();
 		backlogs_.erase(socket);
 		update_least();
 	}
@@ -1173,6 +1183,7 @@ public:
 		camera_channels_.erase(socket);
 		std::erase_if(stream_setups_, [socket](const auto &s) { return s.second == socket; });
 		video_channels_.erase(socket);
+		count_clients();
 		backlogs_.erase(socket);
 		update_least();
 	}
@@ -1282,6 +1293,15 @@ private:
 	bool camera_played_ = false;  // a client played the camera session
 	SteadyClock::time_point camera_made_{};
 
+	int counted_clients_ = 0;
+
+	void count_clients()
+	{
+		int count = static_cast<int>(video_channels_.size());
+		if (count == counted_clients_) return;
+		counted_clients_ = count;
+		loop::post([count] { feed.clients(count); });
+	}
 	void update_least()
 	{
 		unsigned least = backlogs_.empty() ? 0 : UINT_MAX;
@@ -1387,6 +1407,7 @@ private:
 		RTPInterfaceStreamRemovedHook = nullptr;
 		active_server = nullptr;
 		least_backlog.store(0);
+		loop::post([] { feed.clients(0); });
 		Medium::close(server_);
 		server_ = nullptr;
 		RTPInterfaceForgetAll();

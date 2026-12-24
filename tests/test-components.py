@@ -90,6 +90,9 @@ class Components(unittest.TestCase):
         self.build('all')
         self.assertTrue((self.output / 'include/header').exists())
         self.assertFalse((self.output / 'include/x.o').exists())
+        shutil.rmtree(self.output)
+        self.run_tool('build', '--for', 'all', '--whole', 'headers')
+        self.assertTrue((self.output / 'include/x.o').exists())
 
     def test_undeclared_inputs_fail(self):
         for run in ('cat in/server', 'source $NK_FUNCTIONS; f=unused; $f', 'cat $NK_OUT/include/header'):
@@ -100,7 +103,9 @@ class Components(unittest.TestCase):
             self.assertIn('web failed', result.stderr)
 
     def test_plan(self):
-        self.assertEqual(json.loads(self.run_tool('plan', '--for', 'image', '--have', 'headers,web').stdout),
+        plan = json.loads(self.run_tool('plan', '--for', 'image', '--have', 'headers,web').stdout)
+        self.assertEqual(plan.pop('files').keys(), {'headers', 'server', 'web'})
+        self.assertEqual(plan,
                          {'build': ['server'], 'restore': ['headers', 'web'], 'external': []})
 
 

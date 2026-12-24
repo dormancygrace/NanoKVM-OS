@@ -6,15 +6,16 @@
                                                compare two checkouts
   components.py TABLE plan [--for USE] [--have NAME,...]
                                                JSON: what to build, what to take from the cache
-  components.py TABLE build [--for USE] OUTPUT
-                                               build what the cache lacks and lay the results out in OUTPUT
+  components.py TABLE build [--for USE] [--whole NAME,...] OUTPUT
+                                               build what the cache lacks and lay the results out in OUTPUT; whole:
+                                               build these in any case and keep their sources and build trees too
 
 TABLE (soc/*/components.toml, described in platform/README.md) declares each component's inputs. The key of a
 component is a hash of exactly those inputs, and the build shows it nothing else: its steps run in a mount namespace
 where the repository holds only the declared files and pins, and OUTPUT only the results of the declared needs. An
 input missing from the table fails the build instead of leaving a stale result in the cache.
 
-COMPONENT_CACHE is the directory of finished components, one NAME-KEY.tar.zst each (none: build everything).
+COMPONENT_CACHE is the directory of finished components, one FIRMWARE-NAME-KEY.tar.zst each (none: build everything).
 Needs unprivileged user namespaces with overlayfs (Linux 5.11), GNU tar and zstd.
 """
 import argparse
@@ -68,12 +69,13 @@ class Table:
         self.path = options.get('path', [])
         self.step = options.get('step')
         self.components = {}
+        self.owners = {}
         for name, component in data.items():
-            self.add(name, component)
+            self.add(name, component, path)
         # Components several firmwares share, below a directory of this one's OUTPUT.
         for shared, at in options.get('include', {}).items():
             for name, component in tomllib.loads((REPO / shared).read_text()).items():
-                self.add(name, component | {'at': at, 'portable': True})
+                self.add(name, component | {'at': at, 'portable': True}, Path(shared))
         self.order = []
         for name in self.components:
             self.visit(name, ())
@@ -81,11 +83,13 @@ class Table:
         self.cached_keys = {}
         self.relative = False
 
-    def add(self, name, component):
+    def add(self, name, component, path):
         unknown = component.keys() - FIELDS
         if unknown or name in self.components:
             fail(f'{name}: unknown field or second definition: {sorted(unknown)}')
         self.components[name] = component
+        # Two firmwares have a component of the same name; a shared one has the same results in both.
+        self.owners[name] = path.resolve().parent.name
 
     def visit(self, name, above):
         if name in above or name not in self.components:
@@ -245,14 +249,18 @@ class Build:
         self.parts = output.with_name(output.name + '.parts')
         cache = os.environ.get('COMPONENT_CACHE')
         self.cache = Path(cache).resolve() if cache else None
+        self.whole = set()
+
+    def file(self, name):
+        return f'{self.table.owners[name]}-{name}-{self.table.key(name, self.output)}.tar.zst'
 
     def archive(self, name):
-        return self.cache / f'{name}-{self.table.key(name, self.output)}.tar.zst'
+        return self.cache / self.file(name)
 
     def available(self):
         if not self.cache:
             return set()
-        return {name for name in self.table.order if self.archive(name).is_file()}
+        return {name for name in self.table.order if name not in self.whole and self.archive(name).is_file()}
 
     def prepare(self):
         """The directories and host tools every component finds in OUTPUT."""
@@ -346,10 +354,11 @@ class Build:
         log.rename(results / log.name)
         if component.get('checked'):
             subprocess.run(['python3', WARNINGS, results, log.stem], cwd=REPO, check=True)
-        self.prune(name, upper)
+        if name not in self.whole:
+            self.prune(name, upper)
         for directory in (work, merged, view):
             remove(directory)
-        if self.cache:
+        if self.cache and name not in self.whole:
             self.cache.mkdir(parents=True, exist_ok=True)
             archive = self.archive(name)
             partial = archive.with_suffix('.part')
@@ -438,6 +447,7 @@ def main():
     build = commands.add_parser('build')
     for command in (plan, build):
         command.add_argument('--for', dest='use', default='all', help='only what this use needs (the table\'s "for")')
+    build.add_argument('--whole', default='', help='components to build and keep with their sources and build trees')
     build.add_argument('output', type=Path, nargs='?')
     args = parser.parse_args()
     os.umask(0o022)
@@ -445,6 +455,9 @@ def main():
     output = getattr(args, 'output', None) or os.environ.get('NK_OUT') or fail('set NK_OUT to the output directory')
     work = Build(table, Path(output).resolve())
     if args.command == 'build':
+        work.whole = set(filter(None, args.whole.split(',')))
+        if unknown := work.whole - table.components.keys():
+            fail(f'unknown component: {" ".join(sorted(unknown))}')
         work.run(args.use)
         return
     if any('version' in table.components[name] for name in table.order):
@@ -456,7 +469,8 @@ def main():
                 print(name, table.key(name, work.output))
     else:
         have = work.available() if args.have is None else set(filter(None, args.have.split(',')))
-        print(json.dumps(table.plan(args.use, have)))
+        files = {name: work.file(name) for name in table.order if not table.components[name].get('external')}
+        print(json.dumps(table.plan(args.use, have) | {'files': files}))
 
 
 if __name__ == '__main__':

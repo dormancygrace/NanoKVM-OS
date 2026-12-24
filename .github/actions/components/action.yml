@@ -20,8 +20,13 @@ inputs:
     description: install the compilers even if every component comes from the cache
     default: 'false'
   tools:
-    description: install the build tools even if every component comes from the cache
+    description: >
+      install the build tools and map subordinate IDs even if every component comes from the cache: for the packages
+      and a root file system
     default: 'false'
+  packages:
+    description: more Ubuntu packages to install with the build tools
+    default: ''
 outputs:
   built:
     description: the components built, separated by spaces
@@ -68,6 +73,24 @@ runs:
                           cold: process.env.NANOKVM_COLD_BUILD === 'true' })
     - uses: ./.github/actions/firmware-runner
       if: steps.restore.outputs.build != '' || inputs.tools == 'true'
+    - name: Install more packages
+      if: inputs.packages != '' && (steps.restore.outputs.build != '' || inputs.tools == 'true')
+      shell: bash
+      env:
+        PACKAGES: ${{ inputs.packages }}
+      run: |
+        # Words.
+        # shellcheck disable=SC2086
+        sudo apt-get install -y --no-install-recommends $PACKAGES
+    - name: Subordinate IDs
+      if: inputs.tools == 'true'
+      shell: bash
+      run: |
+        # platform/README.md
+        user=$(id -un)
+        for file in /etc/subuid /etc/subgid; do
+          grep -q "^$user:" "$file" 2>/dev/null || echo "$user:100000:65536" | sudo tee -a "$file"
+        done
     - uses: ./.github/actions/llvm-fetch
       if: steps.restore.outputs.compiler == 'true' || inputs.compiler == 'true'
     - name: Cache firmware web dependencies

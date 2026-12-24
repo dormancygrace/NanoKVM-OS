@@ -7,12 +7,9 @@ const directory = process.env.COMPONENT_CACHE
 const entry = (file) => ({ paths: [`${directory}/${file}`], key: `component-${file.replace(/\.tar\.zst$/, '')}` })
 
 export async function restore({ core, exec, table, use, cold }) {
-  const components = async (...args) =>
-    (await exec.getExecOutput('python3', ['scripts/components.py', table, ...args], { silent: true })).stdout.trim()
-  const files = new Map((await components('keys')).split('\n').map((line) => {
-    const [name, key] = line.split(' ')
-    return [name, `${name}-${key}.tar.zst`]
-  }))
+  const makePlan = async (have) => JSON.parse((await exec.getExecOutput('python3',
+    ['scripts/components.py', table, 'plan', '--for', use, `--have=${[...have].join()}`], { silent: true })).stdout)
+  const files = new Map(Object.entries((await makePlan([])).files))
   const have = new Set()
   if (!cold) {
     await Promise.all([...files].map(async ([name, file]) => {
@@ -22,7 +19,7 @@ export async function restore({ core, exec, table, use, cold }) {
   }
   let plan
   for (;;) {
-    plan = JSON.parse(await components('plan', '--for', use, `--have=${[...have].join()}`))
+    plan = await makePlan(have)
     const missing = plan.restore.filter((name) => !existsSync(`${directory}/${files.get(name)}`))
     if (!missing.length) break
     await Promise.all(missing.map(async (name) => {

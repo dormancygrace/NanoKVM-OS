@@ -1,7 +1,7 @@
 name: CI
 
 # Hardware-independent checks only. The server (server-cpp) links the native
-# SG2002 libraries and is built by platform/build.sh in the release build.
+# SG2002 libraries; release-build.yml builds it and the rest of the firmware.
 on:
   push:
     branches: [main]
@@ -26,7 +26,6 @@ jobs:
     permissions:
       contents: read
     outputs:
-      pro: ${{ steps.areas.outputs.pro }}
       web: ${{ steps.areas.outputs.web }}
       rustdesk: ${{ steps.areas.outputs.rustdesk }}
       assembly: ${{ steps.areas.outputs.assembly }}
@@ -55,7 +54,6 @@ jobs:
           all='^\.github/workflows/ci[.]yml$'
           changed() { grep -zqP "$all|$1" "$files" && echo true || echo false; }
           {
-            echo "pro=$(changed '^soc/ax630c/|^soc/sg2002/(llvm/(release|fetch$)|support/|modules/aic8800/|rootfs/|scripts/|tpu/models/|tpu/helpers/ocr-script[.]hpp$|sources[.]lock)|^platform/|^server-cpp/|^devices/|^web/|^firmware/(alpine|services|probes/edid120)/|^kvmapp/(system/|zeroclaw/instructions[.]md$)|^[.]github/actions/(firmware-runner|llvm-fetch)/|^scripts/(check-upstream|build-serial-console-disk|device-boards)[.]py$')"
             echo "web=$(changed '^web/|^\.nvmrc$')"
             echo "rustdesk=$(changed '^addons/rustdesk/')"
             echo "assembly=$(changed '^soc/sg2002/(cpu/go-crypto-c906|crypto/openssl-c906)/|^addons/rustdesk/src/(poly1305|salsa20)_c906[.]S$|^soc/sg2002/kernel/[0-9]+-crypto-')"
@@ -65,45 +63,6 @@ jobs:
             echo "server=$(changed '^server-cpp/|^devices/|^scripts/device-boards[.]py$|^soc/[^/]+/server/|^platform/sources[.]lock$')"
             echo "docs=$(changed '^docs/|^docs-site/|^web/public/nanokvm-os-connection[.]svg$|^\.nvmrc$')"
           } | tee -a "$GITHUB_OUTPUT"
-
-  pro:
-    name: Pro installer and image contents
-    needs: changes
-    if: needs.changes.outputs.pro == 'true' && !startsWith(github.base_ref || github.ref_name, 'release/4.')
-    runs-on: ubuntu-26.04
-    timeout-minutes: 180
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/firmware-runner
-      - name: Install AX630C tools
-        run: |
-          sudo apt-get install -y --no-install-recommends binutils-aarch64-linux-gnu python3-cryptography python3-yaml e2fsprogs bubblewrap
-          for file in /etc/subuid /etc/subgid; do
-            grep -q "^$(id -un):" "$file" || echo "$(id -un):100000:65536" | sudo tee -a "$file"
-          done
-          ! sysctl -n kernel.apparmor_restrict_unprivileged_userns >/dev/null 2>&1 ||
-            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-      - name: Configure the compiler paths
-        run: |
-          {
-            echo "JOBS=$(nproc)"
-            echo "C906_ROOT=$RUNNER_TEMP/llvm/c906/tool"
-          } >> "$GITHUB_ENV"
-      - uses: ./.github/actions/llvm-fetch
-      - name: Build and verify the Pro installer
-        run: |
-          source firmware/alpine/release.env
-          export NANOKVM_VERSION NANOKVM_APK_VERSION
-          soc/ax630c/build-release.sh "$RUNNER_TEMP/pro"
-          cd "$RUNNER_TEMP/pro"
-          (cd bundle && sha256sum -c nanokvm-pro-slot-b.tar.sha256)
-          {
-            echo '### NanoKVM Pro image packages'
-            echo
-            sed 's/^/    /' image-packages.txt
-          } >> "$GITHUB_STEP_SUMMARY"
 
   test-budget:
     name: Test budget
@@ -268,7 +227,9 @@ jobs:
       - name: Script tests
         run: |
           set -e
-          for t in tests/test-component-revisions.py tests/test-apk-resign.py tests/test-release-build-tar.py tests/test-llvm-diagnostics.py firmware/services/test_serial_bridge.py; do
+          # The components are built in user namespaces, which Ubuntu lets AppArmor deny by default.
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          for t in tests/test-components.py tests/test-component-revisions.py tests/test-apk-resign.py tests/test-release-build-tar.py tests/test-llvm-diagnostics.py firmware/services/test_serial_bridge.py; do
             echo "::group::$t"; python3 "$t"; echo "::endgroup::"
           done
 

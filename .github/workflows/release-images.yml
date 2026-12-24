@@ -1,0 +1,268 @@
+name: Release images
+
+# Build everything a release publishes: the packages, root file system and SD image of the SG2002 devices and the
+# installer of NanoKVM Pro. The Release workflow signs the result; a dry run, and a pull request that changes the
+# release process (release-build.yml), assemble it with local test keys and keep the assets as an artifact.
+# These jobs have no secrets.
+on:
+  workflow_call:
+    inputs:
+      channel:
+        type: string
+        default: ''
+      kind:
+        type: string
+        default: ''
+      image:
+        type: boolean
+        default: false
+      stock_installer:
+        type: boolean
+        default: false
+      pro_installer:
+        type: boolean
+        default: false
+      packages_only:
+        type: boolean
+        default: false
+      dry_run:
+        type: boolean
+        default: false
+    outputs:
+      channel:
+        value: ${{ jobs.version.outputs.channel }}
+      version:
+        value: ${{ jobs.version.outputs.version }}
+      apk_version:
+        value: ${{ jobs.version.outputs.apk_version }}
+      image:
+        value: ${{ jobs.version.outputs.image }}
+      pro_installer:
+        value: ${{ jobs.version.outputs.pro_installer }}
+      draft:
+        value: ${{ jobs.version.outputs.draft }}
+      publish:
+        value: ${{ jobs.version.outputs.publish }}
+      previous:
+        value: ${{ jobs.version.outputs.previous }}
+
+permissions:
+  contents: read
+
+jobs:
+  version:
+    name: Version
+    runs-on: ubuntu-26.04
+    env:
+      BUILD_PRO_INSTALLER: ${{ inputs.pro_installer }}
+    outputs:
+      channel: ${{ steps.version.outputs.channel }}
+      version: ${{ steps.version.outputs.version }}
+      apk_version: ${{ steps.version.outputs.apk_version }}
+      image: ${{ steps.version.outputs.image }}
+      pro_installer: ${{ env.BUILD_PRO_INSTALLER }}
+      draft: ${{ steps.version.outputs.draft }}
+      publish: ${{ steps.version.outputs.publish }}
+      previous: ${{ steps.version.outputs.previous }}
+      skip: ${{ steps.version.outputs.skip }}
+    steps:
+      # Use GitHub's branch selector, never a second caller-controlled checkout.
+      # Reject other refs before sourcing or executing anything from the tree.
+      - name: Validate release branch
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          PACKAGES_ONLY: ${{ inputs.packages_only }}
+          KIND: ${{ inputs.kind }}
+          IMAGE: ${{ inputs.image }}
+          STOCK_INSTALLER: ${{ inputs.stock_installer }}
+        run: |
+          if [ "$BUILD_PRO_INSTALLER" = true ]; then
+            [[ "$PACKAGES_ONLY" != true && ( "$GITHUB_REF" == refs/heads/main || "$GITHUB_REF" == refs/heads/release/5.* ) ]] || {
+              echo 'The Pro installer requires a 5.x GitHub Release' >&2
+              exit 1
+            }
+          fi
+          if [ "$PACKAGES_ONLY" = true ]; then
+            [ "$KIND" = patch ] && [ "$IMAGE" != true ] && [ "$STOCK_INSTALLER" != true ] || {
+              echo 'Packages-only publication requires patch without image or stock installer' >&2
+              exit 1
+            }
+          fi
+          [[ "$GITHUB_REF" == refs/heads/main || "$GITHUB_REF" == refs/heads/v4 || "$GITHUB_REF" =~ ^refs/heads/release/[0-9]+\.[0-9]+$ ]] || {
+            echo 'Select main, v4 or release/X.Y in Use workflow from' >&2
+            exit 1
+          }
+
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: ${{ github.event_name == 'push' && '0' || '1' }}
+
+      - name: Version
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          KIND: ${{ inputs.kind }}
+          CHANNEL: ${{ inputs.channel }}
+          REF: ${{ github.ref_name }}
+          PACKAGES_ONLY: ${{ inputs.packages_only }}
+          BASE_REF: ${{ github.base_ref }}
+          IMAGE: ${{ inputs.image }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          . firmware/alpine/release.env
+          channel=${CHANNEL:-stable}
+          if [ "$EVENT" != workflow_dispatch ]; then
+            case $NANOKVM_VERSION in *-beta|*-beta.*) channel=beta ;; esac
+          fi
+          echo "channel=$channel" >> "$GITHUB_OUTPUT"
+          case $EVENT in
+            workflow_dispatch)
+              gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[]' > "$RUNNER_TEMP/release-list"
+              args=()
+              [ "$PACKAGES_ONLY" != true ] || args+=(--packages-only)
+              jq -s . "$RUNNER_TEMP/release-list" |
+                python3 scripts/next-release.py --pages --baseline "$NANOKVM_VERSION" --channel "${CHANNEL:-stable}" --kind "$KIND" --ref "$REF" "${args[@]}" > "$RUNNER_TEMP/next"
+              cat "$RUNNER_TEMP/next" >> "$GITHUB_OUTPUT"
+              echo "image=$IMAGE" >> "$GITHUB_OUTPUT"
+              [ "$KIND" = minor ] && echo draft=true >> "$GITHUB_OUTPUT" || echo draft=false >> "$GITHUB_OUTPUT"
+              [ "$DRY_RUN" = true ] && echo publish=false >> "$GITHUB_OUTPUT" || echo publish=true >> "$GITHUB_OUTPUT"
+              cat "$RUNNER_TEMP/next" ;;
+            push)
+              # Publishing a draft creates its tag, which lands here: that release exists.
+              if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+                echo "Release $GITHUB_REF_NAME exists; nothing to do"
+                printf 'skip=true\npublish=false\n' >> "$GITHUB_OUTPUT"
+                exit 0
+              fi
+              case "$GITHUB_REF_NAME" in
+                v4.*-beta*) echo 'v4 publishes stable updates to the legacy channel only' >&2; exit 1 ;;
+                v4.*) branch=v4 ;;
+                v5.*) branch=main ;;
+                *) echo "Expected a 4.x or 5.x OS tag" >&2; exit 1 ;;
+              esac
+              git merge-base --is-ancestor HEAD "refs/remotes/origin/$branch" || {
+                echo "Tag $GITHUB_REF_NAME must point to a commit on $branch" >&2
+                exit 1
+              }
+              if [ "$GITHUB_REF_NAME" != "$NANOKVM_VERSION" ]; then
+                echo "Tag $GITHUB_REF_NAME, but firmware/alpine/release.env says $NANOKVM_VERSION" >&2
+                exit 1
+              fi
+              printf 'version=%s\napk_version=%s\nimage=true\ndraft=true\npublish=true\n' \
+                "$NANOKVM_VERSION" "$NANOKVM_APK_VERSION" >> "$GITHUB_OUTPUT" ;;
+            *)
+              # release.env is an image baseline and can lag published packages.
+              # Exercise reuse with a prospective release, as dispatch does.
+              # Stacked feature PRs exercise the default development line.
+              case "$BASE_REF" in v4|release/[0-9]*.[0-9]*) ;; *) BASE_REF=main ;; esac
+              gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[]' > "$RUNNER_TEMP/release-list"
+              jq -s . "$RUNNER_TEMP/release-list" |
+                python3 scripts/next-release.py --pages --baseline "$NANOKVM_VERSION" --channel "$channel" --kind patch --ref "$BASE_REF" > "$RUNNER_TEMP/next"
+              cat "$RUNNER_TEMP/next" >> "$GITHUB_OUTPUT"
+              printf 'image=true\ndraft=true\npublish=false\n' >> "$GITHUB_OUTPUT" ;;
+          esac
+
+  pro:
+    name: NanoKVM Pro
+    needs: version
+    if: needs.version.outputs.skip != 'true' && inputs.pro_installer
+    uses: ./.github/workflows/pro-installer.yml
+    with:
+      version: ${{ needs.version.outputs.version }}
+      apk_version: ${{ needs.version.outputs.apk_version }}
+
+  build:
+    name: Build
+    needs: version
+    if: needs.version.outputs.skip != 'true'
+    # Ubuntu 26.04: the kernel configuration depends on the host OpenSSL.
+    runs-on: ubuntu-26.04
+    timeout-minutes: 360
+    env:
+      BUILD_STOCK_INSTALLER: ${{ inputs.stock_installer || needs.version.outputs.image == 'true' }}
+      NANOKVM_VERSION: ${{ needs.version.outputs.version }}
+      NANOKVM_APK_VERSION: ${{ needs.version.outputs.apk_version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      # The packages, root file system and SD image (always built, as a check
+      # that the packages install), signed with a throwaway key: this job runs
+      # third-party build code and never holds the release key. The sign job
+      # gives the repository the release signature (scripts/sign-release.sh).
+      - uses: ./.github/actions/components
+        with:
+          table: soc/sg2002/components.toml
+          for: packaging
+          output: ${{ runner.temp }}/llvm/os
+          run: bash soc/sg2002/llvm/build --packaging
+          tools: true
+          # The stock installer is a program of its own.
+          compiler: ${{ env.BUILD_STOCK_INSTALLER }}
+
+      - name: Packages, root file system and image
+        env:
+          NANOKVM_CHANNEL: ${{ needs.version.outputs.channel }}
+          # Compare with the newest tested set, including betas; package-versions.py
+          # rebuilds every prerelease package when producing a stable release.
+          NANOKVM_PREVIOUS: https://dormancygrace.github.io/NanoKVM-OS/beta/alpine/v3.25/riscv64
+        run: |
+          out=$NK_OUT/boardbuild
+          platform/build.sh -o "$out" -u packages rootfs image
+          bash soc/sg2002/llvm/finish
+          extra=()
+          if [ "$BUILD_STOCK_INSTALLER" = true ]; then
+            strace --seccomp-bpf -f -qq -s 4096 -e trace=execve,execveat -o "$NK_OUT/stock.trace" \
+              platform/build.sh -o "$out" stock-installer
+            python3 soc/sg2002/llvm/audit.py "$NK_OUT" stock
+            extra=(release/stock-installer)
+          fi
+          # A tar keeps the file modes, which an artifact drops. Transfer only
+          # the finished image: image/root contains private runtime files owned
+          # by subordinate IDs, and the other image files are build intermediates.
+          (cd "$out" && tar -cf "$RUNNER_TEMP/release-build.tar" release/apk \
+            release/image/*.img.zip release/image/build-manifest.json \
+            release/installed-packages.txt release/installed-licenses.txt "${extra[@]}")
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-build
+          path: ${{ runner.temp }}/release-build.tar
+          retention-days: 7
+
+  dry-run:
+    name: Assemble with test keys
+    needs: [version, pro, build]
+    # The Pro job is skipped when no installer is wanted.
+    if: >-
+      !cancelled() && needs.version.outputs.publish != 'true' && needs.build.result == 'success' &&
+      (needs.pro.result == 'success' || needs.pro.result == 'skipped')
+    runs-on: ubuntu-26.04
+    timeout-minutes: 120
+    env:
+      NANOKVM_PREVIOUS: https://dormancygrace.github.io/NanoKVM-OS/stable/alpine/v3.25/riscv64
+      NANOKVM_CHANNEL: ${{ needs.version.outputs.channel }}
+      NANOKVM_VERSION: ${{ needs.version.outputs.version }}
+      NANOKVM_APK_VERSION: ${{ needs.version.outputs.apk_version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+
+      - uses: ./.github/actions/assemble-release
+        with:
+          out: ${{ runner.temp }}/assembled
+          keys: -d
+          image: ${{ needs.version.outputs.image }}
+          pro_installer: ${{ needs.version.outputs.pro_installer }}
+          offline: ${{ inputs.packages_only != true && !contains(needs.version.outputs.version, '-beta') }}
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-test-keys
+          path: ${{ runner.temp }}/assembled/assets
+          retention-days: 7

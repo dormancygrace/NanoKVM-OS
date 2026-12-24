@@ -1,7 +1,9 @@
 name: Release build
 
-# Build the full LLVM payload set and compare its hashes against main.
-# Packaging and signing run in release.yml.
+# Build the firmware of both SoCs: only the components a change affects, the others come from the cache
+# (.github/actions/components). A main build fills the cache that pull requests and releases read. The SG2002 outputs
+# are compared with main's. A pull request that changes the release process also builds and assembles a release;
+# release.yml signs and publishes.
 on:
   push:
     branches: [main]
@@ -24,6 +26,67 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  changes:
+    name: Changed areas
+    if: github.ref != 'refs/heads/v4'
+    runs-on: ubuntu-26.04
+    outputs:
+      pro: ${{ steps.areas.outputs.pro }}
+      package: ${{ steps.areas.outputs.package }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      # The components decide what is built. This only saves the runs in which none would be, and their root file system.
+      - id: areas
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          files=$RUNNER_TEMP/changed-files
+          base=$BEFORE
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then base=$(git rev-parse HEAD^1); fi
+          if git cat-file -e "$base^{commit}" 2>/dev/null; then
+            git diff --no-renames --name-only -z "$base" HEAD > "$files"
+          else
+            printf '.github/workflows/release-build.yml\0' > "$files"
+          fi
+          changed() { grep -zqP "$1" "$files" && echo true || echo false; }
+          {
+            # The inputs of the root file system and the installer, and what the component table names.
+            pro='^soc/ax630c/(?!README[.]md$)|^soc/sg2002/(llvm/(release|fetch)$|support/|modules/aic8800/|rootfs/|scripts/|tpu/models/|tpu/helpers/ocr-script[.]hpp$|sources[.]lock$)'
+            pro+='|^platform/(?!.*[.]md$)|^server-cpp/|^devices/|^web/|^firmware/(alpine|services|probes/edid120)/|^kvmapp/(system/|zeroclaw/instructions[.]md$)'
+            pro+='|^[.]github/(actions/(components|firmware-runner|llvm-fetch)/|workflows/(release-build|release-images|pro-installer)[.]yml$)'
+            pro+='|^scripts/(components|check-upstream|build-serial-console-disk|device-boards|release_assets)[.]py$'
+            echo "pro=$(changed "$pro")"
+            package='^[.]github/(workflows/(release|release-build|release-images|pro-installer)[.]yml$|actions/(assemble-release|components|firmware-runner|llvm-fetch)/)'
+            package+='|^soc/sg2002/(llvm/(build|finish|env|audit|audit[.]py)$|packages[.]list$|scripts/build-stock-installer[.]py$|stock-install/)'
+            package+='|^platform/(package-steps[.]sh|packages[.]list)$|^firmware/alpine/offline-minimums[.]json$'
+            package+='|^scripts/((pages_store|next-release|publish-release|release_assets|release_build_tar|offline_delta|apk_resign|install-stock)[.]py|(publish-release|sign-release|build-offline-repository|check-release-key|alpine-signer)[.]sh)$'
+            package+='|^tests/test-(offline-delta|apk-resign|release-build-tar)[.]py$'
+            echo "package=$(changed "$package")"
+          } | tee -a "$GITHUB_OUTPUT"
+
+  pro:
+    name: NanoKVM Pro
+    needs: changes
+    # A release build of the pull request (package) includes it.
+    if: >-
+      needs.changes.outputs.pro == 'true' && !startsWith(github.base_ref || github.ref_name, 'release/4.') &&
+      !(github.event_name == 'pull_request' && needs.changes.outputs.package == 'true')
+    uses: ./.github/workflows/pro-installer.yml
+    with:
+      cold_build: ${{ inputs.cold_build == true }}
+
+  # After the build, which leaves its components in the cache.
+  package:
+    name: Release
+    needs: [changes, build]
+    if: github.event_name == 'pull_request' && needs.changes.outputs.package == 'true'
+    uses: ./.github/workflows/release-images.yml
+    with:
+      pro_installer: ${{ needs.changes.outputs.pro == 'true' && !startsWith(github.base_ref, 'release/4.') }}
+
   build:
     if: github.ref != 'refs/heads/v4'
     name: Build and hash the outputs

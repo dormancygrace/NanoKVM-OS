@@ -7,4 +7,4 @@ files = ["platform/component.sh", "web", ":(exclude)web/tests"]
 pins = ["node", "pnpm"]
 keep = ["images/web/**"]
 checked = true
-for = ["payloads", "packaging"]
+for = ["payloads", "packaging", "image"]

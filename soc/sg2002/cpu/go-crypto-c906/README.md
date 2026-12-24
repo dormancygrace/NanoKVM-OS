@@ -17,7 +17,7 @@ with the copy in the patch or source tree; CI runs every check (`ci.yml`,
 | `xtheadvector.py` | shared: XTheadVector encoder, ChaCha round schedule, GNU as check |
 
 `LICENSE` and `CRYPTOGAMS-LICENSE` are the licences nanokvm-openssl ships for
-this code (`soc/sg2002/llvm/assemble`).
+this code (`soc/sg2002/llvm/tls`).
 
 ## Encodings
 

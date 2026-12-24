@@ -31,6 +31,13 @@ runs:
         name: release-build
         path: ${{ runner.temp }}
 
+    - name: Download the NanoKVM Pro installer
+      if: inputs.pro_installer == 'true'
+      uses: actions/download-artifact@v8
+      with:
+        name: pro-installer
+        path: ${{ runner.temp }}/pro-installer
+
     # The release outputs of the build job only,
     # checked before anything is written: that job ran third-party build code.
     # Then the repository gets the release signature (scripts/sign-release.sh).
@@ -75,7 +82,7 @@ runs:
         fi
         args=()
         if [ "$PRO_INSTALLER" = true ]; then
-          args+=(--pro-installer "$OUT/release/pro-installer.tar")
+          args+=(--pro-installer "$RUNNER_TEMP/pro-installer/nanokvm-pro-slot-b.tar")
         fi
         python3 scripts/release_assets.py "$a" "$NANOKVM_VERSION" "${args[@]}"
         ls -la "$a/public" "$a/packages"

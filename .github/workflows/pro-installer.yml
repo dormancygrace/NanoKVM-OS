@@ -1,0 +1,60 @@
+name: Pro installer
+
+# Build the NanoKVM Pro installer for factory slot B and check the image in it.
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: the release tag; empty takes firmware/alpine/release.env
+        type: string
+        default: ''
+      apk_version:
+        type: string
+        default: ''
+      cold_build:
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Installer and image contents
+    runs-on: ubuntu-26.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: ./.github/actions/components
+        env:
+          NANOKVM_COLD_BUILD: ${{ inputs.cold_build }}
+          VERSION: ${{ inputs.version }}
+          APK_VERSION: ${{ inputs.apk_version }}
+        with:
+          table: soc/ax630c/components.toml
+          for: image
+          output: ${{ runner.temp }}/pro
+          tools: true
+          packages: binutils-aarch64-linux-gnu python3-cryptography python3-yaml e2fsprogs bubblewrap
+          run: |
+            source firmware/alpine/release.env
+            export NANOKVM_VERSION=${VERSION:-$NANOKVM_VERSION} NANOKVM_APK_VERSION=${APK_VERSION:-$NANOKVM_APK_VERSION}
+            soc/ax630c/build-release.sh "$NK_OUT"
+            cd "$NK_OUT/bundle"
+            sha256sum -c nanokvm-pro-slot-b.tar.sha256
+      - name: List the image packages
+        run: |
+          {
+            echo '### NanoKVM Pro image packages'
+            echo
+            sed 's/^/    /' "$NK_OUT/image-packages.txt"
+          } >> "$GITHUB_STEP_SUMMARY"
+      # Only the finished archive: the SDK and the build tree stay here.
+      - uses: actions/upload-artifact@v7
+        with:
+          name: pro-installer
+          path: ${{ env.NK_OUT }}/bundle/nanokvm-pro-slot-b.tar
+          retention-days: 7

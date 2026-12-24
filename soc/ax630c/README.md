@@ -15,13 +15,15 @@ from Sipeed's SDK, and a full eMMC image replaces the stock system.
 | `rootfs/` | The services and settings of the root file system image, and `nkos-boot-ok.c` |
 | `uboot/` | Patches for U-Boot v2026.10, the board's defconfig among them |
 | `boot/` | Patches for the boot stages (TF-A) |
+| `components.toml` | The [components](../../platform/README.md#components) of the firmware: what each is made of, and so what a change rebuilds |
 | `sources.lock` | The Arm GNU toolchain and the pinned paths of Sipeed's AX620E SDK |
 | `tools/axpack.py` | Packs a file into a GZIPD payload, signs it into an Axera boot image, and signs the first-stage loader and the download agents |
 | `tools/axp.py` | Packs and checks the AXDL bundle (`.axp`) |
 | `build-kernel.sh` | Builds the kernel, the dtb and both boot images |
 | `build-uboot.sh` | Builds U-Boot and its `uboot` partition image |
 | `build-rootfs.sh` | Builds the root file system image |
-| `build-server.sh` | Builds NanoKVM-Server, its helpers and the web UI for aarch64 |
+| `build-server.sh` | Builds NanoKVM-Server, the libraries linked into it and the printer's helpers for aarch64 |
+| `build-sysroot.sh`, `build-sdk.sh`, `build-zlib.sh`, `build-openssl.sh`, `build-native.sh`, `build-npu.sh`, `build-audio.sh`, `build-display.sh`, `build-tools.sh`, `models/build.sh` | Build the other components of the root file system |
 | `build-boot.sh` | Builds the first-stage loader, its DDR-init partition and TF-A |
 | `build-fdl.sh` | Builds the two download agents of the boot ROM's USB download mode |
 | `build-image.sh` | Assembles the full eMMC image and, with the agents, the AXDL bundle |
@@ -347,11 +349,12 @@ for `qemu-aarch64`, so it needs no host root. The image lives on the stock
 root partition as `/nkos/rootfs.img`; the partition table is unchanged.
 
 ```
-soc/ax630c/build-rootfs.sh -o OUT -s SYSROOT -m MODULES -v SERVER
+soc/ax630c/build-rootfs.sh -o OUT -t TOOLS -m MODULES -v SERVER
 ```
 
-MODULES is `OUT/modules` of `build-kernel.sh`, SERVER the output directory of
-`build-server.sh` (below).
+TOOLS is the output of `build-tools.sh`, MODULES `OUT/modules` of `build-kernel.sh`
+and SERVER the directory with the results of the server's components (below).
+`build-release.sh` makes them all and runs this.
 
 The empty file `/nkos/boot-once` on the stock root partition arms one boot
 of the image. The bring-up `/init` then:
@@ -412,14 +415,14 @@ image, ext4 can reclaim the unlinked old image on the following boot.
 ## Server
 
 ```
-soc/ax630c/build-server.sh -o OUT
+python3 scripts/components.py soc/ax630c/components.toml build --for image OUT
 ```
 
-builds NanoKVM-Server and its helpers into `OUT/server-out` and the web UI
-into `OUT/images/web`, from the sources the SG2002 build pins
+builds every [component](../../platform/README.md#components) of the firmware. `OUT/server/server-out` has
+NanoKVM-Server and its helpers and `OUT/server/images/web` the web UI, from the sources the SG2002 build pins
 (`platform/build.sh` fetches and checks them). I use the Alpine 3.25 aarch64 packages
-for libcurl and libc++. `apk.static` installs them in `OUT/sysroot`.
-The file `OUT/sysroot-packages.txt` lists the versions. The C++ runtime is linked in, as on the SG2002. The capture library
+for libcurl and libc++. `apk.static` installs them in `OUT/server/sysroot`.
+The file `OUT/server/sysroot-packages.txt` lists the versions. The C++ runtime is linked in, as on the SG2002. The capture library
 uses `rootfs/kvm_pro.c` for VIN, `rootfs/transform.c` for DMA buffers
 and image operations, and `rootfs/hantro.c` for the encoders.
 

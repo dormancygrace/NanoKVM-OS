@@ -8,7 +8,12 @@ here=$(cd "$(dirname "$0")" && pwd)
 out=$(realpath "${1:?server output directory}")
 sdk=$out/sdk
 source "$here/functions.sh"
-export NANOKVM_LLVM_SDK=$sdk CROSS=llvm- CFLAGS=-O2 PGO=none LTO=none OPENSSL=$out/openssl ZLIB=$out/zlib
+# Link-time optimization and the execution profile recorded on the SG2002 (server-cpp/profile), as there; -Os is
+# for the small caches of the C906. A function that differs from the recorded one is compiled without its counts
+# (server-cpp/profile-fit.py), also in the libraries that have -Werror.
+export NANOKVM_LLVM_SDK=$sdk CROSS=llvm- CFLAGS="-O2 -Wno-error=backend-plugin" LTO=${SERVER_LTO:-full} OPENSSL=$out/openssl ZLIB=$out/zlib
+PROFDATA=$(command -v llvm-profdata)
+export PROFDATA
 export CMAKE=$(command -v cmake) JOBS=$(nproc)
 case $2 in
     libs)

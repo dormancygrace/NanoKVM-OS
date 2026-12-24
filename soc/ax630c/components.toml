@@ -184,13 +184,15 @@ needs = ["compiler", "sdk", "openssl", "zlib"]
 files = [
     "soc/ax630c/build-server.sh", "soc/ax630c/functions.sh", "server-cpp/build-common.sh", "server-cpp/build-libs.sh",
     "server-cpp/build-libwebsockets.sh", "server-cpp/build-transmission.sh", "server-cpp/build-unpack.sh",
-    "server-cpp/generate-lws-header-table.sh", "server-cpp/profile-fit.py", "server-cpp/patches",
-    ":(exclude)server-cpp/patches/cups",
+    "server-cpp/generate-lws-header-table.sh", "server-cpp/profile-fit.py",
+    "server-cpp/profile/llvm/server.proftext.xz", "server-cpp/patches", ":(exclude)server-cpp/patches/cups",
 ]
 pins = [
     "libwebsockets", "glaze", "rapidyaml", "libjpeg-turbo", "libspng", "xz", "zstd", "live555", "curl",
     "transmission", "libdatachannel", "libjuice", "libsrtp", "usrsctp", "plog",
 ]
+env = ["PGO", "SERVER_LTO"]
+env_files = ["PGO_PROFILE"]
 keep = [
     "server/server/src/rapidyaml.hpp", "server/server/src/glaze/include/**", "server/server/src/libspng/**",
     "server/server/src/live555/**", "server/server/src/curl/include/**", "server/server/src/transmission/**",
@@ -206,10 +208,12 @@ files = [
     "parts/capture/kvm_vision.h",
     "parts/aic8800/aic_sdio.hpp", "devices/*/device.yaml", "scripts/device-boards.py",
     "server-cpp", ":(exclude)server-cpp/tests", ":(exclude)server-cpp/patches", ":(exclude)server-cpp/ipp",
-    ":(exclude)server-cpp/profile", ":(exclude)server-cpp/build-ipp.sh", ":(exclude)server-cpp/build-libs.sh",
+    ":(exclude)server-cpp/build-ipp.sh", ":(exclude)server-cpp/build-libs.sh",
     ":(exclude)server-cpp/build-libwebsockets.sh", ":(exclude)server-cpp/build-transmission.sh",
     ":(exclude)server-cpp/build-unpack.sh", ":(exclude)server-cpp/generate-lws-header-table.sh",
 ]
+env = ["PGO", "SERVER_LTO"]
+env_files = ["PGO_PROFILE"]
 keep = ["server/server-out/NanoKVM-Server", "server/server-out/nkos-*"]
 for = ["image"]
 

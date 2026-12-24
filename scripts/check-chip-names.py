@@ -1,14 +1,16 @@
 #!/usr/bin/env python3
-"""The code all devices share names no chip and asks for no CPU.
+"""The code all devices share names no chip or model and asks for no CPU.
 
-What differs between chips is a question in server-cpp/src/device/soc.hpp, answered in soc/<chip>/server. A check
-like "is this aarch64?" works until the second chip with that CPU. Comments may name chips. `EXCEPTIONS` are the
+What differs between chips is a question in server-cpp/src/device/soc.hpp, answered in soc/<chip>/server. What
+differs between models is a field of devices/<model>/device.yaml. A check like "is this aarch64?" works until the
+second chip with that CPU. Comments may name both. `EXCEPTIONS` are the
 names from before this rule: remove one when its code has moved, and do not add any.
 """
 import re
 import subprocess
 import sys
 
+MODEL = re.compile(r'"(cube|lite|pcie|pro(-desk|-pcie)?)"')
 SHARED = ['server-cpp/src', 'server-cpp/tools', 'server-cpp/CMakeLists.txt', 'web/src']
 CODE = re.compile(r'\.(c|cpp|h|hpp|inc|S|ts|tsx)$|CMakeLists\.txt$')
 # Instruction set extensions (__riscv_xtheadvector) are features of a CPU, not a chip.
@@ -22,6 +24,8 @@ EXCEPTIONS = {
     'server-cpp/CMakeLists.txt': 'the C906 string functions',
     'server-cpp/src/ai/mcp_tools.inc': 'the text size limits of both chips in one description',
     'server-cpp/src/usb/gadget.hpp': 'the SG2002 file with the unique ID',
+    'server-cpp/src/video/edid_profiles.cpp': 'the families of monitor profiles, which device.yaml chooses from',
+    'server-cpp/src/video/edid_profiles.hpp': 'the families of monitor profiles, which device.yaml chooses from',
     'server-cpp/src/video/mjpeg.cpp': 'the SG2002 picture comparison driver',
     'server-cpp/src/video/monitor.cpp': 'a parameter of the SG2002 capture driver',
     'server-cpp/src/video/screen_text.cpp': 'the model files and the driver of the TPU and the NPU',
@@ -45,12 +49,13 @@ def main():
         with open(path, encoding='utf-8') as f:
             lines = without_comments(path, f.read()).split('\n')
         for number, line in enumerate(lines, 1):
-            if not (m := NAME.search(line)):
+            m = NAME.search(line) or path.startswith('server-cpp/') and MODEL.search(line)
+            if not m:
                 continue
             found.add(path)
             if path not in EXCEPTIONS:
                 failed = True
-                print(f'{path}:{number}: "{m[0]}" in shared code: make it a question in server-cpp/src/device/soc.hpp')
+                print(f'{path}:{number}: "{m[0]}" in shared code: see the top of scripts/check-chip-names.py')
     for path in sorted(EXCEPTIONS.keys() - found):
         failed = True
         print(f'{path}: names no chip any more: remove it from EXCEPTIONS in scripts/check-chip-names.py')

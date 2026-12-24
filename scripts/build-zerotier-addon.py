@@ -133,8 +133,9 @@ def main():
     parser.add_argument('--selftest', type=Path,
                         help="also build ZeroTier's selftest program (make selftest) and write it here, for the checks")
     parser.add_argument('-j', '--jobs', type=int, default=os.cpu_count() or 1)
-    parser.add_argument('--pgo', choices=('generate', 'use', 'none'), default='use',
-                        help='use (default): with the recorded execution profile when the repository has one; '
+    parser.add_argument('--pgo', choices=('generate', 'use', 'none'),
+                        help='use: with the recorded execution profile when the repository has one (the default for '
+                        'a chip that takes it, soc/<chip>/addon_tools.py); '
                         'generate: only the instrumented agent, OUTPUT/zerotier-one, for pgo.py record zerotier '
                         '(no package); none: without a profile')
     parser.add_argument('--pgo-profile', type=Path, help='a profile archive instead of the recorded one')
@@ -146,8 +147,6 @@ def main():
         args.agent_only = True
     if not args.agent_only and not args.apk:
         parser.error('--apk is needed to make the package')
-    if args.pgo == 'use' and not (args.pgo_profile or PROFILE).is_file():
-        args.pgo = 'none'
     if args.source_url and not args.source_url.startswith('https://'):
         parser.error('--source-url must be an HTTPS URL')
     if args.package_revision is not None and args.package_revision < 0:
@@ -169,6 +168,10 @@ def main():
     # Clang, LLD, the musl sysroot and libc++ of the LLVM build (LLVM_ROOT, C906_ROOT, NANOKVM_LLVM_SDK).
     toolchain = addon_llvm.tools(ROOT / f'work/zerotier-llvm-{args.chip}', chip=args.chip)
     c906 = toolchain.cpu == 'c906'
+    if args.pgo is None:
+        args.pgo = 'use' if toolchain.pgo else 'none'
+    if args.pgo == 'use' and not (args.pgo_profile or PROFILE).is_file():
+        args.pgo = 'none'
     cc, cxx, strip = toolchain.cc, toolchain.cxx, toolchain.strip
 
     output = args.output.resolve()

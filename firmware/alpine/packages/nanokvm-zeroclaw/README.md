@@ -2,9 +2,9 @@
 
 `APKBUILD` pins ZeroClaw's release archive; `scripts/build-zeroclaw-addon.py` builds the package from it with
 the RustDesk add-on's toolchain and code generation, at opt-level "s" (measured: pgo/README.md), and `.github/workflows/zeroclaw.yml`
-publishes it. The packages of all chips are built from this recipe (`--chip`) with this one profile. The names
-of the functions also carry the target, so the build for another chip than the SG2002 always renames them and
-compiles twice.
+publishes it. The packages of all chips are built from this recipe (`--chip`). The profile below was recorded on
+an SG2002 and is for it alone: the Pro's package is built without one, at RustDesk's opt-level 2
+(`soc/ax630c/addon_tools.py`).
 
 `zeroclaw.proftext.xz` holds the counters of ZeroClaw's Rust code from agent sessions on a NanoKVM, in LLVM's
 text format. It must keep the functions that never ran, with their zero counts: a function missing from the
@@ -24,9 +24,7 @@ RustDesk: `addons/rustdesk/pgo/README.md`), writes the renamed profile to `work/
 and builds again with it; commit that file here to build once. `source.json` in the package (`execution_profile`)
 says what was renamed and what still has no counts. A function changed after the recording has no counts either
 and is compiled as without a profile; with more than a tenth of the profile's functions without counts or changed,
-the build fails. For another chip than the SG2002 the limit is a fifth: it has functions that the recording cannot
-have (about 9,000 for the Pro with the compiler of the recording), and the SG2002's build finds a profile that is
-out of date. Record again after an update of ZeroClaw itself or of the Rust toolchain.
+the build fails. Record again after an update of ZeroClaw itself or of the Rust toolchain.
 
 ## The recorded sessions
 

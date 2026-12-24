@@ -3,6 +3,15 @@
 const service = { installed: false, enabled: false, running: false, foreign: false };
 const ports = [{ device: '/dev/ttyS1', present: true, owner: '', hold: '', external: '' }];
 const notice = { enabled: false, state: 'never', updates: [] };
+const trial = {
+  enabled: true,
+  unavailable: 'unsupported',
+  state: 'none',
+  remaining: 0,
+  last: '',
+  lastId: '',
+  bootFilesFailed: false
+};
 const software = {
   installed: ['nanokvm', 'nanokvm-web', 'nanokvm-release'].map((name) => ({
     name,
@@ -211,10 +220,12 @@ const settings: Record<string, object> = {
   '/api/vm/schedule': { tasks: [], other: [], crond: true },
   '/api/system/recovery': { available: true, status: { state: 'idle' } },
   '/api/os/update/notice': notice,
+  '/api/os/update/trial': trial,
   '/api/os/update': {
     installed: { version: '5.4.0' },
     apk: { state: 'idle', reboot: false, kernel: 'Linux' },
     notice,
+    trial,
     channel: { channel: 'stable', available: false }
   },
   '/api/os/update/software': software,

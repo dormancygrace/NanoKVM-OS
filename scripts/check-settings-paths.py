@@ -19,6 +19,7 @@ NOT_SETTINGS = {
     "/var/lib/nanokvm/": "programs, logs and images the server makes; a reset deletes the history (reset_history)",
     "/var/lib/nanokvm-recovery/": "the recovery's own state",
     "/var/lib/nanokvm-torrent": "downloads under way",
+    "/var/lib/nkos-safe-update/": "the record of an update on trial",
     "/var/lib/zeroclaw/chats": "history, deleted by a reset",
     "/etc/init.d/": "services, from packages",
     "/etc/runlevels/": "services at boot; those the user switches are copied, by name",

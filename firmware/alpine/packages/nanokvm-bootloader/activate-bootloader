@@ -22,6 +22,14 @@ for optout in /etc/nkos/bootloader-update.disabled /etc/kvm/bootloader-update.di
         exit 0
     fi
 done
+# An update on trial leaves /boot alone and runs this script again when it is
+# kept: see nanokvm-activate-kernel.
+if [ -e /run/nanokvm/defer-kernel-activation ] &&
+    awk '$2 == "/" && $3 == "f2fs" && ("," $4 ",") ~ /,checkpoint=disable[:,]/ { found = 1 } END { exit !found }' /proc/mounts; then
+    : > /run/nanokvm/bootloader-activation-deferred
+    echo 'Bootloader activation deferred until the update is confirmed.'
+    exit 0
+fi
 # Serialize with kernel activation and the video memory selection.
 mkdir -p /run
 exec 9>/run/nanokvm-boot.lock

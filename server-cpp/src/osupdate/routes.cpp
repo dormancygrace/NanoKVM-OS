@@ -62,7 +62,7 @@ void add_routes(http::Router &router)
 			std::string data = "{\"alpine\":{\"enabled\":false},\"apk\":" + to_json(get_apk_status()) + ",\"channel\":" +
 			                   to_json(get_channel()) + ",\"components\":" + to_json(get_components()) +
 			                   ",\"installed\":{\"version\":" + gojson::quote(installed_version()) + "},\"notice\":" +
-			                   to_json(get_notice()) + "}";
+			                   to_json(get_notice()) + ",\"trial\":" + to_json(get_trial()) + "}";
 			reply(out, data, "");
 		});
 	});
@@ -91,6 +91,20 @@ void add_routes(http::Router &router)
 			reply(out, to_json(get_channel()), e);
 		});
 	});
+	add("GET", "/trial", [](http::Request &req, http::Response &res) {
+		slow(req, res, [](http::Response &out) { reply(out, to_json(get_trial()), ""); });
+	});
+	add("PUT", "/trial", [](http::Request &req, http::Response &res) {
+		bool enabled = false, present = false;
+		if (!bind(req.body, "", "struct { Enabled *bool \"json:\\\"enabled\\\"\" }", {{"enabled", nullptr, &enabled, &present}}).empty() ||
+		    !present)
+			return reply(res, "", "enabled is required");
+		slow(req, res, [enabled](http::Response &out) { reply(out, "", set_trial_enabled(enabled)); });
+	});
+	for (bool keep : {true, false})
+		add("POST", keep ? "/trial/keep" : "/trial/undo", [keep](http::Request &req, http::Response &res) {
+			slow(req, res, [keep](http::Response &out) { reply(out, "", end_trial(keep)); });
+		});
 	add("POST", "/apk/:action", [](http::Request &req, http::Response &res) {
 		slow(req, res, [action = req.param("action")](http::Response &out) { reply(out, "", start_apk(action)); });
 	});

@@ -71,6 +71,35 @@ Completed component transactions refresh affected services through
 separate apply command is required. `nanokvm-bootloader` also updates the bootloader on the SD card. It verifies the written file and
 keeps `/boot/fip.prev` for recovery; see [bootloader updates](BOOT.md#updating-fipbin).
 
+## Undoing an update
+
+On the SG2002 boards, the Updates page installs updates **on trial**: from the
+repositories, from a file, and back to Stable. The new version runs right
+away. Check that everything works and press **Keep update** in the notice or on
+the Updates page. The device restarts and returns to the version from before
+the update when:
+
+- nobody keeps it within 15 minutes, for example because the update left the
+  device unreachable;
+- you press **Undo update**;
+- the installation fails, or the device loses power or restarts before the
+  update is kept.
+
+Everything on the system partition goes back to the moment before the update,
+including settings changed since then. The data partition stays as it is. A new
+kernel or bootloader is written to the boot partition only once the update is
+kept, and runs from the next restart.
+
+A trial needs at least 30% of free space on the system partition and the
+hardware watchdog. Without them the update is installed directly, and the page
+says so before the installation. **Advanced → Install updates on trial** turns
+trials off; this is stored as `/etc/kvm/update-trial.disabled`. While an update
+waits, other package operations are refused.
+
+`apk upgrade` in a shell installs directly. For a trial over SSH, run
+`nkos-safe-update start`, then `nkos-safe-update confirm` or `rollback`
+([how it works](../firmware/alpine/safe-update/README.md)).
+
 ## Updating a Stable device without internet access
 
 1. On a connected computer, download `NanoKVM-OS-<tag>-offline.tar` from the

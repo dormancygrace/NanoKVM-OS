@@ -53,6 +53,7 @@ import { ScenarioCards, Suggestions } from './scenarios.tsx';
 import { ScreenButton, ScreenPreview } from './screen-preview.tsx';
 import { SearchField, SearchResults, SettingsHome } from './settings-home.tsx';
 import { Sidebar } from './sidebar.tsx';
+import { UpdateTrialNotification } from './update-trial-notification.tsx';
 
 // The remote screen and the assistant come with their own chunks: the pages
 // around them do not wait for the video player.
@@ -563,6 +564,7 @@ export const Console = () => {
   return (
     <>
       <BrowserImageGuard blocker={locked ? undefined : blocker} />
+      <UpdateTrialNotification />
       <Settings
         page={{
           tab,

@@ -1,187 +1,186 @@
 #!/bin/sh
-# Host tests for nkos-safe-update's failure paths (no device, no root). Run: sh tests/host-test.sh
+# Host tests for nkos-safe-update (no device, no root). Run: sh tests/host-test.sh
 # The tool is sourced with NKOS_SU_LIB=1. mount, reboot, rc-service, pgrep and setsid are stubs;
-# /boot, the state and the run directories are temporary. The guard is driven one step at a time
-# with an explicit uptime, so nothing depends on timing.
-# shellcheck disable=SC2016,SC2034,SC2015,SC2115 # checks are eval'd strings that read these variables; T is never empty
+# the state, run and module directories are temporary. The guard is driven one step at a time with
+# an explicit uptime, so nothing depends on timing.
+# shellcheck disable=SC2016,SC2034,SC2015 # checks are eval'd strings that read these variables
 set -u
 HERE=$(cd "$(dirname "$0")/.." && pwd)
-T=$(mktemp -d)
-trap 'rm -rf "$T"' EXIT
-mkdir -p "$T/bin"
+T=$(mktemp -d) || exit 1
+trap 'rm -rf "${T:?}"' EXIT
+mkdir -p "$T/bin" "$T/libexec"
 for c in rc-service pgrep pkill logger; do printf '#!/bin/sh\nexit 1\n' > "$T/bin/$c"; done
-printf '#!/bin/sh\necho "$*" >> "%s/setsid.calls"\n' "$T" > "$T/bin/setsid"
-# mount: note whether the kernel-trial intent is on the root at the commit, then (unless told
-# otherwise) clear the checkpoint flag the way a successful checkpoint=enable does
+printf '#!/bin/sh\necho 1.0-old\n' > "$T/bin/uname"
+setsid_exits() { printf '#!/bin/sh\nexit 1\n' > "$T/bin/setsid"; }
+setsid_arms() { printf '#!/bin/sh\necho armed > "%s/w/run/guard.state"; exec sleep 2\n' "$T" > "$T/bin/setsid"; }
+setsid_exits
+# Everything a test changes is in $T/w, made afresh by reset.
+W=$T/w
+# mount: note which state is on the root at the commit, then (unless told otherwise) set or clear
+# the checkpoint flag the way a successful remount does
 cat > "$T/bin/mount" <<EOF
 #!/bin/sh
-echo "\$*" >> "$T/mount.calls"
-case "\$*" in *checkpoint=enable*)
-	grep -q '^promote=1' "$T/state/ktrial" 2> /dev/null && echo yes > "$T/promote-before-commit"
-	[ -e "$T/mount.keeps-disabled" ] || rm -f "$T/cp.disabled" ;;
+echo "\$*" >> "$W/mount.calls"
+case "\$*" in
+	*checkpoint=enable*)
+		[ ! -e "$W/state/applied" ] || touch "$W/applied-before-commit"
+		[ ! -e "$W/activate.calls" ] || touch "$W/activated-before-commit"
+		[ -e "$W/mount.keeps-disabled" ] || rm -f "$W/cp.disabled" ;;
+	*checkpoint=disable*)
+		[ ! -e "$W/state/pending" ] || touch "$W/pending-before-disable"
+		[ ! -e "$W/mount.fails" ] || exit 1
+		touch "$W/cp.disabled" ;;
 esac
 EOF
-chmod 755 "$T/bin"/*
-export PATH="$T/bin:$PATH" NKOS_SU_LIB=1 NKOS_SU_STATE="$T/state" NKOS_SU_RUN="$T/run" NKOS_SU_BOOT="$T/boot" \
-	NKOS_SU_KT="$T/kt" NKOS_SU_LOCK="$T/lock" NKOS_SU_WDT="$T/wdt" NKOS_SU_ACTIVATE="$T/activate" NKOS_SU_WATCHER_WAIT=0
+for part in kernel bootloader; do
+	printf '#!/bin/sh\necho %s >> "%s/activate.calls"\n[ ! -e "%s/activate.%s.fails" ]\n' "$part" "$W" "$W" "$part" > "$T/libexec/activate-$part"
+done
+chmod 755 "$T/bin"/* "$T/libexec"/*
+export NKOS_SU_PATH="$T/bin" NKOS_SU_LIB=1 NKOS_SU_STATE="$W/state" NKOS_SU_RUN="$W/run" \
+	NKOS_SU_LOCK="$W/os-update/lock" NKOS_SU_WDT="$W/wdt" NKOS_SU_DEFER="$W/defer/flag" NKOS_SU_LIBEXEC="$T/libexec" \
+	NKOS_SU_PAYLOAD="$W/payload" NKOS_SU_MODULES="$W/modules" NKOS_SU_TOOL="$T/bin/uname"
 # shellcheck source=/dev/null
 . "$HERE/nkos-safe-update"
-export LIB="$HERE"
 NOW=1000
-# up(): $NOW, or, when $T/clock lists values, the next one on each call (time moving between steps)
+# up(): $NOW, or, when $W/clock lists values, the next one on each call (time moving between steps)
 up() {
-	if [ -s "$T/clock" ]; then head -1 "$T/clock"; [ "$(wc -l < "$T/clock")" -gt 1 ] && sed -i 1d "$T/clock"; else echo "$NOW"; fi
+	if [ -s "$W/clock" ]; then head -1 "$W/clock"; [ "$(wc -l < "$W/clock")" -gt 1 ] && sed -i 1d "$W/clock"; else echo "$NOW"; fi
 }
-cp_disabled() { [ -e "$T/cp.disabled" ]; }
-# oncard.bad: the next read-back of the card returns garbage (once)
-oncard() { if [ -e "$T/oncard.bad" ]; then rm -f "$T/oncard.bad"; echo bad; else sha256sum < "$1" | cut -d ' ' -f 1; fi; }
+cp_disabled() { [ -e "$W/cp.disabled" ]; }
 boot_id() { echo test-boot; }
-feed() { echo "$1" >> "$T/feed.calls"; }
-do_reboot() { echo reboot >> "$T/reboot.calls"; }
-disarm() { echo disarm >> "$T/disarm.calls"; }
+preflight() { :; }
+feed() { echo fed >> "$W/feed.calls"; }
+do_reboot() { echo reboot >> "$W/reboot.calls"; }
+disarm() { echo disarm >> "$W/disarm.calls"; }
 sync() { :; }
 
 fails=0
 check() { if eval "$2"; then echo "ok   $1"; else echo "FAIL $1"; fails=$((fails + 1)); fi; }
-calls() { if [ -e "$T/$1.calls" ]; then wc -l < "$T/$1.calls" | tr -d ' '; else echo 0; fi; }
+calls() { if [ -e "$W/$1.calls" ]; then wc -l < "$W/$1.calls" | tr -d ' '; else echo 0; fi; }
 reset() {
-	rm -rf "$T/run" "$T/kt" "$T/state" "$T/boot" "$T"/*.calls "$T/promote-before-commit" "$T/cp.disabled" \
-		"$T/mount.keeps-disabled" "$T/oncard.bad" "$T/clock" "$T/states"
-	mkdir -p "$T/run" "$T/kt" "$T/state" "$T/boot"
-	NOW=1000 own=1 rebooting=
+	rm -rf "${T:?}/w"
+	mkdir -p "$W/run" "$W/state" "$W/defer" "$W/modules" "$W/payload" "$W/os-update/offline"
+	NOW=1000 rebooting="" TOOL=$T/bin/uname
 }
-activate_ok() { printf '#!/bin/sh\necho good > "%s/boot/boot.sd"; sha256sum < "%s/boot/boot.sd" | cut -d " " -f 1 > "%s/boot/boot.sd.sha256"\n' "$T" "$T" "$T" > "$T/activate"; chmod 755 "$T/activate"; }
-activate_fail() { printf '#!/bin/sh\nexit 1\n' > "$T/activate"; chmod 755 "$T/activate"; }
-activate_badwrite() { printf '#!/bin/sh\necho good > "%s/boot/boot.sd"; echo 0000 > "%s/boot/boot.sd.sha256"\n' "$T" "$T" > "$T/activate"; chmod 755 "$T/activate"; }
-trial() { touch "$T/cp.disabled"; printf 'id=%s\nboot=test-boot\n' "$1" > "$T/state/pending"; echo "id=$1" > "$T/state/applied"; }
-ktrial() { echo "$1" > "$T/kt/id"; printf 'id=%s\npayload=x\n' "$1" > "$T/state/ktrial"; echo "$1" > "$T/boot/nkos-ktrial.running"; }
+trial() { touch "$W/cp.disabled" "$W/defer/flag"; printf 'id=%s\nboot=test-boot\n' "$1" > "$W/state/pending"; echo 2000 > "$W/run/deadline"; echo disarmed > "$W/run/guard.state"; }
+applied() { trial "$1"; echo "id=$1" > "$W/state/applied"; }
 
 # --- decisions: published complete, first wins, only the winner may change it ----------------------
 reset
 check "a decision is published with its time" 'decide confirm 950 && [ "$(decision)" = confirm ] && [ "$(decision 2)" = 950 ]'
 check "a second decision loses" '! decide rollback && [ "$(decision)" = confirm ]'
 check "the winner can hand over to rollback" 'redecide rollback && [ "$(decision)" = rollback ]'
-reset; echo "confi" > "$T/run/decision.4242"         # an interrupted claim: a private file only
+reset; echo "confi" > "$W/run/decision.4242"         # an interrupted claim: a private file only
 check "an interrupted claim is not a decision" '[ -z "$(decision)" ] && decide rollback && [ "$(decision)" = rollback ]'
 
 # --- guard_step: one round at a given uptime --------------------------------------------------------
-reset; touch "$T/cp.disabled"; echo 2000 > "$T/run/deadline"
+reset; trial g1
 guard_step 1500; r=$?
-check "before the deadline: feed up to the deadline" '[ "$r" = 0 ] && [ "$(cat "$T/feed.calls")" = 2000 ] && [ "$(calls reboot)" = 0 ]'
-reset; touch "$T/cp.disabled"; echo 2000 > "$T/run/deadline"
+check "before the deadline: feed" '[ "$r" = 0 ] && [ "$(calls feed)" = 1 ] && [ "$(calls reboot)" = 0 ]'
 guard_step 2000
 check "at the deadline: rollback is decided and the board reboots once" '[ "$(decision)" = rollback ] && [ "$(calls reboot)" = 1 ]'
 guard_step 2010
-check "while rebooting: no second reboot, feed until reboot+GRACE" '[ "$(calls reboot)" = 1 ] && [ "$(tail -1 "$T/feed.calls")" = $((2000 + GRACE)) ]'
+check "while rebooting: no second reboot, still fed" '[ "$(calls reboot)" = 1 ] && [ "$(calls feed)" = 3 ]'
 n=$(calls feed); guard_step $((2000 + GRACE))
 check "a shutdown that hangs past GRACE: feeding stops" '[ "$(calls feed)" = "$n" ]'
-reset; touch "$T/cp.disabled"; echo 2000 > "$T/run/deadline"; decide confirm 1990
+reset; trial g2; decide confirm 1990
 guard_step 2005
-check "deadline passed after a won confirm: no rollback, feed for the confirm" '[ "$(calls reboot)" = 0 ] && [ "$(decision)" = confirm ] && [ "$(cat "$T/feed.calls")" = $((1990 + CONFIRM_MAX)) ]'
+check "deadline passed after a won confirm: no rollback, feed for the confirm" '[ "$(calls reboot)" = 0 ] && [ "$(decision)" = confirm ] && [ "$(calls feed)" = 1 ]'
 n=$(calls feed); guard_step $((1990 + CONFIRM_MAX))
-check "a confirm that stalls past CONFIRM_MAX: feeding stops, no reboot" '[ "$(calls feed)" = "$n" ] && [ "$(cat "$T/run/guard.state")" = stalled ] && [ "$(calls reboot)" = 0 ]'
-touch "$T/run/confirmed"; guard_step $((1990 + CONFIRM_MAX + 5)); r=$?
-check "a finished confirm: disarm and stop" '[ "$r" = 1 ] && [ "$(calls disarm)" = 1 ] && [ "$(cat "$T/run/guard.state")" = disarmed ]'
-reset; echo 2000 > "$T/run/deadline"                  # checkpointing is on: committed behind our back
-printf 'id=x\nboot=test-boot\n' > "$T/state/pending"
+check "a confirm that stalls past CONFIRM_MAX: feeding stops, no reboot" '[ "$(calls feed)" = "$n" ] && [ "$(cat "$W/run/guard.state")" = stalled ] && [ "$(calls reboot)" = 0 ]'
+touch "$W/run/confirmed"; guard_step $((1990 + CONFIRM_MAX + 5)); r=$?
+check "a finished confirm: disarm and stop" '[ "$r" = 1 ] && [ "$(calls disarm)" = 1 ] && [ "$(cat "$W/run/guard.state")" = disarmed ]'
+reset; trial g3; rm "$W/cp.disabled"                  # committed behind our back
 guard_step 1500; r=$?
-check "checkpointing re-enabled by someone else: warning, disarm, stop" '[ "$r" = 1 ] && [ "$(calls disarm)" = 1 ] && grep -q WARNING "$T/state/history"'
+check "checkpointing re-enabled by someone else: warning, disarm, stop" '[ "$r" = 1 ] && [ "$(calls disarm)" = 1 ] && grep -q WARNING "$W/state/history" && [ ! -e "$W/defer/flag" ]'
 
-# --- guard_setup: the states it publishes on success never include failed --------------------------------
-reset; : > "$T/wdt"
-( put() { echo "$2" >> "$T/states"; printf '%s\n' "$2" > "$RUN/$1"; }; guard_setup ) > /dev/null 2>&1
-check "a successful setup never publishes failed" '! grep -q failed "$T/states" && [ "$(tail -1 "$T/states")" = "armed watchdog" ]'
+# --- guard_setup: the states it publishes on success never include failed ----------------------------
+reset; : > "$W/wdt"
+( put() { echo "$2" >> "$W/states"; printf '%s\n' "$2" > "$RUN/$1"; }; guard_setup ) > /dev/null 2>&1
+check "a successful setup never publishes failed" '! grep -q failed "$W/states" && [ "$(tail -1 "$W/states")" = armed ]'
 
-# --- guard_setup: the watcher is trusted only once it reports armed -----------------------------------
-reset; : > "$T/wdt"; echo k0 > "$T/kt/id"; echo id=k0 > "$T/state/ktrial"
-( guard_setup && cat "$T/run/guard.state" ) > "$T/out" 2>&1
-check "a watcher that never arms: the guard takes the watchdog itself" '[ "$(cat "$T/out")" = "armed watchdog" ]'
-reset; echo k0 > "$T/kt/id"; echo id=k0 > "$T/state/ktrial"; echo armed > "$T/kt/watcher"
-( guard_setup && cat "$T/run/guard.state" ) > "$T/out" 2>&1
-check "an armed watcher: the guard leaves the watchdog to it" '[ "$(cat "$T/out")" = "armed watcher" ]'
+# --- begin ----------------------------------------------------------------------------------------------
+reset; ( cmd_begin ) > /dev/null 2>&1; r=$?
+check "begin without the update lock is refused" '[ "$r" != 0 ] && [ "$(calls mount)" = 0 ]'
+reset; touch "$W/mount.fails"
+( cmd_begin ) 9>> "$W/os-update/lock" > /dev/null 2>&1; r=$?
+check "a root that cannot stop checkpointing: refused, nothing pending" '[ "$r" != 0 ] && [ ! -e "$W/state/pending" ] && [ ! -e "$W/defer/flag" ]'
+reset
+( cmd_begin ) 9>> "$W/os-update/lock" > /dev/null 2>&1; r=$?
+check "a guard that does not arm: refused, checkpointing back on, nothing pending" '[ "$r" != 0 ] && ! cp_disabled && [ ! -e "$W/state/pending" ] && [ ! -e "$W/defer/flag" ]'
+check "the pending record is on the root before checkpointing stops" '[ -e "$W/pending-before-disable" ]'
+reset; mkdir -p "$W/modules/1.0-old"; echo mod > "$W/modules/1.0-old/a.ko"; echo old > "$W/state/last"; touch "$W/defer/kernel-activation-deferred"
+setsid_arms; ( cmd_begin -t 90 ) 9>> "$W/os-update/lock" > /dev/null 2>&1; r=$?; setsid_exits
+check "begin: checkpointing off, /boot deferred, modules linked aside" '[ "$r" = 0 ] && cp_disabled && [ -e "$W/defer/flag" ] && [ -e "$W/modules/$KEPT/1.0-old/a.ko" ]'
+check "begin clears what an earlier update left" '[ ! -e "$W/state/last" ] && [ ! -e "$W/defer/kernel-activation-deferred" ]'
+check "the transaction has its own deadline" '[ "$(cat "$W/run/deadline")" = $((NOW + APPLY_MAX)) ]'
+( cmd_applied ) > /dev/null 2>&1
+check "applied starts the confirm window" '[ "$(cat "$W/run/deadline")" = $((NOW + 90)) ] && [ -e "$W/state/applied" ]'
 
-# --- confirm ------------------------------------------------------------------------------------------
-reset; trial t1; echo 99 > "$T/run/deadline"; NOW=100
+# --- modules of the running kernel ----------------------------------------------------------------------
+new_kernel() { rm -rf "${T:?}/w/modules/1.0-old"; mkdir -p "$W/modules/2.0-new"; echo 2.0-new > "$W/payload/kernel.release"; }
+reset; trial m1; mkdir -p "$W/modules/1.0-old" "$W/modules/0.9-older" "$W/modules/local"; echo mod > "$W/modules/1.0-old/a.ko"; touch "$W/modules/0.9-older/$KEPT"
+keep_modules; new_kernel; restore_modules
+check "a new kernel: the running one's modules come back, marked" '[ "$(cat "$W/modules/1.0-old/a.ko")" = mod ] && [ -e "$W/modules/1.0-old/$KEPT" ] && [ -d "$W/modules/2.0-new" ]'
+check "the kernel kept before goes, other directories stay" '[ ! -e "$W/modules/0.9-older" ] && [ -d "$W/modules/local" ] && [ ! -e "$W/modules/$KEPT" ]'
+restore_modules
+check "a second restore changes nothing" '[ -e "$W/modules/1.0-old/a.ko" ] && [ -d "$W/modules/2.0-new" ]'
+reset; trial m2; mkdir -p "$W/modules/1.0-old" "$W/modules/0.9-older"; echo 1.0-old > "$W/payload/kernel.release"; touch "$W/modules/0.9-older/$KEPT"
+keep_modules; echo rebuilt > "$W/modules/1.0-old/b.ko"; restore_modules
+check "the same kernel: the packaged modules stay, and so does boot.prev's kernel" '[ -e "$W/modules/1.0-old/b.ko" ] && [ ! -e "$W/modules/1.0-old/$KEPT" ] && [ -d "$W/modules/0.9-older" ]'
+reset; trial m3; mkdir -p "$W/modules/1.0-old" "$W/modules/2.0-new"; touch "$W/modules/2.0-new/$KEPT" "$W/modules/1.0-old/a.ko"
+keep_modules; new_kernel; restore_modules
+check "back to the kernel kept before: its directory is the package's again" '[ -d "$W/modules/2.0-new" ] && [ ! -e "$W/modules/2.0-new/$KEPT" ] && [ -e "$W/modules/1.0-old/$KEPT" ]'
+
+# --- applied ----------------------------------------------------------------------------------------------
+reset; trial a1; touch "$W/defer/kernel-activation-deferred" "$W/defer/bootloader-activation-deferred"
+( cmd_applied ) > /dev/null 2>&1
+check "applied lists the boot files left out" '[ "$(cat "$W/state/activate")" = " bootloader kernel" ]'
+( cmd_applied ) > /dev/null 2>&1; r=$?
+check "applied twice is refused: the window does not move" '[ "$r" != 0 ]'
+reset; trial a2; TOOL=$T/none
+( cmd_applied ) > /dev/null 2>&1; r=$?
+check "a version without this tool is kept at once" '[ "$r" = 0 ] && ! cp_disabled && grep -q result=kept "$W/state/last"'
+reset; trial a3; ( cmd_failed ) > /dev/null 2>&1
+check "a failed transaction rolls back" '[ "$(decision)" = rollback ]'
+
+# --- confirm ------------------------------------------------------------------------------------------------
+reset; trial c0; ( cmd_confirm ) > /dev/null 2>&1; r=$?
+check "confirm while the update is applying is refused" '[ "$r" != 0 ] && [ -z "$(decision)" ]'
+reset; applied c1; echo 99 > "$W/run/deadline"; NOW=100
 ( cmd_confirm ) > /dev/null 2>&1; r=$?
 check "confirm after the deadline (before the guard notices) is refused" '[ "$r" != 0 ] && [ -z "$(decision)" ] && [ "$(calls mount)" = 0 ]'
-reset; trial t1; echo 2000 > "$T/run/deadline"; decide rollback 1500
+reset; applied c2; decide rollback 1500
 ( cmd_confirm ) > /dev/null 2>&1; r=$?
 check "confirm after a rollback decision is refused" '[ "$r" != 0 ] && [ "$(decision)" = rollback ] && [ "$(calls mount)" = 0 ]'
-reset; trial t1; echo 100 > "$T/run/deadline"; printf '99\n100\n' > "$T/clock"   # the deadline passes while claiming
+reset; applied c3; echo 100 > "$W/run/deadline"; printf '99\n100\n' > "$W/clock"   # the deadline passes while claiming
 ( cmd_confirm ) > /dev/null 2>&1; r=$?
-check "a deadline that passes while the claim is published: no commit, handed to rollback" '[ "$r" != 0 ] && [ "$(decision)" = rollback ] && ! grep -q checkpoint=enable "$T/mount.calls" 2> /dev/null'
-reset; trial t2; ktrial k1; echo 2000 > "$T/run/deadline"; chmod 555 "$T/state"
-( cmd_confirm ) > /dev/null 2>&1; r=$?; chmod 755 "$T/state"
-check "an intent that cannot be written: nothing claimed, nothing committed" '[ "$r" != 0 ] && [ -z "$(decision)" ] && [ "$(calls mount)" = 0 ]'
-reset; trial t3; echo 2000 > "$T/run/deadline"; touch "$T/mount.keeps-disabled"
+check "a deadline that passes while the claim is published: no commit, handed to rollback" '[ "$r" != 0 ] && [ "$(decision)" = rollback ] && [ "$(calls mount)" = 0 ]'
+reset; applied c4; echo " kernel" > "$W/state/activate"; touch "$W/mount.keeps-disabled"
 ( cmd_confirm ) > /dev/null 2>&1; r=$?
-check "a remount that leaves checkpointing disabled hands over to rollback" '[ "$r" != 0 ] && [ "$(decision)" = rollback ]'
-reset; trial t4; ktrial k2; echo 2000 > "$T/run/deadline"; activate_fail; echo disarmed > "$T/run/guard.state"
-( cmd_confirm ) > "$T/out" 2>&1; r=$?
-check "promote=1 is on the root before checkpointing is re-enabled" '[ -e "$T/promote-before-commit" ]'
-check "a failed boot-image install makes confirm fail, and the retry state is kept" '[ "$r" != 0 ] && grep -q "BOOT IMAGE NOT INSTALLED" "$T/out" && [ -f "$T/state/ktrial" ] && [ -e "$T/boot/nkos-ktrial.running" ]'
-activate_ok; ( cmd_kernel_finish ) > /dev/null 2>&1
-check "kernel-finish (root committed) installs the boot image and clears the state" '[ ! -f "$T/state/ktrial" ] && [ ! -e "$T/boot/nkos-ktrial.running" ]'
-reset; trial t5; ktrial k3; echo promote=1 >> "$T/state/ktrial"; activate_ok
-( cmd_kernel_finish ) > /dev/null 2>&1; r=$?
-check "kernel-finish during an uncommitted trial is refused, even with promote=1" '[ "$r" != 0 ] && [ -f "$T/state/ktrial" ] && [ ! -e "$T/boot/boot.sd" ]'
+check "a remount that leaves checkpointing disabled hands over to rollback, /boot untouched" '[ "$r" != 0 ] && [ "$(decision)" = rollback ] && [ "$(calls activate)" = 0 ]'
+reset; applied c5; echo " bootloader kernel" > "$W/state/activate"
+( cmd_confirm ) > /dev/null 2>&1; r=$?
+check "confirm commits, then installs the boot files" '[ "$r" = 0 ] && [ -e "$W/applied-before-commit" ] && [ ! -e "$W/activated-before-commit" ] && [ "$(tr "\n" " " < "$W/activate.calls")" = "bootloader kernel " ]'
+check "confirm leaves no trial behind" '[ ! -e "$W/state/pending" ] && [ ! -e "$W/state/applied" ] && [ ! -e "$W/state/activate" ] && [ ! -e "$W/defer/flag" ] && [ -e "$W/run/confirmed" ]'
+reset; applied c6; echo " bootloader kernel" > "$W/state/activate"; touch "$W/activate.kernel.fails"
+( cmd_confirm ) > /dev/null 2>&1; r=$?
+check "a boot file that cannot be installed: kept, reported, listed for the next boot" '[ "$r" != 0 ] && [ -e "$W/run/confirmed" ] && [ "$(cat "$W/state/activate")" = " kernel" ] && grep -q ERROR "$W/state/history"'
+rm "$W/activate.kernel.fails"; ( cmd_boot ) > /dev/null 2>&1; r=$?
+check "the next boot installs it" '[ "$r" = 0 ] && [ ! -e "$W/state/activate" ]'
 
-# --- boot entry ---------------------------------------------------------------------------------------
-for mode in fail badwrite ok; do
-	reset; rm -rf "$T/kt"; activate_$mode
-	printf 'id=k4\npayload=x\n' > "$T/state/ktrial"; echo k4 > "$T/boot/nkos-ktrial.running"; echo trial > "$T/boot/nkos-ktrial.sd"
-	( cmd_boot ) > /dev/null 2>&1; r=$?
-	if [ "$mode" = ok ]; then
-		check "boot, restore ($mode): records removed, service succeeds" '[ "$r" = 0 ] && [ ! -f "$T/state/ktrial" ] && [ ! -e "$T/boot/nkos-ktrial.running" ]'
-	else
-		check "boot, restore ($mode): records kept, service fails" '[ "$r" != 0 ] && [ -f "$T/state/ktrial" ] && [ -e "$T/boot/nkos-ktrial.running" ]'
-	fi
-done
-reset; trial t6; echo 2000 > "$T/run/deadline"
+# --- boot ---------------------------------------------------------------------------------------------------
+reset; applied b1; ( cmd_boot ) > /dev/null 2>&1
+check "a service restart during this boot's trial leaves it alone" '[ -e "$W/state/pending" ] && [ -e "$W/state/applied" ] && [ ! -e "$W/state/history" ]'
+reset; printf 'id=b2\nboot=earlier-boot\n' > "$W/state/pending"
 ( cmd_boot ) > /dev/null 2>&1
-check "a service restart during this boot's trial leaves it alone" '[ -e "$T/state/pending" ] && [ -e "$T/state/applied" ] && [ ! -e "$T/state/history" ]'
-reset; ktrial k5; echo 2000 > "$T/run/deadline"
-( cmd_boot ) > /dev/null 2>&1; echo 2000 > "$T/run/deadline"; ( cmd_boot ) > /dev/null 2>&1
-check "the trial boot is claimed once: one worker, the run directory kept" '[ "$(calls setsid)" = 1 ] && [ "$(cat "$T/run/deadline")" = 2000 ]'
-reset; rm -rf "$T/kt"; activate_ok; printf 'id=k10\npayload=x\narmed_boot=earlier\n' > "$T/state/ktrial"; echo k10 > "$T/boot/nkos-ktrial.armed"
-exec 7>> "$T/lock"; flock -n 7                       # another process (kernel-trial arming) holds the lock
-( cmd_boot ) > /dev/null 2>&1; r=$?
-exec 7>&-
-check "recovery while the update lock is held: skipped, records kept" '[ "$r" = 0 ] && [ -f "$T/state/ktrial" ] && [ -e "$T/boot/nkos-ktrial.armed" ] && [ ! -e "$T/boot/boot.sd" ]'
-reset; rm -rf "$T/kt"; activate_ok; printf 'id=k11\npayload=x\narmed_boot=test-boot\n' > "$T/state/ktrial"; echo k11 > "$T/boot/nkos-ktrial.armed"
-( cmd_boot ) > /dev/null 2>&1; r=$?
-check "a trial armed in this boot (awaiting its reboot) is not recovered" '[ "$r" = 0 ] && [ -f "$T/state/ktrial" ] && [ -e "$T/boot/nkos-ktrial.armed" ]'
-( cmd_kernel_finish ) > /dev/null 2>&1; r=$?
-check "kernel-finish refuses a trial awaiting its reboot" '[ "$r" != 0 ] && [ -e "$T/boot/nkos-ktrial.armed" ]'
-mv "$T/boot/nkos-ktrial.armed" "$T/boot/nkos-ktrial.failed"
+check "a trial from an earlier boot is recorded as rolled back" '[ ! -e "$W/state/pending" ] && grep -q "rolled back b2" "$W/state/history" && grep -q result=undone "$W/state/last" && [ ! -e "$W/os-update/offline" ]'
+reset; printf 'id=b3\nboot=earlier-boot\n' > "$W/state/pending"
+( flock -n 8; cmd_boot ) 8>> "$W/os-update/lock" > /dev/null 2>&1
+check "an upload that already runs keeps its files" '[ ! -e "$W/state/pending" ] && [ -d "$W/os-update/offline" ]'
+reset; printf 'id=b4\nboot=earlier-boot\n' > "$W/state/pending"; echo id=b4 > "$W/state/applied"; echo " kernel" > "$W/state/activate"
 ( cmd_boot ) > /dev/null 2>&1
-check "a trial whose arming failed in this boot is recovered" '[ ! -f "$T/state/ktrial" ] && [ ! -e "$T/boot/nkos-ktrial.failed" ] && [ -f "$T/boot/boot.sd" ]'
-reset; printf 'id=t7\nboot=earlier-boot\n' > "$T/state/pending"
-( cmd_boot ) > /dev/null 2>&1
-check "a trial from an earlier boot is recorded as rolled back" '[ ! -e "$T/state/pending" ] && grep -q "rolled back t7" "$T/state/history"'
-
-# --- arming: the final install step ----------------------------------------------------------------------
-reset; activate_ok; printf 'id=k6\npayload=x\n' > "$T/state/ktrial"; echo k6 > "$T/boot/nkos-ktrial.armed"; echo trial > "$T/boot/boot.sd.new"; touch "$T/oncard.bad"
-( kt_install_image "$(sha256sum < "$T/boot/boot.sd.new" | cut -d ' ' -f 1)" ) > /dev/null 2>&1; r=$?
-check "a failed final install: nothing stays armed; restored and verified, records removed" '[ "$r" != 0 ] && [ ! -e "$T/boot/nkos-ktrial.armed" ] && [ ! -e "$T/boot/nkos-ktrial.failed" ] && [ ! -f "$T/state/ktrial" ] && [ -f "$T/boot/boot.sd" ]'
-reset; activate_fail; printf 'id=k7\npayload=x\n' > "$T/state/ktrial"; echo k7 > "$T/boot/nkos-ktrial.armed"; echo trial > "$T/boot/boot.sd.new"; touch "$T/oncard.bad"
-( kt_install_image x ) > "$T/out" 2>&1; r=$?
-check "a failed final install whose restore fails: records kept, marker disarmed" '[ "$r" != 0 ] && [ -f "$T/state/ktrial" ] && [ -e "$T/boot/nkos-ktrial.failed" ] && [ ! -e "$T/boot/nkos-ktrial.armed" ] && grep -q "could not be restored" "$T/out"'
-
-# --- the trial init: anchors and blocks exactly once --------------------------------------------------
-printf '#!/busybox sh\nmount -o ro /dev/mmcblk0p1 /boot\numount /boot\nexec switch_root /realroot /sbin/init\n' > "$T/init.ok"
-check "a stock-shaped init gets both blocks" 'kt_patch_init "$T/init.ok" "$T/init.new" 2> /dev/null'
-printf '#!/busybox sh\numount /boot\nexec  switch_root /realroot /sbin/init\n' > "$T/init.ws"
-check "a different switch_root line is refused" '! kt_patch_init "$T/init.ws" "$T/init.new2" 2> /dev/null'
-printf '#!/busybox sh\numount /boot\numount /boot\nexec switch_root /realroot /sbin/init\n' > "$T/init.twice"
-check "a duplicated anchor is refused" '! kt_patch_init "$T/init.twice" "$T/init.new3" 2> /dev/null'
-
-# --- the kernel trial record must be written before /boot changes ----------------------------------------
-reset
-check "the record is written and read back" 'kt_record k8 600 "upgrade" rel abc && [ "$(get id "$KSTATE")" = k8 ]'
-rm -rf "$T/state"; touch "$T/state"                 # STATE is not a directory: the write fails
-check "a failed record write is reported" '! kt_record k9 600 "upgrade" rel abc 2> /dev/null'
-rm -f "$T/state"
+check "a reset between the commit and the boot files: kept, and they are installed" 'grep -q result=kept "$W/state/last" && [ "$(calls activate)" = 1 ] && [ ! -e "$W/state/activate" ]'
 
 echo
 if [ "$fails" = 0 ]; then echo "all host tests passed"; else echo "$fails host test(s) failed"; exit 1; fi

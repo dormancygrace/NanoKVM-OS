@@ -1,12 +1,12 @@
 #!/sbin/openrc-run
-# Reports how the last package trial ended (confirmed or rolled back).
-description="NanoKVM safe update: record the last trial's outcome"
+# Records how the last update on trial ended and finishes installing its boot files.
+description="NanoKVM OS update on trial: outcome of the last one"
+# After the server: neither needs to delay it.
 depend() {
 	need localmount
-	before nanokvm-app
+	after nanokvm-storage nanokvm-app
 }
 start() {
-	ebegin "Checking the last package update trial"
+	[ -e /var/lib/nkos-safe-update/pending ] || [ -e /var/lib/nkos-safe-update/activate ] || return 0
 	/usr/sbin/nkos-safe-update boot
-	eend $?
 }

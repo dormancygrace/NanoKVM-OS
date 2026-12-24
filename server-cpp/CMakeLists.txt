@@ -288,6 +288,7 @@ add_executable(NanoKVM-Server
   src/osupdate/offline.cpp
   src/osupdate/notice.cpp
   src/osupdate/osupdate.cpp
+  src/osupdate/trial.cpp
   src/osupdate/routes.cpp
   src/osupdate/offline_upload.cpp
   src/extensions/acme.cpp
@@ -499,6 +500,7 @@ add_executable(nkos-update
   src/osupdate/offline.cpp
   src/osupdate/notice.cpp
   src/osupdate/osupdate.cpp
+  src/osupdate/trial.cpp
   src/osupdate/software.cpp
   src/recovery/archive.cpp
   src/recovery/engine.cpp

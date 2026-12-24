@@ -206,7 +206,7 @@ Error offline_eligibility(const std::string &installed, const std::string &minim
 	return {};
 }
 
-Error run_offline()
+Error run_offline(const BeforeChange &before_change)
 {
 	struct Cleanup {
 		~Cleanup() { std::error_code ec; fs::remove_all(offline_directory, ec); }
@@ -265,6 +265,7 @@ Error run_offline()
 	}
 	if (!enough_space(offline_directory, required)) return "not enough system storage for the selected offline packages";
 	cmd.args.pop_back();
+	if (auto err = before_change(); !err.empty()) return err;
 	auto r = apkrun::run(cmd);
 	if (!r.ok) return "offline APK transaction failed: " + r.error;
 	versions = installed_versions(e);

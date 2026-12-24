@@ -76,6 +76,7 @@ for chip in "$soc"/*/server; do
 	g++ "${flags[@]}" -I"$chip" -I"$boards" -Wall -Wextra -Werror -fsyntax-only "$chip/chip.cpp" "$src/device/board.cpp"
 done
 flags+=(-I"$soc/virtual/server" -I"$b/boards/virtual")
+units+=" osupdate/trial"
 export b src
 printf '%s\n' $units | xargs -P "$(nproc)" -I{} sh -c 'o="$b/obj/$(echo {} | tr / _).o"; g++ "$@" -c "$src/{}.cpp" -o "$o"' _ "${flags[@]}"
 rm -f "$b/libserver.a" && ar rcs "$b/libserver.a" "$b"/obj/*.o

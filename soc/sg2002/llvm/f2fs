@@ -1,11 +1,7 @@
 source "$(dirname "$0")/env"
 cd "$DL"
-sha256sum -c <<SUM
-55ca95e9c864403ebd87e346110a68d8c079644e9922cd886872674e4797d616  buildroot-2026.11.tar.xz
-208c7a07e95383fbd7b466b5681590789dcb41f41bf197369c41a95383b57c5e  buildroot/f2fs-tools/f2fs-tools-1.16.0.tar.gz
-SUM
 tar xf buildroot-2026.11.tar.xz -C "$B" buildroot-2026.11/package/f2fs-tools
-tar xf buildroot/f2fs-tools/f2fs-tools-1.16.0.tar.gz -C "$B"
+tar xf f2fs-tools-1.16.0.tar.gz -C "$B"
 cd "$B/f2fs-tools-1.16.0"
 for f in "$B"/buildroot-2026.11/package/f2fs-tools/*.patch;do patch --fuzz=0 -p1 -s <"$f";done
 autoreconf -fi

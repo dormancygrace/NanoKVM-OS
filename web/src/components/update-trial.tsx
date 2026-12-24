@@ -29,7 +29,8 @@ export const UpdateTrialText = () => {
   if (trial?.state === 'waiting')
     return (
       <div className="tabular-nums">
-        {t('settings.updates.trial.waiting', { time: formatRemaining(remaining) })}
+        {t('settings.updates.trial.waiting', { time: formatRemaining(remaining) })}{' '}
+        {t(`settings.updates.trial.${trial.settingsStay ? 'settingsStay' : 'settingsUndone'}`)}
       </div>
     );
   if (trial?.state !== 'applying' && trial?.state !== 'keeping' && trial?.state !== 'undoing')
@@ -69,6 +70,9 @@ export const UpdateTrialActions = () => {
       </Button>
       <Popconfirm
         title={t('settings.updates.trial.undoConfirm')}
+        description={t(
+          `settings.updates.trial.${trial.settingsStay ? 'settingsStay' : 'settingsUndone'}`
+        )}
         onConfirm={() => void end(false)}
         disabled={busy}
       >

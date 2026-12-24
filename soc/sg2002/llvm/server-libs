@@ -1,0 +1,4 @@
+source "$(dirname "$0")/server-env"
+prepare_server
+rm -rf "$out/server/out"
+bash "$repo/server-cpp/build-libs.sh" "$out/server/src" "$out/server/out"

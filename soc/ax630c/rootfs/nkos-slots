@@ -28,6 +28,7 @@ nkos=${NKOS_DIR:-/media/stock/nkos}
 payload=${NKOS_PAYLOAD:-/usr/lib/nanokvm/boot}
 modules=${NKOS_MODULES:-/lib/modules}
 run=${NKOS_RUN:-/run}
+lock=${NKOS_LOCK:-/kvmapp/.os-update/lock} # held by every update
 . "${NKOS_LIB:-/usr/libexec/nanokvm}/slots.sh"
 record=$nkos/update-state
 
@@ -93,6 +94,8 @@ stage() {
     link_modules "$release" || fail "The kernel modules cannot be installed."
     here=$(slot)
     if installed "$here"; then
+        # On trial: "boot" decides.
+        [ "$phase:$here" != trial:B ] || return 0
         # Nothing new, or the way back from an update that waits.
         [ -z "$phase" ] || { copy_slot B && rm -f "$record" && sync; }
         return
@@ -110,6 +113,7 @@ stage() {
     ! default_route || online=" online"
     if write "$record" "write $version" && write_slot && write "$record" "trial $version$online" && nkos-boot-ok --try-b; then
         rm -f "$nkos/update-result"
+        : > "$run/nkos-staged"
         restart_required
         return
     fi
@@ -150,7 +154,9 @@ boot() {
         write:*) stage ;;
         trial:A)
             # Equal slots: this was cut off after the copy.
-            if nkos-boot-ok --tried || same_slots; then
+            if [ -e "$run/nkos-staged" ]; then
+                : # by a kept update that this boot finished first (nkos-safe-update)
+            elif nkos-boot-ok --tried || same_slots; then
                 say "Kernel $version did not start; restoring slot B."
                 copy_slot B && finish failed
             else
@@ -178,6 +184,13 @@ phase='' version='' online=''
 state() { [ ! -e "$record" ] || read -r phase version online < "$record"; }
 case ${1:-} in
     stage | boot)
+        # No update while "boot" decides, copies or restarts, and the other way
+        # round. An update holds this lock when its trigger asks for the one below.
+        if [ "$1" = boot ]; then
+            mkdir -p "${lock%/*}" || fail "Cannot create the update lock directory."
+            exec 8>> "$lock"
+            flock 8 || fail "Cannot take the update lock."
+        fi
         # A trial holds the lock for up to five minutes.
         exec 9> "$nkos/update.lock"
         n=0

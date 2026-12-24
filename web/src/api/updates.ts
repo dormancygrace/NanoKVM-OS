@@ -35,6 +35,8 @@ export type UpdateTrial = {
   bootFilesFailed: boolean;
   // The release of a new kernel that did not work; the previous one runs.
   failedKernel: string;
+  // Undoing an update leaves the settings as they are.
+  settingsStay: boolean;
 };
 
 export const getUpdateTrial = () =>

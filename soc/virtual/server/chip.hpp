@@ -24,7 +24,7 @@ inline constexpr Chip chip{
 		.mjpeg_422 = false,
 		.watermark_region_driver = false,
 		.receiver_stock_edid = true,
-		.hdmi_sound_card = "",
+		.hdmi_audio = false,
 	},
 	.vision = {
 		.bundled = false,

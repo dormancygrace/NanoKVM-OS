@@ -32,6 +32,7 @@ inline constexpr Chip chip{
 		.watermark_region_driver = false,
 		// The image's default profile until a monitor is chosen (nkos-video).
 		.receiver_stock_edid = true,
+		.hdmi_audio = true,
 		.hdmi_sound_card = "TC358743",
 	},
 	// No recognizer uses the NPU yet.

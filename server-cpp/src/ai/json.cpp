@@ -733,8 +733,7 @@ std::string float_f(double f)
 	return buf;
 }
 
-#if !defined(__SIZEOF_INT128__)
-// value * 2^shift in decimal, for the targets without a 128-bit integer (armv7).
+// value * 2^shift in decimal: beyond 64 bits, and not every CPU has a 128-bit integer.
 std::string shifted_decimal(std::uint64_t value, int shift)
 {
 	std::string digits;  // least significant first
@@ -754,53 +753,21 @@ std::string shifted_decimal(std::uint64_t value, int shift)
 	std::reverse(digits.begin(), digits.end());
 	return digits;
 }
-#endif
 
 std::string float_rat(double f)
 {
 	if (f == 0) return "0/1";
 	int exp;
 	double m = std::frexp(std::abs(f), &exp);  // f = m * 2^exp, m in [0.5, 1)
-#if !defined(__SIZEOF_INT128__)
-	// The same fraction and the same limits as below.
 	std::uint64_t mantissa = static_cast<std::uint64_t>(std::ldexp(m, 53));
 	int shift = exp - 53;
-	if (shift > 74) return float_v(f);
+	if (shift > 74) return float_v(f);  // not met by the values used here
 	while (shift < 0 && (mantissa & 1) == 0) {
 		mantissa >>= 1;
 		shift++;
 	}
-	if (-shift > 126) return float_v(f);
-	return std::string(f < 0 ? "-" : "") + shifted_decimal(mantissa, shift > 0 ? shift : 0) + "/" +
-	       shifted_decimal(1, shift < 0 ? -shift : 0);
-#else
-	// 53-bit integer mantissa.
-	unsigned __int128 num = static_cast<unsigned __int128>(std::ldexp(m, 53));
-	int e = exp - 53;
-	unsigned __int128 den = 1;
-	if (e >= 0) {
-		if (e > 74) return float_v(f);  // beyond 128 bits: not met by the values used here
-		num <<= e;
-	} else {
-		while (e < 0 && (num & 1) == 0) {
-			num >>= 1;
-			e++;
-		}
-		if (-e > 126) return float_v(f);
-		den <<= -e;
-	}
-	auto str = [](unsigned __int128 v) {
-		if (v == 0) return std::string("0");
-		std::string s;
-		while (v) {
-			s += static_cast<char>('0' + static_cast<int>(v % 10));
-			v /= 10;
-		}
-		std::reverse(s.begin(), s.end());
-		return s;
-	};
-	return std::string(f < 0 ? "-" : "") + str(num) + "/" + str(den);
-#endif
+	if (shift < -126) return float_v(f);
+	return std::string(f < 0 ? "-" : "") + shifted_decimal(mantissa, std::max(shift, 0)) + "/" + shifted_decimal(1, std::max(-shift, 0));
 }
 
 std::string go_v(const Value &v)

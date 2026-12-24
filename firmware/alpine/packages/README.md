@@ -169,7 +169,7 @@ version and are not supplied by this runtime package.
 disables compiler auto-vectorization. The runtime includes the legacy provider and records the build
 flags, LLVM version, upstream checksum and applied patch digests under `/usr/share/nanokvm/openssl/`.
 The build logs the SHA-256 of the host Clang executable and saves it in
-`$NK_OUT/compiler.sha256`. Host paths and compiler binary hashes can differ
+`$NK_OUT/toolchain.sha256`. Host paths and compiler binary hashes can differ
 between builders even when the installed runtime is identical.
 
 The pin follows the OpenSSL 3.5 LTS branch, supported upstream through

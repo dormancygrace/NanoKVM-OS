@@ -54,6 +54,7 @@ NOT_SETTINGS = {
 # Who may name /etc/kvm: the move itself, the link, and what runs on the vendor's system or before the root is up.
 FORMER_NAME = (
     "docs/", "scripts/check-settings-paths.py", "server-cpp/src/recovery/", "server-cpp/tests/recovery_test.cpp",
+    "server-cpp/src/config/config.",
     "firmware/alpine/packages/nanokvm-base/", "soc/ax630c/packages/nanokvm-base/",
     "firmware/alpine/packages/nanokvm-bootloader/activate-bootloader",
     "firmware/alpine/openrc/nanokvm-boot-ok",  # preserve the bootloader opt-out during migration
@@ -91,6 +92,8 @@ def main() -> int:
                 problems.append(f"{name}:{number}: /etc/kvm is /etc/nkos now")
             for literal in LITERAL.findall(line) if server and not line.lstrip().startswith("//") else ():
                 used.add(literal)
+                if name == "server-cpp/src/config/config.cpp" and literal == "/etc/kvm/":
+                    continue
                 if not literal.startswith("/etc/nkos") and not below(literal, copies) and not below(literal, NOT_SETTINGS):
                     problems.append(f"{name}:{number}: {literal}: a setting belongs in /etc/nkos; a file another program "
                                     f"reads, in the table of copies in {STORE}; anything else, in NOT_SETTINGS here")

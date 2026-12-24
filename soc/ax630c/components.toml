@@ -1,0 +1,225 @@
+# The components of the NanoKVM Pro firmware (platform/README.md, "Components"): what each is made of, and so what a
+# change rebuilds. build-release.sh makes the packages, the root file system and the installers from them.
+
+[table]
+locks = ["platform/sources.lock", "soc/ax630c/sources.lock"]
+skeleton = "bash soc/ax630c/skeleton.sh"
+path = ["{base}/bin", "{C906_ROOT}/bin", "{LLVM_ROOT}/bin"]
+include = { "platform/components.toml" = "server" }
+
+# nanokvm-llvm compiles and links; LLVM's release has the tools it does not rebuild (soc/sg2002/llvm/fetch).
+[compiler]
+external = true
+files = ["soc/sg2002/llvm/release"]
+lines = { "soc/sg2002/llvm/fetch" = "^backend=" }
+
+# Alpine's packages for the initramfs and the small programs.
+[sysroot]
+run = "bash soc/ax630c/build-sysroot.sh boot {out}/sysroot"
+version = "bash soc/ax630c/build-sysroot.sh boot"
+files = ["soc/ax630c/build-sysroot.sh"]
+lines = { "soc/ax630c/alpine.sh" = "^(boot_packages|alpine_|\\[\\[ \\$alpine)" }
+locked = ["alpine-aarch64"]
+portable = true
+for = ["image"]
+
+# The first-stage loader, TF-A and OP-TEE.
+[boot]
+run = "bash soc/ax630c/build-boot.sh -o {out}/boot"
+needs = ["compiler"]
+files = [
+    "soc/ax630c/build-boot.sh", "soc/ax630c/functions.sh", "soc/ax630c/boot", "soc/ax630c/tools/axpack.py",
+    "soc/sg2002/llvm/release",
+]
+lines = { "soc/ax630c/sources.lock" = "^# SDK_VERSION=" }
+pins = ["ax620e-sdk", "tf-a", "optee-os"]
+keep = ["boot/*.img", "boot/SHA256SUMS", "boot/sdk/build/tools/imgsign/eip_ax620e.bin"]
+for = ["image"]
+
+[uboot]
+run = "bash soc/ax630c/build-uboot.sh -o {out}/uboot -k $(bash soc/ax630c/signing-key.sh)"
+needs = ["compiler"]
+files = [
+    "soc/ax630c/build-uboot.sh", "soc/ax630c/functions.sh", "soc/ax630c/signing-key.sh", "soc/ax630c/uboot/*.patch",
+    "soc/ax630c/display/boot-logo.rgb565", "soc/ax630c/tools/axpack.py",
+]
+pins = ["u-boot", "ax620e-sdk"]
+keep = ["uboot/u-boot.bin", "uboot/uboot.*", "uboot/SHA256SUMS"]
+for = ["image"]
+
+# Linux with the bring-up initramfs, and the modules with the Wi-Fi driver and its firmware.
+[kernel]
+run = "bash soc/ax630c/build-kernel.sh -o {out}/kernel -s {out}/sysroot -k $(bash soc/ax630c/signing-key.sh)"
+needs = ["compiler", "sysroot"]
+files = [
+    "soc/ax630c/build-kernel.sh", "soc/ax630c/functions.sh", "soc/ax630c/signing-key.sh", "soc/ax630c/npu-source.sh",
+    "soc/ax630c/userspace-target.sh", "soc/ax630c/kernel", "soc/ax630c/bringup",
+    "soc/ax630c/rootfs/ax630c-transform.h", "soc/ax630c/tools/axpack.py", "platform/kernel/*.patch",
+    "soc/sg2002/modules/aic8800/*.patch",
+]
+pins = ["linux", "axera-npu", "aic8800", "regdb", "ax620e-sdk"]
+keep = [
+    "kernel/Image", "kernel/*.dtb", "kernel/*.gz", "kernel/*.img", "kernel/kernel.release", "kernel/SHA256SUMS",
+    "kernel/modules/**",
+]
+for = ["image"]
+
+# The small static programs of nanokvm-base.
+[tools]
+run = "bash soc/ax630c/build-tools.sh {out}/tools {out}/sysroot"
+needs = ["compiler", "sysroot"]
+files = [
+    "soc/ax630c/build-tools.sh", "soc/ax630c/userspace-target.sh", "soc/ax630c/rootfs/nkos-boot-ok.c",
+    "soc/ax630c/rootfs/nkos-optee.c", "soc/ax630c/rootfs/nkos-shutdown.c", "soc/ax630c/rootfs/nanokvm_update_edid.c",
+]
+for = ["image"]
+
+# The compiler wrappers and Alpine's packages the server and its helpers are built against.
+[sdk]
+run = "bash soc/ax630c/build-sdk.sh {out}/server"
+version = "bash soc/ax630c/build-sysroot.sh server"
+needs = ["compiler"]
+files = ["soc/ax630c/build-sdk.sh", "soc/ax630c/build-sysroot.sh", "soc/ax630c/userspace-target.sh"]
+lines = { "soc/ax630c/alpine.sh" = "^(server_packages|    llvm-libunwind-dev|alpine_|\\[\\[ \\$alpine)" }
+locked = ["alpine-aarch64"]
+
+[openssl]
+run = "bash soc/ax630c/build-openssl.sh {out}/server"
+needs = ["compiler", "sdk"]
+files = ["soc/ax630c/build-openssl.sh", "soc/ax630c/functions.sh", "soc/ax630c/openssl-musl.patch"]
+pins = ["openssl"]
+keep = [
+    "server/openssl/include/**", "server/openssl/lib*.so*", "server/openssl/lib*.a", "server/openssl/engines/*.so",
+    "server/openssl/providers/*.so", "server/openssl/apps/openssl", "server/openssl/apps/*.cnf",
+    "server/openssl/VERSION.dat", "server/openssl/LICENSE.txt",
+]
+for = ["image"]
+
+[zlib]
+run = "bash soc/ax630c/build-zlib.sh {out}/server"
+needs = ["compiler", "sdk"]
+files = ["soc/ax630c/build-zlib.sh", "soc/ax630c/functions.sh"]
+pins = ["zlib-ng"]
+keep = ["server/zlib/*.h", "server/zlib/libz*", "server/zlib-src/LICENSE.md"]
+for = ["image"]
+
+# The capture library and the webcam helper.
+[native]
+run = "bash soc/ax630c/build-native.sh {out}/server"
+needs = ["compiler", "sdk"]
+files = [
+    "soc/ax630c/build-native.sh", "soc/ax630c/rootfs/kvm_pro.c", "soc/ax630c/rootfs/hantro.[ch]",
+    "soc/ax630c/rootfs/transform.[ch]", "soc/ax630c/rootfs/ax630c-transform.h",
+    "soc/sg2002/support/additional/kvm/include", "firmware/services/nkos-agent.c",
+    "firmware/services/nkos-uvc.c",
+]
+keep = ["server/native/**"]
+for = ["image"]
+
+# The NPU runtime and the programs that run models on it.
+[npu]
+run = "bash soc/ax630c/build-npu.sh {out}/server"
+needs = ["compiler", "sdk"]
+files = [
+    "soc/ax630c/build-npu.sh", "soc/ax630c/functions.sh", "soc/ax630c/npu-source.sh",
+    "soc/ax630c/rootfs/ocr-planar.patch", "soc/ax630c/rootfs/nanokvm-ocr.cpp", "soc/ax630c/rootfs/nanokvm-screen.c",
+    "soc/sg2002/tpu/helpers/*.hpp",
+]
+pins = ["axera-npu"]
+keep = ["server/native/**", "server/npu/LICENSE"]
+for = ["image"]
+
+# The OCR and screen models. Compiling them takes longer than everything else together: the model compiler, the
+# source models and the preparation scripts are all that goes in.
+[models]
+run = "bash soc/ax630c/models/build.sh {out}/server"
+files = [
+    "soc/ax630c/models", "soc/ax630c/functions.sh", "soc/sg2002/tpu/models/latin_head.py",
+    "soc/sg2002/tpu/models/screen/synth.py", "soc/sg2002/tpu/models/screen/screen.onnx",
+]
+pins = ["pulsar2"]
+locked = ["ppocr-ax630c", "ppocr-cyr", "ppocr-sure", "ppocr-small"]
+portable = true
+keep = ["server/ocr/models/**"]
+for = ["image"]
+
+[audio]
+run = "bash soc/ax630c/build-audio.sh {out}/server"
+needs = ["compiler", "sdk"]
+files = [
+    "soc/ax630c/build-audio.sh", "soc/ax630c/functions.sh", "soc/sg2002/support/usb-audio-capture/capture.c",
+]
+pins = ["opus", "tinyalsa"]
+keep = ["server/native/**"]
+for = ["image"]
+
+# The board service, kvm_system, with the mini-display.
+[display]
+run = "bash soc/ax630c/build-display.sh {out}/server"
+needs = ["compiler", "sdk"]
+files = [
+    "soc/ax630c/build-display.sh", "soc/ax630c/display/*.cpp", "soc/ax630c/display/*.h",
+    "soc/sg2002/support/kvm_system/main", "soc/sg2002/support/additional/kvm/include",
+    "soc/sg2002/support/additional/kvm/src/vi_state_shared.cpp",
+]
+keep = ["server/kvm_system/kvm_system"]
+for = ["image"]
+
+# The USB printer.
+[ipp]
+run = "bash soc/ax630c/build-server.sh {out}/server ipp"
+needs = ["compiler", "sdk", "zlib"]
+files = [
+    "soc/ax630c/build-server.sh", "soc/ax630c/functions.sh", "server-cpp/build-ipp.sh", "server-cpp/ipp",
+    "server-cpp/patches/cups", "server-cpp/src/usb/print_delivery.h",
+]
+pins = ["cups"]
+keep = ["server/ipp/**"]
+for = ["image"]
+
+# The libraries linked into the server, and the sources of those compiled with it.
+[server-libs]
+run = "bash soc/ax630c/build-server.sh {out}/server libs"
+needs = ["compiler", "sdk", "openssl", "zlib"]
+files = [
+    "soc/ax630c/build-server.sh", "soc/ax630c/functions.sh", "server-cpp/build-common.sh", "server-cpp/build-libs.sh",
+    "server-cpp/build-libwebsockets.sh", "server-cpp/build-transmission.sh", "server-cpp/build-unpack.sh",
+    "server-cpp/generate-lws-header-table.sh", "server-cpp/profile-fit.py", "server-cpp/patches",
+    ":(exclude)server-cpp/patches/cups",
+]
+pins = [
+    "libwebsockets", "glaze", "rapidyaml", "libjpeg-turbo", "libspng", "xz", "zstd", "live555", "curl",
+    "transmission", "libdatachannel", "libjuice", "libsrtp", "usrsctp", "plog",
+]
+keep = [
+    "server/server/src/rapidyaml.hpp", "server/server/src/glaze/include/**", "server/server/src/libspng/**",
+    "server/server/src/live555/**", "server/server/src/curl/include/**", "server/server/src/transmission/**",
+    "server/server-out/**",
+]
+drop = ["**/*.o", "server/server-out/deps/*.build/**/*.a"]
+
+[server]
+run = "bash soc/ax630c/build-server.sh {out}/server server"
+needs = ["compiler", "sdk", "openssl", "zlib", "server-libs"]
+files = [
+    "soc/ax630c/build-server.sh", "soc/ax630c/functions.sh", "soc/ax630c/server",
+    "soc/sg2002/support/additional/kvm/include/kvm_vision.h",
+    "soc/sg2002/support/additional/kvm/include/aic_sdio.hpp", "devices/*/device.yaml", "scripts/device-boards.py",
+    "server-cpp", ":(exclude)server-cpp/tests", ":(exclude)server-cpp/patches", ":(exclude)server-cpp/ipp",
+    ":(exclude)server-cpp/profile", ":(exclude)server-cpp/build-ipp.sh", ":(exclude)server-cpp/build-libs.sh",
+    ":(exclude)server-cpp/build-libwebsockets.sh", ":(exclude)server-cpp/build-transmission.sh",
+    ":(exclude)server-cpp/build-unpack.sh", ":(exclude)server-cpp/generate-lws-header-table.sh",
+]
+keep = ["server/server-out/NanoKVM-Server", "server/server-out/nkos-*"]
+for = ["image"]
+
+# The remote desktop endpoint, with the Rust compiler that addons/rustdesk/rust-toolchain.toml names.
+[rustdesk]
+run = "bash soc/ax630c/build-rustdesk.sh {out}/server"
+needs = ["compiler", "sdk"]
+files = [
+    "soc/ax630c/build-rustdesk.sh", "addons/rustdesk", ":(exclude)addons/rustdesk/pgo", ":(exclude)addons/rustdesk/tests",
+    "firmware/alpine/packages/nanokvm-rustdesk/nanokvm-rustdesk.initd",
+]
+keep = ["server/rustdesk/**", "server/rustdesk.version"]
+for = ["image"]

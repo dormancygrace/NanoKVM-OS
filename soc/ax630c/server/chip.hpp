@@ -30,7 +30,7 @@ inline constexpr Chip chip{
 		// The watermark is blended before encoding.
 		.watermark_region_driver = false,
 		.receiver_stock_edid = true,
-		.hdmi_sound_card = "Lt6911UXC",
+		.hdmi_audio = true,
 	},
 	.vision = {
 		.bundled = true,

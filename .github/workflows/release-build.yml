@@ -1,7 +1,9 @@
 name: Release build
 
-# Build the full LLVM payload set and compare its hashes against main.
-# Packaging and signing run in release.yml.
+# Build the firmware of both SoCs: only the components a change affects, the others come from the cache
+# (.github/actions/components). A main build fills the cache that pull requests and releases read. The SG2002 outputs
+# are compared with main's. A pull request that changes the release process also builds and assembles a release;
+# release.yml signs and publishes.
 on:
   push:
     branches: [main]
@@ -10,7 +12,7 @@ on:
   workflow_dispatch:
     inputs:
       cold_build:
-        description: Rebuild the compiler and components from source
+        description: Rebuild the compiler and every component from source, without the caches
         type: boolean
         default: false
 
@@ -24,6 +26,76 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  changes:
+    name: Changed areas
+    if: github.ref != 'refs/heads/v4'
+    runs-on: ubuntu-26.04
+    outputs:
+      pro: ${{ steps.areas.outputs.pro }}
+      power_cuts: ${{ steps.areas.outputs.power_cuts }}
+      package: ${{ steps.areas.outputs.package }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      # The components decide what is built. This only saves the runs in which none would be, and their root file system.
+      - id: areas
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          files=$RUNNER_TEMP/changed-files
+          base=$BEFORE
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then base=$(git rev-parse HEAD^1); fi
+          if git cat-file -e "$base^{commit}" 2>/dev/null; then
+            git diff --no-renames --name-only -z "$base" HEAD > "$files"
+          else
+            printf '.github/workflows/release-build.yml\0' > "$files"
+          fi
+          changed() { grep -zqP "$1" "$files" && echo true || echo false; }
+          {
+            # The inputs of the packages, the root file system and the installers, and what the component table names.
+            pro='^soc/ax630c/(?!(tests/|.*README[.]md$))|^soc/sg2002/(llvm/(release|fetch)$|modules/aic8800/|scripts/(build-[a-z-]+-edids?|edid-rgb-range)[.]py$)'
+            pro+='|^soc/sg2002/support/(kvm_system/main|usb-audio-capture|nanokvm_update_edid|additional/kvm/(include|src))/'
+            pro+='|^soc/sg2002/(rootfs/(modprobe[.]d/|kvmapp/system/init[.]d/wifi-driver$)|tpu/(models/|helpers/[^/]+[.]hpp$))'
+            pro+='|^platform/(?!(musl|lolcat)/|.*[.]md$)|^server-cpp/(?!tests/)|^devices/|^web/|^firmware/(alpine|services|probes/edid120)/|^kvmapp/(system/|zeroclaw/instructions[.]md$)'
+            pro+='|^addons/(rustdesk/(?!pgo/|tests/)|host-sensors/addon[.]json$)'
+            pro+='|^[.]github/(actions/(components|firmware-runner|llvm-fetch)/|workflows/(release-build|release-images|pro-installer)[.]yml$)'
+            pro+='|^scripts/((components|build-serial-console-disk|device-boards|package-versions|offline_delta)[.]py|(build-alpine-packages|check-ec-key)[.]sh)$'
+            power='^soc/ax630c/(tests/test-(migration|slots)[.]py$|bringup/|tools/(migrate-stage[.]py|stock-emmc[.]sh)$|rootfs/nkos-slots$|alpine[.]sh$)|^[.]github/workflows/(release-build|pro-installer)[.]yml$'
+            echo "pro=$(changed "$pro|$power")"
+            echo "power_cuts=$(changed "$power")"
+            package='^[.]github/(workflows/(release|release-build|release-images|pro-installer)[.]yml$|actions/(assemble-release|components|firmware-runner|llvm-fetch)/)'
+            package+='|^soc/sg2002/(llvm/(build|finish|env|audit|audit[.]py)$|packages[.]list$|scripts/build-stock-installer[.]py$|stock-install/)'
+            package+='|^platform/(package-steps[.]sh|packages[.]list)$|^firmware/alpine/offline-minimums[.]json$'
+            package+='|^scripts/((pages_store|next-release|publish-release|release_assets|release_build_tar|offline_delta|apk_resign|install-stock)[.]py|(publish-release|sign-release|build-offline-repository|check-release-key|alpine-signer)[.]sh)$'
+            package+='|^tests/test-(offline-delta|apk-resign|release-build-tar)[.]py$'
+            echo "package=$(changed "$package")"
+          } | tee -a "$GITHUB_OUTPUT"
+
+  pro:
+    name: NanoKVM Pro
+    needs: changes
+    # A release build of the pull request (package) includes it.
+    if: >-
+      needs.changes.outputs.pro == 'true' && !startsWith(github.base_ref || github.ref_name, 'release/4.') &&
+      !(github.event_name == 'pull_request' && needs.changes.outputs.package == 'true')
+    uses: ./.github/workflows/pro-installer.yml
+    with:
+      cold_build: ${{ inputs.cold_build == true }}
+      power_cuts: ${{ needs.changes.outputs.power_cuts == 'true' }}
+
+  # After the build, which leaves its components in the cache.
+  package:
+    name: Release
+    needs: [changes, build]
+    if: github.event_name == 'pull_request' && needs.changes.outputs.package == 'true'
+    uses: ./.github/workflows/release-images.yml
+    with:
+      pro: ${{ needs.changes.outputs.pro == 'true' }}
+      pro_installer: ${{ needs.changes.outputs.pro == 'true' && !startsWith(github.base_ref, 'release/4.') }}
+      power_cuts: ${{ needs.changes.outputs.power_cuts == 'true' }}
+
   build:
     if: github.ref != 'refs/heads/v4'
     name: Build and hash the outputs
@@ -64,17 +136,24 @@ jobs:
             echo 'changed=true' >> "$GITHUB_OUTPUT"
           fi
 
-      - uses: ./.github/actions/llvm-build
+      - uses: ./.github/actions/components
         if: steps.inputs.outputs.changed == 'true'
         env:
           NANOKVM_COLD_BUILD: ${{ inputs.cold_build }}
+        with:
+          table: soc/sg2002/components.toml
+          for: payloads
+          output: ${{ runner.temp }}/llvm/os
+          run: |
+            bash soc/sg2002/llvm/build --payloads
+            cat "$NK_OUT/boardbuild/images/SHA256SUMS"
 
       - name: Upload hashes
         if: steps.inputs.outputs.changed == 'true'
         uses: actions/upload-artifact@v7
         with:
           name: outputs-sha256
-          path: ${{ env.OUT }}/images/SHA256SUMS
+          path: ${{ env.NK_OUT }}/boardbuild/images/SHA256SUMS
           retention-days: 90
 
       # The merge commit's first parent is the tip of the base branch. The
@@ -115,7 +194,7 @@ jobs:
               # The available main artifact can predate the first output from this component.
               printf '### Build outputs\n\nNo matching outputs in %s.\n\n' "$label" > "$report"
             else
-              python3 scripts/compare-outputs.py "$reference" "$OUT/images/SHA256SUMS" \
+              python3 scripts/compare-outputs.py "$reference" "$NK_OUT/boardbuild/images/SHA256SUMS" \
                 --markdown --title 'Build outputs' --base "$label" > "$report"
             fi
           fi

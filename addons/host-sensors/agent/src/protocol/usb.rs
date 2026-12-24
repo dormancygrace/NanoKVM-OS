@@ -23,6 +23,12 @@ use std::{
     time::Instant,
 };
 
+// A normal registry build would omit the disconnect and WinUSB fixes.
+const _: &str = env!(
+    "NANOKVM_PATCHED_NUSB",
+    "run ./prepare.sh in the agent directory before building"
+);
+
 /// The interface the KVM exposes for the agent.
 const INTERFACE_CLASS: u8 = 0xff;
 const INTERFACE_SUBCLASS: u8 = 0x4a;

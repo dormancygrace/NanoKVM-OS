@@ -1,0 +1,310 @@
+# The components of the SG2002 firmware (platform/README.md, "Components"): what each is made of, and so what a
+# change rebuilds. scripts/components.py shows a component nothing else.
+
+[table]
+locks = ["platform/sources.lock", "soc/sg2002/sources.lock", "soc/sg2002/llvm/sources.lock"]
+skeleton = "bash soc/sg2002/llvm/skeleton"
+include = { "platform/components.toml" = "boardbuild" }
+
+# A step is the script of that name. All of them read the options in env and are traced and checked the same way.
+[table.step]
+directory = "soc/sg2002/llvm"
+run = "bash soc/sg2002/llvm/stage"
+check = "bash soc/sg2002/llvm/audit"
+checks = ["soc/sg2002/llvm/audit", "soc/sg2002/llvm/audit.py", "soc/sg2002/llvm/check-warnings.py"]
+files = ["soc/sg2002/llvm/stage", "soc/sg2002/llvm/env", "soc/sg2002/llvm/release"]
+
+# soc/sg2002/llvm/fetch makes it. The release and the backend commit identify both compilers.
+[compiler]
+external = true
+files = ["soc/sg2002/llvm/release"]
+lines = { "soc/sg2002/llvm/fetch" = "^backend=" }
+
+# The C library, compiler runtimes, libc++ and the compiler wrappers everything in user space is built with.
+[sdk]
+steps = ["prepare", "headers", "bootstrap", "libc", "runtimes", "compat", "wrappers"]
+needs = ["compiler"]
+files = [
+    "platform/musl/*.patch", "soc/sg2002/musl/*.patch", "soc/sg2002/cpu-profile.json",
+    "firmware/alpine/packages/nanokvm-musl/musl-1.2.6.symbols",
+]
+pins = ["linux", "musl", "buildroot", "queue"]
+keep = [
+    "sysroot/**", "res/**", "bb-clang", "bb-hostcc", "cxx", "toolchain.sha256", "musl-1.2.6/COPYRIGHT",
+    # Pristine Linux headers and build files for the media libraries.
+    "linux-*/**",
+]
+for = ["packaging", "sdk"]
+
+[musl]
+steps = ["musl"]
+needs = ["compiler", "sdk"]
+files = ["soc/sg2002/llvm/base", "scripts/nanokvm_cpu_profile.py"]
+locked = ["linux"]
+keep = ["boardbuild/images/**"]
+for = ["payloads", "packaging"]
+
+# The two static programs of the initramfs.
+[initramfs]
+steps = ["busybox", "f2fs"]
+needs = ["compiler", "sdk"]
+files = ["soc/sg2002/llvm/busybox.patch", "soc/sg2002/llvm/busybox-initramfs.config"]
+pins = ["busybox", "buildroot", "f2fs-tools"]
+locked = ["linux"]
+keep = ["applets", "busybox-1.38.0/busybox", "busybox-1.38.0/LICENSE", "fsck.f2fs", "f2fs-tools-1.16.0/COPYING"]
+
+# Linux and its modules. The build tree keeps what external modules and the device trees need of it.
+[linux]
+steps = ["linux"]
+needs = ["compiler", "sdk"]
+files = [
+    "platform/kernel/*.patch", "soc/sg2002/kernel", "soc/sg2002/cpu-profile.json", "scripts/nanokvm_cpu_profile.py",
+    "soc/sg2002/llvm/base", "soc/sg2002/llvm/kernel-pgo.patch", "soc/sg2002/llvm/kernel-relocs.patch",
+    "soc/sg2002/llvm/check-relocations.py", "soc/sg2002/llvm/kernel-profile.py",
+    "soc/sg2002/llvm/kernel-a.proftext.xz",
+]
+pins = ["linux"]
+env = ["NANOKVM_KERNEL_PROFILE"]
+keep = [
+    "boardbuild/images/**", "boardbuild/component-support/**", "boardbuild/kernel/config-debug.expected",
+    "boardbuild/kernel/build/*", "boardbuild/kernel/build/include/**", "boardbuild/kernel/build/scripts/**",
+    "boardbuild/kernel/build/arch/riscv/include/**", "boardbuild/kernel/build/arch/riscv/kernel/module.lds",
+    "boardbuild/kernel/src/*", "boardbuild/kernel/src/include/**", "boardbuild/kernel/src/scripts/**",
+    "boardbuild/kernel/src/**/Makefile*", "boardbuild/kernel/src/**/Kbuild*", "boardbuild/kernel/src/**/Kconfig*",
+    "boardbuild/kernel/src/arch/riscv/include/**", "boardbuild/kernel/src/arch/riscv/boot/dts/**",
+    "boardbuild/kernel/src/arch/riscv/tools/**", "boardbuild/kernel/src/tools/include/**",
+    "boardbuild/kernel/src/drivers/**/*.h", "boardbuild/kernel/src/drivers/net/ovpn/**",
+    "boardbuild/kernel/src/drivers/usb/gadget/**", "boardbuild/kernel/src/drivers/media/usb/uvc/**",
+]
+drop = [
+    "boardbuild/kernel/build/vmlinux*", "boardbuild/kernel/build/built-in.a", "boardbuild/kernel/build/kernel.profdata",
+    "boardbuild/kernel/build/*.o", "boardbuild/kernel/src/drivers/gpu/**/*.h",
+    "boardbuild/kernel/src/drivers/net/ethernet/**/*.h",
+]
+for = ["payloads", "packaging"]
+
+# The Opus encoder that runs on the small core.
+[c906l]
+steps = ["little"]
+needs = ["compiler", "sdk"]
+files = [
+    "soc/sg2002/modules/c906l", "soc/sg2002/scripts/build-c906l-firmware.py", "soc/sg2002/cpu-profile.json",
+    "scripts/nanokvm_cpu_profile.py",
+]
+pins = ["opus"]
+locked = ["linux"]
+keep = ["c906l.bin"]
+
+# The kernel modules outside the kernel tree, and the module index of all.
+[modules]
+steps = ["modules"]
+needs = ["compiler", "sdk", "linux", "c906l"]
+files = [
+    "soc/sg2002/modules", "soc/sg2002/llvm/base", "soc/sg2002/llvm/drivers.patch", "pgo/kmod/uvc-source.sh",
+    "soc/sg2002/cpu-profile.json", "scripts/nanokvm_cpu_profile.py",
+]
+pins = ["osdrv", "aic8800"]
+locked = ["linux"]
+env = ["NANOKVM_KERNEL_PROFILE"]
+keep = ["boardbuild/images/**"]
+for = ["payloads", "packaging"]
+
+[bootloaders]
+steps = ["bootloaders"]
+needs = ["compiler"]
+files = [
+    "soc/sg2002/uboot", "soc/sg2002/opensbi", "soc/sg2002/fsbl", "soc/sg2002/llvm/base",
+    "soc/sg2002/llvm/uboot.patch", "soc/sg2002/llvm/opensbi.patch", "soc/sg2002/llvm/fsbl.patch",
+    "soc/sg2002/llvm/check_uboot.py", "soc/sg2002/scripts/nanokvm-opensbi-manifest.py",
+    "soc/sg2002/scripts/nanokvm-fip.py", "soc/sg2002/scripts/gen-oled-boot-logo.py",
+    "soc/sg2002/support/kvm_system/main/lib/oled_ctrl/oled_font.h", "soc/sg2002/cpu-profile.json",
+    "scripts/nanokvm_cpu_profile.py",
+]
+pins = ["u-boot", "opensbi", "sipeed-sdk"]
+locked = ["linux"]
+keep = ["boardbuild/images/**", "boardbuild/uboot/build/tools/mkimage"]
+for = ["payloads", "packaging"]
+
+# The initramfs, the device trees and the boot.sd image of every board.
+[fit]
+steps = ["fit"]
+needs = ["compiler", "initramfs", "linux", "bootloaders"]
+files = [
+    "soc/sg2002/boot", "soc/sg2002/boards/*.dts", "soc/sg2002/boards/*.dtsi", "soc/sg2002/llvm/base",
+]
+locked = ["linux"]
+env = ["NANOKVM_KERNEL_PROFILE"]
+keep = ["boardbuild/images/**", "boardbuild/host-tools/nanokvm-licenses/**"]
+for = ["payloads", "packaging"]
+
+# The board service, kvm_system.
+[system]
+steps = ["system"]
+needs = ["compiler", "sdk"]
+files = [
+    "soc/sg2002/scripts/build-system.py", "soc/sg2002/support/kvm_system/main",
+    "soc/sg2002/support/additional/kvm/include", "soc/sg2002/support/additional/kvm/src/vi_state_shared.cpp",
+    "soc/sg2002/llvm/nanokvm_llvm.py", "soc/sg2002/cpu-profile.json", "scripts/nanokvm_cpu_profile.py",
+]
+locked = ["linux"]
+keep = ["boardbuild/images/**"]
+for = ["payloads", "packaging"]
+
+# The media libraries: SOPHGO's MPI, the HDMI receiver and libkvm.
+[native]
+steps = ["native-prepare", "mpi", "native-bin"]
+needs = ["compiler", "sdk"]
+files = [
+    "soc/sg2002/mpi", "soc/sg2002/native", "soc/sg2002/modules/osdrv", "soc/sg2002/sensor/patches",
+    "soc/sg2002/support/additional/kvm", "soc/sg2002/support/additional/kvm_mmf",
+    "soc/sg2002/scripts/build-capture.py", "soc/sg2002/scripts/build-mmf.py", "soc/sg2002/scripts/build-mpi-bin.py",
+    "soc/sg2002/scripts/build-hdmi-light.py", "soc/sg2002/scripts/nanokvm_mmf_link.py",
+    "soc/sg2002/llvm/nanokvm_llvm.py", "soc/sg2002/llvm/mpi.patch", "soc/sg2002/cpu-profile.json",
+    "scripts/nanokvm_cpu_profile.py", "firmware/sources.json",
+]
+pins = ["cvi-mpi", "sensors", "inih", "json-c", "miniz", "osdrv"]
+locked = ["linux"]
+keep = ["boardbuild/images/**"]
+for = ["payloads", "packaging"]
+
+[openssl]
+steps = ["tls"]
+needs = ["compiler", "sdk"]
+files = [
+    "soc/sg2002/crypto/openssl-c906/*.patch", "soc/sg2002/cpu/go-crypto-c906/LICENSE",
+    "soc/sg2002/cpu/go-crypto-c906/CRYPTOGAMS-LICENSE", "soc/sg2002/llvm/base", "soc/sg2002/llvm/openssl.config",
+    "soc/sg2002/llvm/tls_metadata.py", "soc/sg2002/cpu-profile.json", "scripts/nanokvm_cpu_profile.py",
+]
+pins = ["openssl"]
+locked = ["linux"]
+keep = ["boardbuild/images/**", "openssl-3.5.10/include/**", "openssl-3.5.10/lib*.so*", "openssl-3.5.10/lib*.a"]
+for = ["payloads", "packaging"]
+
+[zlib]
+steps = ["zlib"]
+needs = ["compiler", "sdk"]
+files = [
+    "soc/sg2002/zlib-ng", "soc/sg2002/llvm/base", "firmware/alpine/packages/nanokvm-zlib/zlib-1.3.2.symbols",
+]
+pins = ["zlib-ng"]
+locked = ["linux"]
+keep = ["boardbuild/images/**", "zlib-ng/build/*.h", "zlib-ng/build/libz*"]
+for = ["payloads", "packaging"]
+
+[exfatprogs]
+steps = ["blkid", "exfat"]
+needs = ["compiler", "sdk"]
+files = ["soc/sg2002/llvm/base"]
+pins = ["exfatprogs", "util-linux"]
+locked = ["linux"]
+keep = ["boardbuild/images/**", "boardbuild/tools/exfatprogs-*.log"]
+for = ["payloads", "packaging"]
+
+# The small programs of the board, the EDID profiles and the serial console helper.
+[tools]
+steps = ["tools"]
+needs = ["compiler", "sdk"]
+files = [
+    "soc/sg2002/llvm/base", "soc/sg2002/llvm/busybox.patch", "scripts/build-busybox-devmem.sh",
+    "scripts/build-serial-console-disk.py", "firmware/services/nanokvm-serial-console.sh",
+    "firmware/services/nkos-agent.c", "firmware/services/nkos-uvc.c", "platform/build-edid.sh", "platform/lolcat",
+    "soc/sg2002/support/nanokvm_update_edid", "soc/sg2002/support/usb-audio-capture/capture.c",
+    "soc/sg2002/mpi/*.h", "soc/sg2002/modules/c906l/*.h", "soc/sg2002/boards/nkos-board-probe.c",
+    "soc/sg2002/scripts/*edid*.py", "firmware/probes/edid120",
+]
+pins = ["busybox", "tinyalsa", "lolcat"]
+locked = ["linux"]
+keep = ["boardbuild/images/**"]
+for = ["payloads", "packaging"]
+
+# Wi-Fi, regulatory and video codec firmware: files only.
+[firmware]
+run = "bash platform/component.sh {out}/boardbuild firmware"
+files = ["platform/component.sh"]
+pins = ["aic8800", "regdb", "sipeed-sdk"]
+portable = true
+keep = ["boardbuild/images/**"]
+for = ["payloads", "packaging"]
+
+# The TPU runtime with the programs that run models on it.
+[tpu]
+steps = ["tpu"]
+needs = ["compiler", "sdk"]
+files = [
+    "soc/sg2002/tpu/helpers", "soc/sg2002/tpu/patches", "soc/sg2002/tpu/NOTICE", "soc/sg2002/llvm/base",
+    "soc/sg2002/llvm/tpu.patch",
+]
+pins = ["tpu-runtime"]
+locked = ["linux"]
+keep = ["boardbuild/images/**"]
+for = ["payloads", "packaging"]
+
+# The libraries linked into the server, and the sources of those compiled with it.
+[server-libs]
+steps = ["server-libs"]
+needs = ["compiler", "sdk", "openssl", "zlib"]
+files = [
+    "soc/sg2002/llvm/base", "soc/sg2002/llvm/server-env", "soc/sg2002/cpu-profile.json", "server-cpp/build-common.sh",
+    "server-cpp/build-libs.sh", "server-cpp/build-libwebsockets.sh", "server-cpp/build-transmission.sh",
+    "server-cpp/build-unpack.sh", "server-cpp/generate-lws-header-table.sh", "server-cpp/profile-fit.py",
+    "server-cpp/profile/llvm/server.proftext.xz", "server-cpp/patches", ":(exclude)server-cpp/patches/cups",
+]
+pins = [
+    "libwebsockets", "glaze", "rapidyaml", "libjpeg-turbo", "libspng", "xz", "zstd", "live555", "curl",
+    "transmission", "libdatachannel", "libjuice", "libsrtp", "usrsctp", "plog",
+]
+locked = ["linux"]
+env = ["PGO", "SERVER_OPT", "SERVER_LTO", "TORRENT_OPT", "WEBRTC_OPT", "JPEG_OPT"]
+env_files = ["PGO_PROFILE"]
+keep = [
+    "boardbuild/server/src/rapidyaml.hpp", "boardbuild/server/src/glaze/include/**",
+    "boardbuild/server/src/libspng/**", "boardbuild/server/src/live555/**", "boardbuild/server/src/curl/include/**",
+    "boardbuild/server/src/transmission/**", "boardbuild/server/out/**",
+]
+drop = ["**/*.o", "boardbuild/server/out/deps/*.build/**/*.a"]
+
+[server]
+steps = ["server"]
+needs = ["compiler", "sdk", "openssl", "zlib", "server-libs"]
+files = [
+    "soc/sg2002/llvm/base", "soc/sg2002/llvm/server-env", "soc/sg2002/cpu-profile.json", "soc/sg2002/server",
+    "soc/sg2002/support/additional/kvm/include/kvm_vision.h",
+    "soc/sg2002/support/additional/kvm/include/aic_sdio.hpp", "devices/*/device.yaml", "scripts/device-boards.py",
+    "server-cpp", ":(exclude)server-cpp/tests",
+    ":(exclude)server-cpp/patches", ":(exclude)server-cpp/ipp", ":(exclude)server-cpp/build-ipp.sh",
+    ":(exclude)server-cpp/build-libs.sh", ":(exclude)server-cpp/build-libwebsockets.sh",
+    ":(exclude)server-cpp/build-transmission.sh", ":(exclude)server-cpp/build-unpack.sh",
+    ":(exclude)server-cpp/generate-lws-header-table.sh",
+]
+locked = ["linux"]
+env = ["PGO", "SERVER_OPT", "SERVER_LTO", "TORRENT_OPT", "WEBRTC_OPT", "JPEG_OPT"]
+env_files = ["PGO_PROFILE"]
+keep = [
+    "boardbuild/images/**", "boardbuild/server/out/*", "boardbuild/server/out/build/NanoKVM-Server",
+    "boardbuild/server/out/build/nkos-*",
+]
+drop = ["boardbuild/server/out/build/*.*"]
+for = ["payloads", "packaging"]
+
+# The USB printer.
+[ipp]
+steps = ["ipp"]
+needs = ["compiler", "sdk", "zlib"]
+files = [
+    "soc/sg2002/llvm/base", "server-cpp/build-ipp.sh", "server-cpp/ipp", "server-cpp/patches/cups",
+    "server-cpp/src/usb/print_delivery.h",
+]
+pins = ["cups"]
+locked = ["linux"]
+keep = ["boardbuild/images/**"]
+for = ["payloads", "packaging"]
+
+# mkfs.f2fs for the build host, which makes the SD image.
+[hostfs]
+steps = ["hostfs"]
+needs = ["compiler", "sdk"]
+files = ["soc/sg2002/llvm/base"]
+pins = ["buildroot", "f2fs-tools", "util-linux"]
+locked = ["linux"]
+keep = ["boardbuild/host-tools/**"]
+for = ["packaging"]

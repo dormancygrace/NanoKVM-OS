@@ -1,13 +1,7 @@
 #!/usr/bin/env bash
-# The target files the add-ons are compiled and linked with (scripts/addon_llvm.py): the musl sysroot, compiler-rt
-# and libc++, in a new output directory, by the first steps of soc/sg2002/llvm/build.
-source "$(dirname "$0")/env"
+# The target files the add-ons are compiled and linked with (scripts/addon_llvm.py), in a new output directory: the
+# sdk component of the firmware (soc/sg2002/components.toml).
+set -euo pipefail
 [[ $# == 0 ]] || { echo "Usage: bash soc/sg2002/llvm/sdk" >&2; exit 2; }
-[[ $B != *" "* && $B != "$W" && ! -e $B ]] || { echo 'Use a new output directory without spaces' >&2; exit 2; }
-check_llvm_version
-mkdir -p "$B"/{tmp,boardbuild}
-ln -s "$dl" "$B/boardbuild/downloads"
-touch "$B/boardbuild/.llvm-build"
-steps=(inputs prepare headers bootstrap libc runtimes)
-bash "$D/stage" "${steps[@]}"
-python3 "$D/check-warnings.py" "$B" "${steps[@]}"
+cd "$(dirname "$0")/../../.."
+python3 scripts/components.py soc/sg2002/components.toml build --for sdk "${NK_OUT:?Set NK_OUT to a new output directory}"

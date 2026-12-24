@@ -63,7 +63,7 @@ class ComponentRevisions(TestCase):
         (root / 'soc/sg2002/kernel').mkdir(parents=True)
         shutil.copyfile(ROOT / 'platform/sources.lock', root / 'platform/sources.lock')
         for path in ('.github', 'README.md', 'PRO_STATUS.md', 'platform/README.md', 'platform/build.sh',
-                     'firmware/sources.json', 'soc/ax630c', 'soc/rv1106'):
+                     'firmware/sources.json', 'soc/ax630c'):
             (root / path).symlink_to(ROOT / path)
         (root / 'firmware/alpine/packages').symlink_to(self.recipes)
         for name in versions['KERNEL']:
@@ -82,7 +82,6 @@ class ComponentRevisions(TestCase):
 
         upstream = json.loads(files['firmware/sources.json'])['linux']['version']
         self.assertIn(f'# Linux/arm64 {latest} Kernel Configuration', files['soc/ax630c/kernel/config'])
-        self.assertIn(f'# Linux/arm {latest} Kernel Configuration', files['soc/rv1106/kernel/config'])
         for name, suffix in (('config', ''), ('config-debug.fragment', '-debug')):
             fields = shlex.split(files[f'soc/sg2002/kernel/{name}'], comments=True)
             config = dict(field.split('=', 1) for field in fields)

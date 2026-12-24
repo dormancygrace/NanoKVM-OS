@@ -7,5 +7,7 @@
 sed -i '/^kernel\.unprivileged_bpf_disabled[[:space:]]*=/d' /usr/lib/sysctl.d/00-alpine.conf
 # The first packages left the loopback interface down.
 rc-update add loopback boot > /dev/null
+# Updates on trial (added after 5.4.0).
+rc-update add nkos-safe-update default > /dev/null
 # Keep an HID-only composition, which pre-upgrade noted.
 exec /usr/libexec/nanokvm/usb-restore

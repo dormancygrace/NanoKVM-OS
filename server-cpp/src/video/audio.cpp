@@ -43,7 +43,7 @@ const char *const hdmi_off_file = "/etc/nkos/hdmi_audio_disable";
 
 // The ALSA card of the HDMI receiver, and where the LT6911's driver reports the source's audio: "disappear" without
 // audio packets, otherwise the sample rate in kHz (44 for 44.1 kHz).
-constexpr const auto &hdmi_card = soc::chip.video.hdmi_sound_card;
+constexpr const char *hdmi_card = soc::chip.video.hdmi_sound_card.c_str();
 const char *const hdmi_rate_file = "/proc/lt6911_info/asr";
 
 int sessions = 0;
@@ -65,7 +65,7 @@ bool available(Input input)
 std::optional<std::vector<std::string>> helper_args(Input input, int source_rate)
 {
 	if (input == Input::hdmi) {
-		auto card = capture_card(hdmi_card.c_str());
+		auto card = capture_card(hdmi_card);
 		if (!card) return std::nullopt;
 		return std::vector<std::string>{"--hdmi", *card, std::to_string(source_rate)};
 	}
@@ -530,7 +530,7 @@ Listener::~Listener()
 	if (hub.listeners.empty() && hub.running) hub.end_run();
 }
 
-bool hdmi_present() { return !hdmi_card.empty() && capture_card(hdmi_card.c_str()).has_value(); }
+bool hdmi_present() { return capture_card(hdmi_card).has_value(); }
 
 std::optional<int> hdmi_source_rate()
 {

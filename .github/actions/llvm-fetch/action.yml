@@ -1,5 +1,9 @@
-name: Fetch LLVM build inputs
-description: Restore and verify pinned source and toolchain archives, then build the C906 compiler
+name: Fetch the compilers
+description: Restore and verify the pinned LLVM archives, then build or restore the C906 compiler
+inputs:
+  chip:
+    description: the processor whose code generation is checked, c906 or ax630c
+    default: c906
 runs:
   using: composite
   steps:
@@ -11,17 +15,13 @@ runs:
           ${{ runner.temp }}/llvm/backend-*.tar.gz
           ${{ runner.temp }}/llvm/compiler/*.tar.xz
         key: llvm-archives-v1-${{ runner.arch }}-${{ hashFiles('soc/sg2002/llvm/fetch', 'soc/sg2002/llvm/release') }}
-    - name: Restore platform archives
-      id: platform-archives
-      uses: actions/cache/restore@v6
-      with:
-        path: ${{ runner.temp }}/llvm/downloads
-        key: llvm-platform-archives-v1-${{ hashFiles('platform/sources.lock', 'soc/sg2002/sources.lock', 'soc/sg2002/llvm/fetch', 'soc/sg2002/llvm/release') }}
     - name: Compute the compiler cache key
       id: compiler-key
       if: env.NANOKVM_COLD_BUILD != 'true'
       shell: bash
-      run: bash soc/sg2002/llvm/ci-cache-keys compiler >> "$GITHUB_OUTPUT"
+      run: |
+        read -r _ key < <(python3 scripts/components.py soc/sg2002/components.toml keys compiler)
+        echo "compiler=llvm-compiler-v2-${ImageOS:?}-$(uname -m)-$key" >> "$GITHUB_OUTPUT"
     - name: Cache the C906 compiler
       id: compiler
       if: env.NANOKVM_COLD_BUILD != 'true'
@@ -33,10 +33,8 @@ runs:
       shell: bash
       env:
         NANOKVM_C906_CACHE_HIT: ${{ steps.compiler.outputs.cache-hit }}
-      run: |
-        bash soc/sg2002/llvm/fetch "$RUNNER_TEMP/llvm"
-        source soc/sg2002/llvm/release
-        echo "LLVM_ROOT=$RUNNER_TEMP/llvm/compiler/LLVM-$LLVM_VERSION-Linux-X64" >> "$GITHUB_ENV"
+        CHIP: ${{ inputs.chip }}
+      run: bash soc/sg2002/llvm/fetch "$RUNNER_TEMP/llvm" "$CHIP"
     - name: Save LLVM archives
       if: steps.llvm-archives.outputs.cache-hit != 'true'
       uses: actions/cache/save@v6
@@ -45,9 +43,3 @@ runs:
           ${{ runner.temp }}/llvm/backend-*.tar.gz
           ${{ runner.temp }}/llvm/compiler/*.tar.xz
         key: ${{ steps.llvm-archives.outputs.cache-primary-key }}
-    - name: Save platform archives
-      if: steps.platform-archives.outputs.cache-hit != 'true'
-      uses: actions/cache/save@v6
-      with:
-        path: ${{ runner.temp }}/llvm/downloads
-        key: ${{ steps.platform-archives.outputs.cache-primary-key }}

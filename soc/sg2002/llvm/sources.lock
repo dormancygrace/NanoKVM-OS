@@ -1,0 +1,8 @@
+# Inputs of single LLVM build steps, in the format of platform/sources.lock.
+
+# mkfs.f2fs of the image and fsck.f2fs of the initramfs, with Buildroot's patches.
+f2fs-tools https://sources.buildroot.net/f2fs-tools/f2fs-tools-1.16.0.tar.gz 208c7a07e95383fbd7b466b5681590789dcb41f41bf197369c41a95383b57c5e
+# libblkid, to link mkfs.exfat; the device has Alpine's.
+util-linux https://cdn.kernel.org/pub/linux/utils/util-linux/v2.42/util-linux-2.42.3.tar.xz 66ac7c0e725278eb2b039e3104f2c91119341d941b41bac7a285c695f940bd57
+# <sys/queue.h>, which musl lacks.
+queue https://raw.githubusercontent.com/NetBSD/src/03be82a6b173b3c62116b7a186067fed3004dd44/sys/sys/queue.h c13407edd0e33be73cae72514cb234f8612e1c0e54401c9448daffd3a240158b

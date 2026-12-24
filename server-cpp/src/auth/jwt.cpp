@@ -32,6 +32,7 @@ struct Claims {
 	std::optional<double> nbf;
 	std::optional<double> iat;
 	std::optional<std::string> jti;
+	std::optional<std::uint64_t> generation;
 };
 
 constexpr glz::opts read_opts{.error_on_unknown_keys = false};
@@ -141,7 +142,7 @@ std::optional<std::string> base64url_decode(std::string_view s)
 	return out;
 }
 
-std::optional<std::string> generate(const std::string &username, std::uint64_t token_version)
+std::optional<std::string> generate(const std::string &username, std::uint64_t token_version, std::uint64_t generation)
 {
 	const auto &conf = config::get();
 	std::int64_t now = std::time(nullptr);
@@ -160,6 +161,7 @@ std::optional<std::string> generate(const std::string &username, std::uint64_t t
 	                      ",\"exp\":" + std::to_string(now + static_cast<std::int64_t>(conf.jwt.refresh_token_duration)) +
 	                      ",\"iat\":" + std::to_string(now);
 	if (!jti.empty()) payload += ",\"jti\":" + json_string(jti);
+	if (generation) payload += ",\"generation\":" + std::to_string(generation);
 	payload += "}";
 	static const std::string header = "{\"alg\":\"HS256\",\"typ\":\"JWT\"}";
 	std::string signing = base64url(reinterpret_cast<const unsigned char *>(header.data()), header.size()) + "." +
@@ -198,6 +200,7 @@ std::optional<Token> parse(const std::string &jwt)
 	t.username = *claims.username;
 	t.token_version = *claims.tokenVersion;
 	t.id = claims.jti.value_or("");
+	t.generation = claims.generation.value_or(0);
 	t.issued = claims.iat ? static_cast<std::int64_t>(*claims.iat) : 0;
 	t.expires = static_cast<std::int64_t>(*claims.exp);
 	return t;

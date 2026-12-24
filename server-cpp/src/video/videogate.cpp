@@ -71,6 +71,8 @@ std::shared_ptr<Work> begin()
 	return work;
 }
 
+bool working() { return active != nullptr; }
+
 Hold::~Hold()
 {
 	state_->released = true;

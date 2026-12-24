@@ -1297,7 +1297,8 @@
       "idle": "Menganggur",
       "running": "Terhubung",
       "connecting": "Menghubungkan",
-      "auth": "Otentikasi Diperlukan"
+      "auth": "Otentikasi Diperlukan",
+      "reconnecting": "Menghubungkan kembali"
     },
     "device": "Perangkat",
     "connected": "Terhubung"

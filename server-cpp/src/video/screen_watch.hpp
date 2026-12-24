@@ -48,7 +48,7 @@ void thumb_now(std::function<void(std::optional<Planes> thumb, std::string error
 void classify_now(std::function<void(std::optional<Verdict> verdict, std::string error)> done, ReadLimits limits = {});
 
 // Starts watching (StartScreenWatch), after the capture has started. While the watch is on and a channel takes its
-// events, the HDMI idle timeout leaves the capture running: a crash matters most when nobody is watching.
+// events or the recorder saves crashes, the HDMI idle timeout leaves the capture running: a crash matters most when nobody is watching.
 void start();
 
 } // namespace nkos::video::screen_watch

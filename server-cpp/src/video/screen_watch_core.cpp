@@ -254,6 +254,13 @@ void Watch::reset()
 {
 	s_.last.clear();
 	s_.pending = s_.reported = s_.deferred = false;
+	s_.recording.clear();
+}
+
+// Once for the crash on the screen, however often it is judged.
+void Watch::save(std::string_view message)
+{
+	if (s_.recording.empty()) s_.recording = h_.save(message, s_.changed_at);
 }
 
 void Watch::step(std::function<void()> done)
@@ -270,6 +277,7 @@ void Watch::step(std::function<void()> done)
 		if (s_.last.empty() || mean_difference(s_.last, *planes) > change_level) {
 			// Changed (or the first look): judge it once it holds still.
 			s_.last = std::move(*planes);
+			s_.changed_at = h_.now();
 			s_.pending = true;
 			s_.deferred = false;
 			return done();
@@ -304,6 +312,7 @@ void Watch::judge(Planes planes, std::function<void()> done)
 		}
 		if (!alarm) {
 			s_.reported = false;
+			s_.recording.clear();
 			return done();
 		}
 		if (s_.reported) return done();
@@ -316,7 +325,11 @@ void Watch::judge(Planes planes, std::function<void()> done)
 // again while the screen stays (at once when the TPU was busy, after the gap otherwise).
 void Watch::check(Verdict verdict, Planes judged, std::function<void()> done)
 {
+	// Without its text only a sure stop screen counts as a crash.
+	bool sure = verdict.cls == "bsod" && verdict.score >= unread_bsod_score;
 	if (h_.viewers() > 0) {
+		// Nobody has to be told, but Windows restarts soon and the recording goes on.
+		if (sure) save("screen.bsod");
 		s_.deferred = true;
 		return done();
 	}
@@ -330,8 +343,9 @@ void Watch::check(Verdict verdict, Planes judged, std::function<void()> done)
 	if (!work) {
 		// Video holds the TPU, for a page nobody looks at. The OCR must not take the video's memory, so a sure stop
 		// screen goes out unread with its picture; anything else waits until the video stops.
-		if (verdict.cls == "bsod" && verdict.score >= unread_bsod_score) {
+		if (sure) {
 			h_.shot(judged, [this, done = std::move(done)](std::optional<std::string> shot) mutable {
+				if (shot) save("screen.bsod");
 				if (shot && h_.viewers() == 0) {
 					s_.reported = true;
 					notify::Event e;
@@ -340,6 +354,7 @@ void Watch::check(Verdict verdict, Planes judged, std::function<void()> done)
 					e.message = "screen.bsod";
 					e.details = "The text was not read: video is streaming to a page nobody is looking at.";
 					e.image = std::move(*shot);
+					e.recording = s_.recording;
 					h_.emit(std::move(e));
 					return done();
 				}
@@ -410,17 +425,20 @@ void Watch::read_done(const Verdict &verdict, Planes judged, Clock::time_point p
 			if (result->changed) {
 				log::info("screen watch: the screen changed before it was read");
 				s_.last = std::move(result->thumb);
+				s_.changed_at = h_.now();
 				s_.pending = true;
 				return done();
 			}
 			if (!result->message.empty()) {
 				s_.reported = true;
+				save(result->message);
 				notify::Event e;
 				e.kind = std::string(notify::kind_screen);
 				e.severity = notify::Severity::critical;
 				e.message = std::move(result->message);
 				e.details = std::move(result->details);
 				e.image = std::move(result->image);
+				e.recording = s_.recording;
 				h_.emit(std::move(e));
 			}
 			done();

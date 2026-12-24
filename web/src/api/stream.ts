@@ -1,4 +1,5 @@
 import { http } from '@/lib/http.ts';
+import { getBaseUrl } from '@/lib/service.ts';
 import type { DeviceTiming } from '@/pages/desktop/screen/delay-meter.ts';
 
 // Never cache this: another viewer may have started or stopped the encoder.
@@ -54,4 +55,74 @@ export function getRtsp() {
 
 export function setRtsp(change: { enabled?: boolean; port?: number; newPassword?: boolean }) {
   return http.post<RtspSettings>('/api/stream/rtsp', change);
+}
+
+// The incident recorder (Video > Recorder): the last minutes of the stream in
+// the device's memory. Times are milliseconds since 1970, sizes bytes.
+export type RecorderClip = {
+  id: number;
+  codec: 'h264' | 'h265';
+  width: number;
+  height: number;
+  start: number;
+  end: number;
+  bytes: number;
+};
+
+// A crash saved on the card; parts are the sizes of its files.
+export type SavedCrash = {
+  id: string;
+  kind: 'bsod' | 'panic';
+  time: number;
+  parts: number[];
+};
+
+export type RecorderStatus = {
+  enabled: boolean;
+  held: boolean;
+  state: 'off' | 'recording' | 'waiting' | 'held';
+  error: string;
+  // What the recorder takes on this device, what it may take now, and has.
+  capacity: number;
+  limit: number;
+  used: number;
+  bytes: number;
+  clips: RecorderClip[];
+  // Crashes on the screen are saved on the card; can_detect: what recognises
+  // them is installed and on.
+  save_crashes: boolean;
+  can_detect: boolean;
+  saving: boolean;
+  save_error: string;
+  saved: SavedCrash[];
+};
+
+export function getRecorder() {
+  return http.request<RecorderStatus>({ method: 'get', url: '/api/stream/recorder' });
+}
+
+export function setRecorder(change: {
+  enabled?: boolean;
+  held?: boolean;
+  clear?: boolean;
+  save_crashes?: boolean;
+}) {
+  return http.post<RecorderStatus>('/api/stream/recorder', change);
+}
+
+// last: only that many seconds from the end of the clip; 0 for all of it.
+export function recorderDownloadUrl(clip: number, last: number) {
+  const query = new URLSearchParams({ clip: String(clip) });
+  if (last > 0) query.set('last', String(last));
+  return getBaseUrl('http') + '/api/stream/recorder/download?' + query;
+}
+
+// part counts from 1.
+export function savedCrashUrl(id: string, part: number) {
+  const query = new URLSearchParams({ id, part: String(part) });
+  return getBaseUrl('http') + '/api/stream/recorder/saved/download?' + query;
+}
+
+export function deleteSavedCrash(id: string) {
+  return http.post<RecorderStatus>('/api/stream/recorder/saved/delete', { id });
 }

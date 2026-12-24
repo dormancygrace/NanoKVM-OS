@@ -1300,7 +1300,8 @@
       "idle": "Boşta",
       "running": "Bağlandı",
       "connecting": "Bağlanıyor",
-      "auth": "Kimlik Doğrulaması Gerekli"
+      "auth": "Kimlik Doğrulaması Gerekli",
+      "reconnecting": "Yeniden bağlanıyor"
     },
     "device": "Cihaz",
     "connected": "Bağlandı"

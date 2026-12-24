@@ -1,0 +1,14 @@
+name: NanoKVM Pro Desk
+soc: ax630c
+screen: lcd
+usb_port_power: pro
+atx_by_default: false
+boards:
+  pro-desk:
+    version: Pro
+    monitor: pro
+    atx:
+      power: atx-power
+      power_led: atx-power-led
+      reset: atx-reset
+      hdd_led: atx-hdd-led

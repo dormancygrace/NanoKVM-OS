@@ -17,19 +17,12 @@ import { Link } from 'react-router-dom';
 import type { UpsStatus } from '@/api/extensions/netsvc.ts';
 import type { RtspSettings } from '@/api/stream.ts';
 import { writeClipboardText } from '@/lib/clipboard.ts';
+import { upsBadges } from '@/lib/ups.ts';
 import { atxEnabledAtom, atxLedsAtom } from '@/jotai/atx.ts';
 import type { Scenarios } from '@/hooks/useScenarios.ts';
 import { IconButton, Panel, StatusBadge } from '@/components/ui/settings.tsx';
 
 import { cameFrom, settingsPath, wayOf } from './paths.ts';
-
-// What a UPS says about itself (ups.status of Network UPS Tools): the first
-// of these flags it reports names its state.
-const upsStates = [
-  ['LB', 'lowBattery', 'danger'],
-  ['OB', 'onBattery', 'warning'],
-  ['OL', 'online', 'success']
-] as const;
 
 export const Card = ({
   icon,
@@ -85,20 +78,35 @@ const Line = ({ label, children }: { label: string; children: ReactNode }) => (
   </div>
 );
 
+// The last answer stays when a request fails, and the card says so.
+const Stale = () => {
+  const { t } = useTranslation();
+  return (
+    <p role="status" className="text-fg-muted m-0 text-xs">
+      {t('dashboard.stale')}
+    </p>
+  );
+};
+
 // The UPS the device reads: mains or battery first, then how long it lasts.
 const UpsCard = ({
   ups,
+  stale,
   locked,
   className
 }: {
   ups: UpsStatus;
+  stale: boolean;
   locked: boolean;
   className?: string;
 }) => {
   const { t } = useTranslation();
   const values = ups.running && Object.keys(ups.values ?? {}).length > 0 ? ups.values : undefined;
-  const flags = values?.['ups.status']?.split(' ') ?? [];
-  const state = upsStates.find(([flag]) => flags.includes(flag));
+  const badges = upsBadges(values?.['ups.status']);
+  const [state, ...rest] = badges;
+  // the bar goes by the battery: in use or low
+  const battery =
+    badges.find(({ key }) => key === 'lowBattery') ?? badges.find(({ key }) => key === 'onBattery');
   const charge = Number(values?.['battery.charge']);
   const runtime = Number(values?.['battery.runtime']);
 
@@ -108,7 +116,7 @@ const UpsCard = ({
       title={t('settings.netServices.ups.title')}
       badge={
         state ? (
-          <StatusBadge tone={state[2]}>{t(`dashboard.ups.${state[1]}`)}</StatusBadge>
+          <StatusBadge tone={state.tone}>{t(`dashboard.ups.${state.key}`)}</StatusBadge>
         ) : undefined
       }
       settings="services-ups"
@@ -125,6 +133,15 @@ const UpsCard = ({
         </p>
       ) : (
         <>
+          {rest.length > 0 && (
+            <div className="flex flex-wrap gap-x-3 gap-y-1">
+              {rest.map(({ key, tone }) => (
+                <StatusBadge key={key} tone={tone}>
+                  {t(`dashboard.ups.${key}`)}
+                </StatusBadge>
+              ))}
+            </div>
+          )}
           {Number.isFinite(charge) && values['battery.charge'] && (
             <div>
               <div className="flex items-baseline justify-between gap-3">
@@ -135,13 +152,7 @@ const UpsCard = ({
                 showInfo={false}
                 size="small"
                 aria-label={t('dashboard.ups.charge')}
-                strokeColor={
-                  state?.[2] === 'danger'
-                    ? 'var(--color-danger)'
-                    : state?.[2] === 'warning'
-                      ? 'var(--color-warning)'
-                      : 'var(--color-success)'
-                }
+                strokeColor={`var(--color-${battery?.tone ?? 'success'})`}
                 railColor="var(--color-neutral-700)"
               />
             </div>
@@ -164,6 +175,7 @@ const UpsCard = ({
           </dl>
         </>
       )}
+      {stale && <Stale />}
     </Card>
   );
 };
@@ -172,11 +184,13 @@ const UpsCard = ({
 // copy, and the USB camera.
 const StreamCard = ({
   rtsp,
+  stale,
   camera,
   locked,
   className
 }: {
   rtsp?: RtspSettings;
+  stale: boolean;
   camera: boolean;
   locked: boolean;
   className?: string;
@@ -238,6 +252,7 @@ const StreamCard = ({
         rtsp &&
         !on && <p className="text-fg-muted m-0 text-sm">{t('overview.scenarios.rtspOff')}</p>
       )}
+      {rtsp && stale && <Stale />}
       {camera && (
         <Link to={settingsPath('camera')} state={cameFrom('/overview')} {...way.props}>
           <Button block disabled={locked}>
@@ -259,14 +274,20 @@ export const ScenarioCards = ({
   locked: boolean;
   className?: string;
 }) => {
-  const { ups, rtsp, camera } = scenarios;
+  const { ups, rtsp, camera, stale } = scenarios;
   return (
     <>
       {(ups?.enabled || ups?.running) && (
-        <UpsCard ups={ups} locked={locked} className={className} />
+        <UpsCard ups={ups} stale={stale.ups} locked={locked} className={className} />
       )}
       {(rtsp?.enabled || camera) && (
-        <StreamCard rtsp={rtsp} camera={camera} locked={locked} className={className} />
+        <StreamCard
+          rtsp={rtsp}
+          stale={stale.rtsp}
+          camera={camera}
+          locked={locked}
+          className={className}
+        />
       )}
     </>
   );

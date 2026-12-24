@@ -167,7 +167,7 @@ rejects RISC-V ALIGN relocations in kernel modules.
   firmware, module, tool, server dependency and TPU build logs. The audit
   reports the file, line and original diagnostic. Configure probe transcripts
   and upstream test fixtures are not build output. Only the web UI stage
-  treats pnpm's tarball speed notice as informational. The notice remains
+  treats pnpm's notices about slow downloads and answers as informational. They stay
   in the log. Other warnings and ignored make errors fail the build.
 * Trace build stages through payload assembly. Reject successful launches
   of GCC, G++, generic compiler wrappers, GNU as and plain ld. Check the

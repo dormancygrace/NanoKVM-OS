@@ -91,7 +91,9 @@ def main() -> int:
                 problems.append(f"{name}:{number}: /etc/kvm is /etc/nkos now")
             for literal in LITERAL.findall(line) if server and not line.lstrip().startswith("//") else ():
                 used.add(literal)
-                if not literal.startswith(("/etc/nkos", "/etc/kvm/")) and not below(literal, copies) and not below(literal, NOT_SETTINGS):
+                if name == "server-cpp/src/config/config.cpp" and literal == "/etc/kvm/":
+                    continue
+                if not literal.startswith("/etc/nkos") and not below(literal, copies) and not below(literal, NOT_SETTINGS):
                     problems.append(f"{name}:{number}: {literal}: a setting belongs in /etc/nkos; a file another program "
                                     f"reads, in the table of copies in {STORE}; anything else, in NOT_SETTINGS here")
     for entry in NOT_SETTINGS:

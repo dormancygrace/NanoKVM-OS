@@ -63,7 +63,8 @@ inline constexpr Chip chip{
 		// A normal shutdown freezes the carrier. RAM standby instead unmounts the loop and then the carrier, so it
 		// must not run the freeze action.
 		.shutdown_action = "::shutdown:/usr/sbin/nkos-shutdown",
-		.lcd_panel = true,
+		// Both models run with one device tree.
+		.unidentified_board = "pro-desk",
 	},
 };
 

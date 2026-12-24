@@ -1,0 +1,121 @@
+#pragma once
+
+// What the server asks about the chip it runs on. soc/<chip>/server answers: chip.hpp holds the facts, chip.cpp the
+// functions below. Every question needs an answer, "none" included; a chip that leaves one out does not compile or
+// link. The rest of the server never asks which chip or CPU it is on: a new difference becomes a question here.
+//
+// A chip starts as a copy of soc/virtual/server.
+
+#include <optional>
+#include <span>
+#include <string>
+#include <string_view>
+#include <type_traits>
+#include <utility>
+
+namespace nkos::system {
+struct Hardware;
+}
+namespace nkos::video {
+struct VideoPool;
+}
+
+namespace nkos::soc {
+
+// No default constructor: leaving out an answer is a compile error.
+template <class T>
+struct Answer {
+	T value;
+	template <class V>
+		requires(std::is_convertible_v<V, T> && !std::is_same_v<std::remove_cvref_t<V>, Answer>)
+	constexpr Answer(V &&v) : value(std::forward<V>(v)) {}
+	constexpr operator T() const { return value; }
+	constexpr const T *operator->() const { return &value; }
+	constexpr const T &operator*() const { return value; }
+};
+template <class T>
+using List = Answer<std::span<const T>>;
+struct Text : std::string_view {
+	constexpr Text(const char *s) : std::string_view(s) {}
+	constexpr const char *c_str() const { return data(); }
+};
+
+struct RateTier {
+	int longSide, shortSide, fps;
+};
+
+struct Endpoints {
+	Answer<int> in, out, total;
+};
+
+struct Usb {
+	Endpoints endpoints;      // when the kernel does not tell
+	Answer<int> max_in;       // the IN endpoints the server uses at most, whatever the kernel tells
+};
+
+struct Video {
+	Answer<int> mjpeg_max_long_side, h264_max_long_side, h264_max_height;
+	Text mjpeg_blocked, h264_blocked;    // what the user reads when a picture exceeds them
+	List<RateTier> rate_tiers;           // the frame rate by input size; the last one, {0, 0, fps}, takes the rest
+	Answer<bool> rate_follows_input;     // capture runs at the input's rate instead of rate_tiers'
+	Answer<int> avc_macroblocks;         // H.264 macroblocks a second; 0: the tiers are the limit
+	Answer<long long> shared_codec_pixels;  // pixels a second of one codec block for HDMI and the camera; 0: separate
+	Answer<bool> mjpeg_422;              // MJPEG with 4:2:2 chroma
+	Answer<bool> watermark_region_driver;  // the watermark needs the region driver loaded
+	Answer<bool> receiver_stock_edid;    // the receiver keeps the stock system's EDID until a monitor is chosen
+	Answer<bool> hdmi_audio;             // the receiver has a sound card
+};
+
+// The recognizer of screen text and pictures.
+struct Vision {
+	Answer<bool> bundled;                // the models are in the image; otherwise packages bring them
+	Text root, detector, screen_model;   // its directory, and models below root/models
+	Answer<int> max_width, max_height, max_pixels;
+	Text limit_message;
+};
+
+struct Cpu {
+	List<int> frequencies;               // MHz, those the user can choose
+	List<int> fallback_frequencies;      // when the kernel does not list them
+	Answer<int> default_frequency;
+	Answer<bool> ceiling;                // the choice is the governor's maximum
+	Answer<int> restored_without_boot_flag;  // a saved choice up to this returns at boot without "apply at boot"
+	List<std::string_view> drivers, thermal_zones, hwmon;
+};
+
+struct System {
+	Text service;                        // the server's OpenRC service
+	Text package_directory;              // where our repository has its packages: chips of one architecture differ
+	List<std::string_view> packages;     // the OS packages only this chip has
+	Text ssh_state_service;              // the service that must have mounted the SSH state; "": it is on the root
+	Text unique_id_file;                 // differs on every device: the name of its Wi-Fi network
+	Text root_carrier;                   // where the file system with the root's image is mounted; "": a partition
+	Text shutdown_action;                // the inittab line standby leaves out, next to OpenRC's; "": none
+	Answer<bool> lcd_panel;              // a colour panel with touch and a knob, instead of the OLED
+};
+
+struct Chip {
+	Usb usb;
+	Video video;
+	Vision vision;
+	Cpu cpu;
+	System system;
+};
+
+// The board and its ATX lines (system::hardware() keeps the result).
+system::Hardware detect_hardware();
+// The model's name in the interface; "" when unknown.
+std::string device_model();
+// Who feeds the USB port besides the computer: usb::port_power().
+std::string port_power();
+// Whether this is the standard root file system, the only one standby can release.
+bool standard_root(const std::string &source, const std::string &type);
+// The video memory of this boot; none while it cannot be read.
+std::optional<video::VideoPool> video_pool();
+// The board and the HDMI receiver as video/edid_profiles.hpp names them; "" when unknown.
+std::string monitor_board();
+std::string hdmi_receiver();
+
+} // namespace nkos::soc
+
+#include "chip.hpp"

@@ -12,6 +12,7 @@
 #include "common/log.hpp"
 #include "common/loop.hpp"
 #include "config/config.hpp"
+#include "device/soc.hpp"
 #include "system/failsafe.hpp"
 #include "video/monitor.hpp"
 #include "video/screen.hpp"
@@ -157,7 +158,7 @@ std::optional<Failure> validate(const Setting &s, const VideoSettingsReq *batch,
 	    !s.confirm)
 		return Failure{-5, power_cycle_message};
 	if (s.type == "mjpeg_chroma") {
-		if (s.value == 422 && booted_video_pool().ax630c) return Failure{-1, "MJPEG supports only 420 on this device"};
+		if (s.value == 422 && !soc::chip.video.mjpeg_422) return Failure{-1, "MJPEG supports only 420 on this device"};
 		if (s.value != 420 && s.value != 422) return Failure{-1, "MJPEG chroma must be 420 or 422"};
 	} else if (s.type == "hevc_direct") {
 		if (s.value != 0 && s.value != 1) return Failure{-1, "hevc_direct must be 0 or 1"};

@@ -3,6 +3,7 @@
 #include "common/log.hpp"
 #include "common/loop.hpp"
 #include "common/process.hpp"
+#include "device/soc.hpp"
 #include "input/attention.hpp"
 #include "notify/gostd.hpp"
 #include "notify/notify.hpp"
@@ -21,13 +22,8 @@ namespace {
 
 using namespace std::chrono_literals;
 
-#ifdef NKOS_AX630C
-const std::string helper = "/usr/lib/nanokvm-npu/bin/nanokvm-screen";
-const std::string model = "/usr/lib/nanokvm-npu/models/screen.axmodel";
-#else
-const std::string helper = "/usr/lib/nanokvm-tpu/bin/nanokvm-screen";
-const std::string model = "/usr/lib/nanokvm-tpu/models/screen.cvimodel";
-#endif
+const std::string helper = std::string(soc::chip.vision.root) + "/bin/nanokvm-screen";
+const std::string model = std::string(soc::chip.vision.root) + "/models/" + soc::chip.vision.screen_model.c_str();
 
 constexpr auto planes_limit = 5s;
 constexpr auto classify_limit = 20s;

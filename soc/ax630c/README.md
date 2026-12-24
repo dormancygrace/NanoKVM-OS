@@ -891,9 +891,14 @@ The command line of the kernel keeps the stock table, where partition 17 runs
 to the end. `nkos-data` splits it in the running kernel on every boot, so one
 image fits every eMMC. The first boot also formats partition 18 and grows the
 system: the root file system gets the size of partition 17 less 512 MiB.
-`/nkos/data-ready` on partition 17 records the format. A partition that no
-longer mounts is not formatted again: `/data` is then empty and read-only.
-After `rm /media/stock/nkos/data-ready` the next boot formats it.
+
+`/nkos/data-state` on partition 17 decides about the format. A new image says
+`new` there: the first boot formats partition 18, unless it has an exFAT volume
+of an earlier installation, which stays. After that it says `ready`. Without
+this file, for example with a restored partition 17, nothing is formatted. A
+partition that does not mount leaves `/data` empty and read-only. To format it
+after all, and lose its files, run
+`echo formatting > /media/stock/nkos/data-state` and restart.
 
 The Pro has no chip UID the system can read. Its factory record is eth0's
 MAC address, in the stock `/etc/network/interfaces`, which the boot assigns
@@ -1075,7 +1080,8 @@ TF-A, OP-TEE and U-Boot are GZIPD payloads in Axera images. The SDK's
 development key signs every image; the boot ROM checks no key on the Pro.
 
 The root partition is a carrier: an ext4 file system with
-`/nkos/rootfs.img` and the empty `/nkos/carrier` and `/nkos/boot-once`.
+`/nkos/rootfs.img`, the empty `/nkos/carrier` and `/nkos/boot-once`, and
+`/nkos/data-state`.
 With `/nkos/carrier` the bring-up `/init` boots the image on every
 boot, armed or not, because there is no stock system to return to. It also
 keeps the image's own login. The initial root password is `root`.

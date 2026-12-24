@@ -51,13 +51,30 @@ grow() {
     eend $? "cannot grow the system partition"
 }
 
-# A volume that was formatted once is never formatted again.
+record() {
+    echo "$1" > "$nkos/data-state.new" && sync && mv "$nkos/data-state.new" "$nkos/data-state" && sync
+}
+
+# Only a new installation says "new" (tools/carrier.sh), and only without an
+# exFAT volume of the system before it does that lead to "formatting", which a
+# power cut leaves to the next boot. Anything else, no record included, never
+# formats: what is there mounts, or /data stays read-only.
 mount_partition() {
-    if [ ! -e "$nkos/data-ready" ]; then
-        mkfs.exfat -L NANOKVM "$data" > /dev/null && sync && : > "$nkos/data-ready" && sync || return 1
+    local state
+    state=$(cat "$nkos/data-state" 2> /dev/null) || state=unknown
+    if [ "$state" = new ]; then
+        case $(od -An -v -tx1 -N11 "$data" | tr -d ' \n') in
+            ??????4558464154202020) ;; # "EXFAT   "
+            ??????????????????????) state=formatting && record formatting || return 1 ;;
+            *) return 1 ;; # it cannot be read
+        esac
+    fi
+    if [ "$state" = formatting ]; then
+        mkfs.exfat -L NANOKVM "$data" > /dev/null && sync || return 1
     fi
     ! /usr/libexec/nanokvm/check-volume --dirty "$data" || : > "$data_check"
-    mount -t exfat -o noatime,nosuid,nodev,noexec "$data" /data
+    mount -t exfat -o noatime,nosuid,nodev,noexec "$data" /data || return 1
+    [ "$state" = ready ] || record ready || ewarn "cannot record that the data partition is ready"
 }
 
 start_partition() {

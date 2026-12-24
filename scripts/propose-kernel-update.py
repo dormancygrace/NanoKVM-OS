@@ -105,10 +105,14 @@ def prepare(root=ROOT):
     # The saved config and qualified output hashes still need a real rebuild.
     for path in sorted(root.glob('soc/*/kernel/config')):
         config = path.read_text()
-        arch = re.search(r'^# Linux/(\w+) ', config, re.MULTILINE)[1]
+        name = str(path.relative_to(root))
+        headers = re.findall(r'^# Linux/(\w+) ', config, re.MULTILINE)
+        if len(headers) != 1:
+            raise ValueError('Expected a single Linux configuration header in ' + name)
+        arch = headers[0]
         header = f'# Linux/{arch} {kernel_version(current)} Kernel Configuration'
-        files[str(path.relative_to(root))] = replace_once(
-            config, '^' + re.escape(header) + '$', f'# Linux/{arch} {kernel_version(latest)} Kernel Configuration')
+        files[name] = replace_once(config, '^' + re.escape(header) + '$',
+                                   f'# Linux/{arch} {kernel_version(latest)} Kernel Configuration')
     name = 'soc/sg2002/kernel/config'
     files[name] = replace_once(files[name], r'^CONFIG_LOCALVERSION="-nanokvm-os-r[0-9]+"$',
                               'CONFIG_LOCALVERSION="-nanokvm-os-r0"')

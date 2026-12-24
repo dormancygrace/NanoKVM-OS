@@ -63,6 +63,10 @@ typedef int (*kvmv_video_sink)(uintptr_t context, const uint8_t *data,
 // v3 adds the H.264 profile; a distinct symbol rejects the old calling convention.
 int kvmv_read_video_sink_v3(uint16_t width, uint16_t height, uint8_t codec, uint8_t h264_profile,
     uint16_t bitrate, uint8_t fps, kvmv_video_sink sink, uintptr_t context);
+// What the picture of the last successful kvmv_read_video_sink_v3 took, in
+// microseconds: from its capture to the encoder, and in the encoder until its
+// stream was taken; -1 when unknown. For the thread that reads the video.
+void kvmv_video_times(int32_t *capture_us, int32_t *encode_us);
 
 #ifdef __cplusplus
 void kvmv_init(uint8_t _debug_info_en = 0);

@@ -136,7 +136,24 @@
     "encoderUnsupported": "V tomto režimu není zvolený kodek tímto prohlížečem podporován.",
     "activeEncoderUnsupported": "{{codec}} je využíván jiným prohlížečem, což znamená, že tento prohlížeč nemůže přehrávat ve zvoleném režimu. Zkuste jiný videorežim nebo kompatibilní prohlížeč.",
     "encoderStateFailed": "Nebylo možné načíst nastavení aktivního proudu. Zkuste se znovu připojit.",
-    "mjpegFallback": "MJPEG není k dispozici když je HDMI vstup 3840 × 2160, takže je namísto toho zobrazen proud videa."
+    "mjpegFallback": "MJPEG není k dispozici když je HDMI vstup 3840 × 2160, takže je namísto toho zobrazen proud videa.",
+    "delay": {
+      "title": "Zpoždění po krocích",
+      "on": "Zobrazeno",
+      "off": "Skryto",
+      "capture": "Snímání",
+      "encode": "Kódování",
+      "network": "Síť",
+      "decode": "Dekódování",
+      "display": "Buffer a zobrazení",
+      "total": "Celkem",
+      "totalPartial": "Celkem z naměřeného",
+      "ms": "{{value}} ms",
+      "sent": "odesláno {{value}} sn./s",
+      "shown": "zobrazeno {{value}} sn./s",
+      "rtt": "tam a zpět {{value}}",
+      "loss": "ztráty {{value}} %"
+    }
   },
   "keyboard": {
     "ctrlAltDel": {
@@ -668,6 +685,40 @@
         "state": "Stav",
         "noValues": "UPS zatím neodpovídá.",
         "allValues": "Všechny hodnoty"
+      },
+      "vnc": {
+        "description": "Obraz, klávesnice a myš počítače v programu VNC, bez prohlížeče: TigerVNC a další, které se přihlašují přes TLS (VeNCrypt X509Plain) a znají Tight JPEG nebo H.264.",
+        "enable": "Server VNC",
+        "enableHint": "Počítač ovládá každý, kdo má heslo.",
+        "port": "Port",
+        "portHint": "TCP. Programy VNC používají 5900, pokud jim nezadáte jiný port.",
+        "save": "Uložit",
+        "layout": "Rozložení klávesnice počítače",
+        "layoutHint": "Pro programy, které posílají znaky místo kláves. TigerVNC posílá klávesy a na tomto nastavení u něj nezáleží.",
+        "connect": "Připojení",
+        "address": "Adresa",
+        "username": "Uživatelské jméno",
+        "password": "Heslo",
+        "copyAddress": "Kopírovat adresu",
+        "copyUsername": "Kopírovat jméno",
+        "copyPassword": "Kopírovat heslo",
+        "copied": "Zkopírováno",
+        "show": "Zobrazit heslo",
+        "hide": "Skrýt heslo",
+        "connectHint": "S vlastním certifikátem zařízení se program jednou zeptá, zda mu důvěřovat. Je-li v Nastavení > Video zvoleno H.264, dostane program, který ho zná, přímo tento proud; ostatní dostávají obrázky JPEG.",
+        "newPassword": "Nové heslo",
+        "newPasswordConfirm": "Všichni připojení přes VNC budou odpojeni.",
+        "viewers": "Připojené programy",
+        "noViewers": "Nikdo není připojen.",
+        "controls": "Ovládá",
+        "watches": "Sleduje",
+        "noPicture": "Bez obrazu",
+        "controlHint": "Program VNC dostane klávesnici a myš, dokud počítač neovládá žádná stránka tohoto rozhraní. Tlačítko ovládání na vzdálené obrazovce je vezme zpět.",
+        "problem": {
+          "encryption": "{{address}} odešel bez přihlášení: jeho program nezná šifrované přihlášení (VeNCrypt X509Plain). Použijte jiný program, například TigerVNC.",
+          "encoding": "{{address}} byl odpojen: jeho program nepřijímá obrázky Tight JPEG ani H.264, nebo ne v plných barvách. Patří k nim Sdílení obrazovky v macOS.",
+          "resize": "{{address}} byl odpojen: obraz změnil velikost a program to neumí. Může se připojit znovu."
+        }
       }
     },
     "shutdown": {
@@ -3449,7 +3500,8 @@
       "places": "Pozice",
       "placesHint": "Klepnutím na pozici můžete blok upravit nebo přidat. V náhledu můžete bloky přesouvat tažením.",
       "refreshStill": "Obnovit snímek"
-    }
+    },
+    "codecAsVideoHint": "Tento prohlížeč přehrává H.265 přes Direct jako běžné video, což přidává malé zpoždění. H.264, nebo H.265 přes WebRTC, pokud ho prohlížeč umí, reaguje rychleji."
   },
   "overview": {
     "title": "Přehled",
@@ -3893,5 +3945,8 @@
         "unreadable": "Soubor se v tomto prohlížeči nepodařilo přečíst."
       }
     }
+  },
+  "firewall": {
+    "services": {}
   }
 }

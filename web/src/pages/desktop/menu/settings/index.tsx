@@ -168,6 +168,9 @@ const RecorderPage = lazyPage(() =>
 const RtspPage = lazyPage(() =>
   import('./services/rtsp.tsx').then((module) => ({ default: module.RtspPage }))
 );
+const VncPage = lazyPage(() =>
+  import('./services/vnc.tsx').then((module) => ({ default: module.VncPage }))
+);
 const VPNList = lazyPage(() =>
   import('./vpn/list').then((module) => ({ default: module.VPNList }))
 );
@@ -473,6 +476,7 @@ export const Settings = ({
         ),
         'services-rtsp': <RtspPage />,
         'computer-agent': <ComputerAgentPage />,
+        'services-vnc': <VncPage />,
         'services-notifications': <Notifications />,
         'services-schedule': <ScheduledTasks />,
         'services-lldp': <LldpPage />,

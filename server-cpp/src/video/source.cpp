@@ -81,7 +81,8 @@ int lag_viewers()
 {
 	for (auto &s : subscribers)
 		if (!s.subscriber->reports_lag()) return 0;
-	return hdmi::viewers_of("direct") + hdmi::viewers_of("rtsp") + hdmi::viewers_of("webrtc");
+	return hdmi::viewers_of("direct") + hdmi::viewers_of("rtsp") + hdmi::viewers_of("webrtc") +
+	       hdmi::viewers_of("vnc");
 }
 
 // The encoder module takes a new bit rate at a requested IDR (osdrv 0030). Until a reboot after an update the old
@@ -179,8 +180,33 @@ void write_value(const char *path, std::int64_t value)
 	}
 }
 
+// The sum of one stage's times over the pictures of a second.
+struct StageSum {
+	std::int64_t us = 0;
+	int count = 0;
+	void add(int value)
+	{
+		if (value < 0) return;
+		us += value;
+		count++;
+	}
+	std::optional<double> take()
+	{
+		std::optional<double> mean;
+		if (count) mean = static_cast<double>(us) / count / 1000;
+		*this = {};
+		return mean;
+	}
+};
+StageSum capture_sum, encode_sum;
+std::optional<StreamTiming> timing;
+
 void count_rates()
 {
+	timing.reset();
+	if (frame_count)
+		timing = StreamTiming{capture_sum.take(), encode_sum.take(), static_cast<int>(frame_count),
+		                      static_cast<int>(byte_count * 8 / 1000)};
 	std::int64_t video = video_frames.add(frame_count);
 	std::int64_t mjpeg = mjpeg_frames.add(mjpeg_count);
 	mjpeg_count = 0;
@@ -345,6 +371,8 @@ void publish(Frame frame)
 	if (frame.result >= 0) {
 		frame_count++;
 		byte_count += static_cast<std::int64_t>(frame.size);
+		capture_sum.add(frame.capture_us);
+		encode_sum.add(frame.encode_us);
 		if (!counting) {
 			counting = true;
 			loop::after(std::chrono::seconds(1), count_rates);
@@ -417,6 +445,14 @@ void unsubscribe(Subscriber *subscriber)
 {
 	std::erase_if(subscribers, [subscriber](const Subscription &s) { return s.subscriber == subscriber; });
 	if (subscribers.empty()) stop_session();
+}
+
+std::optional<StreamTiming> stream_timing() { return session ? timing : std::nullopt; }
+
+std::optional<std::int64_t> stream_clock()
+{
+	if (!session) return std::nullopt;
+	return std::chrono::duration_cast<std::chrono::microseconds>(Clock::now() - session->started).count();
 }
 
 std::optional<Codec> effective_selected_codec() { return effective_selection(); }

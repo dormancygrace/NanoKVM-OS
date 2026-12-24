@@ -62,6 +62,17 @@ std::optional<Codec> running_codec();
 // An explicit selection (saved by the caller); a running session at another codec ends.
 void select_codec(Codec codec);
 
+// The stream over the last second: how long its pictures took in the device on average, and how many there were.
+struct StreamTiming {
+	std::optional<double> capture_ms;  // from the capture of a picture until the encoder has it
+	std::optional<double> encode_ms;   // in the encoder
+	int fps = 0, kbps = 0;
+};
+// nullopt while nobody watches. Loop thread.
+std::optional<StreamTiming> stream_timing();
+// Microseconds on the clock of Frame::timestamp; nullopt without a stream. Loop thread.
+std::optional<std::int64_t> stream_clock();
+
 // Coalesced key frame request of any viewer.
 void request_keyframe();
 

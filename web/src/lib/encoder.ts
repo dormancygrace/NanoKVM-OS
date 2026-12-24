@@ -3,7 +3,11 @@ type EncoderCodec = 'h264' | 'h265';
 
 const CODEC_KEY = 'nano-kvm-video-codec';
 let effectiveCodec: EncoderCodec | undefined;
-let directH265Support: Promise<boolean> | undefined;
+// How this browser plays H.265 over Direct: with WebCodecs, or as ordinary video
+// through Media Source Extensions, naming the MP4 sample entry it takes.
+export type DirectH265Player = 'webcodecs' | 'hvc1' | 'hev1';
+let directH265: Promise<DirectH265Player | null> | undefined;
+let knownDirectH265: DirectH265Player | null = null;
 
 // The encoder emits Annex-B H.264 Main with constraint_set1 and H.265 Main Level 5.0.
 // The H.264 level here is nominal. The decoder reads the level from the SPS, which depends
@@ -27,10 +31,15 @@ export function getEncoderCodec(): EncoderCodec {
 
 // The codec of the device's stream, for the pages that show it without a player: what the device
 // says (its selection or the running stream), else what this browser would ask for.
-export function shownEncoderCodec(device?: string, h265Supported = true): EncoderCodec {
+export function shownEncoderCodec(
+  device?: string,
+  h265Supported = true,
+  direct = false
+): EncoderCodec {
   if (device === 'h264' || device === 'h265') return device;
   if (effectiveCodec) return effectiveCodec;
-  return h265Supported ? (getStoredCodec() ?? 'h265') : 'h264';
+  if (!h265Supported) return 'h264';
+  return getStoredCodec() ?? (direct && playsDirectH265AsVideo() ? 'h264' : 'h265');
 }
 
 // Resolve before mounting the video player and codec menu. Automatic fallback
@@ -52,8 +61,12 @@ export async function initializeEncoderCodec(
     }
     return activeCodec;
   }
-  const requested = getStoredCodec() ?? 'h265';
-  const supported = await isEncoderCodecSupported(transport, requested);
+  const stored = getStoredCodec();
+  const requested = stored ?? 'h265';
+  let supported = await isEncoderCodecSupported(transport, requested);
+  // Media Source Extensions buffer more than WebCodecs. When nobody chose
+  // H.265, H.264 with its lower delay is the better pick there.
+  if (!stored && transport === 'direct' && playsDirectH265AsVideo()) supported = false;
   effectiveCodec = supported ? requested : 'h264';
   return effectiveCodec;
 }
@@ -73,11 +86,33 @@ export async function isEncoderCodecSupported(
 ): Promise<boolean> {
   if (codec === 'h264') return true;
 
-  return transport === 'direct' ? supportsDirectH265() : supportsWebRTCH265();
+  return transport === 'direct' ? (await findDirectH265()) !== null : supportsWebRTCH265();
 }
 
-function supportsDirectH265(): Promise<boolean> {
-  return (directH265Support ??= probeDirectH265());
+function findDirectH265() {
+  return (directH265 ??= probeDirectH265().then((webcodecs) => {
+    knownDirectH265 = webcodecs ? 'webcodecs' : mediaSourceH265();
+    return knownDirectH265;
+  }));
+}
+
+// null until isEncoderCodecSupported('direct', 'h265') answered, and for a
+// browser that cannot play it.
+export function directH265Player() {
+  return knownDirectH265;
+}
+
+export function playsDirectH265AsVideo() {
+  return knownDirectH265 === 'hvc1' || knownDirectH265 === 'hev1';
+}
+
+function mediaSourceH265(): 'hvc1' | 'hev1' | null {
+  if (typeof window.MediaSource?.isTypeSupported !== 'function') return null;
+  for (const entry of ['hvc1', 'hev1'] as const) {
+    if (MediaSource.isTypeSupported(`video/mp4; codecs="${entry}${DIRECT_H265_CODEC.slice(4)}"`))
+      return entry;
+  }
+  return null;
 }
 
 async function probeDirectH265() {

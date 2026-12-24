@@ -38,7 +38,7 @@ The settings have seven groups:
 - **Computer**: Video, Sound, Keyboard and mouse, USB, Power, KVM switch,
   Clipboard and files, Computer sensors;
 - **Network**: General, Wi-Fi, Ethernet, Bluetooth, Firewall, VPN;
-- **Remote access**: Redfish and IPMI, RustDesk, RTSP, WebRTC;
+- **Remote access**: Redfish and IPMI, RustDesk, RTSP, VNC, WebRTC;
 - **Monitoring and tasks**: UPS, SNMP, LLDP, Notifications, Scheduled tasks;
 - **System**: Device, Users and security, Date and time, Updates and
   packages, Backup and reset, Diagnostics;

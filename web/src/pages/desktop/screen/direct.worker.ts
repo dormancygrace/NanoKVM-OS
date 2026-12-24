@@ -3,10 +3,12 @@ import Queue from 'yocto-queue';
 import { ConnectRecovery, RECOVERY_RECONNECT_DELAY } from '@/lib/connect-recovery.ts';
 import { DIRECT_H264_CODEC, DIRECT_H265_CODEC } from '@/lib/encoder.ts';
 
+import { DelayMeter } from './delay-meter.ts';
 import { DirectMetrics } from './direct-metrics.ts';
 import { DirectOutput } from './direct-output';
 import { DirectPlayout } from './direct-playout.ts';
 import type { TargetSize } from './display-size';
+import { H265Muxer } from './h265-mp4.ts';
 import type { Settings, Status } from './render-policy';
 import { probeTimeout } from './stall-check.ts';
 import { fullVisibleRect, h265PictureSize } from './visible-rect.ts';
@@ -17,6 +19,13 @@ let output: DirectOutput | undefined;
 let rendering: boolean = false;
 let flushScheduled: boolean = false;
 let decoder: VideoDecoder | null = null;
+// Set when the page plays the stream itself (h265-mse.tsx): the pictures go to
+// it as MP4 fragments, and no decoder and no canvas are used here.
+let mse: {
+  sampleEntry: 'hvc1' | 'hev1';
+  muxer: H265Muxer | null;
+  pending: { timestamp: number; key: boolean }[];
+} | null = null;
 let streamUrl: string | null = null;
 let socket: WebSocket | null = null;
 let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
@@ -43,6 +52,9 @@ let pictureSize: { width: number; height: number } | null = null;
 let renderMode: 'immediate' | 'vsync' | 'paced' = 'paced';
 let playout = new DirectPlayout<VideoFrame>();
 let metrics: DirectMetrics | null = null;
+// Measures while the page shows the delay (delay-meter.ts).
+let delay: DelayMeter | null = null;
+let delayTimer: ReturnType<typeof setInterval> | null = null;
 let animationRequest: number | null = null;
 let reportTimer: ReturnType<typeof setInterval> | null = null;
 let paintSerial = 0;
@@ -63,6 +75,9 @@ const streamResyncMessage = 3;
 const keyframeRequestMessage = 4;
 // The server's first message on a socket: [5][instance ID, uint32 LE].
 const instanceMessage = 5;
+// Page to server: [6][number, uint64 LE]; back: the same nine bytes and the
+// clock of the frames' timestamps, uint64 LE. Older servers ignore it.
+const clockMessage = 6;
 // ACKs go out as soon as a frame is handed to the decoder, so the window only
 // has to cover the round trip. They are withheld from decoderHighWatermark
 // queued chunks until the queue falls to decoderLowWatermark. Keep
@@ -79,8 +94,24 @@ const frameChannel = new MessageChannel();
 type WorkerMessage = {
   settings?: Settings;
   display?: TargetSize;
-  type: 'resize' | 'renderer' | 'video' | 'stop' | 'screenshot' | 'record' | 'keyframe' | 'check';
+  type:
+    | 'resize'
+    | 'renderer'
+    | 'video'
+    | 'stop'
+    | 'screenshot'
+    | 'record'
+    | 'keyframe'
+    | 'check'
+    | 'delay'
+    | 'mse'
+    | 'mse-buffered'
+    | 'mse-restart'
+    | 'mse-keyframe';
   record?: boolean;
+  shown?: boolean;
+  sampleEntry?: 'hvc1' | 'hev1';
+  timestamp?: number;
   requestId?: number;
   codec?: 'h264' | 'h265';
   canvas?: OffscreenCanvas;
@@ -169,6 +200,25 @@ self.onmessage = (event: MessageEvent<WorkerMessage>) => {
       connect();
       break;
     }
+    case 'mse':
+      if (!url || !event.data.sampleEntry) return;
+      codec = 'h265';
+      mse = { sampleEntry: event.data.sampleEntry, muxer: null, pending: [] };
+      streamUrl = url;
+      stopped = false;
+      connect();
+      break;
+    case 'mse-buffered':
+      pictureBuffered(event.data.timestamp ?? 0);
+      break;
+    case 'mse-restart':
+      // The page plays from a new buffer: from the next key frame on.
+      resetDecoder();
+      requestStreamResync();
+      break;
+    case 'mse-keyframe':
+      requestKeyframe();
+      break;
     case 'renderer':
       if (event.data.settings) output?.configure(event.data.settings);
       break;
@@ -187,6 +237,7 @@ self.onmessage = (event: MessageEvent<WorkerMessage>) => {
       animationRequest = null;
       if (reportTimer !== null) clearInterval(reportTimer);
       reportTimer = null;
+      measureDelay(false);
       break;
     case 'screenshot':
       void captureScreenshot(event.data.requestId);
@@ -201,8 +252,51 @@ self.onmessage = (event: MessageEvent<WorkerMessage>) => {
     case 'check':
       checkSocket();
       break;
+    case 'delay':
+      measureDelay(event.data.shown === true);
+      break;
   }
 };
+
+function measureDelay(shown: boolean) {
+  if (delayTimer !== null) clearInterval(delayTimer);
+  delayTimer = null;
+  delay = null;
+  if (!shown || stopped) return;
+  delay = new DelayMeter(performance.now());
+  requestClock();
+  delayTimer = setInterval(() => {
+    if (!delay) return;
+    self.postMessage({ type: 'delay', delay: delay.take(performance.now()) });
+    requestClock();
+  }, 1000);
+}
+
+function requestClock() {
+  const currentSocket = socket;
+  if (!currentSocket || currentSocket.readyState !== WebSocket.OPEN) return;
+  const message = new ArrayBuffer(9);
+  const view = new DataView(message);
+  view.setUint8(0, clockMessage);
+  view.setBigUint64(1, BigInt(Math.round(performance.now() * 1000)), true);
+  try {
+    currentSocket.send(message);
+  } catch {
+    currentSocket.close();
+  }
+}
+
+function readClock(message: ArrayBuffer): boolean {
+  if (message.byteLength !== 17) return false;
+  const view = new DataView(message);
+  if (view.getUint8(0) !== clockMessage) return false;
+  delay?.answer(
+    Number(view.getBigUint64(1, true)) / 1000,
+    Number(view.getBigUint64(9, true)),
+    performance.now()
+  );
+  return true;
+}
 
 async function captureScreenshot(requestId?: number) {
   if (!requestId) return;
@@ -254,6 +348,10 @@ function connect() {
       pendingAckTimestamp = null;
       clearAcks();
       decodeBackpressured = false;
+      if (delay) {
+        delay.reset();
+        requestClock();
+      }
     };
 
     nextSocket.onmessage = (event) => {
@@ -263,7 +361,7 @@ function connect() {
 
       const instance = readInstance(event.data);
       if (instance !== null) serverInstance = instance;
-      else handleWsMessage(event.data);
+      else if (!readClock(event.data)) handleWsMessage(event.data);
     };
 
     nextSocket.onerror = () => {
@@ -395,10 +493,16 @@ function handleWsMessage(message: ArrayBuffer) {
     const isKeyFrame = view.getUint8(0) === 1;
     const timestamp = Number(view.getBigUint64(1, true));
     metrics?.receive(timestamp);
+    delay?.received(timestamp, performance.now());
     metrics?.event('source', timestamp / 1000);
     metrics?.count('receivedBytes', message.byteLength);
     if (isKeyFrame) metrics?.event('keyframes');
     const data = new Uint8Array(message, 9);
+
+    if (mse) {
+      muxPicture(mse, isKeyFrame, timestamp, data);
+      return;
+    }
 
     // TCP already applies transport backpressure. Bound local decode work too:
     // a slow decoder must rejoin at an IDR, never accumulate a stale movie.
@@ -444,6 +548,51 @@ function handleWsMessage(message: ArrayBuffer) {
     }
   } catch (error) {
     console.error('Error processing WebSocket message in worker:', error);
+  }
+}
+
+// As with a decoder: the page answers for every picture that its buffer took,
+// and a page that does not keep up starts again at a key frame.
+function muxPicture(
+  target: NonNullable<typeof mse>,
+  isKeyFrame: boolean,
+  timestamp: number,
+  data: Uint8Array
+) {
+  if (target.pending.length >= maxPendingDecodes) {
+    resetDecoder();
+    requestStreamResync();
+    return;
+  }
+  if (!target.muxer) {
+    if (!isKeyFrame) {
+      requestStreamResync();
+      return;
+    }
+    target.muxer = new H265Muxer(target.sampleEntry);
+    self.postMessage({ type: 'mse-start' });
+  }
+  const picture = target.muxer.push(isKeyFrame, timestamp, data);
+  if (!picture) {
+    requestStreamResync();
+    return;
+  }
+  resyncRequested = false;
+  if (picture.init) {
+    reportedFrameWidth = picture.init.width;
+    reportedFrameHeight = picture.init.height;
+  }
+  if (recording) postRecordedFrame(isKeyFrame, timestamp, data);
+  target.pending.push({ timestamp, key: isKeyFrame });
+  const transfer = [picture.data.buffer as ArrayBuffer];
+  if (picture.init) transfer.push(picture.init.data.buffer as ArrayBuffer);
+  self.postMessage({ type: 'mse-picture', timestamp, picture }, { transfer });
+}
+
+function pictureBuffered(timestamp: number) {
+  while (mse?.pending.length && mse.pending[0].timestamp <= timestamp) {
+    const picture = mse.pending.shift()!;
+    acknowledgeFrame(picture.timestamp, picture.key);
   }
 }
 
@@ -520,6 +669,7 @@ function handleDecodedFrame(source: VideoDecoder | null, frame: VideoFrame) {
   }
 
   metrics?.decode(frame.timestamp);
+  delay?.decoded(frame.timestamp, performance.now());
   if (renderMode !== 'immediate') {
     playout.push(frame, performance.now());
     return;
@@ -662,6 +812,7 @@ function renderFrame(decoded: VideoFrame) {
     paintSerial++;
     paintedTimestamp = frame.timestamp;
     metrics?.paint(frame.timestamp);
+    delay?.shown(frame.timestamp, performance.now());
 
     if (reportedFrameWidth !== frame.displayWidth || reportedFrameHeight !== frame.displayHeight) {
       reportedFrameWidth = frame.displayWidth;
@@ -690,6 +841,10 @@ function resetDecoder() {
   }
 
   decoder = null;
+  if (mse) {
+    mse.muxer = null;
+    mse.pending = [];
+  }
   pictureSize = null;
   pendingAckTimestamp = null;
   clearAcks();

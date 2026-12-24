@@ -62,6 +62,9 @@ int mmf_vi_frame_pop_own(int ch, int *len, int *width, int *height, int *format)
 // released it).
 // Same thread as pop_own: true only while that exact frame lease survives.
 int mmf_vi_frame_leased(int ch);
+// Microseconds since the leased frame was captured (its capture timestamp),
+// or -1 when that is unknown.
+int mmf_vi_frame_age_us(int ch);
 void mmf_jpg_hold(void);
 void mmf_jpg_unhold(void);
 void mmf_vi_frame_free(int ch);

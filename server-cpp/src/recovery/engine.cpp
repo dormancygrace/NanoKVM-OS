@@ -573,7 +573,10 @@ Error boot()
 	Engine e = live();
 	// Before the first start with the directory, and without it, live() does not see where it belongs.
 	if (struct stat st{}; ::lstat("/media/stock/nkos/state", &st) == 0 && S_ISDIR(st.st_mode)) {
-		if (auto err = e.store == "etc/nkos" ? e.layout(true) : Error(); !err.empty()) return err;
+		// The mount point: a package update leaves it at the earlier name.
+		Engine image = e;
+		image.store = "etc/nkos";
+		if (auto err = image.layout(true); !err.empty()) return err;
 		if (auto err = osupdate::files::mkdir_all("/media/stock/nkos/state/etc", 0755); !err.empty()) return err;
 		e.store = "media/stock/nkos/state/etc/nkos";
 	}

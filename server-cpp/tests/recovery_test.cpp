@@ -113,6 +113,14 @@ void test_layout_and_copies()
 	stdfs::remove(root + "/boot/hostname");
 	CHECK(e.sync().empty() && get("etc/nkos/system/boot/hostname") == "desk\n");
 
+	// The mount point of the settings after a package update: a link to the former directory until the next start.
+	Engine image = e;
+	image.root = root + "/image";
+	put("image/etc/kvm/cron/crontabs/root", "image\n");
+	stdfs::create_directory_symlink("kvm", image.root + "/etc/nkos");
+	CHECK(image.layout(true).empty() && !stdfs::is_symlink(image.root + "/etc/nkos") && stdfs::read_symlink(image.root + "/etc/kvm") == "nkos");
+	CHECK(get("image/etc/nkos/cron/crontabs/root") == "image\n");
+
 	// A new system image that kept the directory takes everything from it.
 	stdfs::remove_all(root + "/var/lib/nanokvm-recovery");
 	put("etc/hostname", "image\n");

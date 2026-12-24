@@ -1411,7 +1411,9 @@
         "space": "This update cannot be undone: that takes at least 30% of free space on the system partition.",
         "watchdog": "This update cannot be undone: the hardware watchdog is not available.",
         "setting": "Install updates on trial",
-        "settingDescription": "An installed update has to be kept within 15 minutes. Otherwise the device restarts and returns to the previous version, also when the update made it unreachable."
+        "settingDescription": "An installed update has to be kept within 15 minutes. Otherwise the device restarts and returns to the previous version, also when the update made it unreachable.",
+        "kernelFailed": "Kernel {{version}} did not work",
+        "kernelFailedDescription": "The device runs the previous kernel: the new one did not start, or the web interface or the network did not come up on it. The next kernel update is tried again."
       }
     },
     "memory": {

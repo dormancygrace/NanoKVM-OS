@@ -125,7 +125,10 @@ collect_crash() {
         return 1
     fi
     rm -f "$@"
-    ewarn "The kernel crashed before this boot; its log is in $crash"
+    case $reason in
+        watchdog) ewarn "The watchdog reset the device before this boot; the kernel log is in $crash" ;;
+        *) ewarn "The kernel crashed before this boot; its log is in $crash" ;;
+    esac
     find "$crashes" -mindepth 1 -maxdepth 1 -type d -name '[0-9]*-*' | sed 's|.*/||' |
         sort -rn | tail -n +6 | while read -r old; do rm -rf "${crashes:?}/$old"; done
 }

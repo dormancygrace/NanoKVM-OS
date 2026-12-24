@@ -110,9 +110,17 @@ written, and `boot.sd` boots.
 
 Whoever arms a trial writes `boot.once` completely, then creates
 `boot.arm`, and removes `boot.once` from Linux afterwards; without
-`boot.arm` a leftover `boot.once` is never booted. Nothing in NanoKVM OS
-writes these files yet. A kernel that hangs before `/init` without panicking
-still needs a power cycle: the bootloader does not arm the watchdog.
+`boot.arm` a leftover `boot.once` is never booted.
+
+A kernel update that was kept (docs/UPDATES.md) is tried this way when its
+release differs from the running one. `activate-kernel once` writes the files.
+On the boot that follows, `nkos-safe-update` waits until the server listens and
+the default route is back, then installs the image as `boot.sd`. If that does
+not happen within 5 minutes, it reboots into the previous kernel. A power loss
+during the check is not held against the kernel: it is tried once more.
+
+A kernel that hangs before `/init` without panicking still needs a power
+cycle: the bootloader does not arm the watchdog.
 
 ## What the ROM does
 

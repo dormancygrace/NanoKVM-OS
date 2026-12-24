@@ -108,6 +108,10 @@ public:
 		std::function<void(std::uint32_t id, Placed)> files_placed = [](auto, auto) {};
 		// Somebody at the computer copied something.
 		std::function<void()> copied = [] {};
+		// What an open offer gives: from this byte, 0 when it is not the version that was asked for any more. Not for an
+		// archive, whose length nobody knows. version 0: it cannot go on after a break.
+		std::function<void(std::uint32_t id, std::uint64_t offset, std::uint64_t size, std::uint64_t version)> content_started =
+			[](auto, auto, auto, auto) {};
 		// The next bytes of an open offer; it gets more once content_taken returned them.
 		std::function<void(std::uint32_t id, std::string_view data)> content_data = [](auto, auto) {};
 		std::function<void(std::uint32_t id, bool whole)> content_ended = [](auto, auto) {};
@@ -165,8 +169,8 @@ public:
 	bool can_exchange() const { return exchange_ && settings_.clipboard; }
 	using Looked = std::function<void(Content)>;
 	void look(Looked done);
-	// Reads an offer from this byte. 0 when it cannot be read now.
-	std::uint32_t open_content(std::uint32_t offer, std::uint64_t offset);
+	// Reads an offer, from this byte if it still is this version. 0 when it cannot be read now.
+	std::uint32_t open_content(std::uint32_t offer, std::uint64_t offset, std::uint64_t version);
 	void content_taken(std::uint32_t id, std::size_t bytes);
 	void close_content(std::uint32_t id);
 
@@ -197,6 +201,11 @@ private:
 		ClipboardWrite write;
 	};
 
+	struct Reading {
+		std::size_t window = 0;  // bytes the computer may still send
+		std::uint64_t offset = 0;
+		bool started = false;
+	};
 	struct Looking {
 		Millis asked = 0;
 		Looked done;
@@ -239,7 +248,7 @@ private:
 	std::map<std::uint32_t, Terminal> terminals_;
 	std::map<std::uint32_t, Transfer> transfers_;
 	std::map<std::uint32_t, Looking> looks_;
-	std::map<std::uint32_t, std::size_t> contents_;  // bytes the computer may still send
+	std::map<std::uint32_t, Reading> contents_;
 };
 
 } // namespace nkos::usb::agent

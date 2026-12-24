@@ -47,6 +47,7 @@ struct Computer {
 	std::vector<std::pair<std::uint32_t, Placed>> placed;
 	int copied = 0;
 	std::string content;
+	std::optional<std::pair<std::uint64_t, std::uint64_t>> started;
 	std::optional<bool> content_whole;
 	std::int64_t now = 1000;
 	std::unique_ptr<Session> s;
@@ -62,6 +63,7 @@ struct Computer {
 		hooks.file_resumed = [this](std::uint32_t, std::uint64_t offset) { resumed = offset; };
 		hooks.files_placed = [this](std::uint32_t id, Placed p) { placed.emplace_back(id, p); };
 		hooks.copied = [this] { copied++; };
+		hooks.content_started = [this](std::uint32_t, std::uint64_t offset, std::uint64_t, std::uint64_t version) { started = {offset, version}; };
 		hooks.content_data = [this](std::uint32_t, std::string_view d) { content += d; };
 		hooks.content_ended = [this](std::uint32_t, bool whole) { content_whole = whole; };
 		hooks.sensors_report = [this](std::string_view json) { report = json; };
@@ -438,9 +440,11 @@ void copied()
 	c.now += 2000;
 	CHECK(c.s->tick(c.now) && seen.size() == 4 && seen.back().status == ClipboardStatus::failed);
 
-	auto stream = c.s->open_content(3, 100);
-	CHECK(c.next(0x4e03, 18) == num(stream, 4) + num(3, 4) + num(100, 8));
+	auto stream = c.s->open_content(3, 100, 7);
+	CHECK(c.next(0x4e03, 18) == num(stream, 4) + num(3, 4) + num(100, 8) + num(7, 8));
 	CHECK(c.next(0x4e03, 19) == num(stream, 4) + num(512 << 10, 4));
+	c.give(0x4e03, 7, num(stream, 4) + num(100, 8) + num(103, 8) + num(7, 8));
+	CHECK(c.started == std::pair(100ul, 7ul));
 	c.give(0x4e03, 5, num(stream, 4) + "abc");
 	CHECK(c.content == "abc" && !c.content_whole);
 	c.s->content_taken(stream, 3);
@@ -449,15 +453,34 @@ void copied()
 	CHECK(c.content_whole == true);
 
 	// Closed here: what was on its way is passed over. More than the window: the exchange is off.
-	stream = c.s->open_content(3, 0);
+	stream = c.s->open_content(3, 0, 0);
 	c.sent.clear();
 	c.s->close_content(stream);
 	CHECK(c.next(0x4e03, 20) == num(stream, 4));
 	CHECK(c.give(0x4e03, 5, num(stream, 4) + "late") && c.content == "abc" && c.s->can_exchange());
-	stream = c.s->open_content(3, 0);
+	stream = c.s->open_content(3, 0, 0);
 	c.content_whole.reset();
 	for (int i = 0; i < 9; i++) c.give(0x4e03, 5, num(stream, 4) + std::string(60 << 10, 'x'));
 	CHECK(!c.s->can_exchange() && c.content_whole == false && !c.s->over());
+}
+
+// The number of a request is bytes, whatever text comes after it.
+void many_looks()
+{
+	Computer c;
+	c.open();
+	c.give(0, 6, exchange_info);
+	int seen = 0;
+	for (int i = 0; i < 300; i++) {
+		c.s->look([&](Content content) { seen += content.text == "abc"; });
+		c.give(0x4e03, 2, c.next(0x4e03, 16) + R"({"status":0,"kind":"text","size":3,"truncated":false,"text":"abc"})");
+	}
+	CHECK(seen == 300 && c.s->can_exchange());
+
+	// Neither another start than the one asked for nor a second one.
+	auto stream = c.s->open_content(3, 100, 7);
+	c.give(0x4e03, 7, num(stream, 4) + num(50, 8) + num(103, 8) + num(7, 8));
+	CHECK(!c.s->can_exchange() && !c.started);
 }
 
 } // namespace
@@ -473,5 +496,6 @@ int main()
 	removal();
 	batches();
 	copied();
+	many_looks();
 	return finish("agent_session_test");
 }

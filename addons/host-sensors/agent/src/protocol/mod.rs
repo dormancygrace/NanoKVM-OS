@@ -93,6 +93,7 @@ const EXCHANGE_RESUME: u16 = 3;
 const EXCHANGE_PLACED: u16 = 4;
 const EXCHANGE_DATA: u16 = 5;
 const EXCHANGE_END: u16 = 6;
+const EXCHANGE_START: u16 = 7;
 /// From the KVM.
 const EXCHANGE_LOOK: u16 = 16;
 const EXCHANGE_BATCH: u16 = 17;
@@ -359,6 +360,15 @@ pub enum ExchangeReply {
         batch: u32,
         status: Placed,
     },
+    /// Comes before the data of a stream whose length is known: it starts at
+    /// `offset`, or at 0 when what was read before is of another version.
+    /// `version` is 0 for a file that may still be changing.
+    Start {
+        stream: u32,
+        offset: u64,
+        size: u64,
+        version: u64,
+    },
     Data {
         stream: u32,
         data: Vec<u8>,
@@ -375,11 +385,12 @@ pub enum ExchangeRequest {
     Look {
         request_id: u32,
     },
-    /// Sends what an answer offered, from `offset`.
+    /// Sends what an answer offered, from `offset` if it still is `version`.
     Open {
         stream: u32,
         offer: u32,
         offset: u64,
+        version: u64,
     },
     /// The browser took this many bytes, or offers the first ones.
     Credit {

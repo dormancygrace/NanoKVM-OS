@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { clipboardBytes } from '../src/lib/computer-agent.ts';
-import { sendFiles } from '../src/lib/computer-files.ts';
+import { sameFiles, sendFiles } from '../src/lib/computer-files.ts';
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 5));
 
@@ -184,6 +184,18 @@ test('the page is told why nothing is put into its clipboard', () => {
   cancelled.cancel();
   assert.deepEqual(JSON.parse(cancelled.socket.sent.at(-1)), { cancel: true });
   assert.equal(cancelled.last().files[0].state, 'cancelled');
+});
+
+test('files are the same only with the same content', async () => {
+  const file = (content, name = 'a.txt') => new File([content], name, { lastModified: 5 });
+  assert.equal(await sameFiles([file('AAAA')], [file('AAAA')]), true);
+  assert.equal(await sameFiles([file('AAAA')], [file('BBBB')]), false);
+  assert.equal(await sameFiles([file('AAAA')], [file('AAAA', 'b.txt')]), false);
+  assert.equal(await sameFiles([file('AAAA')], [file('AAAA'), file('AAAA')]), false);
+  const gone = Object.assign(file('AAAA'), {
+    slice: () => ({ arrayBuffer: () => Promise.reject(new Error('changed on the disk')) })
+  });
+  assert.equal(await sameFiles([gone], [file('AAAA')]), false);
 });
 
 test('clipboard text is measured in bytes', () => {

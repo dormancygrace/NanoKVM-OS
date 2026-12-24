@@ -159,6 +159,18 @@ fn exchange_reply(reply: &ExchangeReply) -> io::Result<Message> {
             payload.push(*status as u8);
             EXCHANGE_PLACED
         }
+        ExchangeReply::Start {
+            stream,
+            offset,
+            size,
+            version,
+        } => {
+            payload.extend_from_slice(&stream.to_le_bytes());
+            for number in [offset, size, version] {
+                payload.extend_from_slice(&number.to_le_bytes());
+            }
+            EXCHANGE_START
+        }
         ExchangeReply::Data { stream, data } => {
             payload.reserve_exact(4 + data.len());
             payload.extend_from_slice(&stream.to_le_bytes());
@@ -205,6 +217,7 @@ fn exchange_request(kind: u16, payload: &[u8]) -> io::Result<Option<ControlRecor
             stream: fields.u32()?,
             offer: fields.u32()?,
             offset: fields.u64()?,
+            version: fields.u64()?,
         },
         EXCHANGE_CREDIT => ExchangeRequest::Credit {
             stream: fields.u32()?,
@@ -752,12 +765,14 @@ mod tests {
         let mut open = 1_u32.to_le_bytes().to_vec();
         open.extend_from_slice(&2_u32.to_le_bytes());
         open.extend_from_slice(&(5_u64 << 32).to_le_bytes());
+        open.extend_from_slice(&9_u64.to_le_bytes());
         assert_eq!(
             exchange(EXCHANGE_OPEN, &open).unwrap(),
             Some(ControlRecord::Exchange(ExchangeRequest::Open {
                 stream: 1,
                 offer: 2,
                 offset: 5 << 32,
+                version: 9,
             }))
         );
         assert!(exchange(EXCHANGE_OPEN, &open[1..]).is_err());

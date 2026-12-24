@@ -40,6 +40,32 @@ export type TransferSource = {
   slice(start: number, end: number): { arrayBuffer(): Promise<ArrayBuffer> };
 };
 
+const compareBytes = 4 * 1024 * 1024;
+
+// Whether both lists are the same files with the same content. Names, sizes
+// and times are not enough: files from two folders can share them all.
+export async function sameFiles(a: readonly File[], b: readonly File[]): Promise<boolean> {
+  const described = (files: readonly File[]) =>
+    JSON.stringify(files.map((file) => [file.name, file.size, file.lastModified]));
+  if (described(a) !== described(b)) return false;
+  try {
+    for (const [index, file] of a.entries()) {
+      for (let start = 0; start < file.size; start += compareBytes) {
+        const [one, other] = await Promise.all(
+          [file, b[index]].map((from) => from.slice(start, start + compareBytes).arrayBuffer())
+        );
+        const bytes = new Uint8Array(other);
+        if (one.byteLength !== bytes.length) return false;
+        if (!new Uint8Array(one).every((byte, at) => byte === bytes[at])) return false;
+      }
+    }
+    return true;
+  } catch {
+    // One of them is gone or was changed.
+    return false;
+  }
+}
+
 export type TransferSocket = {
   binaryType: string;
   onopen: ((event: Event) => void) | null;

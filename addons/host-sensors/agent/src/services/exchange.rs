@@ -9,12 +9,13 @@ use crate::protocol::{ExchangeReply, ExchangeRequest, STREAM_CHUNK};
 use std::{
     collections::{HashMap, VecDeque},
     error::Error,
-    fs::{self, File},
-    io::{self, Seek, SeekFrom, Write},
+    fs::{self, File, Metadata},
+    hash::{DefaultHasher, Hash, Hasher},
+    io::{self, Read, Seek, SeekFrom, Write},
     path::{Path, PathBuf},
     sync::{Arc, Condvar, Mutex, MutexGuard},
     thread,
-    time::{Duration, Instant, UNIX_EPOCH},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 use zip::{write::SimpleFileOptions, CompressionMethod, ZipWriter};
 
@@ -29,11 +30,17 @@ const NAMES_SHOWN: usize = 20;
 /// How long the answer may wait for the size of folders.
 const MEASURE_LIMIT: Duration = Duration::from_millis(500);
 
+/// A file written this recently may be written again without a new time: some
+/// file systems keep it in steps of two seconds.
+const SETTLED: Duration = Duration::from_secs(3);
+
 type Reply = Arc<dyn Fn(ExchangeReply) + Send + Sync>;
 
 enum Offer {
     Text(String),
-    Files(Vec<PathBuf>),
+    File(PathBuf),
+    /// Several files or a folder.
+    Archive(Vec<PathBuf>),
 }
 
 #[derive(Default)]
@@ -82,7 +89,8 @@ impl Exchange {
                 stream,
                 offer,
                 offset,
-            } => self.open(stream, offer, offset),
+                version,
+            } => self.open(stream, offer, offset, version),
             ExchangeRequest::Credit { stream, bytes } => {
                 if let Some(flow) = self.streams.get(&stream) {
                     flow.add(bytes);
@@ -120,7 +128,7 @@ impl Exchange {
         });
     }
 
-    fn open(&mut self, stream: u32, offer: u32, offset: u64) {
+    fn open(&mut self, stream: u32, offer: u32, offset: u64, version: u64) {
         self.streams.retain(|_, flow| !flow.over());
         let offer = lock(&self.offers).get(offer);
         let (Some(offer), true) = (offer, self.streams.len() < MAX_STREAMS) else {
@@ -136,7 +144,7 @@ impl Exchange {
                 reply: reply.clone(),
                 chunk: Vec::with_capacity(STREAM_CHUNK),
             };
-            let sent = send(&offer, offset, &mut out).and_then(|()| Ok(out.flush()?));
+            let sent = send(&offer, (offset, version), &mut out).and_then(|()| Ok(out.flush()?));
             if let Err(error) = &sent {
                 if !flow.over() {
                     eprintln!("nanokvm-agent: could not send the copied files: {error}");
@@ -200,7 +208,10 @@ fn describe_files(files: Vec<PathBuf>, offers: &Mutex<Offers>) -> serde_json::Va
         "total": total,
         "count": files.len(),
         "names": names,
-        "offer": lock(offers).add(Offer::Files(files)),
+        "offer": lock(offers).add(match files.as_slice() {
+            [file] if single.is_some() => Offer::File(file.clone()),
+            _ => Offer::Archive(files),
+        }),
     })
 }
 
@@ -209,6 +220,29 @@ fn single_file(files: &[PathBuf]) -> Option<u64> {
     let [file] = files else { return None };
     let metadata = fs::metadata(file).ok()?;
     metadata.is_file().then_some(metadata.len())
+}
+
+/// Differs when the file was changed or replaced. 0: it may still change
+/// unnoticed.
+fn version(metadata: &Metadata) -> u64 {
+    let Ok(modified) = metadata.modified() else {
+        return 0;
+    };
+    if !SystemTime::now()
+        .duration_since(modified)
+        .is_ok_and(|age| age > SETTLED)
+    {
+        return 0;
+    }
+    let mut hasher = DefaultHasher::new();
+    (metadata.len(), modified, metadata.created().ok()).hash(&mut hasher);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let changed = (metadata.ctime(), metadata.ctime_nsec());
+        (metadata.dev(), metadata.ino(), changed).hash(&mut hasher);
+    }
+    hasher.finish().max(1)
 }
 
 fn name_of(file: &Path) -> String {
@@ -233,21 +267,28 @@ fn measure(path: &Path, deadline: Instant) -> Option<u64> {
     })
 }
 
-fn send(offer: &Offer, offset: u64, out: &mut Outlet) -> Result<(), Box<dyn Error>> {
+/// `from`: the first byte, and the version of what the browser has before it.
+fn send(offer: &Offer, from: (u64, u64), out: &mut Outlet) -> Result<(), Box<dyn Error>> {
     match offer {
         Offer::Text(text) => {
-            let rest = usize::try_from(offset)
-                .ok()
-                .and_then(|at| text.as_bytes().get(at..));
-            out.write_all(rest.ok_or("no such part of the text")?)?;
+            let offset = out.start(from, text.len() as u64, 1);
+            out.write_all(&text.as_bytes()[usize::try_from(offset)?..])?;
         }
-        Offer::Files(files) if single_file(files).is_some() => {
-            let mut file = File::open(&files[0])?;
+        Offer::File(path) => {
+            let mut file = File::open(path)?;
+            let metadata = file.metadata()?;
+            if !metadata.is_file() {
+                return Err("it is not a file any more".into());
+            }
+            let offset = out.start(from, metadata.len(), version(&metadata));
             file.seek(SeekFrom::Start(offset))?;
-            io::copy(&mut file, out)?;
+            // What is added to the file meanwhile is not part of this version.
+            let rest = metadata.len() - offset;
+            if io::copy(&mut file.take(rest), out)? != rest {
+                return Err("the file became shorter".into());
+            }
         }
-        Offer::Files(_) if offset > 0 => return Err("an archive starts at its beginning".into()),
-        Offer::Files(files) => {
+        Offer::Archive(files) => {
             let mut archive = ZipWriter::new_stream(&mut *out);
             for (index, file) in files.iter().enumerate() {
                 let name = name_of(file);
@@ -378,6 +419,24 @@ struct Outlet {
     chunk: Vec<u8>,
 }
 
+impl Outlet {
+    /// Says what comes, and returns the byte it starts at.
+    fn start(&self, (offset, known): (u64, u64), size: u64, version: u64) -> u64 {
+        let offset = if known == version && version != 0 && offset < size {
+            offset
+        } else {
+            0
+        };
+        (self.reply)(ExchangeReply::Start {
+            stream: self.stream,
+            offset,
+            size,
+            version,
+        });
+        offset
+    }
+}
+
 impl Write for Outlet {
     fn write(&mut self, data: &[u8]) -> io::Result<usize> {
         let fits = data.len().min(STREAM_CHUNK - self.chunk.len());
@@ -422,15 +481,23 @@ mod tests {
         folder
     }
 
-    /// The stream of an offer, taken a window at a time.
+    fn write_long_ago(file: &Path, content: &[u8]) {
+        fs::write(file, content).unwrap();
+        let time = UNIX_EPOCH + Duration::from_secs(1_800_000_000 / 2);
+        let file = File::options().write(true).open(file).unwrap();
+        file.set_modified(time).unwrap();
+    }
+
+    /// The stream of an offer, taken a window at a time: its first byte, its
+    /// version and the data.
     fn download(
         exchange: &mut Exchange,
         received: &mpsc::Receiver<ExchangeReply>,
         offer: u32,
-        offset: u64,
-    ) -> Vec<u8> {
+        from: (u64, u64),
+    ) -> (u64, u64, Vec<u8>) {
         const WINDOW: u32 = 128 << 10;
-        exchange.open(1, offer, offset);
+        exchange.open(1, offer, from.0, from.1);
         exchange.handle(
             ExchangeRequest::Credit {
                 stream: 1,
@@ -438,9 +505,15 @@ mod tests {
             },
             true,
         );
-        let mut all = Vec::new();
+        let (mut start, mut all) = ((0, 0, None), Vec::new());
         loop {
             match received.recv_timeout(Duration::from_secs(5)).unwrap() {
+                ExchangeReply::Start {
+                    stream: 1,
+                    offset,
+                    size,
+                    version,
+                } => start = (offset, version, Some(size)),
                 ExchangeReply::Data { stream: 1, data } => {
                     assert!(data.len() <= STREAM_CHUNK);
                     let bytes = data.len() as u32;
@@ -449,7 +522,9 @@ mod tests {
                 }
                 ExchangeReply::End { stream: 1, ok } => {
                     assert!(ok);
-                    return all;
+                    let (offset, version, size) = start;
+                    assert!(size.is_none_or(|size| size == offset + all.len() as u64));
+                    return (offset, version, all);
                 }
                 other => panic!("{other:?}"),
             }
@@ -461,7 +536,7 @@ mod tests {
         let folder = folder("single");
         let file = folder.join("отчёт.bin");
         let content: Vec<u8> = (0..1_000_000_u32).map(|i| (i % 251) as u8).collect();
-        fs::write(&file, &content).unwrap();
+        write_long_ago(&file, &content);
         let (mut exchange, received) = exchange();
         let answer = describe_files(vec![file], &exchange.offers);
         assert_eq!(answer["name"], "отчёт.bin");
@@ -470,9 +545,11 @@ mod tests {
             (&1_000_000.into(), &1_000_000.into())
         );
         let offer = answer["offer"].as_u64().unwrap() as u32;
-        assert!(download(&mut exchange, &received, offer, 0) == content);
-        assert!(download(&mut exchange, &received, offer, 900_000) == content[900_000..]);
-        exchange.open(2, offer + 1, 0);
+        let (start, version, all) = download(&mut exchange, &received, offer, (0, 0));
+        assert!(start == 0 && version != 0 && all == content);
+        let rest = download(&mut exchange, &received, offer, (900_000, version));
+        assert!(rest == (900_000, version, content[900_000..].to_vec()));
+        exchange.open(2, offer + 1, 0, 0);
         assert_eq!(
             received.recv().unwrap(),
             ExchangeReply::End {
@@ -480,6 +557,29 @@ mod tests {
                 ok: false
             }
         );
+        fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn a_changed_file_starts_over() {
+        let folder = folder("changed");
+        let file = folder.join("a.txt");
+        write_long_ago(&file, b"AAAA");
+        let (mut exchange, received) = exchange();
+        let answer = describe_files(vec![file.clone()], &exchange.offers);
+        let offer = answer["offer"].as_u64().unwrap() as u32;
+        let mut read = |from| download(&mut exchange, &received, offer, from);
+        let (_, first, _) = read((0, 0));
+        // The same size and time, and still another file.
+        write_long_ago(&folder.join("b.txt"), b"BBBB");
+        fs::rename(folder.join("b.txt"), &file).unwrap();
+        let (start, second, all) = read((2, first));
+        assert_eq!((start, all.as_slice()), (0, b"BBBB".as_slice()));
+        assert!(second != 0 && second != first);
+        // One that was just written gives no version to go on from.
+        fs::write(&file, b"CCCCCC").unwrap();
+        assert_eq!(read((2, second)), (0, 0, b"CCCCCC".to_vec()));
+        assert_eq!(read((2, 0)), (0, 0, b"CCCCCC".to_vec()));
         fs::remove_dir_all(folder).unwrap();
     }
 
@@ -506,8 +606,9 @@ mod tests {
             &mut exchange,
             &received,
             answer["offer"].as_u64().unwrap() as u32,
-            0,
-        );
+            (0, 0),
+        )
+        .2;
         let mut archive = zip::ZipArchive::new(io::Cursor::new(archive)).unwrap();
         let mut names: Vec<_> = archive
             .file_names()
@@ -548,7 +649,11 @@ mod tests {
         };
         let answer = describe_text(text, &exchange.offers);
         assert!(answer["text"].is_null());
-        exchange.open(1, answer["offer"].as_u64().unwrap() as u32, 0);
+        exchange.open(1, answer["offer"].as_u64().unwrap() as u32, 0, 0);
+        assert!(matches!(
+            received.recv().unwrap(),
+            ExchangeReply::Start { size: 200_000, .. }
+        ));
         assert!(received.recv_timeout(Duration::from_millis(50)).is_err());
         drop(exchange);
         assert_eq!(

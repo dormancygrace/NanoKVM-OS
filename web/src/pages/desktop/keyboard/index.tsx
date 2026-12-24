@@ -75,10 +75,11 @@ export const Keyboard = () => {
 
     isComposing.current = false;
     pressedKeys.current.clear();
+    clipboardKeys.reset();
     leaderKeyRef.current.reset();
     altGrRef.current.reset();
     sendReport(keyboardRef.current.reset());
-  }, [agentTakeoverState.active]);
+  }, [agentTakeoverState.active, clipboardKeys]);
 
   // A control of this interface reached with the keyboard keeps its keys
   // (lib/local-focus.ts). Watched for as long as the console is open: the

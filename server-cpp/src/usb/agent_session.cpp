@@ -720,8 +720,9 @@ bool Session::exchange_message(std::uint16_t kind, std::string_view p)
 		auto it = contents_.find(u32(p, 0));
 		if (it == contents_.end()) return true;  // closed while the message was on its way
 		auto data = p.substr(4);
-		if (data.size() > it->second) return false;
-		it->second -= data.size();
+		if (data.size() > it->second.window) return false;
+		it->second.window -= data.size();
+		it->second.started = true;
 		hooks_.content_data(it->first, data);
 		return true;
 	}
@@ -729,6 +730,15 @@ bool Session::exchange_message(std::uint16_t kind, std::string_view p)
 		if (p.size() != 5 || u8(p, 4) > 1) return false;
 		if (contents_.erase(u32(p, 0))) hooks_.content_ended(u32(p, 0), u8(p, 4) == 1);
 		return true;
+	case 7: {
+		if (p.size() != 28) return false;
+		auto it = contents_.find(u32(p, 0));
+		if (it == contents_.end()) return true;
+		auto offset = number(p, 4, 8), size = number(p, 12, 8);
+		if (std::exchange(it->second.started, true) || offset > size || (offset && offset != it->second.offset)) return false;
+		hooks_.content_started(it->first, offset, size, number(p, 20, 8));
+		return true;
+	}
 	default: return kind < 16;  // the others are the KVM's own
 	}
 }
@@ -736,7 +746,7 @@ bool Session::exchange_message(std::uint16_t kind, std::string_view p)
 bool Session::read_content(std::string_view p)
 {
 	Described d;
-	if (p.size() < 4 || !text::valid_utf8(p) || !json::read_bounded(d, p.substr(4)) || d.status < 0 || d.status > 4) return false;
+	if (p.size() < 4 || !text::valid_utf8(p.substr(4)) || !json::read_bounded(d, p.substr(4)) || d.status < 0 || d.status > 4) return false;
 	auto it = looks_.find(u32(p, 0));
 	if (it == looks_.end()) return true;  // late
 	auto done = std::move(it->second.done);
@@ -768,14 +778,15 @@ void Session::look(Looked done)
 	send(exchange, 16, id_payload(id));
 }
 
-std::uint32_t Session::open_content(std::uint32_t offer, std::uint64_t offset)
+std::uint32_t Session::open_content(std::uint32_t offer, std::uint64_t offset, std::uint64_t version)
 {
 	if (over_ || !can_exchange() || contents_.size() >= max_contents) return 0;
 	auto id = next_id();
-	contents_[id] = content_window;
+	contents_[id] = {content_window, offset};
 	std::string p = id_payload(id);
 	put(p, offer, 4);
 	put(p, offset, 8);
+	put(p, version, 8);
 	send(exchange, 18, p);
 	send(exchange, 19, id_payload(id) + id_payload(content_window));
 	return id;
@@ -785,7 +796,7 @@ void Session::content_taken(std::uint32_t id, std::size_t bytes)
 {
 	auto it = contents_.find(id);
 	if (it == contents_.end() || !bytes) return;
-	it->second += bytes;
+	it->second.window += bytes;
 	send(exchange, 19, id_payload(id) + id_payload(static_cast<std::uint32_t>(bytes)));
 }
 
@@ -801,7 +812,7 @@ void Session::drop_exchange()
 		none.status = ClipboardStatus::unsupported;
 		l.done(std::move(none));
 	}
-	for (auto &[id, window] : std::exchange(contents_, {})) hooks_.content_ended(id, false);
+	for (auto &[id, reading] : std::exchange(contents_, {})) hooks_.content_ended(id, false);
 }
 
 } // namespace nkos::usb::agent

@@ -8,7 +8,7 @@ import {
 } from '@/api/computer-agent.ts';
 import { writeClipboardText } from '@/lib/clipboard.ts';
 import { clipboardBytes, maxClipboardBytes, maxLongTextBytes } from '@/lib/computer-agent.ts';
-import type { FileTransfer, TransferTarget } from '@/lib/computer-files.ts';
+import { sameFiles, type FileTransfer, type TransferTarget } from '@/lib/computer-files.ts';
 
 import { startComputerTransfer, transferKey } from './useComputerTransfer.ts';
 
@@ -26,16 +26,21 @@ let changed = performance.now();
 let known: { text: string; at: number; files: boolean } | undefined;
 
 export function watchOwnClipboard() {
-  const change = () => {
+  const maybeChanged = () => {
     changed = performance.now();
   };
-  window.addEventListener('focus', change);
-  document.addEventListener('copy', change);
-  document.addEventListener('cut', change);
+  // A copy is a new one also when its text is the same.
+  const copied = () => {
+    maybeChanged();
+    known = undefined;
+  };
+  window.addEventListener('focus', maybeChanged);
+  document.addEventListener('copy', copied);
+  document.addEventListener('cut', copied);
   return () => {
-    window.removeEventListener('focus', change);
-    document.removeEventListener('copy', change);
-    document.removeEventListener('cut', change);
+    window.removeEventListener('focus', maybeChanged);
+    document.removeEventListener('copy', copied);
+    document.removeEventListener('cut', copied);
   };
 }
 
@@ -43,9 +48,9 @@ export function watchOwnClipboard() {
 // of the transfer says what went wrong.
 export type PutResult = 'ok' | 'kept' | 'busy' | 'toolong' | 'denied' | 'failed' | 'shown';
 
-// The names of what this page sent, so that pasting it again sends nothing.
+// What this page sent last, so that pasting it again sends nothing.
 let lastText: { text: string; key: string } | undefined;
-const fileKeys = new Map<string, string>();
+let lastFiles: { files: File[]; key: string } | undefined;
 
 const transferred = (files: File[], target: TransferTarget, key: string, at: number) =>
   new Promise<PutResult>((resolve) => {
@@ -72,13 +77,13 @@ export async function putText(text: string, always = false): Promise<PutResult> 
   return rsp.data.kept ? 'kept' : 'ok';
 }
 
-export function putFiles(files: File[]): Promise<PutResult> {
-  const name = JSON.stringify(files.map((file) => [file.name, file.size, file.lastModified]));
-  const key = fileKeys.get(name) ?? transferKey();
-  // A pasted picture has a new time every time: the names would pile up.
-  if (fileKeys.size > 50) fileKeys.clear();
-  fileKeys.set(name, key);
-  return transferred(files, 'files', key, changed);
+export async function putFiles(files: File[]): Promise<PutResult> {
+  const at = changed;
+  const before = lastFiles;
+  const again = before && (await sameFiles(before.files, files));
+  const sent = again ? before : { files, key: transferKey() };
+  lastFiles = sent;
+  return transferred(files, 'files', sent.key, at);
 }
 
 type Taken =

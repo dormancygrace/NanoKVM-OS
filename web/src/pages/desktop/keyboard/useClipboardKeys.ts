@@ -102,6 +102,13 @@ export function useClipboardKeys(
   now.current = { agent, shared, converted, problem, t };
 
   useEffect(watchOwnClipboard, []);
+  const closed = useRef(false);
+  useEffect(() => {
+    closed.current = false;
+    return () => {
+      closed.current = true;
+    };
+  }, []);
 
   // Counts what the person did: a paste that took long is not pressed into
   // the middle of something else.
@@ -177,6 +184,7 @@ export function useClipboardKeys(
       };
 
       const pasted = await pasteEvent();
+      if (!waiting()) return;
       if (!pasted) return release(true);
       const long = pasted.files.length > 0 || clipboardBytes(pasted.text) > maxClipboardBytes;
       const result = put(pasted).catch(() => 'failed' as const);
@@ -189,6 +197,7 @@ export function useClipboardKeys(
         return;
       }
       if (waiting()) return release(true);
+      if (closed.current) return;
       if (inputs.current !== before || !document.hasFocus()) {
         const { agent, converted } = now.current;
         const cmd = converted ? mac : agent.system === 'macos';
@@ -239,8 +248,10 @@ export function useClipboardKeys(
         }
         return tapped !== undefined;
       },
+      // The keys go somewhere else from now on. A paste that is still on its
+      // way presses nothing, also when it holds no keys any more.
       reset: () => {
-        if (held) inputs.current++;
+        inputs.current++;
         held = undefined;
       }
     };

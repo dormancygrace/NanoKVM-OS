@@ -27,6 +27,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/un.h>
@@ -116,6 +117,7 @@ void file_resumed(std::uint32_t id, std::uint64_t offset);
 void files_placed(std::uint32_t id, Placed status);
 void files_lost();
 void computer_copied();
+void content_started(std::uint32_t id, std::uint64_t offset, std::uint64_t size, std::uint64_t version);
 void content_data(std::uint32_t id, std::string_view data);
 void content_ended(std::uint32_t id, bool whole);
 
@@ -162,6 +164,7 @@ struct Link : std::enable_shared_from_this<Link> {
 		hooks.file_resumed = file_resumed;
 		hooks.files_placed = files_placed;
 		hooks.copied = computer_copied;
+		hooks.content_started = content_started;
 		hooks.content_data = content_data;
 		hooks.content_ended = content_ended;
 		hooks.sensors_report = [](std::string_view json) { sensors_report(json); };
@@ -224,7 +227,6 @@ struct Clipboard {
 		std::uint32_t id = 0;
 		bool files = false;
 		std::string name;
-		std::optional<std::uint64_t> size;
 	};
 	std::deque<Offer> offers;
 	// Before that number in a page's address: the numbers start again with every session.
@@ -409,7 +411,7 @@ std::string content_json(Content c)
 			for (unsigned char byte : raw) clipboard.tag += std::format("{:02x}", byte);
 		}
 		offer = std::format("{}-{}", clipboard.tag, c.offer);
-		clipboard.offers.push_back({c.offer, c.files, c.name, c.size});
+		clipboard.offers.push_back({c.offer, c.files, c.name});
 		if (clipboard.offers.size() > 4) clipboard.offers.pop_front();
 	}
 	if (!c.files)
@@ -497,19 +499,33 @@ void copy_clipboard(http::Request &req, http::Response &res)
 struct Download {
 	std::uint64_t request = 0, session = 0;
 	std::uint32_t id = 0;
+	std::string offer;
 	std::shared_ptr<http::Stream> stream = std::make_shared<http::Stream>();
 	http::Response response;  // until the first bytes are here
 	bool answered = false;
 	std::optional<std::uint64_t> left;
 	std::size_t taken = 0;
 };
+// Those that the computer still sends, by its session's number for them.
 std::map<std::uint32_t, std::shared_ptr<Download>> downloads;
+// All until the browser has them or is gone, which is later than the computer's end.
+std::set<std::shared_ptr<Download>> open_downloads;
 
-void end_download(const std::shared_ptr<Download> &d)
+// The computer has ended it, or is told to. A later session can use the number again.
+void stop_sending(const std::shared_ptr<Download> &d)
 {
-	if (downloads.erase(d->id))
-		if (auto *s = session()) s->close_content(d->id);
-	if (auto member = std::exchange(d->session, 0)) auth::leave_session(member);
+	auto it = downloads.find(d->id);
+	if (it == downloads.end() || it->second != d) return;
+	downloads.erase(it);
+	if (auto *s = session()) s->close_content(d->id);
+}
+
+// The one end of a download, however it comes to it.
+void end_download(std::shared_ptr<Download> d)
+{
+	if (!open_downloads.erase(d)) return;
+	stop_sending(d);
+	auth::leave_session(d->session);
 }
 
 void answer_download(const std::shared_ptr<Download> &d)
@@ -521,6 +537,22 @@ void answer_download(const std::shared_ptr<Download> &d)
 	loop::post([d] {
 		if (!d->stream->wsi_) end_download(d);
 	});
+}
+
+void content_started(std::uint32_t id, std::uint64_t offset, std::uint64_t size, std::uint64_t version)
+{
+	auto it = downloads.find(id);
+	if (it == downloads.end()) return;
+	auto &d = *it->second;
+	d.left = size - offset;
+	d.response.set_header("Content-Length", std::to_string(*d.left));
+	if (version) {
+		d.response.set_header("Accept-Ranges", "bytes");
+		d.response.set_header("ETag", std::format("\"{}-{:x}\"", d.offer, version));
+	}
+	if (!offset) return;
+	d.response.status = 206;
+	d.response.set_header("Content-Range", std::format("bytes {}-{}/{}", offset, size - 1, size));
 }
 
 void content_data(std::uint32_t id, std::string_view data)
@@ -547,7 +579,7 @@ void content_ended(std::uint32_t id, bool whole)
 	auto it = downloads.find(id);
 	if (it == downloads.end()) return;
 	auto d = it->second;
-	downloads.erase(it);
+	stop_sending(d);
 	if (!whole && !d->answered) {
 		d->answered = true;
 		http::Response out;
@@ -561,16 +593,19 @@ void content_ended(std::uint32_t id, bool whole)
 	else d->stream->abort();
 }
 
-// The first byte of "bytes=N-", which is what a browser asks for when it goes on with a download.
-std::uint64_t range_start(const std::string &range, std::uint64_t size)
+// Where a browser goes on with a download: the first byte of "bytes=N-", and the version that its ETag has. Without the
+// ETag nothing says that both parts are of the same file, so all of it is sent.
+std::pair<std::uint64_t, std::uint64_t> resumed_from(http::Request &req, std::string_view offer)
 {
-	std::uint64_t start = 0;
-	std::string_view text = range;
-	if (!text.starts_with("bytes=") || !text.ends_with("-")) return 0;
-	text.remove_prefix(6);
-	text.remove_suffix(1);
-	auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), start);
-	return error == std::errc{} && end == text.data() + text.size() && start < size ? start : 0;
+	auto parse = [](std::string_view text, std::string_view before, std::string_view after, int base) -> std::uint64_t {
+		std::uint64_t value = 0;
+		if (!text.starts_with(before) || !text.ends_with(after) || text.size() <= before.size() + after.size()) return 0;
+		text = text.substr(before.size(), text.size() - before.size() - after.size());
+		auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), value, base);
+		return error == std::errc{} && end == text.data() + text.size() ? value : 0;
+	};
+	auto version = parse(req.header("if-range"), std::format("\"{}-", offer), "\"", 16);
+	return {version ? parse(req.header("range"), "bytes=", "-", 10) : 0, version};
 }
 
 void read_content(http::Request &req, http::Response &res)
@@ -584,8 +619,8 @@ void read_content(http::Request &req, http::Response &res)
 	auto offer = std::ranges::find_if(clipboard.offers, [&](const auto &o) { return which == std::format("{}-{}", clipboard.tag, o.id); });
 	if (!s || offer == clipboard.offers.end()) return gone();
 	auto d = std::make_shared<Download>();
-	std::string etag = "\"" + which + "\"";
-	std::uint64_t start = 0;
+	auto [start, version] = resumed_from(req, which);
+	d->offer = which;
 	d->request = req.id;
 	d->response.headers = res.headers;
 	d->response.set_header("Cache-Control", "no-store");
@@ -595,19 +630,7 @@ void read_content(http::Request &req, http::Response &res)
 		d->response.content_type = "application/octet-stream";
 		d->response.set_header("Content-Disposition", storage::go::format_media_type("attachment", "filename", offer->name));
 	}
-	if (offer->size) {
-		if (auto condition = req.header("if-range"); condition.empty() || condition == etag)
-			start = range_start(req.header("range"), *offer->size);
-		d->left = *offer->size - start;
-		d->response.set_header("Accept-Ranges", "bytes");
-		d->response.set_header("ETag", etag);
-		d->response.set_header("Content-Length", std::to_string(*d->left));
-		if (start) {
-			d->response.status = 206;
-			d->response.set_header("Content-Range", std::format("bytes {}-{}/{}", start, *offer->size - 1, *offer->size));
-		}
-	}
-	d->id = s->open_content(offer->id, start);
+	d->id = s->open_content(offer->id, start, version);
 	if (!d->id) {
 		api::err(res, -2, "busy");
 		res.status = 503;
@@ -627,6 +650,7 @@ void read_content(http::Request &req, http::Response &res)
 		if (auto self = weak.lock()) self->stream->abort();
 	});
 	downloads[d->id] = d;
+	open_downloads.insert(d);
 	res.pending = true;
 	if (!offer->files || start) return;
 	std::string actor = req.auth ? req.auth->username : "";

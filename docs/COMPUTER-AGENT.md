@@ -208,7 +208,7 @@ All under `/api/vm/computer-agent`:
 | `POST clipboard/read` | `{"text","truncated"}` |
 | `POST clipboard/write` `{"text","since"}` | Puts the text into the computer's clipboard. With `since`, how many milliseconds ago it was copied, a later copy at the computer stays, and the answer is `{"kept":true}` |
 | `POST clipboard/copy` `{"wait"}` | What the computer copies within so many milliseconds, or has copied already with 0: a text, or an offer of a long text or files |
-| `GET clipboard/content/{offer}` | What was offered, as a download; takes `Range` |
+| `GET clipboard/content/{offer}` | What was offered, as a download. One file that has not changed since goes on from a `Range` with its `ETag` in `If-Range`; without that, or once it changed, all of it is sent |
 | WebSocket `files` | The page sends `{"files":[{"name","size"}]}`, then binary messages: the number of the file (32 bits, little endian) and its next bytes, never more than the `credit` messages allow. A `done` message ends each file with its status and path. With `"key"`, the same in each attempt, a broken transfer goes on: `resume` says how much of a file is there already. `"target":"files"` or `"text"` puts them into the clipboard instead of Downloads, and `placed` ends that. |
 | WebSocket `terminal` | Binary messages are the terminal's bytes both ways; a text message `{"rows","cols"}` is its size. Close code 4411 carries why it ended. |
 
@@ -243,7 +243,9 @@ its own removal, and the exchange of files and long texts:
   removal and how to check.
 - `"nanokvm_exchange": true` in `session.info` stands for service `0x4e03`. The
   agent says that something was copied (kind 1), answers what the clipboard has
-  (2) and sends an offer as a stream (5, 6), which the NanoKVM paces. For files
+  (2) and sends an offer as a stream (5, 6), which the NanoKVM paces. Before a
+  text or a single file it says the length, the version and where it starts (7):
+  at 0 when the file is no longer the version that the browser has a part of. For files
   to the computer, which still go over `file.drop`, the NanoKVM names each batch
   with a key first (17); the agent answers how much of a file it has (3) and
   when the batch is in the clipboard (4). All kinds are in

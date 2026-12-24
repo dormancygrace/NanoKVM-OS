@@ -910,6 +910,7 @@ loop11:
 	stp d12,d13,[sp,#32]
 	stp d14,d15,[sp,#48]
 	add x7,x1,#4094
+	add x7,x7,#4096
 1:
 	ldr w8,[x7]
 	ldr w10,[x7]
@@ -992,6 +993,7 @@ loop12:
 	stp d12,d13,[sp,#32]
 	stp d14,d15,[sp,#48]
 	add x7,x1,#4094
+	add x7,x7,#4096
 1:
 	str w3,[x7]
 	str w3,[x7]
@@ -1730,6 +1732,7 @@ loop21:
 	stp d12,d13,[sp,#32]
 	stp d14,d15,[sp,#48]
 	add x7,x1,#4092
+	add x7,x7,#4096
 1:
 	ldr x8,[x7]
 	ldr x10,[x7]
@@ -1812,6 +1815,7 @@ loop22:
 	stp d12,d13,[sp,#32]
 	stp d14,d15,[sp,#48]
 	add x7,x1,#4092
+	add x7,x7,#4096
 1:
 	str x3,[x7]
 	str x3,[x7]
@@ -2550,6 +2554,7 @@ loop31:
 	stp d12,d13,[sp,#32]
 	stp d14,d15,[sp,#48]
 	add x7,x1,#4092
+	add x7,x7,#4096
 1:
 	ldr d8,[x7]
 	ldr d10,[x7]
@@ -2632,6 +2637,7 @@ loop32:
 	stp d12,d13,[sp,#32]
 	stp d14,d15,[sp,#48]
 	add x7,x1,#4092
+	add x7,x7,#4096
 1:
 	str d20,[x7]
 	str d20,[x7]
@@ -3370,6 +3376,7 @@ loop41:
 	stp d12,d13,[sp,#32]
 	stp d14,d15,[sp,#48]
 	add x7,x1,#4088
+	add x7,x7,#4096
 1:
 	ldp x8,x9,[x7]
 	ldp x10,x11,[x7]
@@ -3452,6 +3459,7 @@ loop42:
 	stp d12,d13,[sp,#32]
 	stp d14,d15,[sp,#48]
 	add x7,x1,#4088
+	add x7,x7,#4096
 1:
 	stp x3,x3,[x7]
 	stp x3,x3,[x7]
@@ -4190,6 +4198,7 @@ loop51:
 	stp d12,d13,[sp,#32]
 	stp d14,d15,[sp,#48]
 	add x7,x1,#4088
+	add x7,x7,#4096
 1:
 	ldr q8,[x7]
 	ldr q10,[x7]
@@ -4272,6 +4281,7 @@ loop52:
 	stp d12,d13,[sp,#32]
 	stp d14,d15,[sp,#48]
 	add x7,x1,#4088
+	add x7,x7,#4096
 1:
 	str q20,[x7]
 	str q20,[x7]
@@ -5010,6 +5020,7 @@ loop61:
 	stp d12,d13,[sp,#32]
 	stp d14,d15,[sp,#48]
 	add x7,x1,#4088
+	add x7,x7,#4096
 1:
 	ld1 {v8.16b},[x7]
 	ld1 {v10.16b},[x7]
@@ -5092,6 +5103,7 @@ loop62:
 	stp d12,d13,[sp,#32]
 	stp d14,d15,[sp,#48]
 	add x7,x1,#4088
+	add x7,x7,#4096
 1:
 	st1 {v20.16b},[x7]
 	st1 {v20.16b},[x7]
@@ -5830,6 +5842,7 @@ loop71:
 	stp d12,d13,[sp,#32]
 	stp d14,d15,[sp,#48]
 	add x7,x1,#4080
+	add x7,x7,#4096
 1:
 	ldp q8,q9,[x7]
 	ldp q10,q11,[x7]
@@ -5912,6 +5925,7 @@ loop72:
 	stp d12,d13,[sp,#32]
 	stp d14,d15,[sp,#48]
 	add x7,x1,#4080
+	add x7,x7,#4096
 1:
 	stp q20,q21,[x7]
 	stp q20,q21,[x7]
@@ -5994,6 +6008,7 @@ loop73:
 	stp d12,d13,[sp,#32]
 	stp d14,d15,[sp,#48]
 	add x7,x1,#4081
+	add x7,x7,#4096
 1:
 	ldp q8,q9,[x7]
 	ldp q10,q11,[x7]
@@ -6076,6 +6091,7 @@ loop74:
 	stp d12,d13,[sp,#32]
 	stp d14,d15,[sp,#48]
 	add x7,x1,#4081
+	add x7,x7,#4096
 1:
 	stp q20,q21,[x7]
 	stp q20,q21,[x7]
@@ -6568,6 +6584,7 @@ loop80:
 	stp d12,d13,[sp,#32]
 	stp d14,d15,[sp,#48]
 	add x7,x1,#4094
+	add x7,x7,#4096
 1:
 	ldr w4,[x7,x4]
 	ldr w4,[x7,x4]
@@ -6978,6 +6995,7 @@ loop85:
 	stp d12,d13,[sp,#32]
 	stp d14,d15,[sp,#48]
 	add x7,x1,#4092
+	add x7,x7,#4096
 1:
 	ldr x4,[x7,x4]
 	ldr x4,[x7,x4]
@@ -7644,6 +7662,7 @@ loop90:
 	stp d12,d13,[sp,#32]
 	stp d14,d15,[sp,#48]
 	add x7,x1,#4088
+	add x7,x7,#4096
 1:
 	ldr q0,[x7,x4]
 	fmov x4,d0

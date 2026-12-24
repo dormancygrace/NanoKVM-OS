@@ -5,7 +5,7 @@
 #include <string.h>
 #include <time.h>
 #include "neon-cost.h"
-static _Alignas(4096) unsigned char buf[8192];
+static _Alignas(4096) unsigned char buf[16384];
 static double now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec * 1e9 + t.tv_nsec; }
 static double run(int i, long n)
 {

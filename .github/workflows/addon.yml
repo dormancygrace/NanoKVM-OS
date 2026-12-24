@@ -21,6 +21,7 @@ on:
     paths:
       - .github/workflows/addon.yml
       - scripts/pages_store.py
+      - scripts/check.sh
       - scripts/build-addon.py
       - scripts/addon_packages.py
       - scripts/next-addon-revision.py
@@ -261,9 +262,11 @@ jobs:
           a=$RUNNER_TEMP/addon
           mkdir -p "$RUNNER_TEMP/setup"
           docker run --rm -v "$a:$a" -v "$RUNNER_TEMP/setup:/setup" -v "$PWD:/src:ro" -e TAG -e ADDON -e GITHUB_SHA alpine:3.25 sh -euc '
+            set -o pipefail
+            . /src/scripts/check.sh
             apk add --no-cache file python3 > /dev/null
             apk=$1/$TAG.apk
-            apk adbdump "$apk" | grep -qx "  version: ${TAG#"$ADDON"-}"
+            apk adbdump "$apk" | check_present "not version ${TAG#"$ADDON"-}" -x "  version: ${TAG#"$ADDON"-}"
             d=$(mktemp -d)
             apk extract --allow-untrusted --destination "$d" "$apk"
             python3 - "$d" /src/addons/${ADDON#nanokvm-}/addon.json "$apk" <<"PY"

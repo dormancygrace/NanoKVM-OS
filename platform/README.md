@@ -238,6 +238,10 @@ paths for comparisons. For example, libc++ diagnostic strings can include
 the build directory. A compiler change also changes the reference hashes.
 The OpenSBI manifest includes the hash of `soc/sg2002/build-steps.sh`, which builds it.
 
+The build scripts and the workflows search with the functions of `scripts/check.sh` where a match decides whether the
+build goes on. Each check says what is wrong, and a search that itself fails stops the build. A plain `grep` in a
+condition takes such a failure for "not found".
+
 To check that a local build reproduces a full main build, download that run's hashes and compare:
 
 ```sh

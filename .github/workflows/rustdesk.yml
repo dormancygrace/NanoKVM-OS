@@ -27,6 +27,7 @@ on:
       - firmware/alpine/packages/nanokvm-rustdesk/**
       - scripts/addon_packages.py
       - scripts/pages_store.py
+      - scripts/check.sh
       - scripts/build-rustdesk-addon.py
       - scripts/next-addon-revision.py
       - scripts/rust_profile_rename.py
@@ -63,7 +64,7 @@ jobs:
             NK_OUT=/sdk python3 scripts/components.py soc/sg2002/components.toml keys --relative sdk || echo none
             git ls-files -s .github/workflows/rustdesk.yml .github/actions/llvm-sdk soc/sg2002/llvm/nanokvm_llvm.py \
               scripts/addon_llvm.py addons/rustdesk firmware/alpine/packages/nanokvm-rustdesk scripts/addon_packages.py \
-              scripts/pages_store.py scripts/build-rustdesk-addon.py scripts/next-addon-revision.py \
+              scripts/pages_store.py scripts/check.sh scripts/build-rustdesk-addon.py scripts/next-addon-revision.py \
               scripts/rust_profile_rename.py tests/test-rust-profile-rename.py
           )
           git worktree add -q --detach "$RUNNER_TEMP/base" "$BASE"
@@ -194,14 +195,16 @@ jobs:
           SOURCE_URL: ${{ steps.version.outputs.url }}
         run: |
           a=$RUNNER_TEMP/addon
-          docker run --rm -v "$a:$a" -e VERSION -e REVISION -e SOURCE_URL alpine:3.25 sh -euc '
+          docker run --rm -v "$a:$a" -v "$PWD/scripts:/scripts:ro" -e VERSION -e REVISION -e SOURCE_URL alpine:3.25 sh -euc '
+            set -o pipefail
+            . /scripts/check.sh
             apk add --no-cache file python3 > /dev/null
             apk=$1/nanokvm-rustdesk-$VERSION-r$REVISION.apk
-            apk adbdump "$apk" | grep -qx "  version: $VERSION-r$REVISION"
+            apk adbdump "$apk" | check_present "not version $VERSION-r$REVISION" -x "  version: $VERSION-r$REVISION"
             d=$(mktemp -d)
             apk extract --allow-untrusted --destination "$d" "$apk"
             # Rust links a static musl binary as static-pie.
-            file "$d/usr/bin/nanokvm-rustdesk" | grep -qE "RISC-V.*(statically|static-pie) linked"
+            file "$d/usr/bin/nanokvm-rustdesk" | check_present "not a static RISC-V program" -E "RISC-V.*(statically|static-pie) linked"
             test -x "$d/etc/init.d/nanokvm-rustdesk"
             python3 - "$d/usr/share/nanokvm-rustdesk/source.json" <<"PY"
           import json, os, sys

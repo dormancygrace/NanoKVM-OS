@@ -27,7 +27,7 @@ NANOKVM_WERROR=0 "$CMAKE" -S "$src/libdatachannel" -B "$deps/ldc.build" -G Ninja
     -DNO_TESTS=ON -DCMAKE_POSITION_INDEPENDENT_CODE=ON -DOPENSSL_ROOT_DIR="$OPENSSL" -DOPENSSL_INCLUDE_DIR="$OPENSSL/include" \
     -DOPENSSL_SSL_LIBRARY="$OPENSSL/libssl.so" -DOPENSSL_CRYPTO_LIBRARY="$OPENSSL/libcrypto.so" > "$deps/ldc.log" 2>&1 \
     || { tail -30 "$deps/ldc.log" >&2; exit 1; }
-ninja -C "$deps/ldc.build" -j "$JOBS" install >> "$deps/ldc.log" 2>&1 || { grep -E "error|FAILED" "$deps/ldc.log" | head -20 >&2; exit 1; }
+ninja -C "$deps/ldc.build" -j "$JOBS" install >> "$deps/ldc.log" 2>&1 || check_log "$deps/ldc.log"
 mkdir -p "$deps/ldc/lib"
 find "$deps/ldc.build" -name '*.a' -exec cp {} "$deps/ldc/lib/" \;
 

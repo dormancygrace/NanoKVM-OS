@@ -3,6 +3,7 @@
 # as NanoKVM-Server uses it: a static library with TLS on our OpenSSL, HTTP/1.1, HTTP/2, WebSocket and byte ranges;
 # no HTTP/3 (it would select GnuTLS), no test programs, no event-library back ends. OUTPUT gets include/ and lib/.
 set -euo pipefail
+source "$(dirname "$0")/../scripts/check.sh"
 src=$1 out=$2 toolchain=$3 ssl=$4 cflags=$5
 build=$out.build
 rm -rf "$build" "$out"
@@ -17,5 +18,5 @@ NANOKVM_WERROR=0 cmake -S "$src" -B "$build" -G Ninja -DCMAKE_TOOLCHAIN_FILE="$t
   -DLWS_WITH_MINIMAL_EXAMPLES=OFF -DLWS_WITH_ZLIB=OFF -DLWS_WITHOUT_EXTENSIONS=ON \
   -DLWS_IPV6=ON -DLWS_WITH_LIBUV=OFF -DLWS_WITH_LIBEVENT=OFF -DLWS_WITH_GLIB=OFF -DDISABLE_WERROR=ON > "$build.log" 2>&1 \
   || { tail -30 "$build.log" >&2; exit 1; }
-ninja -C "$build" install >> "$build.log" 2>&1 || { grep -i error "$build.log" | head -20 >&2; exit 1; }
+ninja -C "$build" install >> "$build.log" 2>&1 || check_log "$build.log"
 rm -rf "$build"

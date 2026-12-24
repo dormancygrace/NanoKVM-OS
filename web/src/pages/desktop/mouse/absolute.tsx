@@ -119,11 +119,6 @@ export const Absolute = () => {
       client.send(data);
     }
 
-    // A button or the wheel used before any move acts where the event is.
-    function ensurePosition(e: MouseEvent) {
-      lastPosRef.current ??= getCoordinate(e);
-    }
-
     // Releases the buttons still held. Without one there is nothing to release,
     // and a report would only pull back a pointer moved by something else since.
     function releaseButtons() {
@@ -134,12 +129,12 @@ export const Absolute = () => {
     // Mouse down event
     function handleMouseDown(e: MouseEvent) {
       disableEvent(e);
-      if (!getCorrectedCoords(e.clientX, e.clientY)) {
-        return;
-      }
+      // The picture can move or resize under a stationary pointer.
+      const position = getCoordinate(e);
+      if (!position) return;
 
       flushMouseMove();
-      ensurePosition(e);
+      lastPosRef.current = position;
       pressedMouseButtons.add(e.button);
       handleMouseEvent({ type: 'mousedown', button: e.button });
     }
@@ -147,12 +142,11 @@ export const Absolute = () => {
     // Mouse up event
     function handleMouseUp(e: MouseEvent) {
       disableEvent(e);
-      if (!getCorrectedCoords(e.clientX, e.clientY) && !pressedMouseButtons.has(e.button)) {
-        return;
-      }
+      const position = getCoordinate(e);
+      if (!position && !pressedMouseButtons.has(e.button)) return;
 
       flushMouseMove();
-      ensurePosition(e);
+      if (position) lastPosRef.current = position;
       pressedMouseButtons.delete(e.button);
       handleMouseEvent({ type: 'mouseup', button: e.button });
     }
@@ -192,9 +186,9 @@ export const Absolute = () => {
     function handleWheel(e: WheelEvent) {
       disableEvent(e);
 
-      if ((e.deltaY === 0 && e.deltaX === 0) || !getCorrectedCoords(e.clientX, e.clientY)) {
-        return;
-      }
+      if (e.deltaY === 0 && e.deltaX === 0) return;
+      const position = getCoordinate(e);
+      if (!position) return;
 
       const currentTime = Date.now();
       if (currentTime - lastScrollTimeRef.current < scrollInterval) {
@@ -202,7 +196,7 @@ export const Absolute = () => {
       }
 
       flushMouseMove();
-      ensurePosition(e);
+      lastPosRef.current = position;
       const deltaY = Math.sign(e.deltaY) * scrollDirection;
       // HID Wheel positive is up; AC Pan positive is right.
       const deltaX = -Math.sign(e.deltaX) * scrollDirection;

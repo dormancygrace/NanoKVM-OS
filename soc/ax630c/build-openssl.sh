@@ -12,6 +12,9 @@ mkdir "$src"
 tar -xzf "$(archive openssl)" --strip-components=1 -C "$src"
 cd "$src"
 patch -p1 -F0 <"$here/openssl-musl.patch"
+# AES, SHA-1 and SHA-256 on the crypto engine, from the sizes measured on this chip.
+patch -p1 -F0 <"$here/../../platform/openssl/hwcrypto.patch"
+cp "$here/../../platform/hwcrypto.h" "$here/crypto/hwcrypto_limits.h" include/crypto/
 export PATH="$out/sdk:$PATH" CC=bb-clang CXX=cxx AR=llvm-ar RANLIB=llvm-ranlib
 export NM=llvm-nm STRIP=llvm-strip OBJCOPY=llvm-objcopy
 export CFLAGS="-O3 -fstack-protector-strong -fstack-clash-protection -Wformat -Werror=format-security -D_FORTIFY_SOURCE=2 -ffunction-sections -fdata-sections -Wa,--noexecstack"

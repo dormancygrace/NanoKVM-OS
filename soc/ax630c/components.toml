@@ -116,7 +116,10 @@ locked = ["alpine-aarch64"]
 [openssl]
 run = "bash soc/ax630c/build-openssl.sh {out}/server"
 needs = ["compiler", "sdk"]
-files = ["soc/ax630c/build-openssl.sh", "soc/ax630c/functions.sh", "soc/ax630c/openssl-musl.patch"]
+files = [
+    "soc/ax630c/build-openssl.sh", "soc/ax630c/functions.sh", "soc/ax630c/openssl-musl.patch",
+    "platform/openssl/hwcrypto.patch", "platform/hwcrypto.h", "soc/ax630c/crypto/hwcrypto_limits.h",
+]
 pins = ["openssl"]
 keep = [
     "server/openssl/include/**", "server/openssl/lib*.so*", "server/openssl/lib*.a", "server/openssl/engines/*.so",

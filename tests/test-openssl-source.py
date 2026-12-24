@@ -37,11 +37,15 @@ def main():
             tar.extractall(work, filter='data')
         source = work / url.rsplit('/', 1)[-1].removesuffix('.tar.gz')
         patches = sorted((ROOT / 'soc/sg2002/crypto/openssl-c906').glob('*.patch'))
+        shared = ROOT / 'platform/openssl/hwcrypto.patch'
         if not patches:
             raise SystemExit('no OpenSSL patches found')
+        patches.insert(0, shared)
         for patch in patches:
             subprocess.run(['patch', '--batch', '--forward', '--fuzz=0', '-p1',
                             '-i', str(patch)], cwd=source, check=True)
+        for header in ('platform/hwcrypto.h', 'soc/sg2002/crypto/hwcrypto_limits.h'):
+            shutil.copy(ROOT / header, source / 'include/crypto')
         # Generate the real pinned headers, without building another libcrypto.
         subprocess.run(['perl', 'Configure', 'linux64-riscv64',
                         '--cross-compile-prefix=' + args.cross_prefix], cwd=source, check=True)

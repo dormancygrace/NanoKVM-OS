@@ -5,5 +5,7 @@
 # Alpine's file is back after an upgrade of its package: the kernel has no bpf
 # syscall (kernel/config).
 sed -i '/^kernel\.unprivileged_bpf_disabled[[:space:]]*=/d' /usr/lib/sysctl.d/00-alpine.conf
+# The first packages left the loopback interface down.
+rc-update add loopback boot > /dev/null
 # Keep an HID-only composition, which pre-upgrade noted.
 exec /usr/libexec/nanokvm/usb-restore

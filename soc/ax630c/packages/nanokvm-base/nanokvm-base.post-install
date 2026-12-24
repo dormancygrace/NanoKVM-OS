@@ -7,7 +7,7 @@ add() {
     for service; do rc-update add "$service" "$level"; done
 }
 add sysinit devfs dmesg sysfs
-add boot nkos-state nkos-ssh-state swclock hostname bootmisc sysctl seedrng syslog
+add boot loopback nkos-state nkos-ssh-state swclock hostname bootmisc sysctl seedrng syslog
 # nanokvm-network in default, as on the SG2002: after sysctl (boot), so the
 # interfaces it brings up get the default qdisc of sysctl.d.
 add default nanokvm-network chronyd nanokvm-ssh nanokvm-mdns nkos-policy nkos-data nkos-boot-ok nkos-watchdog nkos-slots \

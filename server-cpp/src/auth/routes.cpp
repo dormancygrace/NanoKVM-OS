@@ -121,7 +121,7 @@ struct LoginRsp {
 void finish_login(const std::shared_ptr<Call> &call, const User &user)
 {
 	clear_login_attempt(call->client, user.username);
-	auto token = generate(user.username, user.token_version);
+	auto token = generate(user.username, user.token_version, sign_in_generation(user.username, user.token_version));
 	if (!token) return fail(call, 0ms, -1, "Failed to sign session token");
 	set_cookie(*call, *token);
 	if (call->return_token) api::ok(call->response, LoginRsp{*token});
@@ -473,7 +473,8 @@ void change_password(Request &req, Response &res)
 					api::ok(call->response);
 					return finish(call);
 				}
-				auto token = generate(user->username, user->token_version);
+				auto token = generate(user->username, user->token_version,
+				                      sign_in_generation(user->username, user->token_version));
 				if (!token) return fail(call, 0ms, -1, "Failed to sign session token");
 				call->response.set_header("Cache-Control", "no-store");
 				set_cookie(*call, *token);
@@ -538,17 +539,17 @@ struct SignInsRsp {
 	std::vector<SignInInfo> signIns;
 };
 
-void end_sign_in(Request &req, Response &res)
+void end_sign_in_route(Request &req, Response &res)
 {
 	std::string id = req.param("id");
 	if (id.empty()) return api::err(res, -1, "invalid parameters");
-	if (auto error = end_sign_ins(req, id)) return api::err(res, -2, *error);
+	if (auto error = end_sign_in(req, id)) return api::err(res, -2, *error);
 	api::ok(res);
 }
 
-void end_other_sign_ins(Request &req, Response &res)
+void end_other_sign_ins_route(Request &req, Response &res)
 {
-	if (auto error = end_sign_ins(req, "")) return api::err(res, -2, *error);
+	if (auto error = end_other_sign_ins(req)) return api::err(res, -2, *error);
 	api::ok(res);
 }
 
@@ -850,8 +851,8 @@ void add_routes(http::Router &r)
 	r.add("GET", "/api/auth/idle", guarded([](Request &req, Response &res) { api::ok(res, idle_answer(req, false)); }, viewer_guard()));
 	r.add("POST", "/api/auth/activity", guarded([](Request &req, Response &res) { api::ok(res, idle_answer(req, true)); }, viewer_guard()));
 	r.add("GET", "/api/auth/sign-ins", guarded([](Request &req, Response &res) { api::ok(res, SignInsRsp{list_sign_ins(req)}); }, viewer_guard()));
-	r.add("DELETE", "/api/auth/sign-ins/:id", guarded(end_sign_in, viewer_guard()));
-	r.add("POST", "/api/auth/sign-ins/end-others", guarded(end_other_sign_ins, viewer_guard()));
+	r.add("DELETE", "/api/auth/sign-ins/:id", guarded(end_sign_in_route, viewer_guard()));
+	r.add("POST", "/api/auth/sign-ins/end-others", guarded(end_other_sign_ins_route, viewer_guard()));
 
 	Guard admin{{"admin"}};
 	Guard admin_recent{{"admin"}, true};

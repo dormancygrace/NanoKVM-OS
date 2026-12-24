@@ -2831,7 +2831,7 @@
         "end": "Sign out",
         "endConfirm": "End this sign-in? Its video and connections close at once.",
         "endOthers": "Sign out others",
-        "endOthersConfirm": "End all your other sign-ins?",
+        "endOthersConfirm": "End all your other sign-ins, also those not listed here?",
         "failed": "The sign-in was not ended."
       }
     },

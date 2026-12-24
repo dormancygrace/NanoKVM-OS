@@ -70,24 +70,21 @@ export const SignIns = () => {
     }
   }
 
-  const hasOthers = signIns.some((s) => !s.current && s.username === account.username);
-
   return (
     <SettingsSection
       title={t('settings.account.signIns.title')}
       description={t('settings.account.signIns.description')}
       actions={
-        hasOthers && (
-          <Popconfirm
-            placement="bottomRight"
-            title={t('settings.account.signIns.endOthersConfirm')}
-            okText={t('settings.account.okBtn')}
-            cancelText={t('settings.account.cancelBtn')}
-            onConfirm={() => end(api.endOtherSignIns)}
-          >
-            <Button disabled={isEnding}>{t('settings.account.signIns.endOthers')}</Button>
-          </Popconfirm>
-        )
+        // always there: a sign-in that is not in the list may still be valid
+        <Popconfirm
+          placement="bottomRight"
+          title={t('settings.account.signIns.endOthersConfirm')}
+          okText={t('settings.account.okBtn')}
+          cancelText={t('settings.account.cancelBtn')}
+          onConfirm={() => end(api.endOtherSignIns)}
+        >
+          <Button disabled={isEnding}>{t('settings.account.signIns.endOthers')}</Button>
+        </Popconfirm>
       }
     >
       <Panel flush>

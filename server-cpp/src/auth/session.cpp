@@ -356,7 +356,7 @@ bool authenticate(http::Request &request, bool &over)
 	over = false;
 	const auto &conf = config::get();
 	if (conf.authentication == "disable") {
-		request.auth = http::Auth{"admin", "admin", false, false, 0, {}, 0, 0};
+		request.auth = http::Auth{"admin", "admin", false, false, 0, {}, 0, 0, {}};
 		return true;
 	}
 	auto [raw, supplied] = bearer(request.header("authorization"));
@@ -389,7 +389,7 @@ bool authenticate(http::Request &request, bool &over)
 	if (sign_ins.used(*token, client_address(request), [&request] { return request.header("user-agent"); }, std::time(nullptr)))
 		save_sign_ins_soon();
 	request.auth = http::Auth{user->username, user->role, user->must_change_password, true, token->token_version,
-	                          key, token->issued, token->expires};
+	                          key, token->issued, token->expires, token->id};
 	return true;
 }
 
@@ -865,26 +865,45 @@ std::vector<SignInInfo> list_sign_ins(const http::Request &request)
 	return out;
 }
 
-std::optional<std::string> end_sign_ins(const http::Request &request, const std::string &id)
+namespace {
+constexpr const char *not_saved = "ended, but not saved: it is valid again after a restart";
+}
+
+std::optional<std::string> end_sign_in(const http::Request &request, const std::string &id)
 {
-	std::vector<std::string> ids;
+	auto listed = list_sign_ins(request);
+	auto info = std::ranges::find(listed, id, &SignInInfo::id);
+	auto sign_in = info == listed.end() ? std::nullopt : sign_ins.get(id);
+	if (!sign_in) return std::string("sign-in not found");
+	std::string key = session_key(sign_in->token());
+	recent.erase(key);
 	std::vector<std::function<void()>> ended;
-	for (const auto &s : list_sign_ins(request)) {
-		if (id.empty() ? s.current || s.username != request.auth->username : s.id != id) continue;
-		auto sign_in = sign_ins.get(s.id);
-		if (!sign_in) continue;
-		ids.push_back(s.id);
-		std::string key = session_key(sign_in->token());
-		recent.erase(key);
-		for (auto &[open_id, open] : open_sessions)
-			if (open.idle_key == key) ended.push_back(open.end);
-		log::info("sign-in of {} from {} ended by {}", s.username, s.address, request.auth->username);
-	}
-	if (ids.empty()) return id.empty() ? std::nullopt : std::optional<std::string>("sign-in not found");
-	bool saved = sign_ins.end(ids, std::time(nullptr));
+	for (auto &[open_id, open] : open_sessions)
+		if (open.idle_key == key) ended.push_back(open.end);
+	bool saved = sign_ins.end({id}, std::time(nullptr));
+	log::info("sign-in of {} from {} ended by {}", info->username, info->address, request.auth->username);
 	end_sessions(ended);
-	if (!saved) return std::string("ended, but not saved: it is valid again after a restart");
-	return std::nullopt;
+	return saved ? std::nullopt : std::optional<std::string>(not_saved);
+}
+
+std::optional<std::string> end_other_sign_ins(const http::Request &request)
+{
+	if (!request.auth || !request.auth->has_token) return std::nullopt;  // authentication is off: there are none
+	const http::Auth own = *request.auth;
+	if (own.token_id.empty()) return std::string("this sign-in is too old to be kept: sign in again first");
+	bool saved = sign_ins.end_others(Token{own.username, own.token_version, own.token_id, own.issued, own.expires},
+	                                 std::time(nullptr));
+	std::vector<std::function<void()>> ended;
+	for (auto &[open_id, open] : open_sessions)
+		if (open.has_token && open.username == own.username && open.idle_key != own.session_key) ended.push_back(open.end);
+	log::info("the other sign-ins of {} ended", own.username);
+	end_sessions(ended);
+	return saved ? std::nullopt : std::optional<std::string>(not_saved);
+}
+
+std::uint64_t sign_in_generation(const std::string &username, std::uint64_t token_version)
+{
+	return sign_ins.generation(username, token_version);
 }
 
 void revoke_user_sessions(const std::string &username)

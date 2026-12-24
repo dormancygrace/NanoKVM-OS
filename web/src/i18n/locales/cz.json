@@ -1591,7 +1591,7 @@
         "end": "Odhlásit",
         "endConfirm": "Ukončit toto přihlášení? Jeho video a připojení se ihned zavřou.",
         "endOthers": "Odhlásit ostatní",
-        "endOthersConfirm": "Ukončit všechna vaše ostatní přihlášení?",
+        "endOthersConfirm": "Ukončit všechna vaše ostatní přihlášení, i ta, která zde nejsou uvedena?",
         "failed": "Přihlášení se nepodařilo ukončit."
       }
     },

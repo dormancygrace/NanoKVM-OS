@@ -210,6 +210,7 @@ add_executable(NanoKVM-Server
   src/input/hid_setup_routes.cpp
   src/input/jiggler.cpp
   src/input/keyboard_routes.cpp
+  src/input/code_input.cpp
   src/input/media_keys.cpp
   src/input/region.cpp
   src/input/ws.cpp

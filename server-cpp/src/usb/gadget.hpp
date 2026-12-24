@@ -143,7 +143,7 @@ struct HostDevice {
 };
 std::vector<HostDevice> host_devices_at(const std::string &root, bool *scanned = nullptr);
 std::string host_devices_json(const std::vector<HostDevice> &devices, const std::string &port_power);
-// usbPortPower: none (PCIe), board (Cube), shared (Lite) or pro (unverified VBUS).
+// usbPortPower: device::Board::port_power.
 std::string port_power();
 
 // --- the serial function's legacy getty, flags of the USB network ---

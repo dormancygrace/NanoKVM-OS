@@ -14,6 +14,7 @@
 #include "notify/json.hpp"
 #include "osupdate/osupdate.hpp"
 #include "storage/go.hpp"
+#include "system/hardware.hpp"
 #include "usb/gadget.hpp"
 #include "video/hdmi.hpp"
 #include "video/monitor.hpp"
@@ -543,8 +544,7 @@ Out chain_json(const HookChain &c)
 Out report_hardware()
 {
 	Out o = Out::object();
-	std::string board = text("/etc/kvm/board-profile");
-	if (board == "alpha" || board == "beta" || board == "lite" || board == "pcie") o.set("boardProfile", Out::str(board));
+	if (const auto &board = hardware().board; !board.empty()) o.set("boardProfile", Out::str(board));
 	std::string receiver = video::monitor::receiver_model();
 	if (!receiver.empty()) o.set("hdmiReceiver", Out::str(receiver));
 	o.set("ethernetPresent", Out::boolean(stat_error("/sys/class/net/eth0") == 0));

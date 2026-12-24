@@ -270,7 +270,8 @@
       "notRunning": "Detenido",
       "notLogin": "Sesión no iniciada",
       "connecting": "Conectando",
-      "auth": "Autenticación requerida"
+      "auth": "Autenticación requerida",
+      "reconnecting": "Reconectando"
     }
   },
   "videoSettings": {

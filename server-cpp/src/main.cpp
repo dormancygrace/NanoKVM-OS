@@ -62,6 +62,7 @@
 #include "video/hdmi.hpp"
 #include "video/monitor.hpp"
 #include "video/routes.hpp"
+#include "video/recorder.hpp"
 #include "video/rtsp.hpp"
 #include "video/vision.hpp"
 #include "video/preview.hpp"
@@ -335,6 +336,7 @@ int main(int argc, char **argv)
 		// StartScreenWatch: crashes on the host's screen, once the capture runs.
 		video::screen_watch::start();
 		video::rtsp::start();
+		video::recorder::start();
 		if (!system::failsafe::video_disabled()) system::failsafe::video_phase("ready");
 		// The monitor profile is kept in the HDMI receiver across restarts and reinstalls: it must not exceed the
 		// video memory of this boot, and it must be the saved one after an installation or a write by anything but
@@ -369,6 +371,7 @@ int main(int argc, char **argv)
 		ai::stop();
 		usb::agent::stop();
 		video::rtsp::stop();
+		video::recorder::stop();
 		video::webrtc::stop();
 		video::audio::stop();
 		video::camera::stop();

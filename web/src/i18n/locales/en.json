@@ -290,6 +290,12 @@
       "online": "On mains",
       "onBattery": "On battery",
       "lowBattery": "Battery low",
+      "outputOff": "Output off",
+      "bypass": "On bypass",
+      "overload": "Overloaded",
+      "replaceBattery": "Replace the battery",
+      "shutdown": "Shutting down",
+      "alarm": "Alarm",
       "charge": "Charge",
       "runtime": "Runtime",
       "minutes": "{{count}} min",
@@ -351,7 +357,8 @@
       "notRunning": "Stopped",
       "notLogin": "Not signed in",
       "connecting": "Connecting",
-      "auth": "Authentication required"
+      "auth": "Authentication required",
+      "reconnecting": "Reconnecting"
     }
   },
   "videoSettings": {
@@ -587,6 +594,45 @@
       "places": "Places",
       "placesHint": "Tap a place to edit its block, or to add a block there. Drag blocks in the preview to move them.",
       "refreshStill": "New picture"
+    },
+    "recorder": {
+      "title": "Recorder",
+      "description": "Keeps the last minutes of the computer's screen in the device's memory, so that you can see afterwards what happened. New video replaces the oldest.",
+      "enable": "Record all the time",
+      "enableHint": "Everything on the screen is recorded, passwords included. Only administrators can download it. What is not saved to the card is lost when NanoKVM restarts or loses power.",
+      "memory": "Memory",
+      "memoryValue": "{{used}} of {{limit}} MiB",
+      "memoryHint": "How long a recording fits depends on the picture: a still screen takes little, full-screen motion takes the most. When the device runs short of memory, the recorder gives up a part of its own.",
+      "recording": "Recording",
+      "waiting": "No picture",
+      "held": "Stopped",
+      "hold": "Keep the recording",
+      "holdHint": "Recording stops, and what is stored is not replaced until you resume.",
+      "stop": "Stop recording",
+      "resume": "Resume recording",
+      "clips": "Recorded",
+      "clipsHint": "A new part begins when the resolution, the codec or the signal changes.",
+      "empty": "Nothing is recorded yet.",
+      "range": "How much to download",
+      "all": "The whole part",
+      "lastMinutes": "Last {{minutes}} min",
+      "download": "Download MP4",
+      "clear": "Delete the recording",
+      "clearConfirm": "Delete everything that is recorded?",
+      "failed": "The change was not applied. Try again.",
+      "saveCrashes": "Save crashes to the card",
+      "saveCrashesHint": "When a blue screen or a kernel panic appears, up to 3 minutes before it and the crash itself are saved. The 5 latest recordings are kept.",
+      "cannotDetect": "Crashes are not recognised yet: install text recognition and turn it on.",
+      "openScreenText": "Open",
+      "saved": "Saved crashes",
+      "savedHint": "These recordings are on the card and stay after a restart.",
+      "savingCrash": "Saving",
+      "notSaved": "The last crash was not saved: {{reason}}",
+      "bsod": "Blue screen",
+      "panic": "Kernel panic",
+      "downloadPart": "MP4, part {{part}}",
+      "deleteSaved": "Delete",
+      "deleteSavedConfirm": "Delete this recording?"
     }
   },
   "capture": {
@@ -2845,6 +2891,20 @@
         "codesSaved": "I have saved them",
         "turnOffHint": "Enter your password and a code from the app or a recovery code.",
         "newCodesHint": "Your current recovery codes stop working. Enter your password and a code from the app or a recovery code."
+      },
+      "signIns": {
+        "title": "Sign-ins",
+        "description": "Browsers and programs signed in to the web interface.",
+        "current": "This browser",
+        "inUse": "in use now",
+        "lastUse": "last used {{time}}",
+        "since": "signed in {{time}}",
+        "unknownClient": "Unknown program",
+        "end": "Sign out",
+        "endConfirm": "End this sign-in? Its video and connections close at once.",
+        "endOthers": "Sign out others",
+        "endOthersConfirm": "End all your other sign-ins, also those not listed here?",
+        "failed": "The sign-in was not ended."
       }
     },
     "security": {
@@ -3318,7 +3378,8 @@
         "settings": "Settings",
         "system": "NanoKVM",
         "journal": "Journal"
-      }
+      },
+      "recording": "Recording"
     },
     "files": {
       "menu": "Files",

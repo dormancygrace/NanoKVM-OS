@@ -270,7 +270,8 @@
       "notRunning": "停止",
       "notLogin": "未ログイン",
       "connecting": "接続中",
-      "auth": "認証が必要です"
+      "auth": "認証が必要です",
+      "reconnecting": "再接続中"
     }
   },
   "videoSettings": {

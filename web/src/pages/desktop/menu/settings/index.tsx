@@ -162,6 +162,9 @@ const VideoSettings = lazyPage(() =>
 const WatermarkPage = lazyPage(() =>
   import('./video/watermark.tsx').then((module) => ({ default: module.WatermarkPage }))
 );
+const RecorderPage = lazyPage(() =>
+  import('./video/recorder.tsx').then((module) => ({ default: module.RecorderPage }))
+);
 const RtspPage = lazyPage(() =>
   import('./services/rtsp.tsx').then((module) => ({ default: module.RtspPage }))
 );
@@ -439,6 +442,7 @@ export const Settings = ({
   const adminPages: Partial<Record<BuiltinMenuId, ReactNode>> = isAdmin
     ? {
         'video-watermark': <WatermarkPage />,
+        'video-recorder': <RecorderPage navigate={changeTab} />,
         'host-sound': <SoundPage />,
         'host-input': <InputPage />,
         usb: null,
@@ -484,7 +488,7 @@ export const Settings = ({
         'system-upkeep': null,
         'system-updates': <Updates />,
         'system-health': null,
-        'system-events': <Events />,
+        'system-events': <Events navigate={changeTab} />,
         files: <Files />,
         'system-diagnostics': <Diagnostics />,
         ai: null,

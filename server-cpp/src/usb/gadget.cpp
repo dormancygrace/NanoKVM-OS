@@ -1,5 +1,6 @@
 #include "usb/gadget.hpp"
 
+#include "device/board.hpp"
 #include "device/soc.hpp"
 #include "common/fs.hpp"
 #include "common/log.hpp"
@@ -1011,7 +1012,11 @@ std::string host_devices_json(const std::vector<HostDevice> &devices, const std:
 	return j + "],\"portPower\":" + json_string(port_power) + "}";
 }
 
-std::string port_power() { return soc::port_power(); }
+std::string port_power()
+{
+	const auto *b = device::board();
+	return b ? std::string(b->port_power) : "shared";
+}
 
 // --- inittab, USB network flags ---
 

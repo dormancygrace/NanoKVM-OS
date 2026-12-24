@@ -270,7 +270,8 @@
       "notRunning": "Gestoppt",
       "notLogin": "Nicht angemeldet",
       "connecting": "Verbinden",
-      "auth": "Authentifizierung erforderlich"
+      "auth": "Authentifizierung erforderlich",
+      "reconnecting": "Erneut verbinden"
     }
   },
   "videoSettings": {

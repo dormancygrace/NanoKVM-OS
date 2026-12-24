@@ -20,7 +20,7 @@ export const isSettingsGroup = (id: string): id is SettingsGroup =>
 // A set is one navigation row whose pages are tabs above the page: the row
 // opens its first page, and each page keeps its own id and address.
 const settingsSets: Record<string, readonly string[]> = {
-  video: ['video-general', 'video-watermark'],
+  video: ['video-general', 'video-watermark', 'video-recorder'],
   usb: ['usb-composition', 'usb-identity'],
   kvmswitch: ['kvmswitch-connection', 'kvmswitch-channels'],
   'system-access': ['system-users', 'system-security'],

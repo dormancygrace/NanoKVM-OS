@@ -1,0 +1,22 @@
+name: NanoKVM Cube
+soc: sg2002
+screen: oled
+usb_port_power: board
+atx_by_default: false
+boards:
+  # The first series.
+  alpha:
+    version: Alpha
+    monitor: alpha
+    atx:
+      power: 3020000.gpio:23
+      power_led: 3020000.gpio:24
+      reset: 3020000.gpio:27
+      hdd_led: 3020000.gpio:25
+  beta:
+    version: Beta
+    monitor: beta
+    atx:
+      power: 3020000.gpio:23
+      power_led: 3020000.gpio:24
+      reset: 3020000.gpio:25

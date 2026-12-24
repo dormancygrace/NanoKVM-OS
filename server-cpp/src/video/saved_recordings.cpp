@@ -148,6 +148,11 @@ std::string make_room(const Place &place, std::uint64_t bytes)
 	if (free < needed) return "the card has too little free space";
 	for (const auto &id : go)
 		if (auto e = remove(place, id); !e.empty()) return e;
+	// A download can keep a removed part open. Count only space the card has actually recovered.
+	if (!go.empty()) {
+		if (::statvfs(place.data.c_str(), &sv) != 0) return failure(place.data, errno);
+		if (static_cast<std::uint64_t>(sv.f_bavail) * sv.f_frsize < needed) return "the card has too little free space";
+	}
 	return {};
 }
 

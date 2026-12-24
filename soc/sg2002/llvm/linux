@@ -30,6 +30,9 @@ if ! test -e "$out/kernel/configured";then
  fi
  touch "$out/kernel/configured"
 fi
+# usb-audio-capture (the tools step) plays through the USB audio function.
+grep -qx CONFIG_USB_U_AUDIO=y "$kbuild/.config"
+grep -qx CONFIG_USB_F_UAC1=y "$kbuild/.config"
 if [ "$kernel_profile" = release ];then python3 "$D/kernel-profile.py" "$ksrc" "$kbuild/kernel.profdata";fi
 kernel_make -j"$jobs" Image modules
 test "$(cat "$kbuild/include/config/kernel.release")" = "$release"

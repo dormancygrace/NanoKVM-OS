@@ -18,7 +18,10 @@ on:
       - .github/actions/llvm-sdk/**
       - .github/actions/llvm-fetch/**
       # The compiler's inputs: the job below decides whether they change ZeroClaw's linker and C compiler.
+      - soc/sg2002/components.toml
       - soc/sg2002/llvm/**
+      - soc/sg2002/musl/**
+      - platform/musl/**
       - scripts/addon_llvm.py
       - firmware/alpine/packages/nanokvm-zeroclaw/**
       - scripts/build-zeroclaw-addon.py
@@ -42,7 +45,8 @@ concurrency:
 
 jobs:
   # The paths above start the workflow; this decides whether ZeroClaw itself changes. It is built from its recipe
-  # with RustDesk's Rust toolchain, code generation and release profile, the LLVM build's Clang (soc/sg2002/llvm) as linker and the
+  # with RustDesk's Rust toolchain, code generation and release profile, the LLVM build's Clang and libraries (the sdk component of
+  # soc/sg2002/components.toml) to link with and the
   # 'openssl' compiler flags of the CPU profile for its C code: the build runs only when those, the setup action,
   # the recipe, the build and staging scripts or this workflow differ from the base branch. Another field of the
   # CPU profile does not rebuild it.
@@ -64,12 +68,14 @@ jobs:
           fingerprint() (
             cd "$1"
             python3 scripts/nanokvm_cpu_profile.py openssl
+            # The compiler and the target libraries. A base without the table counts as changed.
+            NK_OUT=/sdk python3 scripts/components.py soc/sg2002/components.toml keys --relative sdk || echo none
             # RustDesk's release profile, not its package version.
             python3 -c 'import json, tomllib; print(json.dumps(tomllib.load(open("addons/rustdesk/Cargo.toml", "rb"))["profile"]["release"], sort_keys=True))'
             git ls-files -s firmware/alpine/packages/nanokvm-zeroclaw scripts/build-zeroclaw-addon.py scripts/rust_profile_rename.py \
               addons/rustdesk/rust-toolchain.toml addons/rustdesk/.cargo/config.toml \
               scripts/nanokvm_cpu_profile.py scripts/addon_packages.py scripts/pages_store.py \
-              scripts/next-addon-revision.py .github/workflows/zeroclaw.yml .github/actions/llvm-sdk .github/actions/llvm-fetch soc/sg2002/llvm \
+              scripts/next-addon-revision.py .github/workflows/zeroclaw.yml .github/actions/llvm-sdk soc/sg2002/llvm/nanokvm_llvm.py \
               scripts/addon_llvm.py
           )
           git worktree add -q --detach "$RUNNER_TEMP/base" "$BASE"

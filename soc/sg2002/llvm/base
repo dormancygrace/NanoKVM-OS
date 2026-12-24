@@ -9,8 +9,13 @@ img=$out/images;ksrc=$out/kernel/src;kbuild=$out/kernel/build
 kernel_profile=${NANOKVM_KERNEL_PROFILE:-release}
 export GIT_CEILING_DIRECTORIES=$out
 export HOSTCC="$T/bin/clang -fuse-ld=lld -Qunused-arguments" HOSTCXX="$T/bin/clang++ -fuse-ld=lld -Qunused-arguments"
-NANOKVM_KERNEL_PROFILE=$kernel_profile bash "$here/build.sh" -o "$out" component-functions >"$out/components.sh"
-source "$out/components.sh"
+# scripts/components.py gives a step only the functions it declares; a step run by hand gets them all.
+if [ -z "${NK_FUNCTIONS:-}" ];then
+ NK_FUNCTIONS=$out/components.sh
+ NANOKVM_KERNEL_PROFILE=$kernel_profile bash "$here/build.sh" -o "$out" component-functions >"$NK_FUNCTIONS"
+fi
+export NK_FUNCTIONS
+source "$NK_FUNCTIONS"
 llvm_flags(){ python3 "$repo/scripts/nanokvm_cpu_profile.py" "$1"|sed 's/ -mno-fence-tso//;s/_xtheadint//;s/-fno-tree-vectorize -fno-tree-slp-vectorize/-fno-vectorize -fno-slp-vectorize/'; }
 llvm_build=1
 kernel_isa(){ llvm_flags kernel | sed 's/^-O3/-O2/;s/ -falign-functions=64//'; }

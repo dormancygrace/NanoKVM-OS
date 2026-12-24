@@ -1,10 +1,7 @@
 source "$(dirname "$0")/env"
 mkdir -p "$B" "$B/src" "$R"
 cd "$DL"
-sha256sum -c <<SUM
-$LLVM_SOURCE_SHA256  ${S##*/}.tar.xz
-d585fd3b613c66151fc3249e8ed44f77020cb5e6c1e635a616d3f9f82460512a  musl-1.2.6.tar.gz
-SUM
+echo "$LLVM_SOURCE_SHA256  ${S##*/}.tar.xz" | sha256sum -c
 tar -xf "${S##*/}.tar.xz" -C "$B" "${S##*/}"/{cmake,libc,compiler-rt/{CMakeLists.txt,cmake,include,lib/builtins,lib/profile,lib/sanitizer_common},runtimes,libcxx,libcxxabi,libunwind,llvm/{cmake,include,utils/llvm-lit,utils/lit}}
 tar xf musl-1.2.6.tar.gz -C "$B"
 cd "$B/musl-1.2.6"

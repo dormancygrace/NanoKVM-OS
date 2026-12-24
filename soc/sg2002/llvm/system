@@ -5,3 +5,4 @@ install -m 644 "$D/nanokvm_llvm.py" src/scripts/
 export LLVM_ROOT=$T C906_ROOT=$K NANOKVM_LLVM_SDK=$B NANOKVM_SYSTEM_OUTPUT=$B/board
 python3 -B src/soc/sg2002/scripts/build-system.py
 llvm-readelf -d board/kvm_system | grep NEEDED
+install -D board/kvm_system "$B/boardbuild/images/system/kvm_system"

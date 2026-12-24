@@ -392,7 +392,7 @@ def pin_changes(source, result, root=ROOT):
                 build = build.replace(label + ' ' + current, label + ' ' + latest)
             if build != (root / build_path).read_text():
                 files[build_path] = build
-        # The LLVM build steps name the archive and its digest themselves (soc/sg2002/llvm/compat, f2fs, hostfs).
+        # The LLVM build steps name the archive themselves (soc/sg2002/llvm/compat, f2fs, hostfs).
         old_stem = re.sub(r'\.(tar\.(gz|xz|bz2)|tgz)$', '', old_archive)
         new_stem = re.sub(r'\.(tar\.(gz|xz|bz2)|tgz)$', '', new_archive)
         for step in sorted((root / 'soc/sg2002/llvm').iterdir()):
@@ -401,7 +401,7 @@ def pin_changes(source, result, root=ROOT):
             text = step.read_text(errors='surrogateescape')
             if old_archive not in text and old_stem + '/' not in text:
                 continue
-            updated = text.replace(old_pin, checksum).replace(old_stem, new_stem)
+            updated = text.replace(old_stem, new_stem)
             if updated != text:
                 files[str(step.relative_to(root))] = updated
         if label:

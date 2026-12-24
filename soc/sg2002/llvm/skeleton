@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# The directories every component finds in the output (soc/sg2002/components.toml).
+set -euo pipefail
+mkdir -p "$1"/{tmp,boardbuild/images}
+ln -s "$(realpath -m "${NK_GIT_DOWNLOADS:?}")" "$1/boardbuild/downloads"
+# platform/build.sh and the stock installer accept only an LLVM build's output.
+touch "$1/boardbuild/.llvm-build"

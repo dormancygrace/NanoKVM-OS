@@ -533,15 +533,16 @@ stock_installer() {
 # exception) need no source offer; the pinned upstream archives of them stay
 # with their publishers, as do the other permissively licensed inputs.
 source_archive() {
-    local name=NanoKVM-OS-$version-source stage pkg url file sum f2fs=f2fs-tools-1.16.0.tar.gz
+    local name=NanoKVM-OS-$version-source stage pkg url file sum
     [ -z "$(git -C "$repo" status --porcelain)" ] || { echo 'Commit local changes first' >&2; exit 2; }
     [ -d "$bo/nanokvm-licenses" ] || { echo "source: $bo/nanokvm-licenses is missing; run soc/sg2002/llvm/build first" >&2; exit 2; }
+    fetch linux u-boot osdrv aic8800 sipeed-sdk opensbi busybox exfatprogs buildroot f2fs-tools
     stage=$(mktemp -d "$out/.source.XXXXXX")
-    mkdir -p "$stage/$name/upstream/buildroot-packages/f2fs-tools" "$stage/$name/NanoKVM-OS"
-    # Linux, U-Boot, BusyBox (initramfs and devmem), exfatprogs, Buildroot (the f2fs-tools
-    # patches of the initramfs and host tools), and the Git inputs: osdrv, AIC8800, the
+    mkdir -p "$stage/$name/upstream" "$stage/$name/NanoKVM-OS"
+    # Linux, U-Boot, BusyBox (initramfs and devmem), exfatprogs, f2fs-tools (of the
+    # initramfs and the host) and Buildroot (its patches), and the Git inputs: osdrv, AIC8800, the
     # Sipeed SDK paths (FSBL) and upstream OpenSBI. All are checked against their pins.
-    for pkg in linux u-boot osdrv aic8800 sipeed-sdk opensbi busybox exfatprogs buildroot; do
+    for pkg in linux u-boot osdrv aic8800 sipeed-sdk opensbi busybox exfatprogs buildroot f2fs-tools; do
         url=$(lock "$pkg" | awk '{ print $2 }')
         if [[ $url == *.git ]]; then
             check_git_archive "$pkg"
@@ -553,13 +554,6 @@ source_archive() {
             cp "$file" "$stage/$name/upstream/"
         fi
     done
-    # f2fs-tools of the initramfs and of the host tools: the archive soc/sg2002/llvm/f2fs pins.
-    sum=$(awk -v f="buildroot/f2fs-tools/$f2fs" '$2 == f { print $1 }' "$repo/soc/sg2002/llvm/f2fs")
-    [ -n "$sum" ] || { echo "source: no pin for $f2fs in soc/sg2002/llvm/f2fs" >&2; exit 1; }
-    # Manual bootstrap can keep this archive outside the platform downloads.
-    file=${NK_DOWNLOADS:-$dl}/buildroot/f2fs-tools/$f2fs
-    echo "$sum  $file" | sha256sum -c --quiet
-    cp "$file" "$stage/$name/upstream/buildroot-packages/f2fs-tools/"
     # The license texts the build collected for the image.
     mkdir -p "$stage/$name/licenses"
     cp -r "$bo/nanokvm-licenses" "$stage/$name/licenses/initramfs"

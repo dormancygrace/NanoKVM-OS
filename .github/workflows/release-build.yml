@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
     inputs:
       cold_build:
-        description: Rebuild the compiler and components from source
+        description: Rebuild the compiler and every component from source, without the caches
         type: boolean
         default: false
 
@@ -64,17 +64,22 @@ jobs:
             echo 'changed=true' >> "$GITHUB_OUTPUT"
           fi
 
-      - uses: ./.github/actions/llvm-build
+      - uses: ./.github/actions/components
         if: steps.inputs.outputs.changed == 'true'
         env:
           NANOKVM_COLD_BUILD: ${{ inputs.cold_build }}
+        with:
+          table: soc/sg2002/components.toml
+          for: payloads
+          output: ${{ runner.temp }}/llvm/os
+          run: bash soc/sg2002/llvm/build --payloads
 
       - name: Upload hashes
         if: steps.inputs.outputs.changed == 'true'
         uses: actions/upload-artifact@v7
         with:
           name: outputs-sha256
-          path: ${{ env.OUT }}/images/SHA256SUMS
+          path: ${{ env.NK_OUT }}/boardbuild/images/SHA256SUMS
           retention-days: 90
 
       # The merge commit's first parent is the tip of the base branch. The
@@ -115,7 +120,7 @@ jobs:
               # The available main artifact can predate the first output from this component.
               printf '### Build outputs\n\nNo matching outputs in %s.\n\n' "$label" > "$report"
             else
-              python3 scripts/compare-outputs.py "$reference" "$OUT/images/SHA256SUMS" \
+              python3 scripts/compare-outputs.py "$reference" "$NK_OUT/boardbuild/images/SHA256SUMS" \
                 --markdown --title 'Build outputs' --base "$label" > "$report"
             fi
           fi

@@ -1,8 +1,4 @@
 source "$(dirname "$0")/env"
 cd "$DL"
-sha256sum -c <<SUM
-55ca95e9c864403ebd87e346110a68d8c079644e9922cd886872674e4797d616  buildroot-2026.11.tar.xz
-c13407edd0e33be73cae72514cb234f8612e1c0e54401c9448daffd3a240158b  buildroot/musl-compat-headers/queue.h
-SUM
-install -m644 buildroot/musl-compat-headers/queue.h "$R/usr/include/sys/queue.h"
+install -m644 queue.h "$R/usr/include/sys/queue.h"
 tar -xOf buildroot-2026.11.tar.xz buildroot-2026.11/package/musl-compat-headers/cdefs.h >"$R/usr/include/sys/cdefs.h"

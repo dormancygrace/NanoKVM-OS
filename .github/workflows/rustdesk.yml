@@ -16,7 +16,11 @@ on:
       - .github/workflows/rustdesk.yml
       - .github/actions/llvm-sdk/**
       - .github/actions/llvm-fetch/**
+      # The compiler's inputs: the job below decides whether they change RustDesk's linker and libraries.
+      - soc/sg2002/components.toml
       - soc/sg2002/llvm/**
+      - soc/sg2002/musl/**
+      - platform/musl/**
       - scripts/addon_llvm.py
       - addons/rustdesk/**
       - firmware/alpine/packages/nanokvm-rustdesk/**
@@ -35,10 +39,43 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # The paths above start the workflow; this decides whether RustDesk itself changes: it links with the sdk component
+  # (soc/sg2002/components.toml), whose directory has the files of many others.
+  changes:
+    name: RustDesk inputs changed
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-26.04
+    outputs:
+      build: ${{ steps.compare.outputs.build }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: compare
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          inputs() (
+            cd "$1"
+            # A base without the table counts as changed.
+            NK_OUT=/sdk python3 scripts/components.py soc/sg2002/components.toml keys --relative sdk || echo none
+            git ls-files -s .github/workflows/rustdesk.yml .github/actions/llvm-sdk soc/sg2002/llvm/nanokvm_llvm.py \
+              scripts/addon_llvm.py addons/rustdesk firmware/alpine/packages/nanokvm-rustdesk scripts/addon_packages.py \
+              scripts/pages_store.py scripts/build-rustdesk-addon.py scripts/next-addon-revision.py \
+              scripts/rust_profile_rename.py tests/test-rust-profile-rename.py
+          )
+          git worktree add -q --detach "$RUNNER_TEMP/base" "$BASE"
+          if [ "$(inputs "$RUNNER_TEMP/base")" = "$(inputs "$GITHUB_WORKSPACE")" ]; then build=false; else build=true; fi
+          echo "build=$build" | tee -a "$GITHUB_STEP_SUMMARY" "$GITHUB_OUTPUT"
+
   # The build runs the crates' build scripts and the packaging builder with a
   # read-only token; only the publish job below may write.
   build:
     name: Build and check
+    needs: changes
+    # A dispatch always builds; a pull request only when RustDesk's inputs change.
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.build == 'true') }}
     # The runner image of the cached toolchain (release-build.yml).
     runs-on: ubuntu-26.04
     timeout-minutes: 120
@@ -183,7 +220,8 @@ jobs:
 
   publish:
     name: Stage for Pages
-    if: github.event_name == 'workflow_dispatch' && inputs.dry_run != true
+    # The PR-only change detector is skipped on dispatch, including for a successful build.
+    if: ${{ !cancelled() && needs.build.result == 'success' && github.event_name == 'workflow_dispatch' && inputs.dry_run != true }}
     needs: build
     runs-on: ubuntu-26.04
     permissions:

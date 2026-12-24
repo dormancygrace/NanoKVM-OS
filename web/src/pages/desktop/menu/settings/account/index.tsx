@@ -5,6 +5,7 @@ import { useNavigate } from 'react-router-dom';
 
 import { SettingRow, SettingsSection } from '@/components/ui/settings.tsx';
 
+import { ApiTokens } from './api-tokens.tsx';
 import { Logout } from './logout.tsx';
 import { SignIns } from './sign-ins.tsx';
 import { TwoFactor } from './two-factor.tsx';
@@ -40,6 +41,8 @@ export const Account = () => {
       <TwoFactor />
 
       <SignIns />
+
+      <ApiTokens />
 
       {account.role === 'admin' && <Users />}
 

@@ -37,7 +37,7 @@ cleanup() {
 }
 trap cleanup EXIT
 stock_layout
-[[ $(df -Pk / | awk 'NR == 2 {print $4}') -ge 1310720 ]] || fail "Free at least 1.25 GiB on /."
+[[ $(df -Pk / | awk 'NR == 2 {print $4}') -ge 1835008 ]] || fail "Free at least 1.75 GiB on /."
 gzip -dc rootfs.img.gz | sha256sum | awk '{print $1 "  rootfs.img"}' | cmp - ROOTFS.sha256
 echo "Factory slot A and slot B layout verified."
 [[ $mode == --install ]] || exit 0

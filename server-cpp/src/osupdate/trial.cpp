@@ -28,7 +28,7 @@ constexpr const char *tool = "/usr/sbin/nkos-safe-update";
 // The tool's copy that started the trial also ends it, whichever version the update installed.
 constexpr const char *running_tool = "/run/nkos-safe-update/tool";
 constexpr const char *disabled_path = "/etc/nkos/update-trial.disabled";
-constexpr const char *root_device = "/dev/mmcblk0p2";
+constexpr std::string_view root_devices[] = {"/dev/mmcblk0p2", "/dev/loop0"};  // SG2002, Pro
 constexpr unsigned min_free_percent = 30;  // the tool's preflight: SPARE + 10
 constexpr int tool_lock_fd = 9;
 
@@ -55,7 +55,7 @@ std::string unavailable()
 	if (FILE *mounts = ::setmntent("/proc/mounts", "re")) {
 		while (const mntent *m = ::getmntent(mounts))
 			if (std::string_view(m->mnt_dir) == "/")
-				f2fs = std::string_view(m->mnt_fsname) == root_device && std::string_view(m->mnt_type) == "f2fs";
+				f2fs = std::ranges::count(root_devices, m->mnt_fsname) && std::string_view(m->mnt_type) == "f2fs";
 		::endmntent(mounts);
 	}
 	if (!f2fs) return "unsupported";

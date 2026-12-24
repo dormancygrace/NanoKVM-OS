@@ -95,6 +95,7 @@ class Device:
         status = subprocess.run([*BUSYBOX, 'sh', self.t / 'script', *command], capture_output=True, env={
             'NKOS_DEV': f'{self.t}/p', 'NKOS_DIR': str(self.nkos), 'NKOS_LIB': str(HERE / 'bringup'),
             'NKOS_PAYLOAD': f'{self.t}/payload', 'NKOS_MODULES': f'{self.t}/modules', 'NKOS_RUN': f'{self.t}/run',
+            'NKOS_LOCK': f'{self.t}/run/lock',
             'CUT': str(cut)}).returncode
         return status, int((self.t / 'count').read_text())
 
@@ -180,6 +181,12 @@ def again(device):
     assert device.run('stage')[0] == 0
     device.package('old')
     assert device.run('stage')[0] == 0 and device.settle() == 'old'
+    device.reset()
+    assert device.run('stage')[0] == 0 and device.restart() == 'new'
+    # A kept update that was interrupted repeats this while the kernel is tried.
+    assert device.run('stage')[0] == 0 and device.system('B') == 'new'
+    device.run('confirm')
+    assert device.run('boot')[0] == 0 and device.system('A') == 'new'
     assert device.run('stage')[0] == 0 and not (device.t / 'run/reboot-required').exists()
 
 

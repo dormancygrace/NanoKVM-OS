@@ -28,6 +28,7 @@ nkos=${NKOS_DIR:-/media/stock/nkos}
 payload=${NKOS_PAYLOAD:-/usr/lib/nanokvm/boot}
 modules=${NKOS_MODULES:-/lib/modules}
 run=${NKOS_RUN:-/run}
+lock=${NKOS_LOCK:-/kvmapp/.os-update/lock} # held by every update
 . "${NKOS_LIB:-/usr/libexec/nanokvm}/slots.sh"
 record=$nkos/update-state
 
@@ -93,6 +94,8 @@ stage() {
     link_modules "$release" || fail "The kernel modules cannot be installed."
     here=$(slot)
     if installed "$here"; then
+        # On trial: "boot" decides.
+        [ "$phase:$here" != trial:B ] || return 0
         # Nothing new, or the way back from an update that waits.
         [ -z "$phase" ] || { copy_slot B && rm -f "$record" && sync; }
         return
@@ -158,6 +161,8 @@ boot() {
                 nkos-boot-ok --try-b && restart_required
             fi ;;
         trial:B)
+            # No update until this is decided: a restart would end both.
+            mkdir -p "${lock%/*}" && touch "$lock" && exec 8>> "$lock" && flock -n 8
             if healthy; then
                 nkos-boot-ok && write "$record" "commit $version" && commit
             else

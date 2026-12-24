@@ -13,7 +13,22 @@ The server and other services restart by themselves. A new kernel needs a restar
 
 Versions up to 5.4.0 Beta 3 have no packages. Install those again with the [migration package](migration.md) or the [slot B installer](slot-b.md).
 
-## If something goes wrong
+## Undo an update
+
+A device installed with a version after 5.4 gets updates **on trial**, as the SG2002 boards do: until you press **Keep update**, any restart or power cut brings back the previous version, and after 15 minutes without an answer the device restarts by itself. See [Undoing an update](../../docs/UPDATES.md#undoing-an-update).
+
+- A new kernel is prepared only after **Keep update**, and its own check follows at the next restart (below).
+- Your settings are not part of the trial. They are on the partition beside the root file system, so changes you make during the 15 minutes stay after an undo.
+- A device installed with 5.4 or earlier has an ext4 root, which cannot do this. It takes updates at once, as before. To change that, replace the root file system: update to a version after 5.4, restart, and wait until `nkos-slots status` shows only the slot. **An older kernel cannot start the new root.** Then unpack `rootfs.img.gz` from the slot B archive of the same version on the device and run
+
+  ```sh
+  cd /media/stock/nkos
+  gunzip < /data/rootfs.img.gz > rootfs.img.new && sync && mv rootfs.img.new rootfs.img && sync && reboot
+  ```
+
+  Your settings stay. Packages that you installed yourself have to be installed again.
+
+## If something goes wrong with a new kernel
 
 | When | What happens |
 | --- | --- |
@@ -28,14 +43,16 @@ Only the kernel and the boot chain go back. The other packages stay at the new v
 
 ## How it works
 
-The package `nanokvm-kernel` has the boot images and the modules in `/usr/lib/nanokvm/boot`. Its trigger runs `nkos-slots stage` (`rootfs/nkos-slots`). `bringup/slots.sh` has the copying it shares with the migration.
+The package `nanokvm-kernel` has the boot images and the modules in `/usr/lib/nanokvm/boot`. Its trigger runs `nkos-slots stage` (`rootfs/nkos-slots`) through `rootfs/activate-kernel`. `bringup/slots.sh` has the copying it shares with the migration.
 
 A power-on always starts slot A, which stays as it is until the new kernel has proved itself.
+
+The trial of the packages is [nkos-safe-update](../../firmware/alpine/safe-update/README.md), the same tool as on the SG2002, on the F2FS in `/nkos/rootfs.img`. During a trial the trigger leaves slot B alone (`rootfs/activate-kernel`), because the slots do not roll back with the root. **Keep update** runs it again.
 
 1. `nkos-slots stage` makes the OP-TEE image with `nkos-optee`: the package has a template without the EIP-130 firmware, which comes from the first-stage loader of the device. The result has to match the checksum of the signed image.
 2. The modules go to `/lib/modules` beside those of the running kernel, and the boot images to slot B. U-Boot's header goes last and everything is read back. Then the slot register asks for one start of slot B.
 3. In slot B `nkos-boot-ok` leaves the slot unconfirmed while the record in `/nkos/update-state` says `trial`, so any reset returns to slot A.
-4. `nkos-slots boot` watches the server and the default route. After that it records `commit`, clears the U-Boot header of slot A, copies slot B over it and writes the header back last. The first stage refuses a slot without the header and starts the other one, so a mix of two versions never runs.
+4. `nkos-slots boot` watches the server and the default route, and no update starts meanwhile. After that it records `commit`, clears the U-Boot header of slot A, copies slot B over it and writes the header back last. The first stage refuses a slot without the header and starts the other one, so a mix of two versions never runs.
 5. If slot A starts after the trial, the update has failed. Slot B becomes a copy of slot A again.
 
 `nkos-slots status` shows the running slot and the state of an update. The system log has the messages of `nkos-slots`.

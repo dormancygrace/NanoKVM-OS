@@ -43,6 +43,6 @@ key=$out/boot/sdk/tools/imgsign/private.pem
 "$here/build-rustdesk.sh" "$out/server"
 "$here/build-packages.sh" "$out/packages" "$out/boot" "$out/uboot" "$out/kernel" "$out/server" "$out/sysroot"
 "$here/build-rootfs.sh" -o "$out/rootfs" -p "$out/packages"
-bash "$here/tools/check-image.sh" "$out/rootfs/rootfs.img" "$out/server"
+bash "$here/tools/check-image.sh" "$out/rootfs/files.sha256" "$out/server"
 "$here/build-slot-b.sh" "$out/bundle" "$out/boot" "$out/uboot" "$out/kernel" "$out/rootfs"
 "$here/build-migration.sh" "$out/bundle" "$out/bundle/nanokvm-pro-slot-b.tar" "$out/rootfs/rootfs.img" "$NANOKVM_VERSION"

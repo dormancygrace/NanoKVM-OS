@@ -1665,7 +1665,12 @@ static void boot_nkos_root(int memfd)
 	close(ifd);
 	ifd = -1;
 	(void)mkdir(NKOS_NEWROOT, 0755);
-	if (mount(loopdev, NKOS_NEWROOT, "ext4", MS_NOATIME, NULL) != 0) {
+	/*
+	 * F2FS, or ext4 in images up to 5.4. As on the SG2002, no background
+	 * collection. Discards would only punch holes in the image file.
+	 */
+	if (mount(loopdev, NKOS_NEWROOT, "f2fs", MS_NOATIME, "background_gc=off,nodiscard") != 0 &&
+	    mount(loopdev, NKOS_NEWROOT, "ext4", MS_NOATIME, NULL) != 0) {
 		kmsg_hex("openkvm: nkos: image mount failed, errno: ",
 			 (uint32_t)errno);
 		goto fail;

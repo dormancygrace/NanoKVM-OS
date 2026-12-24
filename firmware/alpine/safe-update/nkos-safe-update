@@ -28,7 +28,9 @@ RUN=${NKOS_SU_RUN:-/run/nkos-safe-update}          # tmpfs: this boot only
 LOCK=${NKOS_SU_LOCK:-/kvmapp/.os-update/lock}      # the update lock NanoKVM-Server uses
 TOOL=${NKOS_SU_TOOL:-/usr/sbin/nkos-safe-update}
 WDT=${NKOS_SU_WDT:-/dev/watchdog0}
-ROOTDEV=${NKOS_SU_ROOTDEV:-/dev/mmcblk0p2}
+ROOTDEV=${NKOS_SU_ROOTDEV:-/dev/mmcblk0p2 /dev/loop0}  # SG2002, Pro
+WATCHDOG=nanokvm-watchdog
+[ ! -e /etc/init.d/nkos-watchdog ] || WATCHDOG=nkos-watchdog  # Pro
 DEFER=${NKOS_SU_DEFER:-/run/nanokvm/defer-kernel-activation}
 DEFERRED=${DEFER%/*}                   # the activators record what they left out here
 LIBEXEC=${NKOS_SU_LIBEXEC:-/usr/libexec/nanokvm}
@@ -81,8 +83,8 @@ lock() {
 
 preflight() {
 	[ "$(id -u)" = 0 ] || die "run as root"
-	awk -v d="$ROOTDEV" '$2 == "/" { ok = $1 == d && $3 == "f2fs" } END { exit !ok }' /proc/mounts ||
-		die "the root is not F2FS on $ROOTDEV"
+	awk -v d=" $ROOTDEV " '$2 == "/" { ok = index(d, " " $1 " ") && $3 == "f2fs" } END { exit !ok }' /proc/mounts ||
+		die "the root is not the F2FS of an installed system"
 	! cp_disabled || die "checkpointing is already disabled on / (another trial is running?)"
 	[ ! -e "$STATE/pending" ] || die "an earlier trial is unresolved: $(tr '\n' ' ' < "$STATE/pending")"
 	[ ! -e /var/lib/nanokvm-recovery/pending.json ] || die "settings recovery is pending; reboot first"
@@ -96,7 +98,7 @@ preflight() {
 # ---- The guard: feeds the watchdog and reboots at the deadline ----
 
 guard_setup() {
-	rc-service nanokvm-watchdog stop > /dev/null 2>&1 || pkill -TERM -x watchdog 2> /dev/null
+	rc-service "$WATCHDOG" stop > /dev/null 2>&1 || pkill -TERM -x watchdog 2> /dev/null
 	i=0
 	while pgrep -x watchdog > /dev/null; do
 		i=$((i + 1)); [ "$i" -lt 10 ] || { put guard.state failed; return 1; }
@@ -114,7 +116,7 @@ disarm() {
 	printf V >&3; exec 3>&-
 	exec 9>&-
 	# Not "start": OpenRC may count the service as started.
-	rc-service nanokvm-watchdog restart > /dev/null 2>&1
+	rc-service "$WATCHDOG" restart > /dev/null 2>&1
 }
 
 guard_step() {
@@ -329,7 +331,7 @@ cmd_begin() {
 			kill "$gpid" 2> /dev/null
 			mount -o remount,checkpoint=enable /
 			rm -f "$STATE/pending"; sync
-			rc-service nanokvm-watchdog start > /dev/null 2>&1
+			rc-service "$WATCHDOG" start > /dev/null 2>&1
 			die "the guard did not arm the watchdog; nothing changed"
 		fi
 		i=$((i + 1)); sleep 1

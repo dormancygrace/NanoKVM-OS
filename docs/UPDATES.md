@@ -73,8 +73,10 @@ keeps `/boot/fip.prev` for recovery; see [bootloader updates](BOOT.md#updating-f
 
 ## Undoing an update
 
-On the SG2002 boards, the Updates page installs updates **on trial**: from the
-repositories, from a file, and back to Stable. The new version runs right
+On the SG2002 boards, and on a Pro
+[installed with a version after 5.4](../soc/ax630c/update.md#undo-an-update),
+the Updates page installs updates **on trial**: from the repositories, from a
+file, and back to Stable. The new version runs right
 away. Check that everything works and press **Keep update** in the notice or on
 the Updates page. The device restarts and returns to the version from before
 the update when:
@@ -86,9 +88,9 @@ the update when:
   update is kept.
 
 Everything on the system partition goes back to the moment before the update,
-including settings changed since then. The data partition stays as it is. A new
-kernel or bootloader is written to the boot partition only once the update is
-kept.
+including settings changed since then. On a Pro the settings stay. The data
+partition stays as it is. A new kernel or bootloader is written only once the
+update is kept.
 
 The next restart tries a new kernel once. If it does not start, or the web
 interface or the network does not come up on it within 5 minutes, the device

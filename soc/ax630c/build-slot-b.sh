@@ -21,7 +21,7 @@ python3 -B "$d/slot-optee.py" --prepare "$2/sdk/build/tools/imgsign/eip_ax620e.b
 for img in "$d"/*.img; do
     python3 "$here/tools/axpack.py" check "$img"
 done
-e2fsck -fn "$5/rootfs.img"
+fsck.f2fs -f "$5/rootfs.img"
 cp "$5"/{rootfs.img.gz,package-state} "$d/"
 gzip -dc "$d/rootfs.img.gz" | cmp - "$5/rootfs.img"
 (cd "$5" && sha256sum rootfs.img) >"$d/ROOTFS.sha256"

@@ -63,7 +63,7 @@ int engine()
 	if (device == -2) {
 		device = ::open("/dev/nanokvm-hwcrypto", O_RDWR | O_CLOEXEC);
 		if (device < 0) log::info("SRTP AES-CTR: device unavailable ({}); using software", std::strerror(errno));
-		else log::info("SRTP AES-CTR: SG2002 packet accelerator enabled");
+		else log::info("SRTP AES-CTR: packet accelerator enabled");
 	}
 	return device_failed ? -1 : device;
 }

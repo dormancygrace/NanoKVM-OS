@@ -285,6 +285,28 @@
       "failed": "Odeslání posloupnosti kláves se nezdařilo",
       "notController": "Ovládání vstupu má v držení jiná relace",
       "ctrlAltDel": "Pozornost ohledně zabezpečení: Uzamčení obrazovky Windows, restart linuxové konzole"
+    },
+    "codeInput": {
+      "label": "Znaky, které v rozložení nejsou",
+      "off": {
+        "label": "Odmítnout"
+      },
+      "alt": {
+        "label": "Kódy Alt",
+        "hint": "Funguje ve Windows bez nastavení pro znaky kódové stránky rozložení: s ruským rozložením i latinka, se západními i pomlčky, uvozovky a písmena s diakritikou."
+      },
+      "alt-hex": {
+        "label": "Kódy Alt a Unicode",
+        "hint": "Libovolné znaky. Windows musí mít řetězcovou hodnotu EnableHexNumpad = 1 v HKEY_CURRENT_USER\\Control Panel\\Input Method a po nastavení nové přihlášení. Bez ní se objeví jiné znaky a mohou se otevřít nabídky."
+      },
+      "linux": {
+        "label": "Ctrl+Shift+U",
+        "hint": "Funguje, kde počítač používá IBus, a v aplikacích GTK, ne v textové konzoli. Vyžaduje rozložení s latinkou."
+      },
+      "mac": {
+        "label": "Unicode Hex Input",
+        "hint": "Na Macu musí být při vkládání zapnutý vstupní zdroj „Unicode Hex Input“ a zde zvolena angličtina (USA)."
+      }
     }
   },
   "mouse": {

@@ -587,6 +587,12 @@ type DraftChange = {
   reconnect: boolean;
 };
 
+// A draft after the saved settings changed under it: what was edited stays, the rest follows.
+export function followSaved(draft: VideoDraft, before: VideoDraft, saved: VideoDraft): VideoDraft {
+  const edited = (Object.keys(draft) as (keyof VideoDraft)[]).filter((k) => draft[k] !== before[k]);
+  return { ...saved, ...Object.fromEntries(edited.map((k) => [k, draft[k]])) };
+}
+
 export function draftChanges(
   saved: VideoDraft,
   draft: VideoDraft,

@@ -26,6 +26,9 @@ ordinary update. The kernel package rewrites `boot.sd`
 (`nanokvm-activate-kernel`). The new image is written as `boot.new`, read
 back from the card and renamed over `boot.sd`, so `boot.sd` is always there;
 the result is read back again.
+Both scripts sync the directory and then the file after a rename. FAT changes
+the entry of a replaced file only when the file itself is written back, up to
+half a minute later, and its old clusters are free by then.
 Before that, the image being replaced is copied to `boot.prev`, but only when
 it is known to be good: its hash, recorded in `boot.sd.sha256` when it was
 installed, matches the card (a `boot.sd` with no records is the image the

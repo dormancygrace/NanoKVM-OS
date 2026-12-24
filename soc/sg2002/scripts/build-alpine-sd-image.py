@@ -55,16 +55,16 @@ bundled_version=(root/'kvmapp/version').read_text().strip()
 if bundled_version.removeprefix('v') != a.version.removeprefix('v'):
     p.error('Application version does not match the rootfs bundle')
 assert (root/'lib/modules'/release).is_dir()
-assert (root/'etc/kvm/ssh_stop').is_file()
+assert (root/'etc/nkos/ssh_stop').is_file()
 # mDNS off on a new root comes with the rootfs archive (platform/build.sh).
-assert (root/'etc/kvm/mdns_disabled').is_file()
+assert (root/'etc/nkos/mdns_disabled').is_file()
 assert not (root/'etc/runlevels/default/nanokvm-mdns').is_symlink()
 udev_trigger = root/'etc/conf.d/udev-trigger'
 assert udev_trigger.is_file() and ': "${rc_coldplug:=${RC_COLDPLUG:-NO}}"' in udev_trigger.read_text(), 'udev coldplug not limited'
 assert not list((root/'root').glob('.ssh/*'))
 assert not list((root/'etc/ssh').glob('ssh_host_*'))
 for name in ['server.key','server.crt','pwd','wifi.pass','wifi.ssid','wifi.saved','.jwt_secret']:
-    assert not (root/'etc/kvm'/name).exists(), 'Personal configuration in clean image: '+name
+    assert not (root/'etc/nkos'/name).exists(), 'Personal configuration in clean image: '+name
 for name in ['boot','data','dev','proc','sys','run','tmp']:
     (root/name).mkdir(exist_ok=True)
 (root/'etc/nanokvm-firstboot-storage').touch()
@@ -104,9 +104,9 @@ run('sh',bootset/'compose-fit',bootset,'detect',files/'boot.sd');shutil.copy2(a.
 (files/'uEnv.txt').write_text(UENV)
 (files/'hostname.prefix').write_text('kvm')
 for file in origin.iterdir():shutil.copy2(file,files/file.name)
-# The fresh-install USB flags come with the rootfs (etc/kvm/usb).
-assert (root/'etc/kvm/usb/.layout-v1').is_file()
-assert (root/'etc/kvm/usb/usb.dev').is_file() and (root/'etc/kvm/usb/usb.disk0').is_file()
+# The fresh-install USB flags come with the rootfs (etc/nkos/usb).
+assert (root/'etc/nkos/usb/.layout-v1').is_file()
+assert (root/'etc/nkos/usb/usb.dev').is_file() and (root/'etc/nkos/usb/usb.disk0').is_file()
 for name in ['wifi.sta','gt9xx']:(files/name).touch()
 for file in sorted(files.iterdir()):run(tool('mcopy'),'-i',bootimage,file,'::/'+file.name)
 run(tool('fsck.fat'),'-n',bootimage)

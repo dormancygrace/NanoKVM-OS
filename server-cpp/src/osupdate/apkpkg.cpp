@@ -17,7 +17,7 @@ namespace nkos::apkpkg {
 
 namespace {
 
-constexpr const char *base_marker = "/etc/kvm/base-packages";
+constexpr const char *base_marker = "/var/lib/nanokvm/device/base-packages";
 const std::map<std::string, std::vector<std::string>> base_services{
     {"lldp", {"lldpd", "lldpd-openrc"}}, {"snmp", {"net-snmp", "net-snmp-openrc"}},
     {"ups", {"nut", "nut-openrc"}}, {"openvpn", {"openvpn"}}};
@@ -317,7 +317,7 @@ std::string install_base(bool &changes)
 		}
 		log::info("base packages installed");
 	}
-	if (auto e = osupdate::files::mkdir_all("/etc/kvm", 0755); !e.empty()) return e;
+	if (auto e = osupdate::files::mkdir_all("/var/lib/nanokvm/device", 0755); !e.empty()) return e;
 	int fd = ::open(base_marker, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
 	if (fd < 0) return oserr::path_error("open", base_marker, errno);
 	::close(fd);

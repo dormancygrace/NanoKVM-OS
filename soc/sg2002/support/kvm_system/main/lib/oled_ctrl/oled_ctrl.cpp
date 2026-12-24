@@ -232,8 +232,8 @@ int oled_exist(void)
 {
 	std::string revision, hw, override_text;
 	read_text("/proc/device-tree/sipeed,board-revision", &revision, true);
-	read_text("/etc/kvm/hw", &hw);
-	const bool manual = read_text("/etc/kvm/oled", &override_text);
+	read_text("/var/lib/nanokvm/device/hw", &hw);
+	const bool manual = read_text("/etc/nkos/oled", &override_text);
 	const OledBoard board = oled_board(revision.empty() ? NULL : revision.c_str(), hw.c_str());
 	kvm_hw_ver = board == OledBoard::Pcie ? 2 : board == OledBoard::Alpha ? 0 : 1;
 	kvm_board_pcie = board == OledBoard::Pcie;
@@ -268,7 +268,7 @@ void OLED_Set_Pos(uint8_t x, uint8_t y)
 // Persisted display-off also applies to startup and button/wifi wakeups.
 bool OLED_IsDisabled(void)
 {
-    FILE *fp = fopen("/etc/kvm/oled_sleep", "r");
+    FILE *fp = fopen("/etc/nkos/oled_sleep", "r");
     if (!fp) return false;
     char text[16] = {};
     bool disabled = fgets(text, sizeof(text), fp) && strtol(text, nullptr, 10) == -1;

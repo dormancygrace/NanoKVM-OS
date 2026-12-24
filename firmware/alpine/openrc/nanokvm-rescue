@@ -9,7 +9,7 @@ description="SSH for repair when the NanoKVM server does not start"
 # $NANOKVM_RUN/ssh-rescue (the SSH settings show it) and lasts until a
 # restart. Turning SSH on or off (ssh-policy) during this boot ends it.
 : "${NANOKVM_RESCUE_WAIT:=180}"
-: "${NANOKVM_SSH_STOP:=/etc/kvm/ssh_stop}"
+: "${NANOKVM_SSH_STOP:=/etc/nkos/ssh_stop}"
 : "${NANOKVM_RUN:=/run/nanokvm}"
 : "${NANOKVM_KMSG:=/dev/kmsg}"
 

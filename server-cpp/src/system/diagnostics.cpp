@@ -337,7 +337,7 @@ std::vector<Service> service_statuses(Clock::time_point budget)
 		{"nanokvm-storage", "enabled", "", false}, {"nanokvm-modules", "enabled", "", false},
 		{"nanokvm-board", "enabled", "", false},   {"nanokvm-network", "enabled", "", false},
 		{"nanokvm-app", "enabled", "", false},     {"nanokvm-usb", "enabled", "", false},
-		{"nanokvm-ssh", "enabled", "/etc/kvm/ssh_stop", false}, {"chronyd", "enabled", "", false},
+		{"nanokvm-ssh", "enabled", "/etc/nkos/ssh_stop", false}, {"chronyd", "enabled", "", false},
 		{"dnsmasq", "on-demand", "", true},        {"tailscaled", "optional", "", true},
 		{"netbird", "optional", "", true},         {"zerotier-one", "optional", "", true},
 	};
@@ -375,7 +375,7 @@ std::vector<Service> service_statuses(Clock::time_point budget)
 
 std::string monitor_profile()
 {
-	std::string value = text("/etc/kvm/monitor_resolution");
+	std::string value = text("/etc/nkos/monitor_resolution");
 	if (value == "0") return "automatic";
 	if (value == "720" || value == "1080" || value == "1440" || value == "2160") return value;
 	// 16:10 and 21:9 profiles by their size; an id is 16 bits.

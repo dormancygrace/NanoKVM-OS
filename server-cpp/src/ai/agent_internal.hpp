@@ -47,7 +47,7 @@ inline Error make_error(const std::string &code, const std::string &message) { r
 void write_success(http::Response &res, const std::string &data_json);
 void write_error(http::Response &res, const Error &e, const std::string &data_json = {});
 
-// --- Model settings (/etc/kvm/zeroclaw.json, 0600) ---
+// --- Model settings (/etc/nkos/zeroclaw.json, 0600) ---
 
 struct Settings {
 	std::string model;     // provider/model, as the web page names it

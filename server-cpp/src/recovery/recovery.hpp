@@ -1,13 +1,13 @@
 #pragma once
 
-// Settings recovery, as the Go server's recovery package: bounded, authenticated settings archives
-// (NKOSBACKUP1, PBKDF2-SHA256 600000 rounds, AES-256-GCM; or on request NKOSPLAIN1, unencrypted) of a fixed list of settings files and trees, and the
-// preview, staging and status of a restore or reset. A staged plan (/var/lib/nanokvm-recovery/pending.json) is
-// applied at the next boot by nkos-update recovery-resume; the server never applies it. Every path is opened
-// component by component without following symbolic links. Blocking: call off the event loop.
+// Settings recovery (docs/SETTINGS-RECOVERY.md): the settings directory /etc/nkos, bounded, authenticated archives of
+// it (NKOSBACKUP1, PBKDF2-SHA256 600000 rounds, AES-256-GCM; or on request NKOSPLAIN1, unencrypted), and the preview,
+// staging and status of a restore or reset. A staged plan (/var/lib/nanokvm-recovery/pending.json) is applied at the
+// next boot by nkos-update settings-boot; the server never applies it. Blocking: call off the event loop.
 
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <optional>
 #include <string>
 #include <vector>
@@ -35,8 +35,7 @@ struct Archive {
 	std::optional<std::vector<File>> files;
 	std::optional<std::vector<std::string>> packages;
 	std::string root_hash;
-	// The settings groups (groups in archive.cpp) the archive covers: those of which the device had state (see
-	// covered_groups). Archives made before groups existed have none. JSON omitempty: none and empty alike.
+	// The settings groups (groups in archive.cpp) the archive covers: those of which the device had state. Archives made before groups existed have none. JSON omitempty: none and empty alike.
 	std::vector<std::string> covers;
 };
 
@@ -45,25 +44,17 @@ struct Options {
 	bool keep_users = false, keep_apps = false;
 };
 
-struct Change {
-	std::string path;
-	std::optional<File> before, after;
-};
-
+// A restore or reset waiting for the next boot.
 struct Plan {
-	bool rolling_back = false, started = false;
+	// The directory .old beside the settings directory is this plan's, not an earlier one's.
+	bool started = false;
+	// Why it failed: the settings of before come back, also after a restart.
+	std::string undo;
 	Options options;
-	std::optional<std::vector<Change>> changes;
+	std::optional<Archive> archive;
 	std::optional<std::vector<std::string>> remove_packages;
-	// The settings groups the plan may change: those the restored archive covers, or all for a reset requested now.
-	// A journal without them, as a restore or reset queued by a release before groups existed, changes no file of
-	// any group: neither in the plan nor when the boot pass takes inventory again. JSON omitempty.
-	std::vector<std::string> covers;
 	// The source world is checked again at boot: do not execute a stale removal.
 	std::optional<std::string> world;
-
-	// Whether the plan may change a settings path: one outside every group, or one in a group the plan covers.
-	bool covers_path(const std::string &name) const;
 };
 
 struct Preview {
@@ -110,25 +101,53 @@ bool decode_options(const std::string &json, Options &o);
 struct Engine {
 	std::string root = "/";
 	std::string version, board;
+	// The settings directory below root.
+	std::string store = "etc/nkos";
+	// False when another system on the device owns root's password.
+	bool root_password = true;
 
+	// A backup of the settings directory, brought up to date first.
 	std::optional<Archive> snapshot(Error &error) const;
 	bool prepare(const Archive *archive, const Options &o, Plan &plan, Preview &preview, Error &error) const;
 	bool pending() const;
 	Status status() const;
 	Error stage(const Plan &plan) const;
-	// Resume: applies a staged plan at early boot with the services stopped (nkos-update recovery-resume). A power
-	// loss leaves the durable plan for replay; a write failure restores all previous settings. remove deletes the
-	// approved APK world roots of a factory package reset (they are not undone).
+	// Applies a staged plan at early boot: the new directory is written beside the present one and takes its place,
+	// and the other places follow. A power loss leaves the plan for the next boot; a failure leaves or brings back the
+	// settings of before. remove deletes the approved APK world roots of a factory package reset (they are not undone).
 	Error resume(const std::function<Error(const std::vector<std::string> &)> &remove) const;
+
+	// The move of /etc/kvm of earlier releases, which stays as a link. Once their server has stopped, what they kept
+	// there besides settings goes to /var/lib/nanokvm.
+	Error layout(bool server_stopped) const;
+	// layout, and a clean directory where a device lost its own: deleting or renaming it resets the settings.
+	Error start() const;
+	// Brings the directory and the files that other programs read elsewhere together. The one that changed since the
+	// last time wins, the outer one when both did. All errors, one per line; the rest is done.
+	Error sync() const;
+	// The services sync has turned on (true) or off since the last call. At boot OpenRC has already chosen what it
+	// starts.
+	std::map<std::string, bool> changed_services() const;
+
+private:
+	std::vector<std::string> settings(Error &error) const;
+	std::vector<File> fresh(const std::string &crontab, Error &error) const;
+	bool build(const Plan &p, std::map<std::string, std::optional<File>> &next, std::vector<std::string> &skipped, Error &error) const;
+	Error write_next(const Plan &p) const;
+	Error swap(const std::string &next, const std::string &old) const;
+	// Lets the directory win over every other place at the next sync, and where that sync fails, until one succeeds.
+	Error push_all() const;
 };
 
-// Boot: nkos-update recovery-resume: resumes a pending recovery under the recovery lock, refused while
-// NanoKVM-Server runs; a package reset runs apk del and removes the acme.sh program tree.
+// nkos-update settings-boot, before anything reads a setting: start, a pending recovery (refused while NanoKVM-Server
+// runs; a package reset runs apk del and removes the acme.sh program) and sync.
 Error boot();
+// nkos-update settings-layout, for the package that brings this release to a running device.
+Error package_layout();
 
-// Live: the device (root /, the installed version, the board of /etc/kvm/hw).
+// The device: root /, the installed version, its board and where its settings are.
 Engine live();
-// Available: both halves of the upgrade (nanokvm and nanokvm-base, whose boot script resumes recovery).
+// Both halves of the upgrade: nanokvm and the boot script that applies a recovery.
 bool available();
 // Reboot: nkos-update recovery-reboot, detached.
 Error reboot();

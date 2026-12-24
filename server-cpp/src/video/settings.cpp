@@ -177,9 +177,9 @@ std::string screen_json()
 	auto [chroma, fallback] = vision::mjpeg_chroma_status();
 	auto codec = running_codec();
 	int video_path = codec && read_video_value("/run/nanokvm/now_fps") != 0 ? read_video_value("/run/nanokvm/video_path") : 0;
-	int hevc_direct = read_line("/etc/kvm/hevc_vi_direct") == "0" ? 0 : 1;
+	int hevc_direct = read_line("/etc/nkos/hevc_vi_direct") == "0" ? 0 : 1;
 	bool hevc_supported = file_exists("/sys/module/cv181x_vi/parameters/nk_yuv420") || read_line("/sys/module/cvi_vc_driver/parameters/nk_packed_src") == "1";
-	bool frame_detect = read_line("/etc/kvm/frame_detect") == "1";
+	bool frame_detect = read_line("/etc/nkos/frame_detect") == "1";
 	// The capture writes the sizes and leaves them: the input's is of now only with a signal, a stream's only while
 	// that stream runs.
 	auto size_of = [](bool now, const std::string &name) -> std::pair<int, int> {

@@ -5,6 +5,7 @@ import { CheckIcon, ChevronDownIcon, TriangleAlertIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
 import {
+  channelHasKey,
   channelSure,
   channelTitle,
   colorOf,
@@ -28,7 +29,7 @@ export const KvmChannels = ({ vertical = false }: { vertical?: boolean }) => {
     // Before the console's own handler (on document), which would send the digit to the computer.
     const onKeyDown = (event: KeyboardEvent) => {
       if (!event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-      const match = /^(?:Digit|Numpad)([1-8])$/.exec(event.code);
+      const match = /^(?:Digit|Numpad)([1-9])$/.exec(event.code);
       if (!match || !latest.current || !offered(latest.current, Number(match[1]))) return;
       event.preventDefault();
       event.stopImmediatePropagation();
@@ -95,7 +96,7 @@ export const KvmChannels = ({ vertical = false }: { vertical?: boolean }) => {
                 {dot(n)}
                 <span className="min-w-0 flex-1 truncate">{channelTitle(status, n)}</span>
                 {active === n && <CheckIcon size={14} aria-hidden="true" />}
-                <kbd className="text-fg-muted text-xs">Alt+{n}</kbd>
+                {channelHasKey(n) && <kbd className="text-fg-muted text-xs">Alt+{n}</kbd>}
               </span>
             )
           }))

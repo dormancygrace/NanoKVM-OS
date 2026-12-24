@@ -10,7 +10,7 @@ depend() {
 start() {
     ebegin "Starting NanoKVM USB gadget"
     /usr/libexec/nanokvm/usb-restore || return 1
-    # Flags an older release left on /boot move to /etc/kvm/usb first.
+    # Flags an older release left on /boot move to /etc/nkos/usb first.
     /usr/libexec/nanokvm/usb-flags-migrate || {
         eend 1 "Could not move the USB flags from /boot"
         return 1

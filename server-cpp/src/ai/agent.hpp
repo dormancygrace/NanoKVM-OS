@@ -1,7 +1,7 @@
 #pragma once
 
 // The AI agent: ZeroClaw (/usr/bin/zeroclaw, the optional nanokvm-zeroclaw package) and what the server does for
-// it. The server owns the model settings (/etc/kvm/zeroclaw.json: provider/model, API base, key), keeps the chats
+// it. The server owns the model settings (/etc/nkos/zeroclaw.json: provider/model, API base, key), keeps the chats
 // (one directory each under chats_dir: the agent's own data and the server's chat.json), installs and removes the
 // package, and runs the agent: one `zeroclaw acp` per open chat, started at the chat's first prompt with a
 // config.toml it writes and the key in its environment, spoken to over standard input and output (the Agent Client
@@ -25,9 +25,9 @@
 namespace nkos::ai::agent {
 
 inline std::string binary_path = "/usr/bin/zeroclaw";
-inline std::string settings_file = "/etc/kvm/zeroclaw.json";
+inline std::string settings_file = "/etc/nkos/zeroclaw.json";
 inline std::string chats_dir = "/var/lib/zeroclaw/chats";
-inline std::string internal_token_file = "/etc/kvm/.agent_internal_token";
+inline std::string internal_token_file = "/etc/nkos/.agent_internal_token";
 inline constexpr const char *package_name = "nanokvm-zeroclaw";
 inline constexpr const char *internal_token_header = "X-NanoKVM-Internal-Token";
 inline constexpr const char *session_header = "X-NanoKVM-Agent-Session";

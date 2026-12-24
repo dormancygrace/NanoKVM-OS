@@ -3,7 +3,7 @@
 set -eu
 
 src=$1 installed=$2 policy=$3
-include='Include /etc/kvm/ssh-keys-only.conf'
+include='Include /etc/nkos/ssh-keys-only.conf'
 if [ ! -f "$src" ]; then
     [ -f "$policy" ] || exit 0
     src=$installed

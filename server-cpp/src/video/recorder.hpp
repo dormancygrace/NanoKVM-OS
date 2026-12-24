@@ -1,7 +1,7 @@
 #pragma once
 
 // The incident recorder: the last minutes of the H.264/H.265 stream kept in memory, to see afterwards what happened on
-// the computer's screen. Off by default; an administrator turns it on (/etc/kvm/recorder.json). The pictures stay in
+// the computer's screen. Off by default; an administrator turns it on (/etc/nkos/recorder.json). The pictures stay in
 // memory and are gone with the server or the power, unless downloaded as MP4 (clip_store.hpp, mp4.hpp) or saved: with
 // save_crashes on, the minutes before a crash that the screen watch saw go to the card (saved_recordings.hpp).
 //

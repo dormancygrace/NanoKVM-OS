@@ -32,10 +32,12 @@
 namespace nkos::extensions::acme {
 
 namespace check {
-std::string root = "/etc/kvm/acme";
+std::string root = "/etc/nkos/acme";
+// The program is no setting: a backup leaves it out.
+std::string program_root = "/var/lib/nanokvm/acme";
 std::string challenge_root = "/run/nanokvm/acme-challenge";
-std::string cert_file = "/etc/kvm/tls/acme.crt";
-std::string key_file = "/etc/kvm/tls/acme.key";
+std::string cert_file = "/etc/nkos/tls/acme.crt";
+std::string key_file = "/etc/nkos/tls/acme.key";
 // The latest stable release (GitHub leaves drafts and pre-releases out of "latest") and the archive of a tag.
 std::string latest_url = "https://api.github.com/repos/acmesh-official/acme.sh/releases/latest";
 std::string tarball_base = "https://github.com/acmesh-official/acme.sh/archive/refs/tags/";
@@ -46,6 +48,7 @@ namespace {
 using check::cert_file;
 using check::challenge_root;
 using check::key_file;
+using check::program_root;
 using check::root;
 using network::trim_space;
 using K = godecode::Value::Kind;
@@ -57,10 +60,10 @@ constexpr int max_dns_sleep = 3600;
 constexpr std::size_t output_limit = 64 * 1024;
 constexpr int renew_skip = 2;
 constexpr const char *log_name = "last-run.log";
-constexpr const char *default_cert = "/etc/kvm/server.crt";
-constexpr const char *default_key = "/etc/kvm/server.key";
+constexpr const char *default_cert = "/etc/nkos/server.crt";
+constexpr const char *default_key = "/etc/nkos/server.key";
 
-std::string bin_dir() { return root + "/bin"; }
+std::string bin_dir() { return program_root + "/bin"; }
 std::string data_dir() { return root + "/data"; }
 std::string script() { return bin_dir() + "/acme.sh"; }
 std::string hooks_dir() { return bin_dir() + "/dnsapi"; }
@@ -1081,8 +1084,8 @@ std::string extract(const std::string &tarball, const std::string &dest, const s
 
 std::string install_tag(const std::string &tag, const std::string &url)
 {
-	if (auto e = gopath::mkdir_all(root, 0700); !e.empty()) return e;
-	std::string tarball = root + "/download.tar.gz";
+	if (auto e = gopath::mkdir_all(program_root, 0700); !e.empty()) return e;
+	std::string tarball = program_root + "/download.tar.gz";
 	::unlink(tarball.c_str());
 	if (!download(url, tarball, max_tarball)) {
 		log::error("download acme.sh {} from {}: failed", tag, url);
@@ -1092,7 +1095,7 @@ std::string install_tag(const std::string &tag, const std::string &url)
 		std::string path;
 		~Remove() { ::unlink(path.c_str()); }
 	} remove_tarball{tarball};
-	std::string staging = root + "/bin.staging";
+	std::string staging = program_root + "/bin.staging";
 	(void)remove_all(staging);
 	if (auto e = extract(tarball, staging, tag); !e.empty()) {
 		(void)remove_all(staging);
@@ -1108,7 +1111,7 @@ std::string install_tag(const std::string &tag, const std::string &url)
 		(void)remove_all(staging);
 		return "the downloaded script says version " + text::quote(got) + ", the release is " + tag;
 	}
-	std::string old = root + "/bin.old";
+	std::string old = program_root + "/bin.old";
 	(void)remove_all(old);
 	if (stat_ok(bin_dir()) && ::rename(bin_dir().c_str(), old.c_str()) != 0) {
 		std::string e = "rename " + bin_dir() + " " + old + ": " + network::errno_text(errno);

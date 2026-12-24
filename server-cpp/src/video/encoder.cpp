@@ -9,7 +9,7 @@
 namespace nkos::video {
 
 namespace {
-constexpr const char *selection_file = "/etc/kvm/encoder_codec";
+constexpr const char *selection_file = "/etc/nkos/encoder_codec";
 }
 
 std::optional<Codec> parse_codec(std::string_view name)

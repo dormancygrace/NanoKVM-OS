@@ -5,12 +5,16 @@
 #include "auth/session.hpp"
 #include "common/base64.hpp"
 #include "common/gojson.hpp"
+#include "common/log.hpp"
+#include "common/process.hpp"
 #include "http/accept.hpp"
+#include "network/util.hpp"
 #include "osupdate/osupdate.hpp"
 #include "osupdate/reply.hpp"
-#include "recovery/recovery.hpp"
+#include "recovery/internal.hpp"
 
 #include <atomic>
+#include <chrono>
 #include <thread>
 
 namespace nkos::recovery {
@@ -88,10 +92,29 @@ void handle(const std::string &action, const std::string &username, const Form &
 	out.body.clear();
 }
 
+// Once the system runs: starts and stops the services a restore or reset changed at boot, and deletes the settings from
+// before it.
+void settle()
+{
+	Engine e = live();
+	process::Options options;
+	options.timeout = std::chrono::minutes(1);
+	options.capture = false;
+	for (const auto &[service, on] : e.changed_services())
+		if (auto r = process::run(network::unprotected("rc-service", {service, on ? "start" : "stop"}), options); !r.ok())
+			log::warn("settings: could not {} {}", on ? "start" : "stop", service);
+	if (e.pending()) return;
+	if (auto err = remove_tree(e.root + e.store + ".old"); !err.empty()) log::warn("the settings from before the reset: {}", err);
+}
+
 } // namespace
 
 void add_routes(http::Router &router)
 {
+	std::thread([] {
+		std::this_thread::sleep_for(std::chrono::minutes(1));
+		settle();
+	}).detach();
 	auth::Guard admin{{"admin"}};
 	router.add("GET", "/api/system/recovery", auth::guarded([](http::Request &req, http::Response &res) {
 		http::defer(req, res, [](http::Response &out) {

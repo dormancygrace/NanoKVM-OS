@@ -7,6 +7,7 @@
 #include "common/loop.hpp"
 #include "common/process.hpp"
 #include "config/config.hpp"
+#include "device/soc.hpp"
 #include "osupdate/apkpkg.hpp"
 #include "video/hdmi.hpp"
 #include "video/screen.hpp"
@@ -34,27 +35,19 @@ namespace {
 using Clock = std::chrono::steady_clock;
 using namespace std::chrono_literals;
 
-// Pro ships its NPU models in the image. SG2002 installs model packages on demand.
-#ifdef NKOS_AX630C
-constexpr bool bundled = true;
-#else
-constexpr bool bundled = false;
-#endif
-const std::string root = bundled ? "/usr/lib/nanokvm-npu" : "/usr/lib/nanokvm-tpu";
+constexpr const auto &limits = soc::chip.vision;
+constexpr bool bundled = limits.bundled;
+const std::string root(limits.root);
 const std::string helper = root + "/bin/nanokvm-ocr";
 const std::string models = root + "/models/";
-const std::string detector = models + (bundled ? "ocr-det.axmodel" : "ocr-det.cvimodel");
+const std::string detector = models + limits.detector.c_str();
 const std::string picture_file = "/run/nanokvm/screen-text.bgr";
 const std::string off_file = "/etc/nkos/screen-text-off";
 // The TPU driver is kept out at boot and loaded on first use; without its device the runtime aborts.
 const std::string tpu_device = "/dev/cvi-tpu0";
 
 constexpr auto read_limit = 90s;
-// The TPU reads screens up to Full HD: larger inputs take video buffers the models need, and VPSS channel 2 takes
-// at most 1920 on either side.
-constexpr int max_pixels = bundled ? 4096 * 2160 : 1920 * 1080;
-constexpr int max_side = bundled ? 4096 : 1920;
-constexpr auto limit_message = bundled ? "text recognition works up to 4096x2160" : "text recognition works up to 1920x1080";
+constexpr const char *limit_message = limits.limit_message.c_str();
 // Added around a requested area, so a line the selection cuts at its edge is still detected whole.
 constexpr int margin = 24;
 
@@ -153,7 +146,7 @@ std::string settings_json()
 // The planar picture for an input: the input itself, even sides; 0x0 beyond the platform limit.
 std::pair<int, int> picture_size(int width, int height)
 {
-	if (width > max_side || height > max_side || width * height > max_pixels || (bundled && height > 2160)) return {0, 0};
+	if (width > limits.max_width || height > limits.max_height || width * height > limits.max_pixels) return {0, 0};
 	return {width & ~1, height & ~1};
 }
 

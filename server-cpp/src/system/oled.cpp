@@ -7,7 +7,7 @@
 #include "api/request.hpp"
 #include "api/response.hpp"
 #include "auth/session.hpp"
-#include "common/arch.hpp"
+#include "device/soc.hpp"
 #include "common/log.hpp"
 #include "config/config.hpp"
 #include "lcd_saver.hpp"
@@ -33,7 +33,7 @@ namespace nkos::system {
 
 namespace {
 
-constexpr bool lcd = std::string_view(alpine_arch) == "aarch64";
+constexpr bool lcd = soc::chip.system.lcd_panel;
 constexpr const char *touch_enabled = "/etc/nkos/lcd_touch";
 constexpr const char *knob_disabled = "/etc/nkos/lcd_knob_disabled";
 constexpr const char *exist_file = "/var/lib/nanokvm/device/oled_exist";

@@ -152,6 +152,9 @@ On top of them:
   At 48 kHz, six separate stereo captures of 80 periods (1024 frames
   per period) produced 480 DMA interrupts. The 750 Hz left and 1125 Hz
   right test signals stayed on their respective channels.
+  As in the vendor driver, descriptors are aligned to 64 bytes,
+  descriptor prefetch is off and every start selects the request again.
+  A transfer that hangs logs how far it got.
 - `0059` keeps SPI2 at 52 MHz. The JD9853 driver keeps a
   110080-byte copy of the last RGB565 frame and sends the smallest
   rectangle enclosing all changes. Unchanged frames need no SPI traffic.

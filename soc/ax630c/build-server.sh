@@ -55,6 +55,20 @@ apk.static --arch aarch64 --root "$sys" --initdb --usermode --no-scripts --no-ca
     add "${server_packages[@]}" > "$out/sysroot.log"
 apk.static --root "$sys" info -v 2>/dev/null | sort > "$out/sysroot-packages.txt"
 
+# The agents of Settings > Computer run on the managed computer, so the
+# SG2002's published package has them for the Pro too. The signed index of the
+# add-on repository names it by its hash.
+rm -rf "$out/host-sensors" "$out/addon"
+mkdir -p "$out/host-sensors" "$out/addon"/{root,apk}
+apk.static --arch riscv64 --root "$out/addon/root" --no-cache --keys-dir "$repo/firmware/alpine/keys" \
+    --repositories-file /dev/null -X "$(cat "$repo/firmware/alpine/etc/apk/repositories.d/nanokvm-addons.list")" \
+    fetch --output "$out/addon/apk" nanokvm-host-sensors
+apk=$(echo "$out"/addon/apk/nanokvm-host-sensors-[0-9]*.apk)
+apk.static extract --allow-untrusted --destination "$out/host-sensors" "$apk"
+test -s "$out/host-sensors/usr/share/nanokvm/host-sensors/nanokvm-sensors.exe"
+apk=${apk##*/nanokvm-host-sensors-}
+echo "${apk%.apk}" > "$out/host-sensors.version"
+
 # The compilers and the CMake toolchain file server-cpp/build.sh takes.
 sdk=$out/sdk
 mkdir -p "$sdk/resource"

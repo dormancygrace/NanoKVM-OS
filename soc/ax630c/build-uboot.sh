@@ -64,6 +64,9 @@ done
 
 od -An -v -tu1 "$here/display/boot-logo.rgb565" | tr -s " " | sed "s/^ //;s/ /,/g;s/$/,/" > "$src/board/axera/ax630c/boot-logo.h"
 
+# The build time in the version string, as for the SG2002.
+eval "$(bash "$repo/platform/build.sh" -o "$out" component-functions | grep '^declare -- uboot_epoch=')"
+export SOURCE_DATE_EPOCH=${uboot_epoch:?}
 build=$out/build
 rm -rf "$build"; mkdir -p "$build"
 # U-Boot passes -no-integrated-as to clang and locates the assembler via

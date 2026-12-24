@@ -4,10 +4,10 @@
 
 #include "osupdate/osupdate.hpp"
 
-#include "common/arch.hpp"
 #include "common/gojson.hpp"
 #include "common/oserr.hpp"
 #include "common/process.hpp"
+#include "device/soc.hpp"
 #include "osupdate/apkrun.hpp"
 #include "osupdate/files.hpp"
 #include "osupdate/godecode.hpp"
@@ -40,10 +40,13 @@ using gostr::has_suffix;
 using gostr::split;
 using gostr::trim_space;
 
-const std::vector<std::string> core_packages{
-	"nanokvm", "nanokvm-web", "nanokvm-release", "nanokvm-base", "nanokvm-keys", "nanokvm-kernel",
-	"nanokvm-kmod", "nanokvm-firmware", "nanokvm-bootloader", "nanokvm-zlib", "nanokvm-musl",
-	"nanokvm-openssl3", "nanokvm-exfatprogs1", "nanokvm-tpu"};
+const std::vector<std::string> core_packages = [] {
+	std::vector<std::string> names{
+		"nanokvm", "nanokvm-web", "nanokvm-release", "nanokvm-base", "nanokvm-keys", "nanokvm-kernel",
+		"nanokvm-firmware", "nanokvm-zlib", "nanokvm-openssl3"};
+	names.insert(names.end(), soc::chip.system.packages->begin(), soc::chip.system.packages->end());
+	return names;
+}();
 
 // ---- Lock and files ----
 
@@ -891,6 +894,13 @@ ApkStatus get_apk_status()
 			if (s.upgrades.empty()) s.state = "up-to-date";
 		}
 	}
+	// The Pro went back from a kernel that did not work (nkos-slots).
+	constexpr std::string_view failed = "failed ";
+	if (const auto result = trim_space(files::read("/media/stock/nkos/update-result").value_or(""));
+	    s.state == "idle" && has_prefix(result, failed)) {
+		s.state = "failed";
+		s.message = "Kernel " + result.substr(failed.size()) + " did not work here. The previous one is running.";
+	}
 	s.reboot = files::exists("/run/reboot-required");
 	s.kernel = trim_space(files::read("/proc/sys/kernel/osrelease").value_or(""));
 	bool ok = false;
@@ -991,7 +1001,7 @@ bool official_feed(std::string_view line, std::string_view path, std::string &br
 	if (i == start) return false;
 	branch = std::string(line.substr(0, i));
 	line.remove_prefix(i);
-	const std::string arch = std::string("/") + alpine_arch;
+	const std::string arch = std::string("/") + soc::chip.system.package_directory.c_str();
 	if (!has_prefix(line, arch)) return false;
 	line.remove_prefix(arch.size());
 	if (has_prefix(line, "/Packages.adb")) line.remove_prefix(13);
@@ -1097,7 +1107,7 @@ Error set_channel(const std::string &channel)
 	if (status.channel == channel) return "";
 	auto lines = split(*data, "\n");
 	lines[static_cast<std::size_t>(i)] = std::string(pages) + (channel == "beta" ? "beta/" : "stable/") +
-	                                     "alpine/" + branch + "/" + alpine_arch + "/Packages.adb";
+	                                     "alpine/" + branch + "/" + soc::chip.system.package_directory.c_str() + "/Packages.adb";
 	UpdateNotice cleared;
 	cleared.state = "never";
 	cleared.updates = std::vector<SoftwareUpdate>{};

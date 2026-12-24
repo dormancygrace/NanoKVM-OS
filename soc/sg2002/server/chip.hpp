@@ -13,6 +13,8 @@ inline constexpr int fallback_frequencies[] = {850, 1000};
 inline constexpr std::string_view cpufreq_drivers[] = {"nanokvm-cpufreq", "sg2002-cpufreq"};
 inline constexpr std::string_view thermal_zones[] = {"nanokvm-cpu", "sg2002-cpu"};
 inline constexpr std::string_view hwmon[] = {"nanokvm", "sg2002"};
+inline constexpr std::string_view packages[] = {"nanokvm-kmod", "nanokvm-bootloader", "nanokvm-musl",
+                                                "nanokvm-exfatprogs1", "nanokvm-tpu"};
 
 inline constexpr Chip chip{
 	// The TX FIFO allocation qualifies only six IN endpoints.
@@ -61,6 +63,8 @@ inline constexpr Chip chip{
 	},
 	.system = {
 		.service = "nanokvm-app",
+		.package_directory = "riscv64",
+		.packages = packages,
 		.ssh_state_service = "",
 		.unique_id_file = "/sys/class/cvi-base/base_uid",
 		.root_carrier = "",

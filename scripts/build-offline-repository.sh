@@ -4,13 +4,14 @@
 set -eu
 export LC_ALL=C
 root=/work/offline-root
+arch=$(cat /work/arch)
 apk_target() {
-    apk --arch riscv64 --root "$root" --keys-dir /work/offline-keys \
+    apk --arch "$arch" --root "$root" --keys-dir /work/offline-keys \
         --repositories-file /work/offline-repositories "$@"
 }
 if [ "$1" = plan ]; then
     mkdir -p /work/offline /work/fetched /work/offline-keys "$root/lib/apk/db" "$root/etc/apk" "$root/var/cache/apk"
-    cp /usr/share/apk/keys/riscv64/*.pub /work/published/*.pub /work/release/*.pub /work/offline-keys/
+    cp /usr/share/apk/keys/"$arch"/*.pub /work/published/*.pub /work/release/*.pub /work/offline-keys/
     printf '%s\n' /work/repo/Packages.adb "$(cat /work/addons.list)" \
         https://dl-cdn.alpinelinux.org/alpine/v3.25/main \
         https://dl-cdn.alpinelinux.org/alpine/v3.25/community > /work/offline-repositories
@@ -49,7 +50,7 @@ for base in /work/delta/bases/*; do
     # shellcheck disable=SC2046
     set -- $(awk -F: '$1 == "P" && ($2 == "nanokvm" || $2 ~ /^nanokvm-/) {print $2}' "$base/installed")
     [ "$#" -gt 0 ] || exit 1
-    apk --root "$root" --arch riscv64 --keys-dir /work/release --no-network --no-cache \
+    apk --root "$root" --arch "$arch" --keys-dir /work/release --no-network --no-cache \
         --repositories-file=/dev/null --repository=/work/offline/Packages.adb \
         upgrade --no-self-upgrade --simulate "$@" > "$base/offline-plan"
 done

@@ -1,0 +1,21 @@
+pkgname=nanokvm-npu
+pkgver=${PKGVER:-0.1.0}
+pkgrel=0
+pkgdesc="NPU runtime, text and screen recognition of the Pro"
+url="https://github.com/dormancygrace/NanoKVM-OS"
+arch="aarch64"
+license="MIT AND GPL-3.0-only AND Apache-2.0"
+depends="nanokvm-base"
+source="$pkgname-$pkgver.tar.gz"
+options="!check !strip !tracedeps"
+
+build() {
+	:
+}
+
+package() {
+	mkdir -p "$pkgdir"
+	cp -a "$srcdir/$pkgname-$pkgver/." "$pkgdir/"
+}
+
+sha256sums=""

@@ -1,6 +1,6 @@
 // Public update channels and the exact signed-package set used for beta -> stable.
 #include "check.hpp"
-#include "common/arch.hpp"
+#include "device/soc.hpp"
 #include "osupdate/internal.hpp"
 
 #include <cstdlib>
@@ -13,7 +13,7 @@ using namespace nkos::osupdate;
 int main()
 {
 	const std::string pages = "https://dormancygrace.github.io/NanoKVM-OS/";
-	const std::string suffix = std::string("v3.24/") + nkos::alpine_arch + "/Packages.adb";
+	const std::string suffix = std::string("v3.24/") + nkos::soc::chip.system.package_directory.c_str() + "/Packages.adb";
 	const auto stable = pages + "stable/alpine/" + suffix;
 	const auto beta = pages + "beta/alpine/" + suffix;
 	std::string branch;

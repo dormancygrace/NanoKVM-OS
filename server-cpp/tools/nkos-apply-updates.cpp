@@ -6,6 +6,7 @@
 
 #include "common/gojson.hpp"
 #include "common/time.hpp"
+#include "device/soc.hpp"
 
 #include <glaze/glaze.hpp>
 
@@ -310,7 +311,7 @@ Snapshot gather()
 				if ((pid > 1 && p.pid == pid) || (pid == 0 && !values["exec"].empty() && (p.exe == values["exec"] || p.arg0 == values["exec"])))
 					add_process(t, p);
 		}
-		if (name == "nanokvm-app") {
+		if (name == nkos::soc::chip.system.service) {
 			push(t.paths, "/kvmapp/server/NanoKVM-Server");
 			t.trees = std::vector<std::string>{"/kvmapp/server/dl_lib", "/kvmapp/kvm_system", "/kvmapp/system/init.d",
 			                                   "/usr/share/nanokvm/edid"};
@@ -322,11 +323,12 @@ Snapshot gather()
 			for (const char *n : {"wifi-driver", "ethernet", "wifi"}) push(t.paths, std::string("/usr/libexec/nanokvm/") + n);
 			for (const auto &p : all)
 				if (p.name == "wpa_supplicant" || p.name == "udhcpc") add_process(t, p);
-		} else if (name == "nanokvm-policy") {
-			for (const char *n : {"mss-clamp", "memory", "hwcrypto"}) push(t.paths, std::string("/usr/libexec/nanokvm/") + n);
+		} else if (name == "nanokvm-policy" || name == "nkos-policy") {
+			for (const char *n : {"mss-clamp", "memory", "hwcrypto", "persistent-cron"})
+				push(t.paths, std::string("/usr/libexec/nanokvm/") + n);
 		} else if (name == "nanokvm-policy-late") {
 			push(t.paths, "/usr/libexec/nanokvm/persistent-cron");
-		} else if (name == "nanokvm-watchdog") {
+		} else if (name == "nanokvm-watchdog" || name == "nkos-watchdog") {
 			push(t.paths, "/usr/libexec/nanokvm/watchdog");
 			t.kind = "reboot";
 		} else if (name == "procfs") {
@@ -583,7 +585,7 @@ std::pair<std::vector<Target>, std::optional<std::vector<std::string>>> plan(con
 	const std::vector<Target> none;
 	const auto &targets = s.targets ? *s.targets : none;
 	for (const auto &t : targets)
-		if (t.name == "nanokvm-app" && running(t)) app_running = true;
+		if (t.name == nkos::soc::chip.system.service && running(t)) app_running = true;
 	for (const auto &t : targets) {
 		if (!changed(t)) continue;
 		if (retired_legacy(t)) {
@@ -605,9 +607,9 @@ std::pair<std::vector<Target>, std::optional<std::vector<std::string>>> plan(con
 			if (t.kind == "openvpn") app_needed = true;
 		}
 	}
-	if (app_needed && std::none_of(todo.begin(), todo.end(), [](const Target &t) { return t.name == "nanokvm-app"; }))
+	if (app_needed && std::none_of(todo.begin(), todo.end(), [](const Target &t) { return t.name == nkos::soc::chip.system.service; }))
 		for (const auto &t : targets)
-			if (t.name == "nanokvm-app" && running(t)) todo.push_back(t);
+			if (t.name == nkos::soc::chip.system.service && running(t)) todo.push_back(t);
 	return {todo, deferred};
 }
 

@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # The compilers: LLVM's release and the C906 one, built from nanokvm-llvm. Keep them outside boardbuild. The build
 # (soc/sg2002/llvm/build) downloads the sources of the components it has to build.
+#   fetch WORK [c906|ax630c]   with a processor, only the checks its firmware needs
 set -euo pipefail
 work=$(realpath -m "${1:?provide a work directory}")
+chip=${2:-}
 mkdir -p "$work"/{compiler,backend,downloads}
 # Upstream watch updates this commit, the backend archive digest and release together.
 backend=e921399e2f587a6a3575c53543bc8b24684ae479
@@ -23,12 +25,14 @@ tar -xzf "$work/backend-$backend.tar.gz" --strip-components=1 -C "$work/backend"
 D=$(cd "$(dirname "$0")" && pwd)
 python3 "$D/llvm_release.py" "$work/backend/build/fetch" | diff -u "$D/release" -
 source "$D/release"
-for tool in CLANG AS LLD; do
-    grep -Fxq "CONFIG_${tool}_VERSION=$LLVM_VERSION_CODE" "$D/../kernel/config" || {
-        echo "Kernel CONFIG_${tool}_VERSION does not match LLVM $LLVM_VERSION" >&2
-        exit 1
-    }
-done
+if [[ $chip != ax630c ]]; then
+    for tool in CLANG AS LLD; do
+        grep -Fxq "CONFIG_${tool}_VERSION=$LLVM_VERSION_CODE" "$D/../kernel/config" || {
+            echo "Kernel CONFIG_${tool}_VERSION does not match LLVM $LLVM_VERSION" >&2
+            exit 1
+        }
+    done
+fi
 bash "$work/backend/build/fetch" "$work/compiler"
 sdk=$work/compiler/LLVM-$LLVM_VERSION-Linux-X64
 src=llvm-project-$LLVM_VERSION.src.tar.xz
@@ -39,6 +43,6 @@ ln -f "$work/compiler/$src" "$work/downloads/$src"
     else
         bash "$work/backend/build/build" "$sdk" "$work/compiler/$src" "$work/c906"
     fi
-    bash "$work/backend/build/check" "$work/c906/tool"
+    bash "$work/backend/build/check" "$work/c906/tool" ${chip:+"$chip"}
 ) 2>&1 | tee "$work/compiler.log"
 python3 soc/sg2002/llvm/check-warnings.py "$work" compiler

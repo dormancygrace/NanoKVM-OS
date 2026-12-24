@@ -22,8 +22,8 @@ flags="$flags -rtlib=compiler-rt -unwindlib=libunwind -fuse-ld=lld -Wno-unused-c
 mkdir -p "$sdk/lib"
 printf 'GROUP(%s/usr/lib/libc++.a %s/usr/lib/libc++abi.a %s/usr/lib/libunwind.a)\n' "$sys" "$sys" "$sys" > "$sdk/lib/libc++.a"
 flags="$flags -L$sdk/lib"
-printf '#!/bin/sh\nexec clang %s "$@"\n' "$flags" > "$sdk/cc"
-printf '#!/bin/sh\nexec clang++ %s -stdlib=libc++ -nostdinc++ -isystem %s "$@"\n' "$flags" "$sys/usr/include/c++/v1" > "$sdk/cxx"
+printf '#!/bin/sh\nexec %s %s "$@"\n' "$(command -v clang)" "$flags" > "$sdk/cc"
+printf '#!/bin/sh\nexec %s %s -stdlib=libc++ -nostdinc++ -isystem %s "$@"\n' "$(command -v clang++)" "$flags" "$sys/usr/include/c++/v1" > "$sdk/cxx"
 chmod 0755 "$sdk/cc" "$sdk/cxx"
 cat > "$sdk/toolchain.cmake" <<CMAKE
 set(CMAKE_SYSTEM_NAME Linux)

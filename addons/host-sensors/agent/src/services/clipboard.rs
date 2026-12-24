@@ -90,8 +90,6 @@ pub struct Watch {
 
 impl Watch {
     const INTERVAL: Duration = Duration::from_millis(100);
-    /// Changes this soon after a write of our own are that write.
-    const OWN: Duration = Duration::from_millis(400);
 
     pub fn changed(&mut self) -> bool {
         let now = Instant::now();
@@ -99,20 +97,39 @@ impl Watch {
             return false;
         }
         self.next = Some(now + Self::INTERVAL);
-        self.differs(changes(), || {
-            lock_own().is_some_and(|own| now.saturating_duration_since(own) < Self::OWN)
-        })
+        let own = lock_own();
+        // A write that hangs does not count for ever.
+        if own
+            .writing
+            .is_some_and(|since| now.saturating_duration_since(since) < LONG_CALL_TIMEOUT)
+        {
+            return false;
+        }
+        self.differs(changes(), own.count)
     }
 
-    fn differs(&mut self, count: u64, own: impl FnOnce() -> bool) -> bool {
-        self.last.replace(count).is_some_and(|last| last != count) && !own()
+    fn differs(&mut self, count: u64, own: Option<u64>) -> bool {
+        self.last.replace(count).is_some_and(|last| last != count) && own != Some(count)
     }
 }
 
-/// When this program last wrote to the clipboard.
-static OWN_WRITE: Mutex<Option<Instant>> = Mutex::new(None);
+/// This program's own last write to the clipboard.
+struct OwnWrite {
+    /// Since when it runs.
+    writing: Option<Instant>,
+    /// What `changes` gave after it.
+    count: Option<u64>,
+}
 
-fn lock_own() -> MutexGuard<'static, Option<Instant>> {
+static OWN_WRITE: Mutex<OwnWrite> = Mutex::new(OwnWrite {
+    writing: None,
+    count: None,
+});
+/// How long `changes` can take to count a write. Only on Linux it counts in
+/// another thread.
+const COUNTED_WITHIN: Duration = Duration::from_millis(100);
+
+fn lock_own() -> MutexGuard<'static, OwnWrite> {
     OWN_WRITE
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -132,7 +149,12 @@ fn changes() -> u64 {
 }
 
 #[cfg(not(any(target_os = "macos", windows)))]
-use linux::changes;
+use linux::{changes, offers_files};
+
+#[cfg(any(target_os = "macos", windows))]
+fn offers_files() -> bool {
+    true
+}
 
 #[cfg(any(target_os = "macos", windows))]
 fn write_files(
@@ -423,7 +445,7 @@ fn serve(requests: mpsc::Receiver<Request>) {
     }
 }
 
-/// Writes to the clipboard, and marks the time of it for the watch.
+/// Writes to the clipboard, and tells the watch that the change is our own.
 fn change(
     clipboard: Option<&mut arboard::Clipboard>,
     write: impl FnOnce(&mut arboard::Clipboard) -> ClipboardStatus,
@@ -431,9 +453,18 @@ fn change(
     let Some(handle) = clipboard else {
         return ClipboardStatus::Unsupported;
     };
-    *lock_own() = Some(Instant::now());
+    let before = changes();
+    lock_own().writing = Some(Instant::now());
     let status = write(handle);
-    *lock_own() = Some(Instant::now());
+    let written = Instant::now();
+    while status == ClipboardStatus::Ok && changes() == before && written.elapsed() < COUNTED_WITHIN
+    {
+        thread::sleep(Duration::from_millis(5));
+    }
+    *lock_own() = OwnWrite {
+        writing: None,
+        count: Some(changes()),
+    };
     status
 }
 
@@ -452,10 +483,14 @@ enum Checked {
 /// Copied files, or else the text. A file manager offers the names of the
 /// files as a text too.
 fn held(clipboard: &mut arboard::Clipboard) -> Held {
-    match clipboard.get().file_list() {
-        Ok(files) if !files.is_empty() => Held::Files(files),
-        _ => Held::Text(read(clipboard, LONG_TEXT)),
+    if offers_files() {
+        if let Ok(files) = clipboard.get().file_list() {
+            if !files.is_empty() {
+                return Held::Files(files);
+            }
+        }
     }
+    Held::Text(read(clipboard, LONG_TEXT))
 }
 
 /// A clipboard whose mark cannot be checked is not read either. The text is
@@ -575,11 +610,12 @@ mod tests {
     #[test]
     fn only_changes_by_others_count() {
         let mut watch = Watch::default();
-        assert!(!watch.differs(7, || false), "the start is no change");
-        assert!(!watch.differs(7, || false));
-        assert!(watch.differs(8, || false));
-        assert!(!watch.differs(9, || true), "a write of our own");
-        assert!(!watch.differs(9, || false));
+        assert!(!watch.differs(7, None), "the start is no change");
+        assert!(!watch.differs(7, None));
+        assert!(watch.differs(8, None));
+        assert!(!watch.differs(9, Some(9)), "a write of our own");
+        assert!(watch.differs(10, Some(9)), "and another program after it");
+        assert!(!watch.differs(10, Some(9)));
     }
 
     #[test]

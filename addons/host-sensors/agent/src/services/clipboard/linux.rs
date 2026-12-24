@@ -63,11 +63,23 @@ pub fn concealed(limit: usize) -> Result<Checked, Box<dyn Error>> {
     {
         return wayland_check(limit);
     }
-    Ok(if x11_offers_hint()? {
+    Ok(if x11_offers(HINT)? {
         Checked::Secret
     } else {
         Checked::Clear
     })
+}
+
+/// Whether arboard may ask for copied files. X11 programs exist that answer
+/// a request for any type with their text (xclip), so their list is asked
+/// first; on Wayland arboard does that itself.
+pub fn offers_files() -> bool {
+    if std::env::var_os("WAYLAND_DISPLAY").is_some()
+        && utils::is_primary_selection_supported().is_ok()
+    {
+        return true;
+    }
+    x11_offers("text/uri-list").unwrap_or(false)
 }
 
 /// Whether the backend that arboard opens now has a primary selection.
@@ -232,7 +244,7 @@ fn x11_window() -> Result<(RustConnection, u32), Box<dyn Error>> {
 
 /// Converts the CLIPBOARD selection to TARGETS, which yields the owner's
 /// list of types as atoms.
-fn x11_offers_hint() -> Result<bool, Box<dyn Error>> {
+fn x11_offers(name: &str) -> Result<bool, Box<dyn Error>> {
     let (conn, window) = x11_window()?;
     let clipboard = conn.intern_atom(false, b"CLIPBOARD")?.reply()?.atom;
     if conn.get_selection_owner(clipboard)?.reply()?.owner == NONE {
@@ -246,7 +258,7 @@ fn x11_offers_hint() -> Result<bool, Box<dyn Error>> {
     }
     // The owner interns each type it lists, so a hint atom that does not
     // exist after the answer is not in the list.
-    let hint = conn.intern_atom(true, HINT.as_bytes())?.reply()?.atom;
+    let hint = conn.intern_atom(true, name.as_bytes())?.reply()?.atom;
     if hint == NONE {
         return Ok(false);
     }

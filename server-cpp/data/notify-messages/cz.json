@@ -24,6 +24,7 @@
   "action.media-ejected": { "title": "Obraz vysunut", "body": "{actor}: obraz vysunut z virtuální jednotky." },
   "action.computer-terminal": { "title": "Terminál počítače", "body": "{actor}: otevřen terminál na počítači." },
   "action.computer-files": { "title": "Soubory odeslány do počítače", "body": "{actor}: do počítače odesláno {files}." },
+  "action.computer-files-taken": { "title": "Soubory převzaty z počítače", "body": "{actor}: z počítače převzato {files}." },
   "action.computer-agent-remove": { "title": "Odebrání agenta z počítače", "body": "{actor}: vyžádáno odebrání NanoKVM OS Agent z počítače." },
   "journal.dropped": { "title": "Nezaznamenané události", "body": "Vynecháno událostí: {count} – více, než deník za minutu přijme." },
   "watchdog.agent-silent": { "title": "Agent senzorů mlčí", "body": "Agent senzorů počítače nic neposlal {minutes} min, ale počítač v síti USB odpovídá: agent byl zastaven. Nic nebylo provedeno." },

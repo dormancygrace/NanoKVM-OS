@@ -24,6 +24,7 @@
   "action.media-ejected": { "title": "イメージを取り出しました", "body": "{actor} が仮想ドライブからイメージを取り出しました。" },
   "action.computer-terminal": { "title": "コンピューターのターミナル", "body": "{actor} がコンピューターのターミナルを開きました。" },
   "action.computer-files": { "title": "コンピューターにファイルを送信しました", "body": "{actor} が {files} をコンピューターに送信しました。" },
+  "action.computer-files-taken": { "title": "コンピューターからファイルを取得しました", "body": "{actor} が {files} をコンピューターから取得しました。" },
   "action.computer-agent-remove": { "title": "コンピューターからのエージェントの削除", "body": "{actor} がコンピューターからの NanoKVM OS Agent の削除を要求しました。" },
   "journal.dropped": { "title": "記録されなかったイベント", "body": "{count} 件のイベントを省略しました（1 分あたりの記録上限を超過）。" },
   "watchdog.agent-silent": { "title": "センサーエージェントが無応答", "body": "ホストのセンサーエージェントから {minutes} 分間データがありませんが、ホストは USB ネットワークで応答しています（エージェントが停止）。何も行いませんでした。" },

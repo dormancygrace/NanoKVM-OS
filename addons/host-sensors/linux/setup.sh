@@ -229,6 +229,7 @@ as_root_steps() {
     _agent=$1
     shift
     work
+    _failed=0
     : > "$WORK/failed"
     for _step; do
         (
@@ -244,11 +245,13 @@ as_root_steps() {
         _status=$?
         cat "$WORK/step"
         [ "$_status" = 0 ] || {
-            # The console script says why in lines of their own.
-            grep '^refuse:' "$WORK/step" || tail -n 1 "$WORK/step"
-        } >> "$WORK/failed"
+            _failed=1
+            # The console script says why in lines of their own. A step may also fail silently.
+            _reason=$(grep '^refuse:' "$WORK/step" || awk 'NF { last = $0 } END { print last }' "$WORK/step")
+            printf '%s\n' "${_reason:-$_step ($_status)}" >> "$WORK/failed"
+        }
     done
-    [ -s "$WORK/failed" ] || return 0
+    [ "$_failed" = 1 ] || return 0
     echo
     cat "$WORK/failed"
     exit 3

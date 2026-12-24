@@ -16,10 +16,8 @@ depend() {
 start() {
     ebegin "Applying NanoKVM runtime policy"
     local script
-    for script in mss-clamp memory persistent-cron; do
+    for script in mss-clamp memory hwcrypto persistent-cron; do
         /usr/libexec/nanokvm/"$script" start || ewarn "Could not apply $script"
     done
-    # The crypto engine is built into the kernel: without its device the programs use the CPU.
-    [ ! -e /etc/nkos/disable_hardware_aes ] || rm -f /dev/nanokvm-hwcrypto
     eend 0
 }

@@ -80,7 +80,10 @@ trial rolls back.
 - `applied` lists the skipped activations in `activate`, on the root and inside the trial. `confirm` runs them after
   the commit. One that fails or is interrupted stays listed, and every boot tries it again.
 - A kernel of another release than the running one goes to `boot.once` instead of `boot.sd`, and the next reboot
-  tries it once ([docs/BOOT.md](../../../docs/BOOT.md)). `kernel-tried` holds the boot that armed it.
+  tries it once ([docs/BOOT.md](../../../docs/BOOT.md)). `kernel-tried` is on the root before anything is written to
+  `/boot`, so a kernel that was armed is always checked.
+  - An attempt that can't be prepared, or that a reset interrupts before `/boot` is ready, leaves `boot.sd` alone. It is
+    listed in `activate-failed` if there was an error, and the next boot prepares it again.
   - The boot service on the new kernel waits until the server listens and the default route is back (if there was one),
     then installs it as `boot.sd`. It holds the update lock meanwhile. After 300 s it reboots.
   - Any reset before that starts the old `boot.sd`. The boot service sees the old kernel and an attempt from an

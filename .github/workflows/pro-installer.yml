@@ -66,7 +66,7 @@ jobs:
             sha256sum -c ./*.sha256
             # Two builds of the same sources give the same files, except some of the OCR models that Pulsar2 compiles.
             cd "$NK_OUT"
-            find boot uboot kernel tools server -type f ! -name '*.log' ! -path 'server/s[dy]*/*' ! -path 'server/server/*' ! -path 'server/server-out/*/*' ! -path '*/include/*' -print0 | sort -z | xargs -0 sha256sum
+            find boot uboot fit modules tools server -type f ! -name '*.log' ! -path 'server/s[dy]*/*' ! -path 'server/server/*' ! -path 'server/server-out/*/*' ! -path '*/include/*' -print0 | sort -z | xargs -0 sha256sum
       - name: List the image packages
         run: |
           {

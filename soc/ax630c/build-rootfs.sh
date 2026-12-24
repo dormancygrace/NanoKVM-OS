@@ -73,15 +73,17 @@ install -m 0644 "$here"/rootfs/{inittab,hostname} "$r/etc/"
 # As nkos-slots installs them on a device: apk does not own them, so that an
 # update leaves those of the running kernel.
 boot=$r/usr/lib/nanokvm/boot
-mkdir -p "$r/lib/modules"
-cp -al "$boot/modules/." "$r/lib/modules/"
+release=$(cat "$boot/kernel.release") modules_id=$(cat "$boot/modules.id")
+mkdir -p "$r/lib/modules/.sets"
+cp -al "$boot/modules/$release" "$r/lib/modules/.sets/$modules_id"
+ln -s ".sets/$modules_id" "$r/lib/modules/$release"
 
 # OpenRC and the server must agree on the installed helper paths.
 for path in usr/libexec/nanokvm/{usb-gadget,usb-normal,usb-hid,usb-network,identity,ethernet,ipv6,wifi,wifi-driver} \
     usr/libexec/nanokvm/{ssh-policy,persistent-cron,memory,mss-clamp,usb-role} \
     usr/sbin/{nkos-slots,nkos-apply-updates,nkos-usb-internet,nanokvm_update_edid} \
     usr/bin/nanokvm-rustdesk usr/lib/nanokvm-npu/bin/nanokvm-ocr kvmapp/server/NanoKVM-Server \
-    "lib/modules/$(cat "$boot/kernel.release")/modules.dep" usr/share/nanokvm/host-sensors/nanokvm-sensors.exe \
+    "lib/modules/$release/modules.dep" usr/share/nanokvm/host-sensors/nanokvm-sensors.exe \
     etc/runlevels/{boot/nkos-state,default/nkos-server,default/nanokvm-network}; do
     [ -e "$r/$path" ] || [ -L "$r/$path" ] || { echo "rootfs: missing $path" >&2; exit 1; }
 done

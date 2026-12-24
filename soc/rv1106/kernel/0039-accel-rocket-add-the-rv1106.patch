@@ -1,0 +1,642 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 23:57:36 +0000
+Subject: [PATCH] accel/rocket: add the RV1106
+
+The NPU of the RV1106 has one core, two clocks, one register range and
+sixteen bits of task count in PC_TASK_CON, where the RK3588 has twelve.
+The vendor's driver leaves the pointer registers of the CNA and CORE units
+alone on an NPU with a single core, and so does this.
+
+It has no IOMMU. Buffers are then contiguous memory from the DMA GEM
+helper, cached and handed between the processor and the core by the
+PREP_BO and FINI_BO ioctls, and the address a buffer reports is its bus
+address. Nothing confines a job to the buffers of its file in that case,
+so opening the device takes CAP_SYS_RAWIO.
+
+What tells the SoCs apart is match data, which the RK3588 gets too.
+
+Builds for ARM. Not run on hardware, and whether the register programs
+that Mesa writes for the RK3588 suit this core is not known.
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01VK6fRBA8QpT971MxqMuXPw
+---
+ drivers/accel/rocket/Kconfig         | 11 ++--
+ drivers/accel/rocket/rocket_core.c   | 48 +++++++++++-------
+ drivers/accel/rocket/rocket_core.h   | 22 ++++++++
+ drivers/accel/rocket/rocket_device.c | 20 ++++++--
+ drivers/accel/rocket/rocket_device.h |  4 +-
+ drivers/accel/rocket/rocket_drv.c    | 55 ++++++++++++++++----
+ drivers/accel/rocket/rocket_gem.c    | 76 ++++++++++++++++++++++++----
+ drivers/accel/rocket/rocket_gem.h    | 12 ++++-
+ drivers/accel/rocket/rocket_job.c    | 57 +++++++++++++--------
+ 9 files changed, 235 insertions(+), 70 deletions(-)
+
+diff --git a/drivers/accel/rocket/Kconfig b/drivers/accel/rocket/Kconfig
+index 16465abe0..a90bf17ed 100644
+--- a/drivers/accel/rocket/Kconfig
++++ b/drivers/accel/rocket/Kconfig
+@@ -3,16 +3,17 @@
+ config DRM_ACCEL_ROCKET
+ 	tristate "Rocket (support for Rockchip NPUs)"
+ 	depends on DRM_ACCEL
+-	depends on (ARCH_ROCKCHIP && ARM64) || COMPILE_TEST
+-	depends on ROCKCHIP_IOMMU || COMPILE_TEST
++	depends on ARCH_ROCKCHIP || COMPILE_TEST
++	depends on ROCKCHIP_IOMMU || ARM || COMPILE_TEST
+ 	depends on MMU
+ 	select DRM_SCHED
++	select DRM_GEM_DMA_HELPER
+ 	select DRM_GEM_SHMEM_HELPER
+ 	help
+ 	  Choose this option if you have a Rockchip SoC that contains a
+-	  compatible Neural Processing Unit (NPU), such as the RK3588. Called by
+-	  Rockchip either RKNN or RKNPU, it accelerates inference of neural
+-	  networks.
++	  compatible Neural Processing Unit (NPU), such as the RK3588 or the
++	  RV1106. Called by Rockchip either RKNN or RKNPU, it accelerates
++	  inference of neural networks.
+ 
+ 	  The interface exposed to userspace is described in
+ 	  include/uapi/drm/rocket_accel.h and is used by the Rocket userspace
+diff --git a/drivers/accel/rocket/rocket_core.c b/drivers/accel/rocket/rocket_core.c
+index d4c06ad4b..4d1bf8b1c 100644
+--- a/drivers/accel/rocket/rocket_core.c
++++ b/drivers/accel/rocket/rocket_core.c
+@@ -32,31 +32,43 @@ int rocket_core_init(struct rocket_core *core)
+ 	core->clks[ROCKET_CLK_HCLK].id = "hclk";
+ 	core->clks[ROCKET_CLK_NPU].id = "npu";
+ 	core->clks[ROCKET_CLK_PCLK].id = "pclk";
+-	err = devm_clk_bulk_get(dev, ARRAY_SIZE(core->clks), core->clks);
++	err = devm_clk_bulk_get(dev, core->soc->num_clks, core->clks);
+ 	if (err)
+ 		return dev_err_probe(dev, err, "failed to get clocks for core %d\n", core->index);
+ 
+-	core->pc_iomem = devm_platform_ioremap_resource_byname(pdev, "pc");
+-	if (IS_ERR(core->pc_iomem)) {
+-		dev_err(dev, "couldn't find PC registers %ld\n", PTR_ERR(core->pc_iomem));
+-		return PTR_ERR(core->pc_iomem);
+-	}
+-
+-	core->cna_iomem = devm_platform_ioremap_resource_byname(pdev, "cna");
+-	if (IS_ERR(core->cna_iomem)) {
+-		dev_err(dev, "couldn't find CNA registers %ld\n", PTR_ERR(core->cna_iomem));
+-		return PTR_ERR(core->cna_iomem);
+-	}
+-
+-	core->core_iomem = devm_platform_ioremap_resource_byname(pdev, "core");
+-	if (IS_ERR(core->core_iomem)) {
+-		dev_err(dev, "couldn't find CORE registers %ld\n", PTR_ERR(core->core_iomem));
+-		return PTR_ERR(core->core_iomem);
++	if (core->soc->one_range) {
++		core->pc_iomem = devm_platform_ioremap_resource(pdev, 0);
++		if (IS_ERR(core->pc_iomem))
++			return PTR_ERR(core->pc_iomem);
++
++		core->cna_iomem = core->pc_iomem + REG_CNA_S_STATUS;
++		core->core_iomem = core->pc_iomem + REG_CORE_S_STATUS;
++	} else {
++		core->pc_iomem = devm_platform_ioremap_resource_byname(pdev, "pc");
++		if (IS_ERR(core->pc_iomem)) {
++			dev_err(dev, "couldn't find PC registers %ld\n",
++				PTR_ERR(core->pc_iomem));
++			return PTR_ERR(core->pc_iomem);
++		}
++
++		core->cna_iomem = devm_platform_ioremap_resource_byname(pdev, "cna");
++		if (IS_ERR(core->cna_iomem)) {
++			dev_err(dev, "couldn't find CNA registers %ld\n",
++				PTR_ERR(core->cna_iomem));
++			return PTR_ERR(core->cna_iomem);
++		}
++
++		core->core_iomem = devm_platform_ioremap_resource_byname(pdev, "core");
++		if (IS_ERR(core->core_iomem)) {
++			dev_err(dev, "couldn't find CORE registers %ld\n",
++				PTR_ERR(core->core_iomem));
++			return PTR_ERR(core->core_iomem);
++		}
+ 	}
+ 
+ 	dma_set_max_seg_size(dev, UINT_MAX);
+ 
+-	err = dma_set_mask_and_coherent(dev, DMA_BIT_MASK(40));
++	err = dma_set_mask_and_coherent(dev, DMA_BIT_MASK(core->soc->dma_bits));
+ 	if (err)
+ 		return err;
+ 
+diff --git a/drivers/accel/rocket/rocket_core.h b/drivers/accel/rocket/rocket_core.h
+index 0b7e82ae7..f5289324c 100644
+--- a/drivers/accel/rocket/rocket_core.h
++++ b/drivers/accel/rocket/rocket_core.h
+@@ -35,8 +35,30 @@ enum rocket_clk {
+ 	ROCKET_CLK_MAX,
+ };
+ 
++/**
++ * struct rocket_soc - how the NPU of one SoC differs from the others
++ * @dma_bits: width of the addresses the core can reach
++ * @task_number_bits: width of the task count in PC_TASK_CON, which the
++ *	control bits of that register follow
++ * @num_clks: how many of the clocks the core has, in &enum rocket_clk order
++ * @iommu: buffers reach the core through an IOMMU; without one they are
++ *	contiguous and the core is handed bus addresses
++ * @one_range: the register blocks are one range rather than three
++ * @pointer: the pointer registers of the CNA and CORE units are set for
++ *	every task
++ */
++struct rocket_soc {
++	unsigned int dma_bits;
++	unsigned int task_number_bits;
++	unsigned int num_clks;
++	bool iommu;
++	bool one_range;
++	bool pointer;
++};
++
+ struct rocket_core {
+ 	struct device *dev;
++	const struct rocket_soc *soc;
+ 	struct rocket_device *rdev;
+ 	/*
+ 	 * Hardware number of the core: its position among the core nodes in
+diff --git a/drivers/accel/rocket/rocket_device.c b/drivers/accel/rocket/rocket_device.c
+index db137e2ec..1c66fc073 100644
+--- a/drivers/accel/rocket/rocket_device.c
++++ b/drivers/accel/rocket/rocket_device.c
+@@ -5,14 +5,17 @@
+ #include <linux/array_size.h>
+ #include <linux/clk.h>
+ #include <linux/dma-mapping.h>
+-#include <linux/platform_device.h>
+ #include <linux/of.h>
++#include <linux/platform_device.h>
++#include <linux/property.h>
+ 
+ #include "rocket_device.h"
+ 
+ struct rocket_device *rocket_device_init(struct platform_device *pdev,
+-					 const struct drm_driver *rocket_drm_driver)
++					 const struct drm_driver *rocket_drm_driver,
++					 struct device *core_dev)
+ {
++	const struct rocket_soc *soc = device_get_match_data(core_dev);
+ 	struct device *dev = &pdev->dev;
+ 	struct device_node *core_node;
+ 	struct rocket_device *rdev;
+@@ -27,11 +30,12 @@ struct rocket_device *rocket_device_init(struct platform_device *pdev,
+ 	ddev = &rdev->ddev;
+ 	dev_set_drvdata(dev, rdev);
+ 
+-	for_each_compatible_node(core_node, NULL, "rockchip,rk3588-rknn-core")
++	for_each_matching_node(core_node, core_dev->driver->of_match_table)
+ 		if (of_device_is_available(core_node))
+ 			num_cores++;
+ 
+ 	rdev->max_cores = num_cores;
++	rdev->soc = soc;
+ 
+ 	rdev->cores = devm_kzalloc_objs(dev, *rdev->cores, num_cores);
+ 	if (!rdev->cores)
+@@ -39,10 +43,18 @@ struct rocket_device *rocket_device_init(struct platform_device *pdev,
+ 
+ 	dma_set_max_seg_size(dev, UINT_MAX);
+ 
+-	err = dma_set_mask_and_coherent(dev, DMA_BIT_MASK(40));
++	err = dma_set_mask_and_coherent(dev, DMA_BIT_MASK(soc->dma_bits));
+ 	if (err)
+ 		return ERR_PTR(err);
+ 
++	/*
++	 * Without an IOMMU the buffers are what the core reads and writes, so
++	 * they come from the core's device, which the devicetree describes,
++	 * and not from the facade.
++	 */
++	if (!soc->iommu)
++		drm_dev_set_dma_dev(ddev, core_dev);
++
+ 	err = devm_mutex_init(dev, &rdev->sched_lock);
+ 	if (err)
+ 		return ERR_PTR(-ENOMEM);
+diff --git a/drivers/accel/rocket/rocket_device.h b/drivers/accel/rocket/rocket_device.h
+index c62d56701..48a8cabaf 100644
+--- a/drivers/accel/rocket/rocket_device.h
++++ b/drivers/accel/rocket/rocket_device.h
+@@ -14,6 +14,7 @@
+ 
+ struct rocket_device {
+ 	struct drm_device ddev;
++	const struct rocket_soc *soc;
+ 
+ 	struct mutex sched_lock;
+ 
+@@ -23,7 +24,8 @@ struct rocket_device {
+ };
+ 
+ struct rocket_device *rocket_device_init(struct platform_device *pdev,
+-					 const struct drm_driver *rocket_drm_driver);
++					 const struct drm_driver *rocket_drm_driver,
++					 struct device *core_dev);
+ void rocket_device_fini(struct rocket_device *rdev);
+ #define to_rocket_device(drm_dev) \
+ 	((struct rocket_device *)(container_of((drm_dev), struct rocket_device, ddev)))
+diff --git a/drivers/accel/rocket/rocket_drv.c b/drivers/accel/rocket/rocket_drv.c
+index e62a20ede..8f5a43dfa 100644
+--- a/drivers/accel/rocket/rocket_drv.c
++++ b/drivers/accel/rocket/rocket_drv.c
+@@ -67,14 +67,17 @@ rocket_vm_create(struct device *dev)
+ struct rocket_vm *
+ rocket_vm_get(struct rocket_file_priv *rocket_priv)
+ {
+-	kref_get(&rocket_priv->vm->kref);
++	if (rocket_priv->vm)
++		kref_get(&rocket_priv->vm->kref);
++
+ 	return rocket_priv->vm;
+ }
+ 
+ void
+ rocket_vm_put(struct rocket_vm *vm)
+ {
+-	kref_put(&vm->kref, rocket_vm_destroy);
++	if (vm)
++		kref_put(&vm->kref, rocket_vm_destroy);
+ }
+ 
+ static int
+@@ -84,6 +87,14 @@ rocket_open(struct drm_device *dev, struct drm_file *file)
+ 	struct rocket_file_priv *rocket_priv;
+ 	int ret;
+ 
++	/*
++	 * Without an IOMMU the addresses in a job are bus addresses, which
++	 * nothing confines to the buffers of the file. Whoever may submit jobs
++	 * can then have the NPU read and write any memory.
++	 */
++	if (!rdev->soc->iommu && !capable(CAP_SYS_RAWIO))
++		return -EACCES;
++
+ 	if (!try_module_get(THIS_MODULE))
+ 		return -EINVAL;
+ 
+@@ -94,10 +105,12 @@ rocket_open(struct drm_device *dev, struct drm_file *file)
+ 	}
+ 
+ 	rocket_priv->rdev = rdev;
+-	rocket_priv->vm = rocket_vm_create(rdev->cores[0].dev);
+-	if (IS_ERR(rocket_priv->vm)) {
+-		ret = PTR_ERR(rocket_priv->vm);
+-		goto err_free;
++	if (rdev->soc->iommu) {
++		rocket_priv->vm = rocket_vm_create(rdev->cores[0].dev);
++		if (IS_ERR(rocket_priv->vm)) {
++			ret = PTR_ERR(rocket_priv->vm);
++			goto err_free;
++		}
+ 	}
+ 
+ 	file->driver_priv = rocket_priv;
+@@ -185,7 +198,7 @@ static int rocket_probe(struct platform_device *pdev)
+ 		rdev_group = devres_open_group(&drm_dev->dev, NULL, GFP_KERNEL);
+ 		if (!rdev_group)
+ 			return -ENOMEM;
+-		rdev = rocket_device_init(drm_dev, &rocket_drm_driver);
++		rdev = rocket_device_init(drm_dev, &rocket_drm_driver, &pdev->dev);
+ 		if (IS_ERR(rdev)) {
+ 			int err = PTR_ERR(rdev);
+ 
+@@ -203,6 +216,7 @@ static int rocket_probe(struct platform_device *pdev)
+ 
+ 	rdev->cores[core].rdev = rdev;
+ 	rdev->cores[core].dev = &pdev->dev;
++	rdev->cores[core].soc = rdev->soc;
+ 	rdev->cores[core].index = index;
+ 
+ 	rdev->num_cores++;
+@@ -242,8 +256,29 @@ static void rocket_remove(struct platform_device *pdev)
+ 	}
+ }
+ 
++static const struct rocket_soc rocket_rk3588 = {
++	.dma_bits = 40,
++	.task_number_bits = 12,
++	.num_clks = ROCKET_CLK_MAX,
++	.iommu = true,
++	.pointer = true,
++};
++
++/*
++ * One core behind no IOMMU, with two clocks, and with room for sixteen bits
++ * of task count. The driver of the vendor does not touch the pointer
++ * registers of an NPU that has a single core.
++ */
++static const struct rocket_soc rocket_rv1106 = {
++	.dma_bits = 32,
++	.task_number_bits = 16,
++	.num_clks = ROCKET_CLK_HCLK + 1,
++	.one_range = true,
++};
++
+ static const struct of_device_id dt_match[] = {
+-	{ .compatible = "rockchip,rk3588-rknn-core" },
++	{ .compatible = "rockchip,rk3588-rknn-core", .data = &rocket_rk3588 },
++	{ .compatible = "rockchip,rv1106-rknn-core", .data = &rocket_rv1106 },
+ 	{}
+ };
+ MODULE_DEVICE_TABLE(of, dt_match);
+@@ -269,7 +304,7 @@ static int rocket_device_runtime_resume(struct device *dev)
+ 	if (core < 0)
+ 		return -ENODEV;
+ 
+-	err = clk_bulk_prepare_enable(ARRAY_SIZE(rdev->cores[core].clks), rdev->cores[core].clks);
++	err = clk_bulk_prepare_enable(rdev->soc->num_clks, rdev->cores[core].clks);
+ 	if (err) {
+ 		dev_err(dev, "failed to enable (%d) clocks for core %d\n", err, core);
+ 		return err;
+@@ -289,7 +324,7 @@ static int rocket_device_runtime_suspend(struct device *dev)
+ 	if (!rocket_job_is_idle(&rdev->cores[core]))
+ 		return -EBUSY;
+ 
+-	clk_bulk_disable_unprepare(ARRAY_SIZE(rdev->cores[core].clks), rdev->cores[core].clks);
++	clk_bulk_disable_unprepare(rdev->soc->num_clks, rdev->cores[core].clks);
+ 
+ 	return 0;
+ }
+diff --git a/drivers/accel/rocket/rocket_gem.c b/drivers/accel/rocket/rocket_gem.c
+index 8f802df3e..8688ab186 100644
+--- a/drivers/accel/rocket/rocket_gem.c
++++ b/drivers/accel/rocket/rocket_gem.c
+@@ -8,6 +8,7 @@
+ #include <linux/dma-mapping.h>
+ #include <linux/iommu.h>
+ 
++#include "rocket_device.h"
+ #include "rocket_drv.h"
+ #include "rocket_gem.h"
+ 
+@@ -44,19 +45,77 @@ static const struct drm_gem_object_funcs rocket_gem_funcs = {
+ 	.vm_ops = &drm_gem_shmem_vm_ops,
+ };
+ 
++static const struct drm_gem_object_funcs rocket_gem_dma_funcs = {
++	.free = drm_gem_dma_object_free,
++	.print_info = drm_gem_dma_object_print_info,
++	.get_sg_table = drm_gem_dma_object_get_sg_table,
++	.vmap = drm_gem_dma_object_vmap,
++	.mmap = drm_gem_dma_object_mmap,
++	.vm_ops = &drm_gem_dma_vm_ops,
++};
++
+ struct drm_gem_object *rocket_gem_create_object(struct drm_device *dev, size_t size)
+ {
++	struct rocket_device *rdev = to_rocket_device(dev);
+ 	struct rocket_gem_object *obj;
+ 
+ 	obj = kzalloc_obj(*obj);
+ 	if (!obj)
+ 		return ERR_PTR(-ENOMEM);
+ 
+-	obj->base.base.funcs = &rocket_gem_funcs;
++	if (rdev->soc->iommu) {
++		obj->base.base.funcs = &rocket_gem_funcs;
++	} else {
++		obj->dma.base.funcs = &rocket_gem_dma_funcs;
++		/* Cached, and handed over with the PREP_BO and FINI_BO ioctls */
++		obj->dma.map_noncoherent = true;
++	}
+ 
+ 	return &obj->base.base;
+ }
+ 
++static int rocket_create_bo_dma(struct drm_device *dev, struct drm_file *file,
++				struct drm_rocket_create_bo *args)
++{
++	struct drm_gem_dma_object *dma_obj;
++	int ret;
++
++	if (!args->size)
++		return -EINVAL;
++
++	dma_obj = drm_gem_dma_create(dev, args->size);
++	if (IS_ERR(dma_obj))
++		return PTR_ERR(dma_obj);
++
++	args->offset = drm_vma_node_offset_addr(&dma_obj->base.vma_node);
++	args->dma_address = dma_obj->dma_addr;
++
++	ret = drm_gem_handle_create(file, &dma_obj->base, &args->handle);
++	drm_gem_object_put(&dma_obj->base);
++
++	return ret;
++}
++
++static void rocket_bo_sync(struct drm_device *dev, struct drm_gem_object *gem_obj, bool for_cpu)
++{
++	struct rocket_gem_object *bo = to_rocket_bo(gem_obj);
++
++	if (to_rocket_device(dev)->soc->iommu) {
++		if (for_cpu)
++			dma_sync_sgtable_for_cpu(dev->dev, bo->base.sgt, DMA_BIDIRECTIONAL);
++		else
++			dma_sync_sgtable_for_device(dev->dev, bo->base.sgt, DMA_BIDIRECTIONAL);
++		return;
++	}
++
++	if (for_cpu)
++		dma_sync_single_for_cpu(drm_dev_dma_dev(dev), bo->dma.dma_addr,
++					gem_obj->size, DMA_BIDIRECTIONAL);
++	else
++		dma_sync_single_for_device(drm_dev_dma_dev(dev), bo->dma.dma_addr,
++					   gem_obj->size, DMA_BIDIRECTIONAL);
++}
++
+ int rocket_ioctl_create_bo(struct drm_device *dev, void *data, struct drm_file *file)
+ {
+ 	struct rocket_file_priv *rocket_priv = file->driver_priv;
+@@ -68,6 +127,9 @@ int rocket_ioctl_create_bo(struct drm_device *dev, void *data, struct drm_file *
+ 	struct sg_table *sgt;
+ 	int ret;
+ 
++	if (!to_rocket_device(dev)->soc->iommu)
++		return rocket_create_bo_dma(dev, file, args);
++
+ 	shmem_obj = drm_gem_shmem_create(dev, args->size);
+ 	if (IS_ERR(shmem_obj))
+ 		return PTR_ERR(shmem_obj);
+@@ -140,7 +202,6 @@ int rocket_ioctl_prep_bo(struct drm_device *dev, void *data, struct drm_file *fi
+ 	struct drm_rocket_prep_bo *args = data;
+ 	unsigned long timeout = drm_timeout_abs_to_jiffies(args->timeout_ns);
+ 	struct drm_gem_object *gem_obj;
+-	struct drm_gem_shmem_object *shmem_obj;
+ 	long ret = 0;
+ 
+ 	if (args->reserved != 0) {
+@@ -158,9 +219,7 @@ int rocket_ioctl_prep_bo(struct drm_device *dev, void *data, struct drm_file *fi
+ 	else if (ret > 0)
+ 		ret = 0;
+ 
+-	shmem_obj = &to_rocket_bo(gem_obj)->base;
+-
+-	dma_sync_sgtable_for_cpu(dev->dev, shmem_obj->sgt, DMA_BIDIRECTIONAL);
++	rocket_bo_sync(dev, gem_obj, true);
+ 
+ 	drm_gem_object_put(gem_obj);
+ 
+@@ -170,8 +229,6 @@ int rocket_ioctl_prep_bo(struct drm_device *dev, void *data, struct drm_file *fi
+ int rocket_ioctl_fini_bo(struct drm_device *dev, void *data, struct drm_file *file)
+ {
+ 	struct drm_rocket_fini_bo *args = data;
+-	struct drm_gem_shmem_object *shmem_obj;
+-	struct rocket_gem_object *rkt_obj;
+ 	struct drm_gem_object *gem_obj;
+ 
+ 	if (args->reserved != 0) {
+@@ -183,10 +240,7 @@ int rocket_ioctl_fini_bo(struct drm_device *dev, void *data, struct drm_file *fi
+ 	if (!gem_obj)
+ 		return -ENOENT;
+ 
+-	rkt_obj = to_rocket_bo(gem_obj);
+-	shmem_obj = &rkt_obj->base;
+-
+-	dma_sync_sgtable_for_device(dev->dev, shmem_obj->sgt, DMA_BIDIRECTIONAL);
++	rocket_bo_sync(dev, gem_obj, false);
+ 
+ 	drm_gem_object_put(gem_obj);
+ 
+diff --git a/drivers/accel/rocket/rocket_gem.h b/drivers/accel/rocket/rocket_gem.h
+index e1fbbd8cf..2bdac5e64 100644
+--- a/drivers/accel/rocket/rocket_gem.h
++++ b/drivers/accel/rocket/rocket_gem.h
+@@ -4,10 +4,20 @@
+ #ifndef __ROCKET_GEM_H__
+ #define __ROCKET_GEM_H__
+ 
++#include <drm/drm_gem_dma_helper.h>
+ #include <drm/drm_gem_shmem_helper.h>
+ 
++/*
++ * Behind an IOMMU a buffer is shmem pages mapped into the address space of
++ * the file, and @vm, @mm, @size and @offset describe that mapping. Without
++ * one it is contiguous memory, @dma, and none of the four are in use. Either
++ * way the GEM object is the first member.
++ */
+ struct rocket_gem_object {
+-	struct drm_gem_shmem_object base;
++	union {
++		struct drm_gem_shmem_object base;
++		struct drm_gem_dma_object dma;
++	};
+ 
+ 	struct rocket_vm *vm;
+ 	struct drm_mm_node mm;
+diff --git a/drivers/accel/rocket/rocket_job.c b/drivers/accel/rocket/rocket_job.c
+index 454d465a3..a02fb5a32 100644
+--- a/drivers/accel/rocket/rocket_job.c
++++ b/drivers/accel/rocket/rocket_job.c
+@@ -31,6 +31,8 @@
+ /* Bits 3:0 of PC_BASE_ADDRESS hold the mode selection bit and reserved bits */
+ #define ROCKET_REGCMD_ALIGN	16
+ 
++#define ROCKET_TASK_CON_CONTROL	0x7U
++
+ static struct rocket_job *
+ to_rocket_job(struct drm_sched_job *sched_job)
+ {
+@@ -112,6 +114,12 @@ rocket_copy_tasks(struct drm_device *dev,
+ 			goto fail;
+ 		}
+ 
++		if (upper_32_bits(task.regcmd)) {
++			drm_dbg(dev, "regcmd field in drm_rocket_task should fit the register.\n");
++			ret = -EINVAL;
++			goto fail;
++		}
++
+ 		if (!IS_ALIGNED(task.regcmd, ROCKET_REGCMD_ALIGN)) {
+ 			drm_dbg(dev, "regcmd field in drm_rocket_task should be aligned to %u bytes.\n",
+ 				ROCKET_REGCMD_ALIGN);
+@@ -147,17 +155,19 @@ static void rocket_job_hw_submit(struct rocket_core *core, struct rocket_job *jo
+ 
+ 	rocket_pc_writel(core, BASE_ADDRESS, 0x1);
+ 
+-	 /* From rknpu, in the TRM this bit is marked as reserved */
+-	extra_bit = 0x10000000 * core->index;
+-	rocket_cna_writel(core, S_POINTER, CNA_S_POINTER_POINTER_PP_EN(1) |
+-					   CNA_S_POINTER_EXECUTER_PP_EN(1) |
+-					   CNA_S_POINTER_POINTER_PP_MODE(1) |
+-					   extra_bit);
+-
+-	rocket_core_writel(core, S_POINTER, CORE_S_POINTER_POINTER_PP_EN(1) |
+-					    CORE_S_POINTER_EXECUTER_PP_EN(1) |
+-					    CORE_S_POINTER_POINTER_PP_MODE(1) |
+-					    extra_bit);
++	if (core->soc->pointer) {
++		 /* From rknpu, in the TRM this bit is marked as reserved */
++		extra_bit = 0x10000000 * core->index;
++		rocket_cna_writel(core, S_POINTER, CNA_S_POINTER_POINTER_PP_EN(1) |
++						   CNA_S_POINTER_EXECUTER_PP_EN(1) |
++						   CNA_S_POINTER_POINTER_PP_MODE(1) |
++						   extra_bit);
++
++		rocket_core_writel(core, S_POINTER, CORE_S_POINTER_POINTER_PP_EN(1) |
++						    CORE_S_POINTER_EXECUTER_PP_EN(1) |
++						    CORE_S_POINTER_POINTER_PP_MODE(1) |
++						    extra_bit);
++	}
+ 
+ 	rocket_pc_writel(core, BASE_ADDRESS, task->regcmd);
+ 	rocket_pc_writel(core, REGISTER_AMOUNTS,
+@@ -166,10 +176,13 @@ static void rocket_job_hw_submit(struct rocket_core *core, struct rocket_job *jo
+ 	rocket_pc_writel(core, INTERRUPT_MASK, PC_INTERRUPT_MASK_DPU_0 | PC_INTERRUPT_MASK_DPU_1);
+ 	rocket_pc_writel(core, INTERRUPT_CLEAR, PC_INTERRUPT_CLEAR_DPU_0 | PC_INTERRUPT_CLEAR_DPU_1);
+ 
+-	rocket_pc_writel(core, TASK_CON, PC_TASK_CON_RESERVED_0(1) |
+-					 PC_TASK_CON_TASK_COUNT_CLEAR(1) |
+-					 PC_TASK_CON_TASK_NUMBER(1) |
+-					 PC_TASK_CON_TASK_PP_EN(1));
++	/*
++	 * One task, and above the task count its three control bits: the
++	 * ping-pong enable, the clearing of the counter and one that the TRM
++	 * marks as reserved.
++	 */
++	rocket_pc_writel(core, TASK_CON, ROCKET_TASK_CON_CONTROL << core->soc->task_number_bits |
++					 PC_TASK_CON_TASK_NUMBER(1));
+ 
+ 	rocket_pc_writel(core, TASK_DMA_BASE_ADDR, PC_TASK_DMA_BASE_ADDR_DMA_BASE_ADDR(0x0));
+ 
+@@ -349,9 +362,11 @@ static struct dma_fence *rocket_job_run(struct drm_sched_job *sched_job)
+ 	if (ret < 0)
+ 		goto err_put_fences;
+ 
+-	ret = iommu_attach_group(job->vm->domain, core->iommu_group);
+-	if (ret < 0)
+-		goto err_put_pm;
++	if (job->vm) {
++		ret = iommu_attach_group(job->vm->domain, core->iommu_group);
++		if (ret < 0)
++			goto err_put_pm;
++	}
+ 
+ 	scoped_guard(mutex, &core->job_lock) {
+ 		core->in_flight_job = job;
+@@ -388,7 +403,8 @@ static void rocket_job_handle_irq(struct rocket_core *core)
+ 				return;
+ 			}
+ 
+-			iommu_detach_group(NULL, core->iommu_group);
++			if (core->soc->iommu)
++				iommu_detach_group(NULL, core->iommu_group);
+ 			dma_fence_signal(core->in_flight_job->done_fence);
+ 			pm_runtime_put_autosuspend(core->dev);
+ 			core->in_flight_job = NULL;
+@@ -424,7 +440,8 @@ rocket_reset(struct rocket_core *core, struct drm_sched_job *bad)
+ 	scoped_guard(mutex, &core->job_lock) {
+ 		put_job_ref = core->in_flight_job;
+ 
+-		iommu_detach_group(NULL, core->iommu_group);
++		if (core->soc->iommu)
++			iommu_detach_group(NULL, core->iommu_group);
+ 
+ 		core->in_flight_job = NULL;
+ 	}

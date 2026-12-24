@@ -1,0 +1,113 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 16:27:25 +0000
+Subject: [PATCH] phy: rockchip: inno-csidphy: add the RV1106
+
+The RV1106 has the RK3568's D-PHY, with its control bits in the VI block
+of the GRF. Two things are its own: a GRF bit hands the lanes to the
+MIPI host, and a PHY register selects MIPI, not LVDS, on the path of
+the first two data lanes.
+---
+ .../phy/rockchip/phy-rockchip-inno-csidphy.c  | 40 +++++++++++++++++++
+ 1 file changed, 40 insertions(+)
+
+diff --git a/drivers/phy/rockchip/phy-rockchip-inno-csidphy.c b/drivers/phy/rockchip/phy-rockchip-inno-csidphy.c
+index 1d4e15750..89bb11c47 100644
+--- a/drivers/phy/rockchip/phy-rockchip-inno-csidphy.c
++++ b/drivers/phy/rockchip/phy-rockchip-inno-csidphy.c
+@@ -32,6 +32,9 @@
+ 
+ #define RK3588_CSIDPHY_GRF_CON0		0x0000
+ 
++#define RV1106_GRF_VI_MISC_CON0		0x50000
++#define RV1106_GRF_VI_CSIPHY_CON5	0x50014
++
+ /* PHY */
+ #define CSIDPHY_CTRL_LANE_ENABLE		0x00
+ #define CSIDPHY_CTRL_LANE_ENABLE_CK		BIT(6)
+@@ -49,6 +52,10 @@
+ #define CSIDPHY_CTRL_DIG_RST_UNDEFINED		0x1e
+ #define CSIDPHY_CTRL_DIG_RST_RESET		BIT(0)
+ 
++/* RV1106: what the first two data lanes carry */
++#define RV1106_CSIDPHY_PATH0_MODE_SEL		0x44c
++#define RV1106_CSIDPHY_PATH0_MODE_MIPI		0x2
++
+ /* offset after ths_settle_offset */
+ #define CSIDPHY_CLK_THS_SETTLE			0
+ #define CSIDPHY_LANE_THS_SETTLE(n)		(((n) + 1) * 0x80)
+@@ -89,6 +96,8 @@ enum dphy_reg_id {
+ 	GRF_DPHY_CSIPHY_FORCERXMODE,
+ 	GRF_DPHY_CSIPHY_CLKLANE_EN,
+ 	GRF_DPHY_CSIPHY_DATALANE_EN,
++	/* rv1106 only: the MIPI host takes its data from the D-PHY */
++	GRF_DPHY_MIPI_HOST_SEL,
+ };
+ 
+ struct dphy_reg {
+@@ -123,6 +132,13 @@ static const struct dphy_reg rk3568_grf_dphy_regs[] = {
+ 	[GRF_DPHY_CSIPHY_CLKLANE_EN] = PHY_REG(RK3568_GRF_VI_CON0, 1, 8),
+ };
+ 
++static const struct dphy_reg rv1106_grf_dphy_regs[] = {
++	[GRF_DPHY_CSIPHY_FORCERXMODE] = PHY_REG(RV1106_GRF_VI_CSIPHY_CON5, 4, 0),
++	[GRF_DPHY_CSIPHY_DATALANE_EN] = PHY_REG(RV1106_GRF_VI_CSIPHY_CON5, 4, 4),
++	[GRF_DPHY_CSIPHY_CLKLANE_EN] = PHY_REG(RV1106_GRF_VI_CSIPHY_CON5, 1, 8),
++	[GRF_DPHY_MIPI_HOST_SEL] = PHY_REG(RV1106_GRF_VI_MISC_CON0, 1, 0),
++};
++
+ static const struct dphy_reg rk3588_grf_dphy_regs[] = {
+ 	[GRF_DPHY_CSIPHY_FORCERXMODE] = PHY_REG(RK3588_CSIDPHY_GRF_CON0, 4, 0),
+ 	[GRF_DPHY_CSIPHY_DATALANE_EN] = PHY_REG(RK3588_CSIDPHY_GRF_CON0, 4, 4),
+@@ -138,6 +154,8 @@ struct dphy_drv_data {
+ 	int pwrctl_offset;
+ 	int ths_settle_offset;
+ 	int calib_offset;
++	/* register that selects MIPI on the lanes' path, or 0 */
++	int path_mode_offset;
+ 	const struct hsfreq_range *hsfreq_ranges;
+ 	int num_hsfreq_ranges;
+ 	const struct dphy_reg *grf_regs;
+@@ -292,6 +310,12 @@ static int rockchip_inno_csidphy_power_on(struct phy *phy)
+ 	/* not into receive mode/wait stopstate */
+ 	write_grf_reg(priv, GRF_DPHY_CSIPHY_FORCERXMODE, 0x0);
+ 
++	if (drv_data->path_mode_offset) {
++		write_grf_reg(priv, GRF_DPHY_MIPI_HOST_SEL, 0x1);
++		writel(RV1106_CSIDPHY_PATH0_MODE_MIPI,
++		       priv->phy_base + drv_data->path_mode_offset);
++	}
++
+ 	/* enable calibration */
+ 	if (data_rate_mbps > 1500 && drv_data->calib_offset >= 0) {
+ 		writel(CSIDPHY_CALIB_EN,
+@@ -415,6 +439,18 @@ static const struct dphy_drv_data rk3568_mipidphy_drv_data = {
+ 	.resets_num = ARRAY_SIZE(rk3368_reset_names),
+ };
+ 
++static const struct dphy_drv_data rv1106_mipidphy_drv_data = {
++	.pwrctl_offset = -1,
++	.ths_settle_offset = RK3568_CSIDPHY_CLK_WR_THS_SETTLE,
++	.calib_offset = RK3568_CSIDPHY_CLK_CALIB_EN,
++	.path_mode_offset = RV1106_CSIDPHY_PATH0_MODE_SEL,
++	.hsfreq_ranges = rk1808_mipidphy_hsfreq_ranges,
++	.num_hsfreq_ranges = ARRAY_SIZE(rk1808_mipidphy_hsfreq_ranges),
++	.grf_regs = rv1106_grf_dphy_regs,
++	.resets = rk3368_reset_names,
++	.resets_num = ARRAY_SIZE(rk3368_reset_names),
++};
++
+ static const struct dphy_drv_data rk3576_mipidphy_drv_data = {
+ 	.pwrctl_offset = -1,
+ 	.ths_settle_offset = RK3568_CSIDPHY_CLK_WR_THS_SETTLE,
+@@ -462,6 +498,10 @@ static const struct of_device_id rockchip_inno_csidphy_match_id[] = {
+ 		.compatible = "rockchip,rk3576-csi-dphy",
+ 		.data = &rk3576_mipidphy_drv_data,
+ 	},
++	{
++		.compatible = "rockchip,rv1106-csi-dphy",
++		.data = &rv1106_mipidphy_drv_data,
++	},
+ 	{
+ 		.compatible = "rockchip,rk3588-csi-dphy",
+ 		.data = &rk3588_mipidphy_drv_data,

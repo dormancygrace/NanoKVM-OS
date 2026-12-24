@@ -1,0 +1,426 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 23:26:38 +0000
+Subject: [PATCH] media: rockchip: vepu540c: add the on-screen display
+
+The encoder blends up to eight regions of 32 bit pixels with alpha into
+the picture before it is coded, for JPEG, H.264 and H.265 alike. Each
+region is a control of the driver, a dynamic array that holds the place
+of the region followed by its pixels. The driver keeps a copy of the
+pixels for the encoder to read, and frees the copy of a region that was
+replaced once the frame that may show it has ended.
+
+The registers are not in Rockchip's userspace MPP for this encoder. Their
+layout was read from the vepu540c HAL of Rockchip's kernel MPP for the
+RV1106, and equals the one MPP has for the VEPU511. Without a region the
+registers are as before.
+
+Not tested on hardware.
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01VK6fRBA8QpT971MxqMuXPw
+---
+ .../rockchip/vepu540c/rockchip-vepu540c.c     | 261 +++++++++++++++++-
+ include/uapi/linux/v4l2-controls.h            |   6 +
+ 2 files changed, 265 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/media/platform/rockchip/vepu540c/rockchip-vepu540c.c b/drivers/media/platform/rockchip/vepu540c/rockchip-vepu540c.c
+index 6f066ae2f..603ff1aea 100644
+--- a/drivers/media/platform/rockchip/vepu540c/rockchip-vepu540c.c
++++ b/drivers/media/platform/rockchip/vepu540c/rockchip-vepu540c.c
+@@ -227,6 +227,50 @@
+ 
+ /* Three tables of 64 reciprocals, 16 bits each: Y, Cb, Cr */
+ #define VEPU_JPEG_QTAB		0x2c80
++/*
++ * On-screen display: eight regions for the video codecs and eight for JPEG,
++ * nine registers each, followed by what all regions of a codec share. The
++ * layout is that of the vepu540c HAL in Rockchip's kernel MPP for the RV1106.
++ */
++#define VEPU_OSD_BASE		0x3000
++#define VEPU_JPEG_OSD_BASE	0x3138
++#define VEPU_OSD_REGIONS	8
++#define VEPU_OSD_REGION_SIZE	0x24
++#define VEPU_OSD_CFG		0x00
++#define VEPU_OSD_CFG_EN		BIT(0)
++/* The picture is limited range and the region, as all RGB, full range */
++#define VEPU_OSD_CFG_TO_LIMITED	BIT(6)
++/* Format 0 is 32 bits a pixel: blue, green, red and alpha in memory order */
++#define VEPU_OSD_CFG_FMT	GENMASK(11, 8)
++/* 0: the alpha of each pixel */
++#define VEPU_OSD_CFG_ALPHA_SEL	GENMASK(31, 30)
++/* The first and the last pixel of the region in the picture */
++#define VEPU_OSD_LT		0x04
++#define VEPU_OSD_RB		0x08
++#define VEPU_OSD_X		GENMASK(13, 0)
++#define VEPU_OSD_Y		GENMASK(27, 14)
++#define VEPU_OSD_ADDR		0x0c
++#define VEPU_OSD_INV_ADDR	0x10
++/* In bytes */
++#define VEPU_OSD_STRIDE		0x14
++#define VEPU_OSD_LUT		0x18
++#define VEPU_OSD_QP		0x20
++/* BT.601 full range from RGB: three rows of the matrix and the offsets */
++#define VEPU_OSD_CSC		0x120
++#define VEPU_OSD_CSC_Y_DEF	0x00752c4d
++#define VEPU_OSD_CSC_U_DEF	0x020357d5
++#define VEPU_OSD_CSC_V_DEF	0x07af2a80
++#define VEPU_OSD_CSC_OFST_DEF	0x00808000
++#define VEPU_OSD_SIZE		0x130
++/*
++ * Two registers between the two sets, that Rockchip's HAL sets to these
++ * values when a video codec draws a region
++ */
++#define VEPU_OSD_COLOUR0	0x3130
++#define VEPU_OSD_COLOUR0_DEF	0xff00ff00
++#define VEPU_OSD_COLOUR1	0x3134
++#define VEPU_OSD_COLOUR1_DEF	0x0000ff00
++
+ #define VEPU_ST_BS_LEN		0x4000
+ #define VEPU_ST_JPEG_LEN	0x4064
+ #define VEPU_DBG_CNT_CLR	0x5300
+@@ -236,6 +280,19 @@
+ #define VEPU_CFMT_YUYV422	8
+ #define VEPU_CFMT_UYVY422	9
+ 
++/*
++ * A region of the on-screen display, a dynamic array of 32 bit words: the
++ * left and top of its place in the picture, its width and height, then that
++ * many rows of pixels, one word each: alpha in the top byte, then red,
++ * green and blue (V4L2_PIX_FMT_ABGR32 in memory). Place and size are even.
++ * Fewer than five words turn the region off, and a region that does not fit
++ * the picture of a frame is left out of that frame. Every codec draws the
++ * regions.
++ */
++#define V4L2_CID_VEPU540C_OSD(n)	(V4L2_CID_USER_VEPU540C_BASE + (n))
++#define VEPU_OSD_HDR		4
++#define VEPU_OSD_MAX_PIXELS	SZ_1M
++
+ #define VEPU_MIN_SIZE		64
+ #define VEPU_MAX_SIZE		4096
+ /* Wider video pictures need a line buffer outside the encoder */
+@@ -290,9 +347,15 @@ struct vepu_dev {
+ 	struct v4l2_m2m_dev *m2m_dev;
+ 	/* Serialises the video device and its queues */
+ 	struct mutex lock;
+-	/* Protects @busy: the interrupt and the timeout both end a job */
++	/*
++	 * Protects @busy, the job counter and the on-screen display regions
++	 * of the contexts: the interrupt and the timeout both end a job
++	 */
+ 	spinlock_t irqlock;
+ 	bool busy;
++	/* A job is between its first register and its end; how many started */
++	bool in_job;
++	u64 jobs;
+ 	/* Of the running job: what the driver wrote and where the rest is */
+ 	u32 hdr_len;
+ 	u32 len_reg;
+@@ -309,6 +372,14 @@ struct vepu_ref {
+ 	dma_addr_t colmv_dma;
+ };
+ 
++/* A region of the on-screen display and its pixels */
++struct vepu_osd {
++	struct v4l2_rect rect;
++	void *pixels;
++	dma_addr_t pixels_dma;
++	size_t size;
++};
++
+ /* The quantisers a codec's controls ask for */
+ struct vepu_qp {
+ 	u32 i;
+@@ -355,6 +426,7 @@ struct vepu_ctx {
+ 	struct v4l2_fract timeperframe;
+ 	u32 quality;
+ 	struct vepu_video video;
++	struct vepu_osd osd[VEPU_OSD_REGIONS];
+ };
+ 
+ static inline struct vepu_ctx *file_to_ctx(struct file *file)
+@@ -910,6 +982,68 @@ static void vepu_reset(struct vepu_dev *vepu)
+ 	writel(0, vepu->regs + VEPU_INT_MSK);
+ }
+ 
++/* On-screen display */
++
++/*
++ * The regions of a frame, for the codec whose registers are at @base. Those
++ * at @other belong to the codec that is not encoding and stay off.
++ */
++static void vepu_osd_regs(struct vepu_ctx *ctx, u32 base, u32 other)
++{
++	struct vepu_dev *vepu = ctx->vepu;
++	bool limited = ctx->src.quantization != V4L2_QUANTIZATION_FULL_RANGE;
++	unsigned long flags;
++	bool drawn = false;
++	unsigned int i;
++	u32 reg;
++
++	for (reg = 0; reg < VEPU_OSD_SIZE; reg += 4) {
++		writel_relaxed(0, vepu->regs + base + reg);
++		writel_relaxed(0, vepu->regs + other + reg);
++	}
++
++	spin_lock_irqsave(&vepu->irqlock, flags);
++	for (i = 0; i < VEPU_OSD_REGIONS; i++) {
++		const struct vepu_osd *osd = &ctx->osd[i];
++		const struct v4l2_rect *r = &osd->rect;
++
++		if (!osd->pixels || r->left + r->width > ctx->src.width ||
++		    r->top + r->height > ctx->src.height)
++			continue;
++		reg = base + i * VEPU_OSD_REGION_SIZE;
++		writel_relaxed(VEPU_OSD_CFG_EN |
++			       (limited ? VEPU_OSD_CFG_TO_LIMITED : 0),
++			       vepu->regs + reg + VEPU_OSD_CFG);
++		writel_relaxed(FIELD_PREP(VEPU_OSD_X, r->left) |
++			       FIELD_PREP(VEPU_OSD_Y, r->top),
++			       vepu->regs + reg + VEPU_OSD_LT);
++		writel_relaxed(FIELD_PREP(VEPU_OSD_X, r->left + r->width - 1) |
++			       FIELD_PREP(VEPU_OSD_Y, r->top + r->height - 1),
++			       vepu->regs + reg + VEPU_OSD_RB);
++		writel_relaxed(osd->pixels_dma, vepu->regs + reg + VEPU_OSD_ADDR);
++		writel_relaxed(r->width * 4, vepu->regs + reg + VEPU_OSD_STRIDE);
++		drawn = true;
++	}
++	spin_unlock_irqrestore(&vepu->irqlock, flags);
++
++	/* Without a region the registers are as the encoder is reset */
++	writel_relaxed(0, vepu->regs + VEPU_OSD_COLOUR0);
++	writel_relaxed(0, vepu->regs + VEPU_OSD_COLOUR1);
++	if (!drawn)
++		return;
++	writel_relaxed(VEPU_OSD_CSC_Y_DEF, vepu->regs + base + VEPU_OSD_CSC);
++	writel_relaxed(VEPU_OSD_CSC_U_DEF,
++		       vepu->regs + base + VEPU_OSD_CSC + 4);
++	writel_relaxed(VEPU_OSD_CSC_V_DEF,
++		       vepu->regs + base + VEPU_OSD_CSC + 8);
++	writel_relaxed(VEPU_OSD_CSC_OFST_DEF,
++		       vepu->regs + base + VEPU_OSD_CSC + 12);
++	if (base != VEPU_OSD_BASE)
++		return;
++	writel_relaxed(VEPU_OSD_COLOUR0_DEF, vepu->regs + VEPU_OSD_COLOUR0);
++	writel_relaxed(VEPU_OSD_COLOUR1_DEF, vepu->regs + VEPU_OSD_COLOUR1);
++}
++
+ /* Video: what the codecs with references share */
+ 
+ static void vepu_video_free_refs(struct vepu_ctx *ctx)
+@@ -1217,6 +1351,8 @@ static void vepu_video_frame_regs(struct vepu_ctx *ctx,
+ 	writel_relaxed(plane->bytesperline, vepu->regs + VEPU_SRC_STRD0);
+ 	writel_relaxed(ctx->fmt->semi_planar ? plane->bytesperline :
+ 		       plane->bytesperline / 2, vepu->regs + VEPU_SRC_STRD1);
++
++	vepu_osd_regs(ctx, VEPU_OSD_BASE, VEPU_JPEG_OSD_BASE);
+ }
+ 
+ /* The frame is out: the next one predicts from it */
+@@ -1452,6 +1588,12 @@ static void vepu_job_finish(struct vepu_dev *vepu, enum vb2_buffer_state state,
+ {
+ 	struct vepu_ctx *ctx = v4l2_m2m_get_curr_priv(vepu->m2m_dev);
+ 	struct vb2_v4l2_buffer *src, *dst;
++	unsigned long flags;
++
++	/* The encoder no longer reads what the job gave it */
++	spin_lock_irqsave(&vepu->irqlock, flags);
++	vepu->in_job = false;
++	spin_unlock_irqrestore(&vepu->irqlock, flags);
+ 
+ 	src = v4l2_m2m_src_buf_remove(ctx->fh.m2m_ctx);
+ 	dst = v4l2_m2m_dst_buf_remove(ctx->fh.m2m_ctx);
+@@ -1582,6 +1724,7 @@ static u32 vepu_jpeg_run(struct vepu_ctx *ctx, struct vb2_v4l2_buffer *src,
+ 	vepu_write_qtable(vepu, 0, luma);
+ 	vepu_write_qtable(vepu, 1, chroma);
+ 	vepu_write_qtable(vepu, 2, chroma);
++	vepu_osd_regs(ctx, VEPU_JPEG_OSD_BASE, VEPU_OSD_BASE);
+ 
+ 	return hdr_len;
+ }
+@@ -1605,6 +1748,11 @@ static void vepu_device_run(void *priv)
+ 		return;
+ 	}
+ 
++	spin_lock_irqsave(&vepu->irqlock, flags);
++	vepu->in_job = true;
++	vepu->jobs++;
++	spin_unlock_irqrestore(&vepu->irqlock, flags);
++
+ 	vepu_force_clear(vepu);
+ 	writel_relaxed(2, vepu->regs + VEPU_DBG_CNT_CLR);
+ 
+@@ -2018,10 +2166,90 @@ static int vepu_queue_init(void *priv, struct vb2_queue *src_vq,
+ 
+ /* File operations */
+ 
++/* True once the encoder cannot be reading what job @job was given */
++static bool vepu_job_over(struct vepu_dev *vepu, u64 job)
++{
++	unsigned long flags;
++	bool over;
++
++	spin_lock_irqsave(&vepu->irqlock, flags);
++	over = !vepu->in_job || vepu->jobs != job;
++	spin_unlock_irqrestore(&vepu->irqlock, flags);
++	return over;
++}
++
++/*
++ * A region of the on-screen display takes the place of the one before it
++ * for the frames that start from now on. The pixels of the old one go once
++ * the frame that may be showing them is out.
++ */
++static int vepu_osd_set(struct vepu_ctx *ctx, unsigned int index,
++			const u32 *words, u32 count)
++{
++	struct vepu_dev *vepu = ctx->vepu;
++	struct vepu_osd osd = { }, old;
++	unsigned long flags;
++	bool over;
++	u64 job;
++
++	if (words && count > VEPU_OSD_HDR) {
++		osd.rect.left = words[0];
++		osd.rect.top = words[1];
++		osd.rect.width = words[2];
++		osd.rect.height = words[3];
++		osd.size = PAGE_ALIGN((count - VEPU_OSD_HDR) * sizeof(u32));
++		osd.pixels = dma_alloc_coherent(vepu->dev, osd.size,
++						&osd.pixels_dma, GFP_KERNEL);
++		if (!osd.pixels)
++			return -ENOMEM;
++		memcpy(osd.pixels, words + VEPU_OSD_HDR,
++		       (count - VEPU_OSD_HDR) * sizeof(u32));
++	}
++
++	spin_lock_irqsave(&vepu->irqlock, flags);
++	old = ctx->osd[index];
++	ctx->osd[index] = osd;
++	job = vepu->jobs;
++	spin_unlock_irqrestore(&vepu->irqlock, flags);
++
++	if (!old.pixels)
++		return 0;
++	/* A job ends within its timeout, one way or the other */
++	if (read_poll_timeout(vepu_job_over, over, over, 1000,
++			      2 * VEPU_JOB_TIMEOUT_MS * USEC_PER_MSEC, false,
++			      vepu, job))
++		dev_warn(vepu->dev, "a job did not end\n");
++	dma_free_coherent(vepu->dev, old.size, old.pixels, old.pixels_dma);
++	return 0;
++}
++
++static int vepu_try_ctrl(struct v4l2_ctrl *ctrl)
++{
++	const u32 *words = ctrl->p_new.p_u32;
++	u32 base = V4L2_CID_VEPU540C_OSD(0);
++
++	if (ctrl->id < base || ctrl->id >= base + VEPU_OSD_REGIONS ||
++	    ctrl->new_elems <= VEPU_OSD_HDR)
++		return 0;
++	/* left, top, width, height: even, and as many pixels as they say */
++	if ((words[0] | words[1] | words[2] | words[3]) & 1 ||
++	    !words[2] || !words[3] ||
++	    words[0] > VEPU_MAX_SIZE || words[1] > VEPU_MAX_SIZE ||
++	    words[2] > VEPU_MAX_SIZE || words[3] > VEPU_MAX_SIZE ||
++	    (u64)words[2] * words[3] != ctrl->new_elems - VEPU_OSD_HDR)
++		return -EINVAL;
++	return 0;
++}
++
+ static int vepu_s_ctrl(struct v4l2_ctrl *ctrl)
+ {
+ 	struct vepu_ctx *ctx = container_of(ctrl->handler, struct vepu_ctx,
+ 					    ctrls);
++	u32 osd = ctrl->id - V4L2_CID_VEPU540C_OSD(0);
++
++	if (ctrl->id >= V4L2_CID_VEPU540C_OSD(0) && osd < VEPU_OSD_REGIONS)
++		return vepu_osd_set(ctx, osd, ctrl->p_new.p_u32,
++				    ctrl->new_elems);
+ 
+ 	switch (ctrl->id) {
+ 	case V4L2_CID_JPEG_COMPRESSION_QUALITY:
+@@ -2068,13 +2296,36 @@ static int vepu_s_ctrl(struct v4l2_ctrl *ctrl)
+ }
+ 
+ static const struct v4l2_ctrl_ops vepu_ctrl_ops = {
++	.try_ctrl = vepu_try_ctrl,
+ 	.s_ctrl = vepu_s_ctrl,
+ };
+ 
++static const char * const vepu_osd_names[VEPU_OSD_REGIONS] = {
++	"OSD Region 0", "OSD Region 1", "OSD Region 2", "OSD Region 3",
++	"OSD Region 4", "OSD Region 5", "OSD Region 6", "OSD Region 7",
++};
++
++static void vepu_osd_free(struct vepu_ctx *ctx)
++{
++	unsigned int i;
++
++	for (i = 0; i < VEPU_OSD_REGIONS; i++)
++		vepu_osd_set(ctx, i, NULL, 0);
++}
++
+ static int vepu_open(struct file *file)
+ {
+ 	struct vepu_dev *vepu = video_drvdata(file);
++	struct v4l2_ctrl_config osd = {
++		.ops = &vepu_ctrl_ops,
++		.type = V4L2_CTRL_TYPE_U32,
++		.flags = V4L2_CTRL_FLAG_DYNAMIC_ARRAY,
++		.max = U32_MAX,
++		.step = 1,
++		.dims = { VEPU_OSD_HDR + VEPU_OSD_MAX_PIXELS },
++	};
+ 	struct vepu_ctx *ctx;
++	unsigned int i;
+ 	int ret;
+ 
+ 	ctx = kzalloc_obj(*ctx);
+@@ -2092,7 +2343,7 @@ static int vepu_open(struct file *file)
+ 	ctx->fmt = vepu_find_fmt(ctx->src.pixelformat);
+ 	vepu_fill_dst(ctx, 0);
+ 
+-	v4l2_ctrl_handler_init(&ctx->ctrls, 15);
++	v4l2_ctrl_handler_init(&ctx->ctrls, 15 + VEPU_OSD_REGIONS);
+ 	v4l2_ctrl_new_std(&ctx->ctrls, &vepu_ctrl_ops,
+ 			  V4L2_CID_JPEG_COMPRESSION_QUALITY, 1, 100, 1,
+ 			  ctx->quality);
+@@ -2131,6 +2382,11 @@ static int vepu_open(struct file *file)
+ 			       V4L2_MPEG_VIDEO_HEVC_PROFILE_MAIN,
+ 			       ~BIT(V4L2_MPEG_VIDEO_HEVC_PROFILE_MAIN),
+ 			       V4L2_MPEG_VIDEO_HEVC_PROFILE_MAIN);
++	for (i = 0; i < VEPU_OSD_REGIONS; i++) {
++		osd.id = V4L2_CID_VEPU540C_OSD(i);
++		osd.name = vepu_osd_names[i];
++		v4l2_ctrl_new_custom(&ctx->ctrls, &osd, NULL);
++	}
+ 	ret = ctx->ctrls.error;
+ 	if (ret)
+ 		goto err_ctrls;
+@@ -2169,6 +2425,7 @@ static int vepu_release(struct file *file)
+ 	v4l2_fh_del(&ctx->fh, file);
+ 	v4l2_fh_exit(&ctx->fh);
+ 	v4l2_ctrl_handler_free(&ctx->ctrls);
++	vepu_osd_free(ctx);
+ 	kfree(ctx);
+ 	return 0;
+ }
+diff --git a/include/uapi/linux/v4l2-controls.h b/include/uapi/linux/v4l2-controls.h
+index d17e41d51..704d42ba5 100644
+--- a/include/uapi/linux/v4l2-controls.h
++++ b/include/uapi/linux/v4l2-controls.h
+@@ -255,6 +255,12 @@ enum v4l2_colorfx {
+  */
+ #define V4L2_CID_USER_IT6625_BASE		(V4L2_CID_USER_BASE + 0x1250)
+ 
++/*
++ * The base for the Rockchip VEPU540C encoder driver controls.
++ * We reserve 16 controls for this driver.
++ */
++#define V4L2_CID_USER_VEPU540C_BASE		(V4L2_CID_USER_BASE + 0x1260)
++
+ /* MPEG-class control IDs */
+ /* The MPEG controls are applicable to all codec controls
+  * and the 'MPEG' part of the define is historical */

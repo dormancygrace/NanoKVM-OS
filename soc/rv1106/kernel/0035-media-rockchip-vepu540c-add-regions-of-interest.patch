@@ -1,0 +1,252 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 23:37:42 +0000
+Subject: [PATCH] media: rockchip: vepu540c: add regions of interest
+
+The video codecs take up to eight rectangles whose blocks get a quantiser
+of their own, absolute or relative to the one the rate control chose, and
+may be coded as intra blocks only. They are one control of the driver, a
+dynamic array with six words for each region.
+
+The registers are those Rockchip's MPP writes for this encoder: with the
+two regions of its encoder test the driver's registers equal MPP's, for
+H.264 and for H.265.
+
+Not tested on hardware.
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01VK6fRBA8QpT971MxqMuXPw
+---
+ .../rockchip/vepu540c/rockchip-vepu540c.c     | 144 +++++++++++++++++-
+ 1 file changed, 143 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/media/platform/rockchip/vepu540c/rockchip-vepu540c.c b/drivers/media/platform/rockchip/vepu540c/rockchip-vepu540c.c
+index 603ff1aea..7e07d4cb1 100644
+--- a/drivers/media/platform/rockchip/vepu540c/rockchip-vepu540c.c
++++ b/drivers/media/platform/rockchip/vepu540c/rockchip-vepu540c.c
+@@ -223,6 +223,23 @@
+ /* QP limits of eight regions, six bits each, and the QP map mode */
+ #define VEPU_ROI_QTHD(n)	(0x1030 + 4 * (n))
+ #define VEPU_ROI_QTHD3_MAP_MODE	BIT(30)
++/* Eight regions of interest: four registers each */
++#define VEPU_ROI(n)		(0x1090 + 0x10 * (n))
++#define VEPU_ROI_REGIONS	8
++/* The first block of 16 pixels of the region and the one after its last */
++#define VEPU_ROI_LT		0x0
++#define VEPU_ROI_RB		0x4
++#define VEPU_ROI_X		GENMASK(9, 0)
++#define VEPU_ROI_Y		GENMASK(25, 16)
++#define VEPU_ROI_BASE		0x8
++/* A quantiser, or what to add to the one the block would have had */
++#define VEPU_ROI_BASE_QP	GENMASK(6, 0)
++#define VEPU_ROI_BASE_QP_ABS	BIT(7)
++#define VEPU_ROI_BASE_PRI	GENMASK(12, 8)
++#define VEPU_ROI_BASE_EN	BIT(13)
++#define VEPU_ROI_MDC		0xc
++/* Intra prediction only, in blocks of 16 and, for H.265, of 32 */
++#define VEPU_ROI_MDC_INTRA	0x00100100
+ #define VEPU_RC_ROI_END		0x110c
+ 
+ /* Three tables of 64 reciprocals, 16 bits each: Y, Cb, Cr */
+@@ -292,6 +309,22 @@
+ #define V4L2_CID_VEPU540C_OSD(n)	(V4L2_CID_USER_VEPU540C_BASE + (n))
+ #define VEPU_OSD_HDR		4
+ #define VEPU_OSD_MAX_PIXELS	SZ_1M
++/*
++ * The regions of interest of the video codecs, a dynamic array of 32 bit
++ * words, six for each of up to eight regions: left, top, width, height, a
++ * quantiser and flags. The quantiser is added to the one the rate control
++ * gives the blocks of the region (-51 to 51, a signed word), or takes its
++ * place (0 to 51) with V4L2_VEPU540C_ROI_ABSOLUTE. With
++ * V4L2_VEPU540C_ROI_INTRA the region is coded without prediction from the
++ * frame before. The edges of a region move right and down to the next
++ * multiple of 16 pixels, as in Rockchip's MPP. One word means no region,
++ * and a region that does not fit the picture of a frame is left out of that
++ * frame.
++ */
++#define V4L2_CID_VEPU540C_ROI		(V4L2_CID_USER_VEPU540C_BASE + 8)
++#define V4L2_VEPU540C_ROI_WORDS		6
++#define V4L2_VEPU540C_ROI_ABSOLUTE	BIT(0)
++#define V4L2_VEPU540C_ROI_INTRA		BIT(1)
+ 
+ #define VEPU_MIN_SIZE		64
+ #define VEPU_MAX_SIZE		4096
+@@ -380,6 +413,13 @@ struct vepu_osd {
+ 	size_t size;
+ };
+ 
++/* A region of interest */
++struct vepu_roi {
++	struct v4l2_rect rect;
++	s8 qp;
++	bool absolute, intra;
++};
++
+ /* The quantisers a codec's controls ask for */
+ struct vepu_qp {
+ 	u32 i;
+@@ -427,6 +467,8 @@ struct vepu_ctx {
+ 	u32 quality;
+ 	struct vepu_video video;
+ 	struct vepu_osd osd[VEPU_OSD_REGIONS];
++	struct vepu_roi roi[VEPU_ROI_REGIONS];
++	unsigned int rois;
+ };
+ 
+ static inline struct vepu_ctx *file_to_ctx(struct file *file)
+@@ -1044,6 +1086,41 @@ static void vepu_osd_regs(struct vepu_ctx *ctx, u32 base, u32 other)
+ 	writel_relaxed(VEPU_OSD_COLOUR1_DEF, vepu->regs + VEPU_OSD_COLOUR1);
+ }
+ 
++/* The regions of interest of a frame. Their registers are zero so far */
++static void vepu_roi_regs(struct vepu_ctx *ctx)
++{
++	struct vepu_dev *vepu = ctx->vepu;
++	unsigned long flags;
++	unsigned int i, n = 0;
++
++	spin_lock_irqsave(&vepu->irqlock, flags);
++	for (i = 0; i < ctx->rois; i++) {
++		const struct vepu_roi *roi = &ctx->roi[i];
++		const struct v4l2_rect *r = &roi->rect;
++		void __iomem *regs = vepu->regs + VEPU_ROI(n);
++
++		if (r->left + r->width > ctx->src.width ||
++		    r->top + r->height > ctx->src.height)
++			continue;
++		writel_relaxed(FIELD_PREP(VEPU_ROI_X, ALIGN(r->left, 16) / 16) |
++			       FIELD_PREP(VEPU_ROI_Y, ALIGN(r->top, 16) / 16),
++			       regs + VEPU_ROI_LT);
++		writel_relaxed(FIELD_PREP(VEPU_ROI_X,
++					  ALIGN(r->left + r->width, 16) / 16) |
++			       FIELD_PREP(VEPU_ROI_Y,
++					  ALIGN(r->top + r->height, 16) / 16),
++			       regs + VEPU_ROI_RB);
++		writel_relaxed(FIELD_PREP(VEPU_ROI_BASE_QP, roi->qp) |
++			       (roi->absolute ? VEPU_ROI_BASE_QP_ABS : 0) |
++			       VEPU_ROI_BASE_PRI | VEPU_ROI_BASE_EN,
++			       regs + VEPU_ROI_BASE);
++		writel_relaxed(roi->intra ? VEPU_ROI_MDC_INTRA : 0,
++			       regs + VEPU_ROI_MDC);
++		n++;
++	}
++	spin_unlock_irqrestore(&vepu->irqlock, flags);
++}
++
+ /* Video: what the codecs with references share */
+ 
+ static void vepu_video_free_refs(struct vepu_ctx *ctx)
+@@ -1353,6 +1430,7 @@ static void vepu_video_frame_regs(struct vepu_ctx *ctx,
+ 		       plane->bytesperline / 2, vepu->regs + VEPU_SRC_STRD1);
+ 
+ 	vepu_osd_regs(ctx, VEPU_OSD_BASE, VEPU_JPEG_OSD_BASE);
++	vepu_roi_regs(ctx);
+ }
+ 
+ /* The frame is out: the next one predicts from it */
+@@ -2223,11 +2301,61 @@ static int vepu_osd_set(struct vepu_ctx *ctx, unsigned int index,
+ 	return 0;
+ }
+ 
++static int vepu_roi_try(const u32 *words, u32 count)
++{
++	u32 i;
++
++	if (count == 1)
++		return 0;
++	if (count % V4L2_VEPU540C_ROI_WORDS)
++		return -EINVAL;
++	for (i = 0; i < count; i += V4L2_VEPU540C_ROI_WORDS) {
++		const u32 *w = words + i;
++		s32 qp = w[4];
++
++		if (!w[2] || !w[3] || w[0] > VEPU_MAX_SIZE ||
++		    w[1] > VEPU_MAX_SIZE || w[2] > VEPU_MAX_SIZE ||
++		    w[3] > VEPU_MAX_SIZE || qp > 51 ||
++		    qp < (w[5] & V4L2_VEPU540C_ROI_ABSOLUTE ? 0 : -51) ||
++		    w[5] & ~(V4L2_VEPU540C_ROI_ABSOLUTE |
++			     V4L2_VEPU540C_ROI_INTRA))
++			return -EINVAL;
++	}
++	return 0;
++}
++
++/* The regions of the frames that start from now on */
++static void vepu_roi_set(struct vepu_ctx *ctx, const u32 *words, u32 count)
++{
++	struct vepu_roi roi[VEPU_ROI_REGIONS] = { };
++	unsigned int i, n = count / V4L2_VEPU540C_ROI_WORDS;
++	unsigned long flags;
++
++	for (i = 0; i < n; i++) {
++		const u32 *w = words + i * V4L2_VEPU540C_ROI_WORDS;
++
++		roi[i].rect.left = w[0];
++		roi[i].rect.top = w[1];
++		roi[i].rect.width = w[2];
++		roi[i].rect.height = w[3];
++		roi[i].qp = (s32)w[4];
++		roi[i].absolute = w[5] & V4L2_VEPU540C_ROI_ABSOLUTE;
++		roi[i].intra = w[5] & V4L2_VEPU540C_ROI_INTRA;
++	}
++	spin_lock_irqsave(&ctx->vepu->irqlock, flags);
++	memcpy(ctx->roi, roi, sizeof(roi));
++	ctx->rois = n;
++	spin_unlock_irqrestore(&ctx->vepu->irqlock, flags);
++}
++
+ static int vepu_try_ctrl(struct v4l2_ctrl *ctrl)
+ {
+ 	const u32 *words = ctrl->p_new.p_u32;
+ 	u32 base = V4L2_CID_VEPU540C_OSD(0);
+ 
++	if (ctrl->id == V4L2_CID_VEPU540C_ROI)
++		return vepu_roi_try(words, ctrl->new_elems);
++
+ 	if (ctrl->id < base || ctrl->id >= base + VEPU_OSD_REGIONS ||
+ 	    ctrl->new_elems <= VEPU_OSD_HDR)
+ 		return 0;
+@@ -2252,6 +2380,9 @@ static int vepu_s_ctrl(struct v4l2_ctrl *ctrl)
+ 				    ctrl->new_elems);
+ 
+ 	switch (ctrl->id) {
++	case V4L2_CID_VEPU540C_ROI:
++		vepu_roi_set(ctx, ctrl->p_new.p_u32, ctrl->new_elems);
++		break;
+ 	case V4L2_CID_JPEG_COMPRESSION_QUALITY:
+ 		ctx->quality = ctrl->val;
+ 		break;
+@@ -2324,6 +2455,16 @@ static int vepu_open(struct file *file)
+ 		.step = 1,
+ 		.dims = { VEPU_OSD_HDR + VEPU_OSD_MAX_PIXELS },
+ 	};
++	struct v4l2_ctrl_config roi = {
++		.ops = &vepu_ctrl_ops,
++		.id = V4L2_CID_VEPU540C_ROI,
++		.name = "Regions of Interest",
++		.type = V4L2_CTRL_TYPE_U32,
++		.flags = V4L2_CTRL_FLAG_DYNAMIC_ARRAY,
++		.max = U32_MAX,
++		.step = 1,
++		.dims = { VEPU_ROI_REGIONS * V4L2_VEPU540C_ROI_WORDS },
++	};
+ 	struct vepu_ctx *ctx;
+ 	unsigned int i;
+ 	int ret;
+@@ -2343,7 +2484,7 @@ static int vepu_open(struct file *file)
+ 	ctx->fmt = vepu_find_fmt(ctx->src.pixelformat);
+ 	vepu_fill_dst(ctx, 0);
+ 
+-	v4l2_ctrl_handler_init(&ctx->ctrls, 15 + VEPU_OSD_REGIONS);
++	v4l2_ctrl_handler_init(&ctx->ctrls, 16 + VEPU_OSD_REGIONS);
+ 	v4l2_ctrl_new_std(&ctx->ctrls, &vepu_ctrl_ops,
+ 			  V4L2_CID_JPEG_COMPRESSION_QUALITY, 1, 100, 1,
+ 			  ctx->quality);
+@@ -2387,6 +2528,7 @@ static int vepu_open(struct file *file)
+ 		osd.name = vepu_osd_names[i];
+ 		v4l2_ctrl_new_custom(&ctx->ctrls, &osd, NULL);
+ 	}
++	v4l2_ctrl_new_custom(&ctx->ctrls, &roi, NULL);
+ 	ret = ctx->ctrls.error;
+ 	if (ret)
+ 		goto err_ctrls;

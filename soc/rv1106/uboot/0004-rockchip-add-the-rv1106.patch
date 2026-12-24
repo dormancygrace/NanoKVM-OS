@@ -1,0 +1,442 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 20:00:00 +0000
+Subject: [PATCH] rockchip: add the RV1106
+
+A single Cortex-A7. The boot ROM runs the DDR binary from the SRAM and
+then loads the SPL to the start of the memory, so the layout is the
+RK3506's. The SPL opens the firewalls, as Rockchip's does: there is no
+trusted firmware and Linux starts in the secure state.
+---
+ arch/arm/include/asm/arch-rv1106/boot0.h      |   9 +
+ arch/arm/include/asm/arch-rv1106/gpio.h       |   9 +
+ arch/arm/mach-rockchip/Kconfig                |  40 +++++
+ arch/arm/mach-rockchip/Makefile               |   1 +
+ arch/arm/mach-rockchip/rv1106/Kconfig         |  15 ++
+ arch/arm/mach-rockchip/rv1106/Makefile        |   5 +
+ arch/arm/mach-rockchip/rv1106/clk_rv1106.c    |  16 ++
+ arch/arm/mach-rockchip/rv1106/rv1106.c        | 168 ++++++++++++++++++
+ arch/arm/mach-rockchip/rv1106/syscon_rv1106.c |  19 ++
+ include/configs/rv1106_common.h               |  40 +++++
+ tools/rkcommon.c                              |   1 +
+ 11 files changed, 323 insertions(+)
+ create mode 100644 arch/arm/include/asm/arch-rv1106/boot0.h
+ create mode 100644 arch/arm/include/asm/arch-rv1106/gpio.h
+ create mode 100644 arch/arm/mach-rockchip/rv1106/Kconfig
+ create mode 100644 arch/arm/mach-rockchip/rv1106/Makefile
+ create mode 100644 arch/arm/mach-rockchip/rv1106/clk_rv1106.c
+ create mode 100644 arch/arm/mach-rockchip/rv1106/rv1106.c
+ create mode 100644 arch/arm/mach-rockchip/rv1106/syscon_rv1106.c
+ create mode 100644 include/configs/rv1106_common.h
+
+diff --git a/arch/arm/include/asm/arch-rv1106/boot0.h b/arch/arm/include/asm/arch-rv1106/boot0.h
+new file mode 100644
+index 00000000..8ae46f25
+--- /dev/null
++++ b/arch/arm/include/asm/arch-rv1106/boot0.h
+@@ -0,0 +1,9 @@
++/* SPDX-License-Identifier: GPL-2.0-or-later */
++/* Copyright Contributors to the U-Boot project. */
++
++#ifndef __ASM_ARCH_BOOT0_H__
++#define __ASM_ARCH_BOOT0_H__
++
++#include <asm/arch-rockchip/boot0.h>
++
++#endif
+diff --git a/arch/arm/include/asm/arch-rv1106/gpio.h b/arch/arm/include/asm/arch-rv1106/gpio.h
+new file mode 100644
+index 00000000..5516e649
+--- /dev/null
++++ b/arch/arm/include/asm/arch-rv1106/gpio.h
+@@ -0,0 +1,9 @@
++/* SPDX-License-Identifier: GPL-2.0-or-later */
++/* Copyright Contributors to the U-Boot project. */
++
++#ifndef __ASM_ARCH_GPIO_H__
++#define __ASM_ARCH_GPIO_H__
++
++#include <asm/arch-rockchip/gpio.h>
++
++#endif
+diff --git a/arch/arm/mach-rockchip/Kconfig b/arch/arm/mach-rockchip/Kconfig
+index 1a2e7847..851ecc6c 100644
+--- a/arch/arm/mach-rockchip/Kconfig
++++ b/arch/arm/mach-rockchip/Kconfig
+@@ -532,6 +532,45 @@ config ROCKCHIP_RK3588
+ 	  SD3.0/MMC4.5, USB OTG 3.0, Type-C, USB 2.0, PCIe 3.0, SATA 3, Ethernet,
+ 	  SDIO3.0 I2C, UART, SPI, GPIO and PWM.
+ 
++config ROCKCHIP_RV1106
++	bool "Support Rockchip RV1106"
++	select CPU_V7A
++	select SUPPORT_SPL
++	select SPL
++	select CLK
++	select PINCTRL
++	select RAM
++	select REGMAP
++	select SYSCON
++	select BOARD_LATE_INIT
++	select DM_REGULATOR_FIXED
++	select DM_RESET
++	imply BOOTSTD_FULL
++	imply ENV_RELOC_GD_ENV_ADDR
++	imply FIT
++	imply LEGACY_IMAGE_FORMAT
++	imply MISC_INIT_R
++	imply OF_LIBFDT_OVERLAY
++	imply OF_LIVE
++	imply ROCKCHIP_COMMON_BOARD
++	imply ROCKCHIP_COMMON_STACK_ADDR
++	imply ROCKCHIP_EXTERNAL_TPL
++	imply SPL_CLK
++	imply SPL_DM_SEQ_ALIAS
++	imply SPL_FIT_SIGNATURE
++	imply SPL_LOAD_FIT
++	imply SPL_OF_CONTROL
++	imply SPL_PINCTRL
++	imply SPL_RAM
++	imply SPL_REGMAP
++	imply SPL_SERIAL
++	imply SPL_SYSCON
++	imply SYS_ARCH_TIMER
++	help
++	  The Rockchip RV1106 and RV1103 are ARM-based SoCs with a single
++	  Cortex-A7 and DDR memory in the package. A DDR initialisation
++	  binary of Rockchip's runs as the TPL.
++
+ config ROCKCHIP_RV1108
+ 	bool "Support Rockchip RV1108"
+ 	select CPU_V7A
+@@ -795,6 +834,7 @@ source "arch/arm/mach-rockchip/rk3528/Kconfig"
+ source "arch/arm/mach-rockchip/rk3568/Kconfig"
+ source "arch/arm/mach-rockchip/rk3576/Kconfig"
+ source "arch/arm/mach-rockchip/rk3588/Kconfig"
++source "arch/arm/mach-rockchip/rv1106/Kconfig"
+ source "arch/arm/mach-rockchip/rv1108/Kconfig"
+ source "arch/arm/mach-rockchip/rv1126/Kconfig"
+ 
+diff --git a/arch/arm/mach-rockchip/Makefile b/arch/arm/mach-rockchip/Makefile
+index d3bc0689..2863ab73 100644
+--- a/arch/arm/mach-rockchip/Makefile
++++ b/arch/arm/mach-rockchip/Makefile
+@@ -47,6 +47,7 @@ obj-$(CONFIG_ROCKCHIP_RK3528) += rk3528/
+ obj-$(CONFIG_ROCKCHIP_RK3568) += rk3568/
+ obj-$(CONFIG_ROCKCHIP_RK3576) += rk3576/
+ obj-$(CONFIG_ROCKCHIP_RK3588) += rk3588/
++obj-$(CONFIG_ROCKCHIP_RV1106) += rv1106/
+ obj-$(CONFIG_ROCKCHIP_RV1108) += rv1108/
+ obj-$(CONFIG_ROCKCHIP_RV1126) += rv1126/
+ 
+diff --git a/arch/arm/mach-rockchip/rv1106/Kconfig b/arch/arm/mach-rockchip/rv1106/Kconfig
+new file mode 100644
+index 00000000..dfabd40a
+--- /dev/null
++++ b/arch/arm/mach-rockchip/rv1106/Kconfig
+@@ -0,0 +1,15 @@
++if ROCKCHIP_RV1106
++
++config ROCKCHIP_BOOT_MODE_REG
++	default 0xff020200
++
++config ROCKCHIP_STIMER_BASE
++	default 0xff590020
++
++config SYS_SOC
++	default "rv1106"
++
++config SYS_CONFIG_NAME
++	default "rv1106_common"
++
++endif
+diff --git a/arch/arm/mach-rockchip/rv1106/Makefile b/arch/arm/mach-rockchip/rv1106/Makefile
+new file mode 100644
+index 00000000..6fc329d0
+--- /dev/null
++++ b/arch/arm/mach-rockchip/rv1106/Makefile
+@@ -0,0 +1,5 @@
++# SPDX-License-Identifier: GPL-2.0-or-later
++
++obj-y += rv1106.o
++obj-y += clk_rv1106.o
++obj-y += syscon_rv1106.o
+diff --git a/arch/arm/mach-rockchip/rv1106/clk_rv1106.c b/arch/arm/mach-rockchip/rv1106/clk_rv1106.c
+new file mode 100644
+index 00000000..cedb66bb
+--- /dev/null
++++ b/arch/arm/mach-rockchip/rv1106/clk_rv1106.c
+@@ -0,0 +1,16 @@
++// SPDX-License-Identifier: GPL-2.0-or-later
++// Copyright Contributors to the U-Boot project.
++
++#include <dm.h>
++#include <asm/arch-rockchip/cru_rv1106.h>
++
++int rockchip_get_clk(struct udevice **devp)
++{
++	return uclass_get_device_by_driver(UCLASS_CLK,
++				DM_DRIVER_GET(rockchip_rv1106_cru), devp);
++}
++
++void *rockchip_get_cru(void)
++{
++	return (void *)RV1106_CRU_BASE;
++}
+diff --git a/arch/arm/mach-rockchip/rv1106/rv1106.c b/arch/arm/mach-rockchip/rv1106/rv1106.c
+new file mode 100644
+index 00000000..d836349e
+--- /dev/null
++++ b/arch/arm/mach-rockchip/rv1106/rv1106.c
+@@ -0,0 +1,168 @@
++// SPDX-License-Identifier: GPL-2.0-or-later
++/*
++ * Copyright Contributors to the U-Boot project.
++ *
++ * The register values of arch_cpu_init() are those of Rockchip's U-Boot
++ * (Copyright (c) 2022 Rockchip Electronics Co., Ltd).
++ */
++
++#define LOG_CATEGORY LOGC_ARCH
++
++#include <asm/io.h>
++#include <asm/arch-rockchip/bootrom.h>
++#include <asm/arch-rockchip/hardware.h>
++#include <linux/bitops.h>
++#include <linux/delay.h>
++
++#define PERI_GRF_BASE			0xff000000
++#define PERI_GRF_PERI_CON1		0x0004
++#define PERI_GRF_USBPHY_CON0		0x0050
++
++/* OS_REG1[2:0] of the PMU GRF: the chip version, for the kernel */
++#define CHIP_VER_REG			0xff020204
++#define CHIP_VER_MSK			0x7
++#define ROM_VER_REG			0xffff4ffc
++#define ROM_V2				0x30303256
++
++#define PERI_SGRF_BASE			0xff070000
++#define PERI_SGRF_FIREWALL_CON(n)	(0x0020 + (n) * 4)
++#define PERI_SGRF_SOC_CON3		0x00bc
++#define CORE_SGRF_BASE			0xff076000
++#define CORE_SGRF_FIREWALL_CON(n)	(0x0020 + (n) * 4)
++#define CORE_SGRF_CPU_CTRL_CON		0x0040
++#define PMU_SGRF_BASE			0xff080000
++
++#define FW_DDR_BASE			0xff900000
++#define FW_DDR_MST3_REG			0x4c
++#define FW_SHRM_BASE			0xff910000
++#define FW_SHRM_MST1_REG		0x44
++
++#define CRU_BASE			0xff3b0000
++#define CRU_GLB_RST_CON			0x0c10
++#define CRU_PVTPLL0_CON0_L		0x1000
++#define CRU_PVTPLL0_CON1_L		0x1008
++#define CRU_PVTPLL1_CON0_L		0x1030
++#define CRU_PVTPLL1_CON1_L		0x1038
++#define VICRU_BASE			0xff3b4000
++#define VICRU_VISOFTRST_CON01		0x0a04
++
++#define USBPHY_APB_BASE			0xff3e0000
++#define USBPHY_FSLS_DIFF_RECEIVER	0x0100
++
++#define CSI_PHY_BASE			0xff3e8000
++#define CSI_DPHY_LANE_EN		0x0000
++#define CSI_DPHY_DUAL_CLK_ENABLE	0x0080
++#define CSI_DPHY_PATH0_MODE		0x044c
++#define CSI_DPHY_PATH1_MODE		0x084c
++
++#define GPIO1_IOC_BASE			0xff538000
++#define GPIO1B_IOMUX_SEL_L		0x0008
++#define GPIO4_IOC_BASE			0xff568000
++#define GPIO4_IOC_SARADC_IO_CON		0x00c0
++
++#define QOS_VENC_BASE			0xff150000
++#define QOS_PRIORITY			0x0008
++#define SHAPING_NPU_BASE		0xff140080
++#define SHAPING_NBPKTMAX		0x0008
++
++const char * const boot_devices[BROM_LAST_BOOTSOURCE + 1] = {
++	[BROM_BOOTSOURCE_EMMC] = "/mmc@ffa90000",
++	[BROM_BOOTSOURCE_SD] = "/mmc@ffaa0000",
++};
++
++/* UART2 on GPIO1_B2 (TX) and GPIO1_B3 (RX): the M1 pins, function 2 */
++void board_debug_uart_init(void)
++{
++	if (CONFIG_DEBUG_UART_BASE == 0xff4c0000)
++		writel(0xff002200, GPIO1_IOC_BASE + GPIO1B_IOMUX_SEL_L);
++}
++
++int arch_cpu_init(void)
++{
++	int i;
++
++	if (IS_ENABLED(CONFIG_XPL_BUILD)) {
++		u32 ver = readl(ROM_VER_REG) == ROM_V2 ? 1 : 0;
++
++		writel((readl(CHIP_VER_REG) & ~CHIP_VER_MSK) | ver,
++		       CHIP_VER_REG);
++
++		/* Every device is non-secure */
++		for (i = 0; i < 5; i++) {
++			writel(0xffff0000,
++			       PERI_SGRF_BASE + PERI_SGRF_FIREWALL_CON(i));
++			writel(0xffff0000,
++			       CORE_SGRF_BASE + CORE_SGRF_FIREWALL_CON(i));
++		}
++		writel(0x000f0000, PERI_SGRF_BASE + PERI_SGRF_SOC_CON3);
++		writel(0x00030002, CORE_SGRF_BASE + CORE_SGRF_CPU_CTRL_CON);
++		writel(0x20000000, PMU_SGRF_BASE);
++
++		/* The eMMC and the SPI flash controller may reach all memory */
++		writel(0x00000000, FW_DDR_BASE + FW_DDR_MST3_REG);
++		writel(0xff00ffff, FW_SHRM_BASE + FW_SHRM_MST1_REG);
++
++		/*
++		 * Suspend the USB 2.0 PHY and turn off its FS/LS differential
++		 * receiver until a driver takes it.
++		 */
++		writel(0x01ff01d1, PERI_GRF_BASE + PERI_GRF_USBPHY_CON0);
++		writel(0x00000000, USBPHY_APB_BASE + USBPHY_FSLS_DIFF_RECEIVER);
++
++		/* The watchdog resets the whole chip */
++		writel(0x02000200, PERI_GRF_BASE + PERI_GRF_PERI_CON1);
++		writel(0x00400040, CRU_BASE + CRU_GLB_RST_CON);
++
++		/*
++		 * A reset with the encoder or the NPU on a PVTPLL leaves them
++		 * half reset, which blocks their bus: run the PVTPLLs so that
++		 * the reset completes.
++		 */
++		writel(0xffff0018, CRU_BASE + CRU_PVTPLL0_CON1_L);
++		writel(0x00030003, CRU_BASE + CRU_PVTPLL0_CON0_L);
++		writel(0xffff0018, CRU_BASE + CRU_PVTPLL1_CON1_L);
++		writel(0x00030003, CRU_BASE + CRU_PVTPLL1_CON0_L);
++		udelay(2);
++
++		/* The NPU yields the memory bus to the encoder */
++		writel(0x4, SHAPING_NPU_BASE + SHAPING_NBPKTMAX);
++		writel(0x303, QOS_VENC_BASE + QOS_PRIORITY);
++
++		/* MIPI CSI and SARADC pins start as 1.8 V inputs */
++		writel(0x0000007d, CSI_PHY_BASE + CSI_DPHY_LANE_EN);
++		writel(0x0000005f, CSI_PHY_BASE + CSI_DPHY_DUAL_CLK_ENABLE);
++		writel(0x00000001, CSI_PHY_BASE + CSI_DPHY_PATH0_MODE);
++		writel(0x00000001, CSI_PHY_BASE + CSI_DPHY_PATH1_MODE);
++		writel(0x000c000c, GPIO4_IOC_BASE + GPIO4_IOC_SARADC_IO_CON);
++	}
++
++	/* Reset the SD card controller: it leaks power otherwise */
++	writel(0x30003000, VICRU_BASE + VICRU_VISOFTRST_CON01);
++	udelay(1);
++	writel(0x30000000, VICRU_BASE + VICRU_VISOFTRST_CON01);
++
++	return 0;
++}
++
++#define TIMER_LOAD_COUNT0		0x00
++#define TIMER_LOAD_COUNT1		0x04
++#define TIMER_CONTROL_REG		0x10
++#define TIMER_EN			BIT(0)
++
++/* The generic timer counts while the secure timer runs */
++void rockchip_stimer_init(void)
++{
++	void *base = (void *)CONFIG_ROCKCHIP_STIMER_BASE;
++
++	if (!IS_ENABLED(CONFIG_XPL_BUILD))
++		return;
++	if (readl(base + TIMER_CONTROL_REG) & TIMER_EN)
++		return;
++
++	asm volatile("mcr p15, 0, %0, c14, c0, 0"
++		     : : "r" (CONFIG_COUNTER_FREQUENCY));
++	writel(0, base + TIMER_CONTROL_REG);
++	writel(0xffffffff, base + TIMER_LOAD_COUNT0);
++	writel(0xffffffff, base + TIMER_LOAD_COUNT1);
++	writel(TIMER_EN, base + TIMER_CONTROL_REG);
++}
+diff --git a/arch/arm/mach-rockchip/rv1106/syscon_rv1106.c b/arch/arm/mach-rockchip/rv1106/syscon_rv1106.c
+new file mode 100644
+index 00000000..2663860b
+--- /dev/null
++++ b/arch/arm/mach-rockchip/rv1106/syscon_rv1106.c
+@@ -0,0 +1,19 @@
++// SPDX-License-Identifier: GPL-2.0-or-later
++// Copyright Contributors to the U-Boot project.
++
++#include <dm.h>
++#include <asm/arch-rockchip/clock.h>
++
++static const struct udevice_id rv1106_syscon_ids[] = {
++	{ .compatible = "rockchip,rv1106-grf", .data = ROCKCHIP_SYSCON_GRF },
++	{ }
++};
++
++U_BOOT_DRIVER(rockchip_rv1106_syscon) = {
++	.name = "rockchip_rv1106_syscon",
++	.id = UCLASS_SYSCON,
++	.of_match = rv1106_syscon_ids,
++#if CONFIG_IS_ENABLED(OF_REAL)
++	.bind = dm_scan_fdt_dev,
++#endif
++};
+diff --git a/include/configs/rv1106_common.h b/include/configs/rv1106_common.h
+new file mode 100644
+index 00000000..ad2f11b7
+--- /dev/null
++++ b/include/configs/rv1106_common.h
+@@ -0,0 +1,40 @@
++/* SPDX-License-Identifier: GPL-2.0-or-later */
++/* Copyright Contributors to the U-Boot project. */
++
++#ifndef __CONFIG_RV1106_COMMON_H
++#define __CONFIG_RV1106_COMMON_H
++
++#define CFG_CPUID_OFFSET		0xa
++
++#include "rockchip-common.h"
++
++#define CFG_IRAM_BASE			0xff6c0000
++
++#define CFG_SYS_SDRAM_BASE		0
++#define SDRAM_MAX_SIZE			0x10000000
++
++#ifndef ROCKCHIP_DEVICE_SETTINGS
++#define ROCKCHIP_DEVICE_SETTINGS
++#endif
++
++/*
++ * 64 MiB is the least an RV1103 has. The kernel runs from 0x8000; a zImage
++ * unpacks itself from 32 MiB without moving.
++ */
++#define ENV_MEM_LAYOUT_SETTINGS			\
++	"scriptaddr=0x01c00000\0"		\
++	"pxefile_addr_r=0x01d00000\0"		\
++	"fdt_addr_r=0x01e00000\0"		\
++	"fdtoverlay_addr_r=0x01f00000\0"	\
++	"kernel_addr_r=0x02008000\0"		\
++	"ramdisk_addr_r=0x03000000\0"
++
++#define CFG_EXTRA_ENV_SETTINGS			\
++	"fdt_high=0x0fffffff\0"			\
++	"initrd_high=0x0fffffff\0"		\
++	"fdtfile=" CONFIG_DEFAULT_FDT_FILE "\0"	\
++	ENV_MEM_LAYOUT_SETTINGS			\
++	ROCKCHIP_DEVICE_SETTINGS		\
++	"boot_targets=" BOOT_TARGETS "\0"
++
++#endif /* __CONFIG_RV1106_COMMON_H */
+diff --git a/tools/rkcommon.c b/tools/rkcommon.c
+index b39777fc..bc6d232e 100644
+--- a/tools/rkcommon.c
++++ b/tools/rkcommon.c
+@@ -154,6 +154,7 @@ static struct spl_info spl_infos[] = {
+ 	{ "rk3576", "RK35", 0x80000 - 0x1000, false, RK_HEADER_V2 },
+ 	{ "rk3588", "RK35", 0x100000 - 0x1000, false, RK_HEADER_V2 },
+ 	{ "rv1108", "RK11", 0x1800, false, RK_HEADER_V1 },
++	{ "rv1106", "RV11", 0x28000, false, RK_HEADER_V2 },
+ 	{ "rv1126", "110B", 0x10000 - 0x1000, false, RK_HEADER_V1 },
+ };
+ 

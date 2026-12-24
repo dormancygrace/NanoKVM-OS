@@ -1,0 +1,34 @@
+#!/sbin/openrc-run
+# The HDMI capture path: the TC358743 bridge, the CSI-2 D-PHY and host, the
+# VICAP (rockchip-cif) and the encoder. The image runs no udev, so the
+# modules are loaded by name. The bridge keeps its EDID in RAM: without one
+# it holds hot-plug detect low and the source sends nothing, so the saved
+# monitor profile (or the image's default) is installed here at every boot.
+
+description="HDMI capture drivers and the monitor profile"
+
+depend() {
+    need localmount
+    before nkos-server
+}
+
+start() {
+    ebegin "Loading the HDMI capture drivers"
+    if ! modprobe -a phy-rockchip-inno-csidphy dw-mipi-csi2rx rockchip-cif tc358743 rockchip-vepu540c; then
+        eend 1
+        return 1
+    fi
+    # The scaler. Without it every stream has the size of the HDMI input.
+    modprobe -q rockchip-rga
+    # The HDMI sound: the I2S controller, the receiver that stands for the
+    # bridge, and the card of the two.
+    modprobe -q -a snd-soc-rockchip-i2s-tdm snd-soc-spdif-rx snd-soc-simple-card
+    # The bridge probes on I2C and joins the capture device asynchronously.
+    local tries=0
+    until /usr/sbin/nanokvm_update_edid --boot 2> /dev/null; do
+        tries=$((tries + 1))
+        [ "$tries" -lt 20 ] || { eend 1 "cannot install the monitor profile"; return 0; }
+        sleep 0.25
+    done
+    eend 0
+}

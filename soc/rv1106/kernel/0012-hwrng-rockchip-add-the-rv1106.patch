@@ -1,0 +1,69 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 21:30:55 +0000
+Subject: [PATCH] hwrng: rockchip: add the RV1106
+
+The RV1106 has the standalone TRNG of the RK3588 (Rockchip's kernel
+drives both as "rockchip,trngv1"). Give it a compatible of its own with
+the RK3588's functions and a lower quality estimate, as its output has
+not been measured.
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01VK6fRBA8QpT971MxqMuXPw
+---
+ .../devicetree/bindings/rng/rockchip,rk3588-rng.yaml   |  5 +++--
+ drivers/char/hw_random/rockchip-rng.c                  | 10 ++++++++++
+ 2 files changed, 13 insertions(+), 2 deletions(-)
+
+diff --git a/Documentation/devicetree/bindings/rng/rockchip,rk3588-rng.yaml b/Documentation/devicetree/bindings/rng/rockchip,rk3588-rng.yaml
+index fcc5be801..ad5417bdb 100644
+--- a/Documentation/devicetree/bindings/rng/rockchip,rk3588-rng.yaml
++++ b/Documentation/devicetree/bindings/rng/rockchip,rk3588-rng.yaml
+@@ -4,9 +4,9 @@
+ $id: http://devicetree.org/schemas/rng/rockchip,rk3588-rng.yaml#
+ $schema: http://devicetree.org/meta-schemas/core.yaml#
+ 
+-title: Rockchip RK3576/RK3588 TRNG
++title: Rockchip RK3576/RK3588/RV1106 TRNG
+ 
+-description: True Random Number Generator on Rockchip RK3576/RK3588 SoCs
++description: True Random Number Generator on Rockchip RK3576, RK3588 and RV1106 SoCs
+ 
+ maintainers:
+   - Nicolas Frattaroli <nicolas.frattaroli@collabora.com>
+@@ -16,6 +16,7 @@ properties:
+     enum:
+       - rockchip,rk3576-rng
+       - rockchip,rk3588-rng
++      - rockchip,rv1106-rng
+ 
+   reg:
+     maxItems: 1
+diff --git a/drivers/char/hw_random/rockchip-rng.c b/drivers/char/hw_random/rockchip-rng.c
+index fc389832c..dabc95966 100644
+--- a/drivers/char/hw_random/rockchip-rng.c
++++ b/drivers/char/hw_random/rockchip-rng.c
+@@ -382,6 +382,15 @@ static const struct rk_rng_soc_data rk3588_soc_data = {
+ 	.reset_optional = true,
+ };
+ 
++/* The RV1106 has the TRNG of the RK3588. Its output is not measured yet. */
++static const struct rk_rng_soc_data rv1106_soc_data = {
++	.rk_rng_init = rk3588_rng_init,
++	.rk_rng_read = rk3588_rng_read,
++	.rk_rng_cleanup = rk3588_rng_cleanup,
++	.quality = 900,
++	.reset_optional = true,
++};
++
+ static int rk_rng_probe(struct platform_device *pdev)
+ {
+ 	struct device *dev = &pdev->dev;
+@@ -468,6 +477,7 @@ static const struct of_device_id rk_rng_dt_match[] = {
+ 	{ .compatible = "rockchip,rk3568-rng", .data = (void *)&rk3568_soc_data },
+ 	{ .compatible = "rockchip,rk3576-rng", .data = (void *)&rk3576_soc_data },
+ 	{ .compatible = "rockchip,rk3588-rng", .data = (void *)&rk3588_soc_data },
++	{ .compatible = "rockchip,rv1106-rng", .data = (void *)&rv1106_soc_data },
+ 	{ /* sentinel */ },
+ };
+ 

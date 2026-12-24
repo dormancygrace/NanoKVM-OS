@@ -1,0 +1,19 @@
+#!/sbin/openrc-run
+# The SoC's cipher engine. The image runs no udev, so the driver is loaded
+# by name, and early: a user of AES-GCM (OpenVPN's kernel data channel,
+# kernel TLS) takes the implementation that is registered when it starts.
+# The kernel tests every algorithm as the driver registers it and leaves a
+# failing one to the software implementation; that takes a moment, so the
+# load does not hold up the boot.
+
+description="Cipher engine driver"
+
+depend() {
+    need localmount
+}
+
+start() {
+    ebegin "Loading the cipher engine driver"
+    modprobe -q rk3_crypto > /dev/null 2>&1 &
+    eend 0
+}

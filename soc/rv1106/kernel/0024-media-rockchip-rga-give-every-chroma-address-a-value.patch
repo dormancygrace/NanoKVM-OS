@@ -1,0 +1,33 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 22:48:24 +0000
+Subject: [PATCH] media: rockchip: rga: give every chroma address a value
+
+A format with one component plane left the addresses of the second and
+third on the stack as they were, and they went to the registers. The
+RGA2 reads its chroma channels whatever the format is, so point them at
+the picture.
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01VK6fRBA8QpT971MxqMuXPw
+---
+ drivers/media/platform/rockchip/rga/rga-buf.c | 6 ++++++
+ 1 file changed, 6 insertions(+)
+
+diff --git a/drivers/media/platform/rockchip/rga/rga-buf.c b/drivers/media/platform/rockchip/rga/rga-buf.c
+index c0ea60033..e6882b117 100644
+--- a/drivers/media/platform/rockchip/rga/rga-buf.c
++++ b/drivers/media/platform/rockchip/rga/rga-buf.c
+@@ -165,6 +165,12 @@ static int rga_buf_prepare(struct vb2_buffer *vb)
+ 	info = v4l2_format_info(f->pix.pixelformat);
+ 	for (i = info->mem_planes; i < info->comp_planes; i++)
+ 		dma_addrs[i] = dma_addrs[0] + get_plane_offset(f, info, i);
++	/*
++	 * The RGA reads its chroma channels whatever the format is: point the
++	 * ones a format does not have at the picture.
++	 */
++	for (i = max(info->mem_planes, info->comp_planes); i < 3; i++)
++		dma_addrs[i] = dma_addrs[0];
+ 
+ 	rbuf->dma_addrs.y_addr = dma_addrs[0];
+ 	rbuf->dma_addrs.u_addr = dma_addrs[1];

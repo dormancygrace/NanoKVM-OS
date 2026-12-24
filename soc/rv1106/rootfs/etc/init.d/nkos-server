@@ -1,0 +1,28 @@
+#!/sbin/openrc-run
+# NanoKVM-Server, restarted when it exits. The USB gadget and the capture
+# drivers come first when they start; the web UI runs without them.
+
+description="NanoKVM-Server"
+supervisor=supervise-daemon
+command=/kvmapp/server/NanoKVM-Server
+directory=/kvmapp/server
+respawn_delay=2
+respawn_max=0
+
+depend() {
+    need net
+    after nkos-usb nkos-video
+}
+
+# The video settings are the device's: write the defaults where a setting is
+# missing (a fresh image), as application does on the SG2002. The first
+# connection is MJPEG, which needs less of the encoder driver to work.
+start_pre() {
+    mkdir -p /kvmapp/kvm
+    [ -s /kvmapp/kvm/mjpeg_chroma ] || printf '420' > /kvmapp/kvm/mjpeg_chroma
+    [ -s /kvmapp/kvm/transport ] || printf 'mjpeg' > /kvmapp/kvm/transport
+    [ -s /kvmapp/kvm/type ] || printf 'mjpeg' > /kvmapp/kvm/type
+    [ -s /kvmapp/kvm/fps ] || printf '60' > /kvmapp/kvm/fps
+    [ -s /kvmapp/kvm/qlty ] || printf '80' > /kvmapp/kvm/qlty
+    [ -s /kvmapp/kvm/res ] || printf '0' > /kvmapp/kvm/res
+}

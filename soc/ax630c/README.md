@@ -82,7 +82,9 @@ On top of them:
   caches and their shared 256 KiB L2.
 - `0032` ports [Hantro encoder support](https://github.com/cocoa-xu/linux-ax620e/tree/1bb2b6533480bc2e86201e014f05864a7a7db3b5/drivers/media/platform/verisilicon).
   The driver builds register values for each picture and writes them directly.
-- `0033` replaces the VCMD nodes with JENC and VENC.
+- `0033` replaces the VCMD nodes with JENC and VENC. VENC, JENC, the
+  VPP, the TDP, the GDC and the IVE run at 533 MHz, the rate the vendor's
+  modules set; reset and the boot chain leave them lower.
 - `0034` pads VIN buffers to a whole number of macroblock rows so the
   encoder can import a 1080-line frame with room for 1088 lines.
 - `0035` connects the AX620E NPU driver to CMA.

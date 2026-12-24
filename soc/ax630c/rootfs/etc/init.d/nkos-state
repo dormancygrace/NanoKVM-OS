@@ -88,11 +88,13 @@ start() {
     # The initramfs gave eth0 the address from before a restore or reset
     # (bringup/init.c), so the device would move to another one at a later
     # start. init restarts it after this runlevel, except while it tries a
-    # kernel, which a restart would reject.
+    # kernel, which a restart would reject. nkos-boot-ok has not run yet, and
+    # without its confirmation the loader would start the other slot.
     if [ -n "$recovery" ] && [ ! -e "$recovery" ] && [ -e /media/stock/nkos/carrier ] &&
         [ "$(cat /boot/eth.mac 2> /dev/null)" != "$mac" ] &&
         ! grep -q '^trial ' /media/stock/nkos/update-state 2> /dev/null; then
         einfo "Restarting for the Ethernet address of the new settings"
+        /usr/sbin/nkos-slots confirm > /dev/null || rc=1
         reboot
     fi
     eend $rc "some settings could not be restored"

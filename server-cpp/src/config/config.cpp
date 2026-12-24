@@ -148,8 +148,8 @@ void decode(const yaml::Value &root, Config &c)
 	if (auto v = as_string(root.get("host"))) c.host = *v;
 	if (auto v = as_int(root.path("port.http"))) c.port.http = static_cast<int>(*v);
 	if (auto v = as_int(root.path("port.https"))) c.port.https = static_cast<int>(*v);
-	if (auto v = as_string(root.path("cert.crt"))) c.cert.crt = *v;
-	if (auto v = as_string(root.path("cert.key"))) c.cert.key = *v;
+	if (auto v = as_string(root.path("cert.crt"))) c.cert.crt = settings_path(*v);
+	if (auto v = as_string(root.path("cert.key"))) c.cert.key = settings_path(*v);
 	if (auto v = as_string(root.path("logger.level"))) c.logger.level = *v;
 	if (auto v = as_string(root.path("logger.file"))) c.logger.file = *v;
 	if (auto v = as_string(root.get("authentication"))) c.authentication = *v;
@@ -188,6 +188,13 @@ void fix_defaults(Config &c)
 }
 
 } // namespace
+
+std::string settings_path(std::string path)
+{
+	constexpr std::string_view former = "/etc/kvm/";
+	if (path.starts_with(former)) path.replace(0, former.size(), "/etc/nkos/");
+	return path;
+}
 
 Cert Cert::with_defaults() const
 {

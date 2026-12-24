@@ -9,6 +9,8 @@ namespace nkos {
 inline constexpr const char *alpine_arch = "riscv64";
 #elif defined(__aarch64__)
 inline constexpr const char *alpine_arch = "aarch64";
+#elif defined(__arm__) && defined(__ARM_ARCH_7A__)
+inline constexpr const char *alpine_arch = "armv7";
 #elif defined(__x86_64__)
 inline constexpr const char *alpine_arch = "x86_64";
 #else

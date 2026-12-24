@@ -41,10 +41,8 @@ class Menu:
         return seen
 
     def press(self, *keys):
-        """One key at a time: the menu draws itself anew after each."""
-        for key in keys:
-            os.write(self.terminal, key.encode())
-            time.sleep(0.5)
+        """Send the whole sequence before the next redraw."""
+        os.write(self.terminal, ''.join(keys).encode())
 
     def end(self):
         while True:
@@ -67,7 +65,8 @@ menu = Menu(setup)
 screen = menu.wait('q: close')
 if '[x] Sensors as a service' not in screen or 'Remove' in screen:
     raise SystemExit(f'the first screen is wrong: {screen}')
-# Off and on again, then past the login console to Install.
+# Off and on again, then past the login console to Install, with two arrows
+# in one go, as from a key held down.
 menu.press(SPACE)
 menu.wait('[ ] Sensors as a service')
 menu.press(SPACE, DOWN, DOWN, ENTER)

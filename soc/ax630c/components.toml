@@ -7,11 +7,11 @@ skeleton = "bash soc/ax630c/skeleton.sh"
 path = ["{base}/bin", "{C906_ROOT}/bin", "{LLVM_ROOT}/bin"]
 include = { "platform/components.toml" = "server" }
 
-# nanokvm-llvm compiles and links; LLVM's release has the tools it does not rebuild (soc/sg2002/llvm/fetch).
+# nanokvm-llvm compiles and links; LLVM's release has the tools it does not rebuild (platform/llvm/fetch).
 [compiler]
 external = true
-files = ["soc/sg2002/llvm/release"]
-lines = { "soc/sg2002/llvm/fetch" = "^backend=" }
+files = ["platform/llvm/release"]
+lines = { "platform/llvm/fetch" = "^backend=" }
 
 # Alpine's packages for the initramfs and the small programs.
 [sysroot]
@@ -29,7 +29,7 @@ run = "bash soc/ax630c/build-boot.sh -o {out}/boot"
 needs = ["compiler"]
 files = [
     "soc/ax630c/build-boot.sh", "soc/ax630c/functions.sh", "soc/ax630c/boot", "soc/ax630c/tools/axpack.py",
-    "soc/sg2002/llvm/release",
+    "platform/llvm/release",
 ]
 lines = { "soc/ax630c/sources.lock" = "^# SDK_VERSION=" }
 pins = ["ax620e-sdk", "tf-a", "optee-os"]
@@ -76,7 +76,7 @@ run = "bash soc/ax630c/build-modules.sh {out}"
 needs = ["compiler", "linux"]
 files = [
     "soc/ax630c/build-modules.sh", "soc/ax630c/kernel-make.sh", "soc/ax630c/functions.sh",
-    "soc/sg2002/modules/aic8800/*.patch",
+    "parts/aic8800/*.patch",
 ]
 pins = ["aic8800", "regdb"]
 keep = ["modules/**"]
@@ -139,7 +139,7 @@ needs = ["compiler", "sdk"]
 files = [
     "soc/ax630c/build-native.sh", "soc/ax630c/rootfs/kvm_pro.c", "soc/ax630c/rootfs/hantro.[ch]",
     "soc/ax630c/rootfs/transform.[ch]", "soc/ax630c/rootfs/ax630c-transform.h",
-    "soc/sg2002/support/additional/kvm/include", "firmware/services/nkos-agent.c",
+    "parts/capture/kvm_vision.h", "firmware/services/nkos-agent.c",
     "firmware/services/nkos-uvc.c",
 ]
 keep = ["server/native/**"]
@@ -152,7 +152,7 @@ needs = ["compiler", "sdk"]
 files = [
     "soc/ax630c/build-npu.sh", "soc/ax630c/functions.sh", "soc/ax630c/npu-source.sh",
     "soc/ax630c/rootfs/ocr-planar.patch", "soc/ax630c/rootfs/nanokvm-ocr.cpp", "soc/ax630c/rootfs/nanokvm-screen.c",
-    "soc/sg2002/tpu/helpers/*.hpp",
+    "parts/models/ocr-script.hpp",
 ]
 pins = ["axera-npu"]
 keep = ["server/native/**", "server/npu/LICENSE"]
@@ -163,8 +163,8 @@ for = ["image"]
 [models]
 run = "bash soc/ax630c/models/build.sh {out}/server"
 files = [
-    "soc/ax630c/models", "soc/ax630c/functions.sh", "soc/sg2002/tpu/models/latin_head.py",
-    "soc/sg2002/tpu/models/screen/synth.py", "soc/sg2002/tpu/models/screen/screen.onnx",
+    "soc/ax630c/models", "soc/ax630c/functions.sh", "parts/models/latin_head.py",
+    "parts/models/screen/synth.py", "parts/models/screen/screen.onnx",
 ]
 pins = ["pulsar2"]
 locked = ["ppocr-ax630c", "ppocr-cyr", "ppocr-sure", "ppocr-small"]
@@ -176,7 +176,7 @@ for = ["image"]
 run = "bash soc/ax630c/build-audio.sh {out}/server"
 needs = ["compiler", "sdk"]
 files = [
-    "soc/ax630c/build-audio.sh", "soc/ax630c/functions.sh", "soc/sg2002/support/usb-audio-capture/capture.c",
+    "soc/ax630c/build-audio.sh", "soc/ax630c/functions.sh", "parts/usb-audio-capture/capture.c",
 ]
 pins = ["opus", "tinyalsa"]
 keep = ["server/native/**"]
@@ -188,8 +188,7 @@ run = "bash soc/ax630c/build-display.sh {out}/server"
 needs = ["compiler", "sdk"]
 files = [
     "soc/ax630c/build-display.sh", "soc/ax630c/display/*.cpp", "soc/ax630c/display/*.h",
-    "soc/sg2002/support/kvm_system/main", "soc/sg2002/support/additional/kvm/include",
-    "soc/sg2002/support/additional/kvm/src/vi_state_shared.cpp",
+    "parts/kvm_system", "parts/capture", "parts/aic8800/aic_sdio.hpp",
 ]
 keep = ["server/kvm_system/kvm_system"]
 for = ["image"]
@@ -232,8 +231,8 @@ run = "bash soc/ax630c/build-server.sh {out}/server server"
 needs = ["compiler", "sdk", "openssl", "zlib", "server-libs"]
 files = [
     "soc/ax630c/build-server.sh", "soc/ax630c/functions.sh", "soc/ax630c/server",
-    "soc/sg2002/support/additional/kvm/include/kvm_vision.h",
-    "soc/sg2002/support/additional/kvm/include/aic_sdio.hpp", "devices/*/device.yaml", "scripts/device-boards.py",
+    "parts/capture/kvm_vision.h",
+    "parts/aic8800/aic_sdio.hpp", "devices/*/device.yaml", "scripts/device-boards.py",
     "server-cpp", ":(exclude)server-cpp/tests", ":(exclude)server-cpp/patches", ":(exclude)server-cpp/ipp",
     ":(exclude)server-cpp/profile", ":(exclude)server-cpp/build-ipp.sh", ":(exclude)server-cpp/build-libs.sh",
     ":(exclude)server-cpp/build-libwebsockets.sh", ":(exclude)server-cpp/build-transmission.sh",

@@ -263,7 +263,7 @@ masks stay at zero unless configured through `rx-*/rps_cpus`.
 
 The board's SDIO Wi-Fi is an AIC8801, the chip of the SG2002 boards.
 `build-modules.sh` builds the SG2002 system's driver for it: the pinned
-radxa-pkg/aic8800 source with `soc/sg2002/modules/aic8800/*.patch`, the same
+radxa-pkg/aic8800 source with `parts/aic8800/*.patch`, the same
 options, against this kernel. It adds the chip's firmware from the same
 source (in `aic8800_sdio/aic8800_and_aic8800D80`, where the driver looks for
 the AIC8801's) and the signed `regulatory.db` to `OUT/modules/lib/firmware`.
@@ -617,7 +617,7 @@ Select a region to reduce processing time.
 
 ### Screen Watch
 
-The server uses the same [screen classifier](../sg2002/tpu/models/screen)
+The server uses the same [screen classifier](../../parts/models/screen)
 as the SG2002. A 224×128 planar BGR thumbnail goes to the NPU. The
 classifier distinguishes a normal desktop, Windows stop screen, console,
 blank screen and firmware or installer. Screen Watch shares the inference
@@ -799,8 +799,8 @@ Scheduled tasks run as on the SG2002: `/etc/crontabs` links to
 in `/etc/conf.d/nut-upsd`, the AI agent's instructions and the video state
 links in `/kvmapp/kvm`.
 
-The mini-display belongs to the SG2002's board service, `kvm_system`, built
-from its sources with `NKOS_PANEL_FB`. In place of the 128x64 one-bit pages
+The mini-display belongs to the board service `kvm_system`
+(`parts/kvm_system`), built with `NKOS_PANEL_FB`. In place of the 128x64 one-bit pages
 it shows colour pictures of the panel's 320x172 face (`/dev/fb0` is 172x320
 portrait, mounted turned: face pixel (x, y) is framebuffer row 319 - x,
 column y), and writes the framebuffer only where a picture changed. Display
@@ -887,7 +887,7 @@ that system at boot, before the server: `mss-clamp`, the TCP MSS clamp
 
 Wi-Fi is the SG2002 system's as well: `nanokvm-network` runs
 `kvmapp/system/init.d/wifi`, which loads the driver through
-`soc/sg2002/rootfs/kvmapp/system/init.d/wifi-driver` while Wi-Fi is on (udev
+`parts/aic8800/wifi-driver` while Wi-Fi is on (udev
 does not load it, `modprobe.d/nanokvm-wifi.conf`), joins the networks the
 server saves, or runs the access point. Both scripts are also in
 `/etc/init.d`, where the server runs them. The image adds wpa_supplicant,
@@ -1177,12 +1177,12 @@ download leaves the ROM's download mode available.
 
 ## Build
 
-`soc/sg2002/llvm/fetch WORK` builds nanokvm-llvm, the compiler of both
+`platform/llvm/fetch WORK` builds nanokvm-llvm, the compiler of both
 platforms, and fetches the LLVM SDK it is based on. nanokvm-llvm comes first
 on PATH; the SDK supplies the tools it does not rebuild.
 
 ```
-source soc/sg2002/llvm/release
+source platform/llvm/release
 export C906_ROOT="$WORK/c906/tool"
 export LLVM_ROOT="$WORK/compiler/LLVM-$LLVM_VERSION-Linux-X64"
 export PATH="$C906_ROOT/bin:$LLVM_ROOT/bin:$PATH"

@@ -50,7 +50,7 @@ export SOURCE_DATE_EPOCH=${uboot_epoch:?}
 fetch ax620e-sdk tf-a optee-os
 
 # The same compiler as the system.
-source "$repo/soc/sg2002/llvm/release"
+source "$repo/platform/llvm/release"
 for tool in clang ld.lld llvm-objcopy llvm-objdump llvm-nm llvm-ar llvm-readelf; do
     version=$("$tool" --version)
     [[ -n "$LLVM_VERSION" && " ${version//$'\n'/ } " == *" $LLVM_VERSION "* ]] ||

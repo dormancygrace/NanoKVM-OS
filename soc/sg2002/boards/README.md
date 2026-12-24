@@ -68,7 +68,7 @@ was written in the last 15 seconds, else `/etc/nkos/oled_layout`, else the
 panel's built-in layout (the address, the stream, the frame rate and link
 marks, moved every minute against burn-in). A layout for the other panel
 or one that does not parse is not used. The format is described in
-`soc/sg2002/support/kvm_system/main/lib/oled_layout/oled_layout.h`. The IP window, the
+`parts/kvm_system/lib/oled_layout/oled_layout.h`. The IP window, the
 Wi-Fi setup pages and the sleep settings are unchanged. Other boot logos,
 including `/boot/logo.bin`, are not drawn.
 

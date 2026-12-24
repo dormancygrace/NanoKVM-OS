@@ -20,6 +20,7 @@ on:
       - soc/sg2002/components.toml
       - soc/sg2002/llvm/**
       - soc/sg2002/musl/**
+      - platform/llvm/**
       - platform/musl/**
       - scripts/addon_llvm.py
       - addons/rustdesk/**

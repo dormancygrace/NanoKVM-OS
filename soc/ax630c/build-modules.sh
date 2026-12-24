@@ -16,7 +16,7 @@ modules=$out/modules wifi=$out/wifi
 rm -rf "$modules" "$wifi" "$wifi.git"
 cp -r "$out/kernel/modules" "$modules"
 unpack_git aic8800 src/SDIO/driver_fw/driver/aic8800 "$wifi"
-apply_patches "$wifi" "$repo/soc/sg2002/modules/aic8800"
+apply_patches "$wifi" "$repo/parts/aic8800"
 wmake=("${kmake[@]}" M="$wifi" CONFIG_PLATFORM_UBUNTU=n CONFIG_SDIO_BT=y CONFIG_AIC8800_BTLPM_SUPPORT=n
     CONFIG_USE_FW_REQUEST=y)
 (cd "$wifi" && PWD=$wifi "${wmake[@]}" modules >/dev/null)

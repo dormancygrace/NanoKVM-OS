@@ -11,7 +11,7 @@
   ],
   "files": {},
   "licenses": [
-    "soc/sg2002/tpu/models/LICENSE.PaddleOCR"
+    "parts/models/LICENSE.PaddleOCR"
   ],
   "scripts": {}
 }

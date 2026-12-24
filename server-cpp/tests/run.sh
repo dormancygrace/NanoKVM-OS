@@ -69,7 +69,7 @@ units+=" vnc/rfb"
 # The chip of the tests has no hardware; the parts of the others only have to answer everything (src/device/soc.hpp).
 soc=$tests/../../soc
 flags=(-std=c++23 -O1 -pthread -ffunction-sections -fdata-sections -I"$src" -I"$b/glaze/include" -I"$b/inc"
-	-I"$b/lws/include" -I"$b/unpack/include" -I"$tests" -I"$soc/sg2002/support/additional/kvm/include")
+	-I"$b/lws/include" -I"$b/unpack/include" -I"$tests" -I"$soc/../parts/capture" -I"$soc/../parts/aic8800")
 python3 "$soc/../scripts/device-boards.py" virtual > /dev/null
 for chip in "$soc"/*/server; do
 	boards=$b/boards/$(basename "${chip%/server}")

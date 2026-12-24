@@ -29,6 +29,19 @@ export function getEncoderCodec(): EncoderCodec {
   return effectiveCodec ?? getStoredCodec() ?? 'h264';
 }
 
+// The codec of the device's stream, for the pages that show it without a player: what the device
+// says (its selection or the running stream), else what this browser would ask for.
+export function shownEncoderCodec(
+  device?: string,
+  h265Supported = true,
+  direct = false
+): EncoderCodec {
+  if (device === 'h264' || device === 'h265') return device;
+  if (effectiveCodec) return effectiveCodec;
+  if (!h265Supported) return 'h264';
+  return getStoredCodec() ?? (direct && playsDirectH265AsVideo() ? 'h264' : 'h265');
+}
+
 // Resolve before mounting the video player and codec menu. Automatic fallback
 // belongs to this page session, not to the user's persisted manual preference.
 export async function initializeEncoderCodec(

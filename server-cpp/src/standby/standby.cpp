@@ -1,4 +1,4 @@
-#include "common/arch.hpp"
+#include "device/soc.hpp"
 #include "standby/standby.hpp"
 #include "common/text.hpp"
 #include "http/server.hpp"
@@ -338,17 +338,7 @@ Error prepare(const Config &request, std::unique_ptr<Prepared> &result)
 	if (Error e = read_mounts(mounts); !e.empty()) return e;
 	bool root_ok = false, ram_ok = false;
 	for (const auto &m : mounts) {
-		if (m.point == "/") {
-			if constexpr (std::string_view(alpine_arch) == "aarch64") {
-				struct stat carrier{}, partition{};
-				std::string backing;
-				root_ok = m.source == "/dev/loop0" && m.type == "ext4" &&
-				          read_file("/sys/block/loop0/loop/backing_file", backing).empty() &&
-				          network::trim_space(backing) == "/media/stock/nkos/rootfs.img" &&
-				          ::stat("/media/stock", &carrier) == 0 && ::stat("/dev/mmcblk0p17", &partition) == 0 &&
-				          S_ISBLK(partition.st_mode) && carrier.st_dev == partition.st_rdev;
-			} else root_ok = m.source == "/dev/mmcblk0p2" && (m.type == "ext4" || m.type == "f2fs");
-		}
+		if (m.point == "/") root_ok = soc::standard_root(m.source, m.type);
 		if (m.point == "/run") ram_ok = m.type == "tmpfs" && !has_option(m.options, "noexec") && !has_option(m.options, "ro");
 		if (!memory_fs(m.type) && !block_fs(m.type)) return "unsupported mounted filesystem " + m.type + " at " + m.point;
 	}

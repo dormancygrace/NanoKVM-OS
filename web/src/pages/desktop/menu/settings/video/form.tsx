@@ -12,6 +12,7 @@ import {
   draftIssues,
   draftSize,
   effectiveFps,
+  followSaved,
   h264BlockReason,
   mjpegBlocked,
   monitorAspects,
@@ -66,15 +67,15 @@ export const VideoForm = ({
   const applying = useRef(false);
   const syncAtoms = useSyncStreamAtoms();
 
-  // Follow device changes made elsewhere while nothing is being edited.
+  // Follow device changes made elsewhere; an edit in progress stays.
   const savedKey = JSON.stringify(saved);
-  const [baseline, setBaseline] = useState(savedKey);
+  const [baseline, setBaseline] = useState(saved);
   const dirty = JSON.stringify(draft) !== savedKey;
   useEffect(() => {
-    if (savedKey === baseline) return;
-    setBaseline(savedKey);
-    if (!dirty || applying.current) setDraft(saved);
-  }, [savedKey, baseline, dirty, saved]);
+    if (savedKey === JSON.stringify(baseline)) return;
+    setBaseline(saved);
+    setDraft((current) => (applying.current ? saved : followSaved(current, baseline, saved)));
+  }, [savedKey, baseline, saved]);
 
   const issues = draftIssues(draft, caps, browser);
   const valid = Object.keys(issues).length === 0;

@@ -64,7 +64,10 @@ export const H265Mse = ({
       buffered: (timestamp) => worker.postMessage({ type: 'mse-buffered', timestamp }),
       restart: () => worker.postMessage({ type: 'mse-restart' }),
       requestKeyframe: () => worker.postMessage({ type: 'mse-keyframe' }),
-      failed: () => setError('screen.encoderUnsupported')
+      failed: () => {
+        closePlayer('stream-error');
+        setError('screen.encoderUnsupported');
+      }
     });
     let recorder: {
       onPacket: (packet: RecordingPacket) => void;
@@ -113,8 +116,9 @@ export const H265Mse = ({
       requestKeyframe: () => worker.postMessage({ type: 'keyframe' })
     });
 
-    return () => {
-      endRecording('closed');
+    function closePlayer(reason: RecordingEnd) {
+      if (workerRef.current !== worker) return;
+      endRecording(reason);
       publishRecordingSource(null);
       worker.onmessage = null;
       worker.postMessage({ type: 'stop' });
@@ -122,7 +126,10 @@ export const H265Mse = ({
       workerRef.current = null;
       playback.dispose();
       setScreenshotSource(null);
-    };
+      setViewerDelay(null);
+    }
+
+    return () => closePlayer('closed');
   }, [onEncoderConflict, sampleEntry, setScreenshotSource, setViewerDelay]);
 
   useEffect(() => {

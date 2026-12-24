@@ -931,6 +931,15 @@ static int hardware(struct session *s, int index, unsigned codec, unsigned w, un
 	return rc;
 }
 
+/* stream_* has one record of what was written: the MJPEG and the video reader both write it. Under the lock. */
+static void publish_stream_size(int width, int height)
+{
+	static int published_width = -1, published_height = -1;
+
+	publish("/run/nanokvm/stream_width", width, &published_width);
+	publish("/run/nanokvm/stream_height", height, &published_height);
+}
+
 /*
  * A stream picture publishes its size: mjpeg_* as the MJPEG stream's,
  * stream_* as the size viewers get (RustDesk, diagnostics). A screenshot
@@ -939,7 +948,7 @@ static int hardware(struct session *s, int index, unsigned codec, unsigned w, un
 static int read_jpeg(uint16_t width, uint16_t height, uint16_t quality, kvmv_video_sink sink,
 		     uintptr_t context, bool stream)
 {
-	static int published[4] = { -1, -1, -1, -1 };
+	static int published[2] = { -1, -1 };
 	int index, w, h, result;
 
 	pthread_mutex_lock(&lock);
@@ -950,8 +959,7 @@ static int read_jpeg(uint16_t width, uint16_t height, uint16_t quality, kvmv_vid
 		if (stream) {
 			publish("/run/nanokvm/mjpeg_width", w, &published[0]);
 			publish("/run/nanokvm/mjpeg_height", h, &published[1]);
-			publish("/run/nanokvm/stream_width", w, &published[2]);
-			publish("/run/nanokvm/stream_height", h, &published[3]);
+			publish_stream_size(w, h);
 		}
 		if (quality < 10)
 			quality = 10;
@@ -997,7 +1005,6 @@ void kvmv_video_times(int32_t *capture_us, int32_t *encode_us)
 int kvmv_read_video_sink_v3(uint16_t width, uint16_t height, uint8_t codec, uint8_t h264_profile,
 			    uint16_t bitrate, uint8_t fps, kvmv_video_sink sink, uintptr_t context)
 {
-	static int published[2] = { -1, -1 };
 	int index, w, h;
 	if (codec != 1 && codec != 2)
 		return -6;
@@ -1013,8 +1020,7 @@ int kvmv_read_video_sink_v3(uint16_t width, uint16_t height, uint8_t codec, uint
 		if (result >= 0) {
 			video_capture_us = grabbed_at && age >= 0 && age < 1000000 ? (int32_t)age : -1;
 			video_encode_us = (int32_t)(monotonic_us() - start);
-			publish("/run/nanokvm/stream_width", w, &published[0]);
-			publish("/run/nanokvm/stream_height", h, &published[1]);
+			publish_stream_size(w, h);
 		}
 	}
 	pthread_mutex_unlock(&lock);

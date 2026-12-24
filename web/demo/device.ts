@@ -70,17 +70,17 @@ export function sensors() {
     { hw: 'Board', type: 'motherboard', name: 'Vcore', kind: 'voltage', value: 1.15 }
   ];
   const state: HostSensorsStatus = {
-    mode: 'network',
+    mode: 'agent',
     status: {
       report: {
         host,
         os,
-        agent: '1.1.0',
+        agent: '1.2.0',
         interval: 5,
         system: { cpu, arch: 'x86_64', memory: ram * 2 ** 30, uptime: 86400 * 3 + 3420 },
         sensors
       },
-      transport: 'network',
+      transport: 'agent',
       age: 1000,
       stale: false
     },

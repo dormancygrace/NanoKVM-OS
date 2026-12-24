@@ -79,7 +79,18 @@ trial rolls back.
   confirm, for `boot.prev`, until an update keeps the modules of a newer kernel.
 - `applied` lists the skipped activations in `activate`, on the root and inside the trial. `confirm` runs them after
   the commit. One that fails or is interrupted stays listed, and every boot tries it again.
-- The new kernel runs from the next reboot. This trial doesn't cover it.
+- A kernel of another release than the running one goes to `boot.once` instead of `boot.sd`, and the next reboot
+  tries it once ([docs/BOOT.md](../../../docs/BOOT.md)). `kernel-tried` is on the root before anything is written to
+  `/boot`, so a kernel that was armed is always checked.
+  - An attempt that can't be prepared, or that a reset interrupts before `/boot` is ready, leaves `boot.sd` alone. It is
+    listed in `activate-failed` if there was an error, and the next boot prepares it again.
+  - The boot service on the new kernel waits until the server listens and the default route is back (if there was one),
+    then installs it as `boot.sd`. It holds the update lock meanwhile. After 300 s it reboots.
+  - Any reset before that starts the old `boot.sd`. The boot service sees the old kernel and an attempt from an
+    earlier boot, and writes `kernel-failed`. That kernel isn't tried again.
+  - A power loss or a restart during the check isn't the kernel's fault: the next boot arms one more attempt.
+  - Without the packaged bootloader on the card (`/etc/nkos/bootloader-update.disabled`), or for a rebuilt kernel of the
+    same release, `boot.sd` is replaced at once, as before.
 
 ## Usage
 
@@ -112,7 +123,7 @@ package and a network-breaking one. `NKOS_SU_APK_OPTS` points `start` at it. `te
 whole root, for byte-exact comparisons.
 
 Results on 23 December 2026 in QEMU (x86, F2FS root, FAT `/boot`, a hardware watchdog, `nkos-update` from this tree and
-small test packages). The bootloader was not emulated.
+small test packages). A script stood in for the bootloader (`boot.arm`, `boot.once`) and for the kernel release.
 
 | Scenario | Result |
 |---|---|
@@ -126,6 +137,8 @@ small test packages). The bootloader was not emulated.
 | Undone by hand | previous version |
 | Trials turned off | installed directly |
 | Update to a version without this tool | kept at once, survives a hard reset |
+| New kernel, the server comes up | tried once, then installed as `boot.sd` |
+| New kernel, the server does not come up | previous kernel, the rest of the update stays, not tried again |
 
 ### On a device, the F2FS mechanism
 

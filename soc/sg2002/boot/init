@@ -67,6 +67,12 @@ msc() {
 	done
 }
 
+# Hands over to the rescue system (rescue/rescue) for good.
+rescue() {
+	umount /realroot 2>/dev/null
+	exec /rescue/rescue start "$1"
+}
+
 set -x
 
 mkdir -p /dev
@@ -124,6 +130,10 @@ then
 	fi
 fi
 
+if [ -e /boot/rescue ]; then
+	rescue request
+fi
+
 umount /boot
 
 mkdir /realroot
@@ -146,8 +156,23 @@ then
 	mfail="$?"
 	if [ "${mfail}" -ne 0 ]
 	then
-		msc
+		rescue disk
 	fi
+fi
+
+# Starts that ended neither in a working system nor in an orderly shutdown:
+# the service nanokvm-boot-ok clears the count. The fourth in a row is the
+# rescue system.
+tries=/realroot/var/lib/nkos-boot/tries
+if [ -L /realroot/etc/runlevels/default/nanokvm-boot-ok ]; then
+	mkdir -p "${tries%/*}"
+	count=0
+	read -r count < "$tries" 2>/dev/null
+	case "$count" in ''|*[!0-9]*) count=0 ;; esac
+	if [ "$count" -ge 3 ]; then
+		rescue starts
+	fi
+	echo $((count + 1)) > "$tries" && busybox fsync "$tries"
 fi
 
 # The saved clock (server-cpp/src/system/cpufreq.cpp): only 850 MHz is below the boot's.

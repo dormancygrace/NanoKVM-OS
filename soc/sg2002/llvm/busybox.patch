@@ -1,4 +1,4 @@
-Use explicit unused parameters in docproc and build rotr64 only for SHA-512.
+Use explicit unused parameters in docproc, build rotr64 only for SHA-512 and indent a line that has no condition without BOOTP.
 
 --- a/scripts/basic/docproc.c
 +++ b/scripts/basic/docproc.c
@@ -42,3 +42,14 @@ Use explicit unused parameters in docproc and build rotr64 only for SHA-512.
  
  /* rotl64 only used for sha3 currently */
  static ALWAYS_INLINE uint64_t rotl64(uint64_t x, unsigned n)
+--- a/networking/udhcp/packet.c
++++ b/networking/udhcp/packet.c
+@@ -31,7 +31,7 @@
+ 	if (DHCP_END != 0)
+ 		packet->options[0] = DHCP_END;
+ 	IF_FEATURE_UDHCPD_BOOTP(if (type != MSGTYPE_BOOTP))
+-		udhcp_add_simple_option(packet, DHCP_MESSAGE_TYPE, type);
++	udhcp_add_simple_option(packet, DHCP_MESSAGE_TYPE, type);
+ }
+ #endif
+ 

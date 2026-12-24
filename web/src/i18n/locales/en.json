@@ -1411,7 +1411,9 @@
         "space": "This update cannot be undone: that takes at least 30% of free space on the system partition.",
         "watchdog": "This update cannot be undone: the hardware watchdog is not available.",
         "setting": "Install updates on trial",
-        "settingDescription": "An installed update has to be kept within 15 minutes. Otherwise the device restarts and returns to the previous version, also when the update made it unreachable."
+        "settingDescription": "An installed update has to be kept within 15 minutes. Otherwise the device restarts and returns to the previous version, also when the update made it unreachable.",
+        "kernelFailed": "Kernel {{version}} did not work",
+        "kernelFailedDescription": "The device runs the previous kernel: the new one did not start, or the web interface or the network did not come up on it. The next kernel update is tried again."
       }
     },
     "memory": {
@@ -2252,6 +2254,10 @@
         "webcam": {
           "title": "Webcam",
           "description": "Present this browser's camera and microphone to the connected computer as a USB camera (MJPEG or H.264, up to 1920x1080) and a microphone (48 kHz mono)"
+        },
+        "agent": {
+          "title": "NanoKVM OS Agent",
+          "description": "The connection of NanoKVM OS Agent, the program on the computer that shares the clipboard, takes files, opens a terminal and sends the sensors"
         }
       },
       "storageIdentity": {
@@ -3500,7 +3506,7 @@
       "watchdog": "Watchdog",
       "watchdogAction": "When the computer hangs",
       "watchdogHint": "The watchdog acts when the agent has been silent for this long and the computer no longer answers on the USB network. It starts watching with the agent's first report, and stops when the computer is switched off, asleep, restarted or plugged in again, until the next report. Stopping the agent does not trigger it: the computer still answers.",
-      "watchdogNetworkOnly": "The watchdog needs the USB network mode: over USB serial the NanoKVM cannot ask the computer whether it is alive.",
+      "watchdogNetworkOnly": "The watchdog needs the USB network mode: only over the network can the NanoKVM ask the computer whether it is alive.",
       "watchdogMinutes": "min of silence",
       "watchdogArmed": "Watching",
       "watchdogWaiting": "Waiting for the agent's report",
@@ -3511,8 +3517,7 @@
         "cycle": "Power off and on"
       },
       "title": "Computer sensors",
-      "about": "The nanokvm-sensors agent on the computer sends the NanoKVM what the computer is (model, firmware, processor, addresses) and its readings: temperatures, voltages, fan speeds, load, memory, disks and network. The overview shows them.",
-      "download": "Download instead",
+      "about": "What the computer is (model, firmware, processor, addresses) and its readings: temperatures, voltages, fan speeds, load, memory, disks and network. The overview shows them.",
       "waiting": "Waiting for the agent: no report yet.",
       "serialUnavailable": "USB serial is not part of the USB composition.",
       "serialBusy": "The serial port is held by another session.",
@@ -3522,26 +3527,21 @@
       "stale": "No fresh data",
       "limited": "The agent runs without administrator rights or without the PawnIO driver: processor and board sensors may be missing.",
       "saveFailed": "The setting could not be saved.",
-      "connection": "Connection",
       "modeLabel": "How the readings arrive",
-      "agent": "Agent",
-      "agentHint": "On the computer, open the NANOKVM helper disk, which it sees next to the virtual drive. Windows: double-click NanoKVM-Sensors-Setup-Windows.exe. Linux: as root, run sh NanoKVM-Sensors-Setup-Linux.sh. Either installs the agent, updates an older one or removes it. On Windows it offers to install the PawnIO driver, which processor and board sensors need.",
       "readings": "Readings",
       "offHint": "Choose how the readings arrive to see them here.",
       "mode": {
         "off": "Off",
         "serial": "USB serial",
-        "network": "USB network"
+        "network": "USB network",
+        "agent": "NanoKVM OS Agent"
       },
       "choose": "Choose readings",
       "save": "Save",
       "cancel": "Cancel",
       "noneShown": "No reading is chosen to be shown.",
-      "diskAttached": "The computer has the helper disk",
-      "diskStale": "The agent appears on the helper disk after the USB devices reconnect",
-      "diskMissing": "No helper disk: it needs the virtual disk in the USB composition and the USB devices reconnected",
       "agentVersion": "agent {{version}}",
-      "agentUpdate": "NanoKVM OS brings agent {{version}}: run the sensors setup from the helper disk on the computer again to update.",
+      "agentUpdate": "NanoKVM OS brings agent {{version}}: run the setup from the NANOKVM disk on the computer again to update.",
       "serialConsole": "The computer has its login console on this port (the serial console helper sets one up), so the sensors cannot use it. Choose USB network.",
       "star": "Show {{name}} on the overview",
       "starred": "On the overview",
@@ -3894,6 +3894,48 @@
       "usbOn": "On",
       "usbOff": "Off",
       "usbOpen": "USB mode"
+    },
+    "computerAgent": {
+      "title": "NanoKVM OS Agent",
+      "about": "NanoKVM OS Agent is a small program on the computer. It shares the clipboard with this page, takes files, opens a terminal and sends the computer's sensors. Everything goes over the USB cable: the computer needs no network.",
+      "usbOff": "The USB connection for the agent is off",
+      "usbOffHint": "Turn on \"NanoKVM OS Agent\" in the USB mode. The sensors also work without it, over USB serial or the USB network.",
+      "usbOpen": "Open the USB mode",
+      "connection": "Connection",
+      "connected": "Connected",
+      "waiting": "Waiting for the agent",
+      "waitingHint": "Install the agent on the computer, see below. After a restart of the NanoKVM it takes about half a minute to come back.",
+      "approval": "Waiting for approval on the computer",
+      "approvalHint": "The agent asks on the computer's screen whether to trust this NanoKVM. Compare the fingerprint below with the one it shows and approve it. This is needed once.",
+      "version": "version {{version}}",
+      "fingerprint": "Fingerprint of this NanoKVM",
+      "program": "Installation on the computer",
+      "programHint": "The setup is on the NANOKVM disk, which the computer sees next to the virtual drive. It installs the agent, updates an older one or removes it.",
+      "download": "Download instead",
+      "allowed": "What this page may use",
+      "clipboard": {
+        "title": "Clipboard",
+        "description": "Text both ways, up to 64 KB, and only when asked: nothing is copied by itself."
+      },
+      "files": {
+        "title": "Files to the computer",
+        "description": "Files chosen here or dropped on the remote screen land in the computer's downloads folder."
+      },
+      "terminal": {
+        "title": "Terminal of the computer",
+        "description": "For administrators, after their password. It works with the rights of the signed-in user even while the computer's screen is locked, so it is off until you turn it on."
+      },
+      "diskAttached": "The computer has the NANOKVM disk",
+      "diskStale": "The setup appears on the NANOKVM disk after the USB devices reconnect",
+      "diskMissing": "The computer has no NANOKVM disk. Reconnect USB; the virtual disk must be on in the USB mode.",
+      "update": "This NanoKVM brings NanoKVM OS Agent {{version}}: run the setup from the NANOKVM disk again to update.",
+      "otherProgram": "Another program answers on the computer, not NanoKVM OS Agent. It does not send the sensors.",
+      "sensorsUsbOff": "The USB connection for the agent is off: turn it on in the USB mode, or choose another way.",
+      "sensorsWaiting": "Waiting for NanoKVM OS Agent to connect. It connects while a user is signed in on the computer.",
+      "reconnect": "Reconnect USB",
+      "reconnectConfirm": "The keyboard, mouse, USB network and mounted images disconnect from the computer for a moment.",
+      "windowsHint": "Double-click NanoKVM-OS-Agent-Setup-Windows.exe. It offers the PawnIO driver, which processor and board sensors need.",
+      "linuxHint": "Run sh NanoKVM-OS-Agent-Setup-Linux.sh in a terminal as the user of the desktop. It can also install the sensors alone, on a computer without a desktop, and a login console on the USB serial port."
     },
     "externalSignIn": {
       "description": "People sign in with the account they have elsewhere. The device's own accounts keep working and are asked first: they let you in when the directory or the provider is down.",
@@ -4290,6 +4332,8 @@
     "code": "Authenticator or recovery code",
     "confirm": "Confirm",
     "failed": "The password could not be confirmed.",
+    "computer": "The terminal works with the rights of the user who is signed in to the computer. Confirm your NanoKVM password to continue; it is not asked again for a few minutes.",
+    "providerComputer": "The terminal works with the rights of the user who is signed in to the computer. Sign in at your provider once more to continue; it is not asked again for a few minutes.",
     "providerDescription": "This acts as root on the NanoKVM. Sign in at your provider once more to continue; it is not asked again for a few minutes.",
     "provider": "Sign in at the provider",
     "providerWaiting": "Waiting for the other window…",
@@ -4316,5 +4360,48 @@
     "unreachable": "Could not reach the new web port. The current ports are still active.",
     "distinct": "Choose different HTTP and HTTPS ports.",
     "checking": "Checking access and applying ports…"
+  },
+  "computer": {
+    "title": "Clipboard and files",
+    "toComputer": "Copy my clipboard to the computer",
+    "fromComputer": "Copy the computer's clipboard here",
+    "sendFiles": "Send files to the computer",
+    "terminal": "Computer terminal",
+    "dropHint": "Files can also be dropped on the computer's screen.",
+    "dropHere": "Drop to send to the computer",
+    "copiedThere": "Your clipboard is on the computer",
+    "copiedHere": "The computer's clipboard is copied",
+    "ownClipboardEmpty": "There is no text in your clipboard.",
+    "truncated": "The text was longer than 64 KB: only its beginning is copied.",
+    "copy": "Copy",
+    "close": "Close",
+    "pasteTips": "The text goes through the computer's clipboard and replaces what is in it. Any language and symbols, up to 64 KB.",
+    "pasteTyping": "Type it with the keyboard",
+    "pasteFailed": "The computer did not take the text. Type it with the keyboard instead.",
+    "terminalBusy": "Too many terminals of the computer are open. Close one, then press Enter.",
+    "terminalUnavailable": "The program on the computer is not connected, or its terminal is off in Settings. Press Enter to try again.",
+    "terminalFailed": "The computer could not open a terminal. Press Enter to try again.",
+    "clipboardErrors": {
+      "empty": "There is no text in the computer's clipboard.",
+      "denied": "The computer refused access to its clipboard.",
+      "failed": "The clipboard could not be copied.",
+      "unavailable": "The program on the computer is not connected.",
+      "toolong": "The text is longer than 64 KB."
+    },
+    "transfer": {
+      "sending": "Sending files: {{done}} of {{count}}",
+      "sent": "The files are on the computer",
+      "failed": "Not all files were sent",
+      "cancelled": "Sending cancelled",
+      "cancel": "Cancel",
+      "noFolders": "Folders are not sent. Pack them into an archive.",
+      "tooMany": "At most {{count}} files at once.",
+      "errors": {
+        "unavailable": "The program on the computer is not connected.",
+        "invalid": "The computer does not take a file with such a name.",
+        "lost": "The connection was lost. Send the files again.",
+        "unreadable": "A file could not be read in this browser."
+      }
+    }
   }
 }

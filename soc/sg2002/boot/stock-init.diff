@@ -16,7 +16,7 @@
  	echo mmc0 > /sys/devices/platform/leds/leds/led-user/trigger
  	cd /sys/kernel/config/usb_gadget
  	mkdir g0
-@@ -44,13 +47,20 @@
+@@ -44,19 +47,32 @@
  	mkdir functions/mass_storage.disk0
  	ln -s functions/mass_storage.disk0 configs/c.1/
  	echo 1 > functions/mass_storage.disk0/lun.0/removable
@@ -39,7 +39,19 @@
  		busybox uptime
  		busybox uname
  		sync
-@@ -66,9 +76,27 @@
+ 	done
+ }
+ 
++# Hands over to the rescue system (rescue/rescue) for good.
++rescue() {
++	umount /realroot 2>/dev/null
++	exec /rescue/rescue start "$1"
++}
++
+ set -x
+ 
+ mkdir -p /dev
+@@ -66,9 +82,27 @@
  mkdir -p /sys
  mount -t sysfs sysfs /sys
  mount -t configfs configfs /sys/kernel/config
@@ -68,7 +80,7 @@
  mount -o ro /dev/mmcblk0p1 /boot
  
  msc=0
-@@ -77,33 +105,44 @@
+@@ -77,41 +111,85 @@
  	msc
  fi
  
@@ -98,6 +110,10 @@
  	fi
  fi
  
++if [ -e /boot/rescue ]; then
++	rescue request
++fi
++
 +umount /boot
 +
  mkdir /realroot
@@ -125,10 +141,26 @@
  	mfail="$?"
  	if [ "${mfail}" -ne 0 ]
  	then
-@@ -111,7 +150,21 @@
+-		msc
++		rescue disk
  	fi
  fi
  
++# Starts that ended neither in a working system nor in an orderly shutdown:
++# the service nanokvm-boot-ok clears the count. The fourth in a row is the
++# rescue system.
++tries=/realroot/var/lib/nkos-boot/tries
++if [ -L /realroot/etc/runlevels/default/nanokvm-boot-ok ]; then
++	mkdir -p "${tries%/*}"
++	count=0
++	read -r count < "$tries" 2>/dev/null
++	case "$count" in ''|*[!0-9]*) count=0 ;; esac
++	if [ "$count" -ge 3 ]; then
++		rescue starts
++	fi
++	echo $((count + 1)) > "$tries" && busybox fsync "$tries"
++fi
++
 +# The saved clock (server-cpp/src/system/cpufreq.cpp): only 850 MHz is below the boot's.
 +if [ -w "$cpufreq/scaling_setspeed" ] && read -r mhz < /realroot/etc/kvm/cpufreq 2>/dev/null &&
 +	[ "$mhz" = 850 ]; then

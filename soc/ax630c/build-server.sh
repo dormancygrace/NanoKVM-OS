@@ -168,6 +168,9 @@ NANOKVM_LLVM_SDK=$sdk CROSS=llvm- CFLAGS=-O2 ZLIB=$out/zlib JOBS=$(nproc) \
 # The webcam: nkos-uvc holds the UVC function's video node.
 "$sdk/cc" -O2 -static -Wall -Wextra -Werror "$repo/firmware/services/nkos-uvc.c" -o "$out/native/nkos-uvc"
 llvm-strip "$out/native/nkos-uvc"
+# The computer agent: nkos-agent holds its USB interface.
+"$sdk/cc" -O2 -static -Wall -Wextra -Werror "$repo/firmware/services/nkos-agent.c" -o "$out/native/nkos-agent"
+llvm-strip "$out/native/nkos-agent"
 
 # The board service, kvm_system, from the SG2002's sources, with the
 # mini-display's status and knob menu (display/) in place of its OLED pages,

@@ -11,6 +11,8 @@
 # leave /boot alone while $DEFER exists (activate-kernel, activate-bootloader).
 # "confirm" runs the activation once the root is committed. The modules of the
 # running kernel are kept, because a trial runs on it, and so does boot.prev.
+# A new kernel is then tried by a single boot (docs/BOOT.md, One-shot image) and
+# installed for good once the server and the network are up on it.
 #
 # NanoKVM-Server's update helper runs "begin", its own apk transaction and then
 # "applied" or "failed". "start" does the same for a shell.
@@ -39,6 +41,9 @@ APPLY_MAX=${NKOS_SU_APPLY_MAX:-1800}   # longest the transaction itself may take
 CONFIRM_MAX=240                        # longest a confirm may take once it has won, boot image included
 SPARE=${NKOS_SU_SPARE:-20}             # % of the root F2FS may hide at disable time instead of running GC
 FEED=${NKOS_SU_FEED:-5}                # watchdog feed interval (hardware timeout is 30 s)
+BOOT=${NKOS_SU_BOOT:-/boot}
+BOOTLOADER=${NKOS_SU_BOOTLOADER:-/usr/lib/nanokvm/bootloader/fip.bin}
+KERNEL_MAX=${NKOS_SU_KERNEL_MAX:-300}  # longest the server and the network may take to come up on a new kernel
 GRACE=120                              # time a timeout reboot may take before feeding stops
 
 log() { echo "nkos-safe-update: $*"; logger -t nkos-safe-update -- "$*" 2>/dev/null || true; }
@@ -192,20 +197,98 @@ restore_modules() {
 	rm -rf "${MODULES:?}/$KEPT"
 }
 
-# Writes the boot files of a committed update to /boot. $STATE/activate lists them, and a step that
-# fails stays listed for the next boot.
+# Whether the next boot can try the installed kernel once. 0: yes. 1: no, it is installed at once: it has the release
+# of the running one (the boot after that tells them apart by it), or the bootloader on the card is not the packaged
+# one, which knows boot.once. More: that could not be read.
+can_try_kernel() {
+	new=$(cat "$PAYLOAD/kernel.release" 2> /dev/null)
+	[ -n "$new" ] || return 2
+	[ "$new" != "$(uname -r)" ] && [ -e "$BOOTLOADER" ] || return 1
+	cmp -s "$BOOTLOADER" "$BOOT/fip.bin"
+}
+
+# Arms one boot of the installed kernel. 0: it waits for that boot. 1: that did not work, the next boot tries again.
+# 2: the attempt is over, the kernel is given up. $STATE/kernel-tried exists from before the first write to /boot until
+# the result; it has "armed" once /boot is ready, and "result" from the check on the new kernel (check_kernel).
+try_kernel() {
+	tried=$STATE/kernel-tried again=0
+	if [ -e "$tried" ]; then
+		again=$(get again "$tried")
+		# Neither: a reset or an error came before /boot was ready.
+		if [ -n "$(get armed "$tried")$(get result "$tried")" ]; then
+			[ "$(get boot "$tried")" != "$(boot_id)" ] || return 0
+			# The bootloader could not delete the request, and left the attempt for the next boot.
+			[ ! -e "$BOOT/boot.arm" ] || return 1
+			# The attempt is used up, and this is the previous kernel again. One that a power loss or a restart cut
+			# short is repeated once.
+			if [ "$(get result "$tried")" != started ] || [ "$again" = 1 ]; then kernel_failed; return 2; fi
+			again=1
+		fi
+	fi
+	ip route show default 2> /dev/null | grep -q . && route=1 || route=0
+	printf 'boot=%s\nroute=%s\nagain=%s\n' "$(boot_id)" "$route" "$again" > "$tried.new" && sync "$tried.new" &&
+		mv "$tried.new" "$tried" && sync "$STATE" && "$LIBEXEC/activate-kernel" once &&
+		echo armed=1 >> "$tried" && sync "$tried" || return 1
+}
+
+# Installs the boot files of a committed update. $STATE/activate lists them until they are in place, so that
+# every boot continues where the last one ended. A new kernel is first tried by one boot.
 activate() {
 	[ -e "$STATE/activate" ] || return 0
-	left=
-	for part in $(cat "$STATE/activate"); do
-		"$LIBEXEC/activate-$part" || left="$left $part"
+	rm -f "$STATE/activate-failed"
+	left='' failed=''
+	read -r parts < "$STATE/activate"
+	for part in $parts; do
+		once=1
+		if [ "$part" = kernel ]; then can_try_kernel; once=$?; fi
+		if [ "$once" = 0 ]; then
+			try_kernel
+			case $? in 0) left="$left $part"; continue ;; 2) continue ;; esac
+		elif [ "$once" = 1 ] && "$LIBEXEC/activate-$part"; then
+			[ "$part" != kernel ] || rm -f "$STATE/kernel-tried"
+			continue
+		fi
+		left="$left $part" failed="$failed $part"
 	done
-	if [ -n "$left" ]; then
-		echo "$left" > "$STATE/activate"
-		history "ERROR$left not installed on /boot; the next boot tries again"
-		return 1
-	fi
-	rm -f "$STATE/activate"; sync
+	if [ -n "$left" ]; then echo "$left" > "$STATE/activate"; else rm -f "$STATE/activate"; fi
+	[ -n "$failed" ] || { sync; return 0; }
+	echo "$failed" > "$STATE/activate-failed"
+	history "ERROR$failed not installed on /boot; the next boot tries again"
+	return 1
+}
+
+kernel_failed() {
+	cat "$PAYLOAD/kernel.release" > "$STATE/kernel-failed"
+	rm -f "$STATE/kernel-tried" "$BOOT/boot.once"
+	history "kernel $(cat "$STATE/kernel-failed") did not work; the previous one stays"
+}
+
+healthy() {
+	"$LIBEXEC/server-up" && { [ "$(get route "$STATE/kernel-tried")" != 1 ] || ip route show default 2> /dev/null | grep -q .; }
+}
+
+# On the boot that tries a new kernel: installs it for good once the server and the network are up, else goes
+# back to the previous one by a reboot.
+check_kernel() {
+	flock 9                                     # no update until this is decided
+	grep -qsw kernel "$STATE/activate" || return 0
+	echo result=started >> "$STATE/kernel-tried"; sync
+	end=$(( $(up) + KERNEL_MAX )) ok=0
+	while [ "$ok" -lt 5 ]; do                   # in a row: a server that keeps restarting answers now and then
+		if healthy; then ok=$((ok + 1)); else ok=0; fi
+		if [ "$ok" -lt 5 ] && [ "$(up)" -ge "$end" ]; then
+			sed -i 's/^result=.*/result=failed/' "$STATE/kernel-tried"
+			log "the server or the network did not come up on kernel $(uname -r); rebooting into the previous one"
+			sync; do_reboot
+			return 1
+		fi
+		sleep 1
+	done
+	[ ! -e /run/reboot-required ] && fresh=1 || fresh=
+	activate || return 1
+	# This kernel already runs.
+	[ -z "$fresh" ] || rm -f /run/reboot-required /run/reboot-required.pkgs
+	history "kernel $(uname -r) works and is installed"
 }
 
 # ---- Commands ----
@@ -222,7 +305,7 @@ cmd_begin() {
 	flock -n 9 2> /dev/null || die "begin needs the update lock on descriptor 9"
 	preflight
 	mkdir -p "$STATE" "$RUN" "$DEFERRED" && chmod 0700 "$RUN" && rm -rf "${RUN:?}"/* || die "cannot create $STATE"
-	rm -f "$STATE/last" "$STATE/applied" "$DEFERRED"/*-activation-deferred
+	rm -f "$STATE/last" "$STATE/applied" "$STATE/kernel-failed" "$DEFERRED"/*-activation-deferred
 
 	id=$(date +%Y%m%d-%H%M%S)-$$
 	put deadline $(( $(up) + APPLY_MAX ))
@@ -262,9 +345,16 @@ cmd_applied() {
 	[ -e "$STATE/pending" ] && cp_disabled || die "no trial is running"
 	[ ! -e "$STATE/applied" ] || die "the update is already applied"
 	restore_modules
+	# What an earlier update left to do stays on the list. A new kernel gets an attempt of its own.
 	parts=
-	[ ! -e "$DEFERRED/bootloader-activation-deferred" ] || parts="$parts bootloader"
-	[ ! -e "$DEFERRED/kernel-activation-deferred" ] || parts="$parts kernel"
+	for part in bootloader kernel; do
+		if [ -e "$DEFERRED/$part-activation-deferred" ]; then
+			parts="$parts $part"
+			[ "$part" != kernel ] || rm -f "$STATE/kernel-tried"
+		elif grep -qw "$part" "$STATE/activate" 2> /dev/null; then
+			parts="$parts $part"
+		fi
+	done
 	# Written inside the trial: both exist after a reset only if the root was committed.
 	[ -z "$parts" ] || echo "$parts" > "$STATE/activate" || die "cannot write $STATE/activate"
 	timeout=$(cat "$RUN/timeout" 2> /dev/null || echo "$TIMEOUT")
@@ -363,6 +453,13 @@ cmd_boot() {
 		fi
 		rm -f "$STATE/pending" "$STATE/applied"; sync
 	fi
+	# boot.once is there until its kernel is installed: also without a record, this may be the boot that tries it.
+	if [ "$(cat "$PAYLOAD/kernel.release" 2> /dev/null)" = "$(uname -r)" ] && grep -qsw kernel "$STATE/activate" &&
+		{ [ -e "$STATE/kernel-tried" ] || [ -e "$BOOT/boot.once" ]; }; then
+		mkdir -p "$RUN" "${LOCK%/*}" && chmod 0700 "$RUN" || die "cannot create $RUN"
+		setsid "$0" __kernel < /dev/null > "$RUN/kernel.log" 2>&1 9>> "$LOCK" &
+		return 0
+	fi
 	activate
 }
 
@@ -377,6 +474,8 @@ cmd_status() {
 		echo "trial: none"
 	fi
 	[ ! -e "$STATE/activate" ] || echo "not on /boot yet:$(cat "$STATE/activate")"
+	[ ! -e "$STATE/kernel-tried" ] || echo "kernel $(cat "$PAYLOAD/kernel.release"): on trial at one boot"
+	[ ! -e "$STATE/kernel-failed" ] || echo "kernel $(cat "$STATE/kernel-failed"): did not work"
 	echo "history:"; tail -6 "$STATE/history" 2> /dev/null | sed 's/^/  /'
 }
 
@@ -395,5 +494,6 @@ case "${1:-}" in
 	boot) cmd_boot ;;
 	__start) shift; worker_start "$@" ;;
 	__guard) guard ;;
+	__kernel) check_kernel ;;
 	*) echo "usage: nkos-safe-update start [-t SECONDS] [-- APK ARGS] | confirm | rollback | status" >&2; exit 2 ;;
 esac

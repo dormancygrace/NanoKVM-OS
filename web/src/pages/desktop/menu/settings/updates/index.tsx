@@ -156,6 +156,14 @@ export const Updates = () => {
       {trial?.bootFilesFailed && (
         <Alert type="error" showIcon title={t('settings.updates.trial.bootFilesFailed')} />
       )}
+      {trial?.failedKernel && (
+        <Alert
+          type="warning"
+          showIcon
+          title={t('settings.updates.trial.kernelFailed', { version: trial.failedKernel })}
+          description={t('settings.updates.trial.kernelFailedDescription')}
+        />
+      )}
       {state?.channel?.channel === 'beta' && (
         <Alert type="warning" title={t('settings.updates.channel.warning')} />
       )}

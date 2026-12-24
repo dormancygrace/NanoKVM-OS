@@ -6,7 +6,7 @@ const shellSessionKey = 'nanokvm.shell-session';
 // The terminal alone, in a tab of its own.
 const terminalAddress = '/#/terminal?popout=1';
 
-function openTerminalTab(key: string, value: string) {
+function openTerminalTab(key: string, value: string, address = terminalAddress) {
   const tab = window.open('about:blank', '_blank');
   if (!tab) return;
   try {
@@ -16,7 +16,7 @@ function openTerminalTab(key: string, value: string) {
     tab.sessionStorage.removeItem(shellSessionKey);
     tab.sessionStorage.setItem(key, value);
     tab.opener = null;
-    tab.location.replace(terminalAddress);
+    tab.location.replace(address);
   } catch {
     tab.close();
   }
@@ -29,6 +29,12 @@ export function openSerialTerminal(query: string) {
 // Opens a running shell in a new tab.
 export function openShellTerminal(id: string) {
   openTerminalTab(shellSessionKey, id);
+}
+
+// Opens a terminal of the computer, through its agent. It ends with the page:
+// there is nothing to come back to.
+export function openComputerTerminal() {
+  openTerminalTab(shellSessionKey, '', '/#/terminal/computer?popout=1');
 }
 
 export function readSerialSession(): URLSearchParams {

@@ -80,6 +80,7 @@ rc-update add loopback boot
 [ ! -x /etc/init.d/nanokvm-rescue ] || rc-update add nanokvm-rescue default
 # Updates on trial (added after 5.4.0).
 [ ! -x /etc/init.d/nkos-safe-update ] || rc-update add nkos-safe-update default
+[ ! -x /etc/init.d/nanokvm-boot-ok ] || rc-update add nanokvm-boot-ok default
 # NanoKVM services load their drivers; the kernel set the clock from the RTC.
 rc-update del hwdrivers boot >/dev/null 2>&1 || true
 [ ! -x /etc/init.d/osclock ] || rc-update add osclock boot

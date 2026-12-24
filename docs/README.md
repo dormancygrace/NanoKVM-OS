@@ -10,6 +10,7 @@ The installation guides cover NanoKVM Lite, Cube and PCIe (SG2002). [NanoKVM Pro
 - [Software packages](SOFTWARE-PACKAGE-UPDATES.md): package indexes and packages released on their own
 - [Settings backup, migration and factory reset](SETTINGS-RECOVERY.md)
 - [Boot chain, console and recovery](BOOT.md)
+- [Rescue system](RESCUE.md)
 - [Release naming](RELEASE-NAMING.md)
 
 ## Video and accelerators
@@ -47,6 +48,7 @@ The installation guides cover NanoKVM Lite, Cube and PCIe (SG2002). [NanoKVM Pro
 - [API for programs](API.md): tokens and the OpenAPI description
 - [MCP client setup and configurations](MCP.md)
 - [Computer sensors](HOST-SENSORS.md)
+- [NanoKVM OS Agent: clipboard, files, terminal and sensors of the computer](COMPUTER-AGENT.md)
 - [CH9329 keyboard and mouse](CH9329.md)
 - [KVM switches: TESmart, key sequences, buttons](KVM-SWITCHES.md)
 - [XH-HK4401 KVM switch](XH-HK4401.md)

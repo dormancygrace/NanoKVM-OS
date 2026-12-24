@@ -9,6 +9,8 @@ export const layer = {
   controlNotice: 900,
   // Where the agent is acting on the screen.
   agentAction: 950,
+  // The files on their way to the computer.
+  computerFiles: 970,
   // The agent's panel on a phone.
   agentPanel: 980,
   // "The video stopped" with its way out.
@@ -26,6 +28,8 @@ export const layer = {
   screenTool: 1100,
   screenToolMark: 1110,
   screenToolBar: 1120,
+  // Files dragged over the page.
+  computerDrop: 1130,
   // The keys being recorded: over everything, dialogs included.
   keyRecorder: 9999
 } as const;

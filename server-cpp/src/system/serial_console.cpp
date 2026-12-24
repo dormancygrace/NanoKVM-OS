@@ -237,6 +237,9 @@ std::pair<std::string, std::string> probe_fd()
 		::close(fd);
 		return {"error", ""};
 	}
+	// The port stays without echo when it is given back: the USB script turns the echo off, but gives up when this
+	// check has just written to a new port.
+	saved.c_lflag &= ~(ECHO | ECHONL);
 	termios raw = saved;
 	raw.c_iflag &= ~(IGNBRK | BRKINT | PARMRK | ISTRIP | INLCR | IGNCR | ICRNL | IXON);
 	raw.c_oflag &= ~OPOST;

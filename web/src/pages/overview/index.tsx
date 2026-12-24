@@ -70,9 +70,9 @@ const Terminal = lazy(() =>
 
 type View = 'overview' | 'status' | 'settings' | 'screen' | 'agent' | 'media' | 'terminal';
 
-// Pages at a settings address that are rows of the work, or (About) in the
-// navigation whatever it lists: it stays as it is when one of them opens.
-const workPages = ['files', 'camera', 'system-events', 'about', 'about-licenses'];
+// Pages at a settings address that are rows of the work: the navigation stays
+// as it is when one of them opens.
+const workPages = ['files', 'camera', 'system-events'];
 
 const collapsedKey = 'nano-kvm-navigation-collapsed';
 const readCollapsed = () => {

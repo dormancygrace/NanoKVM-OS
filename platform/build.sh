@@ -293,7 +293,7 @@ web() {
 }
 
 # Board tools: BusyBox devmem, nanokvm_update_edid and the EDID profiles,
-# nkos-board-probe, nkos-uvc, usb-audio-capture, lolcat and zlib-ng.
+# nkos-board-probe, nkos-uvc, nkos-agent, usb-audio-capture, lolcat and zlib-ng.
 common_tools() {
     local t=$out/tools e py=$host/python3 cpu_flags cc configure_host tool_path
     cc=$B/bb-clang
@@ -322,6 +322,8 @@ common_tools() {
     "${cross}strip" -o "$img/tools/nkos-board-probe" "$t/nkos-board-probe"
     "$cc" "${cpu_flags[@]}" -static -Wall -Wextra -Werror "$repo/firmware/services/nkos-uvc.c" -o "$t/nkos-uvc"
     "${cross}strip" -o "$img/tools/nkos-uvc" "$t/nkos-uvc"
+    "$cc" "${cpu_flags[@]}" -static -Wall -Wextra -Werror "$repo/firmware/services/nkos-agent.c" -o "$t/nkos-agent"
+    "${cross}strip" -o "$img/tools/nkos-agent" "$t/nkos-agent"
 
     # mkfs.exfat links the device's libblkid, available as a shared library.
     local b exf

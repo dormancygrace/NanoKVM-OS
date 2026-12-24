@@ -25,18 +25,17 @@ neither list is longer than the window:
 - the settings: a row that leads back to the page the settings were opened
   from, a search field that finds the settings pages by their name or the
   name of their group, and the groups of the settings as one tree, one group
-  open at a time.
+  open at a time, with **About** below it.
 
-**About**, **Reboot** and **Sign out** are at the bottom of both. A page of the
-settings opens the settings list from wherever it is reached (the arrow of a
-panel, a link of a card). The event log, the files and the camera are rows of
-the work at a settings address, and About is below both lists: they keep the
-list they were opened from.
+**Reboot** and **Sign out** are at the bottom of both. A page of the settings
+opens the settings list from wherever it is reached (the arrow of a panel, a
+link of a card). The event log, the files and the camera are rows of the work at
+a settings address: they keep the list they were opened from.
 
 The settings have seven groups:
 
 - **Computer**: Video, Sound, Keyboard and mouse, USB, Power, KVM switch,
-  Computer sensors;
+  Clipboard and files, Computer sensors;
 - **Network**: General, Wi-Fi, Ethernet, Bluetooth, Firewall, VPN;
 - **Remote access**: Redfish and IPMI, RustDesk, RTSP, VNC, WebRTC;
 - **Monitoring and tasks**: UPS, SNMP, LLDP, Notifications, Scheduled tasks;
@@ -131,8 +130,8 @@ one.
   every few seconds, with an **Open** button. A click on the picture or the
   button opens the remote screen with video and control.
 - **Host**: whether the computer is on (with the host's LEDs on): what its
-  power LED says or, where that LED is not connected, that its sensors agent
-  reports. While the agent reports
+  power LED says or, where that LED is not connected, that its
+  [NanoKVM OS Agent](COMPUTER-AGENT.md) reports. While the agent reports
   ([Computer sensors](HOST-SENSORS.md#on-the-overview)), also what the
   computer is: its name and operating system, model, firmware, processor,
   memory, time since start, IP addresses and serial number. Without either

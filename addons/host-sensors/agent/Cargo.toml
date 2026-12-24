@@ -38,7 +38,7 @@ libc = "0.2"
 # The clipboard's concealed-content check lists the offered types, which
 # arboard does not expose. arboard uses the same crates.
 [target.'cfg(target_os = "linux")'.dependencies]
-x11rb = "0.13"
+x11rb = "0.14"
 wl-clipboard-rs = "0.9"
 wayland-client = "0.31"
 

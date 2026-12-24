@@ -88,7 +88,7 @@ def main():
             available = [dict(tag_name=i['tag'], alpine_branch=store.release_branch(i))
                          for i in items if i['kind'] == 'os' and i['tag'] in public]
             if any(i['kind'] == 'addon' for i in items):
-                feeds.add(Path(store.a.ADDON_DIR) / ('v' + store.ADDON_BRANCHES[arch]) / arch)
+                feeds.update(map(Path, store.ADDON_FEEDS[arch]))
             for feed in store.OS_FEEDS:
                 for release in store.feed_releases(available, feed):
                     feeds.add(Path(feed) / 'alpine' / ('v' + release['alpine_branch']) / arch)

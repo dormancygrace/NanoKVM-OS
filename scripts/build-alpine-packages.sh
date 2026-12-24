@@ -8,6 +8,7 @@
 # The payload tree is prepared by the NanoKVM image staging step. It may either
 # contain package directories directly or below the profile directory:
 #   PAYLOAD_ROOT/stock/{keys,base,kernel,kmod,firmware,bootloader,app,web,zlib,openssl,exfatprogs,tpu,release}
+# NKOS_SOC=ax630c builds the packages of the Pro.
 # Without keys/, nanokvm-keys holds firmware/alpine/keys; without release/,
 # a release marker is generated.
 #
@@ -79,7 +80,28 @@ else
 	PROFILE_ROOT=$PAYLOAD_ROOT
 fi
 
-for required in base kernel kmod firmware bootloader app web zlib musl openssl exfatprogs tpu; do
+# The packages of the chip, each with its payload directory, in the order of the
+# build: nanokvm-release names the versions of the others.
+case ${NKOS_SOC:-sg2002} in
+	sg2002)
+		CARCH=riscv64
+		payloads="nanokvm-keys:keys nanokvm-base:base nanokvm-kernel:kernel nanokvm-kmod:kmod nanokvm-firmware:firmware \
+			nanokvm-bootloader:bootloader nanokvm:app nanokvm-web:web nanokvm-zlib:zlib nanokvm-musl:musl \
+			nanokvm-openssl3:openssl nanokvm-exfatprogs1:exfatprogs nanokvm-tpu:tpu nanokvm-release:release" ;;
+	ax630c)
+		CARCH=aarch64
+		payloads="nanokvm-keys:keys nanokvm-base:base nanokvm-kernel:kernel nanokvm-firmware:firmware \
+			nanokvm:app nanokvm-web:web nanokvm-zlib:zlib nanokvm-openssl3:openssl nanokvm-npu:npu \
+			nanokvm-rustdesk:rustdesk nanokvm-host-sensors:host-sensors nanokvm-release:release" ;;
+	*) echo "build-alpine-packages: unknown chip $NKOS_SOC" >&2; exit 2 ;;
+esac
+packages=
+for entry in $payloads; do packages="$packages ${entry%%:*}"; done
+
+for entry in $payloads; do
+	required=${entry#*:}
+	# These two have defaults below.
+	case $required in keys|release) continue ;; esac
 	if [ ! -d "$PROFILE_ROOT/$required" ]; then
 		echo "build-alpine-packages: missing payload $PROFILE_ROOT/$required" >&2
 		exit 1
@@ -142,29 +164,18 @@ archive_payload() {
 	echo "prepared $SRCDEST/$pkg-$version.tar.gz"
 }
 
-keys_payload=$(make_keys_payload)
-archive_payload nanokvm-keys "$keys_payload"
-archive_payload nanokvm-base "$PROFILE_ROOT/base"
-archive_payload nanokvm-kernel "$PROFILE_ROOT/kernel"
-archive_payload nanokvm-kmod "$PROFILE_ROOT/kmod"
-archive_payload nanokvm-firmware "$PROFILE_ROOT/firmware"
-archive_payload nanokvm-bootloader "$PROFILE_ROOT/bootloader"
-archive_payload nanokvm "$PROFILE_ROOT/app"
-archive_payload nanokvm-web "$PROFILE_ROOT/web"
-archive_payload nanokvm-exfatprogs1 "$PROFILE_ROOT/exfatprogs"
-archive_payload nanokvm-zlib "$PROFILE_ROOT/zlib"
-archive_payload nanokvm-musl "$PROFILE_ROOT/musl"
-archive_payload nanokvm-openssl3 "$PROFILE_ROOT/openssl"
-archive_payload nanokvm-tpu "$PROFILE_ROOT/tpu"
-release_payload=$(make_release_payload)
-archive_payload nanokvm-release "$release_payload"
+for entry in $payloads; do
+	case ${entry#*:} in
+		keys) payload=$(make_keys_payload) ;;
+		release) payload=$(make_release_payload) ;;
+		*) payload=$PROFILE_ROOT/${entry#*:} ;;
+	esac
+	archive_payload "${entry%%:*}" "$payload"
+done
 
-export CARCH=riscv64
-export REPODEST SRCDEST PKGVER
+export CARCH REPODEST SRCDEST PKGVER
 # The versions of the other packages, for the dependencies of
 # nanokvm-release: V_nanokvm_web for nanokvm-web, and so on.
-packages="nanokvm-keys nanokvm-base nanokvm-kernel nanokvm-kmod nanokvm-firmware nanokvm-bootloader \
-	 nanokvm nanokvm-web nanokvm-zlib nanokvm-musl nanokvm-openssl3 nanokvm-exfatprogs1 nanokvm-tpu nanokvm-release"
 for pkg in $packages; do
 	key=$(echo "$pkg" | tr - _)
 	version=$(pkg_version "$pkg")
@@ -205,6 +216,10 @@ prepare_recipe() {
 	recipe_dir=$WORK/recipes/$pkg
 	mkdir -p "$recipe_dir"
 	cp -a "$ROOT/firmware/alpine/packages/$pkg/." "$recipe_dir/"
+	# The shared recipes name the first chip. A package with a version of its own
+	# has the revision there too.
+	sed -i -e "s/^arch=\"riscv64\"$/arch=\"$CARCH\"/" -e "s/^pkgrel=.*/pkgrel=$PKGREL/" "$recipe_dir/APKBUILD"
+	[ "$CARCH" = riscv64 ] || sed -i '/^pkgdesc=/s/the C906/this chip/' "$recipe_dir/APKBUILD"
 	# A source name without an URL is local to the APKBUILD directory. Keep the
 	# generated archive there so both `abuild checksum` and the actual build read
 	# the same bytes; SRCDEST remains the persistent archive cache/output.

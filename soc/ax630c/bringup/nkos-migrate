@@ -18,18 +18,17 @@
 #
 # Exit status: 0 boot on (nothing to do, or migrated), 10 restart into the
 # stock system, anything else: stopped after the commit, a restart resumes.
-# shellcheck disable=SC3040 # busybox ash has pipefail
+# shellcheck disable=SC3040,SC1091 # busybox ash has pipefail; slots.sh
 set -u -o pipefail
 export PATH=/sbin:/bin
 dev=${NKOS_DEV:-/dev/mmcblk0p}
 mnt=${NKOS_MNT:-/mnt}
 run=${NKOS_RUN:-/run}
 log=${NKOS_LOG:-/dev/kmsg}
+. "${NKOS_LIB:-/bin}/slots.sh"
 
 say() { echo "nkos-migrate: $*" > "$log"; }
 sha() { sha256sum | cut -d' ' -f1; }
-# Read back from the eMMC, not from the cache.
-settle() { sync && echo 3 > /proc/sys/vm/drop_caches; }
 state() { dd if="${dev}9" bs=512 skip=128 count=1 2> /dev/null | tr -d '\0'; }
 set_state() {
     printf '%s\n' "$*" | dd of="${dev}9" bs=512 seek=128 count=1 conv=sync,notrunc,fsync 2> /dev/null &&
@@ -41,9 +40,6 @@ stop() {
     set_state "failed $*" || say "cannot record the failure"
     exit 10
 }
-# PARTITION KIB: zero the first KIB of it.
-zero() { dd if=/dev/zero of="$dev$1" bs=1024 count="$2" conv=notrunc,fsync 2> /dev/null; }
-same() { cmp -s "$dev$1" "$dev$2"; }
 payload() {
     while read -r key start count _; do
         [ "$key" = extent ] || continue
@@ -53,21 +49,6 @@ payload() {
 settings() { dd if="${dev}9" bs=1024 skip=128 count=$(((settings_size + 1023) / 1024)) 2> /dev/null | head -c "$settings_size"; }
 carrier() { dd if="${dev}17" bs=1048576 count=$((carrier_size / 1048576)) 2> /dev/null; }
 
-# Slot A becomes a copy of slot B, which has just booted. U-Boot's header goes
-# first and comes back last: the first stage refuses a slot without it and
-# starts the other one, so a mix of both systems never runs.
-copy_slot() {
-    if same 5 6 && same 3 4 && same 10 11 && same 12 13 && same 14 15; then return 0; fi
-    zero 5 4 && settle || return 1
-    for pair in '4 3' '11 10' '13 12' '15 14'; do
-        # shellcheck disable=SC2086 # the two partition numbers
-        set -- $pair
-        dd if="$dev$1" of="$dev$2" bs=1048576 conv=notrunc,fsync 2> /dev/null || return 1
-    done
-    dd if="${dev}6" of="${dev}5" bs=4096 skip=1 seek=1 conv=notrunc,fsync 2> /dev/null && settle &&
-        same 3 4 && same 10 11 && same 12 13 && same 14 15 || return 1
-    dd if="${dev}6" of="${dev}5" bs=4096 count=1 conv=notrunc,fsync 2> /dev/null && settle && same 5 6
-}
 write_root() {
     payload | gunzip -c | dd of="${dev}17" bs=1048576 conv=notrunc,fsync 2> /dev/null &&
         settle && [ "$(carrier | sha)" = "$carrier_sha" ]
@@ -106,7 +87,8 @@ case $phase in armed | commit)
         phase=commit
     fi
     say "copying the boot images to slot A"
-    copy_slot || stop "cannot replace slot A"
+    # Slot B has just booted.
+    copy_slot A || stop "cannot replace slot A"
     say "writing the root partition"
     write_root || stop "cannot write the root partition"
     restore_settings || stop "cannot restore the settings"

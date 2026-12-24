@@ -17,8 +17,8 @@
 #   Image, ax630c-nanokvm-pro-stock.dtb (dtc -p 4096 -a 8),
 #   kernel.gz, dtb.gz (GZIPD payloads), kernel.img, dtb.img (signed, with -k),
 #   modules/ (lib for the root file system: the kernel's modules, the Wi-Fi
-#   driver, its firmware and regulatory.db), SHA256SUMS (this run's outputs
-#   only).
+#   driver, its firmware and regulatory.db), kernel.release,
+#   SHA256SUMS (this run's outputs only).
 # Check new payloads on the device's GZIPD block before writing them (README).
 set -eo pipefail
 
@@ -52,7 +52,7 @@ for input in "$sysroot" ${key:+"$key"} "$repo"; do
     fi
 done
 mkdir -p "$out"; touch "$out/$marker"
-rm -f "$out"/{Image,ax630c-nanokvm-pro-stock.dtb,kernel.gz,dtb.gz,kernel.img,dtb.img,SHA256SUMS}
+rm -f "$out"/{Image,ax630c-nanokvm-pro-stock.dtb,kernel.gz,dtb.gz,kernel.img,dtb.img,kernel.release,SHA256SUMS}
 rm -rf "$out/modules"
 
 # Linux, pinned in platform/sources.lock
@@ -73,8 +73,24 @@ done
 cp "$out/npu/kernel/ax620e-npu.c" "$ksrc/drivers/misc/"
 cp "$here/rootfs/ax630c-transform.h" "$ksrc/drivers/media/platform/axera/"
 
+# The fetch and unpack functions and the kernel timestamp of platform/build.sh.
+eval "$(bash "$repo/platform/build.sh" -o "$out" component-functions)"
+
 # Bring-up initramfs: a gen_init_cpio list, so the device nodes need no root
 "$here/bringup/initramfs.sh" "$sysroot" "$out/initramfs"
+find "$out/initramfs" -exec touch -d "$kernel_timestamp" {} +
+
+# Every build has a release name, and so a module directory, of its own: the
+# modules of two kernels are installed side by side during an update. The same
+# inputs give the same name and the same files, and the package stays as it is.
+build_id=$({
+    clang --version
+    grep -hE '^(linux|aic8800|regdb|axera-npu)[[:space:]]' "$repo/platform/sources.lock" "$here/sources.lock"
+    cat "$0" "$repo"/platform/kernel/*.patch "$repo"/soc/sg2002/modules/aic8800/* "$here"/kernel/* \
+        "$here/rootfs/ax630c-transform.h"
+    (cd "$out/initramfs" && find . -type f ! -name list -exec sha256sum {} + | LC_ALL=C sort -k 2)
+} | sha256sum | cut -c1-8)
+export KBUILD_BUILD_USER=nanokvm KBUILD_BUILD_HOST=builder KBUILD_BUILD_VERSION=1 KBUILD_BUILD_TIMESTAMP=$kernel_timestamp
 
 kout=$out/build
 rm -rf "$kout"; mkdir -p "$kout"
@@ -85,7 +101,7 @@ cp "$here/kernel/ksyms-keep.txt" "$ksrc/nanokvm-ksyms-keep.txt"
 # Match the SG2002 build. Host Rust and BTF tools would change olddefconfig
 # even though this kernel uses neither Rust nor BTF.
 # KCFLAGS: the kernel sets the instruction set, nanokvm-llvm the schedule.
-kmake=(make -C "$ksrc" O="$kout" ARCH=arm64 LLVM=1 -j"$(nproc)" KCFLAGS=-mtune=ax630c
+kmake=(make -C "$ksrc" O="$kout" ARCH=arm64 LLVM=1 -j"$(nproc)" KCFLAGS=-mtune=ax630c LOCALVERSION="-$build_id"
        PAHOLE=nkos-no-pahole RUSTC=nkos-no-rustc BINDGEN=nkos-no-bindgen)
 "${kmake[@]}" olddefconfig >/dev/null
 # the committed config must already be complete: only the initramfs path may differ
@@ -99,7 +115,6 @@ rm -f "$out"/modules/lib/modules/*/build "$out"/modules/lib/modules/*/source
 # The SDIO Wi-Fi of the board, an AIC8801: the SG2002 system's driver with
 # its patches, the chip's firmware and the regulatory database, from the
 # sources the SG2002 build pins (platform/build.sh fetches and checks them).
-eval "$(bash "$repo/platform/build.sh" -o "$out" component-functions)"
 dl=$out/downloads
 # The functions find sources.lock through their own $here.
 soc=$here
@@ -138,4 +153,6 @@ if [ -n "$key" ]; then
     python3 "$axpack" sign "$out/dtb.gz" "$out/dtb.img" --key "$key"
     outputs+=(kernel.img dtb.img)
 fi
+cat "$kout/include/config/kernel.release" > "$out/kernel.release"
+outputs+=(kernel.release)
 (cd "$out" && sha256sum "${outputs[@]}" | tee SHA256SUMS)

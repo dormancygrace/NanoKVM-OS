@@ -1,0 +1,43 @@
+#!/bin/sh
+# Set up a new root file system, in the image build.
+set -eu
+add() {
+    level=$1
+    shift
+    for service; do rc-update add "$service" "$level"; done
+}
+add sysinit devfs dmesg sysfs
+add boot loopback nkos-state nkos-ssh-state swclock hostname bootmisc sysctl seedrng syslog
+# nanokvm-network in default, as on the SG2002: after sysctl (boot), so the
+# interfaces it brings up get the default qdisc of sysctl.d.
+add default nanokvm-network chronyd nanokvm-ssh nanokvm-mdns nkos-policy nkos-data nkos-boot-ok nkos-watchdog nkos-slots \
+    nkos-usb nanokvm-usb-internet nkos-video nkos-npu nkos-server nkos-display crond
+add shutdown killprocs savecache mount-ro
+
+# Both localmount and mount-ro must leave the loop backing mount for PID 1.
+# shellcheck disable=SC2016 # expanded by OpenRC
+printf '\nno_umounts="$no_umounts /media/stock"\n' >> /etc/rc.conf
+# The persistent keys and the effective policy come before the listener.
+printf '\n%s\n%s\n' '# NanoKVM: after the persistent keys and policy' \
+    'rc_need="nkos-ssh-state" rc_after="nanokvm-network" rc_cgroup_cleanup="NO"' >> /etc/conf.d/sshd
+# One Chrony configuration for the daemon, the server's time settings and
+# nkos-state.
+rm -f /etc/chrony/chrony.conf
+printf '%s\n' 'cfgfile="/etc/chrony.conf"' > /etc/conf.d/chronyd
+printf '%s\n' 'RESOLV_CONF="no" # NanoKVM: openresolv owns /etc/resolv.conf' >> /etc/udhcpc/udhcpc.conf
+# crond and the server use /etc/crontabs: a link to the kept directory.
+mkdir -p /etc/kvm/cron/crontabs
+chmod 0700 /etc/kvm/cron/crontabs
+cp -a /etc/crontabs/. /etc/kvm/cron/crontabs/
+rm -rf /etc/crontabs
+ln -s /etc/kvm/cron/crontabs /etc/crontabs
+# The server keeps the USB settings in /etc/kvm/usb.
+mkdir -p /etc/kvm/usb
+: > /etc/kvm/usb/.layout-v1
+# Root signs in with its password as on the SG2002, within the limits of
+# 10-nanokvm-limits.conf. "root" is for the full eMMC image: on the partition
+# of a stock system /init replaces it.
+printf 'PermitRootLogin yes\n' > /etc/ssh/sshd_config.d/00-nanokvm-root.conf
+printf 'root:root\n' | chpasswd
+# The kernel has no bpf syscall (kernel/config).
+sed -i '/^kernel\.unprivileged_bpf_disabled[[:space:]]*=/d' /usr/lib/sysctl.d/00-alpine.conf

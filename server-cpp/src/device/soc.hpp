@@ -82,6 +82,8 @@ struct Cpu {
 
 struct System {
 	Text service;                        // the server's OpenRC service
+	Text package_directory;              // where our repository has its packages: chips of one architecture differ
+	List<std::string_view> packages;     // the OS packages only this chip has
 	Text ssh_state_service;              // the service that must have mounted the SSH state; "": it is on the root
 	Text unique_id_file;                 // differs on every device: the name of its Wi-Fi network
 	Text root_carrier;                   // where the file system with the root's image is mounted; "": a partition

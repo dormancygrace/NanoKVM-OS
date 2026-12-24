@@ -15,6 +15,8 @@ import tarfile
 
 TREES = ('release/apk', 'release/image', 'release/stock-installer')
 FILES = ('release/installed-packages.txt', 'release/installed-licenses.txt')
+# The packages of the Pro, a second signed repository (scripts/sign-release.sh).
+PRO = 'pro/'
 
 
 def check(member):
@@ -24,8 +26,10 @@ def check(member):
     name = '/'.join(parts)
     if name in ('release/pro-installer.tar', 'release/pro-migration.tar.gz') and member.isreg():
         return
-    if not (name == 'release' or name in FILES or name.startswith(tuple(t + '/' for t in TREES))
-            or name in TREES):
+    trees = TREES
+    if name.startswith(PRO):
+        name, trees = name.removeprefix(PRO), ('release/apk',)
+    if not (name == 'release' or name in FILES or name.startswith(tuple(t + '/' for t in trees)) or name in trees):
         raise ValueError(f'Unexpected member: {member.name}')
     if not (member.isreg() or member.isdir()):
         raise ValueError(f'Not a file or directory: {member.name}')

@@ -1,11 +1,11 @@
 # Migrating a NanoKVM Pro from the stock system
 
 > [!WARNING]
-> I tested this package in an emulator, power cuts included. It has not run on a real Pro yet. Use a test device with physical access and a copy of Sipeed's `.axp` recovery image.
+> The package has migrated one Pro Desk with an LT6911UXC, in under three minutes. I tested power cuts only in an emulator. Use a test device with physical access and a copy of Sipeed's `.axp` recovery image.
 
 The package `nanokvm_pro_<version>.tar.gz` replaces Sipeed's system on the eMMC with NanoKVM OS. It rewrites both boot slots and formats the root partition. The result is the [full eMMC image](README.md#full-emmc-image) with your settings, installed from the running stock system without opening the case. To keep the stock system beside NanoKVM OS, use the [slot B installer](slot-b.md) instead.
 
-**There is no way back from the device itself.** Sipeed's `.axp` image returns the stock system through the boot ROM's USB download mode. The USB disk mode of the stock U-Boot is gone after the migration. NanoKVM OS for the Pro has no updater yet, and this package runs only on the stock system.
+**There is no way back from the device itself.** Sipeed's `.axp` image returns the stock system through the boot ROM's USB download mode. The USB disk mode of the stock U-Boot is gone after the migration. This package runs only on the stock system. NanoKVM OS then [updates itself](update.md).
 
 ## What is erased and what stays
 
@@ -21,7 +21,7 @@ Everything on the eMMC goes: the stock system, its packages, `/root`, `/home` an
 | Web login | Starts as `admin` / `admin` and asks for a new password, which also becomes root's |
 | Web interface settings, USB settings, custom EDIDs, scripts, `sshd_config` | Not carried over |
 
-If the device already has the slot B installation, its settings are carried over as they are. [Return to slot A](slot-b.md#return-to-slot-a) first.
+If the device already has the slot B installation, all of its settings are carried over instead, with its host name, web login and SSH keys. Root's password still comes from the stock system. [Return to slot A](slot-b.md#return-to-slot-a) first.
 
 ## Requirements
 
@@ -61,6 +61,24 @@ bash migration/migrate.sh --install
 | Before the restart | The stock system starts. Run the package again, or `migrate.sh --cancel` to remove what it prepared. |
 | After the restart, while the new system is checked | The stock system starts, unchanged. `migrate.sh --status` says that the migration did not run. |
 | While slot A and the root partition are written | The device continues on the next start. The first one takes a little longer, because the first stage loader has to give up on slot A. |
+
+## Rescue over the UART
+
+A device that no longer starts either system can still be reached from its UART console (115200 8N1), as long as one slot has its U-Boot. On a Linux computer with that serial port:
+
+```sh
+soc/ax630c/tools/uart-rescue.py /dev/ttyUSB0 shell
+```
+
+Then restart the device. The script stops U-Boot and starts the kernel of a slot with a root shell in RAM. If the kernel of this slot is damaged, use the other one with `--slot A` or `--slot B`. The shell gets an address by DHCP. It mounts nothing, so it can write partitions back from copies on a web server in the network:
+
+```sh
+wget -O /tmp/image http://SERVER/mmcblk0p14.img
+sha256sum /tmp/image
+dd if=/tmp/image of=/dev/mmcblk0p14 bs=1M conv=fsync
+```
+
+I tested the shell, its network, and reading and writing an unused partition on a real Pro. Save the partitions 1 to 16 before the migration if you want this way back. They do not contain the stock root file system: only the `.axp` image brings the whole stock system back.
 
 ## How it works
 

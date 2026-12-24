@@ -10,7 +10,7 @@ TECHNICAL = {'APKINDEX.tar.gz', 'Packages.adb', 'packages.json', 'addons.json',
              'build-manifest.json', 'installed-packages.txt', 'installed-licenses.txt'}
 # addons.json is accepted for old builds, not produced by current OS releases.
 REQUIRED = TECHNICAL - {'build-manifest.json', 'addons.json'}
-OFFLINE_BUNDLE = re.compile(r'NanoKVM-OS-(v[0-9A-Za-z.-]+)-offline\.tar')
+OFFLINE_BUNDLE = re.compile(r'NanoKVM-OS-(' + OS_TAG.pattern + r')(-ax630c)?-offline\.tar')
 STOCK_INSTALLER = re.compile(r'nanokvm_\d+\.\d+\.\d+\.tar\.gz')
 
 

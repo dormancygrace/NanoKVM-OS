@@ -97,7 +97,7 @@ class Device:
 
     def env(self):
         return {'NKOS_DEV': f'{self.t}/p', 'NKOS_MNT': f'{self.t}/mnt', 'NKOS_RUN': f'{self.t}/run',
-                'NKOS_LOG': f'{self.t}/log', 'NKOS_ROOT': f'{self.t}/root'}
+                'NKOS_LOG': f'{self.t}/log', 'NKOS_LIB': str(HERE / 'bringup'), 'NKOS_ROOT': f'{self.t}/root'}
 
     def reset(self):
         for part, data in self.saved.items():

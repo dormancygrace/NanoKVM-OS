@@ -52,7 +52,7 @@ check() {
 }
 
 package() {
-	if grep -q EmbeddedNetworkController zerotier-one; then
+	if [ "$(grep -c EmbeddedNetworkController zerotier-one)" != 0 ]; then
 		error "zerotier-one contains the non-free network controller"
 		return 1
 	fi

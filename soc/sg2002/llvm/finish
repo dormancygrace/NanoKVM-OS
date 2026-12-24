@@ -5,8 +5,5 @@ root=$out/release/image/root
 qemu-riscv64 -cpu thead-c906,zfa=false -L "$root" "$root/lib/ld-musl-riscv64.so.1" \
     --library-path "$root/lib:$root/usr/lib:$root/kvmapp/server/dl_lib" \
     --list "$root/kvmapp/server/NanoKVM-Server" >"$B/server-libs.txt"
-if grep -Eq 'lib(gcc|stdc\+\+|atomic|c\+\+|unwind)' "$B/server-libs.txt"; then
-    echo "Unexpected compiler runtime loaded by server" >&2
-    exit 1
-fi
+check_absent 'Unexpected compiler runtime loaded by server' -E 'lib(gcc|stdc\+\+|atomic|c\+\+|unwind)' "$B/server-libs.txt"
 (cd "$out/release/image" && sha256sum -c SHA256SUMS && unzip -tq SD-*.img.zip)

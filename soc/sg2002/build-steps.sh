@@ -217,10 +217,7 @@ initramfs() {
     # The initramfs has no /lib: every program must be static.
     for file in $(awk '$1 == "file" { print $3 }' "$i/initramfs.list"); do
         "${cross}readelf" -h "$file" > /dev/null 2>&1 || continue
-        if "${cross}readelf" -l "$file" | grep -q 'INTERP' || "${cross}readelf" -d "$file" | grep -q '(NEEDED)'; then
-            echo "initramfs program $file is not static" >&2
-            return 1
-        fi
+        "${cross}readelf" -l -d "$file" | check_absent "initramfs program $file is not static" -E 'INTERP|\(NEEDED\)'
     done
     # Every BusyBox link, and every applet /init calls as "busybox NAME", is an
     # applet of this BusyBox.

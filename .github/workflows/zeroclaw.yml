@@ -189,23 +189,22 @@ jobs:
         run: |
           a=$RUNNER_TEMP/addon
           docker run --rm -v "$a:$a" -v "$PWD/scripts:/scripts:ro" -e VERSION -e REVISION -e SOURCE_URL alpine:3.25 sh -euc '
+            set -o pipefail
+            . /scripts/check.sh
             apk add --no-cache file python3 > /dev/null
             name=nanokvm-zeroclaw-$VERSION-r$REVISION.apk
             apk=$1/$name
             apk adbdump "$apk" > /tmp/dump
             (cd /scripts && python3 -c "import addon_packages, sys; addon_packages.metadata(open(\"/tmp/dump\").read(), sys.argv[1])" "$name")
-            grep -qx "  license: Apache-2.0 OR MIT" /tmp/dump
-            if grep -E "^ +(user|group): " /tmp/dump | grep -vqE ": root$"; then
-              echo "files not owned by root:root" >&2; exit 1
-            fi
+            check_present "another license than Apache-2.0 OR MIT" -x "  license: Apache-2.0 OR MIT" /tmp/dump
+            awk "/^ +(user|group): / && \$2 != \"root\"" /tmp/dump > /tmp/owners
+            check_absent "files not owned by root:root" . /tmp/owners
             d=$(mktemp -d)
             apk extract --allow-untrusted --destination "$d" "$apk"
             # Rust links a static musl binary as static-pie.
-            file "$d/usr/bin/zeroclaw" | grep -qE "RISC-V.*(statically|static-pie) linked"
-            if grep -qaE "zeroclaw_gateway|/api/pair" "$d/usr/bin/zeroclaw"; then
-              echo "the gateway is built in" >&2; exit 1
-            fi
-            grep -qa "session/prompt" "$d/usr/bin/zeroclaw"
+            file "$d/usr/bin/zeroclaw" | check_present "not a static RISC-V program" -E "RISC-V.*(statically|static-pie) linked"
+            check_absent "the gateway is built in" -aE "zeroclaw_gateway|/api/pair" "$d/usr/bin/zeroclaw"
+            check_present "the program does not know session/prompt" -a "session/prompt" "$d/usr/bin/zeroclaw"
             python3 - "$d/usr/share/nanokvm-zeroclaw/source.json" <<"PY"
           import json, os, sys
           record = json.load(open(sys.argv[1]))

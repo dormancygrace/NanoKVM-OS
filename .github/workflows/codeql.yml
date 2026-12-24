@@ -35,6 +35,8 @@ jobs:
         env:
           BEFORE: ${{ github.event.before }}
         run: |
+          set -o pipefail
+          . scripts/check.sh
           files=$RUNNER_TEMP/changed-files
           base=$BEFORE
           if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then base=$(git rev-parse HEAD^1); fi
@@ -45,7 +47,7 @@ jobs:
           fi
           languages=()
           changed() {
-            if grep -zqP "^[.]github/workflows/codeql[.]yml$|$2" "$files"; then languages+=("$1"); fi
+            if check_found -zP "^[.]github/workflows/codeql[.]yml$|$2" "$files"; then languages+=("$1"); fi
           }
           changed javascript-typescript '[.]([cm]?[jt]sx?|vue|html?)$|(^|/)(package|tsconfig)[^/]*[.]json$'
           changed python '[.]py$'

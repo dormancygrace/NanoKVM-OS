@@ -49,7 +49,7 @@ NANOKVM_WERROR=0 "$CMAKE" -S "$tree/server-cpp" -B "$out/build" -G Ninja -DCMAKE
     -DSPNG_SRC="$out/build/ext/spng" -DZLIB_ROOT="$ZLIB" -DUNPACK_ROOT="$deps/unpack" -DCURL_INCLUDE="$src/curl/include" -DCURL_LIB="$curl_lib" \
     -DLDC_ROOT="$deps/ldc" -DLIVE555_SRC="$out/build/ext/live555" \
     -DTRANSMISSION_SRC="$src/transmission" -DTRANSMISSION_ROOT="$deps/transmission" -DTORRENT_OPT="$torrent_opt" -DLIVE555_OPT="${NKOS_OPT_LIVE555:-}" -DSPNG_OPT="${NKOS_OPT_SPNG:-}" ${pgo_seed:-} > "$out/server.cmake.log" 2>&1 || { tail -30 "$out/server.cmake.log" >&2; exit 1; }
-ninja -C "$out/build" -j "$JOBS" > "$out/server.log" 2>&1 || { grep -E -A3 "error|FAILED" "$out/server.log" | head -40 >&2; exit 1; }
+ninja -C "$out/build" -j "$JOBS" > "$out/server.log" 2>&1 || check_log "$out/server.log"
 for exe in "$out"/build/NanoKVM-Server "$out"/build/nkos-*; do
     [ -f "$exe" ] || continue
     "${CROSS}strip" --strip-unneeded --remove-section=.comment --remove-section=.note -o "$out/$(basename "$exe")" "$exe"

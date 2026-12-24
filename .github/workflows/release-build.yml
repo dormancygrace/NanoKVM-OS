@@ -44,6 +44,8 @@ jobs:
         env:
           BEFORE: ${{ github.event.before }}
         run: |
+          set -o pipefail
+          . scripts/check.sh
           files=$RUNNER_TEMP/changed-files
           base=$BEFORE
           if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then base=$(git rev-parse HEAD^1); fi
@@ -52,7 +54,7 @@ jobs:
           else
             printf '.github/workflows/release-build.yml\0' > "$files"
           fi
-          changed() { grep -zqP "$1" "$files" && echo true || echo false; }
+          changed() { if check_found -zP "$2" "$files"; then echo "$1=true"; else echo "$1=false"; fi; }
           {
             # The inputs of the packages, the root file system and the installers, and what the component table names.
             pro='^soc/ax630c/(?!(tests/|.*README[.]md$))|^soc/sg2002/(llvm/(release|fetch)$|modules/aic8800/|scripts/(build-[a-z-]+-edids?|edid-rgb-range)[.]py$)'
@@ -61,16 +63,16 @@ jobs:
             pro+='|^platform/(?!(musl|lolcat)/|.*[.]md$)|^server-cpp/(?!tests/)|^devices/|^web/|^firmware/(alpine|services|probes/edid120)/|^kvmapp/(system/|zeroclaw/instructions[.]md$)'
             pro+='|^addons/(rustdesk/(?!pgo/|tests/)|host-sensors/addon[.]json$)'
             pro+='|^[.]github/(actions/(components|firmware-runner|llvm-fetch)/|workflows/(release-build|release-images|pro-installer)[.]yml$)'
-            pro+='|^scripts/((components|build-serial-console-disk|device-boards|package-versions|offline_delta)[.]py|(build-alpine-packages|check-ec-key)[.]sh)$'
+            pro+='|^scripts/((components|build-serial-console-disk|device-boards|package-versions|offline_delta)[.]py|(build-alpine-packages|check|check-ec-key)[.]sh)$'
             power='^soc/ax630c/(tests/test-(migration|slots)[.]py$|bringup/|tools/(migrate-stage[.]py|stock-emmc[.]sh)$|rootfs/nkos-slots$|alpine[.]sh$)|^[.]github/workflows/(release-build|pro-installer)[.]yml$'
-            echo "pro=$(changed "$pro|$power")"
-            echo "power_cuts=$(changed "$power")"
+            changed pro "$pro|$power"
+            changed power_cuts "$power"
             package='^[.]github/(workflows/(release|release-build|release-images|pro-installer)[.]yml$|actions/(assemble-release|components|firmware-runner|llvm-fetch)/)'
             package+='|^soc/sg2002/(llvm/(build|finish|env|audit|audit[.]py)$|packages[.]list$|scripts/build-stock-installer[.]py$|stock-install/)'
             package+='|^platform/(package-steps[.]sh|packages[.]list)$|^firmware/alpine/offline-minimums[.]json$'
             package+='|^scripts/((pages_store|next-release|publish-release|release_assets|release_build_tar|offline_delta|apk_resign|install-stock)[.]py|(publish-release|sign-release|build-offline-repository|check-release-key|alpine-signer)[.]sh)$'
             package+='|^tests/test-(offline-delta|apk-resign|release-build-tar)[.]py$'
-            echo "package=$(changed "$package")"
+            changed package "$package"
           } | tee -a "$GITHUB_OUTPUT"
 
   pro:

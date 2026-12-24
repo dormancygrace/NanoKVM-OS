@@ -26,6 +26,7 @@ on:
       - scripts/addon_packages.py
       - scripts/index-apk-repo.py
       - scripts/check-ec-key.sh
+      - scripts/check.sh
       - scripts/alpine-signer.sh
       - tests/test-index-apk-repo.py
 
@@ -59,7 +60,10 @@ jobs:
             # Dry runs have build artifacts, never production candidates.
             gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$TRIGGER_RUN/artifacts?per_page=100" \
               --jq '.artifacts[] | select(.expired == false) | .name' > "$RUNNER_TEMP/candidates"
-            grep -q '^pages-candidate-' "$RUNNER_TEMP/candidates" || exit 0
+            status=0
+            grep -c '^pages-candidate-' "$RUNNER_TEMP/candidates" || status=$?
+            [ "$status" != 1 ] || exit 0
+            [ "$status" = 0 ]
           fi
           gh workflow run apk-repository.yml --repo "$GITHUB_REPOSITORY" --ref "$DEFAULT_BRANCH"
 
@@ -93,7 +97,17 @@ jobs:
         run: |
           docker run --rm -v "$PWD/site:/site" -v "$PWD/firmware/alpine/keys:/keys:ro" -v "$PWD/scripts:/scripts:ro" \
             alpine:3.25 sh -euc '
+              set -o pipefail
+              . /scripts/check.sh
               apk add --no-cache python3 openssl > /dev/null
+              # Whether the device, and the OS index alone, have a package. In a condition set -e does not apply.
+              offers() {
+                name=$1
+                shift
+                apk --root "$root" --arch "$arch" "$@" search -e "$name" > /tmp/offered || exit 1
+                check_found "^$name-" /tmp/offered
+              }
+              os_offers() { offers "$1" --repositories-file=/dev/null --repository="$repo/Packages.pending.adb"; }
               # Only a disposable test key is available in the assembly job.
               testkeys=$(mktemp -d)
               openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out "$testkeys/test.key"
@@ -119,7 +133,7 @@ jobs:
                 echo "/site/addons/$feed/Packages.pending.adb" > "$root/etc/apk/repositories.d/nanokvm-addons.list"
                 apk --root "$root" --arch "$arch" add --initdb --no-scripts
                 apk --root "$root" --arch "$arch" update
-                apk --root "$root" --arch "$arch" search -e nanokvm-release | grep "^nanokvm-release-"
+                apk --root "$root" --arch "$arch" search -e nanokvm-release | check_present "no nanokvm-release in $repo" "^nanokvm-release-"
                 # A device without the add-on line (before nanokvm-base 3.5.0)
                 # reads only this index and Alpine main: the add-ons that
                 # nanokvm-release depends on must resolve from it alone.
@@ -133,10 +147,10 @@ jobs:
                 apk --root "$root" --arch "$arch" $os_only add --simulate nanokvm-release > /dev/null
                 # Old rollback clients request this concrete package from the OS
                 # index even on devices that never enabled Alpine community.
-                if apk --root "$root" --arch "$arch" --repositories-file=/dev/null --repository="$repo/Packages.pending.adb" search -e nanokvm-i2c-tools | grep -q "^nanokvm-i2c-tools-"; then
+                if os_offers nanokvm-i2c-tools; then
                   apk --root "$root" --arch "$arch" $os_only add --simulate nanokvm-release nanokvm-i2c-tools > /dev/null
                 fi
-                if apk --root "$root" --arch "$arch" --repositories-file=/dev/null --repository="$repo/Packages.pending.adb" search -e i2c-tools | grep -q "^i2c-tools-"; then
+                if os_offers i2c-tools; then
                   apk --root "$root" --arch "$arch" $os_only fetch --stdout i2c-tools | cmp - "$repo"/i2c-tools-*.apk
                 fi
                 # On a line of its own: a failure inside a for list would not stop the check.
@@ -147,13 +161,12 @@ jobs:
                   case " $base " in
                     *" $addon "*) ;;
                     *)
-                      if apk --root "$root" --arch "$arch" --repositories-file=/dev/null --repository="$repo/Packages.pending.adb" \
-                          search -e "$addon" | grep -q "^$addon-"; then
+                      if os_offers "$addon"; then
                         echo "the OS index offers $addon" >&2
                         exit 1
                       fi ;;
                   esac
-                  if apk --root "$root" --arch "$arch" search -e "$addon" | grep -q "^$addon-"; then
+                  if offers "$addon"; then
                     apk --root "$root" --arch "$arch" fetch --stdout "$addon" > /dev/null
                   fi
                 done

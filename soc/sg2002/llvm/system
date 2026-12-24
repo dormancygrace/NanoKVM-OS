@@ -5,5 +5,5 @@ tar -C "$W" -cf - scripts/nanokvm_cpu_profile.py soc/sg2002/scripts/build-system
 install -m 644 "$D/nanokvm_llvm.py" src/scripts/
 export LLVM_ROOT=$T C906_ROOT=$K NANOKVM_LLVM_SDK=$B NANOKVM_SYSTEM_OUTPUT=$B/board
 python3 -B src/soc/sg2002/scripts/build-system.py
-llvm-readelf -d board/kvm_system | grep NEEDED
+llvm-readelf -d board/kvm_system | check_present 'kvm_system is not linked dynamically' NEEDED
 install -D board/kvm_system "$B/boardbuild/images/system/kvm_system"

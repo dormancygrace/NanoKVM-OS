@@ -28,7 +28,7 @@ package() {
 			*) die "unexpected file $f" ;;
 		esac
 		[ -f "$pkgdir/$f" ] && [ "$(head -n 1 "$pkgdir/$f")" = "-----BEGIN PUBLIC KEY-----" ] &&
-			! grep -q PRIVATE "$pkgdir/$f" || die "$f is not a public key"
+			[ "$(grep -c PRIVATE "$pkgdir/$f")" = 0 ] || die "$f is not a public key"
 		count=$((count + 1))
 	done
 	[ "$count" -gt 0 ] || die "no keys in the payload"

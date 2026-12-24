@@ -193,14 +193,16 @@ jobs:
           SOURCE_URL: ${{ steps.version.outputs.url }}
         run: |
           a=$RUNNER_TEMP/addon
-          docker run --rm -v "$a:$a" -e VERSION -e REVISION -e SOURCE_URL alpine:3.25 sh -euc '
+          docker run --rm -v "$a:$a" -v "$PWD/scripts:/scripts:ro" -e VERSION -e REVISION -e SOURCE_URL alpine:3.25 sh -euc '
+            set -o pipefail
+            . /scripts/check.sh
             apk add --no-cache file python3 > /dev/null
             apk=$1/nanokvm-rustdesk-$VERSION-r$REVISION.apk
-            apk adbdump "$apk" | grep -qx "  version: $VERSION-r$REVISION"
+            apk adbdump "$apk" | check_present "not version $VERSION-r$REVISION" -x "  version: $VERSION-r$REVISION"
             d=$(mktemp -d)
             apk extract --allow-untrusted --destination "$d" "$apk"
             # Rust links a static musl binary as static-pie.
-            file "$d/usr/bin/nanokvm-rustdesk" | grep -qE "RISC-V.*(statically|static-pie) linked"
+            file "$d/usr/bin/nanokvm-rustdesk" | check_present "not a static RISC-V program" -E "RISC-V.*(statically|static-pie) linked"
             test -x "$d/etc/init.d/nanokvm-rustdesk"
             python3 - "$d/usr/share/nanokvm-rustdesk/source.json" <<"PY"
           import json, os, sys

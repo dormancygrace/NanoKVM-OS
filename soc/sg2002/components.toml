@@ -12,7 +12,7 @@ directory = "soc/sg2002/llvm"
 run = "bash soc/sg2002/llvm/stage"
 check = "bash soc/sg2002/llvm/audit"
 checks = ["soc/sg2002/llvm/audit", "soc/sg2002/llvm/audit.py", "soc/sg2002/llvm/check-warnings.py"]
-files = ["soc/sg2002/llvm/stage", "soc/sg2002/llvm/env", "soc/sg2002/llvm/release"]
+files = ["soc/sg2002/llvm/stage", "soc/sg2002/llvm/env", "soc/sg2002/llvm/release", "scripts/check.sh"]
 
 # soc/sg2002/llvm/fetch makes it. The release and the backend commit identify both compilers.
 [compiler]

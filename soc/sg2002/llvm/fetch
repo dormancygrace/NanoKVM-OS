@@ -23,14 +23,13 @@ get "backend-$backend.tar.gz" "https://codeload.github.com/dormancygrace/nanokvm
 tar -xzf "$work/backend-$backend.tar.gz" --strip-components=1 -C "$work/backend"
 # Fail before downloading the SDK if a manual pin missed the matching release.
 D=$(cd "$(dirname "$0")" && pwd)
+source "$D/../../../scripts/check.sh"
 python3 "$D/llvm_release.py" "$work/backend/build/fetch" | diff -u "$D/release" -
 source "$D/release"
 if [[ $chip != ax630c ]]; then
     for tool in CLANG AS LLD; do
-        grep -Fxq "CONFIG_${tool}_VERSION=$LLVM_VERSION_CODE" "$D/../kernel/config" || {
-            echo "Kernel CONFIG_${tool}_VERSION does not match LLVM $LLVM_VERSION" >&2
-            exit 1
-        }
+        check_present "Kernel CONFIG_${tool}_VERSION does not match LLVM $LLVM_VERSION" \
+            -Fx "CONFIG_${tool}_VERSION=$LLVM_VERSION_CODE" "$D/../kernel/config"
     done
 fi
 bash "$work/backend/build/fetch" "$work/compiler"

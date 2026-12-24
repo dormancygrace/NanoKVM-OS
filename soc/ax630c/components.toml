@@ -53,7 +53,7 @@ run = "bash soc/ax630c/build-kernel.sh -o {out}/kernel -s {out}/sysroot -k $(bas
 needs = ["compiler", "sysroot"]
 files = [
     "soc/ax630c/build-kernel.sh", "soc/ax630c/functions.sh", "soc/ax630c/signing-key.sh", "soc/ax630c/npu-source.sh",
-    "soc/ax630c/userspace-target.sh", "soc/ax630c/kernel", "soc/ax630c/bringup",
+    "soc/ax630c/userspace-target.sh", "soc/ax630c/kernel", "soc/ax630c/bringup", "scripts/check.sh",
     "soc/ax630c/rootfs/ax630c-transform.h", "soc/ax630c/tools/axpack.py", "platform/kernel/*.patch",
     "soc/sg2002/modules/aic8800/*.patch",
 ]
@@ -158,7 +158,7 @@ for = ["image"]
 run = "bash soc/ax630c/build-display.sh {out}/server"
 needs = ["compiler", "sdk"]
 files = [
-    "soc/ax630c/build-display.sh", "soc/ax630c/display/*.cpp", "soc/ax630c/display/*.h",
+    "soc/ax630c/build-display.sh", "scripts/check.sh", "soc/ax630c/display/*.cpp", "soc/ax630c/display/*.h",
     "soc/sg2002/support/kvm_system/main", "soc/sg2002/support/additional/kvm/include",
     "soc/sg2002/support/additional/kvm/src/vi_state_shared.cpp",
 ]
@@ -184,7 +184,7 @@ needs = ["compiler", "sdk", "openssl", "zlib"]
 files = [
     "soc/ax630c/build-server.sh", "soc/ax630c/functions.sh", "server-cpp/build-common.sh", "server-cpp/build-libs.sh",
     "server-cpp/build-libwebsockets.sh", "server-cpp/build-transmission.sh", "server-cpp/build-unpack.sh",
-    "server-cpp/generate-lws-header-table.sh", "server-cpp/profile-fit.py", "server-cpp/patches",
+    "server-cpp/generate-lws-header-table.sh", "scripts/check.sh", "server-cpp/profile-fit.py", "server-cpp/patches",
     ":(exclude)server-cpp/patches/cups",
 ]
 pins = [
@@ -202,7 +202,7 @@ drop = ["**/*.o", "server/server-out/deps/*.build/**/*.a"]
 run = "bash soc/ax630c/build-server.sh {out}/server server"
 needs = ["compiler", "sdk", "openssl", "zlib", "server-libs"]
 files = [
-    "soc/ax630c/build-server.sh", "soc/ax630c/functions.sh", "soc/ax630c/server",
+    "soc/ax630c/build-server.sh", "soc/ax630c/functions.sh", "scripts/check.sh", "soc/ax630c/server",
     "soc/sg2002/support/additional/kvm/include/kvm_vision.h",
     "soc/sg2002/support/additional/kvm/include/aic_sdio.hpp", "devices/*/device.yaml", "scripts/device-boards.py",
     "server-cpp", ":(exclude)server-cpp/tests", ":(exclude)server-cpp/patches", ":(exclude)server-cpp/ipp",
@@ -218,7 +218,7 @@ for = ["image"]
 run = "bash soc/ax630c/build-rustdesk.sh {out}/server"
 needs = ["compiler", "sdk"]
 files = [
-    "soc/ax630c/build-rustdesk.sh", "addons/rustdesk", ":(exclude)addons/rustdesk/pgo", ":(exclude)addons/rustdesk/tests",
+    "soc/ax630c/build-rustdesk.sh", "scripts/check.sh", "addons/rustdesk", ":(exclude)addons/rustdesk/pgo", ":(exclude)addons/rustdesk/tests",
     "firmware/alpine/packages/nanokvm-rustdesk/nanokvm-rustdesk.initd",
 ]
 keep = ["server/rustdesk/**", "server/rustdesk.version"]

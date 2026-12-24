@@ -13,6 +13,7 @@ set -euo pipefail
 [ $# = 6 ] || { sed -n 2,12p "$0"; exit 2; }
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../.." && pwd)
+source "$repo/scripts/check.sh"
 mkdir -p "$1"
 out=$(realpath "$1") boot=$(realpath -e "$2") uboot=$(realpath -e "$3") kernel=$(realpath -e "$4")
 server=$(realpath -e "$5") tools=$(realpath -e "$6")
@@ -66,7 +67,7 @@ cp "$ssl/providers/legacy.so" "$tls/usr/lib/ossl-modules/"
 cp "$ssl/LICENSE.txt" "$tls/usr/share/licenses/nanokvm-openssl3/"
 # What the shared recipe says it provides.
 ver=$(awk -F= '/^(MAJOR|MINOR|PATCH)=/ {v[$1]=$2} END {print v["MAJOR"] "." v["MINOR"] "." v["PATCH"]}' "$ssl/VERSION.dat")
-grep -q "^provides=.* libcrypto3=$ver-r100 " "$repo/firmware/alpine/packages/nanokvm-openssl3/APKBUILD"
+check_present "nanokvm-openssl3 does not provide libcrypto3 $ver" "^provides=.* libcrypto3=$ver-r100 " "$repo/firmware/alpine/packages/nanokvm-openssl3/APKBUILD"
 
 # nanokvm-rustdesk and nanokvm-host-sensors
 cp -r "$server/rustdesk" "$server/host-sensors" "$server/rustdesk.version" "$server/host-sensors.version" "$img/"

@@ -174,26 +174,25 @@ jobs:
           PATCH_SHA512=$(cd firmware/alpine/packages/nanokvm-zerotier && sha512sum -- *.patch)
           export PATCH_SHA512
           docker run --rm -v "$a:$a" -v "$t:$t:ro" -v "$PWD/scripts:/scripts:ro" -e VERSION -e REVISION -e SOURCE_URL -e PATCH_SHA512 alpine:3.25 sh -euc '
+            set -o pipefail
+            . /scripts/check.sh
             apk add --no-cache alpine-keys file python3 qemu-riscv64 > /dev/null
             name=nanokvm-zerotier-$VERSION-r$REVISION.apk
             apk=$1/$name
             apk adbdump "$apk" > /tmp/dump
             (cd /scripts && python3 -c "import addon_packages, sys; addon_packages.metadata(open(\"/tmp/dump\").read(), sys.argv[1])" "$name")
-            grep -qE "^  license: MPL-2.0( AND .*)?$" /tmp/dump
-            if grep -E "^ +(user|group): " /tmp/dump | grep -vqE ": root$"; then
-              echo "files not owned by root:root" >&2; exit 1
-            fi
+            check_present "another license than MPL-2.0" -E "^  license: MPL-2.0( AND .*)?$" /tmp/dump
+            awk "/^ +(user|group): / && \$2 != \"root\"" /tmp/dump > /tmp/owners
+            check_absent "files not owned by root:root" . /tmp/owners
             d=$(mktemp -d)
             apk extract --allow-untrusted --destination "$d" "$apk"
-            file "$d/usr/sbin/zerotier-one" | grep -q "RISC-V.*interpreter /lib/ld-musl-riscv64.so.1"
+            file "$d/usr/sbin/zerotier-one" | check_present "not a RISC-V program for musl" "RISC-V.*interpreter /lib/ld-musl-riscv64.so.1"
             [ "$(readlink "$d/usr/sbin/zerotier-cli")" = zerotier-one ]
             test -x "$d/etc/init.d/zerotier-one"
             test -s "$d/usr/share/licenses/nanokvm-zerotier/LICENSE-MPL.txt"
             test -s "$d/usr/share/licenses/nanokvm-zerotier/ghash-c906.LICENSE"
-            grep -q "Permission is hereby granted" "$d/usr/share/licenses/nanokvm-zerotier/cpp-httplib.LICENSE"
-            if grep -q EmbeddedNetworkController "$d/usr/sbin/zerotier-one"; then
-              echo "the non-free controller is built in" >&2; exit 1
-            fi
+            check_present "the license of cpp-httplib is missing" "Permission is hereby granted" "$d/usr/share/licenses/nanokvm-zerotier/cpp-httplib.LICENSE"
+            check_absent "the non-free controller is built in" -a EmbeddedNetworkController "$d/usr/sbin/zerotier-one"
             python3 - "$d/usr/share/nanokvm-zerotier/source.json" <<"PY"
           import json, os, sys
           record = json.load(open(sys.argv[1]))
@@ -217,7 +216,7 @@ jobs:
             apk --arch riscv64 --root "$rv" --initdb --keys-dir /usr/share/apk/keys/riscv64 \
               --repositories-file /etc/apk/repositories --no-cache add musl > /dev/null
             [ "$(qemu-riscv64 -cpu thead-c906 -L "$rv" "$d/usr/sbin/zerotier-one" -v 2>/dev/null)" = "$VERSION" ]
-            qemu-riscv64 -cpu thead-c906 -L "$rv" "$d/usr/sbin/zerotier-one" -h 2>/dev/null | grep -q "Mozilla Public License"
+            qemu-riscv64 -cpu thead-c906 -L "$rv" "$d/usr/sbin/zerotier-one" -h 2>/dev/null | check_present "the program does not name its license" "Mozilla Public License"
             # Nonzero when a test fails. Its socket tests use 127.0.0.1 only.
             qemu-riscv64 -cpu thead-c906 -L "$rv" "$2/zerotier-selftest" 2>/dev/null
             echo "package checked"' sh "$a" "$t"

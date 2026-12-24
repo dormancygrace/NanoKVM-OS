@@ -65,6 +65,7 @@ struct Video {
 	Answer<bool> receiver_stock_edid;    // the receiver keeps the stock system's EDID until a monitor is chosen
 	Answer<bool> hdmi_audio;             // the receiver has a sound card
 	Text hdmi_sound_card = "Lt6911UXC";  // its name in ALSA
+	Answer<bool> mjpeg_changes = true;   // the IVE driver finds the changed parts of a picture, for tiled MJPEG
 };
 
 // The recognizer of screen text and pictures.

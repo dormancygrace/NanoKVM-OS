@@ -101,9 +101,14 @@ export const Keyboard = () => {
     document.addEventListener('compositionend', handleCompositionEnd);
     window.addEventListener('blur', handleBlur);
     document.addEventListener('visibilitychange', handleVisibilityChange);
+    // Clipboard requests do not go through the input socket. Drop a pending
+    // paste and its held keys as soon as this tab gives up control.
+    const unsubscribe = client.subscribeControlStatus(() => {
+      if (!client.getControlEnabled()) releaseKeys();
+    });
 
     function handleKeyDown(event: KeyboardEvent) {
-      if (!isKeyboardEnabled) return;
+      if (!isKeyboardEnabled || !client.getControlEnabled()) return;
       if (isComposing.current || event.isComposing) return;
       if (localFocus.current?.active() || handledByLocalControl(event)) return;
 
@@ -154,7 +159,7 @@ export const Keyboard = () => {
     }
 
     function handleKeyUp(event: KeyboardEvent) {
-      if (!isKeyboardEnabled) return;
+      if (!isKeyboardEnabled || !client.getControlEnabled()) return;
       const code = normalizeKeyCode(event, os);
       if (!code) return;
       // IME must not swallow the release of a key sent before composition.
@@ -239,6 +244,7 @@ export const Keyboard = () => {
     }
 
     return () => {
+      unsubscribe();
       document.removeEventListener('keydown', handleKeyDown);
       document.removeEventListener('keyup', handleKeyUp);
       document.removeEventListener('compositionstart', handleCompositionStart);

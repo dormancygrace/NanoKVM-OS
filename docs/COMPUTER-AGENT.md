@@ -204,7 +204,7 @@ All under `/api/vm/computer-agent`:
 | --- | --- |
 | `GET` | Whether the USB function is on, the fingerprint, whether the computer waits for approval, the version, whether it is NanoKVM OS Agent (`ours`), the switches, and what works now |
 | `PUT` `{"clipboard","files","terminal"}` | The switches (an administrator) |
-| `POST remove` | Asks the agent to remove itself (an administrator). `removable` of the first answer says whether it can, `removal` how far it is: `asked` (it waits for the computer's user), `started`, `declined`, `failed`, `removed` |
+| `POST remove` | Asks the agent to remove itself (an administrator). `removable` of the first answer says whether it can, `removal` how far it is: `asked` (it waits for the computer's user), `started`, `declined`, `failed`, `unconfirmed` (the connection ended after it started) |
 | `POST clipboard/read` | `{"text","truncated"}` |
 | `POST clipboard/write` `{"text","since"}` | Puts the text into the computer's clipboard. With `since`, how many milliseconds ago it was copied, a later copy at the computer stays, and the answer is `{"kept":true}` |
 | `POST clipboard/copy` `{"wait"}` | What the computer copies within so many milliseconds, or has copied already with 0: a text, or an offer of a long text or files |
@@ -238,7 +238,9 @@ its own removal, and the exchange of files and long texts:
 - `"nanokvm_remove": true` in `session.info` says that the agent can remove
   itself. The NanoKVM asks for it with service `0x4e02`, kind 1, without a
   payload. The agent answers with kind 2, one byte: 1 started, 2 waits for the
-  user, 3 declined, 4 failed. After 1 the session ends once it is removed.
+  user, 3 declined, 4 failed. The removal stops the agent before it is done,
+  so nothing confirms it: the page says that the agent disconnected during the
+  removal and how to check.
 - `"nanokvm_exchange": true` in `session.info` stands for service `0x4e03`. The
   agent says that something was copied (kind 1), answers what the clipboard has
   (2) and sends an offer as a stream (5, 6), which the NanoKVM paces. For files

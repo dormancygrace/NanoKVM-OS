@@ -145,8 +145,8 @@ export const ComputerAgentPage = () => {
                     ? 'connected'
                     : state.approval
                       ? 'approval'
-                      : state.removal === 'removed'
-                        ? 'removal.removed'
+                      : state.removal === 'unconfirmed'
+                        ? 'removal.unconfirmed'
                         : 'waiting'
                 )}
               </StatusBadge>
@@ -158,9 +158,15 @@ export const ComputerAgentPage = () => {
                 </span>
               )}
             </div>
-            {!connected && state.removal !== 'removed' && (
+            {!connected && (
               <p className="text-fg-muted m-0 text-xs">
-                {t(state.approval ? 'approvalHint' : 'waitingHint')}
+                {t(
+                  state.approval
+                    ? 'approvalHint'
+                    : state.removal === 'unconfirmed'
+                      ? 'removal.unconfirmedHint'
+                      : 'waitingHint'
+                )}
               </p>
             )}
             {connected && !state.ours && (
@@ -190,7 +196,7 @@ export const ComputerAgentPage = () => {
                 >
                   {t('removal.button')}
                 </Button>
-                {state.removal && state.removal !== 'removed' && (
+                {state.removal && (
                   <span role="status" className="text-fg-muted text-xs">
                     {t(
                       `removal.${state.removal === 'asked' && system !== 'windows' ? 'started' : state.removal}`

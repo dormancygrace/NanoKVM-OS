@@ -3948,7 +3948,8 @@
         "started": "Removing…",
         "declined": "The removal was cancelled on the computer.",
         "failed": "The agent was not removed. Use its setup on the computer.",
-        "removed": "Removed from the computer"
+        "unconfirmed": "Disconnected during the removal",
+        "unconfirmedHint": "The agent stopped or lost the connection after its removal had started. Its setup on the computer shows whether it is still installed. If it is, it connects again by itself, after a restart of the NanoKVM in about half a minute."
       }
     },
     "externalSignIn": {

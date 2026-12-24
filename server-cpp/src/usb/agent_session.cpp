@@ -160,7 +160,7 @@ void Session::end(std::string reason)
 	if (over_) return;
 	over_ = true;
 	open_ = connected_ = false;
-	if (removal_ == Removal::started) removal_ = Removal::removed;
+	if (removal_ == Removal::started) removal_ = Removal::unconfirmed;
 	reason_ = std::move(reason);
 	input_.clear();
 	drop_clipboard();

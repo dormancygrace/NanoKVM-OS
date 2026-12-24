@@ -15,8 +15,9 @@ export type ComputerAgentState = {
   // It is NanoKVM OS Agent, not another program that speaks its protocol.
   ours: boolean;
   // The agent can remove itself from the computer, and how far that is.
+  // unconfirmed: the connection ended after it started.
   removable: boolean;
-  removal: '' | 'asked' | 'started' | 'declined' | 'failed' | 'removed';
+  removal: '' | 'asked' | 'started' | 'declined' | 'failed' | 'unconfirmed';
   settings: ComputerAgentSettings;
   status: ComputerAgent;
 };

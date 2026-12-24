@@ -3145,7 +3145,8 @@
         "started": "Odebírání…",
         "declined": "Odebrání bylo na počítači zrušeno.",
         "failed": "Agenta se nepodařilo odebrat. Použijte jeho instalátor na počítači.",
-        "removed": "Odebrán z počítače"
+        "unconfirmed": "Odpojen během odebírání",
+        "unconfirmedHint": "Po zahájení odebírání se agent zastavil nebo ztratil spojení. Zda v počítači zůstal, ukáže jeho instalátor. Pokud ano, připojí se znovu sám, po restartu NanoKVM asi za půl minuty."
       }
     },
     "externalSignIn": {

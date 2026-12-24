@@ -54,8 +54,9 @@ enum class ClipboardStatus { ok = 0, unsupported = 1, empty = 2, denied = 3, fai
 enum class FileStatus { ok = 0, failed = 1, cancelled = 2, lost = 3 };
 // Whether files for the clipboard are in it. no_space: the computer's disk has no room for them.
 enum class Placed { ok = 0, failed = 1, no_space = 2 };
-// How far the agent's removal from the computer is. removed: it had started when the session ended.
-enum class Removal { none = 0, started = 1, asked = 2, declined = 3, failed = 4, removed = 5 };
+// How far the agent's removal from the computer is. unconfirmed: it had started when the session ended. The removal
+// stops the agent before it is done, and a cable that is pulled out ends the session too, so nothing says that it is.
+enum class Removal { none = 0, started = 1, asked = 2, declined = 3, failed = 4, unconfirmed = 5 };
 
 struct File {
 	std::string name;

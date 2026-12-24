@@ -79,7 +79,7 @@ jobs:
       - uses: ./.github/actions/firmware-runner
       - name: Install AX630C tools
         run: |
-          sudo apt-get install -y --no-install-recommends binutils-aarch64-linux-gnu python3-cryptography python3-yaml e2fsprogs bubblewrap
+          sudo apt-get install -y --no-install-recommends binutils-aarch64-linux-gnu python3-cryptography python3-yaml e2fsprogs f2fs-tools bubblewrap
           for file in /etc/subuid /etc/subgid; do
             grep -q "^$(id -un):" "$file" || echo "$(id -un):100000:65536" | sudo tee -a "$file"
           done

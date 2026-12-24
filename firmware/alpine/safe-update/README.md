@@ -5,8 +5,8 @@ the root is exactly as it was before the update. An update that leaves a remote 
 undoes itself.
 
 NanoKVM-Server uses it for every update it installs: from the repositories, from a file, and back to Stable
-([docs/UPDATES.md](../../../docs/UPDATES.md#undoing-an-update)). It is part of `nanokvm-base` on the SG2002. It
-needs no second root and no repartitioning.
+([docs/UPDATES.md](../../../docs/UPDATES.md#undoing-an-update)). It is part of `nanokvm-base`. It needs no
+second root and no repartitioning. On the Pro the root is F2FS in a loop device ([Pro](#pro)).
 
 ## How it works
 
@@ -91,6 +91,18 @@ trial rolls back.
   - A power loss or a restart during the check isn't the kernel's fault: the next boot arms one more attempt.
   - Without the packaged bootloader on the card (`/etc/nkos/bootloader-update.disabled`), or for a rebuilt kernel of the
     same release, `boot.sd` is replaced at once, as before.
+
+## Pro
+
+The root is `/dev/loop0`, the F2FS in `/nkos/rootfs.img` on an ext4 partition ([soc/ax630c](../../../soc/ax630c/README.md)).
+Only the root rolls back:
+- The settings are on the ext4 partition and stay as they are. An update that changes their format has to leave
+  something the previous version can read.
+- The kernel and the boot chain are in slot B. `activate-kernel` of the Pro leaves it alone during a trial. After the
+  commit it runs `nkos-slots stage`, and `nkos-slots` tries that kernel at the next restart and takes it back if it
+  does not work ([update.md](../../../soc/ax630c/update.md)). `boot.once` and `kernel-tried` are not used.
+
+A version up to 5.4 made an ext4 root. There the server installs updates directly.
 
 ## Usage
 

@@ -1,0 +1,13 @@
+#!/bin/sh
+# Install the boot images of the package nanokvm-kernel in slot B for the next
+# restart: from its trigger, and from nkos-safe-update when an update is kept.
+# Slot B does not roll back with the root, so an update on trial leaves it
+# alone.
+set -eu
+if [ -e /run/nanokvm/defer-kernel-activation ] &&
+    awk '$2 == "/" && $3 == "f2fs" && ("," $4 ",") ~ /,checkpoint=disable[:,]/ { found = 1 } END { exit !found }' /proc/mounts; then
+    : > /run/nanokvm/kernel-activation-deferred
+    echo "The kernel waits until the update is kept."
+    exit 0
+fi
+exec /usr/sbin/nkos-slots stage

@@ -10,6 +10,8 @@ import json
 import re
 import subprocess
 
+import chips
+
 
 # Add-ons published apart from NanoKVM OS, with NAME-VERSION-rN version tags: RustDesk by the RustDesk add-on
 # workflow, ZeroTier by the ZeroTier add-on workflow (zerotier.yml), ZeroClaw by the ZeroClaw add-on workflow
@@ -81,10 +83,10 @@ def addon(filename):
     return match[1] if match and filename.endswith('.apk') else None
 
 
-# The package directories, one per chip, and the APK architecture of the
+# The package directories, one per chip (soc/*/chip.toml), and the APK architecture of the
 # packages in each. The SG2002 keeps the name it had as the only one. Two chips
 # of one architecture have different packages under the same file names.
-ARCHES = {'riscv64': 'riscv64', 'ax630c': 'aarch64'}
+ARCHES = {chip.feed: chip.arch for chip in chips.chips().values()}
 
 
 def architecture(value):

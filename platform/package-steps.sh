@@ -1,13 +1,11 @@
 #!/bin/bash
 # Sourced by build.sh for the APKs, root filesystem, SD image and release archives.
-# NKOS_SOC=ax630c: the payloads and packages steps for the Pro, whose image
-# soc/ax630c/build-rootfs.sh makes.
+# NKOS_SOC names another chip for the payloads and packages steps; its image is
+# made by soc/$NKOS_SOC/build-rootfs.sh. What differs is in its chip.toml.
 soc=${NKOS_SOC:-sg2002}
-case $soc in
-    sg2002) apk_arch=riscv64 alpine_root=alpine elf_machine=f3 ;;
-    ax630c) apk_arch=aarch64 alpine_root=alpine-aarch64 elf_machine=b7 ;;
-    *) echo "Unknown chip $soc" >&2; exit 2 ;;
-esac
+chip_facts=$(python3 "$repo/scripts/chips.py" shell "$soc") || exit 2
+eval "$chip_facts"
+apk_arch=$chip_arch
 
 package_step() {
     local version profile=stock
@@ -153,14 +151,12 @@ in_userns() (
 
 # The build host's qemu-user (Ubuntu 26.04: static binaries). The binfmt entry
 # below opens it at registration, so it runs inside the chroots too.
-qemu=/usr/bin/qemu-$apk_arch
+qemu=/usr/bin/qemu-$chip_qemu
 # Our userspace code uses the C906's T-Head extensions (cpu-profile.json), which
 # qemu's default RISC-V CPU lacks, and the chroot steps run some of it: zlib-ng
 # as libz.so.1 in apk and kmod. qemu has no XTheadVector, which nothing loaded
 # there uses. (-cpu thead-c906 would warn on every program about zfa.)
-qemu_cpu=rv64,xtheadba=true,xtheadbb=true,xtheadbs=true,xtheadcmo=true,xtheadcondmov=true,xtheadfmemidx=true
-qemu_cpu=$qemu_cpu,xtheadmac=true,xtheadmemidx=true,xtheadmempair=true,xtheadsync=true
-[ "$soc" = sg2002 ] || qemu_cpu=max
+# chip_qemu_cpu names them.
 
 register_qemu() {
     local bfm
@@ -173,7 +169,7 @@ register_qemu() {
     bfm=$(mktemp -d)
     mount -t binfmt_misc binfmt_misc "$bfm"
     # F: the kernel opens qemu now, so it need not exist inside the chroot.
-    printf '%s%s:F' ":nkos-$apk_arch:M::"'\x7fELF\x02\x01\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00\x02\x00\x'"$elf_machine"'\x00:\xff\xff\xff\xff\xff\xff\xff\x00\xff\xff\xff\xff\xff\xff\xff\xff\xfe\xff\xff\xff:' \
+    printf '%s%s:F' ":nkos-$apk_arch:M::"'\x7fELF\x0'"$((chip_elf_class / 32))"'\x01\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00\x02\x00\x'"$chip_elf_machine"'\x00:\xff\xff\xff\xff\xff\xff\xff\x00\xff\xff\xff\xff\xff\xff\xff\xff\xfe\xff\xff\xff:' \
         "$qemu" > "$bfm/register"
 }
 
@@ -182,7 +178,7 @@ alpine_tree() {
     rm -rf "$1"
     mkdir -p "$1"
     local url
-    read -r _ url _ <<< "$(lock "$alpine_root")"
+    read -r _ url _ <<< "$(lock "$chip_minirootfs")"
     tar --numeric-owner -xzf "$dl/${url##*/}" -C "$1"
 }
 
@@ -203,7 +199,7 @@ in_chroot() (
     trap 'rc=$?; umount -l "$root/dev"; umount -l "$root/proc"; umount -l "$root/sys"
           [ -z "${BIND:-}" ] || umount -l "$root${BIND#*:}"; exit $rc' EXIT
     cp -L /etc/resolv.conf "$root/etc/resolv.conf"
-    QEMU_CPU=$qemu_cpu chroot "$root" "$@"
+    QEMU_CPU=$chip_qemu_cpu chroot "$root" "$@"
 )
 
 # The ECDSA signing key: -e ECKEY, or with -d a local test key created
@@ -370,7 +366,7 @@ packages() (
     in_chroot "$b" /usr/bin/env -i HOME=/root PATH=/usr/sbin:/usr/bin:/sbin:/bin \
         PACKAGER_PRIVKEY=/root/.abuild/release.key PACKAGER_PUBKEY="/root/.abuild/$(basename "$ecpub")" \
         SOURCE_DATE_EPOCH="$(git -C "$repo" log -1 --format=%ct)" PAYLOAD_ROOT=/build/payloads \
-        NKOS_SOC="$soc" REPODEST=/build/repo SRCDEST=/build/distfiles ABUILD_FLAGS='-F -d' PKGVERSIONS=/build/versions/versions.txt \
+        CARCH="$chip_arch" CHIP_PACKAGES="$chip_packages" CHIP_RELEASE_DEPENDS="$chip_release_depends" REPODEST=/build/repo SRCDEST=/build/distfiles ABUILD_FLAGS='-F -d' PKGVERSIONS=/build/versions/versions.txt \
         /bin/sh /build/src/scripts/build-alpine-packages.sh stock
     # The release holds only the packages built here or reused from earlier
     # releases. Packages published on their own, including those nanokvm-release

@@ -74,6 +74,11 @@ def recipe():
     return own, version, value('pkgrel'), ztver, archive, sums, depends
 
 
+def patches_for(cpu, own_patches, sums):
+    others = {name for other, names in own_patches.items() if other != cpu for name in names}
+    return [name for name in sums if name.endswith('.patch') and name not in others]
+
+
 def fetch(url, digest, path):
     if not path.exists():
         part = path.with_suffix('.part')
@@ -126,7 +131,7 @@ def main():
     parser.add_argument('--apk', type=Path,
                         help='host apk-tools 3 with mkpkg, run as root or under fakeroot (dynamically linked); '
                         'not needed with --pgo generate')
-    parser.add_argument('--output', type=Path, required=True)
+    parser.add_argument('--output', type=Path)
     parser.add_argument('--archive', type=Path, help='the upstream archive, instead of downloading it')
     parser.add_argument('--package-revision', type=int, help='package revision; defaults to the recipe')
     parser.add_argument('--source-url', help='public URL of the Git tree this package revision is built from')
@@ -141,7 +146,15 @@ def main():
     parser.add_argument('--agent-only', action='store_true',
                         help='only the agent, OUTPUT/zerotier-one (and profile-fit.json), no package: for pgo.py '
                         'measure zerotier')
+    parser.add_argument('--list-patches', action='store_true', help="only print the names of the chip's patches")
     args = parser.parse_args()
+    if args.list_patches:
+        own_patches, _, _, _, _, sums, _ = recipe()
+        toolchain = addon_llvm.tools(ROOT / f'work/zerotier-llvm-{args.chip}', chip=args.chip)
+        print('\n'.join(patches_for(toolchain.cpu, own_patches, sums)))
+        return
+    if not args.output:
+        parser.error('--output is needed')
     if args.pgo == 'generate':
         args.agent_only = True
     if not args.agent_only and not args.apk:
@@ -202,8 +215,7 @@ def main():
     tree = root / f'ZeroTierOne-{ztver}'
     if not (tree / 'make-linux.mk').exists():
         raise SystemExit(f'{archive}: not a ZeroTierOne {ztver} source tree')
-    others = {name for cpu, names in own_patches.items() if cpu != toolchain.cpu for name in names}
-    patches = [name for name in sums if name.endswith('.patch') and name not in others]
+    patches = patches_for(toolchain.cpu, own_patches, sums)
     for name in patches:
         patch = PKG / name
         if hashlib.sha512(patch.read_bytes()).hexdigest() != sums[name]:

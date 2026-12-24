@@ -9,10 +9,14 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 import importlib.util
 from pathlib import Path
+import sys
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / 'scripts'))
+import chips  # noqa: E402
+
 # Each chip and its package directory (addon_packages.ARCHES).
-CHIPS = {'sg2002': 'riscv64', 'ax630c': 'ax630c'}
+CHIPS = {chip.name: chip.feed for chip in chips.chips().values()}
 
 
 @dataclass

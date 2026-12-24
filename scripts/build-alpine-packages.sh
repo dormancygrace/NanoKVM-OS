@@ -8,7 +8,7 @@
 # The payload tree is prepared by the NanoKVM image staging step. It may either
 # contain package directories directly or below the profile directory:
 #   PAYLOAD_ROOT/stock/{keys,base,kernel,kmod,firmware,bootloader,app,web,zlib,openssl,exfatprogs,tpu,release}
-# NKOS_SOC=ax630c builds the packages of the Pro.
+# NKOS_SOC names the chip (soc/*/chip.toml).
 # Without keys/, nanokvm-keys holds firmware/alpine/keys; without release/,
 # a release marker is generated.
 #
@@ -82,19 +82,14 @@ fi
 
 # The packages of the chip, each with its payload directory, in the order of the
 # build: nanokvm-release names the versions of the others.
-case ${NKOS_SOC:-sg2002} in
-	sg2002)
-		CARCH=riscv64
-		payloads="nanokvm-keys:keys nanokvm-base:base nanokvm-kernel:kernel nanokvm-kmod:kmod nanokvm-firmware:firmware \
-			nanokvm-bootloader:bootloader nanokvm:app nanokvm-web:web nanokvm-zlib:zlib nanokvm-musl:musl \
-			nanokvm-openssl3:openssl nanokvm-exfatprogs1:exfatprogs nanokvm-tpu:tpu nanokvm-release:release" ;;
-	ax630c)
-		CARCH=aarch64
-		payloads="nanokvm-keys:keys nanokvm-base:base nanokvm-kernel:kernel nanokvm-firmware:firmware \
-			nanokvm:app nanokvm-web:web nanokvm-zlib:zlib nanokvm-openssl3:openssl nanokvm-npu:npu \
-			nanokvm-rustdesk:rustdesk nanokvm-host-sensors:host-sensors nanokvm-release:release" ;;
-	*) echo "build-alpine-packages: unknown chip $NKOS_SOC" >&2; exit 2 ;;
-esac
+# platform/package-steps.sh passes them.
+if [ -z "${CHIP_PACKAGES:-}" ]; then
+	facts=$(python3 "$ROOT/scripts/chips.py" shell "${NKOS_SOC:-sg2002}") || exit 2
+	eval "$facts"
+	# shellcheck disable=SC2154 # set by chips.py
+	CARCH=$chip_arch CHIP_PACKAGES=$chip_packages CHIP_RELEASE_DEPENDS=$chip_release_depends
+fi
+payloads=$CHIP_PACKAGES
 packages=
 for entry in $payloads; do packages="$packages ${entry%%:*}"; done
 
@@ -173,7 +168,7 @@ for entry in $payloads; do
 	archive_payload "${entry%%:*}" "$payload"
 done
 
-export CARCH REPODEST SRCDEST PKGVER
+export CARCH REPODEST SRCDEST PKGVER CHIP_RELEASE_DEPENDS
 # The versions of the other packages, for the dependencies of
 # nanokvm-release: V_nanokvm_web for nanokvm-web, and so on.
 for pkg in $packages; do

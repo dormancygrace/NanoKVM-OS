@@ -37,7 +37,7 @@ namespace {
 
 using namespace std::chrono_literals;
 
-constexpr const char *settings_file = "/etc/kvm/computer-agent.json";
+constexpr const char *settings_file = "/etc/nkos/computer-agent.json";
 constexpr const char *socket_path = "/run/nanokvm-agent/link";
 constexpr const char *function_link = "/sys/kernel/config/usb_gadget/g0/configs/c.1/ffs.agent";
 constexpr std::chrono::milliseconds tick_period = 250ms, retry_period = 1s;

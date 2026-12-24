@@ -3,7 +3,7 @@
 // Accounts kept outside the device: an LDAP directory that checks the passwords typed on the sign-in page, and an
 // OpenID Connect provider the sign-in page sends the browser to. People get an account on the device at their first
 // sign-in, and their role from their groups at each one. The device's own accounts are asked first and need neither.
-// Settings: /etc/kvm/external-sign-in.json (0600).
+// Settings: /etc/nkos/external-sign-in.json (0600).
 
 #include "auth/ldap.hpp"
 #include "auth/oidc.hpp"
@@ -16,7 +16,7 @@
 
 namespace nkos::auth::external {
 
-inline constexpr const char *settings_file = "/etc/kvm/external-sign-in.json";
+inline constexpr const char *settings_file = "/etc/nkos/external-sign-in.json";
 
 // The groups that give each role; the highest one counts.
 struct Roles {

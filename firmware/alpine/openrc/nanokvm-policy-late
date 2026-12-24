@@ -9,7 +9,7 @@ depend() {
 start() {
     ebegin "Applying deferred NanoKVM policy"
     # nanokvm-app returns once the server listens. nanokvm-policy has made the
-    # cron spool reach /etc/kvm/cron/crontabs, and persistent-cron keeps a
+    # cron spool reach /etc/nkos/cron/crontabs, and persistent-cron keeps a
     # link that does, so a crontab(1) write meanwhile still lands there; this
     # keeps the directory's owner and mode.
     /usr/libexec/nanokvm/persistent-cron start || ewarn "Could not apply persistent-cron"

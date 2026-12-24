@@ -187,7 +187,7 @@ std::chrono::seconds restore_delay(int attempt)
 
 namespace {
 
-constexpr const char *profile_dir = "/etc/kvm/wireguard";
+constexpr const char *profile_dir = "/etc/nkos/wireguard";
 
 struct Profile {
 	std::string id, name;

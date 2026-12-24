@@ -60,8 +60,8 @@ BIND=$packages/release/apk:/mnt/nanokvm-apk in_chroot "$r" /sbin/apk --no-cache 
 rmdir "$r/mnt/nanokvm-apk"
 rm "$r/etc/apk/keys/${key##*/}" "$r/etc/resolv.conf"
 # They are there: the server does not install them again.
-mkdir -p "$r/etc/kvm"
-: > "$r/etc/kvm/base-packages"
+mkdir -p "$r/var/lib/nanokvm/device"
+: > "$r/var/lib/nanokvm/device/base-packages"
 case ${NANOKVM_CHANNEL:-stable} in
     stable | beta) channel=${NANOKVM_CHANNEL:-stable} ;;
     *) echo 'Unknown NanoKVM release channel' >&2; exit 1 ;;

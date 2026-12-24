@@ -16,7 +16,7 @@
 
 namespace nkos::usb {
 
-inline constexpr const char *remote_access_marker_path = "/etc/kvm/usb-before-rustdesk.json";
+inline constexpr const char *remote_access_marker_path = "/etc/nkos/usb-before-rustdesk.json";
 
 using ApplyComposition = std::function<std::string(const Composition &)>;
 

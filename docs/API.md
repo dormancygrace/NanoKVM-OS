@@ -23,7 +23,7 @@ A token belongs to the account that made it and never has more rights than that 
 
 No token can use the routes that ask people to confirm their password: the terminal, uploading and running scripts, SSH keys, the firewall and accounts. Nor can it make other tokens. The device refuses such a request with HTTP 401 or 403.
 
-Send tokens over HTTPS only: over HTTP anyone on the way can read them. There can be 64 tokens. They are in `/etc/kvm/api-tokens.json`, which settings backups carry with the accounts.
+Send tokens over HTTPS only: over HTTP anyone on the way can read them. There can be 64 tokens. They are in `/etc/nkos/api-tokens.json`, which settings backups carry with the accounts.
 
 Redfish, IPMI and the MCP server have their own credentials: see [Redfish and IPMI](BMC.md) and [MCP](MCP.md).
 

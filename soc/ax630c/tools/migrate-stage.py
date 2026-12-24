@@ -172,8 +172,8 @@ def wifi(state):
     ssid = re.search(r'^\s*ssid\s*=\s*"(.+)"\s*$', networks[-1], re.M)
     password = re.search(r'^\s*psk\s*=\s*"(.+)"\s*$', networks[-1], re.M)
     if ssid and (password or re.search(r'^\s*key_mgmt\s*=\s*NONE\s*$', networks[-1], re.M)):
-        state.add('etc/kvm/wifi.ssid', ssid.group(1).encode(), 0o600)
-        state.add('etc/kvm/wifi.pass', password.group(1).encode() if password else b'', 0o600)
+        state.add('etc/nkos/wifi.ssid', ssid.group(1).encode(), 0o600)
+        state.add('etc/nkos/wifi.pass', password.group(1).encode() if password else b'', 0o600)
     else:
         state.notes.append('The Wi-Fi network is not carried over; connect again in the new system.')
 
@@ -183,7 +183,7 @@ def tailscale(state):
     Tailscale (server-cpp/src/extensions/tailscale.cpp) if it is connected."""
     if state.copy('var/lib/tailscale/tailscaled.state', 'var/lib/tailscale/tailscaled.state', 0o600):
         if re.search(r'"BackendState":\s*"Running"', output('tailscale', 'status', '--json')):
-            state.add('etc/kvm/tailscale.restore', b'')
+            state.add('etc/nkos/tailscale.restore', b'')
 
 
 def collect():
@@ -207,7 +207,7 @@ def collect():
         for name in 'eth.nodhcp', 'hostname':
             state.copy('boot/' + name, 'boot/' + name)
         if not re.search('^enabled', output('systemctl', 'is-enabled', 'ssh.service', 'ssh.socket'), re.M):
-            state.add('etc/kvm/ssh_stop', b'')
+            state.add('etc/nkos/ssh_stop', b'')
             state.notes.append('SSH is off, as in the stock system.')
         wifi(state)
         tailscale(state)

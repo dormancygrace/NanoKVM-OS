@@ -14,7 +14,7 @@
 // WS /api/vm/computer-agent/terminal (administrators, recent password confirmation): binary messages are the shell's
 // bytes, a text {"rows","cols"} resizes. It closes with 4411 and the reason when the shell ends.
 //
-// Settings and the key the computer knows this NanoKVM by: /etc/kvm/computer-agent.json (0600). Loop thread.
+// Settings and the key the computer knows this NanoKVM by: /etc/nkos/computer-agent.json (0600). Loop thread.
 
 #include "http/router.hpp"
 

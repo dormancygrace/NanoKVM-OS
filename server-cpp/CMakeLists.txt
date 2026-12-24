@@ -309,6 +309,7 @@ add_executable(NanoKVM-Server
   src/recovery/engine.cpp
   src/recovery/filesystem.cpp
   src/recovery/routes.cpp
+  src/recovery/store.cpp
   src/recovery/yaml_edit.cpp
   src/system/cli.cpp
   src/system/tls_x509.cpp
@@ -510,6 +511,7 @@ add_executable(nkos-update
   src/recovery/archive.cpp
   src/recovery/engine.cpp
   src/recovery/filesystem.cpp
+  src/recovery/store.cpp
   src/recovery/yaml_edit.cpp
 )
 target_include_directories(nkos-update PRIVATE src ${CHIP_DIR} ${GLAZE_ROOT}/include ${CMAKE_BINARY_DIR}/third_party ${OPENSSL_ROOT}/include)

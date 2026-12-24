@@ -24,7 +24,7 @@ void login_locked_out(const std::string &address, int failures, int minutes);
 // An address made attempts logins and further ones are refused for minutes (the IPMI limit).
 void login_attempts_limited(const std::string &address, int attempts, int minutes);
 // A login from an address the user has not logged in from before (the first login of a user is remembered without
-// a report). Reads and writes /etc/kvm/notify/addresses.json off the caller's thread.
+// a report). Reads and writes /etc/nkos/notify/addresses.json off the caller's thread.
 void login_succeeded(const std::string &user, const std::string &address);
 
 // GET/PUT /api/notify/config, POST /api/notify/preview, /api/notify/oauth/start, /api/notify/oauth/finish,

@@ -3,7 +3,7 @@
 Computer > Power has two ATX switches. **Host power and reset buttons** lets the
 NanoKVM press the computer's buttons; **Host LEDs** lets it read the computer's
 power and disk LEDs. Each works without the other, so the LEDs can be read while
-the buttons are not wired (`/etc/kvm/atx` and `/etc/kvm/atx-leds`, `on` or
+the buttons are not wired (`/etc/nkos/atx` and `/etc/nkos/atx-leds`, `on` or
 `off`; the LED switch starts as the single ATX switch was before).
 
 The desktop receives authenticated `GET /api/vm/gpio/events` server-sent events.

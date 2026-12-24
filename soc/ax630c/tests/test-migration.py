@@ -133,7 +133,7 @@ class Device:
             assert (state / 'boot/eth.mac').read_text() == '48:da:35:00:00:01\n'
             assert (state / 'files/etc/shadow').read_text().startswith('root:$6$salt$hash:1:0:')
             assert (state / 'files/etc/shadow').stat().st_mode & 0o777 == 0o600
-            assert (state / 'etc/kvm/wifi.pass').read_text() == 'se cret'
+            assert (state / 'etc/nkos/wifi.pass').read_text() == 'se cret'
             assert (state / 'root-ssh').stat().st_mode & 0o777 == 0o700
             assert digest(self.t / 'mnt/nkos/rootfs.img') == digest(self.t / 'fs/nkos/rootfs.img')
         finally:

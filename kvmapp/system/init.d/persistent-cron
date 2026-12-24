@@ -1,9 +1,9 @@
 #!/bin/sh
-# Keep BusyBox crontabs on the persistent /etc/kvm filesystem even though
+# Keep BusyBox crontabs on the persistent /etc/nkos filesystem even though
 # /var/spool is backed by the reboot-cleared /tmp filesystem.
 set -eu
 
-: "${NANOKVM_CRON_DIR:=/etc/kvm/cron/crontabs}"
+: "${NANOKVM_CRON_DIR:=/etc/nkos/cron/crontabs}"
 : "${NANOKVM_CRON_SPOOL:=/var/spool/cron/crontabs}"
 NANOKVM_CRON_OWNER=${NANOKVM_CRON_OWNER-root:root}
 

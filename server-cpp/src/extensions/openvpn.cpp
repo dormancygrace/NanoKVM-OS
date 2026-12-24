@@ -311,7 +311,7 @@ struct LinkKind {
 
 struct Service {
 	std::mutex mu;
-	std::string dir = "/etc/kvm/openvpn", run = "/run/nkos-openvpn";
+	std::string dir = "/etc/nkos/openvpn", run = "/run/nkos-openvpn";
 	std::map<std::string, LinkKind> links;
 	std::map<std::string, std::uint64_t> generation;
 };

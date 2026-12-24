@@ -60,7 +60,7 @@ in the list, and a program that talks to it through usbfs (Network UPS
 Tools' `usbhid-ups`, for one) can use it; a flash drive or a keyboard
 attached to the NanoKVM does nothing by itself.
 
-The mode is two flags next to the composition's in `/etc/kvm/usb`:
+The mode is two flags next to the composition's in `/etc/nkos/usb`:
 `usb.host` (host) and `usb.off` (disabled); neither is the gadget mode.
 `usb-gadget` reads them at boot and at every change.
 
@@ -81,7 +81,7 @@ All drives share one USB mass-storage function and its endpoints. Image
 slots 1–4 use LUNs 0, 3, 4 and 5; LUNs 1 and 2 remain the helper and user
 disks. Their removable LUNs remain present with no medium when disabled.
 The number of image drives is `usb.image_drives` (2–4; absent means one)
-next to the composition flags in `/etc/kvm/usb`; `usb-gadget` creates the
+next to the composition flags in `/etc/nkos/usb`; `usb-gadget` creates the
 LUNs up to it and removes empty ones above it before it links the function,
 because a LUN cannot be added to or removed from a linked function. Linux
 stops its scan at the first absent LUN, so drives go from the end only: a
@@ -168,7 +168,7 @@ preset.
 
 Turning RustDesk's remote access on switches USB to the RustDesk preset
 (audio only when RustDesk sends sound) and keeps the composition it replaced
-in `/etc/kvm/usb-before-rustdesk.json`, with the one it applied. Turning
+in `/etc/nkos/usb-before-rustdesk.json`, with the one it applied. Turning
 remote access off puts the replaced composition back, a composition without
 any function included, unless the composition was changed in the meantime:
 then it stays and the file goes. Turning RustDesk's sound on while it runs
@@ -337,7 +337,7 @@ reconnects USB, and it is in the `revision`. It can be changed while USB is
 off too: Apply then only writes the files, and USB presents the identity when
 it is turned on. `usb-gadget` and `usb-hid` read
 `usb.vid`, `usb.pid`, `usb.manufacturer`, `usb.product` and `usb.serialnumber`
-in `/etc/kvm/usb` at every start (a missing file is the factory value; see
+in `/etc/nkos/usb` at every start (a missing file is the factory value; see
 [Where the flags live](#where-the-flags-live)). The recovery init (inside the
 initramfs, which cannot rely on the root file system) reads only files on
 `/boot`: `usb.manufacturer`, `usb.product`, `usb.serialnumber` and its own
@@ -674,16 +674,16 @@ When the controlling browser disconnects and exactly one viewer remains, that vi
 
 ## Where the flags live
 
-The USB flags are files in `/etc/kvm/usb` on the F2FS root partition:
+The USB flags are files in `/etc/nkos/usb` on the F2FS root partition:
 
 - the composition: `usb.disk0`, `usb.ncm`, `usb.acm`, `usb.audio`, `usb.printer`, `disable_hid`, `usb.disable_*`, and others;
 - the identity, the user disk marker and the USB network settings (`usb.internet`, `usb.host_access`, `rndis.*`).
 
-`usb-gadget`, `usb-hid`, `usb-network` and the server read them there. Each write is a rename followed by a sync of the directory, so a power cut leaves either the old file or the new one. Recovery with preserved settings keeps them with the rest of `/etc/kvm`.
+`usb-gadget`, `usb-hid`, `usb-network` and the server read them there. Each write is a rename followed by a sync of the directory, so a power cut leaves either the old file or the new one. Recovery with preserved settings keeps them with the rest of `/etc/nkos`.
 
-USB flags found on the FAT `/boot` partition are moved to `/etc/kvm/usb` by `/usr/libexec/nanokvm/usb-flags-migrate`:
+USB flags found on the FAT `/boot` partition are moved to `/etc/nkos/usb` by `/usr/libexec/nanokvm/usb-flags-migrate`:
 - **When:** before USB startup and before the application starts. During a live package update, migration waits until the running server stops writing `/boot`. The application requires a base package that supports migration. A migration error prevents startup instead of selecting default USB settings.
-- **Which set wins:** whenever `/boot` holds any of them, that set replaces `/etc/kvm/usb`.
+- **Which set wins:** whenever `/boot` holds any of them, that set replaces `/etc/nkos/usb`.
 - **Power cuts:** the new set and its atomically published manifest are complete before `/boot` is cleaned, and `/boot` is clean before the new set takes the old one's place. A run interrupted at any point is finished by the next one.
 
 **Rollback.** A release that reads the flags from `/boot` finds none there after migration: its gadget comes up with keyboard and mice only, and the composition can be set again in its USB settings. Flags it writes on `/boot` move over again on the next upgrade.

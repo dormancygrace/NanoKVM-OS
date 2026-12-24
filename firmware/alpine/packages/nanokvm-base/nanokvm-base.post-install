@@ -76,10 +76,12 @@ done
 unset service conf
 
 # Fresh images are closed to SSH until the user enables it. Recovery restores
-# the complete old /etc/kvm directory, including the absence of this marker.
-mkdir -p /etc/kvm
+# the complete old /etc/nkos directory, including the absence of this marker.
+mkdir -p /etc/nkos /var/lib/nanokvm/device
+# Where releases before the settings directory look (docs/SETTINGS-RECOVERY.md).
+[ -e /etc/kvm ] || ln -s nkos /etc/kvm
 printf '%s\n' 'command_args="-f /etc/chrony.conf"' > /etc/conf.d/chronyd
-touch /etc/kvm/ssh_stop
+touch /etc/nkos/ssh_stop
 
 # The live system log stays in RAM: syslogd writes /run/log/messages (up to
 # 512 KiB, one rotated file) and the server archives the new lines to the SD
@@ -95,11 +97,11 @@ if [ ! -e "$syslog_conf" ] || [ "$(grep -v -e '^[[:space:]]*#' -e '^[[:space:]]*
 fi
 # A fresh image starts syslog with the RAM log; nothing was written to the card.
 unset syslog_conf syslog_marker
-mkdir -p /etc/kvm/cron/crontabs
+mkdir -p /etc/nkos/cron/crontabs
 if [ ! -L /etc/crontabs ]; then
-    cp -an /etc/crontabs/. /etc/kvm/cron/crontabs/ 2>/dev/null || true
+    cp -an /etc/crontabs/. /etc/nkos/cron/crontabs/ 2>/dev/null || true
     rm -rf /etc/crontabs
-    ln -s /etc/kvm/cron/crontabs /etc/crontabs
+    ln -s /etc/nkos/cron/crontabs /etc/crontabs
 fi
 
 # The package owns the complete tested files. These fallbacks also cover an
@@ -155,6 +157,6 @@ fi
 # UID-derived addresses as fallback. Keep existing addresses on upgrades.
 mkdir -p /var/lib/nanokvm
 : > /var/lib/nanokvm/eth-mac-checked
-: > /etc/kvm/factory-macs
+: > /var/lib/nanokvm/device/factory-macs
 
 exit 0

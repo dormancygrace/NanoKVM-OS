@@ -1,7 +1,7 @@
 #pragma once
 
 // API tokens for programs: made by an account, with a name, a role no higher than the account's and an optional last
-// day. A token is "nkt_" and 43 characters; /etc/kvm/api-tokens.json (0600) keeps its SHA-256 only. Loop thread only.
+// day. A token is "nkt_" and 43 characters; /etc/nkos/api-tokens.json (0600) keeps its SHA-256 only. Loop thread only.
 
 #include <cstdint>
 #include <map>
@@ -12,7 +12,7 @@
 
 namespace nkos::auth {
 
-inline constexpr const char *api_tokens_file = "/etc/kvm/api-tokens.json";
+inline constexpr const char *api_tokens_file = "/etc/nkos/api-tokens.json";
 inline constexpr std::string_view api_token_prefix = "nkt_";
 inline constexpr size_t max_api_tokens = 64;
 inline constexpr int max_api_token_days = 3650;

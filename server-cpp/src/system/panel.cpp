@@ -34,7 +34,7 @@ bool lcd()
 	return b && b->lcd;
 }
 constexpr const char *socket_path = "/run/nanokvm/panel.sock";
-constexpr const char *code_file = "/etc/kvm/lcd_code";
+constexpr const char *code_file = "/etc/nkos/lcd_code";
 constexpr int wrong_codes_allowed = 3;
 constexpr auto lock_time = std::chrono::seconds(60);
 constexpr std::chrono::milliseconds short_press{800}, long_press{5000};

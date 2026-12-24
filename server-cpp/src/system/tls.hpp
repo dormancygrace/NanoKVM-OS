@@ -19,8 +19,8 @@ namespace nkos::system::tls {
 
 struct Paths {
 	std::string default_crt = config::default_cert_file, default_key = config::default_key_file;
-	std::string custom_crt = "/etc/kvm/tls/custom.crt", custom_key = "/etc/kvm/tls/custom.key";
-	std::string acme_crt = "/etc/kvm/tls/acme.crt", acme_key = "/etc/kvm/tls/acme.key";
+	std::string custom_crt = "/etc/nkos/tls/custom.crt", custom_key = "/etc/nkos/tls/custom.key";
+	std::string acme_crt = "/etc/nkos/tls/acme.crt", acme_key = "/etc/nkos/tls/acme.key";
 };
 
 // utils.ServerCertificate: the pair the HTTPS listener presents. A failed load keeps the previous pair.

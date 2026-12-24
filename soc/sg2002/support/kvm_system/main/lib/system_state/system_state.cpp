@@ -197,7 +197,7 @@ int get_nic_state(const char* interface_name)
 
 int get_ping_allow_state(void)
 {
-	if(access("/etc/kvm/stop_ping", F_OK) == 0) {
+	if(access("/etc/nkos/stop_ping", F_OK) == 0) {
 		kvm_sys_state.ping_allow = 0;
 	} else {
 		kvm_sys_state.ping_allow = 1;
@@ -223,11 +223,11 @@ int get_ip_addr(ip_addr_t ip_type)
             return 1;
         }
 		case ETH_ROUTE: // eth_route
-			if(access("/etc/kvm/gateway", F_OK) != 0){
+			if(access("/etc/nkos/gateway", F_OK) != 0){
 				return read_default_gateway(eth_interface.c_str(), kvm_sys_state.eth_route,
 						sizeof(kvm_sys_state.eth_route));
 			} else {
-				FILE *fp = fopen("/etc/kvm/gateway", "r");
+				FILE *fp = fopen("/etc/nkos/gateway", "r");
 				if (fp == NULL) {
 					return 0;
 				}
@@ -547,15 +547,15 @@ void kvm_update_eth_state(void)
 	}
 }
 
-// /etc/kvm/wifi_exist follows presence; it is written only when it changes.
+// /var/lib/nanokvm/device/wifi_exist follows presence; it is written only when it changes.
 static void mark_wifi_exist(bool present)
 {
-	const bool marked = access("/etc/kvm/wifi_exist", F_OK) == 0;
+	const bool marked = access("/var/lib/nanokvm/device/wifi_exist", F_OK) == 0;
 	if (present && !marked) {
-		const int fd = open("/etc/kvm/wifi_exist", O_WRONLY | O_CREAT | O_CLOEXEC, 0644);
+		const int fd = open("/var/lib/nanokvm/device/wifi_exist", O_WRONLY | O_CREAT | O_CLOEXEC, 0644);
 		if (fd >= 0) close(fd);
 	} else if (!present && marked) {
-		unlink("/etc/kvm/wifi_exist");
+		unlink("/var/lib/nanokvm/device/wifi_exist");
 	}
 }
 

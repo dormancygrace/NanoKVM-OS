@@ -58,20 +58,20 @@ namespace {
 
 using namespace std::chrono_literals;
 
-const std::string mode_file = "/etc/kvm/host-sensors";
-const std::string view_file = "/etc/kvm/host-sensors-view.json";
+const std::string mode_file = "/etc/nkos/host-sensors";
+const std::string view_file = "/etc/nkos/host-sensors-view.json";
 const std::string share_dir = "/usr/share/nanokvm/host-sensors";
 const std::string agent_file = share_dir + "/nanokvm-sensors.exe";
 const std::string linux_agent_file = share_dir + "/nanokvm-agent-setup.sh";
 const std::string linux_sensors_file = share_dir + "/nanokvm-sensors.sh";
 
 const std::string source_file = "/usr/share/nanokvm-host-sensors/source.json";
-const std::string watchdog_file = "/etc/kvm/host-watchdog.json";
+const std::string watchdog_file = "/etc/nkos/host-watchdog.json";
 const std::string serial_device = "/dev/ttyGS0";
 const std::string interface = "usb0";
 const std::string console_disk = "/kvmapp/system/share/serial-console/nanokvm-serial-console.img";
 const std::string helper_lun_file = "/sys/kernel/config/usb_gadget/g0/functions/mass_storage.disk0/lun.1/file";
-const std::string addon_settings_checked = "/etc/kvm/addon-settings-checked";
+const std::string addon_settings_checked = "/var/lib/nanokvm/device/addon-settings-checked";
 constexpr const char *ingest_path = "/api/host-sensors";
 
 sensors::Store store;
@@ -366,7 +366,7 @@ bool power_led_disconnected()
 	if (at == std::chrono::steady_clock::time_point{} || now - at >= 30s) {
 		at = now;
 		unconnected = false;
-		std::ifstream in("/etc/kvm/bmc/config.json", std::ios::binary);
+		std::ifstream in("/etc/nkos/bmc/config.json", std::ios::binary);
 		if (in) {
 			std::string data((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
 			BmcSetting setting;

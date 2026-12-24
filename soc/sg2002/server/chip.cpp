@@ -15,8 +15,8 @@ namespace nkos::soc {
 // The boot profile (rootfs/compat/hardware); hw alone, which calls a Lite beta, on systems from before it.
 std::string board_id()
 {
-	auto profile = fs::read_file("/etc/kvm/board-profile");
-	return text::trim_space(profile ? *profile : fs::read_file("/etc/kvm/hw").value_or(""));
+	auto profile = fs::read_file("/var/lib/nanokvm/device/board-profile");
+	return text::trim_space(profile ? *profile : fs::read_file("/var/lib/nanokvm/device/hw").value_or(""));
 }
 
 bool standard_root(const std::string &source, const std::string &type)
@@ -38,6 +38,6 @@ std::optional<video::VideoPool> video_pool()
 	return video::VideoPool{.mib = static_cast<int>(size >> 20), .reusable = reusable};
 }
 
-std::string hdmi_receiver() { return identity_value("/etc/kvm/hdmi_version", {"c", "ux", "d", "ue"}); }
+std::string hdmi_receiver() { return identity_value("/var/lib/nanokvm/device/hdmi_version", {"c", "ux", "d", "ue"}); }
 
 } // namespace nkos::soc

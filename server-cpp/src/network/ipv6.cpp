@@ -1,7 +1,7 @@
-// IPv6 per interface, as the Go server's service/network/ipv6.go: /etc/kvm/network/ipv6 ("eth0=static
+// IPv6 per interface, as the Go server's service/network/ipv6.go: /etc/nkos/network/ipv6 ("eth0=static
 // eth0.address=2001:db8::10/64 eth0.gateway=2001:db8::1 wlan0=1"), applied by the embedded ipv6 script, which is also
 // installed as /usr/libexec/nanokvm/ipv6 for the next boot. extra is a fixed address beside the automatic ones (DHCPv6 mode
-// only), saved in /etc/kvm/network/ipv6-extra ("wlan0=fd00::10/64"), which earlier releases do not read.
+// only), saved in /etc/nkos/network/ipv6-extra ("wlan0=fd00::10/64"), which earlier releases do not read.
 
 #include "network/internal.hpp"
 #include "network/network.hpp"

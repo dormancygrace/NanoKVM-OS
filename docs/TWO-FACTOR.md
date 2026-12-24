@@ -47,7 +47,7 @@ action. API clients call `POST /api/auth/recheck` with `password`,
 
 ## Storage
 
-The secret, the last accepted step and SHA-256 hashes of the unused recovery codes are stored with the account in `/etc/kvm/pwd` (mode 0600), which settings backups carry and the diagnostic archive leaves out. Accounts without a second factor are stored as before. A release without two-factor authentication drops the field when it rewrites the file, so after a downgrade the second factor is off.
+The secret, the last accepted step and SHA-256 hashes of the unused recovery codes are stored with the account in `/etc/nkos/pwd` (mode 0600), which settings backups carry and the diagnostic archive leaves out. Accounts without a second factor are stored as before. A release without two-factor authentication drops the field when it rewrites the file, so after a downgrade the second factor is off.
 
 ## API
 

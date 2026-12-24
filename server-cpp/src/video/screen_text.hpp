@@ -2,7 +2,7 @@
 
 // Screen text uses the BGR planes from video capture. Pro includes the NPU models in the image.
 // SG2002 uses the TPU and add-on language packages. The UI, MCP and the agent share read().
-// The file /etc/kvm/screen-text-off turns it off. Loop thread only.
+// The file /etc/nkos/screen-text-off turns it off. Loop thread only.
 
 #include "http/router.hpp"
 

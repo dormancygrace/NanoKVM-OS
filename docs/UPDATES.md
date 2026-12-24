@@ -10,7 +10,7 @@ flashing a full SD image is a separate operation that replaces the card.
 
 This update removes numbered commands such as `/etc/init.d/S95nanokvm`.
 Check your scripts and scheduled tasks before upgrading. Saved jobs in
-`/etc/kvm/cron/crontabs` are preserved and their commands stay unchanged.
+`/etc/nkos/cron/crontabs` are preserved and their commands stay unchanged.
 Use the [replacement commands for your board](BOOT.md#services-and-helpers).
 
 ## Moving from 4.x to 5.x
@@ -93,7 +93,7 @@ kept, and runs from the next restart.
 A trial needs at least 30% of free space on the system partition and the
 hardware watchdog. Without them the update is installed directly, and the page
 says so before the installation. **Advanced → Install updates on trial** turns
-trials off; this is stored as `/etc/kvm/update-trial.disabled`. While an update
+trials off; this is stored as `/etc/nkos/update-trial.disabled`. While an update
 waits, other package operations are refused.
 
 `apk upgrade` in a shell installs directly. For a trial over SSH, run
@@ -167,7 +167,7 @@ OS repository for newer versions. The check fetches only the NanoKVM index (a
 few KiB), never the Alpine indexes, and installs nothing. When updates are
 available, administrators see a dot on the settings button and a notice with
 the new versions. **Check for updates daily** on the same page turns the check
-off; it is stored as `/etc/kvm/update-check.disabled`.
+off; it is stored as `/etc/nkos/update-check.disabled`.
 
 APK keeps its repository indexes in RAM (a tmpfs on `/var/cache/apk`), so
 refreshing them does not write to the SD card. After a boot, apk downloads

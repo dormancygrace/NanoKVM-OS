@@ -2,7 +2,7 @@
 # Manage only NanoKVM's own swap devices. Settings apply now and at boot.
 set -eu
 PATH=/usr/sbin:/usr/bin:/sbin:/bin
-CONFIG=/etc/kvm/memory.conf
+CONFIG=/etc/nkos/memory.conf
 mkdir -p /run
 exec 9>/run/nanokvm-memory.lock
 # Recompression (zstd) is gone; a server from before still runs this.
@@ -121,7 +121,7 @@ apply_sd() {
 }
 
 save_settings() {
-    mkdir -p /etc/kvm
+    mkdir -p /etc/nkos
     umask 077
     printf 'ZRAM_ENABLED=%s\nZRAM_SIZE=%s\nSD_ENABLED=%s\nSD_SIZE=%s\n' "$ZRAM_ENABLED" "$ZRAM_SIZE" "$SD_ENABLED" "$SD_SIZE" > "$CONFIG.tmp"
     mv "$CONFIG.tmp" "$CONFIG"

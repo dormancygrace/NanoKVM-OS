@@ -1,5 +1,5 @@
 // The device's OLED, as the Go server's service/vm/oled.go and oled_layout.go: the sleep time, and the main page
-// layout the web editor edits, compiled into the text format kvm_system reads (/etc/kvm/oled_layout, a preview in
+// layout the web editor edits, compiled into the text format kvm_system reads (/etc/nkos/oled_layout, a preview in
 // /run/nanokvm/oled_preview; the built-in one is /run/nanokvm/oled_default).
 
 #include "system/oled.hpp"
@@ -35,11 +35,11 @@ bool lcd()
 	const auto *b = device::board();
 	return b && b->lcd;
 }
-constexpr const char *touch_enabled = "/etc/kvm/lcd_touch";
-constexpr const char *knob_disabled = "/etc/kvm/lcd_knob_disabled";
-constexpr const char *exist_file = "/etc/kvm/oled_exist";
-constexpr const char *sleep_file = "/etc/kvm/oled_sleep";
-constexpr const char *layout_file = "/etc/kvm/oled_layout";
+constexpr const char *touch_enabled = "/etc/nkos/lcd_touch";
+constexpr const char *knob_disabled = "/etc/nkos/lcd_knob_disabled";
+constexpr const char *exist_file = "/var/lib/nanokvm/device/oled_exist";
+constexpr const char *sleep_file = "/etc/nkos/oled_sleep";
+constexpr const char *layout_file = "/etc/nkos/oled_layout";
 constexpr const char *preview_file = "/run/nanokvm/oled_preview";
 constexpr const char *default_file = "/run/nanokvm/oled_default";
 constexpr std::size_t max_items = 128, max_text = 128, max_conditions = 4, max_bytes = 65536;

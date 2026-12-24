@@ -119,7 +119,7 @@ off until an administrator turns it on.
 
 The agent recognizes the NanoKVM by a key, which the NanoKVM makes on its
 first start: another device in the same USB port has to be allowed anew. The key and the three switches are in
-`/etc/kvm/computer-agent.json`, which only root can read. A
+`/etc/nkos/computer-agent.json`, which only root can read. A
 [settings backup](SETTINGS-RECOVERY.md) contains them for the same device; a
 copy of the settings on another NanoKVM gets a key of its own, and the
 computer asks again.

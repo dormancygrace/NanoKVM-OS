@@ -297,6 +297,37 @@ const settings: Record<string, object> = {
     error: '',
     streaming: false
   },
+  '/api/auth/external': {
+    ldap: {
+      enabled: false,
+      server: '',
+      port: 636,
+      security: 'ldaps',
+      ca: '',
+      skipVerify: false,
+      bindDn: '',
+      bindPasswordSet: false,
+      baseDn: '',
+      userFilter: '(uid={username})',
+      groupAttribute: 'memberOf',
+      groupBase: '',
+      groupFilter: '',
+      roles: { admin: [], user: [], viewer: [], otherwise: '' }
+    },
+    oidc: {
+      enabled: false,
+      name: '',
+      issuer: '',
+      clientId: '',
+      clientSecretSet: false,
+      ca: '',
+      scopes: 'openid profile email',
+      usernameClaim: 'preferred_username',
+      groupsClaim: 'groups',
+      roles: { admin: [], user: [], viewer: [], otherwise: '' }
+    },
+    redirectUri: 'https://nanokvm.local/api/auth/oidc/callback'
+  },
   '/api/stream/recorder': {
     enabled: false,
     held: false,
@@ -312,6 +343,19 @@ const settings: Record<string, object> = {
     saving: false,
     save_error: '',
     saved: []
+  },
+  '/api/vnc': {
+    enabled: false,
+    port: 5900,
+    username: 'vnc',
+    password: '',
+    layout: 'en',
+    layouts: ['en'],
+    running: false,
+    error: '',
+    problem: '',
+    problemAddress: '',
+    viewers: []
   },
   '/api/camera': { present: false, enabled: false, devices: [] },
   '/api/extensions/acme/status': service,

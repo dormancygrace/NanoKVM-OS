@@ -13,6 +13,9 @@ start page without the power button. It never takes control: its page cannot bec
 one, and keyboard and mouse input from it is dropped. Changing an account's role signs out its open
 sessions.
 
+People can also sign in with an account they have elsewhere:
+[LDAP and OpenID Connect](EXTERNAL-SIGN-IN.md).
+
 ## On the server
 
 A route is closed to viewers unless it is marked for them (`auth::viewer_guard()` in

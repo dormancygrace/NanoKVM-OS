@@ -8,6 +8,7 @@ import { DirectMetrics } from './direct-metrics.ts';
 import { DirectOutput } from './direct-output';
 import { DirectPlayout } from './direct-playout.ts';
 import type { TargetSize } from './display-size';
+import { H265Muxer } from './h265-mp4.ts';
 import type { Settings, Status } from './render-policy';
 import { probeTimeout } from './stall-check.ts';
 import { fullVisibleRect, h265PictureSize } from './visible-rect.ts';
@@ -18,6 +19,13 @@ let output: DirectOutput | undefined;
 let rendering: boolean = false;
 let flushScheduled: boolean = false;
 let decoder: VideoDecoder | null = null;
+// Set when the page plays the stream itself (h265-mse.tsx): the pictures go to
+// it as MP4 fragments, and no decoder and no canvas are used here.
+let mse: {
+  sampleEntry: 'hvc1' | 'hev1';
+  muxer: H265Muxer | null;
+  pending: { timestamp: number; key: boolean }[];
+} | null = null;
 let streamUrl: string | null = null;
 let socket: WebSocket | null = null;
 let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
@@ -95,9 +103,15 @@ type WorkerMessage = {
     | 'record'
     | 'keyframe'
     | 'check'
-    | 'delay';
+    | 'delay'
+    | 'mse'
+    | 'mse-buffered'
+    | 'mse-restart'
+    | 'mse-keyframe';
   record?: boolean;
   shown?: boolean;
+  sampleEntry?: 'hvc1' | 'hev1';
+  timestamp?: number;
   requestId?: number;
   codec?: 'h264' | 'h265';
   canvas?: OffscreenCanvas;
@@ -186,6 +200,25 @@ self.onmessage = (event: MessageEvent<WorkerMessage>) => {
       connect();
       break;
     }
+    case 'mse':
+      if (!url || !event.data.sampleEntry) return;
+      codec = 'h265';
+      mse = { sampleEntry: event.data.sampleEntry, muxer: null, pending: [] };
+      streamUrl = url;
+      stopped = false;
+      connect();
+      break;
+    case 'mse-buffered':
+      pictureBuffered(event.data.timestamp ?? 0);
+      break;
+    case 'mse-restart':
+      // The page plays from a new buffer: from the next key frame on.
+      resetDecoder();
+      requestStreamResync();
+      break;
+    case 'mse-keyframe':
+      requestKeyframe();
+      break;
     case 'renderer':
       if (event.data.settings) output?.configure(event.data.settings);
       break;
@@ -466,6 +499,11 @@ function handleWsMessage(message: ArrayBuffer) {
     if (isKeyFrame) metrics?.event('keyframes');
     const data = new Uint8Array(message, 9);
 
+    if (mse) {
+      muxPicture(mse, isKeyFrame, timestamp, data);
+      return;
+    }
+
     // TCP already applies transport backpressure. Bound local decode work too:
     // a slow decoder must rejoin at an IDR, never accumulate a stale movie.
     if (decoder && decoder.decodeQueueSize >= maxPendingDecodes) {
@@ -510,6 +548,51 @@ function handleWsMessage(message: ArrayBuffer) {
     }
   } catch (error) {
     console.error('Error processing WebSocket message in worker:', error);
+  }
+}
+
+// As with a decoder: the page answers for every picture that its buffer took,
+// and a page that does not keep up starts again at a key frame.
+function muxPicture(
+  target: NonNullable<typeof mse>,
+  isKeyFrame: boolean,
+  timestamp: number,
+  data: Uint8Array
+) {
+  if (target.pending.length >= maxPendingDecodes) {
+    resetDecoder();
+    requestStreamResync();
+    return;
+  }
+  if (!target.muxer) {
+    if (!isKeyFrame) {
+      requestStreamResync();
+      return;
+    }
+    target.muxer = new H265Muxer(target.sampleEntry);
+    self.postMessage({ type: 'mse-start' });
+  }
+  const picture = target.muxer.push(isKeyFrame, timestamp, data);
+  if (!picture) {
+    requestStreamResync();
+    return;
+  }
+  resyncRequested = false;
+  if (picture.init) {
+    reportedFrameWidth = picture.init.width;
+    reportedFrameHeight = picture.init.height;
+  }
+  if (recording) postRecordedFrame(isKeyFrame, timestamp, data);
+  target.pending.push({ timestamp, key: isKeyFrame });
+  const transfer = [picture.data.buffer as ArrayBuffer];
+  if (picture.init) transfer.push(picture.init.data.buffer as ArrayBuffer);
+  self.postMessage({ type: 'mse-picture', timestamp, picture }, { transfer });
+}
+
+function pictureBuffered(timestamp: number) {
+  while (mse?.pending.length && mse.pending[0].timestamp <= timestamp) {
+    const picture = mse.pending.shift()!;
+    acknowledgeFrame(picture.timestamp, picture.key);
   }
 }
 
@@ -758,6 +841,10 @@ function resetDecoder() {
   }
 
   decoder = null;
+  if (mse) {
+    mse.muxer = null;
+    mse.pending = [];
+  }
   pictureSize = null;
   pendingAckTimestamp = null;
   clearAcks();

@@ -5,6 +5,7 @@
 #include "api/response.hpp"
 #include "auth/api_tokens.hpp"
 #include "auth/brute_force.hpp"
+#include "auth/external.hpp"
 #include "auth/jwt.hpp"
 #include "auth/password.hpp"
 #include "auth/session.hpp"
@@ -51,11 +52,10 @@ struct Call {
 	bool holds_slot = false;  // admitted by begin_login_attempt and not yet released
 };
 
-std::shared_ptr<Call> start(Request &req, Response &res)
+std::shared_ptr<Call> keep(const Request &req)
 {
 	auto call = std::make_shared<Call>();
 	call->id = req.id;
-	call->response.headers = res.headers;  // the security headers set by the middleware
 	call->cookie_name = session_cookie_name(req);
 	call->secure_cookie = call->cookie_name == cookie_name;
 	std::string flag = req.header(return_token_header);
@@ -66,6 +66,13 @@ std::shared_ptr<Call> start(Request &req, Response &res)
 	call->address = client_address(req);
 	call->client = login_key(call->address);
 	call->user_agent = req.header("user-agent");
+	return call;
+}
+
+std::shared_ptr<Call> start(Request &req, Response &res)
+{
+	auto call = keep(req);
+	call->response.headers = res.headers;  // the security headers set by the middleware
 	res.pending = true;
 	return call;
 }
@@ -118,18 +125,35 @@ struct LoginRsp {
 	std::string token;
 };
 
+// The session of a finished sign-in: a token, the cookie and the records of it.
+std::optional<std::string> open_session(Call &call, const User &user)
+{
+	auto token = generate(user.username, user.token_version, sign_in_generation(user.username, user.token_version));
+	if (!token) return std::nullopt;
+	set_cookie(call, *token);
+	log::info("user logged in: {}", user.username);
+	nkos::notify::login_succeeded(user.username, call.address);
+	return token;
+}
+
 // finishLogin: the record of the client cleared, a token, the cookie.
 void finish_login(const std::shared_ptr<Call> &call, const User &user)
 {
 	clear_login_attempt(call->client, user.username);
-	auto token = generate(user.username, user.token_version, sign_in_generation(user.username, user.token_version));
+	auto token = open_session(*call, user);
 	if (!token) return fail(call, 0ms, -1, "Failed to sign session token");
-	set_cookie(*call, *token);
 	if (call->return_token) api::ok(call->response, LoginRsp{*token});
 	else api::ok(call->response);
-	log::info("user logged in: {}", user.username);
-	nkos::notify::login_succeeded(user.username, call->address);
 	finish(call);
+}
+
+// Answers a check that ended without a verdict on the password: true when it did.
+bool check_unfinished(const std::shared_ptr<Call> &call, const external::Check &check)
+{
+	if (check.refusal == external::Check::Refusal::unavailable) fail(call, penalty, -12, "the directory does not answer");
+	else if (check.refusal == external::Check::Refusal::no_access) fail(call, penalty, -13, "the account has no access to this device");
+	else return false;
+	return true;
 }
 
 // loginFailedFor.
@@ -309,18 +333,15 @@ void login(Request &req, Response &res)
 		call->holds_slot = true;
 		auto plain = decode_credential(password, encoding);
 		if (!plain || plain->empty()) return login_failed(call, "");
-		loop::work([call, username, plain = *plain, otp] {
-			std::string error;
-			auto user = store().authenticate(username, plain, error);
-			loop::post([call, username, user, error, otp] {
-				if (!error.empty()) {
-					log::error("load account during login: {}", error);
-					return fail(call, 2 * penalty, -3, "authentication unavailable");
-				}
-				if (!user) return login_failed(call, username);
-				if (user->totp) return require_second_factor(call, *user, otp);
-				finish_login(call, *user);
-			});
+		external::check_password(username, *plain, [call, username, otp](const external::Check &check) {
+			if (!check.error.empty()) {
+				log::error("load account during login: {}", check.error);
+				return fail(call, 2 * penalty, -3, "authentication unavailable");
+			}
+			if (check_unfinished(call, check)) return;
+			if (!check.user) return login_failed(call, username);
+			if (check.user->totp) return require_second_factor(call, *check.user, otp);
+			finish_login(call, *check.user);
 		});
 	});
 }
@@ -344,17 +365,20 @@ struct AccountRsp {
 	bool mustChangePassword = false;
 	bool totpEnabled = false;
 	std::optional<int> recoveryCodesLeft;  // omitempty
+	std::optional<std::string> origin;     // "ldap" or "oidc"; absent for an account of the device
 };
 
 void account(Request &req, Response &res)
 {
 	if (!req.auth) return api::err(res, -1, "get account failed");
-	AccountRsp data{req.auth->username, req.auth->role, req.auth->must_change_password, false, std::nullopt};
+	AccountRsp data{req.auth->username, req.auth->role, req.auth->must_change_password, false, std::nullopt, std::nullopt};
 	std::string error;
-	if (auto user = store().get(req.auth->username, error); user && user->totp) {
+	auto user = store().get(req.auth->username, error);
+	if (user && user->totp) {
 		data.totpEnabled = true;
 		if (!user->totp->recovery_hashes.empty()) data.recoveryCodesLeft = static_cast<int>(user->totp->recovery_hashes.size());
 	}
+	if (user && !user->origin().empty()) data.origin = user->origin();
 	api::ok(res, data);
 }
 
@@ -496,18 +520,15 @@ void change_password(Request &req, Response &res)
 	begin_login_attempt(call->client, [call, username, current = *plain, apply](std::optional<Refusal> refused) {
 		if (refused) return fail(call, 3 * penalty, refused->code, refused->message);
 		call->holds_slot = true;
-		loop::work([call, username, current, apply] {
-			std::string error;
-			auto user = store().authenticate(username, current, error);
-			loop::post([call, username, user, error, apply] {
-				if (!error.empty()) return fail(call, 0ms, -4, "authentication unavailable");
-				if (!user) {
-					if (auto refused = record_login_failure(call->client, username))
-						return fail(call, 2 * penalty, refused->code, refused->message);
-					return fail(call, 2 * penalty, -3, "current password is incorrect");
-				}
-				apply();
-			});
+		external::check_password(username, current, [call, username, apply](const external::Check &check) {
+			if (!check.error.empty()) return fail(call, 0ms, -4, "authentication unavailable");
+			if (check_unfinished(call, check)) return;
+			if (!check.user) {
+				if (auto refused = record_login_failure(call->client, username))
+					return fail(call, 2 * penalty, refused->code, refused->message);
+				return fail(call, 2 * penalty, -3, "current password is incorrect");
+			}
+			apply();
 		});
 	});
 }
@@ -605,6 +626,7 @@ struct UserInfo {
 	bool enabled = false;
 	std::optional<bool> systemAccount;
 	std::optional<bool> totpEnabled;
+	std::optional<std::string> origin;
 };
 struct ListUsersRsp {
 	std::vector<UserInfo> users;
@@ -617,9 +639,10 @@ void list_users(Request &, Response &res)
 	if (!users) return api::err(res, -1, "failed to load users");
 	ListUsersRsp data;
 	for (const auto &u : *users) {
-		UserInfo info{u.username, u.role, u.enabled, std::nullopt, std::nullopt};
+		UserInfo info{u.username, u.role, u.enabled, std::nullopt, std::nullopt, std::nullopt};
 		if (u.system_account) info.systemAccount = true;
 		if (u.totp) info.totpEnabled = true;
+		if (!u.origin().empty()) info.origin = u.origin();
 		data.users.push_back(info);
 	}
 	api::ok(res, data);
@@ -742,6 +765,8 @@ void totp_setup(Request &req, Response &res)
 	auto user = store().get(req.auth->username, error);
 	if (!user) return api::err(res, -1, "invalid session");
 	if (user->totp) return api::err(res, -2, totp::already_enabled);
+	// The provider asks for its own second factor; a code asked for here would need a password to turn it off.
+	if (user->origin() == "oidc") return api::err(res, -5, errors::external_account);
 	auto secret = totp::new_secret();
 	if (!secret) return api::err(res, -3, "cannot create a secret");
 	setups[req.auth->username] = PendingSetup{*secret, Clock::now() + setup_lifetime};
@@ -797,31 +822,29 @@ void check_credentials(Request &req, Response &res, bool otp_required, bool requ
 	                                   done](std::optional<Refusal> refused) {
 		if (refused) return fail(call, 3 * penalty, refused->code, refused->message);
 		call->holds_slot = true;
-		loop::work([call, username, plain, code, require_second_factor, done] {
-			std::string error;
-			auto account = store().authenticate(username, plain, error);
-			loop::post([call, username, account, error, code, require_second_factor, done] {
-				if (!error.empty()) return fail(call, 0ms, -4, "authentication unavailable");
-				if (!account) {
-					if (auto r = record_login_failure(call->client, username)) return fail(call, 2 * penalty, r->code, r->message);
-					return fail(call, 2 * penalty, -3, "current password is incorrect");
-				}
-				// The checks are over: what follows is the caller's own work.
-				if (!require_second_factor && !account->totp) {
-					release_slot(call);
-					return done(call, username);
-				}
-				bool recovery = false;
-				int left = 0;
-				std::string verify_error;
-				auto verified = totp::verify(username, account->token_version, code, std::time(nullptr), recovery, left, verify_error);
-				if (!verified && verify_error == totp::account_changed) return fail(call, 0ms, -3, "current password is incorrect");
-				if (!verified && verify_error == totp::not_enabled) return fail(call, 0ms, -5, totp::not_enabled);
-				if (!verified) return second_factor_failed(call, username);
-				log_recovery(username, recovery, left);
+		external::check_password(username, plain, [call, username, code, require_second_factor, done](const external::Check &check) {
+			const auto &account = check.user;
+			if (!check.error.empty()) return fail(call, 0ms, -4, "authentication unavailable");
+			if (check_unfinished(call, check)) return;
+			if (!account) {
+				if (auto r = record_login_failure(call->client, username)) return fail(call, 2 * penalty, r->code, r->message);
+				return fail(call, 2 * penalty, -3, "current password is incorrect");
+			}
+			// The checks are over: what follows is the caller's own work.
+			if (!require_second_factor && !account->totp) {
 				release_slot(call);
-				done(call, username);
-			});
+				return done(call, username);
+			}
+			bool recovery = false;
+			int left = 0;
+			std::string verify_error;
+			auto verified = totp::verify(username, account->token_version, code, std::time(nullptr), recovery, left, verify_error);
+			if (!verified && verify_error == totp::account_changed) return fail(call, 0ms, -3, "current password is incorrect");
+			if (!verified && verify_error == totp::not_enabled) return fail(call, 0ms, -5, totp::not_enabled);
+			if (!verified) return second_factor_failed(call, username);
+			log_recovery(username, recovery, left);
+			release_slot(call);
+			done(call, username);
 		});
 	});
 }
@@ -829,6 +852,7 @@ void check_credentials(Request &req, Response &res, bool otp_required, bool requ
 struct RecheckRsp {
 	bool fresh = false;
 	bool totp = false;
+	std::optional<bool> oidc;  // confirmed at the provider (/api/auth/oidc/start?confirm=1) instead of with a password
 };
 
 void recheck_state(Request &req, Response &res)
@@ -836,7 +860,9 @@ void recheck_state(Request &req, Response &res)
 	std::string error;
 	auto account = store().get(req.auth->username, error);
 	if (!account) return api::err(res, -4, "authentication unavailable");
-	api::ok(res, RecheckRsp{recent_auth(req), account->totp.has_value()});
+	RecheckRsp data{recent_auth(req), account->totp.has_value(), std::nullopt};
+	if (account->origin() == "oidc") data.oidc = true;
+	api::ok(res, data);
 }
 
 void reset_user_totp(Request &req, Response &res)
@@ -853,6 +879,16 @@ void reset_user_totp(Request &req, Response &res)
 }
 
 } // namespace
+
+std::function<bool(http::Response &, const User &)> session_opener(const http::Request &req)
+{
+	return [call = keep(req)](http::Response &response, const User &user) {
+		call->response = std::move(response);
+		bool opened = open_session(*call, user).has_value();
+		response = std::move(call->response);
+		return opened;
+	};
+}
 
 void add_routes(http::Router &r)
 {

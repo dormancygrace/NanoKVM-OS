@@ -196,7 +196,11 @@ add_executable(NanoKVM-Server
   src/api/multipart.cpp
   src/api/request.cpp
   src/auth/brute_force.cpp
+  src/auth/external.cpp
+  src/auth/external_routes.cpp
   src/auth/jwt.cpp
+  src/auth/ldap.cpp
+  src/auth/oidc.cpp
   src/auth/password.cpp
   src/auth/routes.cpp
   src/auth/session.cpp
@@ -368,6 +372,9 @@ add_executable(NanoKVM-Server
   src/video/screen_watch.cpp
   src/video/screen_watch_core.cpp
   src/video/videogate.cpp
+  src/vnc/rfb.cpp
+  src/vnc/viewer.cpp
+  src/vnc/vnc.cpp
   src/standby/core.cpp
   src/standby/standby.cpp
   src/bmc/config.cpp

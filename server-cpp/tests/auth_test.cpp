@@ -6,6 +6,7 @@
 
 #include "check.hpp"
 
+#include "auth/api_tokens.hpp"
 #include "auth/brute_force.hpp"
 #include "auth/jwt.hpp"
 #include "auth/password.hpp"
@@ -456,6 +457,45 @@ void sign_in_tests(const std::string &dir)
 	CHECK(auth::SignIns(path).list().empty(), "a damaged file");
 }
 
+void api_token_tests(const std::string &dir)
+{
+	const std::string path = dir + "/api-tokens.json";
+	const std::int64_t now = 1'800'000'000;
+	std::string error, text, id;
+	{
+		auth::ApiTokens t(path);
+		text = t.create("admin", "panel", "viewer", 30, now, error).value_or("");
+		CHECK(text.size() == 47 && text.starts_with("nkt_"), "a token");
+		CHECK(!t.create("admin", "panel", "viewer", 0, now, error), "the same name twice");
+		CHECK(t.create("ann", "panel", "user", 0, now, error).has_value(), "the same name of another account");
+		CHECK(!t.create("admin", "", "viewer", 0, now, error) && !t.create("admin", "a\nb", "viewer", 0, now, error) &&
+		      !t.create("admin", "x", "root", 0, now, error) && !t.create("admin", "x", "user", 4000, now, error), "refused");
+		auto found = t.find(text, now);
+		CHECK(found && found->name == "panel" && found->role == "viewer" && found->expires == now + 30 * 86400, "found by its text");
+		id = found ? found->id : "";
+		std::string other = text;
+		other.back() = other.back() == 'A' ? 'B' : 'A';
+		CHECK(!t.find(other, now) && !t.find(text.substr(0, 46), now) && !t.find("", now) && !t.find(found->hash, now), "another text");
+		CHECK(!t.find(text, now + 30 * 86400) && !t.get(id, now + 30 * 86400), "past its last day");
+		CHECK(t.used(id, "192.0.2.1", now + 5) && !t.used(id, "192.0.2.1", now + 10) && t.used(id, "192.0.2.1", now + 3700), "the use is written hourly");
+		struct stat st{};
+		CHECK(::stat(path.c_str(), &st) == 0 && (st.st_mode & 0777) == 0600, "file mode");
+		std::ifstream in(path);
+		std::string file((std::istreambuf_iterator<char>(in)), {});
+		CHECK(file.find(text) == std::string::npos && file.find(text.substr(4)) == std::string::npos, "the file has no token");
+	}
+	{
+		auth::ApiTokens t(path);
+		CHECK(t.find(text, now).has_value() && t.list().size() == 2, "after a restart");
+		CHECK(t.rename_user("admin", "root") && t.find(text, now)->username == "root", "a renamed account");
+		CHECK(t.remove_user("ann") && t.list().size() == 1, "a deleted account");
+		CHECK(!t.remove("nope", error) && t.remove(id, error) && !t.find(text, now), "deleted");
+	}
+	CHECK(auth::ApiTokens(path).list().empty(), "and after a restart");
+	CHECK(auth::lower_role("admin", "user") == "user" && auth::lower_role("viewer", "admin") == "viewer" && auth::lower_role("admin", "admin") == "admin" &&
+	      auth::lower_role("admin", "x") == "viewer", "the lower role");
+}
+
 } // namespace
 
 int main()
@@ -471,6 +511,7 @@ int main()
 	lockout_tests();
 	request_tests();
 	sign_in_tests(dir);
+	api_token_tests(dir);
 	origin_tests();
 	std::filesystem::remove_all(dir);
 	return finish("auth");

@@ -200,6 +200,7 @@ add_executable(NanoKVM-Server
   src/auth/password.cpp
   src/auth/routes.cpp
   src/auth/session.cpp
+  src/auth/api_tokens.cpp
   src/auth/sign_ins.cpp
   src/auth/store.cpp
   src/auth/totp.cpp

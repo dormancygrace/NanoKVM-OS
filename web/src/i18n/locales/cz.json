@@ -1615,6 +1615,29 @@
         "endOthers": "Odhlásit ostatní",
         "endOthersConfirm": "Ukončit všechna vaše ostatní přihlášení, i ta, která zde nejsou uvedena?",
         "failed": "Přihlášení se nepodařilo ukončit."
+      },
+      "apiTokens": {
+        "title": "Tokeny API",
+        "description": "Pro programy, které používají API bez hesla, například monitorovací panel.",
+        "openapi": "Popis API (OpenAPI)",
+        "create": "Vytvořit token",
+        "name": "Název",
+        "namePlaceholder": "Kde se token používá",
+        "nameRequired": "Zadejte název",
+        "lifetime": "Platnost",
+        "days": "{{days}} dní",
+        "noExpiry": "bez omezení",
+        "expires": "do {{date}}",
+        "expired": "vypršel {{date}}",
+        "unused": "zatím nepoužit",
+        "used": "naposledy použit {{date}} z {{address}}",
+        "deleteConfirm": "Smazat token? Programy, které jej používají, ihned ztratí přístup.",
+        "createdTitle": "Token je připraven",
+        "once": "Zkopírujte token nyní: znovu se nezobrazí.",
+        "saved": "Hotovo",
+        "createFailed": "Token se nepodařilo vytvořit",
+        "deleteFailed": "Token se nepodařilo smazat",
+        "copyFailed": "Token se nepodařilo zkopírovat: označte a zkopírujte jej ručně"
       }
     },
     "security": {

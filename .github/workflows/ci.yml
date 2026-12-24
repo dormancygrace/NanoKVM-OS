@@ -208,6 +208,8 @@ jobs:
         run: python3 scripts/check-upstream.py --inventory > /dev/null
       - name: Every setting is in /etc/nkos
         run: python3 scripts/check-settings-paths.py
+      - name: Shared code names no chip
+        run: python3 scripts/check-chip-names.py
       - name: Python syntax
         run: git ls-files -z '*.py' | xargs -0 python3 -m py_compile
       - name: Generated OLED font is up to date

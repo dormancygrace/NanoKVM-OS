@@ -4,6 +4,9 @@
 //! the KVM disconnects, or the process stops. An open session ends when the
 //! user removes its KVM from the list.
 
+#[cfg(target_os = "macos")]
+mod macos;
+
 use crate::protocol::{self, Fingerprint};
 use std::{
     cell::Cell,
@@ -258,8 +261,10 @@ impl Drop for Dialog {
 
 /// The dialog's title is its question, so the Yes and No buttons of the
 /// Windows message box answer it.
+#[cfg(not(target_os = "macos"))]
 pub const DIALOG_TITLE: &str = "Allow this KVM?";
 
+#[cfg(not(target_os = "macos"))]
 pub fn dialog_text(kvm: &Fingerprint, replaces_another: bool) -> String {
     let warning = if replaces_another {
         "This is not the KVM you allowed before.\n\n"
@@ -277,6 +282,9 @@ pub fn dialog_text(kvm: &Fingerprint, replaces_another: bool) -> String {
 /// The dialog programs to try, in order. Each one exits with success only
 /// when the user approves.
 fn dialog_commands(kvm: &Fingerprint, replaces_another: bool) -> Vec<Command> {
+    #[cfg(target_os = "macos")]
+    return vec![macos::dialog(kvm, replaces_another)];
+    #[cfg(not(target_os = "macos"))]
     let text = &dialog_text(kvm, replaces_another);
     #[cfg(target_os = "linux")]
     {

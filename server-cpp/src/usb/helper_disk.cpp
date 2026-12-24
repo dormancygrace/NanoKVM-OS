@@ -72,6 +72,13 @@ NanoKVM-OS-Agent-Setup-Linux.sh
         sh /mnt/NanoKVM-OS-Agent-Setup-Linux.sh sensors uninstall
         sh /mnt/NanoKVM-OS-Agent-Setup-Linux.sh --help
 
+NanoKVM-OS-Agent-Setup-macOS.command
+    The same for macOS, without temperatures, voltages and fan speeds.
+    Double-click it: it asks in Terminal what to install or remove. From
+    Terminal instead, as the user of the desktop:
+        sh /Volumes/NANOKVM/NanoKVM-OS-Agent-Setup-macOS.command install
+        sh /Volumes/NANOKVM/NanoKVM-OS-Agent-Setup-macOS.command uninstall
+
 NanoKVM-Serial-Console-Setup-Linux.sh
     A login console on the NanoKVM's USB serial port for a Linux computer.
     As root, with this disk mounted on /mnt:
@@ -302,7 +309,7 @@ void Composer::reconcile(bool wanted)
 			log::error("helper disk: remove {}: {}", disk_file, gotext::errno_text(errno));
 		return;
 	}
-	std::string sig = signature({agent, linux_agent, console_script});
+	std::string sig = signature({agent, linux_agent, macos_agent, console_script});
 	struct stat st{};
 	if (::stat(disk_file.c_str(), &st) == 0 && sig == built_from) return;
 	std::string agent_data;
@@ -317,6 +324,7 @@ void Composer::reconcile(bool wanted)
 	if (std::string script; read_file(console_script, script)) files.push_back({"NanoKVM-Serial-Console-Setup-Linux.sh", script});
 	files.push_back({"NanoKVM-OS-Agent-Setup-Windows.exe", agent_data});
 	if (std::string script; read_file(linux_agent, script)) files.push_back({"NanoKVM-OS-Agent-Setup-Linux.sh", script});
+	if (std::string script; read_file(macos_agent, script)) files.push_back({"NanoKVM-OS-Agent-Setup-macOS.command", script});
 	std::string image, error;
 	if (!build(files, image, error)) {
 		log::error("helper disk: {}", error);

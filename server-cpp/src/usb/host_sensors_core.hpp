@@ -128,7 +128,7 @@ void helper_disk_lun(const std::string &lun_file, const std::string &helper_file
 struct StateInputs {
 	std::string mode, serial_port, serial_state;
 	std::vector<std::string> addresses;
-	std::string agent_json, linux_agent_json, agent_version, status_json, view_json;
+	std::string agent_json, linux_agent_json, macos_agent_json, agent_version, status_json, view_json;
 	bool disk_attached = false, disk_stale = false, disk_wanted = false;
 	std::string watchdog_action;
 	long long watchdog_minutes = 0;

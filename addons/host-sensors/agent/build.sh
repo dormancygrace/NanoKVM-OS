@@ -1,8 +1,9 @@
 #!/bin/sh
-# Builds NanoKVM OS Agent for every computer it runs on, into the directory
+# Builds NanoKVM OS Agent for Windows and Linux, into the directory
 # given: nanokvm-agent.exe (Windows x64), nanokvm-agent-linux-x86_64 and
 # nanokvm-agent-linux-aarch64 (static, for any distribution), and the licences
-# of the libraries in them (THIRD-PARTY.txt).
+# of the libraries in them and in the program for macOS (THIRD-PARTY.txt).
+# build-macos.sh builds that one, on a Mac.
 #   build.sh VERSION OUTPUT
 # Needs rustup and, for Windows, the mingw-w64 linker (gcc-mingw-w64-x86-64).
 set -eu
@@ -27,4 +28,4 @@ install -m 0755 target/x86_64-unknown-linux-musl/release/nanokvm-agent "$output/
 install -m 0755 target/aarch64-unknown-linux-musl/release/nanokvm-agent "$output/nanokvm-agent-linux-aarch64"
 install -m 0755 target/x86_64-pc-windows-gnu/release/nanokvm-agent.exe "$output/nanokvm-agent.exe"
 # shellcheck disable=SC2086
-python3 licenses.py "$output/THIRD-PARTY.txt" $targets
+python3 licenses.py "$output/THIRD-PARTY.txt" $targets aarch64-apple-darwin x86_64-apple-darwin

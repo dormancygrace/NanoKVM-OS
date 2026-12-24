@@ -1,30 +1,34 @@
 //! How the agent runs under the operating system. It runs in the desktop
-//! user's session, started by the OS: a systemd user unit on Linux, and a
-//! scheduled task on Windows. The OS owns startup, restart and logs; the KVM
+//! user's session, started by the OS: a systemd user unit on Linux, a
+//! launchd agent on macOS, and a scheduled task on Windows. The OS owns startup, restart and logs; the KVM
 //! owns every access setting. A Linux computer without systemd has no such
 //! service manager, and `keeper` does those jobs there. Task Scheduler does
 //! not start a failed program again, so on Windows the agent's own program
 //! does that job (see `windows::keep`).
 //!
-//! The OS starts the agent with `--run`. On Linux, `--install` registers it
-//! for the user who runs it; on Windows the setup program registers it for
-//! every user.
+//! The OS starts the agent with `--run`. On Linux and macOS, `--install`
+//! registers it for the user who runs it; on Windows the setup program
+//! registers it for every user.
 //!
 //! An agent that is asked to stop ends its session with session.close, so
-//! the KVM drops the session at once. On Linux the service manager asks with
-//! a signal. Windows has no signal for a program without a console;
+//! the KVM drops the session at once. On Linux and macOS the service manager
+//! asks with a signal. Windows has no signal for a program without a console;
 //! `windows` holds what replaces it, and `--stop` asks from the command line.
 
 #[cfg(target_os = "linux")]
 pub mod keeper;
 #[cfg(target_os = "linux")]
 pub mod linux;
+#[cfg(target_os = "macos")]
+mod macos;
 #[cfg(target_os = "linux")]
 mod unit_files;
 #[cfg(windows)]
 pub mod windows;
 
 use crate::{approval::PinStore, protocol::Fingerprint};
+#[cfg(target_os = "macos")]
+use macos as platform;
 use std::{error::Error, ffi::OsString};
 
 #[cfg(not(windows))]
@@ -58,9 +62,9 @@ pub enum Action {
     #[cfg(windows)]
     Stop,
     /// Register and start the service without a message; for installers.
-    #[cfg(target_os = "linux")]
+    #[cfg(unix)]
     Install,
-    #[cfg(target_os = "linux")]
+    #[cfg(unix)]
     Uninstall,
     /// Print the version.
     Version,
@@ -95,9 +99,9 @@ impl Action {
             ["--forget-kvm", kvm] => Ok(Self::ForgetKvm(Fingerprint::parse(kvm)?)),
             #[cfg(windows)]
             ["--approval-dialog", text] => Ok(Self::ApprovalDialog(text.into())),
-            #[cfg(target_os = "linux")]
+            #[cfg(unix)]
             ["--install"] => Ok(Self::Install),
-            #[cfg(target_os = "linux")]
+            #[cfg(unix)]
             ["--uninstall"] => Ok(Self::Uninstall),
             #[cfg(target_os = "linux")]
             [linux::USB_ACCESS_FLAG] => Ok(Self::InstallUsbAccess),
@@ -123,9 +127,9 @@ impl Action {
             }
             #[cfg(windows)]
             Self::Stop => windows::stop_sender(),
-            #[cfg(target_os = "linux")]
+            #[cfg(unix)]
             Self::Install => platform::install(true),
-            #[cfg(target_os = "linux")]
+            #[cfg(unix)]
             Self::Uninstall => platform::install(false),
             Self::ApproveKvm(kvm) => approve_kvm(&kvm),
             Self::ForgetKvm(kvm) => forget_kvm(&kvm),
@@ -190,12 +194,40 @@ fn run(program: &str, args: &[&str]) -> Result<(), String> {
     Ok(())
 }
 
+/// Replaces the program: a file that runs cannot be written to.
+#[cfg(unix)]
+fn copy_program(from: &std::path::Path, to: &std::path::Path) -> Result<(), Box<dyn Error>> {
+    if std::fs::canonicalize(to).is_ok_and(|installed| installed == from) {
+        return Ok(());
+    }
+    std::fs::create_dir_all(to.parent().ok_or("the program has no folder")?)?;
+    let partial = to.with_extension("new");
+    let copied = std::fs::copy(from, &partial)
+        .and_then(|_| {
+            std::fs::set_permissions(
+                &partial,
+                std::os::unix::fs::PermissionsExt::from_mode(0o755),
+            )
+        })
+        .and_then(|()| std::fs::rename(&partial, to));
+    if copied.is_err() {
+        let _ = std::fs::remove_file(&partial);
+    }
+    copied.map_err(|error| format!("could not install {}: {error}", to.display()).into())
+}
+
+/// Writes a file that registers the service, with its folder.
+#[cfg(unix)]
+fn write(file: &std::path::Path, text: &str) -> Result<(), Box<dyn Error>> {
+    std::fs::create_dir_all(file.parent().ok_or("a registration file has no folder")?)?;
+    Ok(std::fs::write(file, text)?)
+}
+
 #[cfg(target_os = "linux")]
 mod platform {
-    use super::{keeper, refuse_root, run, unit_files, Error};
+    use super::{copy_program, keeper, refuse_root, run, unit_files, write, Error};
     use std::{
         fs,
-        os::unix::fs::PermissionsExt,
         path::{Path, PathBuf},
     };
 
@@ -271,22 +303,6 @@ mod platform {
         Ok(program)
     }
 
-    /// Replaces the program: a file that runs cannot be written to.
-    fn copy_program(from: &Path, to: &Path) -> Result<(), Box<dyn Error>> {
-        if fs::canonicalize(to).is_ok_and(|installed| installed == from) {
-            return Ok(());
-        }
-        fs::create_dir_all(to.parent().ok_or("the program has no folder")?)?;
-        let partial = to.with_extension("new");
-        let copied = fs::copy(from, &partial)
-            .and_then(|_| fs::set_permissions(&partial, fs::Permissions::from_mode(0o755)))
-            .and_then(|()| fs::rename(&partial, to));
-        if copied.is_err() {
-            let _ = fs::remove_file(&partial);
-        }
-        copied.map_err(|error| format!("could not install {}: {error}", to.display()).into())
-    }
-
     /// Makes the unit start the program. If systemd does not take the new
     /// unit, the earlier unit file comes back, so the file and systemd
     /// agree about what the unit starts.
@@ -302,11 +318,6 @@ mod platform {
             return Err(error.into());
         }
         Ok(())
-    }
-
-    fn write(file: &Path, text: &str) -> Result<(), Box<dyn Error>> {
-        fs::create_dir_all(file.parent().ok_or("a registration file has no folder")?)?;
-        Ok(fs::write(file, text)?)
     }
 
     fn remove_user_unit(unit: &Path) -> Result<(), Box<dyn Error>> {
@@ -495,10 +506,10 @@ fn start_log_again_if_large() -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(unix)]
 fn start_log_again_if_large() -> Result<(), Box<dyn Error>> {
     let path = log_path()?;
-    // The keeper points the streams at the log. A run
+    // The keeper, or launchd on macOS, points the streams at the log. A run
     // from a terminal keeps the streams it has.
     if stream_is(libc::STDERR_FILENO, &path) {
         let streams = [libc::STDOUT_FILENO, libc::STDERR_FILENO];
@@ -568,7 +579,7 @@ fn point_streams_at(log: &std::path::Path) -> std::io::Result<std::fs::File> {
 }
 
 /// Opens the log and makes it the file behind each of `streams`.
-#[cfg(target_os = "linux")]
+#[cfg(unix)]
 fn point_streams_at(log: &std::path::Path, streams: &[std::os::fd::RawFd]) -> std::io::Result<()> {
     use std::os::fd::AsRawFd;
     let file = std::fs::File::options()
@@ -584,7 +595,7 @@ fn point_streams_at(log: &std::path::Path, streams: &[std::os::fd::RawFd]) -> st
 }
 
 /// Whether `stream` writes to `file`.
-#[cfg(target_os = "linux")]
+#[cfg(unix)]
 fn stream_is(stream: std::os::fd::RawFd, file: &std::path::Path) -> bool {
     use std::os::{fd::FromRawFd, unix::fs::MetadataExt};
     // The stream stays open: this only looks at it.
@@ -607,6 +618,9 @@ fn log_path() -> Result<std::path::PathBuf, Box<dyn Error>> {
 fn log_path() -> Result<std::path::PathBuf, Box<dyn Error>> {
     keeper::log_path()
 }
+
+#[cfg(target_os = "macos")]
+use macos::log_path;
 
 #[cfg(test)]
 mod tests {
@@ -689,15 +703,16 @@ mod tests {
         assert_eq!(action(&["--stop"]), Ok(Action::Stop));
         #[cfg(not(windows))]
         assert_eq!(action(&["--stop"]), Err(USAGE.into()));
-        #[cfg(target_os = "linux")]
+        #[cfg(unix)]
         {
             assert_eq!(action(&["--install"]), Ok(Action::Install));
             assert_eq!(action(&["--uninstall"]), Ok(Action::Uninstall));
-            assert_eq!(
-                action(&[linux::USB_ACCESS_FLAG]),
-                Ok(Action::InstallUsbAccess)
-            );
         }
+        #[cfg(target_os = "linux")]
+        assert_eq!(
+            action(&[linux::USB_ACCESS_FLAG]),
+            Ok(Action::InstallUsbAccess)
+        );
         assert_eq!(action(&["--run", "extra"]), Err(USAGE.into()));
         assert_eq!(action(&["--invalid"]), Err(USAGE.into()));
     }

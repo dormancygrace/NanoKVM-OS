@@ -1,7 +1,0 @@
-#!/usr/bin/env bash
-# The target files the add-ons are compiled and linked with (scripts/addon_llvm.py), in a new output directory: the
-# sdk component of the firmware (soc/sg2002/components.toml).
-set -euo pipefail
-[[ $# == 0 ]] || { echo "Usage: bash soc/sg2002/llvm/sdk" >&2; exit 2; }
-cd "$(dirname "$0")/../../.."
-python3 scripts/components.py soc/sg2002/components.toml build --for sdk "${NK_OUT:?Set NK_OUT to a new output directory}"

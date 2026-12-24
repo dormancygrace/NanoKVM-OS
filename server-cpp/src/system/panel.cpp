@@ -1,7 +1,7 @@
 #include "system/panel.hpp"
 
 #include "auth/password.hpp"
-#include "common/arch.hpp"
+#include "device/soc.hpp"
 #include "common/log.hpp"
 #include "common/loop.hpp"
 #include "config/config.hpp"
@@ -28,7 +28,7 @@ namespace nkos::system::panel {
 
 namespace {
 
-constexpr bool lcd = std::string_view(alpine_arch) == "aarch64";
+constexpr bool lcd = soc::chip.system.lcd_panel;
 constexpr const char *socket_path = "/run/nanokvm/panel.sock";
 constexpr const char *code_file = "/etc/kvm/lcd_code";
 constexpr int wrong_codes_allowed = 3;

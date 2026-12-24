@@ -192,19 +192,21 @@ def again(device):
 
 
 def busy(device, healthy):
-    """An update holds the package lock: "boot" changes nothing until it is over."""
     device.reset()
-    assert device.run('stage')[0] == 0 and device.restart() == 'new'
-    device.run('confirm')
+    assert device.run('stage')[0] == 0 and device.restart() == 'new' and device.run('confirm')[0] == 0
     if not healthy:
         (device.t / 'healthy').unlink()
-    with ThreadPoolExecutor(1) as pool:
-        with open(device.t / 'run/lock', 'w') as lock:
-            fcntl.flock(lock, fcntl.LOCK_EX)
-            boot = pool.submit(device.run, 'boot')
-            assert not wait([boot], 2).done and device.system('A') == 'old'
-        assert boot.result()[0] == 0
-    assert device.system('A') == ('new' if healthy else 'old') and (device.t / 'reboot').exists() != healthy
+    with ThreadPoolExecutor(1) as pool, (device.t / 'run/lock').open('w') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        boot = pool.submit(device.run, 'boot')
+        # Synchronize on the kernel's waiter for this file.
+        st = os.fstat(lock.fileno())
+        key = f' {os.major(st.st_dev):02x}:{os.minor(st.st_dev):02x}:{st.st_ino} '
+        while not boot.done() and not any('-> FLOCK' in row and key in row for row in Path('/proc/locks').read_text().splitlines()):
+            wait([boot], 0.02)
+        assert not boot.done() and device.system('A') == 'old' and not (device.t / 'reboot').exists()
+    assert boot.result()[0] == 0 and device.system('A') == ('new' if healthy else 'old')
+    assert (device.t / 'reboot').exists() != healthy
 
 
 def cut_power(name, carrier, cuts):

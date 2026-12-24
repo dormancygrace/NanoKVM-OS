@@ -186,9 +186,10 @@ case ${1:-} in
     stage | boot)
         # No update while "boot" decides, copies or restarts, and the other way
         # round. An update holds this lock when its trigger asks for the one below.
-        if [ "$1" = boot ] && mkdir -p "${lock%/*}" && touch "$lock"; then
+        if [ "$1" = boot ]; then
+            mkdir -p "${lock%/*}" || fail "Cannot create the update lock directory."
             exec 8>> "$lock"
-            flock 8
+            flock 8 || fail "Cannot take the update lock."
         fi
         # A trial holds the lock for up to five minutes.
         exec 9> "$nkos/update.lock"

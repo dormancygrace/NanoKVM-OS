@@ -27,7 +27,7 @@ portable-pty = "0.9.0"
 # user approves the key's SHA-256 fingerprint.
 ed25519-dalek = "3"
 sha2 = "0.11"
-getrandom = { version = "0.3", features = ["std"] }
+getrandom = { version = "0.4", features = ["std"] }
 
 [target.'cfg(windows)'.dependencies]
 winapi = { version = "0.3", features = ["accctrl", "aclapi", "errhandlingapi", "fileapi", "handleapi", "jobapi2", "libloaderapi", "namedpipeapi", "processenv", "processthreadsapi", "sddl", "securitybaseapi", "synchapi", "winbase", "winerror", "winuser"] }

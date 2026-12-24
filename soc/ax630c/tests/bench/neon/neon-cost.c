@@ -14,7 +14,6 @@ static double run(int i, long n)
 		*(void **)(buf + 4096) = buf + 4096;
 		double t = now();
 		loops[i].run(n, buf, buf + 4096, 3, 0, buf + 24, buf + 56);
-		asm volatile("" ::: "v8", "v9", "v10", "v11", "v12", "v13", "v14", "v15", "cc", "memory");	// the loops use them
 		t = now() - t;
 		if (t < best) best = t;
 	}

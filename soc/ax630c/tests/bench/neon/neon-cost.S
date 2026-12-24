@@ -3,6 +3,11 @@
 	.balign 64
 	.globl loop0
 loop0:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	add x4,x4,x3
 	add x4,x4,x3
@@ -70,10 +75,20 @@ loop0:
 	add x4,x4,x3
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop1
 loop1:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	add v0.8b,v0.8b,v9.8b
 	add v0.8b,v0.8b,v9.8b
@@ -141,10 +156,20 @@ loop1:
 	add v0.8b,v0.8b,v9.8b
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop2
 loop2:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	add v0.8b,v8.8b,v9.8b
 	add v1.8b,v8.8b,v9.8b
@@ -212,10 +237,20 @@ loop2:
 	add v23.8b,v8.8b,v9.8b
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop3
 loop3:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	add v0.16b,v0.16b,v9.16b
 	add v0.16b,v0.16b,v9.16b
@@ -283,10 +318,20 @@ loop3:
 	add v0.16b,v0.16b,v9.16b
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop4
 loop4:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	add v0.16b,v8.16b,v9.16b
 	add v1.16b,v8.16b,v9.16b
@@ -354,10 +399,20 @@ loop4:
 	add v23.16b,v8.16b,v9.16b
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop5
 loop5:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	add v0.4s,v0.4s,v9.4s
 	add v0.4s,v0.4s,v9.4s
@@ -425,10 +480,20 @@ loop5:
 	add v0.4s,v0.4s,v9.4s
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop6
 loop6:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	add v0.4s,v8.4s,v9.4s
 	add v1.4s,v8.4s,v9.4s
@@ -496,10 +561,20 @@ loop6:
 	add v23.4s,v8.4s,v9.4s
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop7
 loop7:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	add v0.2d,v0.2d,v9.2d
 	add v0.2d,v0.2d,v9.2d
@@ -567,10 +642,20 @@ loop7:
 	add v0.2d,v0.2d,v9.2d
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop8
 loop8:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	add v0.2d,v8.2d,v9.2d
 	add v1.2d,v8.2d,v9.2d
@@ -638,10 +723,20 @@ loop8:
 	add v23.2d,v8.2d,v9.2d
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop9
 loop9:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	orr v0.16b,v0.16b,v9.16b
 	orr v0.16b,v0.16b,v9.16b
@@ -709,10 +804,20 @@ loop9:
 	orr v0.16b,v0.16b,v9.16b
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop10
 loop10:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	orr v0.16b,v8.16b,v9.16b
 	orr v1.16b,v8.16b,v9.16b
@@ -780,10 +885,20 @@ loop10:
 	orr v23.16b,v8.16b,v9.16b
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop11
 loop11:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	eor v0.16b,v0.16b,v9.16b
 	eor v0.16b,v0.16b,v9.16b
@@ -851,10 +966,20 @@ loop11:
 	eor v0.16b,v0.16b,v9.16b
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop12
 loop12:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	eor v0.16b,v8.16b,v9.16b
 	eor v1.16b,v8.16b,v9.16b
@@ -922,10 +1047,20 @@ loop12:
 	eor v23.16b,v8.16b,v9.16b
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop13
 loop13:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	bic v0.16b,v0.16b,v9.16b
 	bic v0.16b,v0.16b,v9.16b
@@ -993,10 +1128,20 @@ loop13:
 	bic v0.16b,v0.16b,v9.16b
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop14
 loop14:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	bic v0.16b,v8.16b,v9.16b
 	bic v1.16b,v8.16b,v9.16b
@@ -1064,10 +1209,20 @@ loop14:
 	bic v23.16b,v8.16b,v9.16b
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop15
 loop15:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	uqadd v0.16b,v0.16b,v9.16b
 	uqadd v0.16b,v0.16b,v9.16b
@@ -1135,10 +1290,20 @@ loop15:
 	uqadd v0.16b,v0.16b,v9.16b
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop16
 loop16:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	uqadd v0.16b,v8.16b,v9.16b
 	uqadd v1.16b,v8.16b,v9.16b
@@ -1206,10 +1371,20 @@ loop16:
 	uqadd v23.16b,v8.16b,v9.16b
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop17
 loop17:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	sqsub v0.16b,v0.16b,v9.16b
 	sqsub v0.16b,v0.16b,v9.16b
@@ -1277,10 +1452,20 @@ loop17:
 	sqsub v0.16b,v0.16b,v9.16b
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop18
 loop18:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	sqsub v0.16b,v8.16b,v9.16b
 	sqsub v1.16b,v8.16b,v9.16b
@@ -1348,10 +1533,20 @@ loop18:
 	sqsub v23.16b,v8.16b,v9.16b
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop19
 loop19:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	uhadd v0.16b,v0.16b,v9.16b
 	uhadd v0.16b,v0.16b,v9.16b
@@ -1419,10 +1614,20 @@ loop19:
 	uhadd v0.16b,v0.16b,v9.16b
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop20
 loop20:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	uhadd v0.16b,v8.16b,v9.16b
 	uhadd v1.16b,v8.16b,v9.16b
@@ -1490,10 +1695,20 @@ loop20:
 	uhadd v23.16b,v8.16b,v9.16b
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop21
 loop21:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	urhadd v0.16b,v0.16b,v9.16b
 	urhadd v0.16b,v0.16b,v9.16b
@@ -1561,10 +1776,20 @@ loop21:
 	urhadd v0.16b,v0.16b,v9.16b
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop22
 loop22:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	urhadd v0.16b,v8.16b,v9.16b
 	urhadd v1.16b,v8.16b,v9.16b
@@ -1632,10 +1857,20 @@ loop22:
 	urhadd v23.16b,v8.16b,v9.16b
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop23
 loop23:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	uabd v0.16b,v0.16b,v9.16b
 	uabd v0.16b,v0.16b,v9.16b
@@ -1703,10 +1938,20 @@ loop23:
 	uabd v0.16b,v0.16b,v9.16b
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop24
 loop24:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	uabd v0.16b,v8.16b,v9.16b
 	uabd v1.16b,v8.16b,v9.16b
@@ -1774,10 +2019,20 @@ loop24:
 	uabd v23.16b,v8.16b,v9.16b
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop25
 loop25:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	cmeq v0.16b,v0.16b,v9.16b
 	cmeq v0.16b,v0.16b,v9.16b
@@ -1845,10 +2100,20 @@ loop25:
 	cmeq v0.16b,v0.16b,v9.16b
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop26
 loop26:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	cmeq v0.16b,v8.16b,v9.16b
 	cmeq v1.16b,v8.16b,v9.16b
@@ -1916,10 +2181,20 @@ loop26:
 	cmeq v23.16b,v8.16b,v9.16b
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop27
 loop27:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	cmhi v0.16b,v0.16b,v9.16b
 	cmhi v0.16b,v0.16b,v9.16b
@@ -1987,10 +2262,20 @@ loop27:
 	cmhi v0.16b,v0.16b,v9.16b
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop28
 loop28:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	cmhi v0.16b,v8.16b,v9.16b
 	cmhi v1.16b,v8.16b,v9.16b
@@ -2058,10 +2343,20 @@ loop28:
 	cmhi v23.16b,v8.16b,v9.16b
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop29
 loop29:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	cmgt v0.16b,v0.16b,v9.16b
 	cmgt v0.16b,v0.16b,v9.16b
@@ -2129,10 +2424,20 @@ loop29:
 	cmgt v0.16b,v0.16b,v9.16b
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop30
 loop30:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	cmgt v0.16b,v8.16b,v9.16b
 	cmgt v1.16b,v8.16b,v9.16b
@@ -2200,10 +2505,20 @@ loop30:
 	cmgt v23.16b,v8.16b,v9.16b
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop31
 loop31:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	smax v0.16b,v0.16b,v9.16b
 	smax v0.16b,v0.16b,v9.16b
@@ -2271,10 +2586,20 @@ loop31:
 	smax v0.16b,v0.16b,v9.16b
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop32
 loop32:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	smax v0.16b,v8.16b,v9.16b
 	smax v1.16b,v8.16b,v9.16b
@@ -2342,10 +2667,20 @@ loop32:
 	smax v23.16b,v8.16b,v9.16b
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop33
 loop33:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	umin v0.16b,v0.16b,v9.16b
 	umin v0.16b,v0.16b,v9.16b
@@ -2413,10 +2748,20 @@ loop33:
 	umin v0.16b,v0.16b,v9.16b
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop34
 loop34:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	umin v0.16b,v8.16b,v9.16b
 	umin v1.16b,v8.16b,v9.16b
@@ -2484,10 +2829,20 @@ loop34:
 	umin v23.16b,v8.16b,v9.16b
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop35
 loop35:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	addp v0.16b,v0.16b,v9.16b
 	addp v0.16b,v0.16b,v9.16b
@@ -2555,10 +2910,20 @@ loop35:
 	addp v0.16b,v0.16b,v9.16b
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop36
 loop36:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	addp v0.16b,v8.16b,v9.16b
 	addp v1.16b,v8.16b,v9.16b
@@ -2626,10 +2991,20 @@ loop36:
 	addp v23.16b,v8.16b,v9.16b
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop37
 loop37:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	umaxp v0.16b,v0.16b,v9.16b
 	umaxp v0.16b,v0.16b,v9.16b
@@ -2697,10 +3072,20 @@ loop37:
 	umaxp v0.16b,v0.16b,v9.16b
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop38
 loop38:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	umaxp v0.16b,v8.16b,v9.16b
 	umaxp v1.16b,v8.16b,v9.16b
@@ -2768,10 +3153,20 @@ loop38:
 	umaxp v23.16b,v8.16b,v9.16b
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop39
 loop39:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	ushl v0.16b,v0.16b,v9.16b
 	ushl v0.16b,v0.16b,v9.16b
@@ -2839,10 +3234,20 @@ loop39:
 	ushl v0.16b,v0.16b,v9.16b
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop40
 loop40:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	ushl v0.16b,v8.16b,v9.16b
 	ushl v1.16b,v8.16b,v9.16b
@@ -2910,10 +3315,20 @@ loop40:
 	ushl v23.16b,v8.16b,v9.16b
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop41
 loop41:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	sshl v0.16b,v0.16b,v9.16b
 	sshl v0.16b,v0.16b,v9.16b
@@ -2981,10 +3396,20 @@ loop41:
 	sshl v0.16b,v0.16b,v9.16b
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop42
 loop42:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	sshl v0.16b,v8.16b,v9.16b
 	sshl v1.16b,v8.16b,v9.16b
@@ -3052,10 +3477,20 @@ loop42:
 	sshl v23.16b,v8.16b,v9.16b
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop43
 loop43:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	uqshl v0.16b,v0.16b,v9.16b
 	uqshl v0.16b,v0.16b,v9.16b
@@ -3123,10 +3558,20 @@ loop43:
 	uqshl v0.16b,v0.16b,v9.16b
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop44
 loop44:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	uqshl v0.16b,v8.16b,v9.16b
 	uqshl v1.16b,v8.16b,v9.16b
@@ -3194,10 +3639,20 @@ loop44:
 	uqshl v23.16b,v8.16b,v9.16b
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop45
 loop45:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	cmtst v0.16b,v0.16b,v9.16b
 	cmtst v0.16b,v0.16b,v9.16b
@@ -3265,10 +3720,20 @@ loop45:
 	cmtst v0.16b,v0.16b,v9.16b
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop46
 loop46:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	cmtst v0.16b,v8.16b,v9.16b
 	cmtst v1.16b,v8.16b,v9.16b
@@ -3336,10 +3801,20 @@ loop46:
 	cmtst v23.16b,v8.16b,v9.16b
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop47
 loop47:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	eor v0.8b,v0.8b,v9.8b
 	eor v0.8b,v0.8b,v9.8b
@@ -3407,10 +3882,20 @@ loop47:
 	eor v0.8b,v0.8b,v9.8b
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop48
 loop48:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	eor v0.8b,v8.8b,v9.8b
 	eor v1.8b,v8.8b,v9.8b
@@ -3478,10 +3963,20 @@ loop48:
 	eor v23.8b,v8.8b,v9.8b
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop49
 loop49:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	uabd v0.8b,v0.8b,v9.8b
 	uabd v0.8b,v0.8b,v9.8b
@@ -3549,10 +4044,20 @@ loop49:
 	uabd v0.8b,v0.8b,v9.8b
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop50
 loop50:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	uabd v0.8b,v8.8b,v9.8b
 	uabd v1.8b,v8.8b,v9.8b
@@ -3620,10 +4125,20 @@ loop50:
 	uabd v23.8b,v8.8b,v9.8b
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop51
 loop51:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	urhadd v0.8b,v0.8b,v9.8b
 	urhadd v0.8b,v0.8b,v9.8b
@@ -3691,10 +4206,20 @@ loop51:
 	urhadd v0.8b,v0.8b,v9.8b
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop52
 loop52:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	urhadd v0.8b,v8.8b,v9.8b
 	urhadd v1.8b,v8.8b,v9.8b
@@ -3762,10 +4287,20 @@ loop52:
 	urhadd v23.8b,v8.8b,v9.8b
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop53
 loop53:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	sub v0.8h,v0.8h,v9.8h
 	sub v0.8h,v0.8h,v9.8h
@@ -3833,10 +4368,20 @@ loop53:
 	sub v0.8h,v0.8h,v9.8h
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop54
 loop54:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	sub v0.8h,v8.8h,v9.8h
 	sub v1.8h,v8.8h,v9.8h
@@ -3904,10 +4449,20 @@ loop54:
 	sub v23.8h,v8.8h,v9.8h
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop55
 loop55:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	mvn v0.16b,v0.16b
 	mvn v0.16b,v0.16b
@@ -3975,10 +4530,20 @@ loop55:
 	mvn v0.16b,v0.16b
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop56
 loop56:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	mvn v0.16b,v8.16b
 	mvn v1.16b,v8.16b
@@ -4046,10 +4611,20 @@ loop56:
 	mvn v23.16b,v8.16b
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop57
 loop57:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	neg v0.16b,v0.16b
 	neg v0.16b,v0.16b
@@ -4117,10 +4692,20 @@ loop57:
 	neg v0.16b,v0.16b
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop58
 loop58:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	neg v0.16b,v8.16b
 	neg v1.16b,v8.16b
@@ -4188,10 +4773,20 @@ loop58:
 	neg v23.16b,v8.16b
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop59
 loop59:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	abs v0.16b,v0.16b
 	abs v0.16b,v0.16b
@@ -4259,10 +4854,20 @@ loop59:
 	abs v0.16b,v0.16b
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop60
 loop60:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	abs v0.16b,v8.16b
 	abs v1.16b,v8.16b
@@ -4330,10 +4935,20 @@ loop60:
 	abs v23.16b,v8.16b
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop61
 loop61:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	cnt v0.16b,v0.16b
 	cnt v0.16b,v0.16b
@@ -4401,10 +5016,20 @@ loop61:
 	cnt v0.16b,v0.16b
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop62
 loop62:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	cnt v0.16b,v8.16b
 	cnt v1.16b,v8.16b
@@ -4472,10 +5097,20 @@ loop62:
 	cnt v23.16b,v8.16b
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop63
 loop63:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	rev64 v0.16b,v0.16b
 	rev64 v0.16b,v0.16b
@@ -4543,10 +5178,20 @@ loop63:
 	rev64 v0.16b,v0.16b
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop64
 loop64:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	rev64 v0.16b,v8.16b
 	rev64 v1.16b,v8.16b
@@ -4614,10 +5259,20 @@ loop64:
 	rev64 v23.16b,v8.16b
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop65
 loop65:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	rev32 v0.16b,v0.16b
 	rev32 v0.16b,v0.16b
@@ -4685,10 +5340,20 @@ loop65:
 	rev32 v0.16b,v0.16b
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop66
 loop66:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	rev32 v0.16b,v8.16b
 	rev32 v1.16b,v8.16b
@@ -4756,10 +5421,20 @@ loop66:
 	rev32 v23.16b,v8.16b
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop67
 loop67:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	mov v0.16b,v0.16b
 	mov v0.16b,v0.16b
@@ -4827,10 +5502,20 @@ loop67:
 	mov v0.16b,v0.16b
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop68
 loop68:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	mov v0.16b,v8.16b
 	mov v1.16b,v8.16b
@@ -4898,10 +5583,20 @@ loop68:
 	mov v23.16b,v8.16b
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop69
 loop69:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	cmeq v0.16b,v0.16b,#0
 	cmeq v0.16b,v0.16b,#0
@@ -4969,10 +5664,20 @@ loop69:
 	cmeq v0.16b,v0.16b,#0
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop70
 loop70:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	cmeq v0.16b,v8.16b,#0
 	cmeq v1.16b,v8.16b,#0
@@ -5040,10 +5745,20 @@ loop70:
 	cmeq v23.16b,v8.16b,#0
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop71
 loop71:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	uaddlp v0.8h,v0.16b
 	uaddlp v0.8h,v0.16b
@@ -5111,10 +5826,20 @@ loop71:
 	uaddlp v0.8h,v0.16b
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop72
 loop72:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	uaddlp v0.8h,v8.16b
 	uaddlp v1.8h,v8.16b
@@ -5182,10 +5907,20 @@ loop72:
 	uaddlp v23.8h,v8.16b
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop73
 loop73:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	addv b0,v0.16b
 	addv b0,v0.16b
@@ -5253,10 +5988,20 @@ loop73:
 	addv b0,v0.16b
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop74
 loop74:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	addv b0,v8.16b
 	addv b1,v8.16b
@@ -5324,10 +6069,20 @@ loop74:
 	addv b23,v8.16b
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop75
 loop75:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	uaddlv h0,v0.16b
 	uaddlv h0,v0.16b
@@ -5395,10 +6150,20 @@ loop75:
 	uaddlv h0,v0.16b
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop76
 loop76:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	uaddlv h0,v8.16b
 	uaddlv h1,v8.16b
@@ -5466,10 +6231,20 @@ loop76:
 	uaddlv h23,v8.16b
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop77
 loop77:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	umaxv b0,v0.16b
 	umaxv b0,v0.16b
@@ -5537,10 +6312,20 @@ loop77:
 	umaxv b0,v0.16b
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop78
 loop78:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	umaxv b0,v8.16b
 	umaxv b1,v8.16b
@@ -5608,10 +6393,20 @@ loop78:
 	umaxv b23,v8.16b
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop79
 loop79:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	addv s0,v0.4s
 	addv s0,v0.4s
@@ -5679,10 +6474,20 @@ loop79:
 	addv s0,v0.4s
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop80
 loop80:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	addv s0,v8.4s
 	addv s1,v8.4s
@@ -5750,10 +6555,20 @@ loop80:
 	addv s23,v8.4s
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop81
 loop81:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	addv h0,v0.8h
 	addv h0,v0.8h
@@ -5821,10 +6636,20 @@ loop81:
 	addv h0,v0.8h
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop82
 loop82:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	addv h0,v8.8h
 	addv h1,v8.8h
@@ -5892,10 +6717,20 @@ loop82:
 	addv h23,v8.8h
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop83
 loop83:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	dup v0.16b,v0.b[0]
 	dup v0.16b,v0.b[0]
@@ -5963,10 +6798,20 @@ loop83:
 	dup v0.16b,v0.b[0]
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop84
 loop84:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	dup v0.16b,v8.b[0]
 	dup v1.16b,v8.b[0]
@@ -6034,10 +6879,20 @@ loop84:
 	dup v23.16b,v8.b[0]
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop85
 loop85:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	dup v0.4s,v0.s[1]
 	dup v0.4s,v0.s[1]
@@ -6105,10 +6960,20 @@ loop85:
 	dup v0.4s,v0.s[1]
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop86
 loop86:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	dup v0.4s,v8.s[1]
 	dup v1.4s,v8.s[1]
@@ -6176,10 +7041,20 @@ loop86:
 	dup v23.4s,v8.s[1]
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop87
 loop87:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	bsl v0.16b,v8.16b,v9.16b
 	bsl v0.16b,v8.16b,v9.16b
@@ -6247,10 +7122,20 @@ loop87:
 	bsl v0.16b,v8.16b,v9.16b
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop88
 loop88:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	bsl v0.16b,v0.16b,v9.16b
 	bsl v0.16b,v0.16b,v9.16b
@@ -6318,10 +7203,20 @@ loop88:
 	bsl v0.16b,v0.16b,v9.16b
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop89
 loop89:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	bsl v0.16b,v8.16b,v0.16b
 	bsl v0.16b,v8.16b,v0.16b
@@ -6389,10 +7284,20 @@ loop89:
 	bsl v0.16b,v8.16b,v0.16b
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop90
 loop90:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	bsl v0.16b,v8.16b,v9.16b
 	bsl v1.16b,v8.16b,v9.16b
@@ -6460,10 +7365,20 @@ loop90:
 	bsl v23.16b,v8.16b,v9.16b
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop91
 loop91:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	bit v0.16b,v8.16b,v9.16b
 	bit v0.16b,v8.16b,v9.16b
@@ -6531,10 +7446,20 @@ loop91:
 	bit v0.16b,v8.16b,v9.16b
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop92
 loop92:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	bit v0.16b,v0.16b,v9.16b
 	bit v0.16b,v0.16b,v9.16b
@@ -6602,10 +7527,20 @@ loop92:
 	bit v0.16b,v0.16b,v9.16b
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop93
 loop93:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	bit v0.16b,v8.16b,v0.16b
 	bit v0.16b,v8.16b,v0.16b
@@ -6673,10 +7608,20 @@ loop93:
 	bit v0.16b,v8.16b,v0.16b
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop94
 loop94:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	bit v0.16b,v8.16b,v9.16b
 	bit v1.16b,v8.16b,v9.16b
@@ -6744,10 +7689,20 @@ loop94:
 	bit v23.16b,v8.16b,v9.16b
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop95
 loop95:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	bif v0.16b,v8.16b,v9.16b
 	bif v0.16b,v8.16b,v9.16b
@@ -6815,10 +7770,20 @@ loop95:
 	bif v0.16b,v8.16b,v9.16b
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop96
 loop96:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	bif v0.16b,v0.16b,v9.16b
 	bif v0.16b,v0.16b,v9.16b
@@ -6886,10 +7851,20 @@ loop96:
 	bif v0.16b,v0.16b,v9.16b
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop97
 loop97:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	bif v0.16b,v8.16b,v0.16b
 	bif v0.16b,v8.16b,v0.16b
@@ -6957,10 +7932,20 @@ loop97:
 	bif v0.16b,v8.16b,v0.16b
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop98
 loop98:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	bif v0.16b,v8.16b,v9.16b
 	bif v1.16b,v8.16b,v9.16b
@@ -7028,10 +8013,20 @@ loop98:
 	bif v23.16b,v8.16b,v9.16b
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop99
 loop99:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	shl v0.4s,v0.4s,#7
 	shl v0.4s,v0.4s,#7
@@ -7099,10 +8094,20 @@ loop99:
 	shl v0.4s,v0.4s,#7
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop100
 loop100:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	shl v0.4s,v8.4s,#7
 	shl v1.4s,v8.4s,#7
@@ -7170,10 +8175,20 @@ loop100:
 	shl v23.4s,v8.4s,#7
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop101
 loop101:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	ushr v0.4s,v0.4s,#7
 	ushr v0.4s,v0.4s,#7
@@ -7241,10 +8256,20 @@ loop101:
 	ushr v0.4s,v0.4s,#7
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop102
 loop102:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	ushr v0.4s,v8.4s,#7
 	ushr v1.4s,v8.4s,#7
@@ -7312,10 +8337,20 @@ loop102:
 	ushr v23.4s,v8.4s,#7
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop103
 loop103:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	sshr v0.8h,v0.8h,#3
 	sshr v0.8h,v0.8h,#3
@@ -7383,10 +8418,20 @@ loop103:
 	sshr v0.8h,v0.8h,#3
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop104
 loop104:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	sshr v0.8h,v8.8h,#3
 	sshr v1.8h,v8.8h,#3
@@ -7454,10 +8499,20 @@ loop104:
 	sshr v23.8h,v8.8h,#3
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop105
 loop105:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	urshr v0.8h,v0.8h,#3
 	urshr v0.8h,v0.8h,#3
@@ -7525,10 +8580,20 @@ loop105:
 	urshr v0.8h,v0.8h,#3
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop106
 loop106:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	urshr v0.8h,v8.8h,#3
 	urshr v1.8h,v8.8h,#3
@@ -7596,10 +8661,20 @@ loop106:
 	urshr v23.8h,v8.8h,#3
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop107
 loop107:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	ushr v0.2d,v0.2d,#7
 	ushr v0.2d,v0.2d,#7
@@ -7667,10 +8742,20 @@ loop107:
 	ushr v0.2d,v0.2d,#7
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop108
 loop108:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	ushr v0.2d,v8.2d,#7
 	ushr v1.2d,v8.2d,#7
@@ -7738,10 +8823,20 @@ loop108:
 	ushr v23.2d,v8.2d,#7
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop109
 loop109:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	shl v0.8b,v0.8b,#1
 	shl v0.8b,v0.8b,#1
@@ -7809,10 +8904,20 @@ loop109:
 	shl v0.8b,v0.8b,#1
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop110
 loop110:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	shl v0.8b,v8.8b,#1
 	shl v1.8b,v8.8b,#1
@@ -7880,10 +8985,20 @@ loop110:
 	shl v23.8b,v8.8b,#1
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop111
 loop111:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	shrn v0.8b,v0.8h,#4
 	shrn v0.8b,v0.8h,#4
@@ -7951,10 +9066,20 @@ loop111:
 	shrn v0.8b,v0.8h,#4
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop112
 loop112:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	shrn v0.8b,v8.8h,#4
 	shrn v1.8b,v8.8h,#4
@@ -8022,10 +9147,20 @@ loop112:
 	shrn v23.8b,v8.8h,#4
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop113
 loop113:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	rshrn v0.8b,v0.8h,#4
 	rshrn v0.8b,v0.8h,#4
@@ -8093,10 +9228,20 @@ loop113:
 	rshrn v0.8b,v0.8h,#4
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop114
 loop114:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	rshrn v0.8b,v8.8h,#4
 	rshrn v1.8b,v8.8h,#4
@@ -8164,10 +9309,20 @@ loop114:
 	rshrn v23.8b,v8.8h,#4
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop115
 loop115:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	sqrshrun v0.8b,v0.8h,#4
 	sqrshrun v0.8b,v0.8h,#4
@@ -8235,10 +9390,20 @@ loop115:
 	sqrshrun v0.8b,v0.8h,#4
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop116
 loop116:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	sqrshrun v0.8b,v8.8h,#4
 	sqrshrun v1.8b,v8.8h,#4
@@ -8306,10 +9471,20 @@ loop116:
 	sqrshrun v23.8b,v8.8h,#4
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop117
 loop117:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	xtn v0.8b,v0.8h
 	xtn v0.8b,v0.8h
@@ -8377,10 +9552,20 @@ loop117:
 	xtn v0.8b,v0.8h
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop118
 loop118:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	xtn v0.8b,v8.8h
 	xtn v1.8b,v8.8h
@@ -8448,10 +9633,20 @@ loop118:
 	xtn v23.8b,v8.8h
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop119
 loop119:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	xtn2 v0.16b,v0.8h
 	xtn2 v0.16b,v0.8h
@@ -8519,10 +9714,20 @@ loop119:
 	xtn2 v0.16b,v0.8h
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop120
 loop120:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	xtn2 v0.16b,v8.8h
 	xtn2 v1.16b,v8.8h
@@ -8590,10 +9795,20 @@ loop120:
 	xtn2 v23.16b,v8.8h
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop121
 loop121:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	sqxtun v0.8b,v0.8h
 	sqxtun v0.8b,v0.8h
@@ -8661,10 +9876,20 @@ loop121:
 	sqxtun v0.8b,v0.8h
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop122
 loop122:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	sqxtun v0.8b,v8.8h
 	sqxtun v1.8b,v8.8h
@@ -8732,10 +9957,20 @@ loop122:
 	sqxtun v23.8b,v8.8h
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop123
 loop123:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	uqxtn v0.8b,v0.8h
 	uqxtn v0.8b,v0.8h
@@ -8803,10 +10038,20 @@ loop123:
 	uqxtn v0.8b,v0.8h
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop124
 loop124:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	uqxtn v0.8b,v8.8h
 	uqxtn v1.8b,v8.8h
@@ -8874,10 +10119,20 @@ loop124:
 	uqxtn v23.8b,v8.8h
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop125
 loop125:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	ushll v0.8h,v0.8b,#0
 	ushll v0.8h,v0.8b,#0
@@ -8945,10 +10200,20 @@ loop125:
 	ushll v0.8h,v0.8b,#0
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop126
 loop126:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	ushll v0.8h,v8.8b,#0
 	ushll v1.8h,v8.8b,#0
@@ -9016,10 +10281,20 @@ loop126:
 	ushll v23.8h,v8.8b,#0
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop127
 loop127:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	ushll2 v0.8h,v0.16b,#0
 	ushll2 v0.8h,v0.16b,#0
@@ -9087,10 +10362,20 @@ loop127:
 	ushll2 v0.8h,v0.16b,#0
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop128
 loop128:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	ushll2 v0.8h,v8.16b,#0
 	ushll2 v1.8h,v8.16b,#0
@@ -9158,10 +10443,20 @@ loop128:
 	ushll2 v23.8h,v8.16b,#0
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop129
 loop129:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	sshll v0.4s,v0.4h,#3
 	sshll v0.4s,v0.4h,#3
@@ -9229,10 +10524,20 @@ loop129:
 	sshll v0.4s,v0.4h,#3
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop130
 loop130:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	sshll v0.4s,v8.4h,#3
 	sshll v1.4s,v8.4h,#3
@@ -9300,10 +10605,20 @@ loop130:
 	sshll v23.4s,v8.4h,#3
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop131
 loop131:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	usra v0.4s,v8.4s,#7
 	usra v0.4s,v8.4s,#7
@@ -9371,10 +10686,20 @@ loop131:
 	usra v0.4s,v8.4s,#7
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop132
 loop132:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	usra v0.4s,v0.4s,#7
 	usra v0.4s,v0.4s,#7
@@ -9442,10 +10767,20 @@ loop132:
 	usra v0.4s,v0.4s,#7
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop133
 loop133:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	usra v0.4s,v8.4s,#7
 	usra v1.4s,v8.4s,#7
@@ -9513,10 +10848,20 @@ loop133:
 	usra v23.4s,v8.4s,#7
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop134
 loop134:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	sri v0.4s,v8.4s,#7
 	sri v0.4s,v8.4s,#7
@@ -9584,10 +10929,20 @@ loop134:
 	sri v0.4s,v8.4s,#7
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop135
 loop135:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	sri v0.4s,v0.4s,#7
 	sri v0.4s,v0.4s,#7
@@ -9655,10 +11010,20 @@ loop135:
 	sri v0.4s,v0.4s,#7
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop136
 loop136:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	sri v0.4s,v8.4s,#7
 	sri v1.4s,v8.4s,#7
@@ -9726,10 +11091,20 @@ loop136:
 	sri v23.4s,v8.4s,#7
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop137
 loop137:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	sli v0.4s,v8.4s,#7
 	sli v0.4s,v8.4s,#7
@@ -9797,10 +11172,20 @@ loop137:
 	sli v0.4s,v8.4s,#7
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop138
 loop138:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	sli v0.4s,v0.4s,#7
 	sli v0.4s,v0.4s,#7
@@ -9868,10 +11253,20 @@ loop138:
 	sli v0.4s,v0.4s,#7
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop139
 loop139:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	sli v0.4s,v8.4s,#7
 	sli v1.4s,v8.4s,#7
@@ -9939,10 +11334,20 @@ loop139:
 	sli v23.4s,v8.4s,#7
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop140
 loop140:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	ursra v0.8h,v8.8h,#3
 	ursra v0.8h,v8.8h,#3
@@ -10010,10 +11415,20 @@ loop140:
 	ursra v0.8h,v8.8h,#3
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop141
 loop141:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	ursra v0.8h,v0.8h,#3
 	ursra v0.8h,v0.8h,#3
@@ -10081,10 +11496,20 @@ loop141:
 	ursra v0.8h,v0.8h,#3
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop142
 loop142:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	ursra v0.8h,v8.8h,#3
 	ursra v1.8h,v8.8h,#3
@@ -10152,10 +11577,20 @@ loop142:
 	ursra v23.8h,v8.8h,#3
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop143
 loop143:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	uadalp v0.8h,v8.16b
 	uadalp v0.8h,v8.16b
@@ -10223,10 +11658,20 @@ loop143:
 	uadalp v0.8h,v8.16b
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop144
 loop144:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	uadalp v0.8h,v0.16b
 	uadalp v0.8h,v0.16b
@@ -10294,10 +11739,20 @@ loop144:
 	uadalp v0.8h,v0.16b
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop145
 loop145:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	uadalp v0.8h,v8.16b
 	uadalp v1.8h,v8.16b
@@ -10365,10 +11820,20 @@ loop145:
 	uadalp v23.8h,v8.16b
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop146
 loop146:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	uaddl v0.8h,v0.8b,v9.8b
 	uaddl v0.8h,v0.8b,v9.8b
@@ -10436,10 +11901,20 @@ loop146:
 	uaddl v0.8h,v0.8b,v9.8b
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop147
 loop147:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	uaddl v0.8h,v8.8b,v9.8b
 	uaddl v1.8h,v8.8b,v9.8b
@@ -10507,10 +11982,20 @@ loop147:
 	uaddl v23.8h,v8.8b,v9.8b
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop148
 loop148:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	uaddw v0.8h,v0.8h,v9.8b
 	uaddw v0.8h,v0.8h,v9.8b
@@ -10578,10 +12063,20 @@ loop148:
 	uaddw v0.8h,v0.8h,v9.8b
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop149
 loop149:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	uaddw v0.8h,v8.8h,v9.8b
 	uaddw v1.8h,v8.8h,v9.8b
@@ -10649,10 +12144,20 @@ loop149:
 	uaddw v23.8h,v8.8h,v9.8b
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop150
 loop150:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	usubl v0.8h,v0.8b,v9.8b
 	usubl v0.8h,v0.8b,v9.8b
@@ -10720,10 +12225,20 @@ loop150:
 	usubl v0.8h,v0.8b,v9.8b
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop151
 loop151:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	usubl v0.8h,v8.8b,v9.8b
 	usubl v1.8h,v8.8b,v9.8b
@@ -10791,10 +12306,20 @@ loop151:
 	usubl v23.8h,v8.8b,v9.8b
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop152
 loop152:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	uabdl v0.8h,v0.8b,v9.8b
 	uabdl v0.8h,v0.8b,v9.8b
@@ -10862,10 +12387,20 @@ loop152:
 	uabdl v0.8h,v0.8b,v9.8b
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop153
 loop153:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	uabdl v0.8h,v8.8b,v9.8b
 	uabdl v1.8h,v8.8b,v9.8b
@@ -10933,10 +12468,20 @@ loop153:
 	uabdl v23.8h,v8.8b,v9.8b
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop154
 loop154:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	addhn v0.8b,v0.8h,v9.8h
 	addhn v0.8b,v0.8h,v9.8h
@@ -11004,10 +12549,20 @@ loop154:
 	addhn v0.8b,v0.8h,v9.8h
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop155
 loop155:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	addhn v0.8b,v8.8h,v9.8h
 	addhn v1.8b,v8.8h,v9.8h
@@ -11075,10 +12630,20 @@ loop155:
 	addhn v23.8b,v8.8h,v9.8h
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop156
 loop156:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	umull v0.8h,v0.8b,v9.8b
 	umull v0.8h,v0.8b,v9.8b
@@ -11146,10 +12711,20 @@ loop156:
 	umull v0.8h,v0.8b,v9.8b
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop157
 loop157:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	umull v0.8h,v8.8b,v9.8b
 	umull v1.8h,v8.8b,v9.8b
@@ -11217,10 +12792,20 @@ loop157:
 	umull v23.8h,v8.8b,v9.8b
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop158
 loop158:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	umull2 v0.8h,v0.16b,v9.16b
 	umull2 v0.8h,v0.16b,v9.16b
@@ -11288,10 +12873,20 @@ loop158:
 	umull2 v0.8h,v0.16b,v9.16b
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop159
 loop159:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	umull2 v0.8h,v8.16b,v9.16b
 	umull2 v1.8h,v8.16b,v9.16b
@@ -11359,10 +12954,20 @@ loop159:
 	umull2 v23.8h,v8.16b,v9.16b
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop160
 loop160:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	smull v0.4s,v0.4h,v9.4h
 	smull v0.4s,v0.4h,v9.4h
@@ -11430,10 +13035,20 @@ loop160:
 	smull v0.4s,v0.4h,v9.4h
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop161
 loop161:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	smull v0.4s,v8.4h,v9.4h
 	smull v1.4s,v8.4h,v9.4h
@@ -11501,10 +13116,20 @@ loop161:
 	smull v23.4s,v8.4h,v9.4h
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop162
 loop162:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	umull v0.2d,v0.2s,v9.2s
 	umull v0.2d,v0.2s,v9.2s
@@ -11572,10 +13197,20 @@ loop162:
 	umull v0.2d,v0.2s,v9.2s
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop163
 loop163:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	umull v0.2d,v8.2s,v9.2s
 	umull v1.2d,v8.2s,v9.2s
@@ -11643,10 +13278,20 @@ loop163:
 	umull v23.2d,v8.2s,v9.2s
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop164
 loop164:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	smull v0.4s,v0.4h,v9.h[1]
 	smull v0.4s,v0.4h,v9.h[1]
@@ -11714,10 +13359,20 @@ loop164:
 	smull v0.4s,v0.4h,v9.h[1]
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop165
 loop165:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	smull v0.4s,v8.4h,v9.h[1]
 	smull v1.4s,v8.4h,v9.h[1]
@@ -11785,10 +13440,20 @@ loop165:
 	smull v23.4s,v8.4h,v9.h[1]
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop166
 loop166:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	mul v0.16b,v0.16b,v9.16b
 	mul v0.16b,v0.16b,v9.16b
@@ -11856,10 +13521,20 @@ loop166:
 	mul v0.16b,v0.16b,v9.16b
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop167
 loop167:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	mul v0.16b,v8.16b,v9.16b
 	mul v1.16b,v8.16b,v9.16b
@@ -11927,10 +13602,20 @@ loop167:
 	mul v23.16b,v8.16b,v9.16b
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop168
 loop168:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	mul v0.8b,v0.8b,v9.8b
 	mul v0.8b,v0.8b,v9.8b
@@ -11998,10 +13683,20 @@ loop168:
 	mul v0.8b,v0.8b,v9.8b
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop169
 loop169:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	mul v0.8b,v8.8b,v9.8b
 	mul v1.8b,v8.8b,v9.8b
@@ -12069,10 +13764,20 @@ loop169:
 	mul v23.8b,v8.8b,v9.8b
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop170
 loop170:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	mul v0.8h,v0.8h,v9.8h
 	mul v0.8h,v0.8h,v9.8h
@@ -12140,10 +13845,20 @@ loop170:
 	mul v0.8h,v0.8h,v9.8h
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop171
 loop171:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	mul v0.8h,v8.8h,v9.8h
 	mul v1.8h,v8.8h,v9.8h
@@ -12211,10 +13926,20 @@ loop171:
 	mul v23.8h,v8.8h,v9.8h
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop172
 loop172:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	mul v0.4h,v0.4h,v9.4h
 	mul v0.4h,v0.4h,v9.4h
@@ -12282,10 +14007,20 @@ loop172:
 	mul v0.4h,v0.4h,v9.4h
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop173
 loop173:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	mul v0.4h,v8.4h,v9.4h
 	mul v1.4h,v8.4h,v9.4h
@@ -12353,10 +14088,20 @@ loop173:
 	mul v23.4h,v8.4h,v9.4h
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop174
 loop174:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	mul v0.4s,v0.4s,v9.4s
 	mul v0.4s,v0.4s,v9.4s
@@ -12424,10 +14169,20 @@ loop174:
 	mul v0.4s,v0.4s,v9.4s
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop175
 loop175:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	mul v0.4s,v8.4s,v9.4s
 	mul v1.4s,v8.4s,v9.4s
@@ -12495,10 +14250,20 @@ loop175:
 	mul v23.4s,v8.4s,v9.4s
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop176
 loop176:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	mul v0.8h,v0.8h,v9.h[1]
 	mul v0.8h,v0.8h,v9.h[1]
@@ -12566,10 +14331,20 @@ loop176:
 	mul v0.8h,v0.8h,v9.h[1]
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop177
 loop177:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	mul v0.8h,v8.8h,v9.h[1]
 	mul v1.8h,v8.8h,v9.h[1]
@@ -12637,10 +14412,20 @@ loop177:
 	mul v23.8h,v8.8h,v9.h[1]
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop178
 loop178:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	sqdmulh v0.8h,v0.8h,v9.8h
 	sqdmulh v0.8h,v0.8h,v9.8h
@@ -12708,10 +14493,20 @@ loop178:
 	sqdmulh v0.8h,v0.8h,v9.8h
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop179
 loop179:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	sqdmulh v0.8h,v8.8h,v9.8h
 	sqdmulh v1.8h,v8.8h,v9.8h
@@ -12779,10 +14574,20 @@ loop179:
 	sqdmulh v23.8h,v8.8h,v9.8h
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop180
 loop180:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	sqrdmulh v0.4s,v0.4s,v9.s[0]
 	sqrdmulh v0.4s,v0.4s,v9.s[0]
@@ -12850,10 +14655,20 @@ loop180:
 	sqrdmulh v0.4s,v0.4s,v9.s[0]
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop181
 loop181:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	sqrdmulh v0.4s,v8.4s,v9.s[0]
 	sqrdmulh v1.4s,v8.4s,v9.s[0]
@@ -12921,10 +14736,20 @@ loop181:
 	sqrdmulh v23.4s,v8.4s,v9.s[0]
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop182
 loop182:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	pmul v0.16b,v0.16b,v9.16b
 	pmul v0.16b,v0.16b,v9.16b
@@ -12992,10 +14817,20 @@ loop182:
 	pmul v0.16b,v0.16b,v9.16b
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop183
 loop183:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	pmul v0.16b,v8.16b,v9.16b
 	pmul v1.16b,v8.16b,v9.16b
@@ -13063,10 +14898,20 @@ loop183:
 	pmul v23.16b,v8.16b,v9.16b
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop184
 loop184:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	pmull v0.8h,v0.8b,v9.8b
 	pmull v0.8h,v0.8b,v9.8b
@@ -13134,10 +14979,20 @@ loop184:
 	pmull v0.8h,v0.8b,v9.8b
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop185
 loop185:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	pmull v0.8h,v8.8b,v9.8b
 	pmull v1.8h,v8.8b,v9.8b
@@ -13205,10 +15060,20 @@ loop185:
 	pmull v23.8h,v8.8b,v9.8b
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop186
 loop186:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	uaba v0.16b,v8.16b,v9.16b
 	uaba v0.16b,v8.16b,v9.16b
@@ -13276,10 +15141,20 @@ loop186:
 	uaba v0.16b,v8.16b,v9.16b
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop187
 loop187:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	uaba v0.16b,v0.16b,v9.16b
 	uaba v0.16b,v0.16b,v9.16b
@@ -13347,10 +15222,20 @@ loop187:
 	uaba v0.16b,v0.16b,v9.16b
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop188
 loop188:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	uaba v0.16b,v8.16b,v9.16b
 	uaba v1.16b,v8.16b,v9.16b
@@ -13418,10 +15303,20 @@ loop188:
 	uaba v23.16b,v8.16b,v9.16b
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop189
 loop189:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	uabal v0.8h,v8.8b,v9.8b
 	uabal v0.8h,v8.8b,v9.8b
@@ -13489,10 +15384,20 @@ loop189:
 	uabal v0.8h,v8.8b,v9.8b
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop190
 loop190:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	uabal v0.8h,v0.8b,v9.8b
 	uabal v0.8h,v0.8b,v9.8b
@@ -13560,10 +15465,20 @@ loop190:
 	uabal v0.8h,v0.8b,v9.8b
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop191
 loop191:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	uabal v0.8h,v8.8b,v9.8b
 	uabal v1.8h,v8.8b,v9.8b
@@ -13631,10 +15546,20 @@ loop191:
 	uabal v23.8h,v8.8b,v9.8b
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop192
 loop192:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	mla v0.8h,v8.8h,v9.8h
 	mla v0.8h,v8.8h,v9.8h
@@ -13702,10 +15627,20 @@ loop192:
 	mla v0.8h,v8.8h,v9.8h
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop193
 loop193:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	mla v0.8h,v0.8h,v9.8h
 	mla v0.8h,v0.8h,v9.8h
@@ -13773,10 +15708,20 @@ loop193:
 	mla v0.8h,v0.8h,v9.8h
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop194
 loop194:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	mla v0.8h,v8.8h,v9.8h
 	mla v1.8h,v8.8h,v9.8h
@@ -13844,10 +15789,20 @@ loop194:
 	mla v23.8h,v8.8h,v9.8h
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop195
 loop195:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	mla v0.4s,v8.4s,v9.4s
 	mla v0.4s,v8.4s,v9.4s
@@ -13915,10 +15870,20 @@ loop195:
 	mla v0.4s,v8.4s,v9.4s
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop196
 loop196:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	mla v0.4s,v0.4s,v9.4s
 	mla v0.4s,v0.4s,v9.4s
@@ -13986,10 +15951,20 @@ loop196:
 	mla v0.4s,v0.4s,v9.4s
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop197
 loop197:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	mla v0.4s,v8.4s,v9.4s
 	mla v1.4s,v8.4s,v9.4s
@@ -14057,10 +16032,20 @@ loop197:
 	mla v23.4s,v8.4s,v9.4s
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop198
 loop198:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	mls v0.8h,v8.8h,v9.h[1]
 	mls v0.8h,v8.8h,v9.h[1]
@@ -14128,10 +16113,20 @@ loop198:
 	mls v0.8h,v8.8h,v9.h[1]
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop199
 loop199:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	mls v0.8h,v0.8h,v9.h[1]
 	mls v0.8h,v0.8h,v9.h[1]
@@ -14199,10 +16194,20 @@ loop199:
 	mls v0.8h,v0.8h,v9.h[1]
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop200
 loop200:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	mls v0.8h,v8.8h,v9.h[1]
 	mls v1.8h,v8.8h,v9.h[1]
@@ -14270,10 +16275,20 @@ loop200:
 	mls v23.8h,v8.8h,v9.h[1]
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop201
 loop201:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	umlal v0.8h,v8.8b,v9.8b
 	umlal v0.8h,v8.8b,v9.8b
@@ -14341,10 +16356,20 @@ loop201:
 	umlal v0.8h,v8.8b,v9.8b
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop202
 loop202:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	umlal v0.8h,v0.8b,v9.8b
 	umlal v0.8h,v0.8b,v9.8b
@@ -14412,10 +16437,20 @@ loop202:
 	umlal v0.8h,v0.8b,v9.8b
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop203
 loop203:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	umlal v0.8h,v8.8b,v9.8b
 	umlal v1.8h,v8.8b,v9.8b
@@ -14483,10 +16518,20 @@ loop203:
 	umlal v23.8h,v8.8b,v9.8b
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop204
 loop204:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	smlal v0.4s,v8.4h,v9.4h
 	smlal v0.4s,v8.4h,v9.4h
@@ -14554,10 +16599,20 @@ loop204:
 	smlal v0.4s,v8.4h,v9.4h
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop205
 loop205:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	smlal v0.4s,v0.4h,v9.4h
 	smlal v0.4s,v0.4h,v9.4h
@@ -14625,10 +16680,20 @@ loop205:
 	smlal v0.4s,v0.4h,v9.4h
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop206
 loop206:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	smlal v0.4s,v8.4h,v9.4h
 	smlal v1.4s,v8.4h,v9.4h
@@ -14696,10 +16761,20 @@ loop206:
 	smlal v23.4s,v8.4h,v9.4h
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop207
 loop207:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	umlal v0.2d,v8.2s,v9.2s
 	umlal v0.2d,v8.2s,v9.2s
@@ -14767,10 +16842,20 @@ loop207:
 	umlal v0.2d,v8.2s,v9.2s
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop208
 loop208:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	umlal v0.2d,v0.2s,v9.2s
 	umlal v0.2d,v0.2s,v9.2s
@@ -14838,10 +16923,20 @@ loop208:
 	umlal v0.2d,v0.2s,v9.2s
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop209
 loop209:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	umlal v0.2d,v8.2s,v9.2s
 	umlal v1.2d,v8.2s,v9.2s
@@ -14909,10 +17004,20 @@ loop209:
 	umlal v23.2d,v8.2s,v9.2s
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop210
 loop210:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	fmla v0.4s,v8.4s,v9.4s
 	fmla v0.4s,v8.4s,v9.4s
@@ -14980,10 +17085,20 @@ loop210:
 	fmla v0.4s,v8.4s,v9.4s
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop211
 loop211:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	fmla v0.4s,v0.4s,v9.4s
 	fmla v0.4s,v0.4s,v9.4s
@@ -15051,10 +17166,20 @@ loop211:
 	fmla v0.4s,v0.4s,v9.4s
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop212
 loop212:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	fmla v0.4s,v8.4s,v9.4s
 	fmla v1.4s,v8.4s,v9.4s
@@ -15122,10 +17247,20 @@ loop212:
 	fmla v23.4s,v8.4s,v9.4s
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop213
 loop213:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	fmla v0.2s,v8.2s,v9.2s
 	fmla v0.2s,v8.2s,v9.2s
@@ -15193,10 +17328,20 @@ loop213:
 	fmla v0.2s,v8.2s,v9.2s
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop214
 loop214:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	fmla v0.2s,v0.2s,v9.2s
 	fmla v0.2s,v0.2s,v9.2s
@@ -15264,10 +17409,20 @@ loop214:
 	fmla v0.2s,v0.2s,v9.2s
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop215
 loop215:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	fmla v0.2s,v8.2s,v9.2s
 	fmla v1.2s,v8.2s,v9.2s
@@ -15335,10 +17490,20 @@ loop215:
 	fmla v23.2s,v8.2s,v9.2s
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop216
 loop216:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	fmla v0.2d,v8.2d,v9.2d
 	fmla v0.2d,v8.2d,v9.2d
@@ -15406,10 +17571,20 @@ loop216:
 	fmla v0.2d,v8.2d,v9.2d
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop217
 loop217:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	fmla v0.2d,v0.2d,v9.2d
 	fmla v0.2d,v0.2d,v9.2d
@@ -15477,10 +17652,20 @@ loop217:
 	fmla v0.2d,v0.2d,v9.2d
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop218
 loop218:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	fmla v0.2d,v8.2d,v9.2d
 	fmla v1.2d,v8.2d,v9.2d
@@ -15548,10 +17733,20 @@ loop218:
 	fmla v23.2d,v8.2d,v9.2d
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop219
 loop219:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	fmla v0.4s,v8.4s,v9.s[1]
 	fmla v0.4s,v8.4s,v9.s[1]
@@ -15619,10 +17814,20 @@ loop219:
 	fmla v0.4s,v8.4s,v9.s[1]
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop220
 loop220:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	fmla v0.4s,v0.4s,v9.s[1]
 	fmla v0.4s,v0.4s,v9.s[1]
@@ -15690,10 +17895,20 @@ loop220:
 	fmla v0.4s,v0.4s,v9.s[1]
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop221
 loop221:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	fmla v0.4s,v8.4s,v9.s[1]
 	fmla v1.4s,v8.4s,v9.s[1]
@@ -15761,10 +17976,20 @@ loop221:
 	fmla v23.4s,v8.4s,v9.s[1]
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop222
 loop222:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	ext v0.16b,v0.16b,v9.16b,#5
 	ext v0.16b,v0.16b,v9.16b,#5
@@ -15832,10 +18057,20 @@ loop222:
 	ext v0.16b,v0.16b,v9.16b,#5
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop223
 loop223:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	ext v0.16b,v8.16b,v0.16b,#5
 	ext v0.16b,v8.16b,v0.16b,#5
@@ -15903,10 +18138,20 @@ loop223:
 	ext v0.16b,v8.16b,v0.16b,#5
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop224
 loop224:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	ext v0.16b,v8.16b,v9.16b,#5
 	ext v1.16b,v8.16b,v9.16b,#5
@@ -15974,10 +18219,20 @@ loop224:
 	ext v23.16b,v8.16b,v9.16b,#5
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop225
 loop225:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	zip1 v0.16b,v0.16b,v9.16b
 	zip1 v0.16b,v0.16b,v9.16b
@@ -16045,10 +18300,20 @@ loop225:
 	zip1 v0.16b,v0.16b,v9.16b
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop226
 loop226:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	zip1 v0.16b,v8.16b,v0.16b
 	zip1 v0.16b,v8.16b,v0.16b
@@ -16116,10 +18381,20 @@ loop226:
 	zip1 v0.16b,v8.16b,v0.16b
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop227
 loop227:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	zip1 v0.16b,v8.16b,v9.16b
 	zip1 v1.16b,v8.16b,v9.16b
@@ -16187,10 +18462,20 @@ loop227:
 	zip1 v23.16b,v8.16b,v9.16b
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop228
 loop228:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	zip2 v0.8h,v0.8h,v9.8h
 	zip2 v0.8h,v0.8h,v9.8h
@@ -16258,10 +18543,20 @@ loop228:
 	zip2 v0.8h,v0.8h,v9.8h
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop229
 loop229:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	zip2 v0.8h,v8.8h,v0.8h
 	zip2 v0.8h,v8.8h,v0.8h
@@ -16329,10 +18624,20 @@ loop229:
 	zip2 v0.8h,v8.8h,v0.8h
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop230
 loop230:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	zip2 v0.8h,v8.8h,v9.8h
 	zip2 v1.8h,v8.8h,v9.8h
@@ -16400,10 +18705,20 @@ loop230:
 	zip2 v23.8h,v8.8h,v9.8h
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop231
 loop231:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	uzp1 v0.16b,v0.16b,v9.16b
 	uzp1 v0.16b,v0.16b,v9.16b
@@ -16471,10 +18786,20 @@ loop231:
 	uzp1 v0.16b,v0.16b,v9.16b
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop232
 loop232:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	uzp1 v0.16b,v8.16b,v0.16b
 	uzp1 v0.16b,v8.16b,v0.16b
@@ -16542,10 +18867,20 @@ loop232:
 	uzp1 v0.16b,v8.16b,v0.16b
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop233
 loop233:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	uzp1 v0.16b,v8.16b,v9.16b
 	uzp1 v1.16b,v8.16b,v9.16b
@@ -16613,10 +18948,20 @@ loop233:
 	uzp1 v23.16b,v8.16b,v9.16b
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop234
 loop234:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	trn1 v0.4s,v0.4s,v9.4s
 	trn1 v0.4s,v0.4s,v9.4s
@@ -16684,10 +19029,20 @@ loop234:
 	trn1 v0.4s,v0.4s,v9.4s
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop235
 loop235:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	trn1 v0.4s,v8.4s,v0.4s
 	trn1 v0.4s,v8.4s,v0.4s
@@ -16755,10 +19110,20 @@ loop235:
 	trn1 v0.4s,v8.4s,v0.4s
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop236
 loop236:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	trn1 v0.4s,v8.4s,v9.4s
 	trn1 v1.4s,v8.4s,v9.4s
@@ -16826,10 +19191,20 @@ loop236:
 	trn1 v23.4s,v8.4s,v9.4s
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop237
 loop237:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	zip1 v0.2d,v0.2d,v9.2d
 	zip1 v0.2d,v0.2d,v9.2d
@@ -16897,10 +19272,20 @@ loop237:
 	zip1 v0.2d,v0.2d,v9.2d
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop238
 loop238:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	zip1 v0.2d,v8.2d,v0.2d
 	zip1 v0.2d,v8.2d,v0.2d
@@ -16968,10 +19353,20 @@ loop238:
 	zip1 v0.2d,v8.2d,v0.2d
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop239
 loop239:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	zip1 v0.2d,v8.2d,v9.2d
 	zip1 v1.2d,v8.2d,v9.2d
@@ -17039,10 +19434,20 @@ loop239:
 	zip1 v23.2d,v8.2d,v9.2d
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop240
 loop240:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	tbl v0.16b,{v0.16b},v9.16b
 	tbl v0.16b,{v0.16b},v9.16b
@@ -17110,10 +19515,20 @@ loop240:
 	tbl v0.16b,{v0.16b},v9.16b
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop241
 loop241:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	tbl v0.16b,{v8.16b},v0.16b
 	tbl v0.16b,{v8.16b},v0.16b
@@ -17181,10 +19596,20 @@ loop241:
 	tbl v0.16b,{v8.16b},v0.16b
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop242
 loop242:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	tbl v0.16b,{v8.16b},v9.16b
 	tbl v1.16b,{v8.16b},v9.16b
@@ -17252,10 +19677,20 @@ loop242:
 	tbl v23.16b,{v8.16b},v9.16b
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop243
 loop243:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	tbl v0.8b,{v0.16b},v9.8b
 	tbl v0.8b,{v0.16b},v9.8b
@@ -17323,10 +19758,20 @@ loop243:
 	tbl v0.8b,{v0.16b},v9.8b
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop244
 loop244:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	tbl v0.8b,{v8.16b},v0.8b
 	tbl v0.8b,{v8.16b},v0.8b
@@ -17394,10 +19839,20 @@ loop244:
 	tbl v0.8b,{v8.16b},v0.8b
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop245
 loop245:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	tbl v0.8b,{v8.16b},v9.8b
 	tbl v1.8b,{v8.16b},v9.8b
@@ -17465,10 +19920,20 @@ loop245:
 	tbl v23.8b,{v8.16b},v9.8b
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop246
 loop246:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	tbl v0.16b,{v24.16b,v25.16b},v0.16b
 	tbl v0.16b,{v24.16b,v25.16b},v0.16b
@@ -17536,10 +20001,20 @@ loop246:
 	tbl v0.16b,{v24.16b,v25.16b},v0.16b
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop247
 loop247:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	tbl v0.16b,{v24.16b,v25.16b},v8.16b
 	tbl v1.16b,{v24.16b,v25.16b},v8.16b
@@ -17607,10 +20082,20 @@ loop247:
 	tbl v23.16b,{v24.16b,v25.16b},v8.16b
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop248
 loop248:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	tbl v0.16b,{v24.16b,v25.16b,v26.16b},v0.16b
 	tbl v0.16b,{v24.16b,v25.16b,v26.16b},v0.16b
@@ -17678,10 +20163,20 @@ loop248:
 	tbl v0.16b,{v24.16b,v25.16b,v26.16b},v0.16b
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop249
 loop249:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	tbl v0.16b,{v24.16b,v25.16b,v26.16b},v8.16b
 	tbl v1.16b,{v24.16b,v25.16b,v26.16b},v8.16b
@@ -17749,10 +20244,20 @@ loop249:
 	tbl v23.16b,{v24.16b,v25.16b,v26.16b},v8.16b
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop250
 loop250:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	tbl v0.16b,{v24.16b,v25.16b,v26.16b,v27.16b},v0.16b
 	tbl v0.16b,{v24.16b,v25.16b,v26.16b,v27.16b},v0.16b
@@ -17820,10 +20325,20 @@ loop250:
 	tbl v0.16b,{v24.16b,v25.16b,v26.16b,v27.16b},v0.16b
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop251
 loop251:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	tbl v0.16b,{v24.16b,v25.16b,v26.16b,v27.16b},v8.16b
 	tbl v1.16b,{v24.16b,v25.16b,v26.16b,v27.16b},v8.16b
@@ -17891,10 +20406,20 @@ loop251:
 	tbl v23.16b,{v24.16b,v25.16b,v26.16b,v27.16b},v8.16b
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop252
 loop252:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	tbx v0.16b,{v24.16b},v8.16b
 	tbx v0.16b,{v24.16b},v8.16b
@@ -17962,10 +20487,20 @@ loop252:
 	tbx v0.16b,{v24.16b},v8.16b
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop253
 loop253:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	tbx v0.16b,{v24.16b},v0.16b
 	tbx v0.16b,{v24.16b},v0.16b
@@ -18033,10 +20568,20 @@ loop253:
 	tbx v0.16b,{v24.16b},v0.16b
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop254
 loop254:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	tbx v0.16b,{v24.16b},v8.16b
 	tbx v1.16b,{v24.16b},v8.16b
@@ -18104,10 +20649,20 @@ loop254:
 	tbx v23.16b,{v24.16b},v8.16b
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop255
 loop255:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	ins v0.b[3],v8.b[2]
 	ins v0.b[3],v8.b[2]
@@ -18175,10 +20730,20 @@ loop255:
 	ins v0.b[3],v8.b[2]
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop256
 loop256:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	ins v0.b[3],v0.b[2]
 	ins v0.b[3],v0.b[2]
@@ -18246,10 +20811,20 @@ loop256:
 	ins v0.b[3],v0.b[2]
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop257
 loop257:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	ins v0.b[3],v8.b[2]
 	ins v1.b[3],v8.b[2]
@@ -18317,10 +20892,20 @@ loop257:
 	ins v23.b[3],v8.b[2]
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop258
 loop258:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	ins v0.d[1],v8.d[0]
 	ins v0.d[1],v8.d[0]
@@ -18388,10 +20973,20 @@ loop258:
 	ins v0.d[1],v8.d[0]
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop259
 loop259:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	ins v0.d[1],v0.d[0]
 	ins v0.d[1],v0.d[0]
@@ -18459,10 +21054,20 @@ loop259:
 	ins v0.d[1],v0.d[0]
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop260
 loop260:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	ins v0.d[1],v8.d[0]
 	ins v1.d[1],v8.d[0]
@@ -18530,10 +21135,20 @@ loop260:
 	ins v23.d[1],v8.d[0]
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop261
 loop261:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	ins v0.s[1],w3
 	ins v1.s[1],w3
@@ -18601,10 +21216,20 @@ loop261:
 	ins v15.s[1],w3
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop262
 loop262:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	ins v0.s[1],w3
 	ins v0.s[1],w3
@@ -18672,10 +21297,20 @@ loop262:
 	ins v0.s[1],w3
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop263
 loop263:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	dup v0.16b,w3
 	dup v1.16b,w3
@@ -18743,10 +21378,20 @@ loop263:
 	dup v15.16b,w3
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop264
 loop264:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	dup v0.4s,w3
 	dup v1.4s,w3
@@ -18814,10 +21459,20 @@ loop264:
 	dup v23.4s,w3
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop265
 loop265:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	movi v0.16b,#5
 	movi v1.16b,#5
@@ -18885,10 +21540,20 @@ loop265:
 	movi v23.16b,#5
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop266
 loop266:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	umov w4,v20.b[1]
 	umov w5,v20.b[1]
@@ -18956,10 +21621,20 @@ loop266:
 	umov w11,v20.b[1]
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop267
 loop267:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	umov x4,v20.d[1]
 	umov x5,v20.d[1]
@@ -19027,10 +21702,20 @@ loop267:
 	umov x11,v20.d[1]
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop268
 loop268:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	fmov x4,d20
 	fmov x5,d20
@@ -19098,10 +21783,20 @@ loop268:
 	fmov x11,d20
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop269
 loop269:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	fmov d0,x3
 	fmov d1,x3
@@ -19169,10 +21864,20 @@ loop269:
 	fmov d23,x3
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop270
 loop270:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	fmov d0,x4
 	fmov x4,d0
@@ -19304,10 +22009,20 @@ loop270:
 	fmov x4,d0
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop271
 loop271:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	ins v0.d[0],x4
 	umov x4,v0.d[0]
@@ -19439,10 +22154,20 @@ loop271:
 	umov x4,v0.d[0]
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop272
 loop272:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	dup v0.16b,w4
 	umov w4,v0.b[0]
@@ -19574,10 +22299,20 @@ loop272:
 	umov w4,v0.b[0]
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop273
 loop273:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	dup v0.4s,w4
 	umov w4,v0.s[0]
@@ -19709,10 +22444,20 @@ loop273:
 	umov w4,v0.s[0]
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop274
 loop274:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	fadd v0.4s,v0.4s,v9.4s
 	fadd v0.4s,v0.4s,v9.4s
@@ -19780,10 +22525,20 @@ loop274:
 	fadd v0.4s,v0.4s,v9.4s
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop275
 loop275:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	fadd v0.4s,v8.4s,v9.4s
 	fadd v1.4s,v8.4s,v9.4s
@@ -19851,10 +22606,20 @@ loop275:
 	fadd v23.4s,v8.4s,v9.4s
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop276
 loop276:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	fsub v0.4s,v0.4s,v9.4s
 	fsub v0.4s,v0.4s,v9.4s
@@ -19922,10 +22687,20 @@ loop276:
 	fsub v0.4s,v0.4s,v9.4s
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop277
 loop277:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	fsub v0.4s,v8.4s,v9.4s
 	fsub v1.4s,v8.4s,v9.4s
@@ -19993,10 +22768,20 @@ loop277:
 	fsub v23.4s,v8.4s,v9.4s
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop278
 loop278:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	fmul v0.4s,v0.4s,v9.4s
 	fmul v0.4s,v0.4s,v9.4s
@@ -20064,10 +22849,20 @@ loop278:
 	fmul v0.4s,v0.4s,v9.4s
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop279
 loop279:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	fmul v0.4s,v8.4s,v9.4s
 	fmul v1.4s,v8.4s,v9.4s
@@ -20135,10 +22930,20 @@ loop279:
 	fmul v23.4s,v8.4s,v9.4s
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop280
 loop280:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	fmax v0.4s,v0.4s,v9.4s
 	fmax v0.4s,v0.4s,v9.4s
@@ -20206,10 +23011,20 @@ loop280:
 	fmax v0.4s,v0.4s,v9.4s
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop281
 loop281:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	fmax v0.4s,v8.4s,v9.4s
 	fmax v1.4s,v8.4s,v9.4s
@@ -20277,10 +23092,20 @@ loop281:
 	fmax v23.4s,v8.4s,v9.4s
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop282
 loop282:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	fabd v0.4s,v0.4s,v9.4s
 	fabd v0.4s,v0.4s,v9.4s
@@ -20348,10 +23173,20 @@ loop282:
 	fabd v0.4s,v0.4s,v9.4s
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop283
 loop283:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	fabd v0.4s,v8.4s,v9.4s
 	fabd v1.4s,v8.4s,v9.4s
@@ -20419,10 +23254,20 @@ loop283:
 	fabd v23.4s,v8.4s,v9.4s
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop284
 loop284:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	fcmgt v0.4s,v0.4s,v9.4s
 	fcmgt v0.4s,v0.4s,v9.4s
@@ -20490,10 +23335,20 @@ loop284:
 	fcmgt v0.4s,v0.4s,v9.4s
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop285
 loop285:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	fcmgt v0.4s,v8.4s,v9.4s
 	fcmgt v1.4s,v8.4s,v9.4s
@@ -20561,10 +23416,20 @@ loop285:
 	fcmgt v23.4s,v8.4s,v9.4s
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop286
 loop286:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	faddp v0.4s,v0.4s,v9.4s
 	faddp v0.4s,v0.4s,v9.4s
@@ -20632,10 +23497,20 @@ loop286:
 	faddp v0.4s,v0.4s,v9.4s
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop287
 loop287:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	faddp v0.4s,v8.4s,v9.4s
 	faddp v1.4s,v8.4s,v9.4s
@@ -20703,10 +23578,20 @@ loop287:
 	faddp v23.4s,v8.4s,v9.4s
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop288
 loop288:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	frecps v0.4s,v0.4s,v9.4s
 	frecps v0.4s,v0.4s,v9.4s
@@ -20774,10 +23659,20 @@ loop288:
 	frecps v0.4s,v0.4s,v9.4s
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop289
 loop289:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	frecps v0.4s,v8.4s,v9.4s
 	frecps v1.4s,v8.4s,v9.4s
@@ -20845,10 +23740,20 @@ loop289:
 	frecps v23.4s,v8.4s,v9.4s
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop290
 loop290:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	fadd v0.2s,v0.2s,v9.2s
 	fadd v0.2s,v0.2s,v9.2s
@@ -20916,10 +23821,20 @@ loop290:
 	fadd v0.2s,v0.2s,v9.2s
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop291
 loop291:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	fadd v0.2s,v8.2s,v9.2s
 	fadd v1.2s,v8.2s,v9.2s
@@ -20987,10 +23902,20 @@ loop291:
 	fadd v23.2s,v8.2s,v9.2s
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop292
 loop292:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	fadd v0.2d,v0.2d,v9.2d
 	fadd v0.2d,v0.2d,v9.2d
@@ -21058,10 +23983,20 @@ loop292:
 	fadd v0.2d,v0.2d,v9.2d
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop293
 loop293:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	fadd v0.2d,v8.2d,v9.2d
 	fadd v1.2d,v8.2d,v9.2d
@@ -21129,10 +24064,20 @@ loop293:
 	fadd v23.2d,v8.2d,v9.2d
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop294
 loop294:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	fmul v0.2s,v0.2s,v9.2s
 	fmul v0.2s,v0.2s,v9.2s
@@ -21200,10 +24145,20 @@ loop294:
 	fmul v0.2s,v0.2s,v9.2s
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop295
 loop295:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	fmul v0.2s,v8.2s,v9.2s
 	fmul v1.2s,v8.2s,v9.2s
@@ -21271,10 +24226,20 @@ loop295:
 	fmul v23.2s,v8.2s,v9.2s
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop296
 loop296:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	fmul v0.2d,v0.2d,v9.2d
 	fmul v0.2d,v0.2d,v9.2d
@@ -21342,10 +24307,20 @@ loop296:
 	fmul v0.2d,v0.2d,v9.2d
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop297
 loop297:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	fmul v0.2d,v8.2d,v9.2d
 	fmul v1.2d,v8.2d,v9.2d
@@ -21413,10 +24388,20 @@ loop297:
 	fmul v23.2d,v8.2d,v9.2d
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop298
 loop298:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	scvtf v0.4s,v0.4s
 	scvtf v0.4s,v0.4s
@@ -21484,10 +24469,20 @@ loop298:
 	scvtf v0.4s,v0.4s
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop299
 loop299:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	scvtf v0.4s,v8.4s
 	scvtf v1.4s,v8.4s
@@ -21555,10 +24550,20 @@ loop299:
 	scvtf v23.4s,v8.4s
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop300
 loop300:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	fcvtzs v0.4s,v0.4s
 	fcvtzs v0.4s,v0.4s
@@ -21626,10 +24631,20 @@ loop300:
 	fcvtzs v0.4s,v0.4s
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop301
 loop301:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	fcvtzs v0.4s,v8.4s
 	fcvtzs v1.4s,v8.4s
@@ -21697,10 +24712,20 @@ loop301:
 	fcvtzs v23.4s,v8.4s
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop302
 loop302:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	fcvtns v0.4s,v0.4s
 	fcvtns v0.4s,v0.4s
@@ -21768,10 +24793,20 @@ loop302:
 	fcvtns v0.4s,v0.4s
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop303
 loop303:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	fcvtns v0.4s,v8.4s
 	fcvtns v1.4s,v8.4s
@@ -21839,10 +24874,20 @@ loop303:
 	fcvtns v23.4s,v8.4s
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop304
 loop304:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	frintn v0.4s,v0.4s
 	frintn v0.4s,v0.4s
@@ -21910,10 +24955,20 @@ loop304:
 	frintn v0.4s,v0.4s
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop305
 loop305:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	frintn v0.4s,v8.4s
 	frintn v1.4s,v8.4s
@@ -21981,10 +25036,20 @@ loop305:
 	frintn v23.4s,v8.4s
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop306
 loop306:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	frecpe v0.4s,v0.4s
 	frecpe v0.4s,v0.4s
@@ -22052,10 +25117,20 @@ loop306:
 	frecpe v0.4s,v0.4s
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop307
 loop307:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	frecpe v0.4s,v8.4s
 	frecpe v1.4s,v8.4s
@@ -22123,10 +25198,20 @@ loop307:
 	frecpe v23.4s,v8.4s
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop308
 loop308:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	frsqrte v0.4s,v0.4s
 	frsqrte v0.4s,v0.4s
@@ -22194,10 +25279,20 @@ loop308:
 	frsqrte v0.4s,v0.4s
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop309
 loop309:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	frsqrte v0.4s,v8.4s
 	frsqrte v1.4s,v8.4s
@@ -22265,10 +25360,20 @@ loop309:
 	frsqrte v23.4s,v8.4s
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop310
 loop310:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	fneg v0.4s,v0.4s
 	fneg v0.4s,v0.4s
@@ -22336,10 +25441,20 @@ loop310:
 	fneg v0.4s,v0.4s
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop311
 loop311:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	fneg v0.4s,v8.4s
 	fneg v1.4s,v8.4s
@@ -22407,10 +25522,20 @@ loop311:
 	fneg v23.4s,v8.4s
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop312
 loop312:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	fdiv v0.4s,v0.4s,v9.4s
 	fdiv v0.4s,v0.4s,v9.4s
@@ -22478,10 +25603,20 @@ loop312:
 	fdiv v0.4s,v0.4s,v9.4s
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop313
 loop313:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	fdiv v0.4s,v8.4s,v9.4s
 	fdiv v1.4s,v8.4s,v9.4s
@@ -22549,10 +25684,20 @@ loop313:
 	fdiv v23.4s,v8.4s,v9.4s
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop314
 loop314:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	fsqrt v0.4s,v0.4s
 	fsqrt v0.4s,v0.4s
@@ -22620,10 +25765,20 @@ loop314:
 	fsqrt v0.4s,v0.4s
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop315
 loop315:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	fsqrt v0.4s,v8.4s
 	fsqrt v1.4s,v8.4s
@@ -22691,10 +25846,20 @@ loop315:
 	fsqrt v23.4s,v8.4s
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop316
 loop316:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	fadd S0,S0,S9
 	fadd S0,S0,S9
@@ -22762,10 +25927,20 @@ loop316:
 	fadd S0,S0,S9
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop317
 loop317:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	fadd S0,S8,S9
 	fadd S1,S8,S9
@@ -22833,10 +26008,20 @@ loop317:
 	fadd S23,S8,S9
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop318
 loop318:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	fmul S0,S0,S9
 	fmul S0,S0,S9
@@ -22904,10 +26089,20 @@ loop318:
 	fmul S0,S0,S9
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop319
 loop319:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	fmul S0,S8,S9
 	fmul S1,S8,S9
@@ -22975,10 +26170,20 @@ loop319:
 	fmul S23,S8,S9
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop320
 loop320:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	fdiv S0,S0,S9
 	fdiv S0,S0,S9
@@ -23046,10 +26251,20 @@ loop320:
 	fdiv S0,S0,S9
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop321
 loop321:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	fdiv S0,S8,S9
 	fdiv S1,S8,S9
@@ -23117,10 +26332,20 @@ loop321:
 	fdiv S23,S8,S9
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop322
 loop322:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	fmadd S0,S0,S9,S10
 	fmadd S0,S0,S9,S10
@@ -23188,10 +26413,20 @@ loop322:
 	fmadd S0,S0,S9,S10
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop323
 loop323:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	fmadd S0,S8,S9,S0
 	fmadd S0,S8,S9,S0
@@ -23259,10 +26494,20 @@ loop323:
 	fmadd S0,S8,S9,S0
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop324
 loop324:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	fmadd S0,S8,S9,S10
 	fmadd S1,S8,S9,S10
@@ -23330,10 +26575,20 @@ loop324:
 	fmadd S23,S8,S9,S10
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop325
 loop325:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	fmadd D0,D0,D9,D10
 	fmadd D0,D0,D9,D10
@@ -23401,10 +26656,20 @@ loop325:
 	fmadd D0,D0,D9,D10
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop326
 loop326:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	fmadd D0,D8,D9,D0
 	fmadd D0,D8,D9,D0
@@ -23472,10 +26737,20 @@ loop326:
 	fmadd D0,D8,D9,D0
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop327
 loop327:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	fmadd D0,D8,D9,D10
 	fmadd D1,D8,D9,D10
@@ -23543,10 +26818,20 @@ loop327:
 	fmadd D23,D8,D9,D10
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop328
 loop328:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	fcvt D0,S0
 	fcvt D0,S0
@@ -23614,10 +26899,20 @@ loop328:
 	fcvt D0,S0
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop329
 loop329:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	fcvt D0,S8
 	fcvt D1,S8
@@ -23685,10 +26980,20 @@ loop329:
 	fcvt D23,S8
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop330
 loop330:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	scvtf S0,S0
 	scvtf S0,S0
@@ -23756,10 +27061,20 @@ loop330:
 	scvtf S0,S0
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop331
 loop331:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	scvtf S0,S8
 	scvtf S1,S8
@@ -23827,10 +27142,20 @@ loop331:
 	scvtf S23,S8
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop332
 loop332:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	fcvtzs w4,s20
 	fcvtzs w5,s20
@@ -23898,10 +27223,20 @@ loop332:
 	fcvtzs w11,s20
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop333
 loop333:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	scvtf s0,w3
 	scvtf s1,w3
@@ -23969,10 +27304,20 @@ loop333:
 	scvtf s23,w3
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop334
 loop334:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	fcmp s20,s21
 	fcmp s20,s21
@@ -24040,10 +27385,20 @@ loop334:
 	fcmp s20,s21
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop335
 loop335:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	ldr q0,[x1,#0]
 	ldr q4,[x1,#64]
@@ -24111,10 +27466,20 @@ loop335:
 	ldr q8,[x1,#448]
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop336
 loop336:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	ldr d0,[x1,#0]
 	ldr d4,[x1,#64]
@@ -24182,10 +27547,20 @@ loop336:
 	ldr d8,[x1,#448]
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop337
 loop337:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	ldr s0,[x1,#0]
 	ldr s4,[x1,#64]
@@ -24253,10 +27628,20 @@ loop337:
 	ldr s8,[x1,#448]
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop338
 loop338:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	ldp q0,q1,[x1,#0]
 	ldp q4,q5,[x1,#64]
@@ -24324,10 +27709,20 @@ loop338:
 	ldp q8,q9,[x1,#448]
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop339
 loop339:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	ldp d0,d1,[x1,#0]
 	ldp d4,d5,[x1,#64]
@@ -24395,10 +27790,20 @@ loop339:
 	ldp d8,d9,[x1,#448]
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop340
 loop340:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	ldr x4,[x1,#0]
 	ldr x5,[x1,#8]
@@ -24466,10 +27871,20 @@ loop340:
 	ldr x11,[x1,#56]
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop341
 loop341:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	ldp x4,x5,[x1,#0]
 	ldp x6,x7,[x1,#16]
@@ -24537,10 +27952,20 @@ loop341:
 	ldp x10,x11,[x1,#48]
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop342
 loop342:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	ldr q0,[x5]
 	ldr q1,[x5]
@@ -24608,10 +28033,20 @@ loop342:
 	ldr q7,[x5]
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop343
 loop343:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	ldr q0,[x6]
 	ldr q1,[x6]
@@ -24679,10 +28114,20 @@ loop343:
 	ldr q7,[x6]
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop344
 loop344:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	ld1 {v0.16b},[x1]
 	ld1 {v4.16b},[x1]
@@ -24750,10 +28195,20 @@ loop344:
 	ld1 {v8.16b},[x1]
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop345
 loop345:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	ld1 {v0.16b,v1.16b},[x1]
 	ld1 {v4.16b,v5.16b},[x1]
@@ -24821,10 +28276,20 @@ loop345:
 	ld1 {v8.16b,v9.16b},[x1]
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop346
 loop346:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	ld1 {v0.16b,v1.16b,v2.16b},[x1]
 	ld1 {v4.16b,v5.16b,v6.16b},[x1]
@@ -24892,10 +28357,20 @@ loop346:
 	ld1 {v8.16b,v9.16b,v10.16b},[x1]
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop347
 loop347:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	ld1 {v0.16b,v1.16b,v2.16b,v3.16b},[x1]
 	ld1 {v4.16b,v5.16b,v6.16b,v7.16b},[x1]
@@ -24963,10 +28438,20 @@ loop347:
 	ld1 {v8.16b,v9.16b,v10.16b,v11.16b},[x1]
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop348
 loop348:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	ld1 {v0.8b},[x1]
 	ld1 {v4.8b},[x1]
@@ -25034,10 +28519,20 @@ loop348:
 	ld1 {v8.8b},[x1]
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop349
 loop349:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	ld1 {v0.8b,v1.8b},[x1]
 	ld1 {v4.8b,v5.8b},[x1]
@@ -25105,10 +28600,20 @@ loop349:
 	ld1 {v8.8b,v9.8b},[x1]
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop350
 loop350:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	ld1 {v0.8b,v1.8b,v2.8b,v3.8b},[x1]
 	ld1 {v4.8b,v5.8b,v6.8b,v7.8b},[x1]
@@ -25176,10 +28681,20 @@ loop350:
 	ld1 {v8.8b,v9.8b,v10.8b,v11.8b},[x1]
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop351
 loop351:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	ld2 {v0.8b,v1.8b},[x1]
 	ld2 {v4.8b,v5.8b},[x1]
@@ -25247,10 +28762,20 @@ loop351:
 	ld2 {v8.8b,v9.8b},[x1]
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop352
 loop352:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	ld3 {v0.8b,v1.8b,v2.8b},[x1]
 	ld3 {v4.8b,v5.8b,v6.8b},[x1]
@@ -25318,10 +28843,20 @@ loop352:
 	ld3 {v8.8b,v9.8b,v10.8b},[x1]
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop353
 loop353:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	ld4 {v0.8b,v1.8b,v2.8b,v3.8b},[x1]
 	ld4 {v4.8b,v5.8b,v6.8b,v7.8b},[x1]
@@ -25389,10 +28924,20 @@ loop353:
 	ld4 {v8.8b,v9.8b,v10.8b,v11.8b},[x1]
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop354
 loop354:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	ld2 {v0.16b,v1.16b},[x1]
 	ld2 {v4.16b,v5.16b},[x1]
@@ -25460,10 +29005,20 @@ loop354:
 	ld2 {v8.16b,v9.16b},[x1]
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop355
 loop355:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	ld3 {v0.16b,v1.16b,v2.16b},[x1]
 	ld3 {v4.16b,v5.16b,v6.16b},[x1]
@@ -25531,10 +29086,20 @@ loop355:
 	ld3 {v8.16b,v9.16b,v10.16b},[x1]
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop356
 loop356:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	ld4 {v0.16b,v1.16b,v2.16b,v3.16b},[x1]
 	ld4 {v4.16b,v5.16b,v6.16b,v7.16b},[x1]
@@ -25602,10 +29167,20 @@ loop356:
 	ld4 {v8.16b,v9.16b,v10.16b,v11.16b},[x1]
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop357
 loop357:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	ld2 {v0.4s,v1.4s},[x1]
 	ld2 {v4.4s,v5.4s},[x1]
@@ -25673,10 +29248,20 @@ loop357:
 	ld2 {v8.4s,v9.4s},[x1]
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop358
 loop358:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	ld3 {v0.4s,v1.4s,v2.4s},[x1]
 	ld3 {v4.4s,v5.4s,v6.4s},[x1]
@@ -25744,10 +29329,20 @@ loop358:
 	ld3 {v8.4s,v9.4s,v10.4s},[x1]
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop359
 loop359:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	ld4 {v0.4s,v1.4s,v2.4s,v3.4s},[x1]
 	ld4 {v4.4s,v5.4s,v6.4s,v7.4s},[x1]
@@ -25815,10 +29410,20 @@ loop359:
 	ld4 {v8.4s,v9.4s,v10.4s,v11.4s},[x1]
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop360
 loop360:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	ld2 {v0.2d,v1.2d},[x1]
 	ld2 {v4.2d,v5.2d},[x1]
@@ -25886,10 +29491,20 @@ loop360:
 	ld2 {v8.2d,v9.2d},[x1]
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop361
 loop361:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	ld3 {v0.2d,v1.2d,v2.2d},[x1]
 	ld3 {v4.2d,v5.2d,v6.2d},[x1]
@@ -25957,10 +29572,20 @@ loop361:
 	ld3 {v8.2d,v9.2d,v10.2d},[x1]
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop362
 loop362:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	ld4 {v0.2d,v1.2d,v2.2d,v3.2d},[x1]
 	ld4 {v4.2d,v5.2d,v6.2d,v7.2d},[x1]
@@ -26028,10 +29653,20 @@ loop362:
 	ld4 {v8.2d,v9.2d,v10.2d,v11.2d},[x1]
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop363
 loop363:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	ld1r {v0.16b},[x1]
 	ld1r {v4.16b},[x1]
@@ -26099,10 +29734,20 @@ loop363:
 	ld1r {v8.16b},[x1]
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop364
 loop364:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	ld1 {v0.s}[1],[x1]
 	ld1 {v4.s}[1],[x1]
@@ -26170,10 +29815,20 @@ loop364:
 	ld1 {v8.s}[1],[x1]
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop365
 loop365:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	str q0,[x1,#0]
 	str q4,[x1,#64]
@@ -26241,10 +29896,20 @@ loop365:
 	str q8,[x1,#448]
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop366
 loop366:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	str d0,[x1,#0]
 	str d4,[x1,#64]
@@ -26312,10 +29977,20 @@ loop366:
 	str d8,[x1,#448]
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop367
 loop367:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	stp q0,q1,[x1,#0]
 	stp q4,q5,[x1,#64]
@@ -26383,10 +30058,20 @@ loop367:
 	stp q8,q9,[x1,#448]
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop368
 loop368:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	stp d0,d1,[x1,#0]
 	stp d4,d5,[x1,#64]
@@ -26454,10 +30139,20 @@ loop368:
 	stp d8,d9,[x1,#448]
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop369
 loop369:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	str x3,[x1,#0]
 	str x3,[x1,#8]
@@ -26525,10 +30220,20 @@ loop369:
 	str x3,[x1,#56]
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop370
 loop370:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	stp x3,x4,[x1,#0]
 	stp x3,x4,[x1,#16]
@@ -26596,10 +30301,20 @@ loop370:
 	stp x3,x4,[x1,#112]
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop371
 loop371:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	st1 {v0.16b},[x1]
 	st1 {v4.16b},[x1]
@@ -26667,10 +30382,20 @@ loop371:
 	st1 {v8.16b},[x1]
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop372
 loop372:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	st1 {v0.16b,v1.16b},[x1]
 	st1 {v4.16b,v5.16b},[x1]
@@ -26738,10 +30463,20 @@ loop372:
 	st1 {v8.16b,v9.16b},[x1]
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop373
 loop373:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	st1 {v0.16b,v1.16b,v2.16b},[x1]
 	st1 {v4.16b,v5.16b,v6.16b},[x1]
@@ -26809,10 +30544,20 @@ loop373:
 	st1 {v8.16b,v9.16b,v10.16b},[x1]
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop374
 loop374:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	st1 {v0.16b,v1.16b,v2.16b,v3.16b},[x1]
 	st1 {v4.16b,v5.16b,v6.16b,v7.16b},[x1]
@@ -26880,10 +30625,20 @@ loop374:
 	st1 {v8.16b,v9.16b,v10.16b,v11.16b},[x1]
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop375
 loop375:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	st2 {v0.8b,v1.8b},[x1]
 	st2 {v4.8b,v5.8b},[x1]
@@ -26951,10 +30706,20 @@ loop375:
 	st2 {v8.8b,v9.8b},[x1]
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop376
 loop376:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	st3 {v0.8b,v1.8b,v2.8b},[x1]
 	st3 {v4.8b,v5.8b,v6.8b},[x1]
@@ -27022,10 +30787,20 @@ loop376:
 	st3 {v8.8b,v9.8b,v10.8b},[x1]
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop377
 loop377:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	st4 {v0.8b,v1.8b,v2.8b,v3.8b},[x1]
 	st4 {v4.8b,v5.8b,v6.8b,v7.8b},[x1]
@@ -27093,10 +30868,20 @@ loop377:
 	st4 {v8.8b,v9.8b,v10.8b,v11.8b},[x1]
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop378
 loop378:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	st2 {v0.16b,v1.16b},[x1]
 	st2 {v4.16b,v5.16b},[x1]
@@ -27164,10 +30949,20 @@ loop378:
 	st2 {v8.16b,v9.16b},[x1]
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop379
 loop379:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	st3 {v0.16b,v1.16b,v2.16b},[x1]
 	st3 {v4.16b,v5.16b,v6.16b},[x1]
@@ -27235,10 +31030,20 @@ loop379:
 	st3 {v8.16b,v9.16b,v10.16b},[x1]
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop380
 loop380:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	st4 {v0.16b,v1.16b,v2.16b,v3.16b},[x1]
 	st4 {v4.16b,v5.16b,v6.16b,v7.16b},[x1]
@@ -27306,10 +31111,20 @@ loop380:
 	st4 {v8.16b,v9.16b,v10.16b,v11.16b},[x1]
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop381
 loop381:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	st2 {v0.4s,v1.4s},[x1]
 	st2 {v4.4s,v5.4s},[x1]
@@ -27377,10 +31192,20 @@ loop381:
 	st2 {v8.4s,v9.4s},[x1]
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop382
 loop382:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	st3 {v0.4s,v1.4s,v2.4s},[x1]
 	st3 {v4.4s,v5.4s,v6.4s},[x1]
@@ -27448,10 +31273,20 @@ loop382:
 	st3 {v8.4s,v9.4s,v10.4s},[x1]
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop383
 loop383:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	st4 {v0.4s,v1.4s,v2.4s,v3.4s},[x1]
 	st4 {v4.4s,v5.4s,v6.4s,v7.4s},[x1]
@@ -27519,10 +31354,20 @@ loop383:
 	st4 {v8.4s,v9.4s,v10.4s,v11.4s},[x1]
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop384
 loop384:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	st2 {v0.2d,v1.2d},[x1]
 	st2 {v4.2d,v5.2d},[x1]
@@ -27590,10 +31435,20 @@ loop384:
 	st2 {v8.2d,v9.2d},[x1]
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop385
 loop385:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	st3 {v0.2d,v1.2d,v2.2d},[x1]
 	st3 {v4.2d,v5.2d,v6.2d},[x1]
@@ -27661,10 +31516,20 @@ loop385:
 	st3 {v8.2d,v9.2d,v10.2d},[x1]
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop386
 loop386:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	st4 {v0.2d,v1.2d,v2.2d,v3.2d},[x1]
 	st4 {v4.2d,v5.2d,v6.2d,v7.2d},[x1]
@@ -27732,10 +31597,20 @@ loop386:
 	st4 {v8.2d,v9.2d,v10.2d,v11.2d},[x1]
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop387
 loop387:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	st1 {v0.s}[1],[x1]
 	st1 {v4.s}[1],[x1]
@@ -27803,10 +31678,20 @@ loop387:
 	st1 {v8.s}[1],[x1]
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop388
 loop388:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	ldr x2,[x2]
 	ldr x2,[x2]
@@ -27874,10 +31759,20 @@ loop388:
 	ldr x2,[x2]
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop389
 loop389:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	ldr q0,[x1,x4]
 	fmov x4,d0
@@ -28009,10 +31904,20 @@ loop389:
 	fmov x4,d0
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop390
 loop390:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	ldr d0,[x1,x4]
 	fmov x4,d0
@@ -28144,10 +32049,20 @@ loop390:
 	fmov x4,d0
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop391
 loop391:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	add x5,x1,x4
 	ld1 {v0.16b},[x5]
@@ -28343,10 +32258,20 @@ loop391:
 	fmov x4,d0
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop392
 loop392:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	add x5,x1,x4
 	ldp q1,q0,[x5]
@@ -28542,10 +32467,20 @@ loop392:
 	fmov x4,d0
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop393
 loop393:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	add x5,x1,x4
 	ld2 {v0.16b,v1.16b},[x5]
@@ -28741,10 +32676,20 @@ loop393:
 	fmov x4,d0
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop394
 loop394:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	add x5,x1,x4
 	ld4 {v0.16b-v3.16b},[x5]
@@ -28940,10 +32885,20 @@ loop394:
 	fmov x4,d0
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop395
 loop395:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	add x5,x1,x4
 	fmov d0,x5
@@ -29139,10 +33094,20 @@ loop395:
 	fmov x4,d0
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop396
 loop396:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	add v0.16b,v20.16b,v21.16b
 	add v8.8b,v20.8b,v21.8b
@@ -29210,10 +33175,20 @@ loop396:
 	add v15.8b,v20.8b,v21.8b
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop397
 loop397:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	add v0.16b,v20.16b,v21.16b
 	eor v8.16b,v20.16b,v21.16b
@@ -29281,10 +33256,20 @@ loop397:
 	eor v15.16b,v20.16b,v21.16b
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop398
 loop398:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	add v0.16b,v20.16b,v21.16b
 	mul v8.8h,v20.8h,v21.8h
@@ -29352,10 +33337,20 @@ loop398:
 	mul v15.8h,v20.8h,v21.8h
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop399
 loop399:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	add v0.16b,v20.16b,v21.16b
 	mul v8.4h,v20.4h,v21.4h
@@ -29423,10 +33418,20 @@ loop399:
 	mul v15.4h,v20.4h,v21.4h
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop400
 loop400:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	add v0.16b,v20.16b,v21.16b
 	umlal v8.8h,v20.8b,v21.8b
@@ -29494,10 +33499,20 @@ loop400:
 	umlal v15.8h,v20.8b,v21.8b
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop401
 loop401:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	add v0.16b,v20.16b,v21.16b
 	fmla v8.4s,v20.4s,v21.4s
@@ -29565,10 +33580,20 @@ loop401:
 	fmla v15.4s,v20.4s,v21.4s
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop402
 loop402:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	add v0.16b,v20.16b,v21.16b
 	fadd v8.4s,v20.4s,v21.4s
@@ -29636,10 +33661,20 @@ loop402:
 	fadd v15.4s,v20.4s,v21.4s
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop403
 loop403:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	add v0.16b,v20.16b,v21.16b
 	fmul v8.2s,v20.2s,v21.2s
@@ -29707,10 +33742,20 @@ loop403:
 	fmul v15.2s,v20.2s,v21.2s
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop404
 loop404:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	add v0.16b,v20.16b,v21.16b
 	zip1 v8.16b,v20.16b,v21.16b
@@ -29778,10 +33823,20 @@ loop404:
 	zip1 v15.16b,v20.16b,v21.16b
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop405
 loop405:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	add v0.16b,v20.16b,v21.16b
 	zip1 v8.8b,v20.8b,v21.8b
@@ -29849,10 +33904,20 @@ loop405:
 	zip1 v15.8b,v20.8b,v21.8b
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop406
 loop406:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	add v0.16b,v20.16b,v21.16b
 	tbl v8.16b,{v20.16b},v21.16b
@@ -29920,10 +33985,20 @@ loop406:
 	tbl v15.16b,{v20.16b},v21.16b
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop407
 loop407:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	add v0.16b,v20.16b,v21.16b
 	ushr v8.4s,v20.4s,#3
@@ -29991,10 +34066,20 @@ loop407:
 	ushr v15.4s,v20.4s,#3
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop408
 loop408:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	add v0.16b,v20.16b,v21.16b
 	ushr v8.2s,v20.2s,#3
@@ -30062,10 +34147,20 @@ loop408:
 	ushr v15.2s,v20.2s,#3
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop409
 loop409:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	add v0.16b,v20.16b,v21.16b
 	ext v8.16b,v20.16b,v21.16b,#3
@@ -30133,10 +34228,20 @@ loop409:
 	ext v15.16b,v20.16b,v21.16b,#3
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop410
 loop410:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	add v0.16b,v20.16b,v21.16b
 	xtn v8.8b,v20.8h
@@ -30204,10 +34309,20 @@ loop410:
 	xtn v15.8b,v20.8h
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop411
 loop411:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	add v0.16b,v20.16b,v21.16b
 	ushll v8.8h,v20.8b,#0
@@ -30275,10 +34390,20 @@ loop411:
 	ushll v15.8h,v20.8b,#0
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop412
 loop412:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	add v0.16b,v20.16b,v21.16b
 	ldr q8,[x1]
@@ -30346,10 +34471,20 @@ loop412:
 	ldr q15,[x1]
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop413
 loop413:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	add v0.16b,v20.16b,v21.16b
 	ldr d8,[x1]
@@ -30417,10 +34552,20 @@ loop413:
 	ldr d15,[x1]
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop414
 loop414:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	add v0.16b,v20.16b,v21.16b
 	str q20,[x1,#64]
@@ -30488,10 +34633,20 @@ loop414:
 	str q20,[x1,#64]
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop415
 loop415:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	add v0.16b,v20.16b,v21.16b
 	str d20,[x1,#64]
@@ -30559,10 +34714,20 @@ loop415:
 	str d20,[x1,#64]
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop416
 loop416:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	add v0.16b,v20.16b,v21.16b
 	ldr x4,[x1]
@@ -30630,10 +34795,20 @@ loop416:
 	ldr x11,[x1]
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop417
 loop417:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	add v0.16b,v20.16b,v21.16b
 	add x4,x3,x3
@@ -30701,10 +34876,20 @@ loop417:
 	add x11,x3,x3
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop418
 loop418:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	add v0.16b,v20.16b,v21.16b
 	mul x4,x3,x3
@@ -30772,10 +34957,20 @@ loop418:
 	mul x11,x3,x3
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop419
 loop419:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	add v0.16b,v20.16b,v21.16b
 	fmov x4,d20
@@ -30843,10 +35038,20 @@ loop419:
 	fmov x11,d20
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop420
 loop420:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	add v0.16b,v20.16b,v21.16b
 	mov v8.16b,v20.16b
@@ -30914,10 +35119,20 @@ loop420:
 	mov v15.16b,v20.16b
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop421
 loop421:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	add v0.8b,v20.8b,v21.8b
 	mul v8.4h,v20.4h,v21.4h
@@ -30985,10 +35200,20 @@ loop421:
 	mul v15.4h,v20.4h,v21.4h
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop422
 loop422:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	add v0.8b,v20.8b,v21.8b
 	mul v8.8h,v20.8h,v21.8h
@@ -31056,10 +35281,20 @@ loop422:
 	mul v15.8h,v20.8h,v21.8h
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop423
 loop423:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	add v0.8b,v20.8b,v21.8b
 	zip1 v8.8b,v20.8b,v21.8b
@@ -31127,10 +35362,20 @@ loop423:
 	zip1 v15.8b,v20.8b,v21.8b
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop424
 loop424:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	add v0.8b,v20.8b,v21.8b
 	ushr v8.2s,v20.2s,#3
@@ -31198,10 +35443,20 @@ loop424:
 	ushr v15.2s,v20.2s,#3
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop425
 loop425:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	add v0.8b,v20.8b,v21.8b
 	fmul v8.2s,v20.2s,v21.2s
@@ -31269,10 +35524,20 @@ loop425:
 	fmul v15.2s,v20.2s,v21.2s
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop426
 loop426:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	add v0.8b,v20.8b,v21.8b
 	add v8.8b,v20.8b,v21.8b
@@ -31340,10 +35605,20 @@ loop426:
 	add v15.8b,v20.8b,v21.8b
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop427
 loop427:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	add v0.8b,v20.8b,v21.8b
 	ldr d8,[x1]
@@ -31411,10 +35686,20 @@ loop427:
 	ldr d15,[x1]
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop428
 loop428:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	add v0.8b,v20.8b,v21.8b
 	ldr q8,[x1]
@@ -31482,10 +35767,20 @@ loop428:
 	ldr q15,[x1]
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop429
 loop429:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	add v0.8b,v20.8b,v21.8b
 	str d20,[x1,#64]
@@ -31553,10 +35848,20 @@ loop429:
 	str d20,[x1,#64]
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop430
 loop430:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	add v0.8b,v20.8b,v21.8b
 	xtn v8.8b,v20.8h
@@ -31624,10 +35929,20 @@ loop430:
 	xtn v15.8b,v20.8h
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop431
 loop431:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	add v0.8b,v20.8b,v21.8b
 	add x4,x3,x3
@@ -31695,10 +36010,20 @@ loop431:
 	add x11,x3,x3
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop432
 loop432:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	mul v0.8h,v20.8h,v21.8h
 	ldr q8,[x1]
@@ -31766,10 +36091,20 @@ loop432:
 	ldr q15,[x1]
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop433
 loop433:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	mul v0.8h,v20.8h,v21.8h
 	ldr d8,[x1]
@@ -31837,10 +36172,20 @@ loop433:
 	ldr d15,[x1]
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop434
 loop434:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	mul v0.8h,v20.8h,v21.8h
 	str q20,[x1,#64]
@@ -31908,10 +36253,20 @@ loop434:
 	str q20,[x1,#64]
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop435
 loop435:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	mul v0.8h,v20.8h,v21.8h
 	add x4,x3,x3
@@ -31979,10 +36334,20 @@ loop435:
 	add x11,x3,x3
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop436
 loop436:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	mul v0.8h,v20.8h,v21.8h
 	eor v8.16b,v20.16b,v21.16b
@@ -32050,10 +36415,20 @@ loop436:
 	eor v15.16b,v20.16b,v21.16b
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop437
 loop437:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	mul v0.8h,v20.8h,v21.8h
 	ldr x4,[x1]
@@ -32121,10 +36496,20 @@ loop437:
 	ldr x11,[x1]
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop438
 loop438:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	fmla v0.4s,v20.4s,v21.4s
 	ldr q8,[x1]
@@ -32192,10 +36577,20 @@ loop438:
 	ldr q15,[x1]
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop439
 loop439:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	fmla v0.4s,v20.4s,v21.4s
 	ldr d8,[x1]
@@ -32263,10 +36658,20 @@ loop439:
 	ldr d15,[x1]
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop440
 loop440:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	fmla v0.4s,v20.4s,v21.4s
 	add x4,x3,x3
@@ -32334,10 +36739,20 @@ loop440:
 	add x11,x3,x3
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop441
 loop441:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	fmla v0.4s,v20.4s,v21.4s
 	fadd v8.4s,v20.4s,v21.4s
@@ -32405,10 +36820,20 @@ loop441:
 	fadd v15.4s,v20.4s,v21.4s
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop442
 loop442:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	fmla v0.4s,v20.4s,v21.4s
 	ldr x4,[x1]
@@ -32476,10 +36901,20 @@ loop442:
 	ldr x11,[x1]
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop443
 loop443:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	fmla v0.4s,v20.4s,v21.4s
 	str q20,[x1,#64]
@@ -32547,10 +36982,20 @@ loop443:
 	str q20,[x1,#64]
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop444
 loop444:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	zip1 v0.8b,v20.8b,v21.8b
 	zip1 v8.8b,v20.8b,v21.8b
@@ -32618,10 +37063,20 @@ loop444:
 	zip1 v15.8b,v20.8b,v21.8b
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop445
 loop445:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	zip1 v0.8b,v20.8b,v21.8b
 	mul v8.4h,v20.4h,v21.4h
@@ -32689,10 +37144,20 @@ loop445:
 	mul v15.4h,v20.4h,v21.4h
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop446
 loop446:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	zip1 v0.8b,v20.8b,v21.8b
 	ushr v8.2s,v20.2s,#3
@@ -32760,10 +37225,20 @@ loop446:
 	ushr v15.2s,v20.2s,#3
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop447
 loop447:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	ushr v0.2s,v20.2s,#3
 	ushr v8.2s,v20.2s,#3
@@ -32831,10 +37306,20 @@ loop447:
 	ushr v15.2s,v20.2s,#3
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop448
 loop448:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	ushr v0.2s,v20.2s,#3
 	mul v8.4h,v20.4h,v21.4h
@@ -32902,10 +37387,20 @@ loop448:
 	mul v15.4h,v20.4h,v21.4h
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop449
 loop449:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	mul v0.4h,v20.4h,v21.4h
 	mul v8.4h,v20.4h,v21.4h
@@ -32973,10 +37468,20 @@ loop449:
 	mul v15.4h,v20.4h,v21.4h
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop450
 loop450:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	fmul v0.2s,v20.2s,v21.2s
 	fmul v8.2s,v20.2s,v21.2s
@@ -33044,10 +37549,20 @@ loop450:
 	fmul v15.2s,v20.2s,v21.2s
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop451
 loop451:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	xtn v0.8b,v20.8h
 	xtn v8.8b,v20.8h
@@ -33115,10 +37630,20 @@ loop451:
 	xtn v15.8b,v20.8h
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop452
 loop452:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	ldr q0,[x1]
 	add x4,x3,x3
@@ -33186,10 +37711,20 @@ loop452:
 	add x11,x3,x3
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop453
 loop453:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	ldr d0,[x1]
 	add x4,x3,x3
@@ -33257,10 +37792,20 @@ loop453:
 	add x11,x3,x3
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop454
 loop454:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	str q20,[x1,#64]
 	add x4,x3,x3
@@ -33328,10 +37873,20 @@ loop454:
 	add x11,x3,x3
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop455
 loop455:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	ldr x4,[x1]
 	add x4,x3,x3
@@ -33399,10 +37954,20 @@ loop455:
 	add x11,x3,x3
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop456
 loop456:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	add x4,x3,x3
 	add x4,x3,x3
@@ -33470,10 +38035,20 @@ loop456:
 	add x11,x3,x3
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret
 	.balign 64
 	.globl loop457
 loop457:
+	sub sp,sp,#64
+	stp d8,d9,[sp,#0]
+	stp d10,d11,[sp,#16]
+	stp d12,d13,[sp,#32]
+	stp d14,d15,[sp,#48]
 1:
 	mul x4,x3,x3
 	add x4,x3,x3
@@ -33541,4 +38116,9 @@ loop457:
 	add x11,x3,x3
 	subs x0,x0,#1
 	b.ne 1b
+	ldp d8,d9,[sp,#0]
+	ldp d10,d11,[sp,#16]
+	ldp d12,d13,[sp,#32]
+	ldp d14,d15,[sp,#48]
+	add sp,sp,#64
 	ret

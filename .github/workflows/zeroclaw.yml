@@ -22,15 +22,16 @@ on:
       - scripts/components.py
       # The compiler's inputs: the job below decides whether they change ZeroClaw's linker and C compiler.
       - soc/*/components.toml
+      - soc/*/chip.toml
       - soc/*/addon_tools.py
-      - soc/ax630c/build-sdk.sh
-      - soc/ax630c/build-sysroot.sh
-      - soc/ax630c/userspace-target.sh
-      - soc/ax630c/alpine.sh
-      - soc/ax630c/rust-flags
-      - soc/sg2002/llvm/**
-      - soc/sg2002/musl/**
+      - soc/*/build-sdk.sh
+      - soc/*/build-sysroot.sh
+      - soc/*/userspace-target.sh
+      - soc/*/alpine.sh
+      - soc/*/rust-flags
       - platform/llvm/**
+      - soc/*/llvm/**
+      - soc/*/musl/**
       - platform/musl/**
       - platform/sources.lock
       - firmware/alpine/packages/nanokvm-musl/*.symbols
@@ -43,8 +44,9 @@ on:
       - addons/rustdesk/.cargo/config.toml
       - addons/rustdesk/Cargo.toml
       - scripts/nanokvm_cpu_profile.py
-      - soc/sg2002/cpu-profile.json
+      - soc/*/cpu-profile.json
       - scripts/addon_packages.py
+      - scripts/chips.py
       - scripts/pages_store.py
       - scripts/check.sh
       - scripts/next-addon-revision.py
@@ -71,6 +73,7 @@ jobs:
       revision: ${{ steps.version.outputs.revision }}
       tag: ${{ steps.version.outputs.tag }}
       url: ${{ steps.version.outputs.url }}
+      publish: ${{ steps.version.outputs.publish }}
     steps:
       - name: Validate the branch
         if: github.event_name == 'workflow_dispatch'
@@ -86,7 +89,7 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha }}
         run: |
           if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
-            echo 'chips=["sg2002","ax630c"]' >> "$GITHUB_OUTPUT"
+            echo "chips=$(python3 scripts/chips.py addon zeroclaw)" >> "$GITHUB_OUTPUT"
             exit
           fi
           fingerprint() (
@@ -101,17 +104,12 @@ jobs:
               addons/rustdesk/rust-toolchain.toml scripts/addon_packages.py scripts/pages_store.py scripts/check.sh \
               scripts/next-addon-revision.py .github/workflows/zeroclaw.yml .github/actions/llvm-sdk "soc/$chip/addon_tools.py" \
               scripts/addon_llvm.py
-            case $chip in
-              sg2002)
-                python3 scripts/nanokvm_cpu_profile.py openssl
-                git ls-files -s scripts/nanokvm_cpu_profile.py soc/sg2002/llvm/nanokvm_llvm.py addons/rustdesk/.cargo/config.toml ;;
-              ax630c)
-                git ls-files -s soc/ax630c/userspace-target.sh soc/ax630c/rust-flags ;;
-            esac
+            # Its own files (soc/*/chip.toml, addon_inputs).
+            python3 scripts/chips.py inputs "$chip" zeroclaw | xargs -r git ls-files -s --
           )
           git worktree add -q --detach "$RUNNER_TEMP/base" "$BASE"
           chips=
-          for chip in sg2002 ax630c; do
+          for chip in $(python3 scripts/chips.py addon zeroclaw | jq -r ".[]"); do
             read -r head _ < <(fingerprint "$GITHUB_WORKSPACE" "$chip" | sha256sum)
             read -r base _ < <(fingerprint "$RUNNER_TEMP/base" "$chip" | sha256sum)
             [ "$head" = "$base" ] || chips+=${chips:+,}\"$chip\"
@@ -134,6 +132,7 @@ jobs:
             echo "version=$version"
             echo "revision=$revision"
             echo "tag=$tag"
+            echo "publish=$(python3 scripts/chips.py publish zeroclaw)"
             echo "url=https://github.com/$GITHUB_REPOSITORY/tree/$tag/firmware/alpine/packages/nanokvm-zeroclaw"
           } >> "$GITHUB_OUTPUT"
           echo "$tag"
@@ -216,19 +215,18 @@ jobs:
       - name: Check the package
         run: |
           a=$RUNNER_TEMP/addon
-          case $CHIP in
-            sg2002) export ARCH=riscv64 MACHINE=RISC-V ;;
-            ax630c) export ARCH=ax630c MACHINE='ARM aarch64' ;;
-          esac
-          docker run --rm -v "$a:$a" -v "$PWD/scripts:/scripts:ro" -e VERSION -e REVISION -e SOURCE_URL \
-            -e ARCH -e MACHINE -e CHIP alpine:3.25 sh -euc '
+          chip_facts=$(python3 scripts/chips.py shell "$CHIP")
+          eval "$chip_facts"
+          export ARCH=$chip_feed QEMU=$chip_qemu CPU=$chip_cpu MACHINE=$chip_file
+          docker run --rm -v "$a:$a" -v "$PWD:/repo:ro" -e VERSION -e REVISION -e SOURCE_URL \
+            -e ARCH -e QEMU -e CPU -e MACHINE -e CHIP alpine:3.25 sh -euc '
             set -o pipefail
-            . /scripts/check.sh
+            . /repo/scripts/check.sh
             apk add --no-cache file python3 > /dev/null
             name=nanokvm-zeroclaw-$VERSION-r$REVISION.apk
             apk=$1/$name
             apk adbdump "$apk" > /tmp/dump
-            (cd /scripts && python3 -c "import addon_packages, sys; addon_packages.metadata(open(\"/tmp/dump\").read(), *sys.argv[1:])" "$name" "$ARCH")
+            (cd /repo/scripts && python3 -B -c "import addon_packages, sys; addon_packages.metadata(open(\"/tmp/dump\").read(), *sys.argv[1:])" "$name" "$ARCH")
             check_present "another license than Apache-2.0 OR MIT" -x "  license: Apache-2.0 OR MIT" /tmp/dump
             awk "/^ +(user|group): / && \$2 != \"root\"" /tmp/dump > /tmp/owners
             check_absent "files not owned by root:root" . /tmp/owners
@@ -238,9 +236,9 @@ jobs:
             file "$d/usr/bin/zeroclaw" | check_present "not a static $MACHINE program" -E "$MACHINE.*(statically|static-pie) linked"
             check_absent "the gateway is built in" -aE "zeroclaw_gateway|/api/pair" "$d/usr/bin/zeroclaw"
             check_present "the program does not know session/prompt" -a "session/prompt" "$d/usr/bin/zeroclaw"
-            if [ "$CHIP" = ax630c ]; then
-              apk add --no-cache qemu-aarch64 > /dev/null
-              qemu-aarch64 -cpu cortex-a53 "$d/usr/bin/zeroclaw" --version | check_present "unexpected ZeroClaw version" -F "$VERSION"
+            if [ "$CHIP" != sg2002 ]; then
+              apk add --no-cache "qemu-$QEMU" > /dev/null
+              "qemu-$QEMU" -cpu "$CPU" "$d/usr/bin/zeroclaw" --version | check_present "unexpected ZeroClaw version" -F "$VERSION"
             fi
             python3 - "$d/usr/share/nanokvm-zeroclaw/source.json" <<"PY"
           import json, os, sys
@@ -285,11 +283,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # The package directory of each chip (scripts/addon_packages.py ARCHES) and
-        # its part of the candidate's name (pages_store.py).
-        include:
-          - {chip: sg2002, arch: riscv64, prefix: ''}
-          - {chip: ax630c, arch: ax630c, prefix: ax630c-}
+        # The package directory of each chip and its part of the candidate's name.
+        include: ${{ fromJSON(needs.plan.outputs.publish) }}
     steps:
       - uses: actions/checkout@v7
 

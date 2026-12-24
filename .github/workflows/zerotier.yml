@@ -22,14 +22,15 @@ on:
       - scripts/components.py
       # The compiler's inputs: the job below decides whether they change ZeroTier's compiler.
       - soc/*/components.toml
+      - soc/*/chip.toml
       - soc/*/addon_tools.py
-      - soc/ax630c/build-sdk.sh
-      - soc/ax630c/build-sysroot.sh
-      - soc/ax630c/userspace-target.sh
-      - soc/ax630c/alpine.sh
-      - soc/sg2002/llvm/**
-      - soc/sg2002/musl/**
+      - soc/*/build-sdk.sh
+      - soc/*/build-sysroot.sh
+      - soc/*/userspace-target.sh
+      - soc/*/alpine.sh
       - platform/llvm/**
+      - soc/*/llvm/**
+      - soc/*/musl/**
       - platform/musl/**
       - platform/sources.lock
       - firmware/alpine/packages/nanokvm-musl/*.symbols
@@ -40,8 +41,9 @@ on:
       - scripts/build-zerotier-addon.py
       - pgo/profile_fit.py
       - scripts/nanokvm_cpu_profile.py
-      - soc/sg2002/cpu-profile.json
+      - soc/*/cpu-profile.json
       - scripts/addon_packages.py
+      - scripts/chips.py
       - scripts/pages_store.py
       - scripts/check.sh
       - scripts/next-addon-revision.py
@@ -68,6 +70,7 @@ jobs:
       revision: ${{ steps.version.outputs.revision }}
       tag: ${{ steps.version.outputs.tag }}
       url: ${{ steps.version.outputs.url }}
+      publish: ${{ steps.version.outputs.publish }}
     steps:
       - name: Validate the branch
         if: github.event_name == 'workflow_dispatch'
@@ -83,7 +86,7 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha }}
         run: |
           if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
-            echo 'chips=["sg2002","ax630c"]' >> "$GITHUB_OUTPUT"
+            echo "chips=$(python3 scripts/chips.py addon zerotier)" >> "$GITHUB_OUTPUT"
             exit
           fi
           fingerprint() (
@@ -96,18 +99,12 @@ jobs:
               scripts/addon_packages.py scripts/pages_store.py scripts/check.sh \
               scripts/next-addon-revision.py pgo/profile_fit.py .github/workflows/zerotier.yml \
               .github/actions/llvm-sdk "soc/$chip/addon_tools.py" scripts/addon_llvm.py
-            case $chip in
-              sg2002)
-                python3 scripts/nanokvm_cpu_profile.py openssl
-                git ls-files -s scripts/nanokvm_cpu_profile.py soc/sg2002/llvm/nanokvm_llvm.py soc/sg2002/modules/hwcrypto/hwcrypto.h \
-                  soc/sg2002/cpu/go-crypto-c906/gen_ghash_table.py ;;
-              ax630c)
-                git ls-files -s soc/ax630c/userspace-target.sh ;;
-            esac
+            # Its own files (soc/*/chip.toml, addon_inputs).
+            python3 scripts/chips.py inputs "$chip" zerotier | xargs -r git ls-files -s --
           )
           git worktree add -q --detach "$RUNNER_TEMP/base" "$BASE"
           chips=
-          for chip in sg2002 ax630c; do
+          for chip in $(python3 scripts/chips.py addon zerotier | jq -r ".[]"); do
             read -r head _ < <(fingerprint "$GITHUB_WORKSPACE" "$chip" | sha256sum)
             read -r base _ < <(fingerprint "$RUNNER_TEMP/base" "$chip" | sha256sum)
             [ "$head" = "$base" ] || chips+=${chips:+,}\"$chip\"
@@ -130,6 +127,7 @@ jobs:
             echo "version=$version"
             echo "revision=$revision"
             echo "tag=$tag"
+            echo "publish=$(python3 scripts/chips.py publish zerotier)"
             echo "url=https://github.com/$GITHUB_REPOSITORY/tree/$tag/firmware/alpine/packages/nanokvm-zerotier"
           } >> "$GITHUB_OUTPUT"
           echo "$tag"
@@ -203,31 +201,25 @@ jobs:
           set -o pipefail
           . scripts/check.sh
           recipe=firmware/alpine/packages/nanokvm-zerotier
-          patches=$(cd "$recipe" && ls -- *.patch)
-          case $CHIP in
-            sg2002) export ARCH=riscv64 APK_ARCH=riscv64 CPU=thead-c906 MACHINE=RISC-V ;;
-            ax630c)
-              export ARCH=ax630c APK_ARCH=aarch64 CPU=cortex-a53 MACHINE='ARM aarch64'
-              c906=$(sed -n 's/^_c906_patches="\(.*\)"$/\1/p' "$recipe/APKBUILD" | tr ' ' '\n')
-              test -n "$c906"
-              patches=$(grep -vxF "$c906" <<< "$patches")
-              # These cores have no AES and SHA instructions, but the CPU model has.
-              code=$(mktemp)
-              "$LLVM_ROOT/bin/llvm-objdump" -d --no-show-raw-insn --mattr=+aes,+sha2 "$t/zerotier-selftest" > "$code"
-              check_absent 'AES or SHA instructions' -E '\s(aes(e|d|mc|imc)|sha(1|256)[a-z0-9]+|pmull2?\s.*\.1q)\b' "$code" ;;
-          esac
+          chip_facts=$(python3 scripts/chips.py shell "$CHIP")
+          eval "$chip_facts"
+          export ARCH=$chip_feed APK_ARCH=$chip_arch QEMU=$chip_qemu CPU=$chip_cpu MACHINE=$chip_file
+          patches=$(python3 scripts/build-zerotier-addon.py --chip "$CHIP" --list-patches)
+          test -n "$patches"
+          # What only its chip can tell about the code.
+          [ ! -x "soc/$CHIP/check-addon.sh" ] || "soc/$CHIP/check-addon.sh" "$t/zerotier-selftest"
           # shellcheck disable=SC2086 # one argument per patch
           PATCH_SHA512=$(cd "$recipe" && sha512sum -- $patches)
           export PATCH_SHA512
-          docker run --rm -v "$a:$a" -v "$t:$t:ro" -v "$PWD/scripts:/scripts:ro" -e VERSION -e REVISION -e SOURCE_URL -e PATCH_SHA512 \
-            -e ARCH -e APK_ARCH -e CPU -e MACHINE -e CHIP alpine:3.25 sh -euc '
+          docker run --rm -v "$a:$a" -v "$t:$t:ro" -v "$PWD:/repo:ro" -e VERSION -e REVISION -e SOURCE_URL -e PATCH_SHA512 \
+            -e ARCH -e APK_ARCH -e QEMU -e CPU -e MACHINE -e CHIP alpine:3.25 sh -euc '
             set -o pipefail
-            . /scripts/check.sh
-            apk add --no-cache alpine-keys file python3 "qemu-$APK_ARCH" > /dev/null
+            . /repo/scripts/check.sh
+            apk add --no-cache alpine-keys file python3 "qemu-$QEMU" > /dev/null
             name=nanokvm-zerotier-$VERSION-r$REVISION.apk
             apk=$1/$name
             apk adbdump "$apk" > /tmp/dump
-            (cd /scripts && python3 -c "import addon_packages, sys; addon_packages.metadata(open(\"/tmp/dump\").read(), *sys.argv[1:])" "$name" "$ARCH")
+            (cd /repo/scripts && python3 -B -c "import addon_packages, sys; addon_packages.metadata(open(\"/tmp/dump\").read(), *sys.argv[1:])" "$name" "$ARCH")
             check_present "another license than MPL-2.0" -E "^  license: MPL-2.0( AND .*)?$" /tmp/dump
             awk "/^ +(user|group): / && \$2 != \"root\"" /tmp/dump > /tmp/owners
             check_absent "files not owned by root:root" . /tmp/owners
@@ -237,7 +229,9 @@ jobs:
             [ "$(readlink "$d/usr/sbin/zerotier-cli")" = zerotier-one ]
             test -x "$d/etc/init.d/zerotier-one"
             test -s "$d/usr/share/licenses/nanokvm-zerotier/LICENSE-MPL.txt"
-            [ "$CHIP" != sg2002 ] || test -s "$d/usr/share/licenses/nanokvm-zerotier/ghash-c906.LICENSE"
+            for patch in $(echo "$PATCH_SHA512" | grep -o "ghash-[a-z0-9]*"); do
+              test -s "$d/usr/share/licenses/nanokvm-zerotier/$patch.LICENSE"
+            done
             check_present "the license of cpp-httplib is missing" "Permission is hereby granted" "$d/usr/share/licenses/nanokvm-zerotier/cpp-httplib.LICENSE"
             check_absent "the non-free controller is built in" -a EmbeddedNetworkController "$d/usr/sbin/zerotier-one"
             python3 - "$d/usr/share/nanokvm-zerotier/source.json" <<"PY"
@@ -248,15 +242,14 @@ jobs:
           digests = dict(reversed(line.split()) for line in os.environ["PATCH_SHA512"].splitlines())
           assert record["patch_sha512"] == digests, record
           assert set(record["modifications"]) == set(digests), record
-          assert record["extra_sources"] == ([
-              "soc/sg2002/modules/hwcrypto/hwcrypto.h", "soc/sg2002/cpu/go-crypto-c906/gen_ghash_table.py"
-          ] if os.environ["CHIP"] == "sg2002" else []), record
+          assert bool(record["extra_sources"]) == any("hwcrypto" in name for name in digests), record
+          assert all(name.startswith("soc/" + os.environ["CHIP"] + "/") for name in record["extra_sources"]), record
           assert "ZT_NONFREE=0" in record["build"], record
           PY
             rv=$(mktemp -d)
             apk --arch "$APK_ARCH" --root "$rv" --initdb --keys-dir "/usr/share/apk/keys/$APK_ARCH" \
               --repositories-file /etc/apk/repositories --no-cache add musl > /dev/null
-            run() { "qemu-$APK_ARCH" -cpu "$CPU" -L "$rv" "$@"; }
+            run() { "qemu-$QEMU" -cpu "$CPU" -L "$rv" "$@"; }
             [ "$(run "$d/usr/sbin/zerotier-one" -v 2>/dev/null)" = "$VERSION" ]
             run "$d/usr/sbin/zerotier-one" -h 2>/dev/null | check_present "the program does not name its license" "Mozilla Public License"
             # Nonzero when a test fails. Its socket tests use 127.0.0.1 only.
@@ -297,11 +290,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # The package directory of each chip (scripts/addon_packages.py ARCHES) and
-        # its part of the candidate's name (pages_store.py).
-        include:
-          - {chip: sg2002, arch: riscv64, prefix: ''}
-          - {chip: ax630c, arch: ax630c, prefix: ax630c-}
+        # The package directory of each chip and its part of the candidate's name.
+        include: ${{ fromJSON(needs.plan.outputs.publish) }}
     steps:
       - uses: actions/checkout@v7
 

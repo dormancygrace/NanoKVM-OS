@@ -94,7 +94,7 @@ runs:
     - uses: ./.github/actions/llvm-fetch
       if: steps.restore.outputs.compiler == 'true' || inputs.compiler == 'true'
       with:
-        chip: ${{ startsWith(inputs.table, 'soc/ax630c/') && 'ax630c' || 'c906' }}
+        table: ${{ inputs.table }}
     - name: Cache firmware web dependencies
       if: contains(steps.restore.outputs.build, 'web')
       uses: actions/cache@v6

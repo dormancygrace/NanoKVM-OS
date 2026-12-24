@@ -200,6 +200,8 @@ add_executable(NanoKVM-Server
   src/auth/password.cpp
   src/auth/routes.cpp
   src/auth/session.cpp
+  src/auth/api_tokens.cpp
+  src/auth/sign_ins.cpp
   src/auth/store.cpp
   src/auth/totp.cpp
   src/config/yaml.cpp
@@ -331,6 +333,7 @@ add_executable(NanoKVM-Server
   src/storage/data_files.cpp
   src/video/capture_status.cpp
   src/video/capture_worker.c
+  src/video/clip_store.cpp
   src/video/direct.cpp
   src/video/edid_profiles.cpp
   src/video/encoder.cpp
@@ -339,7 +342,10 @@ add_executable(NanoKVM-Server
   src/video/hdmi.cpp
   src/video/mjpeg.cpp
   src/video/monitor.cpp
+  src/video/mp4.cpp
   src/video/parameter_sets.cpp
+  src/video/recorder.cpp
+  src/video/saved_recordings.cpp
   src/video/routes.cpp
   src/video/rtsp.cpp
   src/video/screen.cpp
@@ -390,6 +396,7 @@ add_executable(NanoKVM-Server
   src/network/ipv6.cpp
   src/network/gateway.cpp
   src/network/wol.cpp
+  src/network/lan_scan.cpp
   src/network/discovery.cpp
   src/network/webrtc_servers.cpp
   src/network/routes.cpp

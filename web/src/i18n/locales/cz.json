@@ -530,7 +530,16 @@
     "save": "Uložit název",
     "name": "Název zařízení",
     "send": "Odeslat probuzení po síti (WoL)",
-    "remove": "Odebrat z historie"
+    "remove": "Odebrat z historie",
+    "scan": {
+      "start": "Najít počítače v síti",
+      "running": "Hledání…",
+      "found": "Odpověděly v síti {{network}}. Přidejte počítač nyní, abyste jej mohli později probudit: vypnutý neodpovídá.",
+      "none": "V síti {{network}} žádný počítač neodpověděl.",
+      "add": "Přidat {{name}} do seznamu",
+      "listed": "V seznamu",
+      "failed": "Hledání selhalo."
+    }
   },
   "download": {
     "title": "Nástroj pro stahování obrazů",
@@ -1601,6 +1610,43 @@
         "codesSaved": "Mám je uložené",
         "turnOffHint": "Zadejte heslo a kód z aplikace nebo záložní kód.",
         "newCodesHint": "Současné záložní kódy přestanou platit. Zadejte heslo a kód z aplikace nebo záložní kód."
+      },
+      "signIns": {
+        "title": "Aktivní přihlášení",
+        "description": "Prohlížeče a programy přihlášené do webového rozhraní.",
+        "current": "Tento prohlížeč",
+        "inUse": "právě používáno",
+        "lastUse": "naposledy použito {{time}}",
+        "since": "přihlášeno {{time}}",
+        "unknownClient": "Neznámý program",
+        "end": "Odhlásit",
+        "endConfirm": "Ukončit toto přihlášení? Jeho video a připojení se ihned zavřou.",
+        "endOthers": "Odhlásit ostatní",
+        "endOthersConfirm": "Ukončit všechna vaše ostatní přihlášení, i ta, která zde nejsou uvedena?",
+        "failed": "Přihlášení se nepodařilo ukončit."
+      },
+      "apiTokens": {
+        "title": "Tokeny API",
+        "description": "Pro programy, které používají API bez hesla, například monitorovací panel.",
+        "openapi": "Popis API (OpenAPI)",
+        "create": "Vytvořit token",
+        "name": "Název",
+        "namePlaceholder": "Kde se token používá",
+        "nameRequired": "Zadejte název",
+        "lifetime": "Platnost",
+        "days": "{{days}} dní",
+        "noExpiry": "bez omezení",
+        "expires": "do {{date}}",
+        "expired": "vypršel {{date}}",
+        "unused": "zatím nepoužit",
+        "used": "naposledy použit {{date}} z {{address}}",
+        "deleteConfirm": "Smazat token? Programy, které jej používají, ihned ztratí přístup.",
+        "createdTitle": "Token je připraven",
+        "once": "Zkopírujte token nyní: znovu se nezobrazí.",
+        "saved": "Hotovo",
+        "createFailed": "Token se nepodařilo vytvořit",
+        "deleteFailed": "Token se nepodařilo smazat",
+        "copyFailed": "Token se nepodařilo zkopírovat: označte a zkopírujte jej ručně"
       }
     },
     "security": {
@@ -3415,7 +3461,8 @@
       "stopped": "Zastaveno",
       "notInstall": "Nenainstalováno",
       "auth": "Je vyžadováno ověření se",
-      "notLogin": "Nepřihlášeni"
+      "notLogin": "Nepřihlášeni",
+      "reconnecting": "Opětovné navazování spojení"
     },
     "capture": "Zachytávání",
     "connected": "Připojeno",
@@ -3438,6 +3485,12 @@
       "online": "Napájení ze sítě",
       "onBattery": "Napájení z baterie",
       "lowBattery": "Slabá baterie",
+      "outputOff": "Výstup vypnutý",
+      "bypass": "Režim bypass",
+      "overload": "Přetížení",
+      "replaceBattery": "Vyměňte baterii",
+      "shutdown": "Vypíná se",
+      "alarm": "Alarm",
       "charge": "Nabití",
       "runtime": "Doba provozu",
       "minutes": "{{count}} min",

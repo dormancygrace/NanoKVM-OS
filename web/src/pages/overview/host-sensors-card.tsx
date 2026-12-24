@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react';
+import { useAuth } from '@/contexts/auth.ts';
 import clsx from 'clsx';
 import { ThermometerIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -13,7 +14,7 @@ import {
   tileColumns,
   type HostSensor
 } from '@/lib/host-sensors.ts';
-import { useHostSensors } from '@/hooks/useHostSensors.ts';
+import { hostReports, useHostSensors } from '@/hooks/useHostSensors.ts';
 import { StatusBadge } from '@/components/ui/settings.tsx';
 
 import { Card } from './scenarios.tsx';
@@ -118,12 +119,13 @@ export const HostSensorsCard = ({
   className?: string;
 }) => {
   const { t } = useTranslation();
-  const { state, lost } = useHostSensors();
+  const view = useHostSensors(useAuth().account.role !== 'viewer');
+  const { state } = view;
   const report = state?.status.report;
   if (!state || state.mode === 'off' || !report) return null;
   const sensors = pinnedSensors(report.sensors, state.view.pinned);
   if (sensors.length === 0) return null;
-  const fresh = !state.status.stale && !lost;
+  const fresh = hostReports(view);
 
   return (
     <Card

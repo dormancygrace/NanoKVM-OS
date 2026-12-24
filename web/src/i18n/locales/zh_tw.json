@@ -1295,7 +1295,8 @@
       "idle": "空閒",
       "running": "已連接",
       "connecting": "連接中",
-      "auth": "需要身份驗證"
+      "auth": "需要身份驗證",
+      "reconnecting": "正在重新連線"
     },
     "device": "設備",
     "connected": "已連接"

@@ -7,6 +7,7 @@
 #include "video/direct.hpp"
 #include "video/hdmi.hpp"
 #include "video/mjpeg.hpp"
+#include "video/recorder.hpp"
 #include "video/rtsp.hpp"
 #include "video/settings.hpp"
 #include "video/screen.hpp"
@@ -72,6 +73,7 @@ void add_routes(http::Router &router)
 	direct::add_routes(router);
 	mjpeg::add_routes(router);
 	rtsp::add_routes(router);
+	recorder::add_routes(router);
 	hdmi::add_routes(router);
 	add_settings_routes(router);
 }

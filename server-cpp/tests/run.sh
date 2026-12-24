@@ -58,10 +58,11 @@ if [ ! -f "$b/unpack.stamp" ] || [ "$(cat "$b/unpack.stamp")" != "$unpack_stamp"
 fi
 
 # The server units the tests reach, as one archive.
-units="ai/agent_acp ai/agent_store ai/files ai/json ai/keys ai/mcp ai/tools api/multipart auth/brute_force auth/jwt auth/password auth/session auth/store auth/totp bmc/config bmc/ipmi bmc/ipmi_sensors bmc/ipmi_sol
+units="ai/agent_acp ai/agent_store ai/files ai/json ai/keys ai/mcp ai/tools api/multipart auth/api_tokens auth/brute_force auth/jwt auth/password auth/session auth/sign_ins auth/store auth/totp bmc/config bmc/ipmi bmc/ipmi_sensors bmc/ipmi_sol
 	bmc/redfish bmc/redfish_manager bmc/redfish_tasks bmc/ssdp common/fs common/log common/loop common/oserr common/path common/process common/text config/config config/yaml http/multipart http/router input/control input/hid input/code_input input/keyboard_routes input/media_keys network/util network/wifi osupdate/osupdate osupdate/offline
-	input/ch9329 input/ch9329_proto input/hid_setup kvmswitch/kvmswitch kvmswitch/xh_hk4401 kvmswitch/xh_hk4401_proto storage/download storage/go storage/unpack storage/userdisk system/serial_exchange system/serial_ports system/serial_terminal system/ssh_keys system/tls_x509 usb/gotext usb/host_sensors_core
-	video/edid_profiles"
+	input/ch9329 input/ch9329_proto input/hid_setup kvmswitch/kvmswitch kvmswitch/xh_hk4401 kvmswitch/xh_hk4401_proto storage/download storage/go storage/unpack storage/userdisk system/serial_exchange system/serial_ports system/serial_terminal system/ssh_keys system/tls_x509 usb/gotext usb/host_sensors_core video/clip_store
+	network/discovery network/lan_scan
+	video/edid_profiles video/frame video/mp4 video/parameter_sets video/saved_recordings video/screen_watch_core video/videogate"
 # The chip of the tests has no hardware; the parts of the others only have to answer everything (src/device/soc.hpp).
 soc=$tests/../../soc
 flags=(-std=c++23 -O1 -pthread -ffunction-sections -fdata-sections -I"$src" -I"$b/glaze/include" -I"$b/inc"

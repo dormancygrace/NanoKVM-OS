@@ -1295,7 +1295,8 @@
       "idle": "Tomgang",
       "running": "Tilsluttet",
       "connecting": "Tilslutning",
-      "auth": "Godkendelse påkrævet"
+      "auth": "Godkendelse påkrævet",
+      "reconnecting": "Genopretter forbindelse"
     },
     "device": "Enhed",
     "connected": "Tilsluttet"

@@ -1,0 +1,156 @@
+Subject: [PATCH] misc: lt6911: keep the board label, input: find the Desk by its touch controller
+
+The LT6911UXC flash holds the label that tells a Desk from an ATX board
+beside the EDID, and one erase takes both. On a Desk the label read as four
+bytes that are not text. Read the page until it comes back the same twice,
+do not start an EDID write without that, and compare the page afterwards.
+
+Without a label only the touch controller is left to tell the boards apart.
+Bind its driver only if the controller answers.
+
+diff --git a/drivers/input/touchscreen/hynitron-cst816x.c b/drivers/input/touchscreen/hynitron-cst816x.c
+--- a/drivers/input/touchscreen/hynitron-cst816x.c
++++ b/drivers/input/touchscreen/hynitron-cst816x.c
+@@ -259,6 +259,26 @@
+ 		if (client->irq < 0)
+ 			return dev_err_probe(dev, client->irq, "IRQ mapping failed");
+ 
++		/*
++		 * One device tree serves the Pro boards, and only the Desk has
++		 * the controller. It answers only while it is out of reset.
++		 */
++		if (priv->reset) {
++			struct cst816x_touch tch;
++
++			error = gpiod_direction_output(priv->reset, 1);
++			if (error)
++				return error;
++			cst816x_reset(priv);
++			error = cst816x_i2c_read_register(priv, CST816X_RD_REG, &tch, sizeof(tch));
++			if (error) {
++				dev_info(dev, "no touch controller, not a Desk\n");
++				gpiod_direction_input(priv->reset);
++				return -ENODEV;
++			}
++			gpiod_set_value_cansleep(priv->reset, 1);
++		}
++
+ 		priv->input->name = "Hynitron CST8xxT";
+ 		priv->input->open = cst8xxt_open;
+ 		priv->input->close = cst8xxt_close;
+@@ -291,6 +311,7 @@
+ 	.driver = {
+ 		.name = "cst816x",
+ 		.of_match_table = cst816x_of_match,
++		.probe_type = PROBE_PREFER_ASYNCHRONOUS,
+ 	},
+ 	.id_table = cst816x_id,
+ 	.probe = cst816x_probe,
+diff --git a/drivers/misc/lt6911-manage.c b/drivers/misc/lt6911-manage.c
+--- a/drivers/misc/lt6911-manage.c
++++ b/drivers/misc/lt6911-manage.c
+@@ -1226,6 +1226,37 @@
+ }
+ 
+ /*
++ * Read the version page of the LT6911UXC as it is. A read has returned other
++ * bytes than the flash holds, so take only what comes back twice. The EDID
++ * page in between replaces what the first read left in the window. Caller
++ * holds lt->chip_lock.
++ */
++static int lt6911uxc_version_page(struct lt6911 *lt, u8 *page)
++{
++	u8 last[LT6911_VERSION_SIZE], edid[LT6911_FLASH_PAGE];
++	int ret, i;
++
++	for (i = 0; i < 5; i++) {
++		ret = lt6911_write_sys_seq(lt, lt6911_flash_read_seq,
++					   ARRAY_SIZE(lt6911_flash_read_seq));
++		if (!ret)
++			ret = lt6911_flash_read_page(lt, page, LT6911_VERSION_SIZE,
++						     0x81, 0x00);
++		if (!ret)
++			ret = lt6911_flash_read_page(lt, edid, sizeof(edid),
++						     0x80, 0x00);
++		if (ret)
++			return ret;
++		if (i && !memcmp(page, last, sizeof(last)))
++			return 0;
++		memcpy(last, page, sizeof(last));
++	}
++
++	dev_err(lt->dev, "the version page reads differently each time\n");
++	return -EIO;
++}
++
++/*
+  * Read the 32-byte version string. Erased flash reads back as 0xff, which is
+  * turned into NUL so the result is an ordinary C string.
+  *
+@@ -1237,24 +1268,13 @@
+ {
+ 	int ret, i;
+ 
+-	if (lt->is_d) {
++	if (lt->is_d)
+ 		ret = lt6911d_read_flash(lt, D_VERSION, (u8 *)str, LT6911_VERSION_SIZE);
+-		if (ret)
+-			return ret;
+-		goto format;
+-	}
+-
+-	ret = lt6911_write_sys_seq(lt, lt6911_flash_read_seq,
+-				   ARRAY_SIZE(lt6911_flash_read_seq));
++	else
++		ret = lt6911uxc_version_page(lt, (u8 *)str);
+ 	if (ret)
+ 		return ret;
+ 
+-	ret = lt6911_flash_read_page(lt, (u8 *)str, LT6911_VERSION_SIZE,
+-				     0x81, 0x00);
+-	if (ret)
+-		return ret;
+-
+-format:
+ 	for (i = 0; i < LT6911_VERSION_SIZE; i++) {
+ 		if (str[i] == (char)0xff)
+ 			str[i] = '\0';
+@@ -1345,13 +1365,14 @@
+  */
+ static int lt6911_edid_write(struct lt6911 *lt, const u8 *edid)
+ {
+-	char version[LT6911_VERSION_SIZE + 1];
++	u8 version[LT6911_VERSION_SIZE], verify[LT6911_VERSION_SIZE];
+ 	int ret, i;
+ 
+ 	if (lt->is_d)
+ 		return lt6911d_program(lt, edid);
+ 
+-	ret = lt6911_version_read(lt, version);
++	/* Do not erase what could not be read. */
++	ret = lt6911uxc_version_page(lt, version);
+ 	if (ret)
+ 		return ret;
+ 
+@@ -1380,12 +1401,18 @@
+ 			return ret;
+ 	}
+ 
+-	ret = lt6911_flash_write_page(lt, (const u8 *)version,
+-				      LT6911_VERSION_SIZE, 0x81, 0x00, true);
++	ret = lt6911_flash_write_page(lt, version, sizeof(version), 0x81, 0x00, true);
+ 	if (ret)
+ 		return ret;
+ 
+-	return lt6911_flash_ack(lt);
++	ret = lt6911_flash_ack(lt);
++	if (!ret)
++		ret = lt6911uxc_version_page(lt, verify);
++	if (!ret && memcmp(version, verify, sizeof(version))) {
++		dev_err(lt->dev, "failed to restore the version page\n");
++		ret = -EIO;
++	}
++	return ret;
+ }
+ 
+ /* Header and both block checksums, exactly the vendor's check_edid(). */

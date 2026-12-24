@@ -40,13 +40,13 @@ const char *const settings_text = R"(
  etc/kvm/monitor_portrait_resolution etc/kvm/monitor_edid_sha256 etc/kvm/monitor_identity
  etc/kvm/shortcuts.json etc/kvm/server.yaml etc/kvm/ssh_stop etc/kvm/ssh-keys-only.conf etc/kvm/mdns_disabled
  etc/kvm/hevc_vi_direct etc/kvm/watermark.json etc/kvm/camera_watermark.json etc/kvm/hdmi_disable etc/kvm/hdmi_idle_timeout etc/kvm/hdmi_audio_disable etc/kvm/atx etc/kvm/atx-leds etc/kvm/screen-text-off
- etc/kvm/rtsp.json etc/kvm/firewall.json
+ etc/kvm/rtsp.json etc/kvm/recorder.json etc/kvm/firewall.json
  etc/kvm/mcp.json etc/kvm/ai-control.mode etc/kvm/ai-tools.json etc/kvm/autostart.list etc/kvm/host-sensors
  etc/kvm/wifi.ssid etc/kvm/wifi.pass etc/kvm/wifi.disabled etc/kvm/wifi.band_preference etc/kvm/wifi.country etc/kvm/wifi.vht etc/kvm/wifi.he
  etc/kvm/wifi.ap.enabled etc/kvm/wifi.ap.ssid etc/kvm/wifi.ap.pass etc/kvm/wifi.ap.band etc/kvm/wifi.ap.channel
  etc/kvm/wifi.ap.hidden etc/kvm/wifi.ap.subnet etc/kvm/wifi.ap.internet etc/kvm/wifi.ap.dns
  etc/kvm/usb-before-rustdesk.json
- etc/kvm/zeroclaw.json etc/kvm/pwd
+ etc/kvm/zeroclaw.json etc/kvm/pwd etc/kvm/api-tokens.json
  kvmapp/kvm/fps kvmapp/kvm/qlty kvmapp/kvm/bitrate kvmapp/kvm/res kvmapp/kvm/type
  kvmapp/kvm/transport kvmapp/kvm/mjpeg_chroma kvmapp/kvm/ap.pass
  boot/hostname.prefix boot/eth.mac boot/eth.disabled boot/eth.nodhcp boot/eth.vlan boot/eth.link boot/hostname
@@ -77,11 +77,15 @@ struct SettingsGroup {
 const std::vector<SettingsGroup> &groups()
 {
 	static const std::vector<SettingsGroup> list{
+		// The accounts' API tokens (their hashes); a backup from before them leaves the device's as they are.
+		{"api-tokens", {"etc/kvm/api-tokens.json"}, {"etc/kvm/api-tokens.json"}},
 		// A fixed Ethernet link mode; a backup from before it, or of a device on autonegotiation, leaves the device's
 		// as it is.
 		{"ethernet-link", {"boot/eth.link"}, {"boot/eth.link"}},
 		// Device-specific filter rules and automatic service sources.
 		{"firewall", {"etc/kvm/firewall.json"}, {"etc/kvm/firewall.json"}},
+		// The incident recorder (on/off); a backup from before it leaves the device's as it is.
+		{"recorder", {"etc/kvm/recorder.json"}, {"etc/kvm/recorder.json"}},
 		// The RTSP stream (on/off, port, password); a backup from before it leaves the device's as it is.
 		{"rtsp", {"etc/kvm/rtsp.json"}, {"etc/kvm/rtsp.json"}},
 		// The AI agent's model and key; a backup from before ZeroClaw leaves the device's as it is.
@@ -500,7 +504,7 @@ bool allowed(const std::string &p)
 
 bool users(const std::string &p)
 {
-	return p == "etc/kvm/pwd" || p == "root/.ssh/authorized_keys" || p == "etc/kvm/ssh-keys-only.conf";
+	return p == "etc/kvm/pwd" || p == "etc/kvm/api-tokens.json" || p == "root/.ssh/authorized_keys" || p == "etc/kvm/ssh-keys-only.conf";
 }
 
 bool portable(const std::string &p)
@@ -517,7 +521,7 @@ bool portable(const std::string &p)
 		"etc/kvm/bmc/config.json", "etc/kvm/cron/crontabs/root", "etc/kvm/cache/wol", "etc/netbird/config.json",
 		"var/lib/tailscale/tailscaled.state", "etc/kvm/acme/settings.json", "etc/kvm/server.yaml", "etc/kvm/server.crt",
 		"etc/kvm/server.key", "etc/hostname", "etc/hosts", "etc/kvm/ssh_stop", "etc/kvm/usb-before-rustdesk.json",
-		"etc/kvm/mcp.json", "etc/kvm/autostart.list", "etc/kvm/zeroclaw.json", "etc/kvm/rtsp.json", "etc/kvm/firewall.json",
+		"etc/kvm/mcp.json", "etc/kvm/autostart.list", "etc/kvm/zeroclaw.json", "etc/kvm/rtsp.json", "etc/kvm/recorder.json", "etc/kvm/firewall.json",
 		// Notification channels hold tokens and passwords; the addresses are this device's login history.
 		"etc/kvm/notify/config.json", "etc/kvm/notify/addresses.json"};
 	if (local.count(p)) return false;

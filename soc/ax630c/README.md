@@ -165,6 +165,12 @@ On top of them:
   converter for RS-232. The ATX version has internal pads only.
   Both ports use interrupts and dedicated TX/RX pins. Hardware flow
   control would claim pads used by eMMC or the HDMI receiver's I2C bus.
+- `0062` keeps the label in the LT6911UXC flash that tells a Desk from an
+  ATX board. The label shares an erase sector with the EDID. The driver
+  takes it only when two reads agree, does not start an EDID write without
+  it and compares it afterwards. The touch driver binds only where the
+  controller answers. The server names the model by the label, and without
+  one by the touch controller.
 
 I saw no RTC counter progress in three 1.5-second samples with both
 clock gates open. The second register range overlaps the common clock

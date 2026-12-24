@@ -1,6 +1,6 @@
 # Migrating stock Sipeed firmware to NanoKVM OS
 
-> **NanoKVM Pro owners** — This guide applies only to Lite, Cube and PCIe (SG2002). Do not use these files on a Pro. See [Pro development status](../PRO_STATUS.md).
+> **NanoKVM Pro owners** — This guide applies only to Lite, Cube and PCIe (SG2002). Do not use these files on a Pro. See the [Pro migration guide](../soc/ax630c/migration.md).
 
 An offline package for the stock updater, or
 an installer script run over SSH, replaces stock Sipeed firmware with NanoKVM OS

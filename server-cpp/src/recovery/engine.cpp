@@ -34,7 +34,7 @@ constexpr const char *status_path = "var/lib/nanokvm-recovery/status.json";
 const std::vector<std::string> core_packages{
 	"nanokvm", "nanokvm-web", "nanokvm-app", "nanokvm-release", "nanokvm-base", "nanokvm-keys", "nanokvm-kernel",
 	"nanokvm-kmod", "nanokvm-firmware", "nanokvm-bootloader", "nanokvm-zlib", "nanokvm-musl", "nanokvm-openssl",
-	"nanokvm-openssl3", "nanokvm-exfatprogs", "nanokvm-exfatprogs1", "nanokvm-i2c-tools", "nanokvm-tpu"};
+	"nanokvm-openssl3", "nanokvm-exfatprogs", "nanokvm-exfatprogs1", "nanokvm-i2c-tools", "nanokvm-tpu", "nanokvm-npu"};
 
 std::string strings_json(const std::optional<std::vector<std::string>> &list)
 {

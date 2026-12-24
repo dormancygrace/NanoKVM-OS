@@ -202,6 +202,21 @@ Files: `/etc/kvm/watermark.json` and, for the camera, `/etc/kvm/camera_watermark
 
 The server is [live555](http://www.live555.com/liveMedia/), built into NanoKVM-Server and running on a thread of its own. File: `/etc/kvm/rtsp.json` (on/off, port, password, mode 0600), part of the settings that backup, restore and reset handle. API: `GET` and `POST /api/stream/rtsp` (administrators); `POST` takes `enabled`, `port` (1–65535, not 80 or 443) and `newPassword: true`.
 
+## Incident recorder
+
+**Settings → Video → Recorder** (administrators) keeps the last minutes of the computer's screen in the device's memory, to see afterwards what happened: a crash, a restart, what somebody did. It is off by default. While it is on, everything on the screen is recorded, passwords included.
+
+- **What is recorded.** The H.264 or H.265 stream of the remote console, at its codec, resolution, frame rate and bit rate, without sound. The encoder runs all the time then, also with nobody watching; viewers share it. The recorder does not hold the codec: a viewer that needs the other one gets it, and the recording goes on in that codec. A viewer whose connection makes the Auto bit rate step down lowers it for the recording too.
+- **Memory.** 64 MiB, and 128 MiB on a device with 512 MiB of memory or more (NanoKVM Pro). It is taken as the recording grows. The limit is a size, not a time. Measured at 1080p60 with the Auto bit rate, two minutes take 2 to 4 MiB of a still desktop, 25 to 32 MiB of scrolling, moving windows and typing, and 281 MiB of full-screen motion: 64 MiB hold more than half an hour, four to five minutes, and 17 to 26 seconds of these. The oldest pictures go in whole key frame intervals of up to 10 seconds, which is why the last figure varies.
+- **Short of memory.** The recorder stops growing when less than 48 MiB (128 MiB on the larger devices) would be left, and gives up its oldest part, 8 MiB at a time, when less than that is left or when the encoder gets no pictures although there is a signal. It keeps at least 8 MiB and grows back after a minute with enough memory.
+- **Parts.** The recording is a list of parts, each of which downloads as one MP4 file, whole or its last minutes. A new part begins when the resolution, the codec or another parameter of the stream changes, and after a pause of more than 5 seconds, such as a lost signal. Files begin at a key frame, so they can start up to 10 seconds early.
+- **Keep the recording** stops recording, so that nothing is replaced until it is resumed. A download does not stop the recording; what it has yet to send is not replaced.
+- **Not on the card.** Nothing is written to the card. The recording is lost when the server or the device restarts, when the recorder is turned off and when the power goes.
+- **Without a signal** for 10 seconds the encoder is let go until the signal is back. The HDMI idle timeout does not stop the capture while the recorder is on.
+- **Crash watch.** To read the text of a crashed screen, the crash watch needs the memory of the encoder: with nobody watching, the recorder pauses for those seconds and then goes on in a new part.
+
+File: `/etc/kvm/recorder.json` (on/off), part of the settings that backup, restore and reset handle. API (administrators): `GET /api/stream/recorder` for the state and the parts, `POST` takes `enabled`, `held` and `clear: true`; `GET /api/stream/recorder/download?clip=<id>` sends a part, with `&last=<seconds>` its end only. The server puts the MP4 together from memory (`server-cpp/src/video/recorder.cpp`, `clip_store.cpp`, `mp4.cpp`).
+
 ## Video straight from capture
 
 The CSI bridge writes NV21 (4:2:0) directly into the capture buffers for both H.264 and H.265. At the input resolution, the video encoder can read those buffers directly. The server can request a lower frame rate by taking fewer frames. Scaling, mirror, flip and a [watermark](#watermark) use the VPSS.

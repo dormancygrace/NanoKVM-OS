@@ -72,10 +72,10 @@ private:
 	std::chrono::steady_clock::time_point ready_at_;
 };
 
-// A watch that needs the screen while nobody views it (the screen watch): the idle timeout then leaves the capture
-// running, parked between its reads. Stopping and restarting it for each read would reset the receiver of a PCIe
+// A watch that needs the screen while nobody views it (the screen watch, the recorder): while any of them says so,
+// the idle timeout leaves the capture running, parked between its reads. Stopping and restarting it for each read would reset the receiver of a PCIe
 // board, which the target sees as a monitor unplugged and plugged in again.
-void set_keep_capture(std::function<bool()> keep);
+void add_keep_capture(std::function<bool()> keep);
 
 bool disabled();
 // The capture is stopped because nobody watched for the idle timeout.

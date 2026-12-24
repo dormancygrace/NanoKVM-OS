@@ -2,18 +2,23 @@
 //! and writes it for its paste action, while clipboard sharing is on in
 //! its settings. Only text crosses, and content a password manager marks
 //! as concealed is never read.
+//!
+//! For a NanoKVM the exchange service reads and writes the same clipboard
+//! with longer texts and files (`look`, `place_text`, `place_files`), and
+//! tells it that somebody at the computer copied something (`Watch`).
 
 use crate::protocol::{
     ClipboardCapabilities, ClipboardReply, ClipboardStatus, ControlRecord, GuestOs,
-    CLIPBOARD_MAX_TEXT,
+    CLIPBOARD_MAX_TEXT, LONG_TEXT,
 };
 use std::{
+    path::PathBuf,
     sync::{
         atomic::{AtomicBool, Ordering},
         mpsc, Mutex, MutexGuard, OnceLock,
     },
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 /// A clipboard call that hangs (an unresponsive X11 selection owner, a locked
@@ -21,6 +26,9 @@ use std::{
 /// answered as failed and the worker is replaced, leaving the stuck call on
 /// the abandoned thread so the next request starts clean.
 const CALL_TIMEOUT: Duration = Duration::from_millis(1500);
+/// The same for the exchange, which has a thread to wait on: an X11 program
+/// hands over a long text in many pieces.
+const LONG_CALL_TIMEOUT: Duration = Duration::from_secs(6);
 
 /// Clipboard handles are not Send on every platform, and on X11 the pasted
 /// text lives only as long as the handle that set it. One thread owns the
@@ -33,12 +41,114 @@ enum Request {
     Recheck(mpsc::Sender<Option<bool>>),
     Get(mpsc::Sender<GetResult>),
     Set(String, mpsc::Sender<ClipboardStatus>),
+    Look(mpsc::Sender<Held>),
+    PlaceFiles(Vec<PathBuf>, mpsc::Sender<ClipboardStatus>),
 }
 
-struct GetResult {
-    status: ClipboardStatus,
-    truncated: bool,
-    text: String,
+pub struct GetResult {
+    pub status: ClipboardStatus,
+    pub truncated: bool,
+    pub text: String,
+}
+
+/// What the clipboard holds.
+pub enum Held {
+    Text(GetResult),
+    Files(Vec<PathBuf>),
+}
+
+/// The clipboard with a text of up to `LONG_TEXT` or its files.
+pub fn look() -> Held {
+    call_for(LONG_CALL_TIMEOUT, Request::Look, || {
+        Held::Text(without_text(ClipboardStatus::Failed))
+    })
+}
+
+pub fn place_text(text: String) -> bool {
+    let bytes = text.len();
+    placed(bytes, |reply| Request::Set(text, reply))
+}
+
+/// Puts the files there as a file manager's copy does.
+pub fn place_files(files: Vec<PathBuf>) -> bool {
+    placed(0, |reply| Request::PlaceFiles(files, reply))
+}
+
+fn placed(bytes: usize, request: impl FnOnce(mpsc::Sender<ClipboardStatus>) -> Request) -> bool {
+    let status = call_for(LONG_CALL_TIMEOUT, request, || ClipboardStatus::Failed);
+    log_answer("place", status, bytes);
+    status == ClipboardStatus::Ok
+}
+
+/// Notices that another program changed the clipboard. It learns only that,
+/// and reads nothing.
+#[derive(Default)]
+pub struct Watch {
+    last: Option<u64>,
+    next: Option<Instant>,
+}
+
+impl Watch {
+    const INTERVAL: Duration = Duration::from_millis(100);
+    /// Changes this soon after a write of our own are that write.
+    const OWN: Duration = Duration::from_millis(400);
+
+    pub fn changed(&mut self) -> bool {
+        let now = Instant::now();
+        if self.next.is_some_and(|next| now < next) {
+            return false;
+        }
+        self.next = Some(now + Self::INTERVAL);
+        self.differs(changes(), || {
+            lock_own().is_some_and(|own| now.saturating_duration_since(own) < Self::OWN)
+        })
+    }
+
+    fn differs(&mut self, count: u64, own: impl FnOnce() -> bool) -> bool {
+        self.last.replace(count).is_some_and(|last| last != count) && !own()
+    }
+}
+
+/// When this program last wrote to the clipboard.
+static OWN_WRITE: Mutex<Option<Instant>> = Mutex::new(None);
+
+fn lock_own() -> MutexGuard<'static, Option<Instant>> {
+    OWN_WRITE
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// A number that another one follows with each change of the clipboard.
+#[cfg(windows)]
+fn changes() -> u64 {
+    u64::from(unsafe { winapi::um::winuser::GetClipboardSequenceNumber() })
+}
+
+#[cfg(target_os = "macos")]
+fn changes() -> u64 {
+    objc2::rc::autoreleasepool(|_| {
+        objc2_app_kit::NSPasteboard::generalPasteboard().changeCount() as u64
+    })
+}
+
+#[cfg(not(any(target_os = "macos", windows)))]
+use linux::changes;
+
+#[cfg(any(target_os = "macos", windows))]
+fn write_files(
+    clipboard: &mut arboard::Clipboard,
+    files: &[PathBuf],
+) -> Result<(), arboard::Error> {
+    clipboard.set().file_list(files)
+}
+
+/// The file managers of Linux want another type than arboard offers.
+#[cfg(not(any(target_os = "macos", windows)))]
+fn write_files(
+    _: &mut arboard::Clipboard,
+    files: &[PathBuf],
+) -> Result<(), Box<dyn std::error::Error>> {
+    linux::place_files(files)
 }
 
 static WORKER: OnceLock<Mutex<mpsc::Sender<Request>>> = OnceLock::new();
@@ -212,10 +322,25 @@ fn call<T>(request: impl FnOnce(mpsc::Sender<T>) -> Request, fallback: T) -> T {
 
 /// `call` without the log line: None when no answer arrives in time.
 fn try_call<T>(request: impl FnOnce(mpsc::Sender<T>) -> Request) -> Option<T> {
+    try_call_for(CALL_TIMEOUT, request)
+}
+
+fn call_for<T>(
+    limit: Duration,
+    request: impl FnOnce(mpsc::Sender<T>) -> Request,
+    fallback: impl FnOnce() -> T,
+) -> T {
+    try_call_for(limit, request).unwrap_or_else(|| {
+        eprintln!("nanokvm-agent: clipboard worker did not answer; replacing it");
+        fallback()
+    })
+}
+
+fn try_call_for<T>(limit: Duration, request: impl FnOnce(mpsc::Sender<T>) -> Request) -> Option<T> {
     let worker = WORKER.get_or_init(|| Mutex::new(spawn()));
     let (reply, result) = mpsc::channel();
     let _ = lock(worker).send(request(reply));
-    match result.recv_timeout(CALL_TIMEOUT) {
+    match result.recv_timeout(limit) {
         Ok(value) => Some(value),
         Err(_) => {
             *lock(worker) = spawn();
@@ -266,20 +391,50 @@ fn serve(requests: mpsc::Receiver<Request>) {
             }
             Request::Get(reply) => {
                 let result = match clipboard.as_mut() {
-                    Some(handle) => read(handle),
+                    Some(handle) => read(handle, CLIPBOARD_MAX_TEXT),
                     None => without_text(ClipboardStatus::Unsupported),
                 };
                 let _ = reply.send(result);
             }
             Request::Set(text, reply) => {
-                let status = match clipboard.as_mut() {
-                    Some(handle) => write(handle, text),
-                    None => ClipboardStatus::Unsupported,
+                let _ = reply.send(change(clipboard.as_mut(), |handle| write(handle, text)));
+            }
+            Request::Look(reply) => {
+                let held = match clipboard.as_mut() {
+                    Some(handle) => held(handle),
+                    None => Held::Text(without_text(ClipboardStatus::Unsupported)),
                 };
+                let _ = reply.send(held);
+            }
+            Request::PlaceFiles(files, reply) => {
+                let status = change(clipboard.as_mut(), |handle| {
+                    let written = write_files(handle, &files);
+                    written.map_or_else(
+                        |err| {
+                            eprintln!("nanokvm-agent: files not put into the clipboard: {err}");
+                            ClipboardStatus::Failed
+                        },
+                        |()| ClipboardStatus::Ok,
+                    )
+                });
                 let _ = reply.send(status);
             }
         }
     }
+}
+
+/// Writes to the clipboard, and marks the time of it for the watch.
+fn change(
+    clipboard: Option<&mut arboard::Clipboard>,
+    write: impl FnOnce(&mut arboard::Clipboard) -> ClipboardStatus,
+) -> ClipboardStatus {
+    let Some(handle) = clipboard else {
+        return ClipboardStatus::Unsupported;
+    };
+    *lock_own() = Some(Instant::now());
+    let status = write(handle);
+    *lock_own() = Some(Instant::now());
+    status
 }
 
 /// What the concealed-content check found.
@@ -294,9 +449,19 @@ enum Checked {
     Read(Option<String>),
 }
 
-/// A clipboard whose mark cannot be checked is not read either.
-fn read(clipboard: &mut arboard::Clipboard) -> GetResult {
-    let read = match concealed() {
+/// Copied files, or else the text. A file manager offers the names of the
+/// files as a text too.
+fn held(clipboard: &mut arboard::Clipboard) -> Held {
+    match clipboard.get().file_list() {
+        Ok(files) if !files.is_empty() => Held::Files(files),
+        _ => Held::Text(read(clipboard, LONG_TEXT)),
+    }
+}
+
+/// A clipboard whose mark cannot be checked is not read either. The text is
+/// cut to `limit` bytes.
+fn read(clipboard: &mut arboard::Clipboard, limit: usize) -> GetResult {
+    let read = match concealed(limit) {
         Ok(Checked::Secret) => return without_text(ClipboardStatus::Denied),
         Ok(Checked::Clear) => clipboard.get_text(),
         Ok(Checked::Read(text)) => text.ok_or(arboard::Error::ContentNotAvailable),
@@ -308,7 +473,7 @@ fn read(clipboard: &mut arboard::Clipboard) -> GetResult {
     match read {
         Ok(text) if text.is_empty() => without_text(ClipboardStatus::Empty),
         Ok(text) => {
-            let (text, truncated) = truncate(text);
+            let (text, truncated) = truncate(text, limit);
             GetResult {
                 status: ClipboardStatus::Ok,
                 truncated,
@@ -340,9 +505,9 @@ fn status_for(err: &arboard::Error) -> ClipboardStatus {
     }
 }
 
-/// Cuts at the last character boundary that fits the wire limit.
-fn truncate(mut text: String) -> (String, bool) {
-    let end = crate::protocol::truncate_utf8(&text, CLIPBOARD_MAX_TEXT).len();
+/// Cuts at the last character boundary that fits the limit.
+fn truncate(mut text: String, limit: usize) -> (String, bool) {
+    let end = crate::protocol::truncate_utf8(&text, limit).len();
     let truncated = end < text.len();
     text.truncate(end);
     (text, truncated)
@@ -350,7 +515,7 @@ fn truncate(mut text: String) -> (String, bool) {
 
 /// Password managers flag secrets so clipboard tools leave them alone.
 #[cfg(target_os = "macos")]
-fn concealed() -> Result<Checked, Box<dyn std::error::Error>> {
+fn concealed(_: usize) -> Result<Checked, Box<dyn std::error::Error>> {
     use objc2_foundation::NSString;
     let marked = objc2::rc::autoreleasepool(|_| {
         objc2_app_kit::NSPasteboard::generalPasteboard()
@@ -367,7 +532,7 @@ fn concealed() -> Result<Checked, Box<dyn std::error::Error>> {
 }
 
 #[cfg(windows)]
-fn concealed() -> Result<Checked, Box<dyn std::error::Error>> {
+fn concealed(_: usize) -> Result<Checked, Box<dyn std::error::Error>> {
     use winapi::um::winuser::{IsClipboardFormatAvailable, RegisterClipboardFormatW};
     let name: Vec<u16> = "ExcludeClipboardContentFromMonitorProcessing\0"
         .encode_utf16()
@@ -397,14 +562,24 @@ mod tests {
         // A three-byte character never divides the limit evenly, so the cut
         // must step back to the previous boundary.
         let text = "€".repeat(CLIPBOARD_MAX_TEXT / 3 + 1);
-        let (cut, truncated) = truncate(text);
+        let (cut, truncated) = truncate(text, CLIPBOARD_MAX_TEXT);
         assert!(truncated);
         assert_eq!(cut.len(), CLIPBOARD_MAX_TEXT - CLIPBOARD_MAX_TEXT % 3);
         assert!(cut.chars().all(|c| c == '€'));
 
-        let (kept, truncated) = truncate("short".to_owned());
+        let (kept, truncated) = truncate("short".to_owned(), CLIPBOARD_MAX_TEXT);
         assert!(!truncated);
         assert_eq!(kept, "short");
+    }
+
+    #[test]
+    fn only_changes_by_others_count() {
+        let mut watch = Watch::default();
+        assert!(!watch.differs(7, || false), "the start is no change");
+        assert!(!watch.differs(7, || false));
+        assert!(watch.differs(8, || false));
+        assert!(!watch.differs(9, || true), "a write of our own");
+        assert!(!watch.differs(9, || false));
     }
 
     #[test]

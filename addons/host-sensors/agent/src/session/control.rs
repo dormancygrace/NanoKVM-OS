@@ -5,9 +5,10 @@
 use super::{worker::Worker, CONTROL_POLL};
 use crate::approval::Approval;
 use crate::protocol::{
-    ControlRecord, NotApproved, Registration, ServiceReply, SessionSettings, TerminalReply, UsbRx,
+    ControlRecord, ExchangeReply, NotApproved, Registration, ServiceReply, SessionSettings,
+    TerminalReply, UsbRx,
 };
-use crate::services::{clipboard, file_transfer, sensors, terminal};
+use crate::services::{clipboard, exchange, file_transfer, sensors, terminal};
 use crate::supervisor::removal;
 use std::{
     error::Error,
@@ -167,6 +168,9 @@ pub struct ControlLink<'a> {
     approval: Approval,
     /// A clipboard that did not open at the session's start is probed again.
     clipboard_retry: clipboard::Retry,
+    /// Notices what somebody at the computer copies.
+    clipboard_watch: clipboard::Watch,
+    exchange: Option<exchange::Exchange>,
     /// The agent can remove itself from this computer.
     removable: bool,
 }
@@ -191,6 +195,8 @@ impl<'a> ControlLink<'a> {
             shutdown,
             approval,
             clipboard_retry: clipboard::Retry::default(),
+            clipboard_watch: clipboard::Watch::default(),
+            exchange: None,
             removable: removal::available(),
         }
     }
@@ -223,6 +229,7 @@ impl<'a> ControlLink<'a> {
     pub fn end_services(&mut self) {
         self.terminals.set_shell(false, &mut Vec::new());
         self.sensors.stop();
+        self.exchange = None;
         self.reader.refused.store(true, Ordering::Relaxed);
     }
 
@@ -283,6 +290,9 @@ impl<'a> ControlLink<'a> {
         if self.clipboard_retry.due(Instant::now()) {
             self.retry_clipboard(worker);
         }
+        if self.clipboard_enabled && self.clipboard_watch.changed() {
+            worker.reply(ServiceReply::Exchange(ExchangeReply::Changed));
+        }
         // Shell output that collects for its interval ends the wait when
         // the interval does.
         if let Some(due) = self.terminals.output_due_in() {
@@ -321,7 +331,24 @@ impl<'a> ControlLink<'a> {
             ControlRecord::SessionConfig(settings) => {
                 self.apply_session_config(settings, worker, replies)
             }
-            ControlRecord::ClipboardConfig { enabled } => self.clipboard_enabled = enabled,
+            ControlRecord::ClipboardConfig { enabled } => {
+                self.clipboard_enabled = enabled;
+                if !enabled {
+                    self.exchange = None;
+                }
+            }
+            ControlRecord::Exchange(request) => {
+                if self.clipboard_enabled {
+                    let replier = worker.replier();
+                    self.exchange
+                        .get_or_insert_with(|| {
+                            exchange::Exchange::new(move |reply| {
+                                replier.reply(ServiceReply::Exchange(reply))
+                            })
+                        })
+                        .handle(request, self.files_allowed);
+                }
+            }
             ControlRecord::RemoveAgent => {
                 if self.removable {
                     let replier = worker.replier();

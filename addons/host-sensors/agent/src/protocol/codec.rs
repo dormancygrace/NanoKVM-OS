@@ -104,6 +104,7 @@ pub fn service_reply(reply: &ServiceReply) -> io::Result<Message> {
                 "displays": [],
                 "nanokvm_agent": true,
                 "nanokvm_remove": removable,
+                "nanokvm_exchange": true,
             });
             Ok(Message::new(
                 SESSION_SERVICE,
@@ -127,12 +128,95 @@ pub fn service_reply(reply: &ServiceReply) -> io::Result<Message> {
                 report.as_bytes().to_vec(),
             ))
         }
+        ServiceReply::Exchange(reply) => exchange_reply(reply),
         ServiceReply::Removal(status) => Ok(Message::new(
             AGENT_SERVICE,
             AGENT_REMOVAL_STATUS,
             vec![*status as u8],
         )),
     }
+}
+
+fn exchange_reply(reply: &ExchangeReply) -> io::Result<Message> {
+    let mut payload = Vec::new();
+    let kind = match reply {
+        ExchangeReply::Changed => EXCHANGE_CHANGED,
+        ExchangeReply::Content { request_id, json } => {
+            payload.extend_from_slice(&request_id.to_le_bytes());
+            payload.extend_from_slice(json.as_bytes());
+            EXCHANGE_CONTENT
+        }
+        ExchangeReply::Resume {
+            transfer_id,
+            offset,
+        } => {
+            payload.extend_from_slice(&transfer_id.to_le_bytes());
+            payload.extend_from_slice(&offset.to_le_bytes());
+            EXCHANGE_RESUME
+        }
+        ExchangeReply::Placed { batch, status } => {
+            payload.extend_from_slice(&batch.to_le_bytes());
+            payload.push(*status as u8);
+            EXCHANGE_PLACED
+        }
+        ExchangeReply::Data { stream, data } => {
+            payload.reserve_exact(4 + data.len());
+            payload.extend_from_slice(&stream.to_le_bytes());
+            payload.extend_from_slice(data);
+            EXCHANGE_DATA
+        }
+        ExchangeReply::End { stream, ok } => {
+            payload.extend_from_slice(&stream.to_le_bytes());
+            payload.push(u8::from(*ok));
+            EXCHANGE_END
+        }
+    };
+    if payload.len() > MAX_CONTROL_PAYLOAD {
+        return Err(invalid("an exchange message is too long"));
+    }
+    Ok(Message::new(EXCHANGE_SERVICE, kind, payload))
+}
+
+fn exchange_request(kind: u16, payload: &[u8]) -> io::Result<Option<ControlRecord>> {
+    let mut fields = Fields::new(payload);
+    let request = match kind {
+        EXCHANGE_BATCH => {
+            let batch: Batch =
+                serde_json::from_slice(payload).map_err(|err| invalid(err.to_string()))?;
+            // The key names a folder.
+            let plain = |c: u8| c.is_ascii_alphanumeric() || c == b'-';
+            if batch.id == 0
+                || !(8..=64).contains(&batch.key.len())
+                || !batch.key.bytes().all(plain)
+            {
+                return Err(invalid("invalid batch of files"));
+            }
+            return Ok(Some(ControlRecord::File(FileRecord::Batch(batch))));
+        }
+        EXCHANGE_PAUSE => {
+            let transfer_id = fields.u32()?;
+            fields.end()?;
+            return Ok(Some(ControlRecord::File(FileRecord::Pause { transfer_id })));
+        }
+        EXCHANGE_LOOK => ExchangeRequest::Look {
+            request_id: fields.u32()?,
+        },
+        EXCHANGE_OPEN => ExchangeRequest::Open {
+            stream: fields.u32()?,
+            offer: fields.u32()?,
+            offset: fields.u64()?,
+        },
+        EXCHANGE_CREDIT => ExchangeRequest::Credit {
+            stream: fields.u32()?,
+            bytes: fields.u32()?,
+        },
+        EXCHANGE_STOP => ExchangeRequest::Stop {
+            stream: fields.u32()?,
+        },
+        _ => return Ok(None),
+    };
+    fields.end()?;
+    Ok(Some(ControlRecord::Exchange(request)))
 }
 
 fn clipboard_reply(reply: &ClipboardReply) -> io::Result<Message> {
@@ -249,6 +333,7 @@ pub fn decode(message: &Message) -> io::Result<Option<ControlRecord>> {
         (CLIPBOARD_SERVICE, kind) => return clipboard_request(kind, payload),
         (TERMINAL_SERVICE, kind) => return terminal_request(kind, payload),
         (FILE_SERVICE, kind) => return Ok(file_record(kind, payload)?.map(ControlRecord::File)),
+        (EXCHANGE_SERVICE, kind) => return exchange_request(kind, payload),
         (AGENT_SERVICE, AGENT_REMOVE) => ControlRecord::RemoveAgent,
         _ => return Ok(None),
     };
@@ -641,6 +726,38 @@ mod tests {
         );
         let too_long = "x".repeat(MAX_CONTROL_PAYLOAD + 1);
         assert!(service_reply(&ServiceReply::Sensors(too_long)).is_err());
+    }
+
+    #[test]
+    fn reads_exchange_requests() {
+        let exchange = |kind, payload: &[u8]| record(EXCHANGE_SERVICE, kind, payload);
+        let batch = br#"{"id":3,"key":"0123abcd-1","target":"files"}"#;
+        assert_eq!(
+            exchange(EXCHANGE_BATCH, batch).unwrap(),
+            Some(ControlRecord::File(FileRecord::Batch(Batch {
+                id: 3,
+                key: "0123abcd-1".into(),
+                target: Target::Files,
+            })))
+        );
+        for key in ["short", "../../../etc", "a key with spaces", ""] {
+            let batch = format!(r#"{{"id":3,"key":"{key}","target":"files"}}"#);
+            assert!(exchange(EXCHANGE_BATCH, batch.as_bytes()).is_err(), "{key}");
+        }
+        let mut open = 1_u32.to_le_bytes().to_vec();
+        open.extend_from_slice(&2_u32.to_le_bytes());
+        open.extend_from_slice(&(5_u64 << 32).to_le_bytes());
+        assert_eq!(
+            exchange(EXCHANGE_OPEN, &open).unwrap(),
+            Some(ControlRecord::Exchange(ExchangeRequest::Open {
+                stream: 1,
+                offer: 2,
+                offset: 5 << 32,
+            }))
+        );
+        assert!(exchange(EXCHANGE_OPEN, &open[1..]).is_err());
+        assert!(exchange(EXCHANGE_LOOK, &open).is_err());
+        assert_eq!(exchange(99, &[]).unwrap(), None);
     }
 
     #[test]

@@ -19,7 +19,7 @@ struct VideoPool;
 
 namespace nkos::video::monitor {
 
-// The board and receiver (/etc/kvm/hw, /etc/kvm/hdmi_version).
+// The board (device::Board::monitor) and the receiver (soc::hdmi_receiver).
 std::string board();
 std::string receiver_chip();
 std::string receiver_model();  // LT6911C, LT6911UXC, LT6911D or ""

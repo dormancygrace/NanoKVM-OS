@@ -2,5 +2,5 @@
   <title>NanoKVM Pro Desk development unit</title>
   <rect width="200" height="4" rx="2" fill="#808994" fill-opacity=".32"/>
   <!-- One unit per US dollar. Updated by scripts/update-pro-desk.py. -->
-  <rect id="funded" width="100" height="4" rx="2" fill="#20b884"/>
+  <rect id="funded" width="105" height="4" rx="2" fill="#20b884"/>
 </svg>

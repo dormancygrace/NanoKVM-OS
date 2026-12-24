@@ -1,6 +1,7 @@
 #include "usb/gadget.hpp"
 
-#include "common/arch.hpp"
+#include "device/board.hpp"
+#include "device/soc.hpp"
 #include "common/fs.hpp"
 #include "common/log.hpp"
 #include "usb/gotext.hpp"
@@ -43,13 +44,13 @@ Budget endpoint_budget()
 		std::istringstream input(*value);
 		if (input >> b.in >> b.out >> b.total && b.in >= 0 && b.out >= 0 &&
 		    b.total >= std::max(b.in, b.out) && b.total <= 30 && b.total <= b.in + b.out) {
-			// The SG2002 TX FIFO allocation qualifies only six IN endpoints.
-			if constexpr (std::string_view(alpine_arch) == "riscv64") b.in = std::min(b.in, 6);
+			b.in = std::min<int>(b.in, soc::chip.usb.max_in);
 			return b;
 		}
 	}
 	// Older kernels and host mode have no UDC attribute.
-	return std::string_view(alpine_arch) == "aarch64" ? Budget{7, 7, 14} : Budget{6, 7, 13};
+	const auto &e = soc::chip.usb.endpoints;
+	return {e.in, e.out, e.total};
 }
 constexpr std::size_t max_usb_string = 126;
 constexpr const char *fallback_serial_number = "0123456789ABCDEF";
@@ -1003,11 +1004,8 @@ std::string host_devices_json(const std::vector<HostDevice> &devices, const std:
 
 std::string port_power()
 {
-	if constexpr (std::string_view(alpine_arch) == "aarch64") return "pro";
-	if (gotext::trim_space(read("/etc/kvm/hw").value_or("")) == "pcie") return "none";
-	struct stat st{};
-	if (::stat("/etc/kvm/oled_exist", &st) != 0) return "shared";
-	return "board";
+	const auto *b = device::board();
+	return b ? std::string(b->port_power) : "shared";
 }
 
 // --- inittab, USB network flags ---

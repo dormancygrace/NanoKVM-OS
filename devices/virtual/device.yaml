@@ -1,0 +1,11 @@
+# The device of the server's tests (soc/virtual).
+name: Virtual
+soc: virtual
+screen: oled
+usb_port_power: none
+atx_by_default: false
+boards:
+  virtual:
+    version: Virtual
+    monitor: pcie
+    atx:

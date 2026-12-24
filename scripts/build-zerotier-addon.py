@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Build the optional ZeroTier One APK (nanokvm-zerotier) from ZeroTier's release.
 
-Cross-compiles the MPL-2.0 agent with the LLVM build's Clang (C906 profile,
-libc++ linked in; scripts/addon_llvm.py), without ZeroTier's source-available network controller
+Cross-compiles the MPL-2.0 agent for a chip with the LLVM build's Clang (libc++
+linked in; scripts/addon_llvm.py), without ZeroTier's source-available network controller
 (ZT_NONFREE) or SSO. The upstream archive is pinned by the checksum in
 firmware/alpine/packages/nanokvm-zerotier/APKBUILD.
 The APK must record root:root for every file: the script reads that back with
@@ -25,6 +25,7 @@ import tempfile
 import urllib.request
 
 import addon_llvm
+import addon_packages
 
 ROOT = Path(__file__).resolve().parents[1]
 PKG = ROOT / 'firmware/alpine/packages/nanokvm-zerotier'
@@ -68,7 +69,9 @@ def recipe():
     sums = dict(reversed(line.split()) for line in
                 re.search(r'^sha512sums="(.*?)"', text, re.M | re.S).group(1).split('\n') if line.strip())
     depends = re.search(r'^depends="([^"]*)"', text, re.M).group(1)
-    return text, version, value('pkgrel'), ztver, archive, sums, depends
+    # The patches for one CPU only.
+    own = {cpu: names.split() for cpu, names in re.findall(r'^_(\w+)_patches="([^"]*)"', text, re.M)}
+    return own, version, value('pkgrel'), ztver, archive, sums, depends
 
 
 def fetch(url, digest, path):
@@ -119,6 +122,7 @@ def used_ext(tree):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--chip', choices=tuple(addon_llvm.CHIPS), default='sg2002')
     parser.add_argument('--apk', type=Path,
                         help='host apk-tools 3 with mkpkg, run as root or under fakeroot (dynamically linked); '
                         'not needed with --pgo generate')
@@ -129,8 +133,9 @@ def main():
     parser.add_argument('--selftest', type=Path,
                         help="also build ZeroTier's selftest program (make selftest) and write it here, for the checks")
     parser.add_argument('-j', '--jobs', type=int, default=os.cpu_count() or 1)
-    parser.add_argument('--pgo', choices=('generate', 'use', 'none'), default='use',
-                        help='use (default): with the recorded execution profile when the repository has one; '
+    parser.add_argument('--pgo', choices=('generate', 'use', 'none'),
+                        help='use: with the recorded execution profile when the repository has one (the default for '
+                        'a chip that takes it, soc/<chip>/addon_tools.py); '
                         'generate: only the instrumented agent, OUTPUT/zerotier-one, for pgo.py record zerotier '
                         '(no package); none: without a profile')
     parser.add_argument('--pgo-profile', type=Path, help='a profile archive instead of the recorded one')
@@ -142,14 +147,12 @@ def main():
         args.agent_only = True
     if not args.agent_only and not args.apk:
         parser.error('--apk is needed to make the package')
-    if args.pgo == 'use' and not (args.pgo_profile or PROFILE).is_file():
-        args.pgo = 'none'
     if args.source_url and not args.source_url.startswith('https://'):
         parser.error('--source-url must be an HTTPS URL')
     if args.package_revision is not None and args.package_revision < 0:
         parser.error('--package-revision must be nonnegative')
 
-    text, version, revision, ztver, archive_name, sums, depends = recipe()
+    own_patches, version, revision, ztver, archive_name, sums, depends = recipe()
     digest = sums[archive_name]
     apk = args.apk.resolve() if args.apk else None
     # Before the build: under fakeroot, a static apk-tools would record the
@@ -163,7 +166,12 @@ def main():
     url = f'https://github.com/zerotier/ZeroTierOne/archive/refs/tags/{ztver}.tar.gz'
 
     # Clang, LLD, the musl sysroot and libc++ of the LLVM build (LLVM_ROOT, C906_ROOT, NANOKVM_LLVM_SDK).
-    toolchain = addon_llvm.tools(ROOT / 'work/zerotier-llvm')
+    toolchain = addon_llvm.tools(ROOT / f'work/zerotier-llvm-{args.chip}', chip=args.chip)
+    c906 = toolchain.cpu == 'c906'
+    if args.pgo is None:
+        args.pgo = 'use' if toolchain.pgo else 'none'
+    if args.pgo == 'use' and not (args.pgo_profile or PROFILE).is_file():
+        args.pgo = 'none'
     cc, cxx, strip = toolchain.cc, toolchain.cxx, toolchain.strip
 
     output = args.output.resolve()
@@ -197,19 +205,21 @@ def main():
     tree = root / f'ZeroTierOne-{ztver}'
     if not (tree / 'make-linux.mk').exists():
         raise SystemExit(f'{archive}: not a ZeroTierOne {ztver} source tree')
-    patches = [name for name in sums if name.endswith('.patch')]
+    others = {name for cpu, names in own_patches.items() if cpu != toolchain.cpu for name in names}
+    patches = [name for name in sums if name.endswith('.patch') and name not in others]
     for name in patches:
         patch = PKG / name
         if hashlib.sha512(patch.read_bytes()).hexdigest() != sums[name]:
             raise SystemExit(f'{patch}: sha512 does not match the recipe')
         subprocess.run(['patch', '--batch', '--forward', '--fuzz=0', '-p1', '-i', str(patch)],
                        cwd=tree, check=True)
-    shutil.copyfile(ROOT / HWCRYPTO_HEADER, tree / 'node/hwcrypto.h')
-    subprocess.run([sys.executable, str(ROOT / GHASH_GENERATOR), '--flavor', 'openssl',
-                    '--tables', '1', '--name', 'zt_ghash_blocks_c906',
-                    '--output', str(tree / 'node/ghash-c906.S')], check=True)
+    if c906:
+        shutil.copyfile(ROOT / HWCRYPTO_HEADER, tree / 'node/hwcrypto.h')
+        subprocess.run([sys.executable, str(ROOT / GHASH_GENERATOR), '--flavor', 'openssl',
+                        '--tables', '1', '--name', 'zt_ghash_blocks_c906',
+                        '--output', str(tree / 'node/ghash-c906.S')], check=True)
 
-    # Use the same scalar C906 compiler profile as OpenSSL.
+    # The same compiler flags as OpenSSL.
     cflags = toolchain.cflags + ['-g0', '-fstack-protector-strong', '-MD']
     ldflags = ['-pie', '-Wl,-z,relro,-z,now', '-Wl,-z,noexecstack', '-Wl,--as-needed']
     # The execution profile: Clang's counters, written by the agent at its exit (SIGTERM: it ends normally) under
@@ -222,7 +232,7 @@ def main():
         text = root / 'zerotier.proftext'
         with lzma.open(args.pgo_profile or PROFILE, 'rb') as packed:
             text.write_bytes(packed.read())
-        subprocess.run([toolchain.toolchain.tool('profdata'), 'merge', '-o', str(root / 'zerotier.profdata'), str(text)],
+        subprocess.run([toolchain.profdata, 'merge', '-o', str(root / 'zerotier.profdata'), str(text)],
                        check=True)
         cflags += [f'-fprofile-use={root / "zerotier.profdata"}']
     env = {k: v for k, v in os.environ.items() if k not in ('CFLAGS', 'CXXFLAGS', 'LDFLAGS', 'DEFS')}
@@ -281,10 +291,11 @@ def main():
     install(PKG / 'zerotier-one.initd', 'etc/init.d/zerotier-one', 0o755)
     share = f'usr/share/licenses/{NAME}'
     install(tree / 'LICENSE-MPL.txt', f'{share}/LICENSE-MPL.txt')
-    ghash_license = PKG / 'ghash-c906.LICENSE'
-    if hashlib.sha512(ghash_license.read_bytes()).hexdigest() != sums[ghash_license.name]:
-        raise SystemExit(f'{ghash_license}: sha512 does not match the recipe')
-    install(ghash_license, f'{share}/{ghash_license.name}')
+    if c906:
+        ghash_license = PKG / 'ghash-c906.LICENSE'
+        if hashlib.sha512(ghash_license.read_bytes()).hexdigest() != sums[ghash_license.name]:
+            raise SystemExit(f'{ghash_license}: sha512 does not match the recipe')
+        install(ghash_license, f'{share}/{ghash_license.name}')
     for name in sorted(ext):
         license_file, spdx = EXT_LICENSES[name]
         src = tree / 'ext' / name / license_file
@@ -319,7 +330,7 @@ def main():
     source = {
         'upstream': url, 'upstream_sha512': digest, 'upstream_version': ztver,
         'modifications': patches, 'patch_sha512': {name: sums[name] for name in patches},
-        'extra_sources': [HWCRYPTO_HEADER.as_posix(), GHASH_GENERATOR.as_posix()],
+        'extra_sources': [HWCRYPTO_HEADER.as_posix(), GHASH_GENERATOR.as_posix()] if c906 else [],
         'build': 'make one ZT_NONFREE=0 ZT_SSO_SUPPORTED=0',
         'ext': sorted(ext), 'packaging': args.source_url or 'local build',
         'package_version': package_version,
@@ -329,7 +340,8 @@ def main():
     install(root / 'source.json', f'{meta}/source.json')
 
     command = [str(apk), 'mkpkg', '--files', str(payload), '--output', str(apkfile)]
-    for value in [f'name:{NAME}', f'version:{package_version}', 'arch:riscv64',
+    for value in [f'name:{NAME}', f'version:{package_version}',
+                  'arch:' + addon_packages.ARCHES[addon_llvm.CHIPS[args.chip]],
                   'license:' + ' AND '.join(sorted(licenses, key=lambda s: (s != 'MPL-2.0', s))),
                   'description:ZeroTier One virtual network agent for NanoKVM OS',
                   'depends:' + depends, 'url:https://github.com/zerotier/ZeroTierOne']:

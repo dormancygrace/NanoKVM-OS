@@ -178,7 +178,9 @@ struct KeyRun : std::enable_shared_from_this<KeyRun> {
 			Step s = closing[next++];
 			return write(s.report, [self = shared_from_this(), s, error, owner_changed](bool ok) {
 				if (!ok) self->next = self->closing.size();
-				loop::after(s.hold + s.pause, [self, error, owner_changed] { self->close(error, owner_changed); });
+				loop::after(s.hold + s.pause, [self, error = !ok && error.empty() ? "write failed" : error, owner_changed] {
+					self->close(error, owner_changed);
+				});
 			});
 		}
 		write(final_release, [self = shared_from_this(), error, owner_changed](bool) {

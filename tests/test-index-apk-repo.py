@@ -130,6 +130,25 @@ class TrustTests(unittest.TestCase):
                 self.assertFalse(s.trusted_run(run(workflow, **change)), (workflow, change))
         self.assertFalse(s.trusted_run(run('ci.yml')))
 
+    def test_documentation_keeps_a_site_from_before_the_new_addon_address(self):
+        import pages_store as s
+        with tempfile.TemporaryDirectory() as tmp:
+            site = Path(tmp)
+            old = 'addons/v3.24/riscv64/Packages.adb'
+            for name in ('index.html', s.CATALOG, 'docs/index.html', 'alpine/v3.24/riscv64/Packages.adb', old):
+                (site / name).parent.mkdir(parents=True, exist_ok=True)
+                (site / name).touch()
+            s.check_pages(site, True, carried=True)
+            with self.assertRaisesRegex(ValueError, 'lacks addons/riscv64/Packages.adb'):
+                s.check_pages(site, True)
+            (site / 'addons/riscv64').mkdir()
+            with self.assertRaisesRegex(ValueError, 'lacks addons/riscv64/Packages.adb'):
+                s.check_pages(site, True, carried=True)
+            (site / 'addons/riscv64').rmdir()
+            (site / old).unlink()
+            with self.assertRaisesRegex(ValueError, 'lacks ' + old):
+                s.check_pages(site, True, carried=True)
+
 
 class ChannelRepositoryTests(unittest.TestCase):
     def test_bridge_and_isolated_feeds_across_release_history(self):

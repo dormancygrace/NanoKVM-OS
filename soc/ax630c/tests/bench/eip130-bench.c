@@ -195,6 +195,29 @@ static int recover(int f,const char*name){static uint32_t fw[78528/4];FILE*q=fop
     for(int o=0x4000;o<0x17800;o+=4){int i=256+o-0x4000;W(E,o)=i<78528?fw[i/4]:0;}__asm__("dsb sy");W(E,0x3fe0)=1<<20;}
   b=now();while(!((s=W(E,0x3fe0))&(1u<<22|1u<<31)))if(now()-b>500000)break;
   printf("recovered: status %08x ctrl %08x, %s, %.0f us\n",s,W(E,CTRL),(s&0x80c00200)==0xc00200?"accepted":"REJECTED",now()-a);return (s&0x80c00200)!=0xc00200;}
+// --- where the token takes the associated data and, for decryption, the expected tag ---
+static uint32_t gsend(uint32_t*t,uint32_t*r){put(MB,t,64);return get(MB,r,40);}
+static void gbase(uint32_t*t,int dec){memset(t,0,256);t[0]=1u<<24;t[2]=t[5]=t[8]=64;t[3]=pin;t[6]=pout;t[11]=7<<4|(dec?0:1u<<15)|3u<<13|1u<<16|16u<<24;memcpy(t+13,iv,12);t[16]=1u<<24;memcpy(t+17,key,16);}
+static void scan(int mem){alloc(mem,1<<20);uint8_t p[64],c[64],t0[16],t1[16],j[16],aad[16];uint32_t t[64],r[64],b[64];int n=0;
+  for(int i=0;i<64;i++)p[i]=i*5;for(int i=0;i<16;i++)aad[i]=77+i;memcpy(j,iv,12);j[12]=j[13]=j[14]=0;j[15]=1;gref(key,16,j,aad,0,p,64,c,t0);gref(key,16,j,aad,16,p,64,c,t1);
+  memcpy(in,p,64);memcpy(in+64,c,64);memcpy(in+0x10000,aad,16);flush(in,4096);flush(in+0x10000,64);uint32_t A=pin+0x10000;
+#define SAY(...) do{if(n++<120)printf(__VA_ARGS__);}while(0)
+  gbase(t,0);gsend(t,b);printf("no aad: %08x tag %s\n",b[0],memcmp(b+6,t0,16)?"WRONG":"right");
+  // encryption: anything that changes the status or the tag
+#define TRY(name,x,y) do{uint32_t s=gsend(t,r);if(!memcmp(r+6,t1,16))SAY("AAD FOUND: %s %d %d\n",name,x,y);else if(s>>24||memcmp(r+6,b+6,16))SAY("%s %d %d: %08x tag %08x\n",name,x,y,s,r[6]);}while(0)
+  static const int bits[]={0,8,9,10,12,18,19,20,21,22,23,29,30,31};
+  for(int k=0;k<14;k++){int e=bits[k];gbase(t,0);t[11]|=e?1u<<e:0;t[9]=A;TRY("bit alone",e,0);t[12]=16;TRY("bit, w12=16",e,0);t[12]=16u<<16;TRY("bit, w12 high",e,0);t[12]=0;for(int i=25;i<64;i++)t[i]=16;TRY("bit, w25+ =16",e,0);for(int i=25;i<64;i++)t[i]=i&1?A:0;TRY("bit, w25+ odd = address",e,0);for(int i=25;i<64;i++)t[i]=i&1?0:A;TRY("bit, w25+ even = address",e,0);}
+  for(int w=2;w<64;w++){if((w>1&&w<9)||(w>12&&w<21)||w==11)continue;for(int s=0;s<32;s+=4){gbase(t,0);t[9]=A;t[w]=(w==9?A:0)|16u<<s;TRY("16 in word, shift",w,s);}}
+  for(int m=0;m<4;m++)for(int e=0;e<16;e++){gbase(t,0);t[11]=(t[11]&~(3u<<13))|m<<13|e<<20;t[9]=A;t[12]=16;TRY("mode, w11 20-23",m,e);}
+  // decryption: does it give the tag, or take one
+  memcpy(in,c,64);flush(in,64);int seen[256]={0};
+  for(uint32_t v=0;v<65536;v++){gbase(t,1);t[11]=7<<4|1u<<16|(v&3)<<13|(v>>2)<<18;uint32_t s=gsend(t,r);int hit=0;for(int i=1;i<37;i++)if(!memcmp(r+i,t0,16))hit=i;if(seen[s>>24]++<2||hit)SAY("dec w11 %08x: %08x tag at r%d\n",t[11],s,hit);}
+  for(int i=0;i<256;i++)if(seen[i])printf(" %02x*%d",i,seen[i]);puts(" (codes of decryption)");
+  for(int w=20;w<61;w++){if(w<25)continue;gbase(t,1);memcpy(t+w,t0,16);uint32_t s=gsend(t,r);if(!(s>>24))SAY("dec takes the tag at word %d: %08x\n",w,s);}
+  gbase(t,1);memcpy(in+0x20000,t0,16);flush(in+0x20000,64);t[9]=pin+0x20000;printf("dec, tag address in word 9: %08x\n",gsend(t,r));
+  for(int w=25;w<63;w++){gbase(t,1);t[w]=pin+0x20000;uint32_t s=gsend(t,r);if(!(s>>24))SAY("dec takes the tag address at word %d: %08x\n",w,s);}
+  // the text and the tag together, as one input
+  memcpy(in+64,t0,16);flush(in,128);gbase(t,1);t[5]=80;printf("dec, tag behind the text: %08x\n",gsend(t,r));t[2]=80;t[8]=80;printf("dec, tag in the length too: %08x\n",gsend(t,r));}
 int main(int argc,char**argv){
   signal(SIGINT,SIG_IGN);signal(SIGTERM,SIG_IGN);signal(SIGHUP,SIG_IGN);signal(SIGPIPE,SIG_IGN);setvbuf(stdout,0,_IOLBF,0);
   if(argc<2){printf("eip130-bench info | all | more | gcm | gcmx | recover FIRMWARE\n");return 0;}
@@ -214,6 +237,7 @@ int main(int argc,char**argv){
   if(!strcmp(argv[1],"info")){RD(CTRL)=8u<<SH;return 0;}
   if(!strcmp(argv[1],"more")){more(mem);printf("end module %08x ctrl %08x\n",RD(0x3fe0),RD(CTRL));RD(CTRL)=8u<<SH;return 0;}
   if(!strncmp(argv[1],"gcm",3)){gcm(mem,argv[1][3]);printf("end module %08x ctrl %08x\n",RD(0x3fe0),RD(CTRL));RD(CTRL)=8u<<SH;return 0;}
+  if(!strcmp(argv[1],"scan")){scan(mem);printf("end module %08x ctrl %08x\n",RD(0x3fe0),RD(CTRL));RD(CTRL)=8u<<SH;return 0;}
   alloc(mem,1<<20);
   for(size_t i=0;i<cap;i++)in[i]=i*131+(i>>8);
   static const size_t sz[]={16,64,256,512,1024,1216,2048,4096,8192,16384,65536,262144,1<<20};

@@ -147,6 +147,8 @@ install -D -m 0644 "$server/ipp/cups-LICENSE" "$r/usr/share/licenses/nanokvm/cup
 install -m 0755 "$repo/kvmapp/system/init.d/usb-ipp" "$r/usr/libexec/nanokvm/usb-ipp"
 install -m 0755 "$server/native/nkos-uvc" "$r/usr/libexec/nanokvm/nkos-uvc"
 install -m 0755 "$repo/kvmapp/system/init.d/usb-uvc" "$r/usr/libexec/nanokvm/usb-uvc"
+install -m 0755 "$server/native/nkos-agent" "$r/usr/libexec/nanokvm/nkos-agent"
+install -m 0755 "$repo/kvmapp/system/init.d/usb-agent" "$r/usr/libexec/nanokvm/usb-agent"
 install -D -m 0755 "$repo/firmware/alpine/compat/usb-network" "$r/usr/libexec/nanokvm/usb-network"
 install -m 0755 "$repo/firmware/alpine/openrc/nanokvm-usb-internet" "$r/etc/init.d/nanokvm-usb-internet"
 install -m 0755 "$repo/firmware/alpine/compat/identity" "$r/usr/libexec/nanokvm/identity"
@@ -252,7 +254,7 @@ install -D -m 0755 "$repo/server-cpp/data/network-scripts/98-nanokvm-wifi-source
 printf '%s\n' 'RESOLV_CONF="no" # NanoKVM: openresolv owns /etc/resolv.conf' >> "$r/etc/udhcpc/udhcpc.conf"
 # OpenRC and the server must agree on the installed helper paths.
 for helper in usb-gadget usb-normal usb-hid usb-network identity ethernet ipv6 wifi wifi-driver \
-              ssh-policy persistent-cron memory mss-clamp usb-role; do
+              ssh-policy persistent-cron memory mss-clamp usb-role usb-agent nkos-agent; do
     [ -x "$r/usr/libexec/nanokvm/$helper" ] || { echo "rootfs: missing helper $helper" >&2; exit 1; }
 done
 for script in "$r"/etc/init.d/S[0-9][0-9]*; do

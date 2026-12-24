@@ -9,7 +9,7 @@
 # in OUT/sysroot with apk.static, and the image installs the same packages;
 # zlib is zlib-ng, built here, which the image gets in place of Alpine's. libkvm is rootfs/kvm_rv1106.c: V4L2 capture from the TC358743 and
 # the rockchip-vepu540c encoder. The USB printer's IPP helpers and the
-# webcam's nkos-uvc are the SG2002's.
+# webcam's nkos-uvc and the computer agent's nkos-agent are the SG2002's.
 # Needs clang, lld and the llvm tools of nanokvm-llvm, cmake, ninja, Perl,
 # patch, apk.static and the platform/build.sh prerequisites.
 set -euo pipefail
@@ -160,6 +160,9 @@ NANOKVM_LLVM_SDK=$sdk CROSS=llvm- CFLAGS=-O2 ZLIB=$zlib JOBS=$(nproc) \
 # The webcam: nkos-uvc holds the UVC function's video node.
 "$sdk/cc" -O2 -static -Wall -Wextra -Werror "$repo/firmware/services/nkos-uvc.c" -o "$out/native/nkos-uvc"
 llvm-strip "$out/native/nkos-uvc"
+# The computer agent: nkos-agent holds its USB interface.
+"$sdk/cc" -O2 -static -Wall -Wextra -Werror "$repo/firmware/services/nkos-agent.c" -o "$out/native/nkos-agent"
+llvm-strip "$out/native/nkos-agent"
 
 NKOS_SOC=rv1106 NANOKVM_LLVM_SDK=$sdk CROSS=llvm- CFLAGS=-O2 PGO=none LTO=none \
     OPENSSL=$ssl ZLIB=$zlib NATIVE=$out/native CMAKE=$(command -v cmake) JOBS=$(nproc) \

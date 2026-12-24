@@ -50,8 +50,9 @@ public:
 
 private:
 	friend Lease acquire(const std::string &, std::string, Hold, std::string &);
+	friend int open_exclusive(const Lease &, std::string &);
 	std::uint64_t id_ = 0;
-	std::string device_, key_;
+	std::string device_;
 };
 
 // The device for owner (a name a person reads: "serial terminal", "CH9329 HID backend"). An empty lease and the
@@ -70,7 +71,8 @@ std::string external_holder(const std::string &device);
 
 // Opens the leased device for reading and writing, non-blocking, not as the controlling terminal, locked against
 // other processes (flock, TIOCEXCL). -1 with error: the device is missing, another program has it, or the open
-// failed. The caller closes the descriptor (which drops both locks) before it releases the lease.
+// failed. The caller closes the descriptor (which drops both locks) before it releases the lease. A lease on a link
+// that leads to another device by now takes that one and frees the former, or fails when another owner has it.
 int open_exclusive(const Lease &lease, std::string &error);
 
 struct Port {

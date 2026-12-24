@@ -45,7 +45,7 @@ const char *const settings_text = R"(
  etc/kvm/wifi.ssid etc/kvm/wifi.pass etc/kvm/wifi.disabled etc/kvm/wifi.band_preference etc/kvm/wifi.country etc/kvm/wifi.vht etc/kvm/wifi.he
  etc/kvm/wifi.ap.enabled etc/kvm/wifi.ap.ssid etc/kvm/wifi.ap.pass etc/kvm/wifi.ap.band etc/kvm/wifi.ap.channel
  etc/kvm/wifi.ap.hidden etc/kvm/wifi.ap.subnet etc/kvm/wifi.ap.internet etc/kvm/wifi.ap.dns
- etc/kvm/usb-before-rustdesk.json
+ etc/kvm/vnc.json etc/kvm/usb-before-rustdesk.json
  etc/kvm/zeroclaw.json etc/kvm/pwd etc/kvm/api-tokens.json
  kvmapp/kvm/fps kvmapp/kvm/qlty kvmapp/kvm/bitrate kvmapp/kvm/res kvmapp/kvm/type
  kvmapp/kvm/transport kvmapp/kvm/mjpeg_chroma kvmapp/kvm/ap.pass
@@ -88,6 +88,8 @@ const std::vector<SettingsGroup> &groups()
 		{"recorder", {"etc/kvm/recorder.json"}, {"etc/kvm/recorder.json"}},
 		// The RTSP stream (on/off, port, password); a backup from before it leaves the device's as it is.
 		{"rtsp", {"etc/kvm/rtsp.json"}, {"etc/kvm/rtsp.json"}},
+		// The VNC server (on/off, port, password, sign-in), in the same way.
+		{"vnc", {"etc/kvm/vnc.json"}, {"etc/kvm/vnc.json"}},
 		// The AI agent's model and key; a backup from before ZeroClaw leaves the device's as it is.
 		{"zeroclaw", {"etc/kvm/zeroclaw.json"}, {"etc/kvm/zeroclaw.json"}},
 		// The node identity and the networks joined with it. Without identity.secret ZeroTier had not started:
@@ -518,6 +520,7 @@ bool portable(const std::string &p)
 	                      "var/lib/zerotier-one/", "etc/kvm/usb/"})
 		if (prefix(x)) return false;
 	static const std::set<std::string> local{
+		"etc/kvm/vnc.json",
 		"etc/kvm/bmc/config.json", "etc/kvm/cron/crontabs/root", "etc/kvm/cache/wol", "etc/netbird/config.json",
 		"var/lib/tailscale/tailscaled.state", "etc/kvm/acme/settings.json", "etc/kvm/server.yaml", "etc/kvm/server.crt",
 		"etc/kvm/server.key", "etc/hostname", "etc/hosts", "etc/kvm/ssh_stop", "etc/kvm/usb-before-rustdesk.json",

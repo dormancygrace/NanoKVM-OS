@@ -11,6 +11,7 @@ import { useResponsiveDevice } from '@/hooks/useResponsiveDevice';
 import { MenuItem } from '@/components/menu-item';
 import { useDismissMobileMenu } from '@/components/mobile-menu-context';
 
+import { DelayToggle } from './delay-toggle';
 import { QuickVideo } from './quick-video';
 import { Scale } from './scale';
 
@@ -39,6 +40,7 @@ export const Screen = () => {
       </div>
       <QuickVideo open={open} />
       <Scale />
+      {mode !== 'mjpeg' && <DelayToggle />}
       <div className="border-line my-1 border-t" />
       <Button
         type="text"

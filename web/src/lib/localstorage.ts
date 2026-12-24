@@ -179,6 +179,15 @@ export function setDirectPlayback(mode: DirectPlayback) {
   localStorage.setItem('direct-playback', mode);
 }
 
+// The delay by stages over the picture.
+export function getVideoDelayShown(): boolean {
+  return localStorage.getItem('nano-kvm-video-delay') === '1';
+}
+
+export function setVideoDelayShown(shown: boolean) {
+  localStorage.setItem('nano-kvm-video-delay', shown ? '1' : '0');
+}
+
 // The layout of the host a paste is typed for, and how fast: the last ones
 // chosen in this browser.
 export function getPasteLayout(): string {

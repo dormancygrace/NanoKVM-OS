@@ -60,7 +60,7 @@ const groupRows: Record<SettingsGroup, readonly string[]> = {
     'network-firewall',
     'vpn'
   ],
-  access: ['services-bmc', 'services-rustdesk', 'services-rtsp', 'network-webrtc'],
+  access: ['services-bmc', 'services-rustdesk', 'services-rtsp', 'services-vnc', 'network-webrtc'],
   monitoring: [
     'services-ups',
     'services-snmp',

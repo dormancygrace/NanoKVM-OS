@@ -30,6 +30,7 @@ struct Frame {
 	int result = 0;          // < 0: no picture (the native error)
 	std::int64_t timestamp = 0;  // microseconds since the session started
 	std::chrono::microseconds duration{};  // one frame interval at the stream rate
+	int capture_us = -1, encode_us = -1;  // from the capture to the encoder, and in it (kvmv_video_times); -1 unknown
 
 	unsigned char *data() const { return storage->data() + offset; }
 	bool key() const { return result == result_key; }

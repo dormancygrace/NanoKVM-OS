@@ -607,6 +607,10 @@ export type ScreenStatus = {
   bitRate: number;
   // The bit rate is Auto: it steps down while the viewers' connections cannot carry it (older servers: absent).
   bitRateAuto?: boolean;
+  // The device codec: the selected one, else the running stream's; '' with neither (older servers: absent).
+  codec?: 'h264' | 'h265' | '';
+  // The device transport (older servers: absent).
+  transport?: string;
   mjpegChroma: number;
   mjpegChromaActive: number;
   mjpegChromaFallback: string;
@@ -617,8 +621,10 @@ export type ScreenStatus = {
   monitor: number;
   portrait: boolean;
   portraitResolution: number;
+  // 0 without a signal.
   inputWidth: number;
   inputHeight: number;
+  // The encoded sizes: 0 while the stream does not run.
   outputWidth: number;
   outputHeight: number;
   mjpegOutputWidth: number;

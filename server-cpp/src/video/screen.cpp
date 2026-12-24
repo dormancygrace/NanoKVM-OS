@@ -1,6 +1,7 @@
 #include "video/screen.hpp"
 
 #include "common/fs.hpp"
+#include "device/soc.hpp"
 #include "video/vision.hpp"
 
 #include <algorithm>
@@ -65,7 +66,7 @@ void set_value(Screen &target, std::string_view key, int value)
 
 void check(Screen &target)
 {
-	if (booted_video_pool().ax630c) target.mjpeg_chroma = 420;
+	if (!soc::chip.video.mjpeg_422) target.mjpeg_chroma = 420;
 	else if (target.mjpeg_chroma != 420 && target.mjpeg_chroma != 422) target.mjpeg_chroma = 422;
 	if (target.height != 0 && resolution_width(target.height) == 0) target.width = 1920, target.height = 1080;
 	if (target.quality < 1 || target.quality > 100) target.quality = 80;
@@ -181,17 +182,11 @@ std::pair<int, int> capture_input_size()
 
 int capture_rate_limit(int width, int height)
 {
-	if (axera_codecs) return 120;
-	// The native capture_rate.hpp table: with the video overclock the encoder sustains about 250 Mpix/s.
-	struct Tier {
-		int long_side, short_side, fps;
-	};
-	static constexpr Tier tiers[] = {{1280, 720, 120}, {1920, 1088, 100}, {2560, 1440, 60},
-	                                 {2560, 1600, 50}, {3440, 1440, 40}, {0, 0, 30}};
+	const auto &tiers = *soc::chip.video.rate_tiers;
 	if (width <= 0 || height <= 0) return 120;
 	int longer = std::max(width, height), shorter = std::min(width, height);
 	for (const auto &t : tiers)
-		if (t.long_side == 0 || (longer <= t.long_side && shorter <= t.short_side)) return t.fps;
+		if (t.longSide == 0 || (longer <= t.longSide && shorter <= t.shortSide)) return t.fps;
 	return tiers[0].fps;
 }
 
@@ -199,9 +194,8 @@ namespace {
 std::map<const void *, int> viewer_rates;
 std::uint64_t camera_pixel_rate;
 
-// What the codec block encodes in a second, HDMI and the camera's watermark chain together. Past it the block
-// stops: the H.264 core stays busy in a picture, the JPEG decoder and the H.265 core stop answering.
-constexpr std::uint64_t codec_pixel_budget = 250'000'000;
+// What the codec block encodes in a second, HDMI and the camera's watermark chain together.
+constexpr std::uint64_t codec_pixel_budget = soc::chip.video.shared_codec_pixels;
 }
 
 void set_viewer_rate(const void *viewer, int fps)
@@ -229,9 +223,8 @@ int avc_rate_limit(const Screen &s, int width, int height)
 	if (width <= 0 || height <= 0) return s.fps;
 	auto [w, h] = stream_size(width, height, s.width, s.height);
 	if (w <= 0 || h <= 0) return s.fps;
-	// The Pro encoder signals AVC Level 5.1 (983040 macroblocks/s).
 	int blocks = ((w + 15) / 16) * ((h + 15) / 16);
-	return std::min(s.fps, std::max(1, 983040 / blocks));
+	return std::min(s.fps, std::max(1, soc::chip.video.avc_macroblocks / blocks));
 }
 
 Screen capture_screen(bool avc)
@@ -241,13 +234,13 @@ Screen capture_screen(bool avc)
 	if (now > source_timing.expires) {
 		auto [w, h] = capture_input_size();
 		source_timing = {now + std::chrono::seconds(1), w, h};
-		if (axera_codecs) source_timing.fps = hdmi_rate_limit(read_video_value("/run/nanokvm/input_fps"));
+		if (soc::chip.video.rate_follows_input) source_timing.fps = hdmi_rate_limit(read_video_value("/run/nanokvm/input_fps"));
 	}
 	int limit = std::min(capture_rate_limit(source_timing.width, source_timing.height),
 	                     capture_rate_limit(next.width, next.height));
-	if (axera_codecs) limit = source_timing.fps;
+	if (soc::chip.video.rate_follows_input) limit = source_timing.fps;
 	for (auto &[viewer, fps] : viewer_rates) limit = std::min(limit, fps);
-	if (!axera_codecs && camera_pixel_rate) {
+	if (codec_pixel_budget && camera_pixel_rate) {
 		std::uint64_t input = source_timing.width > 0 && source_timing.height > 0
 		                          ? std::uint64_t(source_timing.width) * std::uint64_t(source_timing.height)
 		                          : 0;
@@ -260,7 +253,7 @@ Screen capture_screen(bool avc)
 		applied_capture_fps = next.fps;
 		vision::set_capture_fps(next.fps);
 	}
-	if (axera_codecs && avc) next.fps = avc_rate_limit(next, source_timing.width, source_timing.height);
+	if (soc::chip.video.avc_macroblocks && avc) next.fps = avc_rate_limit(next, source_timing.width, source_timing.height);
 	return next;
 }
 
@@ -268,27 +261,8 @@ VideoPool booted_video_pool()
 {
 	static std::optional<VideoPool> cached;
 	if (cached) return *cached;
-	VideoPool pool;
-	std::ifstream compatible("/proc/device-tree/compatible", std::ios::binary);
-	for (std::string entry; std::getline(compatible, entry, '\0');)
-		if (entry == "axera,ax630c") {
-			pool.ax630c = true;
-			struct stat st{};
-			pool.mjpeg_only = ::stat("/sys/bus/platform/devices/4010000.video-encoder/video4linux", &st) != 0;
-			cached = pool;
-			return pool;
-		}
-	std::ifstream in("/proc/device-tree/reserved-memory/ion/size", std::ios::binary);
-	unsigned char b[4];
-	if (in.read(reinterpret_cast<char *>(b), 4) && in.gcount() == 4 && in.peek() == std::char_traits<char>::eof()) {
-		std::uint32_t size = std::uint32_t(b[0]) << 24 | std::uint32_t(b[1]) << 16 | std::uint32_t(b[2]) << 8 | b[3];
-		struct stat st{};
-		// Any doubt about the property counts as reusable: it only withholds UHD.
-		bool reusable = ::stat("/proc/device-tree/reserved-memory/ion/reusable", &st) == 0 || errno != ENOENT;
-		pool = {static_cast<int>(size >> 20), reusable};
-		cached = pool;
-	}
-	return pool;
+	cached = soc::video_pool();
+	return cached.value_or(VideoPool{});
 }
 
 bool h264_allowed_for(int input_width, int input_height, std::uint16_t stream_height)

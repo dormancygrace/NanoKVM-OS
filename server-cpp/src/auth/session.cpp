@@ -389,7 +389,8 @@ bool authenticate(http::Request &request, bool &over)
 	if (sign_ins.used(*token, client_address(request), [&request] { return request.header("user-agent"); }, std::time(nullptr)))
 		save_sign_ins_soon();
 	request.auth = http::Auth{user->username, user->role, user->must_change_password, true, token->token_version,
-	                          key, token->issued, token->expires, token->id};
+	                          key, token->issued, token->expires, {}};
+	request.auth->sign_in_id = token->id;
 	return true;
 }
 

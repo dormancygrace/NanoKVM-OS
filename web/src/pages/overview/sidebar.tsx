@@ -471,7 +471,7 @@ export const Sidebar = ({
               settingsPath('about'),
               <InfoIcon size={18} />,
               t('settings.about.title'),
-              active === 'about' || frame.collection === 'about'
+              active !== undefined && (active === 'about' || frame.collection === 'about')
             )}
           <SessionActions isAdmin={admin} disabled={locked} mobile={false} />
         </div>

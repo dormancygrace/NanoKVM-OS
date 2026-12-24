@@ -152,7 +152,7 @@ install -m 0755 "$repo/firmware/alpine/openrc/nanokvm-usb-internet" "$r/etc/init
 install -m 0755 "$repo/firmware/alpine/compat/identity" "$r/usr/libexec/nanokvm/identity"
 install -m 0755 "$here/rootfs/usb-role" "$r/usr/libexec/nanokvm/usb-role"
 # The USB gadget script of the SG2002 system, where the server runs it; the
-# USB settings live in /etc/kvm/usb.
+# USB settings live in /etc/nkos/usb.
 install -D -m 0755 "$repo/kvmapp/system/init.d/usb-gadget" "$r/usr/libexec/nanokvm/usb-gadget"
 # The two compositions' scripts, which the server copies over the active one
 # for a USB settings change, as the SG2002 application package has them.
@@ -171,7 +171,7 @@ install -m 0755 "$repo/kvmapp/system/init.d/wifi" "$r/usr/libexec/nanokvm/wifi"
 install -D -m 0644 "$repo/soc/sg2002/rootfs/modprobe.d/nanokvm-wifi.conf" "$r/etc/modprobe.d/nanokvm-wifi.conf"
 install -m 0755 "$repo/firmware/alpine/compat/wpa-passphrase-compat" "$r/usr/libexec/nanokvm/wpa-passphrase-compat"
 # mDNS as on the SG2002: nanokvm-mdns starts avahi-daemon unless the server's
-# setting turned it off (/etc/kvm/mdns_disabled).
+# setting turned it off (/etc/nkos/mdns_disabled).
 install -m 0755 "$repo/firmware/alpine/openrc/nanokvm-mdns" "$r/etc/init.d/nanokvm-mdns"
 # The system policy of the SG2002: its sysctl settings (queueing, TCP, panic,
 # multihoming, hardening), the sshd limits, and the scripts nkos-policy runs
@@ -182,7 +182,7 @@ install -D -m 0644 "$repo/firmware/alpine/etc/ssh/sshd_config.d/10-nanokvm-limit
     "$r/etc/ssh/sshd_config.d/10-nanokvm-limits.conf"
 # Root signs in with its password as on the SG2002, within those limits.
 printf 'PermitRootLogin yes\n' > "$r/etc/ssh/sshd_config.d/00-nanokvm-root.conf"
-# Scheduled tasks: crond reads the crontabs in /etc/kvm/cron/crontabs, where
+# Scheduled tasks: crond reads the crontabs in /etc/nkos/cron/crontabs, where
 # persistent-cron (run by nkos-policy) points the spool, and runs them
 # through run-task.
 for s in mss-clamp memory persistent-cron; do
@@ -198,6 +198,8 @@ install -D -m 0755 "$repo/firmware/services/nanokvm-serial-console.sh" "$sc/nano
 python3 "$repo/scripts/build-serial-console-disk.py" \
     --script "$repo/firmware/services/nanokvm-serial-console.sh" --output "$sc/nanokvm-serial-console.img"
 chmod 0644 "$sc/nanokvm-serial-console.img"
+# What the device finds out about itself: no settings.
+mkdir -p "$r/var/lib/nanokvm/device"
 # The release files the SG2002's nanokvm-release package carries (as
 # platform/package-steps.sh writes them): the server shows the version and
 # reports it over Redfish and IPMI.
@@ -218,10 +220,10 @@ done
 install -m 0755 "$repo/server-cpp/data/network-scripts/ipv6" "$r/usr/libexec/nanokvm/ipv6"
 # crond and the server use /etc/crontabs: a link there, as the SG2002's
 # nanokvm-base makes it, with Alpine's crontab moved in.
-mkdir -p -m 0700 "$r/etc/kvm/cron/crontabs"
-cp -a "$r/etc/crontabs/." "$r/etc/kvm/cron/crontabs/"
+mkdir -p -m 0700 "$r/etc/nkos/cron/crontabs"
+cp -a "$r/etc/crontabs/." "$r/etc/nkos/cron/crontabs/"
 rm -rf "$r/etc/crontabs"
-ln -s /etc/kvm/cron/crontabs "$r/etc/crontabs"
+ln -s /etc/nkos/cron/crontabs "$r/etc/crontabs"
 # Smaller parts of the SG2002 system: the TOTP reset command, the UPS
 # selector check before upsd starts, the AI agent's instructions and the
 # video state links in /kvmapp/kvm.
@@ -233,10 +235,10 @@ for f in height now_fps state width wifi_state; do ln -s "/run/nanokvm/$f" "$r/k
 # /data, where the server keeps disk images, the user disk and files: a
 # directory of the root file system.
 mkdir -p "$r/data"
-# Both markers make the server keep the USB settings in /etc/kvm/usb too.
+# Both markers make the server keep the USB settings in /etc/nkos/usb too.
 install -D -m 0644 "$repo/kvmapp/system/usb-flags-layout" "$r/usr/share/nanokvm/usb-flags-layout"
-mkdir -p "$r/etc/kvm/usb"
-touch "$r/etc/kvm/usb/.layout-v1"
+mkdir -p "$r/etc/nkos/usb"
+touch "$r/etc/nkos/usb/.layout-v1"
 # The server's DHCP integration, as it installs it at its start: udhcpc
 # leaves /etc/resolv.conf to openresolv and the hooks, so the first lease of
 # a new image, which comes before the server, keeps a manual DNS setting.
@@ -260,7 +262,7 @@ for script in "$r"/etc/init.d/S[0-9][0-9]*; do
     fi
 done
 for s in devfs dmesg sysfs; do ln -s "/etc/init.d/$s" "$r/etc/runlevels/sysinit/$s"; done
-for s in nkos-root swclock hostname bootmisc sysctl seedrng syslog; do ln -s "/etc/init.d/$s" "$r/etc/runlevels/boot/$s"; done
+for s in nkos-root nkos-state swclock hostname bootmisc sysctl seedrng syslog; do ln -s "/etc/init.d/$s" "$r/etc/runlevels/boot/$s"; done
 # nanokvm-network in default, as on the SG2002: after sysctl (boot), so the
 # interfaces it brings up get the default qdisc of sysctl.d.
 for s in nkos-crypto nanokvm-network chronyd nanokvm-ssh nanokvm-mdns nkos-policy nkos-watchdog nkos-usb nanokvm-usb-internet nkos-video nkos-server crond; do ln -s "/etc/init.d/$s" "$r/etc/runlevels/default/$s"; done

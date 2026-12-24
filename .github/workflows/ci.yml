@@ -57,7 +57,7 @@ jobs:
           changed() { grep -zqP "$all|$1" "$files" && echo true || echo false; }
           {
             echo "pro=$(changed '^soc/ax630c/|^soc/sg2002/(llvm/(release|fetch$)|support/|modules/aic8800/|rootfs/|scripts/|tpu/models/|tpu/helpers/ocr-script[.]hpp$|sources[.]lock)|^platform/|^server-cpp/|^devices/|^web/|^firmware/(alpine|services|probes/edid120)/|^kvmapp/(system/|zeroclaw/instructions[.]md$)|^addons/(rustdesk/|host-sensors/addon[.]json$)|^[.]github/actions/(firmware-runner|llvm-fetch)/|^scripts/(check-upstream|build-serial-console-disk|device-boards)[.]py$')"
-            echo "rv1106=$(changed '^soc/rv1106/|^soc/sg2002/llvm/(release|fetch$)|^platform/(kernel/|sources[.]lock$)|^[.]github/actions/(firmware-runner|llvm-fetch)/')"
+            echo "rv1106=$(changed '^soc/rv1106/|^devices/|^server-cpp/|^scripts/device-boards[.]py$|^soc/sg2002/llvm/(release|fetch$)|^platform/(kernel/|sources[.]lock$)|^[.]github/actions/(firmware-runner|llvm-fetch)/')"
             echo "web=$(changed '^web/|^\.nvmrc$')"
             echo "rustdesk=$(changed '^addons/rustdesk/')"
             echo "assembly=$(changed '^soc/sg2002/(cpu/go-crypto-c906|crypto/openssl-c906)/|^addons/rustdesk/src/(poly1305|salsa20)_c906[.]S$|^soc/sg2002/kernel/[0-9]+-crypto-')"

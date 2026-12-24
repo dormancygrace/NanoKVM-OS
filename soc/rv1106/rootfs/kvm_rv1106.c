@@ -412,6 +412,17 @@ fail:
 	return -1;
 }
 
+static int64_t monotonic_us(void)
+{
+	struct timespec now;
+
+	clock_gettime(CLOCK_MONOTONIC, &now);
+	return (int64_t)now.tv_sec * 1000000 + now.tv_nsec / 1000;
+}
+
+/* When the frame grab() returned was captured (CLOCK_MONOTONIC, us); 0 unknown. */
+static int64_t grabbed_at;
+
 /* The newest finished frame; older ones go back to the queue. */
 static int grab(void)
 {
@@ -434,6 +445,8 @@ static int grab(void)
 		newest = (b.flags & V4L2_BUF_FLAG_ERROR) || b.index >= cap.count ? -1 : (int)b.index;
 		if (newest < 0 && b.index < cap.count)
 			requeue(b.index);
+		grabbed_at = (b.flags & V4L2_BUF_FLAG_TIMESTAMP_MASK) == V4L2_BUF_FLAG_TIMESTAMP_MONOTONIC
+			? (int64_t)b.timestamp.tv_sec * 1000000 + b.timestamp.tv_usec : 0;
 	}
 	return newest;
 }
@@ -1040,6 +1053,15 @@ fail:
 	return IMG_VENC_ERROR;
 }
 
+/* stream_* has one record of what was written: the MJPEG and the video reader both write it. Under the lock. */
+static void publish_stream_size(int width, int height)
+{
+	static int published_width = -1, published_height = -1;
+
+	publish("/run/nanokvm/stream_width", width, &published_width);
+	publish("/run/nanokvm/stream_height", height, &published_height);
+}
+
 /*
  * A stream picture publishes its size: mjpeg_* as the MJPEG stream's,
  * stream_* as the size viewers get (RustDesk, diagnostics).
@@ -1047,7 +1069,7 @@ fail:
 static int read_jpeg(uint16_t box_width, uint16_t box_height, uint16_t quality,
 		     kvmv_video_sink sink, uintptr_t context, bool stream)
 {
-	static int published[4] = { -1, -1, -1, -1 };
+	static int published[2] = { -1, -1 };
 	int index, result, width, height;
 
 	pthread_mutex_lock(&lock);
@@ -1057,8 +1079,7 @@ static int read_jpeg(uint16_t box_width, uint16_t box_height, uint16_t quality,
 		if (stream) {
 			publish("/run/nanokvm/mjpeg_width", width, &published[0]);
 			publish("/run/nanokvm/mjpeg_height", height, &published[1]);
-			publish("/run/nanokvm/stream_width", width, &published[2]);
-			publish("/run/nanokvm/stream_height", height, &published[3]);
+			publish_stream_size(width, height);
 		}
 		if (quality < 1)
 			quality = 1;
@@ -1092,11 +1113,19 @@ int kvmv_read_mjpeg_tiles_sink(uint16_t width, uint16_t height, uint16_t quality
 	return read_jpeg(width, height, quality, sink, context, true);
 }
 
+/* Of the last video picture; only the thread that reads the video uses them. */
+static int32_t video_capture_us = -1, video_encode_us = -1;
+
+void kvmv_video_times(int32_t *capture_us, int32_t *encode_us)
+{
+	*capture_us = video_capture_us;
+	*encode_us = video_encode_us;
+}
+
 /* H.264, in the High profile whichever was asked for, or H.265 */
 int kvmv_read_video_sink_v3(uint16_t width, uint16_t height, uint8_t codec, uint8_t h264_profile,
 			    uint16_t bitrate, uint8_t fps, kvmv_video_sink sink, uintptr_t context)
 {
-	static int published[2] = { -1, -1 };
 	int index, result, out_width, out_height;
 
 	(void)h264_profile;
@@ -1115,14 +1144,17 @@ int kvmv_read_video_sink_v3(uint16_t width, uint16_t height, uint8_t codec, uint
 	pthread_mutex_lock(&lock);
 	result = frame(&index);
 	if (!result) {
+		int64_t start = monotonic_us(), age = start - grabbed_at;
+
 		output_size(width, height, &out_width, &out_height);
 		result = encode(&video, index, out_width, out_height,
 				codec == 2 ? V4L2_PIX_FMT_HEVC : V4L2_PIX_FMT_H264, fps,
 				bitrate * 1000u, 0, sink, context);
 		requeue(index);
 		if (result >= 0) {
-			publish("/run/nanokvm/stream_width", out_width, &published[0]);
-			publish("/run/nanokvm/stream_height", out_height, &published[1]);
+			video_capture_us = grabbed_at && age >= 0 && age < 1000000 ? (int32_t)age : -1;
+			video_encode_us = (int32_t)(monotonic_us() - start);
+			publish_stream_size(out_width, out_height);
 		}
 	}
 	pthread_mutex_unlock(&lock);

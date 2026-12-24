@@ -6,6 +6,7 @@
 #include "common/log.hpp"
 #include "common/loop.hpp"
 #include "common/process.hpp"
+#include "device/soc.hpp"
 #include "http/server.hpp"
 #include "http/websocket.hpp"
 #include "video/camera.hpp"
@@ -40,9 +41,9 @@ const char *const helper = "/kvmapp/system/bin/usb-audio-capture";
 // HDMI audio is offered unless this file exists.
 const char *const hdmi_off_file = "/etc/nkos/hdmi_audio_disable";
 
-// The ALSA card of the Pro's HDMI receiver, and where its driver reports the source's audio: "disappear" without
+// The ALSA card of the HDMI receiver, and where the LT6911's driver reports the source's audio: "disappear" without
 // audio packets, otherwise the sample rate in kHz (44 for 44.1 kHz).
-const char *const hdmi_card = "Lt6911UXC";
+constexpr const auto &hdmi_card = soc::chip.video.hdmi_sound_card;
 const char *const hdmi_rate_file = "/proc/lt6911_info/asr";
 
 int sessions = 0;
@@ -64,7 +65,7 @@ bool available(Input input)
 std::optional<std::vector<std::string>> helper_args(Input input, int source_rate)
 {
 	if (input == Input::hdmi) {
-		auto card = capture_card(hdmi_card);
+		auto card = capture_card(hdmi_card.c_str());
 		if (!card) return std::nullopt;
 		return std::vector<std::string>{"--hdmi", *card, std::to_string(source_rate)};
 	}
@@ -529,7 +530,7 @@ Listener::~Listener()
 	if (hub.listeners.empty() && hub.running) hub.end_run();
 }
 
-bool hdmi_present() { return capture_card(hdmi_card).has_value(); }
+bool hdmi_present() { return !hdmi_card.empty() && capture_card(hdmi_card.c_str()).has_value(); }
 
 std::optional<int> hdmi_source_rate()
 {

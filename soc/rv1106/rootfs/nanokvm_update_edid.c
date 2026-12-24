@@ -18,7 +18,7 @@
 #include <unistd.h>
 #include <linux/v4l2-subdev.h>
 
-#define SAVED "/etc/kvm/monitor_edid.bin"
+#define SAVED "/etc/nkos/monitor_edid.bin"
 #define DEFAULT "/usr/share/nanokvm/edid/default.bin"
 #define BRIDGE "tc358743"
 enum { SIZE = 256 };

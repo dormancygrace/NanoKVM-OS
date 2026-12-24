@@ -37,7 +37,7 @@ inline constexpr Chip chip{
 		// The VPSS draws the watermark with the region engine.
 		.watermark_region_driver = true,
 		.receiver_stock_edid = false,
-		.hdmi_audio = false,
+		.hdmi_sound_card = "",
 	},
 	// The TPU reads screens up to Full HD: larger inputs take video buffers the models need, and VPSS channel 2 takes
 	// at most 1920 on either side.

@@ -15,6 +15,7 @@ the boot loader for the board.
 | `kernel/` | Patches for the [pinned Linux kernel](../../platform/sources.lock) (applied after `platform/kernel/`) and the kernel `config` |
 | `build-kernel.sh` | Builds `zImage`, `Image`, `uImage`, the dtb, the modules and `boot.img` |
 | `uboot/` | Patches for the [pinned U-Boot](../../platform/sources.lock): the RV1106 and the board |
+| `server/` | The chip's part of the server; the model is in [`devices/`](../../devices/README.md) |
 | `build-uboot.sh` | Builds the SPL and U-Boot and packs the boot loader image |
 | `sources.lock` | Pins Rockchip's DDR initialisation binary |
 | `tools/mkfit.py` | Packs `boot.img` |
@@ -351,6 +352,14 @@ and installed in the image in place of Alpine's zlib, as on the other boards. Th
 sources are the other boards'; they needed a name for the architecture and
 a replacement for one use of a 128-bit integer, which armv7 does not have.
 
+What the server asks about the chip is answered in `server/`
+([`soc.hpp`](../../server-cpp/src/device/soc.hpp)), and the model is described in
+[`devices/luckfox-picokvm-lite`](../../devices/luckfox-picokvm-lite/device.yaml).
+The server finds the board by the `compatible` of its device tree. It names no
+ATX lines, offers no choice of monitor profile and refuses the standby that
+releases the card. Its updates would come from a repository `rv1106`, which
+does not exist.
+
 `rootfs/kvm_rv1106.c` is this board's `libkvm.so`, the capture library the
 server loads:
 
@@ -375,10 +384,11 @@ server loads:
   the CPU reads. A side under 34 pixels or a reduction beyond 16 times is
   refused.
 - The HDMI sound reaches the browser the way it does on the AX630C: the
-  server starts `usb-audio-capture` on the bridge's ALSA card, which
-  encodes Opus on the CPU. The helper opens the card at 48 kHz; a source
-  that sends another rate is heard at the wrong pitch, since the card does
-  not report the rate.
+  server starts `usb-audio-capture --hdmi` on the bridge's ALSA card, which
+  encodes Opus on the CPU. The AX630C's receiver reports the rate of the
+  source's sound in a file; there is no such file here, so the helper opens
+  the card at 48 kHz, and a source that sends another rate is heard at the
+  wrong pitch. The setting that turns the HDMI sound off works as there.
 - The watermark is drawn by the encoder's on-screen display (`0034`) into
   the MJPEG and the video stream: each block is scaled to the stream's
   size and placed as on the other boards, in a region whose place and size
@@ -401,8 +411,8 @@ the board.
     soc/rv1106/build-rootfs.sh -o OUT -k KERNEL -v SERVER
     soc/rv1106/build-image.sh -o OUT -u UBOOT -r ROOTFS
 
-`build-rootfs.sh` makes an ext4 image of Alpine 3.25 for armv7, as the
-Pro's script does: the packages of `alpine.sh` installed by the release's
+`build-rootfs.sh` makes an ext4 image of Alpine 3.25 for armv7. It has no
+packages of its own yet, unlike the Pro's: the packages of `alpine.sh` installed by the release's
 own `apk` under `qemu-arm` in a user namespace, then the server, the web UI,
 `libkvm.so`, the kernel with its modules, and the scripts and services the
 other boards use for the network, the USB gadget, SSH, mDNS and time. What
@@ -414,6 +424,9 @@ is this board's own is in `rootfs/`:
   115200), with a login.
 - `nkos-root` grows the partition and the file system to the end of the card
   on the first boot.
+- `nkos-state` runs `nkos-update settings-boot`: a queued restore or reset, and
+  the settings in `/etc/nkos` with their copies elsewhere
+  ([SETTINGS-RECOVERY.md](../../docs/SETTINGS-RECOVERY.md)).
 - `nkos-video` loads the capture and encoder modules by name (the image runs
   no udev) and installs the monitor profile. The TC358743 keeps its EDID in
   RAM and holds hot-plug detect low without one, so `nanokvm_update_edid`
@@ -439,7 +452,8 @@ root file system for what the boot needs. To write a card:
 
     xz -dc nanokvm-picokvm-lite-sd.img.xz | sudo dd of=/dev/sdX bs=4M conv=fsync
 
-There is no update path yet: a new image is written over the card.
+There is no update path yet: a new image is written over the card. One needs
+the system in packages, as the Pro has it (`soc/ax630c/packages.list`).
 
 ## Booting with the stock loader
 

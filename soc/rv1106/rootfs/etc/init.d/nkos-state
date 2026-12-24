@@ -1,0 +1,20 @@
+#!/sbin/openrc-run
+# The settings directory, /etc/nkos: nkos-update settings-boot applies a
+# queued restore or reset and brings the settings that other programs read at
+# their own place, /boot among them, together with their copies
+# (docs/SETTINGS-RECOVERY.md). They are all on the root file system.
+
+description="NanoKVM settings"
+
+depend() {
+    need localmount
+    after nkos-root
+    before hostname seedrng syslog nanokvm-network nkos-usb nkos-policy nkos-server sshd chronyd
+}
+
+start() {
+    ebegin "Preparing the settings"
+    # The boot goes on after a failure: the device stays reachable.
+    /usr/sbin/nkos-update settings-boot
+    eend $? "the settings directory is not complete"
+}

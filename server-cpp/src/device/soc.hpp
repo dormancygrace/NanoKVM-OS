@@ -60,7 +60,7 @@ struct Video {
 	Answer<bool> mjpeg_422;              // MJPEG with 4:2:2 chroma
 	Answer<bool> watermark_region_driver;  // the watermark needs the region driver loaded
 	Answer<bool> receiver_stock_edid;    // the receiver keeps the stock system's EDID until a monitor is chosen
-	Answer<bool> hdmi_audio;             // the receiver has a sound card
+	Text hdmi_sound_card;                // the ALSA card of the receiver's sound; "": none
 };
 
 // The recognizer of screen text and pictures.

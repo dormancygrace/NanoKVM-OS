@@ -37,7 +37,7 @@ img=$out/images  # used by web() from component-functions
 export img
 lock_files
 locks+=("$here_rv/sources.lock")
-fetch cups libwebsockets glaze rapidyaml libjpeg-turbo libspng live555 curl transmission \
+fetch cups libwebsockets glaze rapidyaml libjpeg-turbo libspng xz zstd live555 curl transmission \
     libdatachannel libjuice libsrtp usrsctp plog alpine-armv7 node pnpm zlib-ng tinyalsa opus
 prepare_server
 # The web UI, as for the SG2002: OUT/images/web.
@@ -161,6 +161,6 @@ NANOKVM_LLVM_SDK=$sdk CROSS=llvm- CFLAGS=-O2 ZLIB=$zlib JOBS=$(nproc) \
 "$sdk/cc" -O2 -static -Wall -Wextra -Werror "$repo/firmware/services/nkos-uvc.c" -o "$out/native/nkos-uvc"
 llvm-strip "$out/native/nkos-uvc"
 
-NANOKVM_LLVM_SDK=$sdk CROSS=llvm- CFLAGS=-O2 PGO=none LTO=none \
+NKOS_SOC=rv1106 NANOKVM_LLVM_SDK=$sdk CROSS=llvm- CFLAGS=-O2 PGO=none LTO=none \
     OPENSSL=$ssl ZLIB=$zlib NATIVE=$out/native CMAKE=$(command -v cmake) JOBS=$(nproc) \
     bash "$repo/server-cpp/build.sh" "$out/server/src" "$out/server-out"

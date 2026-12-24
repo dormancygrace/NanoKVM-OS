@@ -1,0 +1,14 @@
+# A port in progress: nothing here has run on the board (soc/rv1106/README.md).
+name: Luckfox PicoKVM Lite
+soc: rv1106
+# The board has a colour panel with touch, which nothing draws on yet.
+screen: oled
+usb_port_power: none
+atx_by_default: false
+boards:
+  picokvm-lite:
+    version: Lite
+    # Its TC358743 takes none of the profile sets: the server offers no choice of monitor.
+    monitor: pcie
+    # The lines of the expansion board are not known yet.
+    atx:

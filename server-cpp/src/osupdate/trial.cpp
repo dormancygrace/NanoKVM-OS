@@ -2,6 +2,7 @@
 // until an administrator keeps it. The helper starts the trial before the first package change and reports the end of
 // the transaction; the pages read its state from the tool's files.
 
+#include "chip.hpp"
 #include "common/oserr.hpp"
 #include "osupdate/files.hpp"
 #include "osupdate/gostr.hpp"
@@ -130,6 +131,12 @@ TrialStatus get_trial()
 {
 	auto s = trial_progress("", gostr::trim_space(files::read("/proc/sys/kernel/random/boot_id").value_or("")),
 	                        number(files::read("/proc/uptime").value_or("")));
+	// A Pro keeps the settings beside its root, and nkos-slots tries its kernels.
+	if constexpr (constexpr auto carrier = soc::chip.system.root_carrier; !carrier.empty()) {
+		s.settings_stay = true;
+		const auto result = files::read(std::string(carrier) + "/nkos/update-result").value_or("");
+		if (result.starts_with("failed ")) s.failed_kernel = gostr::trim_space(result.substr(7));
+	}
 	s.enabled = !files::exists(disabled_path);
 	s.unavailable = unavailable();
 	return s;
@@ -140,7 +147,7 @@ std::string to_json(const TrialStatus &s)
 	return "{\"enabled\":" + json::boolean(s.enabled) + ",\"unavailable\":" + json::str(s.unavailable) + ",\"state\":" +
 	       json::str(s.state) + ",\"remaining\":" + std::to_string(s.remaining) + ",\"last\":" + json::str(s.last) +
 	       ",\"lastId\":" + json::str(s.last_id) + ",\"bootFilesFailed\":" + json::boolean(s.boot_files_failed) +
-	       ",\"failedKernel\":" + json::str(s.failed_kernel) + "}";
+	       ",\"failedKernel\":" + json::str(s.failed_kernel) + ",\"settingsStay\":" + json::boolean(s.settings_stay) + "}";
 }
 
 Error set_trial_enabled(bool enabled)

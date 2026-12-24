@@ -24,7 +24,7 @@ tiny=$out/tinyalsa
 rm -rf "$tiny" "$tiny.git"
 unpack_git tinyalsa . "$tiny"
 "$sdk/cc" -O2 -Wall -Wextra -Werror -static -DNANOKVM_OPUS_CPU -I"$tiny/include" -I"$tiny/src" \
-    -I"$opus/install/include/opus" "$repo/soc/sg2002/support/usb-audio-capture/capture.c" \
+    -I"$opus/install/include/opus" "$repo/parts/usb-audio-capture/capture.c" \
     "$tiny/src/"{pcm,pcm_hw,limits,snd_card_plugin}.c "$opus/install/lib/libopus.a" -lm \
     -o "$out/native/usb-audio-capture"
 llvm-strip "$out/native/usb-audio-capture"

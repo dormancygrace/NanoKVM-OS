@@ -139,7 +139,7 @@
     },
     {
       "name": "NanoKVM LLVM SDK",
-      "path": "soc/sg2002/llvm/release",
+      "path": "platform/llvm/release",
       "pattern": "^LLVM_VERSION=([0-9.]+)$",
       "kind": "index",
       "url": "https://raw.githubusercontent.com/dormancygrace/nanokvm-llvm/main/build/fetch",
@@ -174,7 +174,7 @@
     },
     {
       "name": "nanokvm-llvm",
-      "path": "soc/sg2002/llvm/fetch",
+      "path": "platform/llvm/fetch",
       "pattern": "^backend=([0-9a-f]{40})$",
       "kind": "github-commit",
       "repo": "dormancygrace/nanokvm-llvm",

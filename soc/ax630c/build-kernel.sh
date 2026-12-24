@@ -79,7 +79,7 @@ find "$out/initramfs" -exec touch -d "$kernel_timestamp" {} +
 build_id=$({
     clang --version
     grep -hE '^(linux|aic8800|regdb|axera-npu)[[:space:]]' "$repo/platform/sources.lock" "$here/sources.lock"
-    cat "$0" "$repo"/platform/kernel/*.patch "$repo"/soc/sg2002/modules/aic8800/* "$here"/kernel/* \
+    cat "$0" "$repo"/platform/kernel/*.patch "$repo"/parts/aic8800/*.patch "$here"/kernel/* \
         "$here/rootfs/ax630c-transform.h"
     (cd "$out/initramfs" && find . -type f ! -name list -exec sha256sum {} + | LC_ALL=C sort -k 2)
 } | sha256sum | cut -c1-8)
@@ -111,7 +111,7 @@ rm -f "$out"/modules/lib/modules/*/build "$out"/modules/lib/modules/*/source
 wifi=$out/wifi
 rm -rf "$wifi" "$wifi.git"
 unpack_git aic8800 src/SDIO/driver_fw/driver/aic8800 "$wifi"
-apply_patches "$wifi" "$repo/soc/sg2002/modules/aic8800"
+apply_patches "$wifi" "$repo/parts/aic8800"
 wmake=("${kmake[@]}" M="$wifi" CONFIG_PLATFORM_UBUNTU=n CONFIG_SDIO_BT=y CONFIG_AIC8800_BTLPM_SUPPORT=n
     CONFIG_USE_FW_REQUEST=y)
 (cd "$wifi" && PWD=$wifi "${wmake[@]}" modules >/dev/null)

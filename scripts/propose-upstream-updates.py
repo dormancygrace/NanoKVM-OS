@@ -12,7 +12,7 @@ import urllib.parse
 import urllib.request
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / 'soc/sg2002/llvm'))
+sys.path.insert(0, str(ROOT / 'platform/llvm'))
 from llvm_release import kernel_version_code, release_pins
 
 spec = importlib.util.spec_from_file_location('kernel_proposals', ROOT / 'scripts/propose-kernel-update.py')
@@ -222,7 +222,7 @@ def apkbuild_changes(source, result, root=ROOT):
     return {path: text}, dict(archive=url, sha512=checksum)
 
 
-LLVM_FETCH = 'soc/sg2002/llvm/fetch'
+LLVM_FETCH = 'platform/llvm/fetch'
 
 
 def llvm_kernel_config(config, version, revision):
@@ -303,7 +303,7 @@ def llvm_changes(source, result, root=ROOT):
         if assets.get(archive) != 'sha256:' + digest:
             raise ValueError('Missing or mismatched LLVM release digest for ' + archive)
     files = {LLVM_FETCH: text}
-    release_path = 'soc/sg2002/llvm/release'
+    release_path = 'platform/llvm/release'
     if (root / release_path).read_text() != lock:
         files[release_path] = lock
     # The SDK's clang --version embeds the commit behind the annotated release tag.

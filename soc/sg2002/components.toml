@@ -12,13 +12,13 @@ directory = "soc/sg2002/llvm"
 run = "bash soc/sg2002/llvm/stage"
 check = "bash soc/sg2002/llvm/audit"
 checks = ["soc/sg2002/llvm/audit", "soc/sg2002/llvm/audit.py", "soc/sg2002/llvm/check-warnings.py"]
-files = ["soc/sg2002/llvm/stage", "soc/sg2002/llvm/env", "soc/sg2002/llvm/release"]
+files = ["soc/sg2002/llvm/stage", "soc/sg2002/llvm/env", "platform/llvm/release"]
 
-# soc/sg2002/llvm/fetch makes it. The release and the backend commit identify both compilers.
+# platform/llvm/fetch makes it. The release and the backend commit identify both compilers.
 [compiler]
 external = true
-files = ["soc/sg2002/llvm/release"]
-lines = { "soc/sg2002/llvm/fetch" = "^backend=" }
+files = ["platform/llvm/release"]
+lines = { "platform/llvm/fetch" = "^backend=" }
 
 # The C library, compiler runtimes, libc++ and the compiler wrappers everything in user space is built with.
 [sdk]
@@ -100,8 +100,8 @@ keep = ["c906l.bin"]
 steps = ["modules"]
 needs = ["compiler", "sdk", "linux", "c906l"]
 files = [
-    "soc/sg2002/modules", "soc/sg2002/llvm/base", "soc/sg2002/llvm/drivers.patch", "pgo/kmod/uvc-source.sh",
-    "soc/sg2002/cpu-profile.json", "scripts/nanokvm_cpu_profile.py",
+    "soc/sg2002/modules", "parts/aic8800/*.patch", "soc/sg2002/llvm/base", "soc/sg2002/llvm/drivers.patch",
+    "pgo/kmod/uvc-source.sh", "soc/sg2002/cpu-profile.json", "scripts/nanokvm_cpu_profile.py",
 ]
 pins = ["osdrv", "aic8800"]
 locked = ["linux"]
@@ -117,7 +117,7 @@ files = [
     "soc/sg2002/llvm/uboot.patch", "soc/sg2002/llvm/opensbi.patch", "soc/sg2002/llvm/fsbl.patch",
     "soc/sg2002/llvm/check_uboot.py", "soc/sg2002/scripts/nanokvm-opensbi-manifest.py",
     "soc/sg2002/scripts/nanokvm-fip.py", "soc/sg2002/scripts/gen-oled-boot-logo.py",
-    "soc/sg2002/support/kvm_system/main/lib/oled_ctrl/oled_font.h", "soc/sg2002/cpu-profile.json",
+    "parts/kvm_system/lib/oled_ctrl/oled_font.h", "soc/sg2002/cpu-profile.json",
     "scripts/nanokvm_cpu_profile.py",
 ]
 pins = ["u-boot", "opensbi", "sipeed-sdk"]
@@ -142,8 +142,8 @@ for = ["payloads", "packaging"]
 steps = ["system"]
 needs = ["compiler", "sdk"]
 files = [
-    "soc/sg2002/scripts/build-system.py", "soc/sg2002/support/kvm_system/main",
-    "soc/sg2002/support/additional/kvm/include", "soc/sg2002/support/additional/kvm/src/vi_state_shared.cpp",
+    "soc/sg2002/scripts/build-system.py", "parts/kvm_system",
+    "parts/capture", "parts/aic8800/aic_sdio.hpp",
     "soc/sg2002/llvm/nanokvm_llvm.py", "soc/sg2002/cpu-profile.json", "scripts/nanokvm_cpu_profile.py",
 ]
 locked = ["linux"]
@@ -156,7 +156,7 @@ steps = ["native-prepare", "mpi", "native-bin"]
 needs = ["compiler", "sdk"]
 files = [
     "soc/sg2002/mpi", "soc/sg2002/native", "soc/sg2002/modules/osdrv", "soc/sg2002/sensor/patches",
-    "soc/sg2002/support/additional/kvm", "soc/sg2002/support/additional/kvm_mmf",
+    "soc/sg2002/support/additional/kvm", "soc/sg2002/support/additional/kvm_mmf", "parts/capture",
     "soc/sg2002/scripts/build-capture.py", "soc/sg2002/scripts/build-mmf.py", "soc/sg2002/scripts/build-mpi-bin.py",
     "soc/sg2002/scripts/build-hdmi-light.py", "soc/sg2002/scripts/nanokvm_mmf_link.py",
     "soc/sg2002/llvm/nanokvm_llvm.py", "soc/sg2002/llvm/mpi.patch", "soc/sg2002/cpu-profile.json",
@@ -208,9 +208,9 @@ files = [
     "soc/sg2002/llvm/base", "soc/sg2002/llvm/busybox.patch", "scripts/build-busybox-devmem.sh",
     "scripts/build-serial-console-disk.py", "firmware/services/nanokvm-serial-console.sh",
     "firmware/services/nkos-agent.c", "firmware/services/nkos-uvc.c", "platform/build-edid.sh", "platform/lolcat",
-    "soc/sg2002/support/nanokvm_update_edid", "soc/sg2002/support/usb-audio-capture/capture.c",
+    "soc/sg2002/support/nanokvm_update_edid", "parts/usb-audio-capture/capture.c",
     "soc/sg2002/mpi/*.h", "soc/sg2002/modules/c906l/*.h", "soc/sg2002/boards/nkos-board-probe.c",
-    "soc/sg2002/scripts/*edid*.py", "firmware/probes/edid120",
+    "parts/edid", "firmware/probes/edid120",
 ]
 pins = ["busybox", "tinyalsa", "lolcat"]
 locked = ["linux"]
@@ -231,8 +231,8 @@ for = ["payloads", "packaging"]
 steps = ["tpu"]
 needs = ["compiler", "sdk"]
 files = [
-    "soc/sg2002/tpu/helpers", "soc/sg2002/tpu/patches", "soc/sg2002/tpu/NOTICE", "soc/sg2002/llvm/base",
-    "soc/sg2002/llvm/tpu.patch",
+    "soc/sg2002/tpu/helpers", "parts/models/ocr-script.hpp", "soc/sg2002/tpu/patches", "soc/sg2002/tpu/NOTICE",
+    "soc/sg2002/llvm/base", "soc/sg2002/llvm/tpu.patch",
 ]
 pins = ["tpu-runtime"]
 locked = ["linux"]
@@ -268,8 +268,8 @@ steps = ["server"]
 needs = ["compiler", "sdk", "openssl", "zlib", "server-libs"]
 files = [
     "soc/sg2002/llvm/base", "soc/sg2002/llvm/server-env", "soc/sg2002/cpu-profile.json", "soc/sg2002/server",
-    "soc/sg2002/support/additional/kvm/include/kvm_vision.h",
-    "soc/sg2002/support/additional/kvm/include/aic_sdio.hpp", "devices/*/device.yaml", "scripts/device-boards.py",
+    "parts/capture/kvm_vision.h",
+    "parts/aic8800/aic_sdio.hpp", "devices/*/device.yaml", "scripts/device-boards.py",
     "server-cpp", ":(exclude)server-cpp/tests",
     ":(exclude)server-cpp/patches", ":(exclude)server-cpp/ipp", ":(exclude)server-cpp/build-ipp.sh",
     ":(exclude)server-cpp/build-libs.sh", ":(exclude)server-cpp/build-libwebsockets.sh",

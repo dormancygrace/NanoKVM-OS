@@ -6,7 +6,7 @@ WORK ?= $(CURDIR)/build/work
 # next build of the same NK_OUT makes only those whose inputs changed.
 NK_OUT ?= $(WORK)/os
 JOBS ?= $(shell nproc)
-include soc/sg2002/llvm/release
+include platform/llvm/release
 LLVM = LLVM_ROOT="$(WORK)/compiler/LLVM-$(LLVM_VERSION)-Linux-X64" C906_ROOT="$(WORK)/c906/tool" \
 	NK_DOWNLOADS="$(WORK)/downloads" NK_GIT_DOWNLOADS="$(WORK)/downloads" NK_OUT="$(NK_OUT)" JOBS="$(JOBS)" \
 	COMPONENT_CACHE="$(WORK)/components" bash soc/sg2002/llvm
@@ -24,7 +24,7 @@ help:
 	@echo "The Release workflow builds with -u and signs separately (platform/README.md)."
 
 fetch:
-	@bash soc/sg2002/llvm/fetch "$(WORK)"
+	@bash platform/llvm/fetch "$(WORK)"
 
 all release platform:
 	@$(LLVM)/build

@@ -54,7 +54,7 @@ read -r _ _ fdl_pin _ <<< "$(lock ax620e-fdl)"
     { echo "ax620e-sdk and ax620e-fdl pin different SDK revisions" >&2; exit 1; }
 fetch ax620e-sdk ax620e-fdl
 
-source "$repo/soc/sg2002/llvm/release"
+source "$repo/platform/llvm/release"
 for tool in clang ld.lld llvm-objcopy llvm-objdump llvm-nm llvm-readelf; do
     version=$("$tool" --version)
     [[ -n "$LLVM_VERSION" && " ${version//$'\n'/ } " == *" $LLVM_VERSION "* ]] ||

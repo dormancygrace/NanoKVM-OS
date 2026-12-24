@@ -10,7 +10,7 @@ out=$(realpath -m "${1:?provide a new Pro build directory}")
 [[ ${NANOKVM_VERSION:?missing release tag} =~ ^v5\.[0-9]+\.[0-9]+(-beta(\.[1-9][0-9]*)?)?$ ]] || exit 2
 
 (cd "$repo" && python3 scripts/components.py soc/ax630c/components.toml build --for image "$out")
-python3 "$repo/server-cpp/libkvm.py" check "$repo/soc/sg2002/support/additional/kvm/include/kvm_vision.h" \
+python3 "$repo/server-cpp/libkvm.py" check "$repo/parts/capture/kvm_vision.h" \
     "$out/server/server-out/NanoKVM-Server" "$out/server/native/libkvm.so"
 # Everything is compiled and stripped by now: the packages need no compiler, which a full cache does not fetch.
 export PATH="$out/bin:$PATH"

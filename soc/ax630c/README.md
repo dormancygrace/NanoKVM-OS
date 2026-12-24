@@ -71,8 +71,13 @@ On top of them:
   implementation, so nothing uses them unless it asks for `axera-eip130-*`
   by name, and the engine's TRNG as the hwrng. An empty request takes the
   engine 5 us (60 us at 24 MHz), AES-128-CTR of 4 KiB 30 us, without the
-  driver. It runs firmware the boot chain loads; the driver never resets the
-  engine, since a reset drops that firmware.
+  driver. It runs firmware the boot chain loads.
+- `0063` gives programs the engine as `/dev/nanokvm-hwcrypto`, the device and
+  interface of the SG2002 (`platform/hwcrypto.h`). After a request without an
+  answer in 200 ms the driver fails it, resets the engine and loads the
+  firmware again, from `/lib/firmware/axera/ax630c-eip130.bin`
+  (`build-packages.sh` puts it there from the SDK); in the meantime programs
+  use the CPU.
 - `0028` programs the watchdog hardware for the 10 s heartbeat instead of
   the whole timeout. The watchdog core pings it until the timeout runs out,
   so the board resets at the timeout, not one more timeout later.

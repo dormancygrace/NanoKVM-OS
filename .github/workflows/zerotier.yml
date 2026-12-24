@@ -35,7 +35,7 @@ on:
       - firmware/alpine/packages/nanokvm-musl/*.symbols
       - scripts/addon_llvm.py
       - firmware/alpine/packages/nanokvm-zerotier/**
-      - soc/sg2002/modules/hwcrypto/hwcrypto.h
+      - platform/hwcrypto.h
       - soc/sg2002/cpu/go-crypto-c906/gen_ghash_table.py
       - scripts/build-zerotier-addon.py
       - pgo/profile_fit.py
@@ -99,7 +99,7 @@ jobs:
             case $chip in
               sg2002)
                 python3 scripts/nanokvm_cpu_profile.py openssl
-                git ls-files -s scripts/nanokvm_cpu_profile.py soc/sg2002/llvm/nanokvm_llvm.py soc/sg2002/modules/hwcrypto/hwcrypto.h \
+                git ls-files -s scripts/nanokvm_cpu_profile.py soc/sg2002/llvm/nanokvm_llvm.py platform/hwcrypto.h \
                   soc/sg2002/cpu/go-crypto-c906/gen_ghash_table.py ;;
               ax630c)
                 git ls-files -s soc/ax630c/userspace-target.sh ;;
@@ -249,7 +249,7 @@ jobs:
           assert record["patch_sha512"] == digests, record
           assert set(record["modifications"]) == set(digests), record
           assert record["extra_sources"] == ([
-              "soc/sg2002/modules/hwcrypto/hwcrypto.h", "soc/sg2002/cpu/go-crypto-c906/gen_ghash_table.py"
+              "platform/hwcrypto.h", "soc/sg2002/cpu/go-crypto-c906/gen_ghash_table.py"
           ] if os.environ["CHIP"] == "sg2002" else []), record
           assert "ZT_NONFREE=0" in record["build"], record
           PY

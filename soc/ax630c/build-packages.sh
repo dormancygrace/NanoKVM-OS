@@ -36,6 +36,8 @@ mv "$img/boot.id" "$img/boot/id"
 
 # nanokvm-firmware
 cp -r "$modules/lib/firmware" "$img/firmware"
+# The crypto engine's, the one the first-stage loader starts it with: the driver loads it again after a fault.
+install -D -m 0644 "$boot/sdk/build/tools/imgsign/eip_ax620e.bin" "$img/firmware/axera/ax630c-eip130.bin"
 bash "$repo/platform/build-edid.sh" python3 "$img/edid" --pro
 python3 "$here/tools/edid-audio.py" "$img"/edid/NanoKVM-monitor-*.bin \
     "$img"/edid/NanoKVM-portrait-*.bin "$img/edid/NanoKVM-final-video-profiles.bin"

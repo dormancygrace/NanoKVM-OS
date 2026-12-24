@@ -732,11 +732,10 @@ a rollback on failure. The server can run without the USB gadget.
   the interpolation leaves images 26 to 35 dB below a 5 to 8 kHz tone.
   The LT6911D audio path needs a hardware test.
   It loads `hantro-vpu` after VIN to register JENC and VENC.
-- `nanokvm-app` runs the server under `supervise-daemon`, which restarts it
-  when it exits. Before that it writes the video settings that are missing
-  in `/kvmapp/kvm`: MJPEG over its own transport, 60 frames per second,
-  quality 80, 4:2:0, the input's size. Direct and WebRTC are available
-  when VENC registers. The server serves the web UI on ports 80 (a redirect)
+- `nanokvm-app` is the service of the SG2002: its supervisor restarts the
+  server, keeps the last exits for the video recovery page, and the first
+  start writes the same default video settings. Direct and WebRTC are
+  available when VENC registers. The server serves the web UI on ports 80 (a redirect)
   and 443.
 
 Ethernet is the SG2002 system's too: its `nanokvm-network` service (the

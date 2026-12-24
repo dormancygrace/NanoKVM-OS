@@ -158,6 +158,8 @@ const AnswerAlert = ({ answer }: { answer?: Answer }) =>
 
 type SectionProps<T> = { saved: T; onSaved: (all: ExternalSignIn) => void };
 
+const ldapPort = (security: LdapSettings['security']) => (security === 'ldaps' ? 636 : 389);
+
 const Ldap = ({ saved, onSaved }: SectionProps<LdapSettings>) => {
   const { t } = useTranslation();
   const tr = useTexts();
@@ -266,11 +268,7 @@ const Ldap = ({ saved, onSaved }: SectionProps<LdapSettings>) => {
                   set({
                     security,
                     // The usual port follows, one that was typed stays.
-                    port: [389, 636].includes(form.port)
-                      ? security === 'ldaps'
-                        ? 636
-                        : 389
-                      : form.port
+                    port: [389, 636].includes(form.port) ? ldapPort(security) : form.port
                   })
                 }
               />
@@ -280,7 +278,7 @@ const Ldap = ({ saved, onSaved }: SectionProps<LdapSettings>) => {
                 max={65535}
                 precision={0}
                 value={form.port}
-                onChange={(port) => set({ port: port ?? 636 })}
+                onChange={(port) => set({ port: port ?? ldapPort(form.security) })}
               />
             </div>
           </SettingRow>

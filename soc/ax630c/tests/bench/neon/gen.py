@@ -134,18 +134,45 @@ def integer():
     for a, b in pairs:
         V.append((a + ' & ' + b, 'pair', [x for i in range(4) for x in (ops[a].format(regs[2 * i]), ops[b].format(regs[2 * i + 1]))], 4))
 
-{'neon': neon, 'int': integer}[sys.argv[1] if len(sys.argv) > 1 else 'neon']()
+PRE = {}
+def unaligned():
+    """Accesses at each offset from a page: inside 8 and 16 bytes, over 16, over a line of 64 and over a page."""
+    places = {4: (('aligned', 0), ('in 8', 1), ('over 8', 6), ('over 16', 14), ('over a line', 62), ('over a page', 4094)),
+              8: (('aligned', 0), ('in 16', 1), ('over 16', 12), ('over a line', 60), ('over a page', 4092)),
+              16: (('aligned', 0), ('over 16', 1), ('by 8', 8), ('over a line', 56), ('over a page', 4088)),
+              32: (('aligned', 0), ('over 16', 1), ('by 8', 8), ('over a line', 40), ('over a page', 4080), ('over a page, odd', 4081))}
+    r = (8, 9, 10, 11, 12, 13)
+    kinds = [(4, 'w', 'ldr w{0},[x7]', 'str w3,[x7]'), (8, 'x', 'ldr x{0},[x7]', 'str x3,[x7]'), (8, 'd', 'ldr d{0},[x7]', 'str d20,[x7]'), (16, 'x,x', 'ldp x{0},x{1},[x7]', 'stp x3,x3,[x7]'),
+             (16, 'q', 'ldr q{0},[x7]', 'str q20,[x7]'), (16, '16b', 'ld1 {{v{0}.16b}},[x7]', 'st1 {{v20.16b}},[x7]'), (32, 'q,q', 'ldp q{0},q{1},[x7]', 'stp q20,q21,[x7]')]
+    for size, n, load, store in kinds:
+        for where, at in places[size]:
+            for what, l in (('load', load), ('store', store)):
+                name = '%s %s %s' % (what, n, where)
+                PRE[name] = ['add x7,x1,#%d' % at]
+                free(name, [l.format(a, b) for a, b in ((8, 9), (10, 11), (12, 13), (14, 15))], 4)
+    for n, l in (('w', 'ldr w4,[x7,x4]'), ('x', 'ldr x4,[x7,x4]')):
+        for where, at in places[4 if n == 'w' else 8]:
+            name = 'load %s %s, waited for' % (n, where)
+            PRE[name] = ['add x7,x1,#%d' % at]; chain(name, l)
+    for where, at in places[16]:
+        name = 'load q %s, waited for + fmov' % where
+        PRE[name] = ['add x7,x1,#%d' % at]; chain(name, 'ldr q0,[x7,x4]', 'fmov x4,d0')
+    for name, at, ls in (('store x, load x', 0, ('str x4,[x7]', 'ldr x4,[x7]')), ('store x, load x over a line', 60, ('str x4,[x7]', 'ldr x4,[x7]')), ('store 2 w, load x', 0, ('str w4,[x7]', 'str w4,[x7,#4]', 'ldr x4,[x7]')),
+                         ('store x, load b', 0, ('str x4,[x7]', 'ldrb w4,[x7,#1]')), ('4 bytes one by one', 1, ('ldrb w8,[x7,x4]', 'ldrb w9,[x7,#1]', 'ldrb w10,[x7,#2]', 'ldrb w11,[x7,#3]', 'orr w8,w8,w9,lsl #8', 'orr w10,w10,w11,lsl #8', 'orr w4,w8,w10,lsl #16'))):
+        PRE[name] = ['add x7,x1,#%d' % at]; chain(name, *ls)
+
+{'neon': neon, 'int': integer, 'unaligned': unaligned}[sys.argv[1] if len(sys.argv) > 1 else 'neon']()
 
 with open('neon-cost.S', 'w') as f:
     f.write('\t.arch armv8-a+simd+crc\n\t.text\n')
-    def loop(i, lines, rep):
+    def loop(i, lines, rep, pre=()):
         f.write('\t.balign 64\n\t.globl loop%d\nloop%d:\n' % (i, i))
         save = [(8, 0), (10, 16), (12, 32), (14, 48)]   # the caller's d8-d15
         f.write('\tsub sp,sp,#64\n' + ''.join('\tstp d%d,d%d,[sp,#%d]\n' % (r, r + 1, o) for r, o in save))
-        f.write('1:\n' + ''.join('\t%s\n' % l for _ in range(rep) for l in lines) + '\tsubs x0,x0,#1\n\tb.ne 1b\n')
+        f.write(''.join('\t%s\n' % l for l in pre) + '1:\n' + ''.join('\t%s\n' % l for _ in range(rep) for l in lines) + '\tsubs x0,x0,#1\n\tb.ne 1b\n')
         f.write(''.join('\tldp d%d,d%d,[sp,#%d]\n' % (r, r + 1, o) for r, o in save) + '\tadd sp,sp,#64\n\tret\n')
     loop(0, ['add x4,x4,x3'], 64)
-    for i, (n, k, ls, c) in enumerate(V, 1): loop(i, ls, 64 if k == 'chain' else max(1, 64 // len(ls)))
+    for i, (n, k, ls, c) in enumerate(V, 1): loop(i, ls, 64 if k == 'chain' else max(1, 64 // len(ls)), PRE.get(n, ()))
 with open('neon-cost.h', 'w') as f:
     for i in range(len(V) + 1): f.write('extern void loop%d(long,void*,void*,long,long,void*,void*);\n' % i)
     f.write('static const struct { void (*run)(long,void*,void*,long,long,void*,void*); const char *name, *kind; int count; } loops[] = {\n\t{ loop0, "add x", "chain", 64 },\n')

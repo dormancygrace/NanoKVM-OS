@@ -5,7 +5,7 @@
 // a temporary tree and record the commands.
 
 #include "network/util.hpp"
-#include "common/arch.hpp"
+#include "device/soc.hpp"
 #include <string_view>
 
 #include <chrono>
@@ -39,8 +39,7 @@ struct Paths {
 	std::string wifi_ap_band_in_use = "/run/nanokvm-wifi/ap-band";
 	std::string wifi_ap_leases = "/run/nanokvm-wifi/udhcpd.leases";
 	std::string wifi_ap_resolv_conf = "/etc/resolv.conf";
-	std::string wifi_ap_uid_file = std::string_view(alpine_arch) == "aarch64"
-		? "/sys/class/net/eth0/address" : "/sys/class/cvi-base/base_uid";
+	std::string wifi_ap_uid_file = soc::chip.system.unique_id_file.c_str();
 	// wifi_country.go
 	std::string regulatory_db = "/lib/firmware/regulatory.db";
 	// trial.go

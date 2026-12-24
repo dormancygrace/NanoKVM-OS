@@ -218,6 +218,17 @@ static void scan(int mem){alloc(mem,1<<20);uint8_t p[64],c[64],t0[16],t1[16],j[1
   for(int w=25;w<63;w++){gbase(t,1);t[w]=pin+0x20000;uint32_t s=gsend(t,r);if(!(s>>24))SAY("dec takes the tag address at word %d: %08x\n",w,s);}
   // the text and the tag together, as one input
   memcpy(in+64,t0,16);flush(in,128);gbase(t,1);t[5]=80;printf("dec, tag behind the text: %08x\n",gsend(t,r));t[2]=80;t[8]=80;printf("dec, tag in the length too: %08x\n",gsend(t,r));}
+static void scan2(int mem){alloc(mem,1<<20);uint8_t p[64],c[64],t0[16],t1[16],j[16],aad[32];uint32_t t[64],r[64];
+  for(int i=0;i<64;i++)p[i]=i*5;for(int i=0;i<32;i++)aad[i]=77+i;memcpy(j,iv,12);j[12]=j[13]=j[14]=0;j[15]=1;gref(key,16,j,aad,0,p,64,c,t0);
+  memcpy(in,p,64);memcpy(in+0x10000,aad,32);flush(in,4096);flush(in+0x10000,64);uint32_t A=pin+0x10000;
+#define DEAD(s) do{if((s)>>24==0x81){printf("dead at this one\n");return;}}while(0)
+  static const int al[]={16,32,4,12,13,5,1};
+  for(int i=0;i<7;i++){printf("aad %d ...",al[i]);gref(key,16,j,aad,al[i],p,64,c,t1);gbase(t,0);t[9]=A;t[25]=al[i];uint32_t s=gsend(t,r);printf(" %08x tag %s\n",s,memcmp(r+6,t1,16)?"WRONG":"right");DEAD(s);}
+  memcpy(in,c,64);flush(in,64);gref(key,16,j,aad,16,p,64,c,t1);int n=0;
+  for(int a=0;a<2;a++)for(int w=26;w<61;w++)for(int swap=0;swap<2;swap++){gbase(t,1);if(a){t[9]=A;t[25]=16;}uint8_t x[16];for(int i=0;i<16;i++)x[i]=(a?t1:t0)[swap?i^3:i];memcpy(t+w,x,16);flush(out,64);uint32_t s=gsend(t,r);flush(out,64);
+    if(!(s>>24)){printf("dec aad %d: tag at word %d swap %d: %08x text %s",a*16,w,swap,s,memcmp(out,p,64)?"WRONG":"right");((uint8_t*)(t+w))[5]^=1;s=gsend(t,r);printf(", a wrong tag: %08x\n",s);}else if(s>>24!=0x92&&n++<20)printf("dec aad %d word %d: %08x\n",a*16,w,s);DEAD(s);}
+  // no tag asked for: what comes back
+  for(int m=0;m<4;m++)for(int l=0;l<17;l+=(l?4:4)){gbase(t,1);t[11]=7<<4|1u<<16|m<<13|(uint32_t)l<<24;uint32_t s=gsend(t,r);flush(out,64);printf("dec mode %d tag length %d: %08x text %s r2 %08x r6 %08x %08x %08x %08x (tag %08x)\n",m,l,s,memcmp(out,p,64)?"WRONG":"right",r[2],r[6],r[7],r[8],r[9],*(uint32_t*)t0);DEAD(s);}}
 int main(int argc,char**argv){
   signal(SIGINT,SIG_IGN);signal(SIGTERM,SIG_IGN);signal(SIGHUP,SIG_IGN);signal(SIGPIPE,SIG_IGN);setvbuf(stdout,0,_IOLBF,0);
   if(argc<2){printf("eip130-bench info | all | more | gcm | gcmx | recover FIRMWARE\n");return 0;}
@@ -237,6 +248,7 @@ int main(int argc,char**argv){
   if(!strcmp(argv[1],"info")){RD(CTRL)=8u<<SH;return 0;}
   if(!strcmp(argv[1],"more")){more(mem);printf("end module %08x ctrl %08x\n",RD(0x3fe0),RD(CTRL));RD(CTRL)=8u<<SH;return 0;}
   if(!strncmp(argv[1],"gcm",3)){gcm(mem,argv[1][3]);printf("end module %08x ctrl %08x\n",RD(0x3fe0),RD(CTRL));RD(CTRL)=8u<<SH;return 0;}
+  if(!strcmp(argv[1],"scan2")){scan2(mem);printf("end module %08x ctrl %08x\n",RD(0x3fe0),RD(CTRL));RD(CTRL)=8u<<SH;return 0;}
   if(!strcmp(argv[1],"scan")){scan(mem);printf("end module %08x ctrl %08x\n",RD(0x3fe0),RD(CTRL));RD(CTRL)=8u<<SH;return 0;}
   alloc(mem,1<<20);
   for(size_t i=0;i<cap;i++)in[i]=i*131+(i>>8);

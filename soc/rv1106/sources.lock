@@ -7,7 +7,3 @@
 # licence is that of Rockchip's rkbin. It is downloaded at build time and is
 # not part of this repository.
 rv1106-ddr  https://raw.githubusercontent.com/luckfox-eng29/luckfox-pico/e03baf41a3fdcfa9918b9da770f05807434e2e0b/sysdrv/source/uboot/rkbin/bin/rv11/rv1106_ddr_924MHz_v1.15.bin  79691e4456e27d143e1d2a01c142246b84d146b015d8868be2794765d08832da
-
-# The Alpine release the PicoKVM Lite's root file system starts from, whose
-# keys check the packages of its sysroot and image (alpine.sh).
-alpine-armv7  https://dl-cdn.alpinelinux.org/alpine/v3.25/releases/armv7/alpine-minirootfs-3.25.1-armv7.tar.gz  8613f913a130001b88e2477f6c032da5c170eb7854aff9a5f3e25c6225235469

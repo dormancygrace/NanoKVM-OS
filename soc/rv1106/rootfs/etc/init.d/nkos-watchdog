@@ -1,6 +1,0 @@
-#!/sbin/openrc-run
-description="Hardware watchdog daemon"
-command=/sbin/watchdog
-command_args="-F -T 60 -t 10 /dev/watchdog"
-supervisor=supervise-daemon
-depend() { need localmount; }

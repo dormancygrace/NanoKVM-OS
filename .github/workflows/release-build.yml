@@ -1,6 +1,6 @@
 name: Release build
 
-# Build the firmware of both SoCs: only the components a change affects, the others come from the cache
+# Build the firmware of every SoC: only the components a change affects, the others come from the cache
 # (.github/actions/components). A main build fills the cache that pull requests and releases read. The SG2002 outputs
 # are compared with main's. A pull request that changes the release process also builds and assembles a release;
 # release.yml signs and publishes.
@@ -32,6 +32,7 @@ jobs:
     runs-on: ubuntu-26.04
     outputs:
       pro: ${{ steps.areas.outputs.pro }}
+      picokvm: ${{ steps.areas.outputs.picokvm }}
       power_cuts: ${{ steps.areas.outputs.power_cuts }}
       package: ${{ steps.areas.outputs.package }}
     steps:
@@ -54,14 +55,17 @@ jobs:
           fi
           changed() { grep -zqP "$1" "$files" && echo true || echo false; }
           {
-            # The inputs of the packages, the root file system and the installers, and what the component table names.
-            pro='^soc/ax630c/(?!(tests/|.*README[.]md$))|^parts/(?!.*[.]md$)'
-            pro+='|^platform/(?!(musl|lolcat)/|.*[.]md$)|^server-cpp/(?!tests/)|^devices/|^web/|^firmware/(alpine|services|probes/edid120)/|^kvmapp/(system/|zeroclaw/instructions[.]md$)'
-            pro+='|^addons/(rustdesk/(?!pgo/|tests/)|host-sensors/addon[.]json$)'
-            pro+='|^[.]github/(actions/(components|firmware-runner|llvm-fetch)/|workflows/(release-build|release-images|pro-installer)[.]yml$)'
-            pro+='|^scripts/((components|build-serial-console-disk|device-boards|package-versions|offline_delta|chips)[.]py|(build-alpine-packages|check-ec-key)[.]sh)$'
+            # What every chip but the SG2002, which has a check of its own, takes from the shared directories: the
+            # inputs of the packages, the root file system and the images, and what the component tables name.
+            shared='|^platform/(?!(musl|lolcat)/|.*[.]md$)|^server-cpp/(?!tests/)|^web/|^firmware/(alpine|services|probes/edid120)/|^kvmapp/(system/|zeroclaw/instructions[.]md$)'
+            shared+='|^parts/(?!.*[.]md$)|^addons/(rustdesk/(?!pgo/|tests/)|host-sensors/addon[.]json$)'
+            shared+='|^[.]github/(actions/(components|firmware-runner|llvm-fetch)/|workflows/(release-build|release-images)[.]yml$)'
+            shared+='|^scripts/((components|build-serial-console-disk|device-boards|package-versions|offline_delta|chips)[.]py|(build-alpine-packages|check-ec-key)[.]sh)$'
+            pro='^soc/ax630c/(?!(tests/|.*README[.]md$))|^devices/nanokvm-pro-|^[.]github/workflows/pro-installer[.]yml$'"$shared"
+            picokvm='^soc/rv1106/(?!README[.]md$)|^devices/picokvm-|^[.]github/workflows/picokvm[.]yml$'"$shared"
             power='^soc/ax630c/(tests/test-(migration|slots)[.]py$|bringup/|tools/(migrate-stage[.]py|stock-emmc[.]sh)$|rootfs/nkos-slots$|alpine[.]sh$)|^[.]github/workflows/(release-build|pro-installer)[.]yml$'
             echo "pro=$(changed "$pro|$power")"
+            echo "picokvm=$(changed "$picokvm")"
             echo "power_cuts=$(changed "$power")"
             package='^[.]github/(workflows/(release|release-build|release-images|pro-installer)[.]yml$|actions/(assemble-release|components|firmware-runner|llvm-fetch)/)'
             package+='|^soc/[^/]+/chip[.]toml$|^soc/sg2002/(llvm/(build|finish|env|audit|audit[.]py)$|packages[.]list$|scripts/build-stock-installer[.]py$|stock-install/)'
@@ -82,6 +86,14 @@ jobs:
     with:
       cold_build: ${{ inputs.cold_build == true }}
       power_cuts: ${{ needs.changes.outputs.power_cuts == 'true' }}
+
+  picokvm:
+    name: PicoKVM Lite
+    needs: changes
+    if: needs.changes.outputs.picokvm == 'true' && !startsWith(github.base_ref || github.ref_name, 'release/')
+    uses: ./.github/workflows/picokvm.yml
+    with:
+      cold_build: ${{ inputs.cold_build == true }}
 
   # After the build, which leaves its components in the cache.
   package:

@@ -1,0 +1,54 @@
+# The RV1106 (PicoKVM Lite) part of the NanoKVM APK payloads, in the format of
+# platform/packages.list, which is read first. @ is the directory that
+# build-packages.sh fills.
+
+# nanokvm-kernel and nanokvm-kmod: the boot image of the board, which
+# activate-kernel puts on the boot partition, and the modules
+kernel tree /usr/lib/nanokvm/boot                         0644  @boot
+kmod   tree /lib/modules                                  0644  @lib/modules
+
+# nanokvm-firmware: the monitor profiles. The TC358743 takes up to 1920x1200 at
+# 60 Hz: Full HD is the default, until another is chosen.
+firmware tree /usr/share/nanokvm/edid                     0644  @edid
+firmware link /usr/share/nanokvm/edid/default.bin         -     NanoKVM-stock.bin
+
+# nanokvm-base: the services of a system on an SD card (as on the SG2002), and
+# what this chip has of its own
+base  file  /etc/apk/repositories.d/nanokvm-addons.list   0644  soc/rv1106/rootfs/etc/apk/repositories.d/nanokvm-addons.list
+base  file  /etc/rc.conf.d/nanokvm-boot.conf              0644  firmware/alpine/etc/rc.conf.d/nanokvm-boot.conf
+base  link  /etc/rc.conf.d/nanokvm-module-lists/etc-modules -   /etc/modules
+base  link  /etc/rc.conf.d/nanokvm-module-lists/etc-modules-load.d - /etc/modules-load.d
+base  link  /etc/rc.conf.d/nanokvm-module-lists/lib-modules-load.d - /lib/modules-load.d
+base  link  /etc/rc.conf.d/nanokvm-module-lists/usr-lib-modules-load.d - /usr/lib/modules-load.d
+base  link  /etc/rc.conf.d/nanokvm-module-lists/run-modules-load.d - /run/modules-load.d
+base  file  /etc/conf.d/nanokvm-board                     0644  soc/rv1106/rootfs/conf.d/nanokvm-board
+base  file  /etc/conf.d/nanokvm-policy                    0644  firmware/alpine/etc/conf.d/nanokvm-board-first
+base  file  /etc/conf.d/nanokvm-policy-late               0644  firmware/alpine/etc/conf.d/nanokvm-board-first
+base  file  /etc/conf.d/nanokvm-usb                       0644  firmware/alpine/etc/conf.d/nanokvm-board-first
+base  file  /etc/conf.d/nanokvm-app                       0644  firmware/alpine/etc/conf.d/nanokvm-board-first
+base  file  /etc/init.d/nanokvm-board                     0755  firmware/alpine/openrc/nanokvm-board
+base  file  /etc/init.d/nanokvm-storage                   0755  firmware/alpine/openrc/nanokvm-storage
+base  file  /etc/init.d/nanokvm-watchdog                  0755  firmware/alpine/openrc/nanokvm-watchdog
+base  file  /etc/init.d/nanokvm-boot-ok                   0755  firmware/alpine/openrc/nanokvm-boot-ok
+base  file  /etc/init.d/nanokvm-modules                   0755  soc/rv1106/rootfs/openrc/nanokvm-modules
+base  file  /usr/lib/udev/rules.d/90-nanokvm-ipv6.rules   0644  server-cpp/data/network-scripts/90-nanokvm-ipv6.rules
+base  file  /usr/libexec/nanokvm/console-policy           0755  firmware/alpine/compat/nanokvm-console-policy
+base  file  /usr/libexec/nanokvm/watchdog                 0755  kvmapp/system/init.d/watchdog
+base  link  /usr/sbin/watchdog                            -     /sbin/watchdog
+base  file  /usr/libexec/nanokvm/activate-kernel          0755  firmware/alpine/compat/nanokvm-activate-kernel
+base  file  /usr/libexec/nanokvm/firstboot-storage        0755  firmware/alpine/compat/nanokvm-firstboot-storage
+# The board has no Wi-Fi; the server and nanokvm-network run these all the same,
+# and they find no interface.
+base  file  /usr/libexec/nanokvm/wifi-driver              0755  parts/aic8800/wifi-driver
+base  file  /usr/libexec/nanokvm/usb-role                 0755  soc/rv1106/rootfs/usb-role
+base  file  /usr/sbin/nanokvm_update_edid                 0755  @tools/nanokvm_update_edid
+
+# nanokvm: the capture library and the HDMI sound helper
+app   file  /kvmapp/server/dl_lib/libkvm.so               0755  @native/libkvm.so
+app   file  /kvmapp/system/bin/usb-audio-capture          0755  @native/usb-audio-capture
+
+# nanokvm-rustdesk and nanokvm-host-sensors: with versions of their own
+rustdesk     tree  /etc/init.d                            0755  @rustdesk/etc/init.d
+rustdesk     tree  /usr/bin                               0755  @rustdesk/usr/bin
+rustdesk     tree  /usr/share                             0644  @rustdesk/usr/share
+host-sensors tree  /usr/share                             0644  @host-sensors/usr/share

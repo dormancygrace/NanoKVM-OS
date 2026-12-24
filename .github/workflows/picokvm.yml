@@ -1,0 +1,59 @@
+name: PicoKVM Lite
+
+# Build the PicoKVM Lite packages and card image, and check the image. A release does not have them yet: nothing here
+# has run on a board (soc/rv1106/README.md).
+on:
+  workflow_call:
+    inputs:
+      cold_build:
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Packages and card image
+    runs-on: ubuntu-26.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      # rustup reads addons/rustdesk/rust-toolchain.toml.
+      - name: Rust
+        run: |
+          if ! command -v rustup > /dev/null; then
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none
+            echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          fi
+      - uses: ./.github/actions/components
+        env:
+          NANOKVM_COLD_BUILD: ${{ inputs.cold_build }}
+        with:
+          table: soc/rv1106/components.toml
+          for: image
+          output: ${{ runner.temp }}/picokvm
+          tools: true
+          packages: binutils-arm-linux-gnueabihf python3-cryptography python3-yaml python3-pyelftools f2fs-tools dosfstools mtools fdisk swig
+          run: |
+            source firmware/alpine/release.env
+            export NANOKVM_VERSION NANOKVM_APK_VERSION
+            soc/rv1106/build-release.sh "$NK_OUT"
+      - name: List the image packages
+        run: |
+          {
+            echo '### PicoKVM Lite image packages'
+            echo
+            sed 's/^/    /' "$NK_OUT/packages/release/installed-packages.txt"
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: picokvm-lite
+          path: |
+            ${{ env.NK_OUT }}/packages/release/image/*.img.zip
+            ${{ env.NK_OUT }}/packages/release/image/build-manifest.json
+            ${{ env.NK_OUT }}/packages/release/apk
+          retention-days: 7

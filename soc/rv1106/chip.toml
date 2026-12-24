@@ -1,0 +1,14 @@
+# What the package build, the repository and the releases need to know of this chip (scripts/chips.py).
+arch = "armv7"
+cpu = "cortex-a7"
+sdk_output = "rv1106"
+sdk_files = ["server/sdk/cxx", "server/sysroot/usr/lib/libc++.a"]
+feed = "rv1106"
+addons_list = "soc/rv1106/rootfs/etc/apk/repositories.d/nanokvm-addons.list"
+base_depends = "exfatprogs"
+release_depends = "exfatprogs nanokvm-kmod=${F_nanokvm_kmod:?}"
+
+[packages]
+nanokvm-kmod = "kmod"
+nanokvm-rustdesk = "rustdesk"
+nanokvm-host-sensors = "host-sensors"

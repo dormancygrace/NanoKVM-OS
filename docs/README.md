@@ -49,6 +49,7 @@ The installation guides cover NanoKVM Lite, Cube and PCIe (SG2002). [NanoKVM Pro
 - [Computer sensors](HOST-SENSORS.md)
 - [NanoKVM OS Agent: clipboard, files, terminal and sensors of the computer](COMPUTER-AGENT.md)
 - [CH9329 keyboard and mouse](CH9329.md)
+- [KVM switches: TESmart, key sequences, buttons](KVM-SWITCHES.md)
 - [XH-HK4401 KVM switch](XH-HK4401.md)
 - [Serial port ownership](SERIAL-PORTS.md)
 - [LLDP, SNMP and UPS](NETWORK-SERVICES.md)

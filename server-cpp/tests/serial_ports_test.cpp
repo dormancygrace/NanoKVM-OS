@@ -128,6 +128,12 @@ int main(int argc, char **argv)
 		bool listed = false;
 		for (const auto &p : ports::list()) listed = listed || (p.owner == "first" && p.hold == "service" && p.present);
 		CHECK(listed);
+		Pty next;  // the adapter comes back under another name
+		fs::remove(alias);
+		fs::create_symlink(next.name, alias);
+		int fd = ports::open_exclusive(a, error);
+		CHECK(fd >= 0 && ports::owner(pty.name).empty() && ports::owner(next.name) == "first", error);
+		::close(fd);
 	}
 
 	// Many threads, one port: exactly one gets it each round.

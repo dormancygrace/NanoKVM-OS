@@ -1394,7 +1394,25 @@
         "installing": "Installing updates…",
         "available": "Updates available"
       },
-      "advanced": "Advanced"
+      "advanced": "Advanced",
+      "trial": {
+        "title": "Update installed on trial",
+        "applying": "Installing the update…",
+        "waiting": "Check that everything works and keep the update. Otherwise the device restarts in {{time}} and returns to the previous version. Any restart before that undoes the update too, together with the settings changed since.",
+        "keeping": "Keeping the update. Do not turn off the device…",
+        "undoing": "Undoing the update. The device restarts…",
+        "keep": "Keep update",
+        "undo": "Undo update",
+        "undoConfirm": "Restart the device and return to the previous version? Settings changed since the update are undone too.",
+        "undone": "The last update was undone",
+        "undoneDescription": "That happens on request, or when it fails, nobody keeps it in time or the device restarts before that. The device runs the version from before the update.",
+        "bootFilesFailed": "The update is installed, but its kernel or bootloader could not be written to the boot partition. The device tries again at the next start.",
+        "before": "Keep the update within 15 minutes after the installation. Otherwise the device restarts and returns to the current version.",
+        "space": "This update cannot be undone: that takes at least 30% of free space on the system partition.",
+        "watchdog": "This update cannot be undone: the hardware watchdog is not available.",
+        "setting": "Install updates on trial",
+        "settingDescription": "An installed update has to be kept within 15 minutes. Otherwise the device restarts and returns to the previous version, also when the update made it unreachable."
+      }
     },
     "memory": {
       "zramAuto": "Auto ({{size}} MiB)",
@@ -3730,7 +3748,8 @@
         "online": "Connected",
         "silent": "No reports",
         "offline": "Not connected",
-        "stopped": "Stopped"
+        "stopped": "Stopped",
+        "ready": "Ready; this switch does not report its channel"
       },
       "phases": {
         "releasing": "Releasing keys and buttons…",
@@ -3789,7 +3808,63 @@
       "color": "Colour of channel {{n}}",
       "colorDefault": "Default colour",
       "choose": "KVM switch channel",
-      "inputNote": "Behind a switch a CH9329 usually carries it. That is set on the Keyboard and mouse page."
+      "inputNote": "Behind a switch a CH9329 usually carries it. That is set on the Keyboard and mouse page.",
+      "kind": "Switch",
+      "kindName": {
+        "xh-hk4401": "XH-HK4401 (serial port)",
+        "tesmart": "TESmart (network)",
+        "hotkey": "Switched by keys",
+        "button": "Switched by its button"
+      },
+      "kindDescription": {
+        "xh-hk4401": "Told and heard over a serial port",
+        "tesmart": "A model with a LAN port; it is told a channel and asked for it over the network",
+        "hotkey": "Any switch that listens for keys on its keyboard port, such as Scroll Lock twice and a digit",
+        "button": "The board's ATX outputs press the switch's own button"
+      },
+      "address": "Address of the switch",
+      "addressDescription": "Its IPv4 address and TCP port; 192.168.1.10 and 5000 from the factory",
+      "addressPort": "TCP port",
+      "keyHold": "Hold each key for",
+      "keyPause": "Pause between the keys",
+      "buttonPress": "Hold the button for",
+      "buttonPause": "Pause between two presses",
+      "trusted": "Do not ask which computer is on the screen",
+      "trustedDescription": "This switch cannot say that it followed, so the input waits for your answer after each change. Without the question, input goes to the wrong computer if the switch did not follow.",
+      "connectedNow": "Connected now",
+      "connectedNowDescription": "Choose the computer that is on the screen if the switch's own button was used",
+      "notKnown": "Not known",
+      "keys": {
+        "title": "Key sequence",
+        "press": "Press the keys…",
+        "none": "Not set",
+        "record": "Record",
+        "stop": "Done",
+        "clear": "Clear the key sequence",
+        "preset": "Fill in for all channels",
+        "presetDescription": "Common sequences, shown for channel 1; the manual of the switch says which one is right",
+        "presetChoose": "Choose a sequence",
+        "missing": "Not set for channels: {{channels}}",
+        "set": "Set for every channel that is on",
+        "open": "Channels",
+        "wiring": "The NanoKVM's USB must be in the keyboard port of the switch. Many switches only take a plain keyboard there: if the keys have no effect, choose the USB composition \"Keyboard and mouse only\"."
+      },
+      "button": {
+        "mode": "Buttons",
+        "next": "One button, next channel",
+        "each": "A button for each channel",
+        "nextDescription": "The button is pressed as many times as it takes; which computer is connected must be known for that",
+        "eachDescription": "There are two outputs, so two channels can have a button",
+        "output": "Output",
+        "outputDescription": "The pins of the board's ATX connector that are wired to the button's contacts",
+        "outputs": {
+          "power": "ATX power button",
+          "reset": "ATX reset button",
+          "none": "None"
+        },
+        "noOutputs": "This board has no ATX outputs.",
+        "outputsBusy": "The ATX outputs press the computer's power buttons now. Turn those off in Computer > Power first."
+      }
     },
     "groups": {
       "host": "Computer",

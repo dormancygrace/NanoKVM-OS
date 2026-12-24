@@ -3,10 +3,16 @@ import { Alert, Button, Collapse, message, Popconfirm, Spin, Switch } from 'antd
 import { useAtomValue } from 'jotai';
 import { useTranslation } from 'react-i18next';
 
-import { setUpdateNoticeEnabled, type Components, type UpdateNotice } from '@/api/updates.ts';
+import {
+  setUpdateNoticeEnabled,
+  type Components,
+  type UpdateNotice,
+  type UpdateTrial
+} from '@/api/updates.ts';
 import { formatDeviceTime } from '@/lib/date-time.ts';
 import { showRequestError } from '@/lib/show-request-error.ts';
 import { componentLabel, parseUpgrades } from '@/lib/update-components.ts';
+import { trialActive } from '@/lib/update-trial.ts';
 import { formatVersion } from '@/lib/version';
 import { timePreferencesAtom } from '@/hooks/useDeviceTime.ts';
 import { Panel, SettingRow, StatusBadge } from '@/components/ui/settings.tsx';
@@ -29,6 +35,7 @@ export const UpdateCard = ({
   apk,
   notice,
   components,
+  trial,
   busy,
   action,
   onChange,
@@ -38,6 +45,7 @@ export const UpdateCard = ({
   apk?: APKState;
   notice?: UpdateNotice;
   components?: Components;
+  trial?: UpdateTrial;
   busy: boolean;
   action: (name: string) => Promise<void>;
   onChange: () => Promise<void>;
@@ -69,6 +77,9 @@ export const UpdateCard = ({
   const known = !!components?.packages.some((component) => component.available);
   const installable = apk?.state === 'ready' || known || upgrades.length > 0;
   const upToDate = upgrades.length === 0 && (apk?.state === 'up-to-date' || notice?.state === 'ok');
+  // What happens to this update when nobody keeps it, or why it cannot be undone.
+  const trialHint =
+    !trial?.enabled || trial.unavailable === 'unsupported' ? '' : trial.unavailable || 'before';
   const checked = notice?.checkedAt
     ? formatDeviceTime(notice.checkedAt * 1000, timePreferences, i18n.language, true)
     : undefined;
@@ -155,6 +166,7 @@ export const UpdateCard = ({
         {installable && (
           <Popconfirm
             title={tr('apk.confirm')}
+            description={trialHint && <div className="max-w-80">{tr(`trial.${trialHint}`)}</div>}
             onConfirm={() => action('apk/install')}
             disabled={working}
           >
@@ -166,7 +178,7 @@ export const UpdateCard = ({
         {children}
       </div>
 
-      {apk?.reboot && (
+      {apk?.reboot && !trialActive(trial) && (
         <Alert
           type="warning"
           showIcon

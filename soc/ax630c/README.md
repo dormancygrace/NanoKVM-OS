@@ -152,6 +152,11 @@ On top of them:
   At 48 kHz, six separate stereo captures of 80 periods (1024 frames
   per period) produced 480 DMA interrupts. The 750 Hz left and 1125 Hz
   right test signals stayed on their respective channels.
+  As in the vendor driver, descriptors are aligned to 64 bytes and
+  descriptor prefetch is off. The controller sometimes loads the next
+  descriptor too early. A list therefore ends in a descriptor that
+  points to itself, and audio takes its position from the controller.
+  A transfer that still hangs logs the registers and its descriptor.
 - `0059` keeps SPI2 at 52 MHz. The JD9853 driver keeps a
   110080-byte copy of the last RGB565 frame and sends the smallest
   rectangle enclosing all changes. Unchanged frames need no SPI traffic.
@@ -883,10 +888,29 @@ address, as usb-gadget does.
 starts D-Bus) unless the server's mDNS setting is off
 (`/etc/kvm/mdns_disabled`); the server publishes its web UI there.
 
-`nkos-data` mounts the stock system's `/data` directory (on its root
-partition, 28 GiB) at `/data` with `nosuid`, `nodev` and `noexec`, as the
-SG2002 system mounts its exFAT partition: the server keeps disk images, the
-user disk and files there, and both systems see the same images.
+`nkos-data` mounts `/data`, where the server keeps disk images, the user disk
+and files, with `nosuid`, `nodev` and `noexec`. Beside a stock system it is the
+stock `/data` directory (on its root partition), so both systems see the same
+images. Without one (the full image or a migration) it has a partition:
+
+| Partition | 16 GB eMMC | 32 GB and larger |
+| --- | --- | --- |
+| 1 to 16: boot images, both slots | 278 MiB | 278 MiB |
+| 17, ext4: the system and its settings | 2 GiB | 4 GiB |
+| 18, exFAT as on the SG2002: `/data` | the rest | the rest |
+
+The command line of the kernel keeps the stock table, where partition 17 runs
+to the end. `nkos-data` splits it in the running kernel on every boot, so one
+image fits every eMMC. The first boot also formats partition 18 and grows the
+system: the root file system gets the size of partition 17 less 512 MiB.
+
+`/nkos/data-state` on partition 17 decides about the format. A new image says
+`new` there: the first boot formats partition 18, unless it has an exFAT volume
+of an earlier installation, which stays. After that it says `ready`. Without
+this file, for example with a restored partition 17, nothing is formatted. A
+partition that does not mount leaves `/data` empty and read-only. To format it
+after all, and lose its files, run
+`echo formatting > /media/stock/nkos/data-state` and restart.
 
 The Pro has no chip UID the system can read. Its factory record is eth0's
 MAC address, in the stock `/etc/network/interfaces`, which the boot assigns
@@ -1069,7 +1093,8 @@ development key signs every image; the boot ROM checks no key on the Pro.
 
 The root partition is a carrier: an ext4 file system with
 `/nkos/rootfs.img`, the empty `/nkos/carrier` and `/nkos/boot-once`, and
-`/data`. With `/nkos/carrier` the bring-up `/init` boots the image on every
+`/nkos/data-state`.
+With `/nkos/carrier` the bring-up `/init` boots the image on every
 boot, armed or not, because there is no stock system to return to. It also
 keeps the image's own login. The initial root password is `root`.
 `nkos-state` persists `/etc/shadow` and `nkos-ssh-state` binds the persistent
@@ -1077,7 +1102,7 @@ SSH directory over `/root/.ssh`. eth0 gets a locally administered address derive
 chip UID, which the first-stage loader leaves in on-chip RAM. The factory
 address lives on the stock root partition, which the image replaces, so the
 DHCP lease is not the stock system's. On the first boot `nkos-data` grows
-the file system to the end of the eMMC.
+the file systems and makes the partition for `/data`.
 
 ### AXDL bundle
 

@@ -40,6 +40,7 @@ jobs:
       # As release-images.yml does for a pull request. release.env can lag the published packages.
       - name: Version of a check build
         id: next
+        shell: bash
         if: inputs.version == ''
         env:
           GH_TOKEN: ${{ github.token }}

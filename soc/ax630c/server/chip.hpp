@@ -31,6 +31,7 @@ inline constexpr Chip chip{
 		.watermark_region_driver = false,
 		.receiver_stock_edid = true,
 		.hdmi_audio = true,
+		.mjpeg_changes = false,
 	},
 	.vision = {
 		.bundled = true,

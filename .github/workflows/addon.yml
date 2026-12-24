@@ -89,7 +89,8 @@ jobs:
     name: Agent for macOS
     needs: plan
     if: contains(needs.plan.outputs.addons, 'nanokvm-host-sensors')
-    runs-on: macos-26
+    # Intel, which GitHub has free sooner; it builds for both processors.
+    runs-on: macos-26-intel
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
@@ -186,8 +187,11 @@ jobs:
   build:
     name: Build and check (${{ matrix.addon }})
     needs: [plan, macos]
-    # The agent for macOS is skipped for the model add-ons.
-    if: ${{ !failure() && !cancelled() && needs.plan.outputs.addons != '[]' }}
+    # The agent for macOS is skipped for the model add-ons. Without a free Mac
+    # it ends as cancelled, which is neither.
+    if: >-
+      ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.addons != '[]' &&
+      contains(fromJSON('["success", "skipped"]'), needs.macos.result) }}
     runs-on: ubuntu-26.04
     # A model conversion takes most of it.
     timeout-minutes: 120

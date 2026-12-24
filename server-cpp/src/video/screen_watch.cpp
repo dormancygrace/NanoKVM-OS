@@ -358,9 +358,12 @@ void classify_now(std::function<void(std::optional<Verdict>, std::string)> done,
 void start()
 {
 	if (watch) return;
-	hdmi::add_keep_capture([] { return notify::wants(notify::kind_screen) && available(); });
+	// A crash is looked for when a channel takes it or the recorder saves its recording.
+	static constexpr auto wanted = [](std::string_view kind) { return notify::wants(kind) || recorder::saves_crashes(); };
+	hdmi::add_keep_capture([] { return wanted(notify::kind_screen) && available(); });
 	Hooks hooks;
-	hooks.wants = notify::wants;
+	hooks.wants = wanted;
+	hooks.save = recorder::save_crash;
 	hooks.emit = notify::emit;
 	hooks.available = available;
 	hooks.thumb = thumb;

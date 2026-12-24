@@ -295,7 +295,12 @@ const settings: Record<string, object> = {
     limit: 0,
     used: 0,
     bytes: 0,
-    clips: []
+    clips: [],
+    save_crashes: false,
+    can_detect: false,
+    saving: false,
+    save_error: '',
+    saved: []
   },
   '/api/camera': { present: false, enabled: false, devices: [] },
   '/api/extensions/acme/status': service,

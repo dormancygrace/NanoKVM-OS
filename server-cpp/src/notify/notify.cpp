@@ -33,7 +33,9 @@ Service &service()
 			std::thread([c, token] { revoke(c, token, transport::perform); }).detach();
 		};
 		svc->record = [](const Event &e) {
-			system::journal::add({0, e.time, e.kind, severity_name(e.severity), e.message, e.vars, e.details});
+			auto vars = e.vars;
+			if (!e.recording.empty()) vars["recording"] = e.recording;
+			system::journal::add({0, e.time, e.kind, severity_name(e.severity), e.message, std::move(vars), e.details});
 		};
 		return svc;
 	}();

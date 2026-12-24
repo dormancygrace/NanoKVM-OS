@@ -42,9 +42,11 @@ void respond_later(http::Request &req, http::Response &res, F fn)
 void add_routes(http::Router &router)
 {
 	auth::Guard admin{{"admin"}};
-	// The switch's state, for every signed-in account (the page shows the channels and switches).
-	router.add("GET", "/api/kvm-switch", auth::guarded([](http::Request &, http::Response &res) {
+	// The switch's state, for every signed-in account (the page shows the channels and switches). A viewer is told whose
+	// screen it is, as the kvm-switch event tells every page, without the device's serial ports.
+	router.add("GET", "/api/kvm-switch", auth::guarded([](http::Request &req, http::Response &res) {
 		std::string status = status_json();
+		if (req.auth && req.auth->role == "viewer") return api::send(res, 0, "success", status);
 		status.pop_back();
 		// The board's outputs a switch's button can be on, and why one cannot be used now.
 		std::string outputs;
@@ -52,7 +54,7 @@ void add_routes(http::Router &router)
 			for (const char *output : {"power", "reset"})
 				outputs += std::format(R"({}{{"output":"{}","refused":{}}})", outputs.empty() ? "" : ",", output, api::quote(hooks.output_refused(output)));
 		api::send(res, 0, "success", status + ",\"ports\":" + system::serial_ports::list_json() + ",\"outputs\":[" + outputs + "]}");
-	}));
+	}, auth::viewer_guard()));
 	router.add("POST", "/api/kvm-switch/select", auth::guarded([](http::Request &req, http::Response &res) {
 		bool ok = true;
 		auto params = api::Params::bind(req);

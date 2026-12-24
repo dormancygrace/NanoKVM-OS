@@ -161,7 +161,7 @@ ln -sfn ../../tree/chip "$out/build/ext/chip"
 ln -sfn ../../tree/src/libspng/spng "$out/build/ext/spng"
 NANOKVM_WERROR=0 "$CMAKE" -S "$tree/server-cpp" -B "$out/build" -G Ninja -DCMAKE_TOOLCHAIN_FILE="$toolchain" -DCMAKE_BUILD_TYPE=Release \
     "-DCMAKE_C_FLAGS=$CFLAGS" "-DCMAKE_CXX_FLAGS=$CFLAGS" \
-    -DCHIP_DIR="$out/build/ext/chip" -DLWS_ROOT="$deps/lws" -DOPENSSL_ROOT="$OPENSSL" -DGLAZE_ROOT="$src/glaze" -DRYML_HEADER="$src/rapidyaml.hpp" \
+    -DNKOS_SOC="$NKOS_SOC" -DREPO_DIR="$(dirname "$here")" -DCHIP_DIR="$out/build/ext/chip" -DLWS_ROOT="$deps/lws" -DOPENSSL_ROOT="$OPENSSL" -DGLAZE_ROOT="$src/glaze" -DRYML_HEADER="$src/rapidyaml.hpp" \
     -DKVM_INCLUDE="$tree/kvm-include" -DKVM_LIB_DIR="$NATIVE" -DTURBOJPEG_ROOT="$deps/turbo" \
     -DSPNG_SRC="$out/build/ext/spng" -DZLIB_ROOT="$ZLIB" -DUNPACK_ROOT="$deps/unpack" -DCURL_INCLUDE="$src/curl/include" -DCURL_LIB="$curl_lib" \
     -DLDC_ROOT="$deps/ldc" -DLIVE555_SRC="$out/build/ext/live555" \

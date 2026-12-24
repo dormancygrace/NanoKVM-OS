@@ -1,6 +1,6 @@
-import { useCallback, useEffect } from 'react';
+import { useEffect } from 'react';
 import type { TFunction } from 'i18next';
-import { atom, useAtom } from 'jotai';
+import { atom, getDefaultStore, useAtomValue } from 'jotai';
 
 import {
   getKvmSwitch,
@@ -8,6 +8,7 @@ import {
   type KvmSwitchKind,
   type KvmSwitchStatus
 } from '@/api/kvm-switch.ts';
+import { browserPollEnv, pollWhileVisible } from '@/lib/visible-poll.ts';
 import { client } from '@/lib/websocket.ts';
 
 // The mark of each channel, by its number: on its button and around the screen of its computer.
@@ -63,49 +64,81 @@ export const channelSure = (status: KvmSwitchStatus, channel: number) =>
   !status.inputHeld &&
   (status.target ? status.target === channel : status.confirmed && status.channel === channel);
 
-// Keeps kvmSwitchAtom current while mounted: read now, then every few seconds (seldom while the switch is
-// off), and at once when the server says the channel or the state changed.
-export function useKvmSwitch() {
-  const [status, setStatus] = useAtom(kvmSwitchAtom);
+const store = getDefaultStore();
 
-  const adopt = useCallback(
-    (next: KvmSwitchStatus) =>
-      setStatus((previous) => ({ ports: previous?.ports, outputs: previous?.outputs, ...next })),
-    [setStatus]
-  );
+function adopt(next: KvmSwitchStatus) {
+  store.set(kvmSwitchAtom, (previous) => ({
+    ports: previous?.ports,
+    outputs: previous?.outputs,
+    ...next
+  }));
+}
 
-  const load = useCallback(async () => {
-    try {
-      const rsp = await getKvmSwitch();
-      if (rsp.code !== 0) return false;
-      adopt(rsp.data);
-      return true;
-    } catch {
-      return false;
-    }
-  }, [adopt]);
+async function load() {
+  try {
+    const rsp = await getKvmSwitch();
+    if (rsp.code !== 0) return false;
+    adopt(rsp.data);
+    return true;
+  } catch {
+    return false;
+  }
+}
 
-  const enabled = status?.enabled ?? false;
-  useEffect(() => {
-    void load();
-    const timer = window.setInterval(() => void load(), enabled ? 3000 : 15000);
-    const off = client.on(kvmSwitchEvent, (event: { data: unknown }) => {
-      try {
-        if (typeof event.data !== 'string') return;
-        const envelope = JSON.parse(event.data) as { data?: unknown };
-        if (typeof envelope.data !== 'string') return;
-        adopt(JSON.parse(envelope.data) as KvmSwitchStatus);
-      } catch {
-        // not ours
-      }
+function received(event: { data: unknown }) {
+  try {
+    if (typeof event.data !== 'string') return;
+    const envelope = JSON.parse(event.data) as { data?: unknown };
+    if (typeof envelope.data !== 'string') return;
+    adopt(JSON.parse(envelope.data) as KvmSwitchStatus);
+  } catch {
+    // not ours
+  }
+}
+
+// While the switch is in use its state is read every few seconds; while it is off, seldom.
+const interval = 3000;
+const offEvery = 5;
+
+// One poll for everything on the page that shows the switch: from the first that asks to the last.
+let users = 0;
+let stop: (() => void) | undefined;
+let opening: Promise<unknown> | undefined;
+
+function watch() {
+  if (users++ === 0) {
+    let skipped = 0;
+    // Before the poll's own listener: the read on return to the tab is never one of the skipped.
+    const stopListening = browserPollEnv.onVisibilityChange(() => {
+      skipped = offEvery;
     });
-    return () => {
-      window.clearInterval(timer);
+    const stopPolling = pollWhileVisible(() => {
+      if (!store.get(kvmSwitchAtom)?.enabled && ++skipped < offEvery) return;
+      skipped = 0;
+      void load();
+    }, interval);
+    const off = client.on(kvmSwitchEvent, received);
+    stop = () => {
+      stopListening();
+      stopPolling();
       off();
     };
-  }, [load, adopt, enabled]);
+  }
+  opening ??= load().finally(() => {
+    opening = undefined;
+  });
+  return () => {
+    if (--users > 0) return;
+    stop?.();
+    stop = undefined;
+  };
+}
 
-  return { status, load, adopt };
+// Keeps kvmSwitchAtom current while mounted: read now, then while the page is visible, and at once when the
+// server says the channel or the state changed.
+export function useKvmSwitch() {
+  useEffect(watch, []);
+  return { status: useAtomValue(kvmSwitchAtom), load, adopt };
 }
 
 // What is said of a change made with the switch's own buttons, until the next change made from here.

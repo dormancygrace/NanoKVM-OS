@@ -1302,7 +1302,8 @@
       "idle": "Inativo",
       "running": "Conectado",
       "connecting": "Conectando",
-      "auth": "Autenticação necessária"
+      "auth": "Autenticação necessária",
+      "reconnecting": "Reconectando"
     },
     "device": "Dispositivo",
     "connected": "Conectado"

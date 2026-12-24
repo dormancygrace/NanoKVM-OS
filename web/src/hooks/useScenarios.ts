@@ -15,16 +15,20 @@ export type Scenarios = {
   ups?: UpsStatus;
   rtsp?: RtspSettings;
   camera: boolean;
+  // the last request for it failed: ups or rtsp is an earlier answer
+  stale: { ups: boolean; rtsp: boolean };
   // every answer an administrator is given has come
   known: boolean;
 };
 
 const interval = 15000;
+const current = { ups: false, rtsp: false };
 
 export const useScenarios = (admin: boolean): Scenarios => {
   const camera = useCameraPresent();
   const [ups, setUps] = useState<UpsStatus>();
   const [rtsp, setRtsp] = useState<RtspSettings>();
+  const [stale, setStale] = useState(current);
   const [known, setKnown] = useState(false);
 
   useEffect(() => {
@@ -34,8 +38,8 @@ export const useScenarios = (admin: boolean): Scenarios => {
     const read = async () => {
       if (pending) return;
       pending = true;
-      // A request that failed leaves the last answer: a card does not go
-      // because the device was slow once.
+      // A request that failed leaves the last answer, marked as old: a card
+      // does not go because the device was slow once.
       const [upsRsp, rtspRsp] = await Promise.allSettled([
         http.request<UpsStatus>({
           method: 'get',
@@ -46,8 +50,11 @@ export const useScenarios = (admin: boolean): Scenarios => {
       ]);
       pending = false;
       if (!live) return;
-      if (upsRsp.status === 'fulfilled' && upsRsp.value.code === 0) setUps(upsRsp.value.data);
-      if (rtspRsp.status === 'fulfilled' && rtspRsp.value.code === 0) setRtsp(rtspRsp.value.data);
+      const upsRead = upsRsp.status === 'fulfilled' && upsRsp.value.code === 0;
+      const rtspRead = rtspRsp.status === 'fulfilled' && rtspRsp.value.code === 0;
+      if (upsRead) setUps(upsRsp.value.data);
+      if (rtspRead) setRtsp(rtspRsp.value.data);
+      setStale({ ups: !upsRead, rtsp: !rtspRead });
       setKnown(true);
     };
     void read();
@@ -58,5 +65,5 @@ export const useScenarios = (admin: boolean): Scenarios => {
     };
   }, [admin]);
 
-  return admin ? { ups, rtsp, camera, known } : { camera, known: false };
+  return admin ? { ups, rtsp, camera, stale, known } : { camera, stale: current, known: false };
 };

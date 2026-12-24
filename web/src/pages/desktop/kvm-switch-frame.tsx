@@ -1,19 +1,20 @@
 import { useState } from 'react';
+import { useAuth } from '@/contexts/auth.ts';
 import { Button, message, Spin } from 'antd';
-import { useAtom } from 'jotai';
 import { TriangleAlertIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
 import { confirmKvmChannel } from '@/api/kvm-switch.ts';
-import { colorOf, kvmSwitchAtom, shownChannel } from '@/lib/kvm-switch.ts';
+import { colorOf, shownChannel, useKvmSwitch } from '@/lib/kvm-switch.ts';
 
 // Around the remote screen while a KVM switch is in use: a frame in the colour of the connected channel, so
 // that it is seen at a glance whose screen this is, and a notice while the computers are being switched (no
 // input is taken then). When the switch could not say which computer it connected, the input stays stopped and
-// the person is asked which computer the screen shows.
+// the person is asked which computer the screen shows (not a viewer, whose answer the server refuses).
 export const KvmSwitchFrame = () => {
   const { t } = useTranslation();
-  const [status, setStatus] = useAtom(kvmSwitchAtom);
+  const canOperate = useAuth().account.role !== 'viewer';
+  const { status, adopt } = useKvmSwitch();
   const [confirming, setConfirming] = useState(0);
   if (!status?.enabled) return null;
 
@@ -23,12 +24,7 @@ export const KvmSwitchFrame = () => {
     setConfirming(n);
     try {
       const rsp = await confirmKvmChannel(n, id);
-      if (rsp.code === 0)
-        setStatus((previous) => ({
-          ports: previous?.ports,
-          outputs: previous?.outputs,
-          ...rsp.data
-        }));
+      if (rsp.code === 0) adopt(rsp.data);
       else void message.error(rsp.msg || t('settings.kvmSwitch.failed'));
     } catch {
       void message.error(t('settings.kvmSwitch.failed'));
@@ -51,7 +47,7 @@ export const KvmSwitchFrame = () => {
           style={{ borderColor: colorOf(status, channel) }}
         />
       )}
-      {status.inputHeld && status.switching === '' && (
+      {canOperate && status.inputHeld && status.switching === '' && (
         <div
           role="alertdialog"
           aria-label={t('settings.kvmSwitch.held.title')}

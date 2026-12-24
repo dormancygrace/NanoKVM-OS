@@ -17,12 +17,22 @@ on:
       - .github/workflows/zerotier.yml
       - .github/actions/llvm-sdk/**
       - .github/actions/llvm-fetch/**
+      - .github/actions/components/**
+      - .github/actions/firmware-runner/**
+      - scripts/components.py
       # The compiler's inputs: the job below decides whether they change ZeroTier's compiler.
-      - soc/sg2002/components.toml
+      - soc/*/components.toml
+      - soc/*/addon_tools.py
+      - soc/ax630c/build-sdk.sh
+      - soc/ax630c/build-sysroot.sh
+      - soc/ax630c/userspace-target.sh
+      - soc/ax630c/alpine.sh
       - soc/sg2002/llvm/**
       - soc/sg2002/musl/**
       - platform/llvm/**
       - platform/musl/**
+      - platform/sources.lock
+      - firmware/alpine/packages/nanokvm-musl/*.symbols
       - scripts/addon_llvm.py
       - firmware/alpine/packages/nanokvm-zerotier/**
       - soc/sg2002/modules/hwcrypto/hwcrypto.h
@@ -44,18 +54,26 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # The paths above start the workflow; this decides whether ZeroTier itself changes. It is built from its recipe
-  # with the 'openssl' compiler flags of the CPU profile and the LLVM build's compiler, set up by llvm-sdk: the
-  # build runs only when those flags (with the profile name its record carries), the sdk component
-  # (soc/sg2002/components.toml), the setup action, the recipe, the build and staging scripts or this workflow differ from the
-  # base branch. Another field of the CPU profile does not rebuild it.
-  changes:
+  # The paths above start the workflow; this decides for which chips ZeroTier itself changes. It is built from its
+  # recipe with the chip's compiler flags and its firmware's compiler, set up by llvm-sdk: the build runs only when
+  # those flags (on the SG2002 with the profile name its record carries), the chip's sdk component
+  # (soc/*/components.toml), the setup action, the recipe, the build and staging scripts or this workflow differ from
+  # the base branch. Another field of the CPU profile does not rebuild it.
+  plan:
     name: ZeroTier inputs changed
-    if: github.event_name == 'pull_request'
     runs-on: ubuntu-26.04
     outputs:
-      build: ${{ steps.compare.outputs.build }}
+      chips: ${{ steps.compare.outputs.chips }}
+      version: ${{ steps.version.outputs.version }}
+      revision: ${{ steps.version.outputs.revision }}
+      tag: ${{ steps.version.outputs.tag }}
+      url: ${{ steps.version.outputs.url }}
     steps:
+      - name: Validate the branch
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          [ "$GITHUB_REF" = refs/heads/main ] || { echo 'Run the add-on release from main' >&2; exit 1; }
+
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
@@ -64,47 +82,41 @@ jobs:
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
         run: |
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+            echo 'chips=["sg2002","ax630c"]' >> "$GITHUB_OUTPUT"
+            exit
+          fi
           fingerprint() (
             cd "$1"
-            python3 scripts/nanokvm_cpu_profile.py openssl
+            chip=$2
+            git ls-files -s .github/actions/llvm-fetch .github/actions/components .github/actions/firmware-runner scripts/components.py
             # The compiler and the target libraries. A base without the table counts as changed.
-            NK_OUT=/sdk python3 scripts/components.py soc/sg2002/components.toml keys --relative sdk || echo none
+            NK_OUT=$RUNNER_TEMP/sdk python3 scripts/components.py "soc/$chip/components.toml" keys --relative sdk || echo none
             git ls-files -s firmware/alpine/packages/nanokvm-zerotier scripts/build-zerotier-addon.py \
-              scripts/nanokvm_cpu_profile.py scripts/addon_packages.py scripts/pages_store.py scripts/check.sh \
-              scripts/next-addon-revision.py soc/sg2002/modules/hwcrypto/hwcrypto.h \
-              soc/sg2002/cpu/go-crypto-c906/gen_ghash_table.py pgo/profile_fit.py .github/workflows/zerotier.yml \
-              .github/actions/llvm-sdk soc/sg2002/llvm/nanokvm_llvm.py scripts/addon_llvm.py
+              scripts/addon_packages.py scripts/pages_store.py scripts/check.sh \
+              scripts/next-addon-revision.py pgo/profile_fit.py .github/workflows/zerotier.yml \
+              .github/actions/llvm-sdk "soc/$chip/addon_tools.py" scripts/addon_llvm.py
+            case $chip in
+              sg2002)
+                python3 scripts/nanokvm_cpu_profile.py openssl
+                git ls-files -s scripts/nanokvm_cpu_profile.py soc/sg2002/llvm/nanokvm_llvm.py soc/sg2002/modules/hwcrypto/hwcrypto.h \
+                  soc/sg2002/cpu/go-crypto-c906/gen_ghash_table.py ;;
+              ax630c)
+                git ls-files -s soc/ax630c/userspace-target.sh ;;
+            esac
           )
           git worktree add -q --detach "$RUNNER_TEMP/base" "$BASE"
-          fingerprint "$GITHUB_WORKSPACE" head > "$RUNNER_TEMP/head.inputs"
-          fingerprint "$RUNNER_TEMP/base" base > "$RUNNER_TEMP/base.inputs"
-          read -r head _ < <(sha256sum "$RUNNER_TEMP/head.inputs")
-          read -r base _ < <(sha256sum "$RUNNER_TEMP/base.inputs")
-          if [ "$head" = "$base" ]; then build=false; else build=true; fi
-          echo "inputs: base $base, pull request $head; build=$build" | tee -a "$GITHUB_STEP_SUMMARY"
-          echo "build=$build" >> "$GITHUB_OUTPUT"
+          chips=
+          for chip in sg2002 ax630c; do
+            read -r head _ < <(fingerprint "$GITHUB_WORKSPACE" "$chip" | sha256sum)
+            read -r base _ < <(fingerprint "$RUNNER_TEMP/base" "$chip" | sha256sum)
+            [ "$head" = "$base" ] || chips+=${chips:+,}\"$chip\"
+            echo "$chip: base $base, pull request $head" | tee -a "$GITHUB_STEP_SUMMARY"
+          done
+          echo "build: [$chips]" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "chips=[$chips]" >> "$GITHUB_OUTPUT"
 
-  build:
-    name: Build and check
-    needs: changes
-    # A dispatch always builds; a pull request only when ZeroTier's inputs change.
-    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.build == 'true') }}
-    runs-on: ubuntu-26.04
-    timeout-minutes: 120
-    outputs:
-      version: ${{ steps.version.outputs.version }}
-      revision: ${{ steps.version.outputs.revision }}
-      tag: ${{ steps.version.outputs.tag }}
-    steps:
-      - name: Validate the branch
-        if: github.event_name == 'workflow_dispatch'
-        run: |
-          [ "$GITHUB_REF" = refs/heads/main ] || { echo 'Run the add-on release from main' >&2; exit 1; }
-
-      - uses: actions/checkout@v7
-
-      - uses: ./.github/actions/llvm-sdk
-
+      # One version for all chips; each has its own package directory.
       - name: Version
         id: version
         env:
@@ -121,6 +133,28 @@ jobs:
             echo "url=https://github.com/$GITHUB_REPOSITORY/tree/$tag/firmware/alpine/packages/nanokvm-zerotier"
           } >> "$GITHUB_OUTPUT"
           echo "$tag"
+
+  build:
+    name: Build and check (${{ matrix.chip }})
+    needs: plan
+    if: needs.plan.outputs.chips != '[]'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        chip: ${{ fromJSON(needs.plan.outputs.chips) }}
+    env:
+      CHIP: ${{ matrix.chip }}
+      VERSION: ${{ needs.plan.outputs.version }}
+      REVISION: ${{ needs.plan.outputs.revision }}
+      SOURCE_URL: ${{ needs.plan.outputs.url }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: ./.github/actions/llvm-sdk
+        with:
+          chip: ${{ matrix.chip }}
 
       - name: Host apk
         run: |
@@ -150,11 +184,8 @@ jobs:
           echo "HOST_OWNER=$(id -u):$(id -g)" >> "$GITHUB_ENV"
 
       - name: Build
-        env:
-          REVISION: ${{ steps.version.outputs.revision }}
-          SOURCE_URL: ${{ steps.version.outputs.url }}
         run: |
-          fakeroot python3 scripts/build-zerotier-addon.py \
+          fakeroot python3 scripts/build-zerotier-addon.py --chip "$CHIP" \
             --apk "$RUNNER_TEMP/apk" --output "$RUNNER_TEMP/addon" \
             --package-revision "$REVISION" --source-url "$SOURCE_URL" \
             --selftest "$RUNNER_TEMP/check/zerotier-selftest"
@@ -163,36 +194,50 @@ jobs:
           cat "$RUNNER_TEMP/addon/SHA256SUMS"
 
       # The package as Pages will check it, and its binary and ZeroTier's
-      # selftest on the C906 model with Alpine 3.25's riscv64 musl only
+      # selftest on a model of the chip's CPU with Alpine 3.25's musl only
       # (libc++ is linked in).
       - name: Check the package
-        env:
-          VERSION: ${{ steps.version.outputs.version }}
-          REVISION: ${{ steps.version.outputs.revision }}
-          SOURCE_URL: ${{ steps.version.outputs.url }}
         run: |
           a=$RUNNER_TEMP/addon
           t=$RUNNER_TEMP/check
-          PATCH_SHA512=$(cd firmware/alpine/packages/nanokvm-zerotier && sha512sum -- *.patch)
+          set -o pipefail
+          . scripts/check.sh
+          recipe=firmware/alpine/packages/nanokvm-zerotier
+          patches=$(cd "$recipe" && ls -- *.patch)
+          case $CHIP in
+            sg2002) export ARCH=riscv64 APK_ARCH=riscv64 CPU=thead-c906 MACHINE=RISC-V ;;
+            ax630c)
+              export ARCH=ax630c APK_ARCH=aarch64 CPU=cortex-a53 MACHINE='ARM aarch64'
+              c906=$(sed -n 's/^_c906_patches="\(.*\)"$/\1/p' "$recipe/APKBUILD" | tr ' ' '\n')
+              test -n "$c906"
+              patches=$(grep -vxF "$c906" <<< "$patches")
+              # These cores have no AES and SHA instructions, but the CPU model has.
+              code=$(mktemp)
+              "$LLVM_ROOT/bin/llvm-objdump" -d --no-show-raw-insn --mattr=+aes,+sha2 "$t/zerotier-selftest" > "$code"
+              check_absent 'AES or SHA instructions' -E '\s(aes(e|d|mc|imc)|sha(1|256)[a-z0-9]+|pmull2?\s.*\.1q)\b' "$code" ;;
+          esac
+          # shellcheck disable=SC2086 # one argument per patch
+          PATCH_SHA512=$(cd "$recipe" && sha512sum -- $patches)
           export PATCH_SHA512
-          docker run --rm -v "$a:$a" -v "$t:$t:ro" -v "$PWD/scripts:/scripts:ro" -e VERSION -e REVISION -e SOURCE_URL -e PATCH_SHA512 alpine:3.25 sh -euc '
+          docker run --rm -v "$a:$a" -v "$t:$t:ro" -v "$PWD/scripts:/scripts:ro" -e VERSION -e REVISION -e SOURCE_URL -e PATCH_SHA512 \
+            -e ARCH -e APK_ARCH -e CPU -e MACHINE -e CHIP alpine:3.25 sh -euc '
             set -o pipefail
             . /scripts/check.sh
-            apk add --no-cache alpine-keys file python3 qemu-riscv64 > /dev/null
+            apk add --no-cache alpine-keys file python3 "qemu-$APK_ARCH" > /dev/null
             name=nanokvm-zerotier-$VERSION-r$REVISION.apk
             apk=$1/$name
             apk adbdump "$apk" > /tmp/dump
-            (cd /scripts && python3 -c "import addon_packages, sys; addon_packages.metadata(open(\"/tmp/dump\").read(), sys.argv[1])" "$name")
+            (cd /scripts && python3 -c "import addon_packages, sys; addon_packages.metadata(open(\"/tmp/dump\").read(), *sys.argv[1:])" "$name" "$ARCH")
             check_present "another license than MPL-2.0" -E "^  license: MPL-2.0( AND .*)?$" /tmp/dump
             awk "/^ +(user|group): / && \$2 != \"root\"" /tmp/dump > /tmp/owners
             check_absent "files not owned by root:root" . /tmp/owners
             d=$(mktemp -d)
             apk extract --allow-untrusted --destination "$d" "$apk"
-            file "$d/usr/sbin/zerotier-one" | check_present "not a RISC-V program for musl" "RISC-V.*interpreter /lib/ld-musl-riscv64.so.1"
+            file "$d/usr/sbin/zerotier-one" | check_present "not a $MACHINE program for musl" "$MACHINE.*interpreter /lib/ld-musl-$APK_ARCH.so.1"
             [ "$(readlink "$d/usr/sbin/zerotier-cli")" = zerotier-one ]
             test -x "$d/etc/init.d/zerotier-one"
             test -s "$d/usr/share/licenses/nanokvm-zerotier/LICENSE-MPL.txt"
-            test -s "$d/usr/share/licenses/nanokvm-zerotier/ghash-c906.LICENSE"
+            [ "$CHIP" != sg2002 ] || test -s "$d/usr/share/licenses/nanokvm-zerotier/ghash-c906.LICENSE"
             check_present "the license of cpp-httplib is missing" "Permission is hereby granted" "$d/usr/share/licenses/nanokvm-zerotier/cpp-httplib.LICENSE"
             check_absent "the non-free controller is built in" -a EmbeddedNetworkController "$d/usr/sbin/zerotier-one"
             python3 - "$d/usr/share/nanokvm-zerotier/source.json" <<"PY"
@@ -200,70 +245,86 @@ jobs:
           record = json.load(open(sys.argv[1]))
           assert record["packaging"] == os.environ["SOURCE_URL"], record
           assert record["package_version"] == os.environ["VERSION"] + "-r" + os.environ["REVISION"], record
-          assert record["modifications"] == [
-              "0001-fix-gcc-build-diagnostics.patch",
-              "0001-aes-ctr-hwcrypto.patch", "0002-join-control-plane-threads.patch",
-              "0003-table-ghash-c906.patch", "0004-batch-gmac-final-blocks.patch",
-              "0005-prometheus-cmath.patch", "0006-restrict-pragma-gcc-only.patch"
-          ], record
           digests = dict(reversed(line.split()) for line in os.environ["PATCH_SHA512"].splitlines())
           assert record["patch_sha512"] == digests, record
           assert set(record["modifications"]) == set(digests), record
-          assert record["extra_sources"] == [
+          assert record["extra_sources"] == ([
               "soc/sg2002/modules/hwcrypto/hwcrypto.h", "soc/sg2002/cpu/go-crypto-c906/gen_ghash_table.py"
-          ], record
+          ] if os.environ["CHIP"] == "sg2002" else []), record
           assert "ZT_NONFREE=0" in record["build"], record
           PY
             rv=$(mktemp -d)
-            apk --arch riscv64 --root "$rv" --initdb --keys-dir /usr/share/apk/keys/riscv64 \
+            apk --arch "$APK_ARCH" --root "$rv" --initdb --keys-dir "/usr/share/apk/keys/$APK_ARCH" \
               --repositories-file /etc/apk/repositories --no-cache add musl > /dev/null
-            [ "$(qemu-riscv64 -cpu thead-c906 -L "$rv" "$d/usr/sbin/zerotier-one" -v 2>/dev/null)" = "$VERSION" ]
-            qemu-riscv64 -cpu thead-c906 -L "$rv" "$d/usr/sbin/zerotier-one" -h 2>/dev/null | check_present "the program does not name its license" "Mozilla Public License"
+            run() { "qemu-$APK_ARCH" -cpu "$CPU" -L "$rv" "$@"; }
+            [ "$(run "$d/usr/sbin/zerotier-one" -v 2>/dev/null)" = "$VERSION" ]
+            run "$d/usr/sbin/zerotier-one" -h 2>/dev/null | check_present "the program does not name its license" "Mozilla Public License"
             # Nonzero when a test fails. Its socket tests use 127.0.0.1 only.
-            qemu-riscv64 -cpu thead-c906 -L "$rv" "$2/zerotier-selftest" 2>/dev/null
+            run "$2/zerotier-selftest" 2>/dev/null
             echo "package checked"' sh "$a" "$t"
 
       - uses: actions/upload-artifact@v7
         with:
-          name: zerotier-addon
+          name: zerotier-addon-${{ matrix.chip }}
           path: ${{ runner.temp }}/addon
           retention-days: 14
 
-  publish:
-    name: Stage for Pages
-    # The PR-only change detector is skipped on dispatch, including for a successful build.
-    if: ${{ !cancelled() && needs.build.result == 'success' && github.event_name == 'workflow_dispatch' && inputs.dry_run != true }}
-    needs: build
+  # One tag for the packages of all chips.
+  reserve:
+    name: Reserve the version
+    if: github.event_name == 'workflow_dispatch' && inputs.dry_run != true
+    needs: [plan, build]
     runs-on: ubuntu-26.04
     permissions:
       contents: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.plan.outputs.tag }}
+        run: |
+          # create-ref fails on an existing tag: never replace a package version.
+          gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" \
+            -f "ref=refs/tags/$TAG" -f "sha=$GITHUB_SHA"
+
+  publish:
+    name: Stage for Pages (${{ matrix.chip }})
+    needs: [plan, reserve]
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read
       # pages_store.py reads run metadata.
       actions: read
+    strategy:
+      fail-fast: false
+      matrix:
+        # The package directory of each chip (scripts/addon_packages.py ARCHES) and
+        # its part of the candidate's name (pages_store.py).
+        include:
+          - {chip: sg2002, arch: riscv64, prefix: ''}
+          - {chip: ax630c, arch: ax630c, prefix: ax630c-}
     steps:
       - uses: actions/checkout@v7
 
       - uses: actions/download-artifact@v8
         with:
-          name: zerotier-addon
+          name: zerotier-addon-${{ matrix.chip }}
           path: ${{ runner.temp }}/addon
 
-      - name: Reserve version and stage Pages candidate
+      - name: Stage the Pages candidate
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ needs.build.outputs.tag }}
+          TAG: ${{ needs.plan.outputs.tag }}
+          ARCH: ${{ matrix.arch }}
         run: |
           set -euo pipefail
-          # create-ref fails on an existing tag: never replace a package version.
-          gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" \
-            -f "ref=refs/tags/$TAG" -f "sha=$GITHUB_SHA"
           cd "$RUNNER_TEMP/addon"
           find . -maxdepth 1 -type f ! -name "$TAG.apk" -delete
           sha256sum -- "$TAG.apk" > SHA256SUMS
           cd "$GITHUB_WORKSPACE"
-          python3 scripts/pages_store.py --stage "$RUNNER_TEMP/addon" --kind addon --tag "$TAG"
+          python3 scripts/pages_store.py --stage "$RUNNER_TEMP/addon" --kind addon --tag "$TAG" --arch "$ARCH"
 
       - uses: actions/upload-artifact@v7
         with:
-          name: pages-candidate-${{ needs.build.outputs.tag }}
+          name: pages-candidate-${{ matrix.prefix }}${{ needs.plan.outputs.tag }}
           path: ${{ runner.temp }}/addon
           retention-days: 90

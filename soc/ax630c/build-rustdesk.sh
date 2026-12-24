@@ -17,10 +17,10 @@ package=$repo/firmware/alpine/packages/nanokvm-rustdesk
 target=aarch64-unknown-linux-musl
 # Cargo names the settings of a target after it.
 name=CARGO_TARGET_$(tr a-z- A-Z_ <<< "$target")
-# The musl and libunwind of the sysroot, not rustup's older copies. The cores
-# have no AES and SHA instructions.
+# The musl and libunwind of the sysroot, not rustup's older copies (rust-flags).
+# The cores have no AES and SHA instructions.
 export "${name}_LINKER=$server/sdk/cc" "CARGO_TARGET_DIR=$server/rustdesk-build"
-export "${name}_RUSTFLAGS=-C link-self-contained=no -C target-cpu=cortex-a53 -C target-feature=+crt-static,-aes,-sha2 -L $server/sysroot/usr/lib"
+export "${name}_RUSTFLAGS=$(cat "$here/rust-flags") -L $server/sysroot/usr/lib"
 cd "$source"
 cargo build --color never --locked --release --target "$target" > "$server/rustdesk.log" 2>&1 ||
     { tail -n 50 "$server/rustdesk.log" >&2; exit 1; }

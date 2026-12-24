@@ -7,8 +7,13 @@
 #   nkos-slots status
 #
 # The boot images go to slot B. Slot A, which a power-on starts, stays as it
-# is, and so do the modules of its kernel. The next restart tries slot B. Once
-# the new kernel has proved itself there, slot A becomes a copy of slot B.
+# is. The next restart tries slot B. Once the new kernel has proved itself
+# there, slot A becomes a copy of slot B.
+#
+# The modules of a package are a directory of their own, /lib/modules/.sets/ID,
+# which never changes. The initramfs in the kernel partition has the ID and
+# points /lib/modules/RELEASE to it. So a slot always starts with its modules,
+# and a package with other modules has another kernel partition.
 #
 # update-state holds one line, and none when there is no update:
 #   write RELEASE            slot B is being written; a start does it again.
@@ -18,7 +23,8 @@
 #   commit RELEASE           the new kernel works. The rest is copying, which
 #                            any later start repeats, from either slot.
 #
-# staged-id names the package whose boot images and modules went through "stage".
+# staged-id names the package that went through "stage". It is there before the
+# trial, so that a package that fails is not tried again.
 #
 # Beside a stock system in slot A, slot B is the only one of NanoKVM OS: it is
 # replaced where it is, and a new kernel that fails ends in the stock system.
@@ -42,7 +48,8 @@ slot() { cat "$run/nkos-slot" 2> /dev/null || nkos-boot-ok --slot; }
 write() { echo "$2" > "$1.new" && sync && mv -f "$1.new" "$1" && sync; }
 # "installed" or "failed", for the web interface.
 finish() { write "$nkos/update-result" "$1 $version" && end; }
-end() { rm -f "$record" && sync && rm -rf "$modules/$version.old" && phase=; }
+end() { rm -f "$record" && sync && phase=; }
+staged() { write "$nkos/staged-id" "$(cat "$payload/id")"; }
 default_route() { [ -n "$(ip route show default; ip -6 route show default)" ]; }
 
 # The boot images: file, partition in slot B, its size in KiB.
@@ -65,28 +72,21 @@ write_slot() {
 }
 
 # The package has the modules beside the boot images: apk must not remove
-# those of the running kernel with the package before. A package with the same
-# kernel can have other modules. RELEASE.old then has those of the running
-# system until the update is over.
+# those of the running kernel with the package before.
 link_modules() {
-    [ -d "$modules/$1" ] || { mkdir -p "$modules" && copy_modules "$payload/modules/$1" "$modules/$1"; return; }
-    ! diff -qr "$payload/modules/$1" "$modules/$1" > /dev/null || return 0
-    [ -d "$modules/$1.old" ] || copy_modules "$modules/$1" "$modules/$1.old" && replace_modules "$payload/modules/$1" "$1"
+    [ -d "$modules/.sets/$1" ] || {
+        rm -rf "$modules/.new" && mkdir -p "$modules/.sets" && cp -al "$payload/modules/$release" "$modules/.new" &&
+            sync && mv "$modules/.new" "$modules/.sets/$1"
+    }
 }
-copy_modules() { rm -rf "$modules/.new" && cp -al "$1" "$modules/.new" && mv "$modules/.new" "$2"; }
-# File by file: a start in between finds each module whole.
-replace_modules() {
-    rm -rf "$modules/.new"
-    (cd "$1" && find . -type f) | while read -r file; do
-        cmp -s "$1/$file" "$modules/$2/$file" ||
-            { mkdir -p "$modules/$2/${file%/*}" && cp -al "$1/$file" "$modules/.new" && mv -f "$modules/.new" "$modules/$2/$file"; } || exit 1
-    done && sync
-}
-undo_modules() { [ ! -d "$modules/$version.old" ] || replace_modules "$modules/$version.old" "$version"; }
 drop_modules() {
     rm -rf "$modules/.new"
-    for d in "$modules"/*; do
-        case ${d##*/} in "$(uname -r)" | "$(cat "$payload/kernel.release")") ;; *) rm -rf "$d" ;; esac
+    release=$(uname -r)
+    for d in "$modules"/* "$modules"/.sets/*; do
+        case ${d#"$modules/"} in
+            "$release" | "$(readlink "$modules/$release")" | ".sets/$(cat "$payload/modules.id")") ;;
+            *) rm -rf "$d" ;;
+        esac
     done
 }
 
@@ -97,23 +97,23 @@ restart_required() {
     say "Kernel $version starts with the next restart."
 }
 
-stage() { stage_package && write "$nkos/staged-id" "$(cat "$payload/id")"; }
-stage_package() {
+stage() {
     [ "$phase" != commit ] || commit
-    release=$(cat "$payload/kernel.release") && [ -d "$payload/modules/$release" ] || fail "The kernel package is incomplete."
+    release=$(cat "$payload/kernel.release") && set=$(cat "$payload/modules.id") && [ -n "$set" ] &&
+        [ -d "$payload/modules/$release" ] && [ -s "$payload/id" ] || fail "The kernel package is incomplete."
     rm -f "$run/nkos-optee.img"
     { nkos-optee "$payload/optee.template" "${dev}1" "$run/nkos-optee.img" &&
         [ "$(dd if="$payload/optee.template" bs=4 skip=9 count=8 2> /dev/null | od -An -v -tx1 | tr -d ' \n')" = \
             "$(sha256sum < "$run/nkos-optee.img" | cut -d ' ' -f 1)" ]; } ||
         fail "The security firmware of this device does not fit the update."
     images fits || fail "The boot images do not fit their partitions."
-    link_modules "$release" || fail "The kernel modules cannot be installed."
+    link_modules "$set" || fail "The kernel modules cannot be installed."
     here=$(slot)
     if installed "$here"; then
         # On trial: "boot" decides.
         [ "$phase:$here" != trial:B ] || return 0
         # Nothing new, or the way back from an update that waits.
-        [ -z "$phase" ] || { copy_slot B && end; }
+        [ -z "$phase" ] || { copy_slot B && end; } && staged
         return
     fi
     [ "$phase:$here" != trial:B ] || fail "Kernel $version is being tried. Update again after the restart."
@@ -122,18 +122,20 @@ stage_package() {
     say "Writing the boot images of kernel $version"
     if ! carrier; then
         write_slot || { zero 6 4; fail "Slot B could not be written. The next restart ends in the stock system."; }
-        restart_required
+        staged && restart_required
         return
     fi
     online=
     ! default_route || online=" online"
-    if write "$record" "write $version" && write_slot && write "$record" "trial $version$online" && nkos-boot-ok --try-b; then
+    if write "$record" "write $version" && write_slot && staged && write "$record" "trial $version$online" &&
+        nkos-boot-ok --try-b; then
         rm -f "$nkos/update-result"
         : > "$run/nkos-staged"
         restart_required
         return
     fi
-    copy_slot B && undo_modules && end
+    rm -f "$nkos/staged-id"
+    copy_slot B && end
     fail "Slot B could not be written."
 }
 
@@ -174,7 +176,7 @@ boot() {
                 : # by a kept update that this boot finished first (nkos-safe-update)
             elif nkos-boot-ok --tried || same_slots; then
                 say "Kernel $version did not start; restoring slot B."
-                copy_slot B && undo_modules && finish failed
+                copy_slot B && finish failed
             else
                 # The power was cut before the restart.
                 nkos-boot-ok --try-b && restart_required

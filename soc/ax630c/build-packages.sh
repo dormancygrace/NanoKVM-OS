@@ -28,8 +28,10 @@ python3 -B "$here/tools/slot-optee.py" --prepare "$boot/sdk/build/tools/imgsign/
     "$boot/optee.img" "$img/boot/optee.template"
 cp -r "$modules/lib/modules/." "$img/boot/modules/"
 [ "$(ls "$img/boot/modules")" = "$(cat "$img/boot/kernel.release")" ]
-# nkos-slots tells by it that it has seen these files.
-(cd "$img/boot" && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum) | sha256sum | cut -c1-16 > "$img/boot/id"
+cp "$modules/id" "$img/boot/modules.id"
+# nkos-slots tells by it that it has seen these files. Not made in the directory it is a hash of.
+(cd "$img/boot" && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum) | sha256sum | cut -c1-16 > "$img/boot.id"
+mv "$img/boot.id" "$img/boot/id"
 
 # nanokvm-firmware
 cp -r "$modules/lib/firmware" "$img/firmware"

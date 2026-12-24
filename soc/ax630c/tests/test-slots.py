@@ -23,7 +23,7 @@ spec = importlib.util.spec_from_file_location('migration', Path(__file__).with_n
 migration = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(migration)
 HERE, BUSYBOX = migration.HERE, migration.BUSYBOX
-APPLETS = 'awk cat cmp cp cut dd diff find flock head mkdir mv od rm sed seq sha256sum stat sync tail tr'
+APPLETS = 'awk cat cmp cp cut dd flock head mkdir mv od readlink rm sed seq sha256sum stat sync tail tr'
 PARTS = {'atf': 3, 'uboot': 5, 'optee': 10, 'dtb': 12, 'kernel': 14}
 WRAPPER = migration.WRAPPER.replace('dd*of=*|', 'dd*of=*|cp*|mv*|rm*|')
 # The register is a file: the slot that runs, and "+" once it is confirmed.
@@ -38,8 +38,8 @@ STUBS = {
 
 
 def release(version):
-    """The kernel: "patched" has the one of "old" with another initramfs and another module."""
-    return 'old' if version == 'patched' else version
+    """The kernel: "patched" has the one of "old" with other modules and images, "modules" with other modules only."""
+    return 'old' if version in ('patched', 'modules') else version
 
 
 class Device:
@@ -63,7 +63,8 @@ class Device:
 
     @staticmethod
     def image(name, version):
-        return f'{name} {version} '.encode() * 900
+        """The kernel partition names the modules, so it always differs."""
+        return f'{name} {"old" if version == "modules" and name != "kernel" else version} '.encode() * 900
 
     def reset(self):
         for name in 'nkos', 'modules', 'payload', 'run':
@@ -74,29 +75,32 @@ class Device:
         for name, part in PARTS.items():
             for number in part, part + 1:
                 (self.t / f'p{number}').write_bytes(self.image(name, 'old').ljust(1 << 16, b'\0'))
-        self.modules('modules', 'old')
+        # Before "new" the modules were in a directory of the release.
+        self.modules(f'modules/{"" if self.update == "new" else ".sets/"}old', 'old')
         self.package(self.update)
         (self.t / 'reg').write_text('A+' if self.carrier else 'B+')
         (self.t / 'running').write_text('old')
         (self.t / 'healthy').touch()
 
     def modules(self, where, version):
-        directory = self.t / where / release(version)
-        directory.mkdir(parents=True)
-        (directory / 'x.ko').write_text(version)
+        """Each has a file that no other version has."""
+        (self.t / where).mkdir(parents=True)
+        for name in 'x', version:
+            (self.t / where / f'{name}.ko').write_text(version)
 
     def package(self, version):
         """What apk leaves: only the files of the new package."""
         payload = self.t / 'payload'
         shutil.rmtree(payload)
-        self.modules('payload/modules', version)
+        self.modules(f'payload/modules/{release(version)}', version)
         for name in PARTS:
             image = self.image(name, version)
             template = bytes(36) + hashlib.sha256(image).digest() + image
             (payload / (name + ('.template' if name == 'optee' else '.img'))).write_bytes(
                 template if name == 'optee' else image)
         (payload / 'kernel.release').write_text(release(version) + '\n')
-        (payload / 'id').write_text(version + '\n')
+        for name in 'id', 'modules.id':
+            (payload / name).write_text(version + '\n')
 
     def run(self, *command, cut=0):
         (self.t / 'count').write_text('0')
@@ -122,7 +126,13 @@ class Device:
         (self.t / 'running').write_text(release(version))
         shutil.rmtree(self.t / 'run')
         (self.t / 'run').mkdir()
-        assert version == 'stock' or release((self.t / f'modules/{release(version)}/x.ko').read_text()) == release(version)
+        if version != 'stock':
+            # nkos_link_modules() in the initramfs
+            link = self.t / 'modules' / release(version)
+            if (self.t / 'modules/.sets' / version).is_dir() and not link.is_dir() or link.is_symlink():
+                link.unlink(missing_ok=True)
+                link.symlink_to(f'.sets/{version}')
+            assert {p.name: p.read_text() for p in link.iterdir()} == {'x.ko': version, f'{version}.ko': version}
         return version
 
     def system(self, slot):
@@ -132,7 +142,7 @@ class Device:
         data = {name: (self.t / f'p{part + (slot == "B")}').read_bytes() for name, part in PARTS.items()}
         if not any(data['uboot'][:1024]):
             return None
-        version = data['uboot'].split()[1].decode()
+        version = data['kernel'].split()[1].decode()
         for name in PARTS:
             image = self.image(name, version)
             assert data[name][:len(image)] == image, f'slot {slot} mixes two systems: {name}'
@@ -152,19 +162,23 @@ class Device:
                 break
         assert not (self.nkos / 'update-state').exists()
         assert self.system('B') == version and self.system('A') == (version if self.carrier else 'stock')
+        assert self.restart() == version
+        self.run('confirm')
         self.run('boot')
-        assert {p.name for p in (self.t / 'modules').iterdir()} <= {release(version), release(self.update)}
-        assert (self.t / f'modules/{release(version)}/x.ko').read_text() == version
-        assert not (self.t / 'run/reboot-required').exists()
+        assert {p.name for p in (self.t / 'modules').iterdir()} <= {release(version), '.sets'}
+        assert {p.name for p in (self.t / 'modules/.sets').iterdir()} <= {version, (self.t / 'payload/id').read_text().strip()}
+        assert not (self.t / 'run/reboot-required').exists() and not (self.nkos / 'update-state').exists()
         return version
 
 
 def scenario(device, name, cut=0):
     """Returns the number of writes of the step that is cut, and the version left."""
     device.reset()
-    if name == 'stage':
+    if name in ('stage', 'fail'):
         status, writes = device.run('stage', cut=cut)
         assert status == 0 or cut
+        if name == 'fail':
+            (device.t / 'healthy').unlink()
         return writes, device.settle(power=bool(cut))
     assert device.run('stage')[0] == 0
     if name == 'undo':
@@ -186,6 +200,15 @@ def again(device):
     assert device.run('stage')[0] == 0
     device.package('newer')
     assert device.run('stage')[0] == 0 and device.system('B') == 'newer' and device.settle() == 'newer'
+    # The one in between has the kernel of the running system with other modules.
+    device.reset()
+    device.run('confirm')
+    device.package('patched')
+    assert device.run('stage')[0] == 0
+    device.package('newer')
+    assert device.run('stage')[0] == 0
+    (device.t / 'healthy').unlink()
+    assert device.settle() == 'old'
     device.reset()
     device.run('confirm')
     assert device.run('stage')[0] == 0
@@ -230,14 +253,14 @@ def main():
         for healthy in True, False:
             busy(device, healthy)
     # A power cut before the restart: the start after it asks for another one.
-    allowed = {('stage', True): True, ('finish', True): True, ('undo', True): False, ('stage', False): False,
-               ('finish', False): False}
+    allowed = {('stage', True): True, ('finish', True): True, ('undo', True): False, ('fail', True): False,
+               ('stage', False): False, ('finish', False): False}
     with ProcessPoolExecutor(os.cpu_count()) as pool:
-        for update, ((name, carrier), updated) in itertools.product(('new', 'patched'), allowed.items()):
+        for update, ((name, carrier), updated) in itertools.product(('new', 'modules'), allowed.items()):
             left = {'old', update} if updated else {'old'} if carrier else {'stock'}
             with tempfile.TemporaryDirectory(prefix='nkos-slots.') as t:
                 writes, version = scenario(Device(Path(t), carrier, update), name)
-            assert version == ('stock' if not carrier and name != 'stage' else 'old' if name == 'undo' else update), (name, version)
+            assert version == ('stock' if not carrier and name != 'stage' else 'old' if name in ('undo', 'fail') else update), (name, version)
             cuts = [f'{n}{how}' for n in range(1, writes + 1) for how in ('half', '')]
             jobs = os.cpu_count()
             results = [v for part in pool.map(cut_power, [name] * jobs, [carrier] * jobs, [update] * jobs,

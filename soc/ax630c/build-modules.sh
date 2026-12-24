@@ -25,3 +25,6 @@ fw=$modules/lib/firmware
 # The driver reads the AIC8801's files from this directory.
 unpack_git aic8800 src/SDIO/driver_fw/fw/aic8800 "$fw/aic8800_sdio/aic8800_and_aic8800D80"
 tar -xJf "$(archive regdb)" -C "$fw" --strip-components=1 --wildcards '*/regulatory.db' '*/regulatory.db.p7s'
+# The name of this set of modules on a device (rootfs/nkos-slots).
+(cd "$modules" && find lib/modules -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum) | sha256sum | cut -c1-16 > "$out/modules.id"
+mv "$out/modules.id" "$modules/id"

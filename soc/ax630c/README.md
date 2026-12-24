@@ -200,7 +200,7 @@ device controller and gadget, ext4. The rest is set as modules for the
 root file system (the HDMI receiver's management driver
 `CONFIG_LT6911_MANAGE`, video capture and encoder, the panel, the Wi-Fi and
 Bluetooth stacks, netfilter, WireGuard and others). `build-kernel.sh` builds
-them, `build-modules.sh` adds the Wi-Fi driver, and `build-packages.sh` includes them in the kernel package.
+them, `build-modules.sh` adds the Wi-Fi driver and makes the ID of the set (see [update.md](update.md)), and `build-packages.sh` includes them in the kernel package.
 
 The kernel targets the Cortex-A53 r0p4. With 4 KiB pages, 39-bit virtual
 addresses use three page-table levels. The kernel retains the workaround for

@@ -85,7 +85,7 @@ for = ["image"]
 # The images of the kernel and dtb partitions.
 [fit]
 run = "bash soc/ax630c/build-fit.sh {out} $(bash soc/ax630c/signing-key.sh)"
-needs = ["initramfs", "linux", "uboot"]
+needs = ["initramfs", "linux", "modules", "uboot"]
 files = [
     "soc/ax630c/build-fit.sh", "soc/ax630c/boot.its", "soc/ax630c/signing-key.sh", "soc/ax630c/tools/axpack.py",
 ]

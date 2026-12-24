@@ -1,6 +1,6 @@
 #!/bin/bash
 # The images of the kernel and dtb partitions in OUT/fit, from the results in OUT: the kernel (build-kernel.sh), the
-# initramfs (bringup/initramfs.sh) and U-Boot's mkimage (build-uboot.sh).
+# initramfs (bringup/initramfs.sh), the modules (build-modules.sh) and U-Boot's mkimage (build-uboot.sh).
 # Usage: build-fit.sh OUT KEY
 #   KEY  RSA-2048 key for the image headers (the SDK's imgsign/private.pem)
 # Outputs: kernel.img, dtb.img, kernel.release and SHA256SUMS, and what the images hold, boot.fit and board.dtb.
@@ -12,7 +12,9 @@ out=$(realpath -e "$1") key=$(realpath -e "$2")
 fit=$out/fit
 rm -rf "$fit"
 mkdir "$fit"
-(cd "$out/initramfs" && "$out/kernel/build/scripts/gen_init_cpio" -t 0 list) > "$fit/initramfs.cpio"
+# With the name of the modules that belong to this kernel (build-modules.sh).
+(cd "$out/initramfs" && { cat list; echo "file /modules.id $out/modules/id 0644 0 0"; } |
+    "$out/kernel/build/scripts/gen_init_cpio" -t 0 -) > "$fit/initramfs.cpio"
 cp "$here/boot.its" "$fit/"
 ln -s ../kernel/Image "$fit/Image"
 (cd "$fit" && SOURCE_DATE_EPOCH=0 "$out/uboot/mkimage" -f boot.its boot.fit > /dev/null)

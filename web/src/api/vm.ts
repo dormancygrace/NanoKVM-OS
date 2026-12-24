@@ -362,9 +362,27 @@ export function disableSSH() {
   return http.post('/api/vm/ssh/disable');
 }
 
+// When the jiggler moves the mouse: after `interval` seconds without input, and
+// with `limited` only on these days (0 is Sunday) between two times ("HH:MM").
+export type JigglerSchedule = {
+  interval: number;
+  limited: boolean;
+  days: number[];
+  from: string;
+  to: string;
+};
+
 // get mouse jiggler
 export function getMouseJiggler() {
-  return http.get<{ enabled: boolean; mode: 'absolute' | 'relative' }>('/api/vm/mouse-jiggler');
+  return http.get<{
+    enabled: boolean;
+    mode: 'absolute' | 'relative';
+    schedule: JigglerSchedule;
+  }>('/api/vm/mouse-jiggler');
+}
+
+export function setMouseJigglerSchedule(schedule: JigglerSchedule) {
+  return http.post('/api/vm/mouse-jiggler/schedule', schedule);
 }
 
 // set mouse jiggler

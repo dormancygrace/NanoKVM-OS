@@ -273,6 +273,28 @@ std::string discovery_query(const std::string &name, std::uint16_t type)
 	return msg;
 }
 
+std::optional<std::pair<std::string, std::string>> dns_ptr_answer(std::string_view msg)
+{
+	std::size_t off = 4, next = 0;
+	std::uint16_t questions, answers;
+	if (msg.size() < 12 || !(msg[2] & 0x80) || !u16(msg, off, questions) || !u16(msg, off, answers)) return std::nullopt;
+	off = 12;
+	for (int q = 0; q < questions; q++) {
+		if (!skip_name(msg, off, next) || next + 4 > msg.size()) return std::nullopt;
+		off = next + 4;
+	}
+	for (int i = 0; i < answers; i++) {
+		std::string owner, name;
+		std::uint16_t type, cls, ttl_hi, ttl_lo, length;
+		if (!unpack_name(msg, off, owner, next) || !u16(msg, next, type) || !u16(msg, next, cls) || !u16(msg, next, ttl_hi) ||
+		    !u16(msg, next, ttl_lo) || !u16(msg, next, length) || next + length > msg.size())
+			return std::nullopt;
+		off = next + length;
+		if (type == type_ptr && unpack_name(msg, next, name, next)) return std::pair{go_to_lower(owner), name};
+	}
+	return std::nullopt;
+}
+
 void DiscoveryAnswers::add(std::string_view msg)
 {
 	std::size_t off = 0;

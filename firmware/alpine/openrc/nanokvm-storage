@@ -137,7 +137,9 @@ start() {
     # First: the board identity lives on /boot, the USB flags an older release
     # left there move from it (nanokvm-usb), and the data
     # steps below may give up.
-    mountpoint -q /boot || { check_boot; mount /boot; }
+    # dirsync: without it a file that replaced another by a rename stays the
+    # old one on the card for up to half a minute, with its clusters freed.
+    mountpoint -q /boot || { check_boot; mount -o dirsync /boot; }
     # A previous failed start may have installed the read-only placeholder.
     if grep -q '^nanokvm-data-unavailable /data tmpfs ' /proc/mounts; then
         umount /data || { eend 1 "Cannot release unavailable data placeholder"; return 1; }

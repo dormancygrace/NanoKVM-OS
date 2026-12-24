@@ -61,13 +61,21 @@ want=$(cut -d ' ' -f 1 "$payload/$name.sha256")
 # The card's own bytes, not the page cache.
 oncard() { dd if="$1" bs=64k iflag=direct 2>/dev/null | sha256sum | cut -d ' ' -f 1; }
 recorded() { [ -f "$1" ] && [ -f "$1.sha256" ] && [ "$(oncard "$1")" = "$(cat "$1.sha256")" ]; }
-record() { printf '%s\n' "$2" > "$1.sha256.new" && mv "$1.sha256.new" "$1.sha256"; }
+# Rename the synced file $1 over $2, on the card when this returns. The directory
+# entry of $2 changes only when the file itself is synced, and the old clusters
+# are freed when the old file is let go: it is held open until then.
+replace() {
+    exec 8< /dev/null
+    [ ! -e "$2" ] || exec 8< "$2"
+    mv "$1" "$2" && sync /boot "$2" && exec 8<&- && sync /boot
+}
+record() { printf '%s\n' "$2" > "$1.sha256.new" && sync "$1.sha256.new" && replace "$1.sha256.new" "$1.sha256"; }
 # Copy $1 to $2 through $2.new, checked on the card against hash $3. Every
 # step is chained: callers test the result, which turns set -e off inside.
 copy_checked() {
     # shellcheck disable=SC2015 # the cleanup runs when any step fails
     rm -f "$2.new" && cp "$1" "$2.new" && sync "$2.new" &&
-        [ "$(oncard "$2.new")" = "$3" ] && mv "$2.new" "$2" && record "$2" "$3" && sync /boot ||
+        [ "$(oncard "$2.new")" = "$3" ] && replace "$2.new" "$2" && record "$2" "$3" ||
         { rm -f "$2.new"; return 1; }
 }
 rm -f /boot/boot.new /boot/boot.new.compose.* /boot/boot.sd.new /boot/boot.prev.new /boot/*.sha256.new
@@ -97,11 +105,10 @@ if [ "$current" != "$want" ]; then
         echo 'The current boot.sd could not be kept as boot.prev; boot.sd is unchanged.' >&2
         exit 1
     fi
-    mv /boot/boot.new /boot/boot.sd
+    replace /boot/boot.new /boot/boot.sd
     # The record names what boot.sd should hold, before it is checked: a
     # damaged image never looks like one this device booted from.
     record /boot/boot.sd "$want"
-    sync /boot
     if [ "$(oncard /boot/boot.sd)" != "$want" ]; then
         if recorded /boot/boot.prev && copy_checked /boot/boot.prev /boot/boot.sd "$(cat /boot/boot.prev.sha256)"; then
             echo 'The installed boot image does not match the build; boot.sd is restored from boot.prev.' >&2
@@ -112,7 +119,6 @@ if [ "$current" != "$want" ]; then
     fi
 elif [ ! -f /boot/boot.sd.sha256 ] || [ "$(cat /boot/boot.sd.sha256)" != "$want" ]; then
     record /boot/boot.sd "$want"
-    sync /boot
 fi
 # The OLED boot logo U-Boot draws, for this board's panel (none for Alpha).
 # activate-bootloader installs it too, but a new card selects its board here,
@@ -122,12 +128,12 @@ fi
 logo=/usr/lib/nanokvm/bootloader/oled/$profile.bin
 if [ -f "$logo" ] && ! cmp -s "$logo" /boot/oled-logo.bin; then
     { cp "$logo" /boot/oled-logo.new && sync /boot/oled-logo.new &&
-        mv /boot/oled-logo.new /boot/oled-logo.bin && sync /boot; } ||
+        replace /boot/oled-logo.new /boot/oled-logo.bin; } ||
         { rm -f /boot/oled-logo.new; echo 'Could not install the OLED boot logo' >&2; }
 fi
 printf '%s\n' "$release" > /boot/kernel.release
 rm -f /etc/kvm/video-memory-mode /boot/video-memory-mode
-sync /boot
+sync /boot /boot/kernel.release
 mkdir -p /run
 printf '%s\n' 'Kernel updated; reboot to use the installed kernel.' > /run/reboot-required
 printf '%s\n' nanokvm-kernel >> /run/reboot-required.pkgs

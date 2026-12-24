@@ -10,6 +10,7 @@
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../.." && pwd)
+source "$repo/scripts/check.sh"
 server=$(realpath -e "${1:?provide the server output}")
 source=$repo/addons/rustdesk
 package=$repo/firmware/alpine/packages/nanokvm-rustdesk
@@ -24,8 +25,8 @@ cd "$source"
 cargo build --color never --locked --release --target "$target" > "$server/rustdesk.log" 2>&1 ||
     { tail -n 50 "$server/rustdesk.log" >&2; exit 1; }
 binary=$CARGO_TARGET_DIR/$target/release/nanokvm-rustdesk
-llvm-readelf -h "$binary" | grep -q 'Machine:.*AArch64'
-! llvm-readelf -l "$binary" | grep -q INTERP
+llvm-readelf -h "$binary" | check_present "$binary is not for AArch64" 'Machine:.*AArch64'
+llvm-readelf -l "$binary" | check_absent "$binary is not static" INTERP
 
 p=$server/rustdesk
 rm -rf "$p"

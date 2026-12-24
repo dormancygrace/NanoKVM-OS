@@ -12,6 +12,7 @@ set -eo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
 source "$here/../userspace-target.sh"
+source "$here/../../../scripts/check.sh"
 [ $# -eq 2 ] && [ -d "$1/usr/lib" ] && [ -n "$2" ] || { sed -n 2,10p "$0"; exit 2; }
 R=$(realpath -e "$1") T=$(realpath -m "$2")
 marker=.ax630c-initramfs
@@ -88,7 +89,7 @@ printf 'root:x:0:\ntty:x:5:\n' > "$T/group"
 } > "$T/list"
 # What nkos-migrate runs; the shell has the rest built in.
 for a in sh awk cat cmp cut dd gunzip head mkdir mount sed sha256sum sync tail tar tr umount; do
-    grep -q "^slink /bin/$a " "$T/list" || { echo "the static busybox has no $a" >&2; exit 1; }
+    check_present "the static busybox has no $a" "^slink /bin/$a " "$T/list"
 done
 [ "$(grep -c '^slink /bin/' "$T/list")" -gt 50 ] || { echo "busybox --list failed (needs qemu-aarch64 or binfmt)" >&2; exit 1; }
 echo "initramfs list: $(grep -c . "$T/list") entries"

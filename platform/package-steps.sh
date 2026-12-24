@@ -343,12 +343,9 @@ packages() (
     alpine_tree "$b"
     # abuild -d packages precompiled payloads without installing GCC.
     in_chroot "$b" /sbin/apk --no-cache add abuild coreutils musl-utils tar gzip xz zstd bash file binutils openssl libcurl libblkid
-    if grep -Eq '^P:(gcc|g\+\+|alpine-sdk)$' "$b/lib/apk/db/installed"; then
-        echo "Unexpected compiler in the package builder" >&2
-        exit 1
-    fi
+    check_absent 'Unexpected compiler in the package builder' -E '^P:(gcc|g\+\+|alpine-sdk)$' "$b/lib/apk/db/installed"
     mkdir -p "$b/build/src/scripts" "$b/build/src/firmware/alpine" "$b/root/.abuild"
-    cp "$repo/scripts/build-alpine-packages.sh" "$repo/scripts/check-ec-key.sh" "$b/build/src/scripts/"
+    cp "$repo"/scripts/{build-alpine-packages,check-ec-key,check}.sh "$b/build/src/scripts/"
     cp -r "$repo/firmware/alpine/packages" "$repo/firmware/alpine/release.env" "$b/build/src/firmware/alpine/"
     # A chip's own recipes, and its files over the shared ones.
     [ ! -d "$repo/soc/$soc/packages" ] || cp -r "$repo/soc/$soc/packages" "$b/build/src/firmware/alpine/"
@@ -477,15 +474,17 @@ rootfs() {
     [ -d "$r/lib/modules/$(cat "$r/usr/lib/nanokvm/boot/kernel.release")" ] || {
         echo "rootfs: boot.sd and modules differ" >&2; exit 1; }
     # One provider owns the OpenSSL command, configuration and both ABI3 libraries.
-    grep -qx 'P:nanokvm-openssl3' "$r/lib/apk/db/installed" &&
-        ! grep -qxE 'P:(openssl|openssl3|libcrypto3|libssl3)' "$r/lib/apk/db/installed" || {
-        echo "rootfs: OpenSSL is not exclusively nanokvm-openssl3's" >&2; exit 1; }
+    local db=$r/lib/apk/db/installed
+    check_present 'rootfs: nanokvm-openssl3 is not installed' -x 'P:nanokvm-openssl3' "$db"
+    check_absent "rootfs: Alpine's OpenSSL is installed" -xE 'P:(openssl|openssl3|libcrypto3|libssl3)' "$db"
     # nanokvm-musl replaces Alpine's musl; both installed would share the dynamic linker.
-    grep -qx 'P:nanokvm-musl' "$r/lib/apk/db/installed" && ! grep -qx 'P:musl' "$r/lib/apk/db/installed" &&
-        [ "$(readlink "$r/lib/libc.musl-riscv64.so.1")" = ld-musl-riscv64.so.1 ] || {
+    check_present 'rootfs: nanokvm-musl is not installed' -x 'P:nanokvm-musl' "$db"
+    check_absent "rootfs: Alpine's musl is installed" -x 'P:musl' "$db"
+    [ "$(readlink "$r/lib/libc.musl-riscv64.so.1")" = ld-musl-riscv64.so.1 ] || {
         echo "rootfs: the C library is not nanokvm-musl's" >&2; exit 1; }
     # nanokvm-zlib replaces Alpine's zlib; both installed would share libz.so.1.
-    ! grep -qx 'P:zlib' "$r/lib/apk/db/installed" && [ "$(readlink "$r/usr/lib/libz.so.1")" = libz.so.1.3.2.zlib-ng ] || {
+    check_absent "rootfs: Alpine's zlib is installed" -x 'P:zlib' "$db"
+    [ "$(readlink "$r/usr/lib/libz.so.1")" = libz.so.1.3.2.zlib-ng ] || {
         echo "rootfs: libz.so.1 is not nanokvm-zlib's" >&2; exit 1; }
     # Every trusted key belongs to a package (nanokvm-keys, alpine-keys), so
     # that updates can add and remove keys; this also catches an .apk-new.

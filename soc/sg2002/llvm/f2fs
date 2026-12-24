@@ -12,5 +12,5 @@ make -j2 -C lib
 make -j2 -C fsck LDFLAGS="-all-static -Wl,-Map,$B/fsck.map"
 llvm-strip fsck/fsck.f2fs -o "$B/fsck.f2fs"
 llvm-readelf -l -d "$B/fsck.f2fs" >"$B/fsck-elf.txt"
-if grep -Eq 'INTERP|NEEDED' "$B/fsck-elf.txt";then exit 1;fi
+check_absent 'fsck.f2fs is not static' -E 'INTERP|NEEDED' "$B/fsck-elf.txt"
 qemu-riscv64 -cpu thead-c906,zfa=false "$B/fsck.f2fs" -V

@@ -12,6 +12,6 @@ bbmake oldconfig </dev/null
 bbmake busybox busybox.links
 sed 's|.*/||' busybox.links | LC_ALL=C sort -u >"$B/applets"
 llvm-readelf -l -d busybox > "$B/bb-elf.txt"
-if grep -Eq 'INTERP|NEEDED' "$B/bb-elf.txt";then exit 1;fi
+check_absent 'BusyBox is not static' -E 'INTERP|NEEDED' "$B/bb-elf.txt"
 qemu-riscv64 -cpu thead-c906,zfa=false ./busybox sh -c 'x=41; test $((x+1)) = 42 && echo "ash passed"'
 wc -l "$B/applets"

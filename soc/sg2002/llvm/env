@@ -3,6 +3,7 @@ set -euo pipefail
 D=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 W=$(realpath "$D/../../..")
 source "$W/platform/llvm/release"
+source "$W/scripts/check.sh"
 B=$(realpath -m "${NK_OUT:?Set NK_OUT to a new output directory}")
 DL=$(realpath "${NK_DOWNLOADS:?Set NK_DOWNLOADS to the archive cache}")
 dl=$(realpath "${NK_GIT_DOWNLOADS:?Set NK_GIT_DOWNLOADS to the verified platform downloads}")

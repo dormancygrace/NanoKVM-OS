@@ -17,6 +17,9 @@ on:
       - .github/workflows/zerotier.yml
       - .github/actions/llvm-sdk/**
       - .github/actions/llvm-fetch/**
+      - .github/actions/components/**
+      - .github/actions/firmware-runner/**
+      - scripts/components.py
       # The compiler's inputs: the job below decides whether they change ZeroTier's compiler.
       - soc/*/components.toml
       - soc/*/addon_tools.py
@@ -28,6 +31,8 @@ on:
       - soc/sg2002/musl/**
       - platform/llvm/**
       - platform/musl/**
+      - platform/sources.lock
+      - firmware/alpine/packages/nanokvm-musl/*.symbols
       - scripts/addon_llvm.py
       - firmware/alpine/packages/nanokvm-zerotier/**
       - soc/sg2002/modules/hwcrypto/hwcrypto.h
@@ -38,6 +43,7 @@ on:
       - soc/sg2002/cpu-profile.json
       - scripts/addon_packages.py
       - scripts/pages_store.py
+      - scripts/check.sh
       - scripts/next-addon-revision.py
 
 permissions:
@@ -83,10 +89,11 @@ jobs:
           fingerprint() (
             cd "$1"
             chip=$2
+            git ls-files -s .github/actions/llvm-fetch .github/actions/components .github/actions/firmware-runner scripts/components.py
             # The compiler and the target libraries. A base without the table counts as changed.
             NK_OUT=$RUNNER_TEMP/sdk python3 scripts/components.py "soc/$chip/components.toml" keys --relative sdk || echo none
             git ls-files -s firmware/alpine/packages/nanokvm-zerotier scripts/build-zerotier-addon.py \
-              scripts/addon_packages.py scripts/pages_store.py \
+              scripts/addon_packages.py scripts/pages_store.py scripts/check.sh \
               scripts/next-addon-revision.py pgo/profile_fit.py .github/workflows/zerotier.yml \
               .github/actions/llvm-sdk "soc/$chip/addon_tools.py" scripts/addon_llvm.py
             case $chip in
@@ -193,6 +200,8 @@ jobs:
         run: |
           a=$RUNNER_TEMP/addon
           t=$RUNNER_TEMP/check
+          set -o pipefail
+          . scripts/check.sh
           recipe=firmware/alpine/packages/nanokvm-zerotier
           patches=$(cd "$recipe" && ls -- *.patch)
           case $CHIP in
@@ -205,35 +214,32 @@ jobs:
               # These cores have no AES and SHA instructions, but the CPU model has.
               code=$(mktemp)
               "$LLVM_ROOT/bin/llvm-objdump" -d --no-show-raw-insn --mattr=+aes,+sha2 "$t/zerotier-selftest" > "$code"
-              if grep -E '\s(aes(e|d|mc|imc)|sha(1|256)[a-z0-9]+|pmull2?\s.*\.1q)\b' "$code"; then
-                echo 'AES or SHA instructions' >&2; exit 1
-              fi ;;
+              check_absent 'AES or SHA instructions' -E '\s(aes(e|d|mc|imc)|sha(1|256)[a-z0-9]+|pmull2?\s.*\.1q)\b' "$code" ;;
           esac
           # shellcheck disable=SC2086 # one argument per patch
           PATCH_SHA512=$(cd "$recipe" && sha512sum -- $patches)
           export PATCH_SHA512
           docker run --rm -v "$a:$a" -v "$t:$t:ro" -v "$PWD/scripts:/scripts:ro" -e VERSION -e REVISION -e SOURCE_URL -e PATCH_SHA512 \
             -e ARCH -e APK_ARCH -e CPU -e MACHINE -e CHIP alpine:3.25 sh -euc '
+            set -o pipefail
+            . /scripts/check.sh
             apk add --no-cache alpine-keys file python3 "qemu-$APK_ARCH" > /dev/null
             name=nanokvm-zerotier-$VERSION-r$REVISION.apk
             apk=$1/$name
             apk adbdump "$apk" > /tmp/dump
             (cd /scripts && python3 -c "import addon_packages, sys; addon_packages.metadata(open(\"/tmp/dump\").read(), *sys.argv[1:])" "$name" "$ARCH")
-            grep -qE "^  license: MPL-2.0( AND .*)?$" /tmp/dump
-            if grep -E "^ +(user|group): " /tmp/dump | grep -vqE ": root$"; then
-              echo "files not owned by root:root" >&2; exit 1
-            fi
+            check_present "another license than MPL-2.0" -E "^  license: MPL-2.0( AND .*)?$" /tmp/dump
+            awk "/^ +(user|group): / && \$2 != \"root\"" /tmp/dump > /tmp/owners
+            check_absent "files not owned by root:root" . /tmp/owners
             d=$(mktemp -d)
             apk extract --allow-untrusted --destination "$d" "$apk"
-            file "$d/usr/sbin/zerotier-one" | grep -q "$MACHINE.*interpreter /lib/ld-musl-$APK_ARCH.so.1"
+            file "$d/usr/sbin/zerotier-one" | check_present "not a $MACHINE program for musl" "$MACHINE.*interpreter /lib/ld-musl-$APK_ARCH.so.1"
             [ "$(readlink "$d/usr/sbin/zerotier-cli")" = zerotier-one ]
             test -x "$d/etc/init.d/zerotier-one"
             test -s "$d/usr/share/licenses/nanokvm-zerotier/LICENSE-MPL.txt"
             [ "$CHIP" != sg2002 ] || test -s "$d/usr/share/licenses/nanokvm-zerotier/ghash-c906.LICENSE"
-            grep -q "Permission is hereby granted" "$d/usr/share/licenses/nanokvm-zerotier/cpp-httplib.LICENSE"
-            if grep -q EmbeddedNetworkController "$d/usr/sbin/zerotier-one"; then
-              echo "the non-free controller is built in" >&2; exit 1
-            fi
+            check_present "the license of cpp-httplib is missing" "Permission is hereby granted" "$d/usr/share/licenses/nanokvm-zerotier/cpp-httplib.LICENSE"
+            check_absent "the non-free controller is built in" -a EmbeddedNetworkController "$d/usr/sbin/zerotier-one"
             python3 - "$d/usr/share/nanokvm-zerotier/source.json" <<"PY"
           import json, os, sys
           record = json.load(open(sys.argv[1]))
@@ -252,7 +258,7 @@ jobs:
               --repositories-file /etc/apk/repositories --no-cache add musl > /dev/null
             run() { "qemu-$APK_ARCH" -cpu "$CPU" -L "$rv" "$@"; }
             [ "$(run "$d/usr/sbin/zerotier-one" -v 2>/dev/null)" = "$VERSION" ]
-            run "$d/usr/sbin/zerotier-one" -h 2>/dev/null | grep -q "Mozilla Public License"
+            run "$d/usr/sbin/zerotier-one" -h 2>/dev/null | check_present "the program does not name its license" "Mozilla Public License"
             # Nonzero when a test fails. Its socket tests use 127.0.0.1 only.
             run "$2/zerotier-selftest" 2>/dev/null
             echo "package checked"' sh "$a" "$t"

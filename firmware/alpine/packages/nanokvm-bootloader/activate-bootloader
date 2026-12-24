@@ -14,12 +14,14 @@
 set -eu
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin
 payload=/usr/lib/nanokvm/bootloader/fip.bin
-optout=/etc/nkos/bootloader-update.disabled
 [ -s "$payload" ] || { echo 'Bootloader payload is missing' >&2; exit 1; }
-if [ -e "$optout" ]; then
-    echo "Bootloader update skipped: $optout exists."
-    exit 0
-fi
+# This package may come before the settings directory moves from its former name.
+for optout in /etc/nkos/bootloader-update.disabled /etc/kvm/bootloader-update.disabled; do
+    if [ -e "$optout" ]; then
+        echo "Bootloader update skipped: $optout exists."
+        exit 0
+    fi
+done
 # Serialize with kernel activation and the video memory selection.
 mkdir -p /run
 exec 9>/run/nanokvm-boot.lock

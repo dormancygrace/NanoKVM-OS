@@ -498,8 +498,9 @@ std::optional<std::string> store_name(std::int64_t format, const std::string &p)
 		if (p == "boot/wifi.ssid" || p == "boot/wifi.pass") return p.substr(5);
 		return copied(p) ? "system/" + p : "";
 	}
-	if (!p.starts_with("etc/nkos/") || p[9] == '.') return std::nullopt;
+	if (!p.starts_with("etc/nkos/")) return std::nullopt;
 	std::string name = p.substr(9);
+	if (no_setting(name)) return std::nullopt;
 	if (name.starts_with("system/") && !copied(name.substr(7))) return std::nullopt;
 	return name;
 }

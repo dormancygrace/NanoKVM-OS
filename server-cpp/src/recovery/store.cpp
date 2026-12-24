@@ -270,8 +270,8 @@ std::vector<std::string> Engine::settings(Error &error) const
 	stdfs::recursive_directory_iterator it(dir, ec), end;
 	for (; !ec && it != end; it.increment(ec)) {
 		std::string name = it->path().string().substr(dir.size() + 1);
-		// The secrets of the running server, and files being written.
-		if (name[0] == '.' || it->path().filename().string().starts_with(".nkos-recovery-")) continue;
+		// Files being written are none either.
+		if (no_setting(name) || it->path().filename().string().starts_with(".nkos-recovery-")) continue;
 		if (!it->is_symlink(ec) && it->is_directory(ec)) continue;
 		names.push_back(name);
 	}

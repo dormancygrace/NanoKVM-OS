@@ -18,6 +18,9 @@ inline const std::string root_password_file = "system/etc/shadow";
 // The largest file the directory carries over by itself; an archive takes less (max_file).
 inline constexpr std::size_t any_file = 64 << 20;
 
+// The secrets of the running server, and the sign-ins they are good for: neither is backed up, and both end with a reset
+// or a restore.
+inline bool no_setting(const std::string &name) { return name.starts_with(".") || name == "sign-ins.json"; }
 // Whether the path outside the directory has a copy in it.
 bool copied(const std::string &path);
 // Traces of use outside the settings, which a reset deletes.

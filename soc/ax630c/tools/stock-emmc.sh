@@ -11,6 +11,13 @@ stock_system() {
     [[ -x /etc/init.d/S99checkboot && -d /etc/kvm && -d /kvmapp/server ]] || fail "Factory system required."
     [[ -d /run/systemd/system ]] || fail "Factory systemd required."
 }
+# The first file with data in /data below $1, or its image. Fails when it
+# cannot look everywhere. The stock system keeps its own mark in /data.
+user_files() {
+    [[ ! -s $1/exfat.img ]] || { echo /exfat.img; return; }
+    [[ -e $1/data || -L $1/data ]] || return 0
+    find "$1/data/" -type f -size +0 ! -path "$1/data/.testfile" -print -quit
+}
 slot_a() {
     local reg
     reg=$(devmem 0x02390024 32)

@@ -158,7 +158,67 @@ def cut_power(cuts):
     return outcomes
 
 
+def stage(t, command):
+    env = {**os.environ, 'NKOS_DEV': f'{t}/p', 'NKOS_ROOT': str(t)}
+    done = subprocess.run([sys.executable, '-B', HERE / 'tools/migrate-stage.py', command], env=env,
+                          stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    return done.returncode, done.stdout + done.stderr
+
+
+def cancel():
+    """Only what the installer made is removed, wherever it was interrupted."""
+    logo, plan = b'BM stock logo'.ljust(6 * MIB, b'.'), b'NKOS-PRO-MIGRATION 1\n'.ljust(6 * MIB, b'.')
+    cleared = bytes(128 * 1024 + 5 * MIB)
+    for name, content, files, link, gone in (
+            ('untouched', logo, None, None, False), ('a directory of someone else', logo, ['mine'], None, False),
+            ('made the directory', logo, [], None, True), ('marked it', logo, [], 'NKOS-PRO-MIGRATION 1', True),
+            ('wrote a part and a plan', plan, ['part0.0'], 'NKOS-PRO-MIGRATION 1', True),
+            ('only a plan is left', plan, None, None, True), ('a plan, and a directory of someone else', plan, ['mine'], None, False)):
+        with tempfile.TemporaryDirectory(prefix='nkos-migration.') as t:
+            t, top = Path(t), Path(t) / 'nkos-migration'
+            (t / 'p9').write_bytes(content)
+            if files is not None:
+                top.mkdir(mode=0o700)
+                for file in files:
+                    (top / file).write_text('data')
+                if link:
+                    (top / 'owner').symlink_to(link)
+            ours = content == plan or gone
+            assert stage(t, 'prepared') == (0, 'yes\n' if ours else ''), name
+            status, message = stage(t, 'clear')
+            assert status == 0, f'{name}: {message}'
+            assert (t / 'p9').read_bytes() == (cleared + plan[len(cleared):] if content == plan else logo), name
+            assert top.exists() == (files is not None and not gone), name
+            if top.exists():
+                assert (top / 'mine').read_text() == 'data'
+                assert 'Move it away' in stage(t, 'settings')[1], f'{name}: a new migration took the directory'
+
+
+def data_check():
+    """tools/stock-emmc.sh finds every file in /data, or fails."""
+    with tempfile.TemporaryDirectory(prefix='nkos-migration.') as t:
+        os.chmod(t, 0o755)
+        (Path(t) / 'stock-emmc.sh').write_bytes((HERE / 'tools/stock-emmc.sh').read_bytes())
+        for number, (path, size, mode, found, good) in enumerate((
+                (None, 0, 0, '', True), ('data/.testfile', 1, 0o755, '', True), ('data/empty', 0, 0o755, '', True),
+                ('data/a/.testfile', 1, 0o755, '/data/a/.testfile', True), ('data/a b', 1, 0o755, '/data/a b', True),
+                ('exfat.img', 1, 0o755, '/exfat.img', True), ('data/closed/file', 1, 0o700, '', False))):
+            root = Path(t) / str(number)
+            root.mkdir()
+            if path:
+                (root / path).parent.mkdir(parents=True, exist_ok=True)
+                (root / path).write_bytes(bytes(size))
+                (root / path).parent.chmod(mode)
+            # Not as root, who can read everything.
+            done = subprocess.run(['setpriv', '--reuid=65534', '--regid=65534', '--clear-groups', 'bash', '-c',
+                                   '. "$1/stock-emmc.sh"; user_files "$2"', '-', t, root], text=True,
+                                  stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+            assert (done.stdout.strip().replace(str(root), ''), done.returncode == 0) == (found, good), (path, done)
+
+
 def main():
+    cancel()
+    data_check()
     with tempfile.TemporaryDirectory(prefix='nkos-migration.') as t:
         device = Device(Path(t))
         assert device.boots() == 'stock'

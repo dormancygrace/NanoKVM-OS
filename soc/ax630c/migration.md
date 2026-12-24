@@ -27,7 +27,7 @@ If the device already has the slot B installation, its settings are carried over
 
 - A NanoKVM Pro on the stock system in slot A with the stock partition layout.
 - About 1.5 GiB free on `/`, besides the package itself.
-- An empty `/data`. Over SSH, `--erase-data` confirms that its files can go.
+- An empty `/data` that can be read completely. Over SSH, `--erase-data` confirms that its files can go.
 - Stable power and wired Ethernet.
 
 The package refuses anything else before it writes.

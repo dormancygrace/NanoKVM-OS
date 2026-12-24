@@ -30,6 +30,9 @@ partition 9 logo_b 24064
 # starts only with it. The set and clear aliases touch no other bit.
 request() { devmem "$1" 32 0x2000000; }
 cancel() {
+    local found
+    found=$(stage prepared) || exit 1
+    [[ -n $found ]] || return 0
     request 0x0239002c
     stage clear
     /etc/init.d/S99checkboot systemA
@@ -43,14 +46,14 @@ temp=$(mktemp -d /run/nkos-migrate.XXXXXX)
 prepared=
 cleanup() {
     rm -rf "$temp"
-    [[ -z $prepared ]] || cancel || echo "Run --cancel before you restart the device." >&2
+    [[ -z $prepared ]] || (cancel) || echo "Run --cancel before you restart the device." >&2
 }
 trap cleanup EXIT
 slot_a
 # The new system takes the whole partition: only an empty /data passes unasked.
 if [[ $erase != --erase-data ]]; then
-    used=$([[ ! -s /exfat.img ]] || echo /exfat.img
-        find /data/ -type f -size +0 ! -name .testfile -print -quit 2> /dev/null || true)
+    used=$(user_files '') || [[ -n $used ]] ||
+        fail "Cannot read all of /data, which the migration erases. Run migrate.sh with --erase-data if nothing in it is needed."
     [[ -z $used ]] || fail "The migration erases all files, among them ${used%%$'\n'*}. Copy what you need and delete the images, or run migrate.sh with --erase-data."
 fi
 need=$(awk '{ kib += $2 / 1024 } END { printf "%d", kib + 65536 }' ROOTPART)

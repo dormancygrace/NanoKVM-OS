@@ -7,6 +7,7 @@ transaction in logo_b that bringup/nkos-migrate carries out.
   migrate-stage.py stage               write everything; the state stays empty
   migrate-stage.py arm                 let slot B start the migration
   migrate-stage.py status              what became of the last one
+  migrate-stage.py prepared            print "yes" if there is something to clear
   migrate-stage.py clear               forget it and remove its files
 """
 import errno
@@ -17,7 +18,6 @@ import mmap
 import os
 from pathlib import Path
 import re
-import shutil
 import struct
 import subprocess
 import sys
@@ -27,6 +27,8 @@ ROOT = Path(os.environ.get('NKOS_ROOT', '/'))
 DEV = os.environ.get('NKOS_DEV', '/dev/mmcblk0p')
 HERE = Path(__file__).resolve().parent
 STAGE = ROOT / 'nkos-migration'
+# In STAGE: a symlink, because a power cut leaves all of it or nothing.
+OWNER, MAGIC = STAGE / 'owner', 'NKOS-PRO-MIGRATION 1'
 BLOCK = 4096
 CHUNK = 16 << 20
 # The layout of logo_b, as in bringup/nkos-migrate.
@@ -253,7 +255,6 @@ def place(source, size, limit):
     """Copy source into files whose blocks all lie behind limit, the part of
     the partition that the migration writes. Space in front of it is held until
     the copy is complete, so the file system has to look further back."""
-    STAGE.mkdir(mode=0o700)
     held, runs, done = [], [], 0
     with open(source, 'rb') as data:
         while done < size:
@@ -322,24 +323,63 @@ def set_state(value):
     need(read(STATE_AT, 512) == data, 'The migration record does not read back.')
 
 
+def planned():
+    """Whether logo_b holds our transaction, a half written one included, and
+    not the stock logo."""
+    return read(0, 512).startswith(MAGIC.encode() + b'\n')
+
+
+def staged():
+    """Whether STAGE is ours. An empty one is what a power cut leaves."""
+    if STAGE.is_symlink() or not STAGE.is_dir():
+        return False
+    if OWNER.is_symlink():
+        return os.readlink(OWNER) == MAGIC
+    stat = STAGE.stat()
+    return not os.listdir(STAGE) and (stat.st_uid, stat.st_mode & 0o7777) == (0, 0o700)
+
+
+def usable():
+    need(staged() or not os.path.lexists(STAGE), f'/{STAGE.name} is not from this installer. Move it away.')
+
+
 def clear():
-    write(0, bytes(SETTINGS_AT + SETTINGS_MAX))
-    if STAGE.is_dir() and not STAGE.is_symlink():
-        shutil.rmtree(STAGE)
+    if planned():
+        # The first line goes last: until then this can run again.
+        write(512, bytes(SETTINGS_AT + SETTINGS_MAX - 512))
+        write(0, bytes(512))
+    if staged():
+        for part in STAGE.glob('part*'):
+            part.unlink()
+        for other in set(os.listdir(STAGE)) - {OWNER.name}:
+            raise Stop(f'/{STAGE.name}/{other} is not from this installer. Move it away.')
+        OWNER.unlink(missing_ok=True)
+        STAGE.rmdir()
+
+
+def begin():
+    """Mark the directory and logo_b as ours before anything else goes there."""
+    usable()
+    clear()
+    STAGE.mkdir(mode=0o700)
+    OWNER.symlink_to(MAGIC)
+    os.sync()
+    write(0, MAGIC.encode() + b'\n' + bytes(511 - len(MAGIC)))
+    write(512, bytes(SETTINGS_AT + SETTINGS_MAX - 512))
 
 
 def stage():
     parts = package()
     (size, digest), (packed, packed_digest) = parts['root.img'], parts['root.img.gz']
     settings = collect().archive()
-    clear()
+    begin()
     runs = place(HERE / 'root.img.gz', packed, size)
     copy, left = hashlib.sha256(), packed
     for data in direct(DEV + '17', runs):
         copy.update(data[:left])
         left -= min(left, len(data))
     need(not left and copy.hexdigest() == packed_digest, 'The staged system does not read back.')
-    lines = ['NKOS-PRO-MIGRATION 1', f'carrier {size} {digest}', f'payload {packed} {packed_digest}',
+    lines = [MAGIC, f'carrier {size} {digest}', f'payload {packed} {packed_digest}',
              f'settings {len(settings)} {sha256(settings)}',
              *(f'extent {start // BLOCK} {length // BLOCK}' for start, length in runs)]
     plan = ('\n'.join(lines) + '\n').encode()
@@ -360,6 +400,7 @@ def arm():
 def main():
     command = sys.argv[1] if len(sys.argv) == 2 else ''
     if command == 'settings':
+        usable()
         state = collect()
         state.archive()
         print('\n'.join(state.notes) or 'All settings are carried over.')
@@ -371,6 +412,9 @@ def main():
             print('A migration was prepared but did not start. Run --install again, or --cancel.')
         else:
             print('No migration is prepared.')
+    elif command == 'prepared':
+        if planned() or staged():
+            print('yes')
     elif command in ('stage', 'arm', 'clear'):
         {'stage': stage, 'arm': arm, 'clear': clear}[command]()
     else:

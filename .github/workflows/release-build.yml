@@ -135,7 +135,9 @@ jobs:
           table: soc/sg2002/components.toml
           for: payloads
           output: ${{ runner.temp }}/llvm/os
-          run: bash soc/sg2002/llvm/build --payloads
+          run: |
+            bash soc/sg2002/llvm/build --payloads
+            cat "$NK_OUT/boardbuild/images/SHA256SUMS"
 
       - name: Upload hashes
         if: steps.inputs.outputs.changed == 'true'

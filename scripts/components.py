@@ -271,7 +271,8 @@ class Build:
         shutil.rmtree(partial, ignore_errors=True)
         partial.mkdir(parents=True)
         if self.table.skeleton:
-            subprocess.run([*self.table.skeleton.split(), str(partial)], cwd=REPO, check=True)
+            # Standard output is for the answer of plan and keys.
+            subprocess.run([*self.table.skeleton.split(), str(partial)], cwd=REPO, check=True, stdout=sys.stderr)
         partial.rename(base)
 
     def restore(self, name):

@@ -23,6 +23,7 @@ on:
       - platform/llvm/**
       - platform/musl/**
       - scripts/addon_llvm.py
+      - soc/sg2002/addon_tools.py
       - addons/rustdesk/**
       - firmware/alpine/packages/nanokvm-rustdesk/**
       - scripts/addon_packages.py
@@ -62,7 +63,7 @@ jobs:
             # A base without the table counts as changed.
             NK_OUT=/sdk python3 scripts/components.py soc/sg2002/components.toml keys --relative sdk || echo none
             git ls-files -s .github/workflows/rustdesk.yml .github/actions/llvm-sdk soc/sg2002/llvm/nanokvm_llvm.py \
-              scripts/addon_llvm.py addons/rustdesk firmware/alpine/packages/nanokvm-rustdesk scripts/addon_packages.py \
+              soc/sg2002/addon_tools.py scripts/addon_llvm.py addons/rustdesk firmware/alpine/packages/nanokvm-rustdesk scripts/addon_packages.py \
               scripts/pages_store.py scripts/build-rustdesk-addon.py scripts/next-addon-revision.py \
               scripts/rust_profile_rename.py tests/test-rust-profile-rename.py
           )

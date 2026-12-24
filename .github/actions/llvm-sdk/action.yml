@@ -1,24 +1,39 @@
 name: LLVM SDK for the add-ons
 description: >
-  The pinned C906 compiler and the sdk component of the firmware (the musl
+  The pinned compiler and the sdk component of a chip's firmware (the musl
   sysroot, compiler-rt and libc++), for scripts/addon_llvm.py: sets LLVM_ROOT,
   C906_ROOT and NANOKVM_LLVM_SDK.
+inputs:
+  chip:
+    description: the directory of the chip in soc/
+    default: sg2002
 runs:
   using: composite
   steps:
     - uses: ./.github/actions/components
       with:
-        table: soc/sg2002/components.toml
+        table: soc/${{ inputs.chip }}/components.toml
         for: sdk
         # The firmware's output directory, so both share the component.
-        output: ${{ runner.temp }}/llvm/os
-        run: bash soc/sg2002/llvm/sdk
+        output: ${{ runner.temp }}/${{ inputs.chip == 'sg2002' && 'llvm/os' || 'pro' }}
+        run: python3 scripts/components.py "soc/$CHIP/components.toml" build --for sdk "$NK_OUT"
         compiler: 'true'
         tools: 'true'
+      env:
+        CHIP: ${{ inputs.chip }}
     - name: Verify the SDK
       shell: bash
+      env:
+        CHIP: ${{ inputs.chip }}
       run: |
-        test -f "$NK_OUT/sysroot/usr/lib/libclang_rt.builtins.a"
-        test -f "$NK_OUT/sysroot/usr/include/c++/v1/__config_site"
-        test -f "$NK_OUT/res/include/riscv_vector.h"
+        case $CHIP in
+          sg2002)
+            test -f "$NK_OUT/sysroot/usr/lib/libclang_rt.builtins.a"
+            test -f "$NK_OUT/sysroot/usr/include/c++/v1/__config_site"
+            test -f "$NK_OUT/res/include/riscv_vector.h" ;;
+          ax630c)
+            test -x "$NK_OUT/server/sdk/cxx"
+            test -f "$NK_OUT/server/sysroot/usr/lib/libc++.a" ;;
+          *) echo "Unknown chip $CHIP" >&2; exit 1 ;;
+        esac
         echo "NANOKVM_LLVM_SDK=$NK_OUT" >> "$GITHUB_ENV"

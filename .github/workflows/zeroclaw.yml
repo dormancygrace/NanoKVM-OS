@@ -18,7 +18,13 @@ on:
       - .github/actions/llvm-sdk/**
       - .github/actions/llvm-fetch/**
       # The compiler's inputs: the job below decides whether they change ZeroClaw's linker and C compiler.
-      - soc/sg2002/components.toml
+      - soc/*/components.toml
+      - soc/*/addon_tools.py
+      - soc/ax630c/build-sdk.sh
+      - soc/ax630c/build-sysroot.sh
+      - soc/ax630c/userspace-target.sh
+      - soc/ax630c/alpine.sh
+      - soc/ax630c/rust-flags
       - soc/sg2002/llvm/**
       - soc/sg2002/musl/**
       - platform/llvm/**
@@ -45,19 +51,26 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # The paths above start the workflow; this decides whether ZeroClaw itself changes. It is built from its recipe
-  # with RustDesk's Rust toolchain, code generation and release profile, the LLVM build's Clang and libraries (the sdk component of
-  # soc/sg2002/components.toml) to link with and the
-  # 'openssl' compiler flags of the CPU profile for its C code: the build runs only when those, the setup action,
-  # the recipe, the build and staging scripts or this workflow differ from the base branch. Another field of the
-  # CPU profile does not rebuild it.
-  changes:
+  # The paths above start the workflow; this decides for which chips ZeroClaw itself changes. It is built from its
+  # recipe with RustDesk's Rust toolchain and release profile, the chip's code generation, and the Clang and libraries
+  # of its firmware (the sdk component of soc/*/components.toml) to link with and for its C code: the build runs only
+  # when those, the setup action, the recipe, the build and staging scripts or this workflow differ from the base
+  # branch. Another field of the SG2002's CPU profile does not rebuild it.
+  plan:
     name: ZeroClaw inputs changed
-    if: github.event_name == 'pull_request'
     runs-on: ubuntu-26.04
     outputs:
-      build: ${{ steps.compare.outputs.build }}
+      chips: ${{ steps.compare.outputs.chips }}
+      version: ${{ steps.version.outputs.version }}
+      revision: ${{ steps.version.outputs.revision }}
+      tag: ${{ steps.version.outputs.tag }}
+      url: ${{ steps.version.outputs.url }}
     steps:
+      - name: Validate the branch
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          [ "$GITHUB_REF" = refs/heads/main ] || { echo 'Run the add-on release from main' >&2; exit 1; }
+
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
@@ -66,63 +79,41 @@ jobs:
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
         run: |
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+            echo 'chips=["sg2002","ax630c"]' >> "$GITHUB_OUTPUT"
+            exit
+          fi
           fingerprint() (
             cd "$1"
-            python3 scripts/nanokvm_cpu_profile.py openssl
+            chip=$2
             # The compiler and the target libraries. A base without the table counts as changed.
-            NK_OUT=/sdk python3 scripts/components.py soc/sg2002/components.toml keys --relative sdk || echo none
+            NK_OUT=$RUNNER_TEMP/sdk python3 scripts/components.py "soc/$chip/components.toml" keys --relative sdk || echo none
             # RustDesk's release profile, not its package version.
             python3 -c 'import json, tomllib; print(json.dumps(tomllib.load(open("addons/rustdesk/Cargo.toml", "rb"))["profile"]["release"], sort_keys=True))'
             git ls-files -s firmware/alpine/packages/nanokvm-zeroclaw scripts/build-zeroclaw-addon.py scripts/rust_profile_rename.py \
-              addons/rustdesk/rust-toolchain.toml addons/rustdesk/.cargo/config.toml \
-              scripts/nanokvm_cpu_profile.py scripts/addon_packages.py scripts/pages_store.py \
-              scripts/next-addon-revision.py .github/workflows/zeroclaw.yml .github/actions/llvm-sdk soc/sg2002/llvm/nanokvm_llvm.py \
+              addons/rustdesk/rust-toolchain.toml scripts/addon_packages.py scripts/pages_store.py \
+              scripts/next-addon-revision.py .github/workflows/zeroclaw.yml .github/actions/llvm-sdk "soc/$chip/addon_tools.py" \
               scripts/addon_llvm.py
+            case $chip in
+              sg2002)
+                python3 scripts/nanokvm_cpu_profile.py openssl
+                git ls-files -s scripts/nanokvm_cpu_profile.py soc/sg2002/llvm/nanokvm_llvm.py addons/rustdesk/.cargo/config.toml ;;
+              ax630c)
+                git ls-files -s soc/ax630c/userspace-target.sh soc/ax630c/rust-flags ;;
+            esac
           )
           git worktree add -q --detach "$RUNNER_TEMP/base" "$BASE"
-          fingerprint "$GITHUB_WORKSPACE" head > "$RUNNER_TEMP/head.inputs"
-          fingerprint "$RUNNER_TEMP/base" base > "$RUNNER_TEMP/base.inputs"
-          read -r head _ < <(sha256sum "$RUNNER_TEMP/head.inputs")
-          read -r base _ < <(sha256sum "$RUNNER_TEMP/base.inputs")
-          if [ "$head" = "$base" ]; then build=false; else build=true; fi
-          echo "inputs: base $base, pull request $head; build=$build" | tee -a "$GITHUB_STEP_SUMMARY"
-          echo "build=$build" >> "$GITHUB_OUTPUT"
+          chips=
+          for chip in sg2002 ax630c; do
+            read -r head _ < <(fingerprint "$GITHUB_WORKSPACE" "$chip" | sha256sum)
+            read -r base _ < <(fingerprint "$RUNNER_TEMP/base" "$chip" | sha256sum)
+            [ "$head" = "$base" ] || chips+=${chips:+,}\"$chip\"
+            echo "$chip: base $base, pull request $head" | tee -a "$GITHUB_STEP_SUMMARY"
+          done
+          echo "build: [$chips]" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "chips=[$chips]" >> "$GITHUB_OUTPUT"
 
-  build:
-    name: Build and check
-    needs: changes
-    # A dispatch always builds; a pull request only when ZeroClaw's inputs change.
-    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.build == 'true') }}
-    runs-on: ubuntu-26.04
-    timeout-minutes: 240
-    outputs:
-      version: ${{ steps.version.outputs.version }}
-      revision: ${{ steps.version.outputs.revision }}
-      tag: ${{ steps.version.outputs.tag }}
-    steps:
-      - name: Validate the branch
-        if: github.event_name == 'workflow_dispatch'
-        run: |
-          [ "$GITHUB_REF" = refs/heads/main ] || { echo 'Run the add-on release from main' >&2; exit 1; }
-
-      - uses: actions/checkout@v7
-
-      - uses: ./.github/actions/llvm-sdk
-
-      # The RustDesk add-on's pinned compiler, with the riscv64 musl target, and
-      # its llvm-profdata for the recorded profile.
-      - name: Rust
-        run: |
-          if ! command -v rustup > /dev/null; then
-            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none
-            echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
-            export PATH=$HOME/.cargo/bin:$PATH
-          fi
-          cd addons/rustdesk
-          rustc --version
-          cargo --version
-          rustup component add llvm-tools
-
+      # One version for all chips; each has its own package directory.
       - name: Version
         id: version
         env:
@@ -139,6 +130,42 @@ jobs:
             echo "url=https://github.com/$GITHUB_REPOSITORY/tree/$tag/firmware/alpine/packages/nanokvm-zeroclaw"
           } >> "$GITHUB_OUTPUT"
           echo "$tag"
+
+  build:
+    name: Build and check (${{ matrix.chip }})
+    needs: plan
+    if: needs.plan.outputs.chips != '[]'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix:
+        chip: ${{ fromJSON(needs.plan.outputs.chips) }}
+    env:
+      CHIP: ${{ matrix.chip }}
+      VERSION: ${{ needs.plan.outputs.version }}
+      REVISION: ${{ needs.plan.outputs.revision }}
+      SOURCE_URL: ${{ needs.plan.outputs.url }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: ./.github/actions/llvm-sdk
+        with:
+          chip: ${{ matrix.chip }}
+
+      # The RustDesk add-on's pinned compiler, with the musl targets, and
+      # its llvm-profdata for the recorded profile.
+      - name: Rust
+        run: |
+          if ! command -v rustup > /dev/null; then
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none
+            echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+            export PATH=$HOME/.cargo/bin:$PATH
+          fi
+          cd addons/rustdesk
+          rustc --version
+          cargo --version
+          rustup component add llvm-tools
 
       - name: Host apk
         run: |
@@ -168,33 +195,31 @@ jobs:
           echo "HOST_OWNER=$(id -u):$(id -g)" >> "$GITHUB_ENV"
 
       - name: Build
-        env:
-          REVISION: ${{ steps.version.outputs.revision }}
-          SOURCE_URL: ${{ steps.version.outputs.url }}
         run: |
-          fakeroot python3 scripts/build-zeroclaw-addon.py \
+          fakeroot python3 scripts/build-zeroclaw-addon.py --chip "$CHIP" \
             --apk "$RUNNER_TEMP/apk" --output "$RUNNER_TEMP/addon" \
             --package-revision "$REVISION" --source-url "$SOURCE_URL"
           (cd "$RUNNER_TEMP/addon" && sha256sum -- * > "$RUNNER_TEMP/SHA256SUMS" && mv "$RUNNER_TEMP/SHA256SUMS" .)
           ls -la "$RUNNER_TEMP/addon"
           cat "$RUNNER_TEMP/addon/SHA256SUMS"
 
-      # The package as Pages will check it. The binary is not run here: its
-      # musl (the LLVM build's, tuned for the C906) has T-Head vector code that
-      # QEMU does not execute.
+      # The package as Pages will check it. The SG2002's binary is not run
+      # here: its musl (the LLVM build's, tuned for the C906) has T-Head vector
+      # code that QEMU does not execute.
       - name: Check the package
-        env:
-          VERSION: ${{ steps.version.outputs.version }}
-          REVISION: ${{ steps.version.outputs.revision }}
-          SOURCE_URL: ${{ steps.version.outputs.url }}
         run: |
           a=$RUNNER_TEMP/addon
-          docker run --rm -v "$a:$a" -v "$PWD/scripts:/scripts:ro" -e VERSION -e REVISION -e SOURCE_URL alpine:3.25 sh -euc '
+          case $CHIP in
+            sg2002) export ARCH=riscv64 MACHINE=RISC-V ;;
+            ax630c) export ARCH=ax630c MACHINE='ARM aarch64' ;;
+          esac
+          docker run --rm -v "$a:$a" -v "$PWD/scripts:/scripts:ro" -e VERSION -e REVISION -e SOURCE_URL \
+            -e ARCH -e MACHINE -e CHIP alpine:3.25 sh -euc '
             apk add --no-cache file python3 > /dev/null
             name=nanokvm-zeroclaw-$VERSION-r$REVISION.apk
             apk=$1/$name
             apk adbdump "$apk" > /tmp/dump
-            (cd /scripts && python3 -c "import addon_packages, sys; addon_packages.metadata(open(\"/tmp/dump\").read(), sys.argv[1])" "$name")
+            (cd /scripts && python3 -c "import addon_packages, sys; addon_packages.metadata(open(\"/tmp/dump\").read(), *sys.argv[1:])" "$name" "$ARCH")
             grep -qx "  license: Apache-2.0 OR MIT" /tmp/dump
             if grep -E "^ +(user|group): " /tmp/dump | grep -vqE ": root$"; then
               echo "files not owned by root:root" >&2; exit 1
@@ -202,11 +227,15 @@ jobs:
             d=$(mktemp -d)
             apk extract --allow-untrusted --destination "$d" "$apk"
             # Rust links a static musl binary as static-pie.
-            file "$d/usr/bin/zeroclaw" | grep -qE "RISC-V.*(statically|static-pie) linked"
+            file "$d/usr/bin/zeroclaw" | grep -qE "$MACHINE.*(statically|static-pie) linked"
             if grep -qaE "zeroclaw_gateway|/api/pair" "$d/usr/bin/zeroclaw"; then
               echo "the gateway is built in" >&2; exit 1
             fi
             grep -qa "session/prompt" "$d/usr/bin/zeroclaw"
+            if [ "$CHIP" = ax630c ]; then
+              apk add --no-cache qemu-aarch64 > /dev/null
+              qemu-aarch64 -cpu cortex-a53 "$d/usr/bin/zeroclaw" --version | grep -F "$VERSION"
+            fi
             python3 - "$d/usr/share/nanokvm-zeroclaw/source.json" <<"PY"
           import json, os, sys
           record = json.load(open(sys.argv[1]))
@@ -218,46 +247,66 @@ jobs:
 
       - uses: actions/upload-artifact@v7
         with:
-          name: zeroclaw-addon
+          name: zeroclaw-addon-${{ matrix.chip }}
           path: ${{ runner.temp }}/addon
           retention-days: 14
 
-
-  publish:
-    name: Stage for Pages
-    # The PR-only change detector is skipped on dispatch, including for a successful build.
-    if: ${{ !cancelled() && needs.build.result == 'success' && github.event_name == 'workflow_dispatch' && inputs.dry_run != true }}
-    needs: build
+  # One tag for the packages of all chips.
+  reserve:
+    name: Reserve the version
+    if: github.event_name == 'workflow_dispatch' && inputs.dry_run != true
+    needs: [plan, build]
     runs-on: ubuntu-26.04
     permissions:
       contents: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.plan.outputs.tag }}
+        run: |
+          # create-ref fails on an existing tag: never replace a package version.
+          gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" \
+            -f "ref=refs/tags/$TAG" -f "sha=$GITHUB_SHA"
+
+  publish:
+    name: Stage for Pages (${{ matrix.chip }})
+    needs: [plan, reserve]
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read
       # pages_store.py reads run metadata.
       actions: read
+    strategy:
+      fail-fast: false
+      matrix:
+        # The package directory of each chip (scripts/addon_packages.py ARCHES) and
+        # its part of the candidate's name (pages_store.py).
+        include:
+          - {chip: sg2002, arch: riscv64, prefix: ''}
+          - {chip: ax630c, arch: ax630c, prefix: ax630c-}
     steps:
       - uses: actions/checkout@v7
 
       - uses: actions/download-artifact@v8
         with:
-          name: zeroclaw-addon
+          name: zeroclaw-addon-${{ matrix.chip }}
           path: ${{ runner.temp }}/addon
 
-      - name: Reserve version and stage Pages candidate
+      - name: Stage the Pages candidate
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ needs.build.outputs.tag }}
+          TAG: ${{ needs.plan.outputs.tag }}
+          ARCH: ${{ matrix.arch }}
         run: |
           set -euo pipefail
-          # create-ref fails on an existing tag: never replace a package version.
-          gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" \
-            -f "ref=refs/tags/$TAG" -f "sha=$GITHUB_SHA"
           cd "$RUNNER_TEMP/addon"
           find . -maxdepth 1 -type f ! -name "$TAG.apk" -delete
           sha256sum -- "$TAG.apk" > SHA256SUMS
           cd "$GITHUB_WORKSPACE"
-          python3 scripts/pages_store.py --stage "$RUNNER_TEMP/addon" --kind addon --tag "$TAG"
+          python3 scripts/pages_store.py --stage "$RUNNER_TEMP/addon" --kind addon --tag "$TAG" --arch "$ARCH"
 
       - uses: actions/upload-artifact@v7
         with:
-          name: pages-candidate-${{ needs.build.outputs.tag }}
+          name: pages-candidate-${{ matrix.prefix }}${{ needs.plan.outputs.tag }}
           path: ${{ runner.temp }}/addon
           retention-days: 90

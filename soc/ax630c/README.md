@@ -759,7 +759,9 @@ network services beside it. OpenSSL with its command and zlib-ng are built
 here for these cores. `build-rustdesk.sh` builds RustDesk from
 `addons/rustdesk`. The agents for the managed computer come from the SG2002's
 published package. LLDP, SNMP, UPS, OpenVPN and RustDesk stay off until you
-turn them on.
+turn them on. ZeroTier and ZeroClaw are installed from Settings, as on the
+SG2002: their add-on workflows build them for these cores with
+`addon_tools.py` and `rust-flags` and publish them in `addons/ax630c`.
 
 The device's settings outlive an image install: `nkos-state`, first in the
 boot runlevel, keeps them in `/media/stock/nkos/state` (mode 0700) on the

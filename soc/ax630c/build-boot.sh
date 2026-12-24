@@ -46,6 +46,8 @@ rm -f "${outputs[@]/#/$out/}" "$out/SHA256SUMS"
 
 # The fetch and unpack functions of platform/build.sh, on this SoC's lock file
 eval "$(bash "$repo/platform/build.sh" -o "$out" component-functions)"
+# OP-TEE writes its build time into the version string.
+export SOURCE_DATE_EPOCH=${uboot_epoch:?}
 dl=$out/downloads
 lock_files() { locks=("$repo/soc/ax630c/sources.lock"); }
 lock_files

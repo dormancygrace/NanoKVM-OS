@@ -48,6 +48,8 @@ inline constexpr Chip chip{
 	},
 	.system = {
 		.service = "nanokvm-app",
+		.package_directory = "virtual",
+		.packages = std::span<const std::string_view>{},
 		.ssh_state_service = "",
 		.unique_id_file = "/etc/machine-id",
 		.root_carrier = "",

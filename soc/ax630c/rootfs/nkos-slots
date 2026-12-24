@@ -1,0 +1,200 @@
+#!/bin/sh
+# The kernel and the boot chain of NanoKVM OS on a Pro (../update.md).
+#
+#   nkos-slots stage     install those of the package nanokvm-kernel (its trigger)
+#   nkos-slots confirm   confirm this boot (service nkos-boot-ok)
+#   nkos-slots boot      finish or undo an update (service nkos-slots)
+#   nkos-slots status
+#
+# The boot images go to slot B. Slot A, which a power-on starts, stays as it
+# is, and so do the modules of its kernel. The next restart tries slot B. Once
+# the new kernel has proved itself there, slot A becomes a copy of slot B.
+#
+# update-state holds one line, and none when there is no update:
+#   write RELEASE            slot B is being written; a start does it again.
+#   trial RELEASE [online]   slot B waits for the restart, or is being tried.
+#                            A start from slot A after the trial means that it
+#                            failed, and slot B becomes a copy of A again.
+#   commit RELEASE           the new kernel works. The rest is copying, which
+#                            any later start repeats, from either slot.
+#
+# Beside a stock system in slot A, slot B is the only one of NanoKVM OS: it is
+# replaced where it is, and a new kernel that fails ends in the stock system.
+# shellcheck disable=SC3040,SC1091 # busybox ash has pipefail; slots.sh
+set -u -o pipefail
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+dev=${NKOS_DEV:-/dev/mmcblk0p}
+nkos=${NKOS_DIR:-/media/stock/nkos}
+payload=${NKOS_PAYLOAD:-/usr/lib/nanokvm/boot}
+modules=${NKOS_MODULES:-/lib/modules}
+run=${NKOS_RUN:-/run}
+. "${NKOS_LIB:-/usr/libexec/nanokvm}/slots.sh"
+record=$nkos/update-state
+
+say() { echo "$*"; }
+fail() { echo "$*" >&2; exit 1; }
+carrier() { [ -e "$nkos/carrier" ]; }
+# From the start on, because the register names slot B once that is asked for.
+slot() { cat "$run/nkos-slot" 2> /dev/null || nkos-boot-ok --slot; }
+write() { echo "$2" > "$1.new" && sync && mv -f "$1.new" "$1" && sync; }
+# "installed" or "failed", for the web interface.
+finish() { write "$nkos/update-result" "$1 $version" && rm -f "$record" && sync && phase=; }
+default_route() { [ -n "$(ip route show default; ip -6 route show default)" ]; }
+
+# The boot images: file, partition in slot B, its size in KiB.
+images() {
+    "$1" "$payload/atf.img" 4 256 && "$1" "$run/nkos-optee.img" 11 1024 && "$1" "$payload/dtb.img" 13 1024 &&
+        "$1" "$payload/kernel.img" 15 65536 && "$1" "$payload/uboot.img" 6 1536
+}
+fits() { [ -s "$1" ] && [ "$(stat -c %s "$1")" -le $(($3 * 1024)) ]; }
+# U-Boot without its header, which write_slot adds last.
+write_image() {
+    skip=0
+    [ "$2" != 6 ] || skip=1
+    dd if="$1" of="$dev$2" bs=4096 skip=$skip seek=$skip conv=notrunc,fsync 2> /dev/null
+}
+written() { head -c "$(stat -c %s "$1")" "$dev$(($2 - from_a))" 2> /dev/null | cmp -s - "$1"; }
+installed() { if [ "$1" = A ]; then from_a=1; else from_a=0; fi; images written; }
+write_slot() {
+    zero 6 4 && settle && images write_image && settle &&
+        dd if="$payload/uboot.img" of="${dev}6" bs=4096 count=1 conv=notrunc,fsync 2> /dev/null && settle && installed B
+}
+
+# The package has the modules beside the boot images: apk must not remove
+# those of the running kernel with the package before.
+link_modules() {
+    rm -rf "$modules/.new"
+    [ -d "$modules/$1" ] ||
+        { mkdir -p "$modules" && cp -al "$payload/modules/$1" "$modules/.new" && mv "$modules/.new" "$modules/$1"; }
+}
+drop_modules() {
+    rm -rf "$modules/.new"
+    for d in "$modules"/*; do
+        case ${d##*/} in "$(uname -r)" | "$(cat "$payload/kernel.release")") ;; *) rm -rf "$d" ;; esac
+    done
+}
+
+# Ask for the restart that tries slot B, as the packages of the SG2002 do.
+restart_required() {
+    echo "Kernel updated; reboot to use the installed kernel." > "$run/reboot-required"
+    echo nanokvm-kernel >> "$run/reboot-required.pkgs"
+    say "Kernel $version starts with the next restart."
+}
+
+stage() {
+    [ "$phase" != commit ] || commit
+    release=$(cat "$payload/kernel.release") && [ -d "$payload/modules/$release" ] || fail "The kernel package is incomplete."
+    rm -f "$run/nkos-optee.img"
+    { nkos-optee "$payload/optee.template" "${dev}1" "$run/nkos-optee.img" &&
+        [ "$(dd if="$payload/optee.template" bs=4 skip=9 count=8 2> /dev/null | od -An -v -tx1 | tr -d ' \n')" = \
+            "$(sha256sum < "$run/nkos-optee.img" | cut -d ' ' -f 1)" ]; } ||
+        fail "The security firmware of this device does not fit the update."
+    images fits || fail "The boot images do not fit their partitions."
+    link_modules "$release" || fail "The kernel modules cannot be installed."
+    here=$(slot)
+    if installed "$here"; then
+        # Nothing new, or the way back from an update that waits.
+        [ -z "$phase" ] || { copy_slot B && rm -f "$record" && sync; }
+        return
+    fi
+    [ "$phase:$here" != trial:B ] || fail "Kernel $version is being tried. Update again after the restart."
+    carrier || [ "$here" = B ] || fail "This system did not start from slot B."
+    version=$release
+    say "Writing the boot images of kernel $version"
+    if ! carrier; then
+        write_slot || { zero 6 4; fail "Slot B could not be written. The next restart ends in the stock system."; }
+        restart_required
+        return
+    fi
+    online=
+    ! default_route || online=" online"
+    if write "$record" "write $version" && write_slot && write "$record" "trial $version$online" && nkos-boot-ok --try-b; then
+        rm -f "$nkos/update-result"
+        restart_required
+        return
+    fi
+    copy_slot B && rm -f "$record" && sync
+    fail "Slot B could not be written."
+}
+
+# The web server has been up for half a minute, within five, and the device
+# has a route to the network if it had one before the update.
+healthy() {
+    steady=0 last=
+    for _ in $(seq 60); do
+        sleep 5
+        pid=$(netstat -ltnp 2> /dev/null | sed -n 's|.* \([0-9]*\)/NanoKVM-Server.*|\1|p' | head -n 1)
+        if [ -n "$pid" ] && [ "$pid" = "$last" ] && { [ -z "$online" ] || default_route; }; then
+            steady=$((steady + 1))
+            [ $steady -lt 6 ] || return 0
+        else
+            steady=0
+        fi
+        last=$pid
+    done
+    return 1
+}
+
+commit() {
+    same_slots
+    changed=$?
+    copy_slot A || fail "Kernel $version: cannot copy it to slot A; the next start tries again."
+    finish installed
+    say "Kernel $version is installed."
+    # Slot A finished this: it was cut off right after the trial.
+    [ $changed = 0 ] || [ "$(slot)" = B ] || reboot
+}
+
+boot() {
+    case $phase:$(slot) in
+        write:*) stage ;;
+        trial:A)
+            # Equal slots: this was cut off after the copy.
+            if nkos-boot-ok --tried || same_slots; then
+                say "Kernel $version did not start; restoring slot B."
+                copy_slot B && finish failed
+            else
+                # The power was cut before the restart.
+                nkos-boot-ok --try-b && restart_required
+            fi ;;
+        trial:B)
+            if healthy; then
+                nkos-boot-ok && write "$record" "commit $version" && commit
+            else
+                say "Kernel $version does not work here; restarting with the previous one."
+                reboot
+            fi ;;
+        commit:*) commit ;;
+        *)
+            drop_modules
+            # The power was cut before the package's trigger ended.
+            release=$(cat "$payload/kernel.release") && [ "$release" != "$(uname -r)" ] &&
+                [ "$(cat "$nkos/update-result" 2> /dev/null)" != "failed $release" ] && stage ;;
+    esac
+    return 0
+}
+
+phase='' version='' online=''
+state() { [ ! -e "$record" ] || read -r phase version online < "$record"; }
+case ${1:-} in
+    stage | boot)
+        # A trial holds the lock for up to five minutes.
+        exec 9> "$nkos/update.lock"
+        n=0
+        until flock -n 9; do
+            [ $n -lt 80 ] || fail "Another update is running."
+            n=$((n + 1))
+            sleep 5
+        done
+        state
+        "$1" ;;
+    # A trial stays unconfirmed until nkos-slots boot has seen it work.
+    confirm)
+        state
+        nkos-boot-ok --slot > "$run/nkos-slot"
+        if [ "$phase:$(slot)" = trial:B ]; then say "trying kernel $version"; else nkos-boot-ok; fi ;;
+    status)
+        state
+        say "slot $(slot)${phase:+, $phase $version}" ;;
+    *) sed -n 2,7p "$0" >&2; exit 2 ;;
+esac

@@ -1,4 +1,5 @@
-# Contents of the core NanoKVM APK payloads (firmware/alpine/packages).
+# Contents of the core NanoKVM APK payloads (firmware/alpine/packages) that
+# every chip has. The rest is in the packages.list of the chip (soc/*).
 #
 #   package  type  path  mode  source
 #
@@ -16,19 +17,10 @@
 # packages step adds the local test key.
 keys  tree  /etc/apk/keys                                 0644  firmware/alpine/keys
 
-# nanokvm-bootloader: fip.bin (FSBL, OpenSBI, U-Boot); its trigger
-# puts it on the boot partition (docs/BOOT.md)
-bootloader file /usr/libexec/nanokvm/activate-bootloader 0755 firmware/alpine/packages/nanokvm-bootloader/activate-bootloader
-
 # nanokvm-zlib: zlib-ng in zlib-compatible mode, in place of Alpine's zlib
 zlib  file  /usr/lib/libz.so.1.3.2.zlib-ng                0755  @tools/zlib-ng/libz.so.1.3.2.zlib-ng
 zlib  link  /usr/lib/libz.so.1                            -     libz.so.1.3.2.zlib-ng
 zlib  file  /usr/share/licenses/nanokvm-zlib/LICENSE.md   0644  @tools/zlib-ng/LICENSE.md
-
-# nanokvm-musl: musl, the C library and dynamic linker, in place of Alpine's musl
-musl  file  /lib/ld-musl-riscv64.so.1                    0755  @tools/musl/ld-musl-riscv64.so.1
-musl  link  /lib/libc.musl-riscv64.so.1                  -     ld-musl-riscv64.so.1
-musl  file  /usr/share/licenses/nanokvm-musl/COPYRIGHT   0644  @tools/musl/COPYRIGHT
 
 # nanokvm-base: OpenRC services, compatibility scripts and board tools
 base  file  /etc/init.d/nanokvm-usb-internet            0755  firmware/alpine/openrc/nanokvm-usb-internet
@@ -39,9 +31,6 @@ base  file  /usr/sbin/nkos-torrent                       0755  @server/nkos-torr
 # it on (server-cpp/src/bmc).
 base  file  /etc/apk/commit_hooks.d/50-nanokvm-apply      0755  firmware/alpine/compat/50-nanokvm-apply
 base  file  /etc/apk/protected_paths.d/nanokvm.list       0644  %protected-paths
-# The add-on repository, apart from the OS line in /etc/apk/repositories that
-# the update channel switches (firmware/alpine/README.md).
-base  file  /etc/apk/repositories.d/nanokvm-addons.list   0644  firmware/alpine/etc/apk/repositories.d/nanokvm-addons.list
 base  file  /etc/chrony.conf                              0644  firmware/alpine/etc/chrony.conf
 base  file  /etc/sysctl.d/10-nanokvm-qdisc.conf          0644  firmware/alpine/etc/sysctl.d/10-nanokvm-qdisc.conf
 base  file  /etc/sysctl.d/20-nanokvm-tcp.conf            0644  firmware/alpine/etc/sysctl.d/20-nanokvm-tcp.conf
@@ -49,48 +38,27 @@ base  file  /etc/sysctl.d/30-nanokvm-panic.conf          0644  firmware/alpine/e
 base  file  /etc/sysctl.d/40-nanokvm-multihome.conf      0644  firmware/alpine/etc/sysctl.d/40-nanokvm-multihome.conf
 base  file  /etc/sysctl.d/50-nanokvm-hardening.conf      0644  firmware/alpine/etc/sysctl.d/50-nanokvm-hardening.conf
 base  file  /etc/ssh/sshd_config.d/10-nanokvm-limits.conf 0644  firmware/alpine/etc/ssh/sshd_config.d/10-nanokvm-limits.conf
-base  file  /etc/rc.conf.d/nanokvm-boot.conf             0644  firmware/alpine/etc/rc.conf.d/nanokvm-boot.conf
-base  link  /etc/rc.conf.d/nanokvm-module-lists/etc-modules -     /etc/modules
-base  link  /etc/rc.conf.d/nanokvm-module-lists/etc-modules-load.d -     /etc/modules-load.d
-base  link  /etc/rc.conf.d/nanokvm-module-lists/lib-modules-load.d -     /lib/modules-load.d
-base  link  /etc/rc.conf.d/nanokvm-module-lists/usr-lib-modules-load.d -     /usr/lib/modules-load.d
-base  link  /etc/rc.conf.d/nanokvm-module-lists/run-modules-load.d -     /run/modules-load.d
 # /etc/profile.d/nanokvm-banner.sh is added by the nanokvm-base APKBUILD.
-base  file  /etc/init.d/nanokvm-app                       0755  firmware/alpine/openrc/nanokvm-app
-base  file  /etc/init.d/nanokvm-board                     0755  firmware/alpine/openrc/nanokvm-board
-base  file  /etc/init.d/nanokvm-clock                     0755  firmware/alpine/openrc/nanokvm-clock
 base  file  /etc/init.d/nanokvm-mdns                      0755  firmware/alpine/openrc/nanokvm-mdns
 base  file  /etc/init.d/nanokvm-network                   0755  firmware/alpine/openrc/nanokvm-network
-base  file  /etc/init.d/nanokvm-policy                    0755  firmware/alpine/openrc/nanokvm-policy
-base  file  /etc/init.d/nanokvm-policy-late               0755  firmware/alpine/openrc/nanokvm-policy-late
 base  file  /etc/init.d/nanokvm-ssh                       0755  firmware/alpine/openrc/nanokvm-ssh
-base  file  /etc/init.d/nanokvm-rescue                    0755  firmware/alpine/openrc/nanokvm-rescue
-base  file  /etc/init.d/nanokvm-storage                   0755  firmware/alpine/openrc/nanokvm-storage
-base  file  /etc/init.d/nanokvm-usb                       0755  firmware/alpine/openrc/nanokvm-usb
-base  file  /etc/init.d/nanokvm-watchdog                  0755  firmware/alpine/openrc/nanokvm-watchdog
 base  dir   /usr/libexec/nanokvm                          0700
-# Applies the per-interface IPv6 setting to Ethernet or Wi-Fi added after boot.
-base  file  /usr/lib/udev/rules.d/90-nanokvm-ipv6.rules    0644  server-cpp/data/network-scripts/90-nanokvm-ipv6.rules
 # The DHCPv6 client of an interface whose IPv6 address comes from DHCPv6.
 base  file  /usr/libexec/nanokvm/dhcpv6                   0755  server-cpp/data/network-scripts/nanokvm-dhcpv6
 base  file  /usr/libexec/nanokvm/dhcpv6-event             0755  server-cpp/data/network-scripts/nanokvm-dhcpv6-event
-base  file  /usr/libexec/nanokvm/console-policy           0755  firmware/alpine/compat/nanokvm-console-policy
 base  file  /usr/libexec/nanokvm/dev-archive              0755  firmware/alpine/compat/nanokvm-dev-archive
-base  file  /usr/libexec/nanokvm/check-volume             0755  firmware/alpine/compat/nanokvm-check-volume
 base  file  /usr/libexec/nanokvm/run-task                 0755  firmware/alpine/compat/nanokvm-run-task
-base  file  /usr/libexec/nanokvm/usb-flags-migrate        0755  firmware/alpine/compat/nanokvm-usb-flags-migrate
 # The webcam for the computer: usb-gadget runs usb-uvc, which runs nkos-uvc.
 base  file  /usr/libexec/nanokvm/usb-uvc                  0755  kvmapp/system/init.d/usb-uvc
 base  file  /usr/libexec/nanokvm/nkos-uvc                 0755  @tools/nkos-uvc
 base  file  /usr/libexec/nanokvm/wpa-passphrase-compat    0755  firmware/alpine/compat/wpa-passphrase-compat
 # Only OpenRC services belong in /etc/init.d. Programs invoked by them live in libexec.
 base  file  /usr/libexec/nanokvm/import-ssh-config        0755  firmware/alpine/compat/nanokvm-import-ssh-config
-base  file  /usr/libexec/nanokvm/board-config             0755  firmware/alpine/compat/board-config
 base  file  /usr/libexec/nanokvm/ipv6                     0755  server-cpp/data/network-scripts/ipv6
 base  file  /usr/libexec/nanokvm/usb-gadget               0755  kvmapp/system/init.d/usb-gadget
+base  file  /usr/libexec/nanokvm/usb-restore              0755  firmware/alpine/compat/nanokvm-usb-restore
 base  file  /usr/libexec/nanokvm/usb-hid                  0755  kvmapp/system/init.d/usb-hid
 base  file  /usr/libexec/nanokvm/identity                 0755  firmware/alpine/compat/identity
-base  file  /usr/libexec/nanokvm/watchdog                 0755  kvmapp/system/init.d/watchdog
 base  file  /usr/libexec/nanokvm/ethernet                 0755  kvmapp/system/init.d/ethernet
 base  file  /usr/libexec/nanokvm/usb-network              0755  firmware/alpine/compat/usb-network
 base  file  /usr/libexec/nanokvm/wifi                     0755  kvmapp/system/init.d/wifi
@@ -98,13 +66,8 @@ base  file  /usr/libexec/nanokvm/mss-clamp                0755  kvmapp/system/in
 base  file  /usr/libexec/nanokvm/memory                   0755  kvmapp/system/init.d/memory
 base  file  /usr/libexec/nanokvm/persistent-cron          0755  kvmapp/system/init.d/persistent-cron
 base  file  /usr/libexec/nanokvm/ssh-policy               0755  firmware/alpine/compat/ssh-policy
-base  file  /usr/sbin/devmem                              0755  @tools/devmem
 base  file  /usr/sbin/nkos-apply-updates                  0755  @server/nkos-apply-updates
-base  file  /usr/bin/lolcat                               0755  @tools/lolcat/lolcat
-base  file  /usr/share/licenses/lolcat/LICENSE            0644  @tools/lolcat/LICENSE
 base  file  /usr/sbin/nkos-update                         0755  @server/nkos-update
-base  link  /usr/sbin/watchdog                            -     /sbin/watchdog
-base  file  /usr/share/licenses/nanokvm-base/busybox-LICENSE 0644 @tools/busybox-LICENSE
 
 # nanokvm: server, native libraries and the board service (app payload)
 app   file  /usr/share/nanokvm/usb-flags-layout            0644  kvmapp/system/usb-flags-layout
@@ -128,8 +91,6 @@ app   file  /usr/share/licenses/nanokvm/cups-LICENSE    0644  @server/cups-LICEN
 web   tree  /kvmapp/server/web                            0644  @web
 web   file  /kvmapp/web-build-manifest.json                0644  %web-build-manifest.json
 app   file  /usr/libexec/nanokvm/usb-normal               0755  kvmapp/system/init.d/usb-gadget
-app   file  /usr/libexec/nanokvm/application              0755  kvmapp/system/init.d/application
-app   file  /kvmapp/system/init.d/nanokvm-server-supervisor 0755 kvmapp/system/init.d/nanokvm-server-supervisor
 app   file  /kvmapp/system/share/serial-console/nanokvm-serial-console.sh  0755 @tools/serial-console/nanokvm-serial-console.sh
 app   file  /kvmapp/system/share/serial-console/nanokvm-serial-console.img 0644 @tools/serial-console/nanokvm-serial-console.img
 
@@ -138,18 +99,8 @@ release file /etc/nanokvm-release                         0644  %nanokvm-release
 release file /kvmapp/version                              0644  %version
 release file /etc/nanokvm-build-profile                   0644  %nanokvm-build-profile
 
-# nanokvm-exfatprogs1: exFAT filesystem tools
-exfatprogs file /usr/sbin/mkfs.exfat                       0755  @tools/exfatprogs/mkfs.exfat
-exfatprogs file /usr/sbin/fsck.exfat                       0755  @tools/exfatprogs/fsck.exfat
-exfatprogs file /usr/sbin/tune.exfat                       0755  @tools/exfatprogs/tune.exfat
-exfatprogs file /usr/sbin/exfatlabel                       0755  @tools/exfatprogs/exfatlabel
-exfatprogs file /usr/sbin/dump.exfat                       0755  @tools/exfatprogs/dump.exfat
-exfatprogs file /usr/sbin/exfat2img                        0755  @tools/exfatprogs/exfat2img
-exfatprogs file /usr/share/licenses/nanokvm-exfatprogs1/COPYING 0644 @tools/exfatprogs/COPYING
-
 # OpenSSL 3.5 LTS runtime; headers/static libraries remain development artifacts.
 openssl tree /usr/bin 0755 @tools/openssl/usr/bin
 openssl tree /usr/lib 0755 @tools/openssl/usr/lib
 openssl tree /etc/ssl 0644 @tools/openssl/etc/ssl
 openssl tree /usr/share/licenses/nanokvm-openssl3 0644 @tools/openssl/usr/share/licenses/nanokvm-openssl3
-openssl tree /usr/share/nanokvm/openssl 0644 @tools/openssl/usr/share/nanokvm/openssl

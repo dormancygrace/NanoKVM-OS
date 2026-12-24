@@ -1,0 +1,71 @@
+# The AX630C (Pro) part of the NanoKVM APK payloads, in the format of
+# platform/packages.list, which is read first. @ is the directory that
+# build-packages.sh fills.
+
+# nanokvm-kernel: the boot images that nkos-slots writes, and the kernel's
+# modules, which it puts below /lib/modules (update.md)
+kernel tree /usr/lib/nanokvm/boot                         0644  @boot
+
+# nanokvm-firmware: the Wi-Fi firmware and the EDID profiles
+firmware tree /lib/firmware                               0644  @firmware
+firmware tree /usr/share/nanokvm/edid                     0644  @edid
+
+# nanokvm-npu: the NPU runtime, the text and screen recognition and its models
+npu   file  /usr/lib/libaxnpu.so                          0755  @native/libaxnpu.so
+npu   file  /usr/bin/axrun                                0755  @native/axrun
+npu   file  /usr/lib/nanokvm-npu/bin/nanokvm-ocr          0755  @native/nanokvm-ocr
+npu   file  /usr/lib/nanokvm-npu/bin/nanokvm-screen       0755  @native/nanokvm-screen
+npu   tree  /usr/lib/nanokvm-npu/models                   0644  @models
+npu   file  /usr/share/licenses/nanokvm-npu/LICENSE.PaddleOCR 0644 soc/sg2002/tpu/models/LICENSE.PaddleOCR
+npu   file  /usr/share/licenses/nanokvm-npu/NOTICE.ocr    0644  soc/ax630c/rootfs/NOTICE.ocr
+npu   file  /usr/share/licenses/nanokvm-npu/axera-npu-LICENSE 0644 @axera-npu-LICENSE
+
+# nanokvm-base: the services of the Pro and its helpers
+base  file  /etc/apk/repositories.d/nanokvm-addons.list   0644  soc/ax630c/rootfs/etc/apk/repositories.d/nanokvm-addons.list
+base  file  /etc/init.d/nkos-boot-ok                      0755  soc/ax630c/rootfs/etc/init.d/nkos-boot-ok
+base  file  /etc/init.d/nkos-data                         0755  soc/ax630c/rootfs/etc/init.d/nkos-data
+base  file  /etc/init.d/nkos-display                      0755  soc/ax630c/rootfs/etc/init.d/nkos-display
+base  file  /etc/init.d/nkos-npu                          0755  soc/ax630c/rootfs/etc/init.d/nkos-npu
+base  file  /etc/init.d/nkos-policy                       0755  soc/ax630c/rootfs/etc/init.d/nkos-policy
+base  file  /etc/init.d/nkos-server                       0755  soc/ax630c/rootfs/etc/init.d/nkos-server
+base  file  /etc/init.d/nkos-slots                        0755  soc/ax630c/rootfs/etc/init.d/nkos-slots
+base  file  /etc/init.d/nkos-ssh-state                    0755  soc/ax630c/rootfs/etc/init.d/nkos-ssh-state
+base  file  /etc/init.d/nkos-state                        0755  soc/ax630c/rootfs/etc/init.d/nkos-state
+base  file  /etc/init.d/nkos-usb                          0755  soc/ax630c/rootfs/etc/init.d/nkos-usb
+base  file  /etc/init.d/nkos-video                        0755  soc/ax630c/rootfs/etc/init.d/nkos-video
+base  file  /etc/init.d/nkos-watchdog                     0755  soc/ax630c/rootfs/etc/init.d/nkos-watchdog
+base  file  /etc/conf.d/nanokvm-usb-internet              0644  soc/ax630c/rootfs/etc/conf.d/nanokvm-usb-internet
+base  file  /etc/modprobe.d/nanokvm-wifi.conf             0644  soc/sg2002/rootfs/modprobe.d/nanokvm-wifi.conf
+base  file  /usr/libexec/nanokvm/wifi-driver              0755  soc/sg2002/rootfs/kvmapp/system/init.d/wifi-driver
+base  file  /usr/libexec/nanokvm/check-volume             0755  firmware/alpine/compat/nanokvm-check-volume
+base  file  /usr/libexec/nanokvm/slots.sh                 0644  soc/ax630c/bringup/slots.sh
+base  file  /usr/libexec/nanokvm/usb-role                 0755  soc/ax630c/rootfs/usb-role
+base  file  /usr/sbin/nkos-slots                          0755  soc/ax630c/rootfs/nkos-slots
+base  file  /usr/sbin/nkos-boot-ok                        0755  @tools/nkos-boot-ok
+base  file  /usr/sbin/nkos-optee                          0755  @tools/nkos-optee
+base  file  /usr/sbin/nkos-shutdown                       0755  @tools/nkos-shutdown
+base  file  /usr/sbin/nanokvm_update_edid                 0755  @tools/nanokvm_update_edid
+# udhcpc leaves /etc/resolv.conf to openresolv from the first lease on, before
+# the server, which installs the same hooks at its start.
+base  file  /etc/udhcpc/post-bound/99-nanokvm-dns         0755  server-cpp/data/network-scripts/99-nanokvm-dns
+base  file  /etc/udhcpc/post-bound/99-nanokvm-gateway     0755  server-cpp/data/network-scripts/99-nanokvm-gateway
+base  file  /etc/udhcpc/post-bound/98-nanokvm-wifi-source 0755  server-cpp/data/network-scripts/98-nanokvm-wifi-source
+base  file  /etc/udhcpc/post-renew/99-nanokvm-dns         0755  server-cpp/data/network-scripts/99-nanokvm-dns
+base  file  /etc/udhcpc/post-renew/99-nanokvm-gateway     0755  server-cpp/data/network-scripts/99-nanokvm-gateway
+base  file  /etc/udhcpc/post-renew/98-nanokvm-wifi-source 0755  server-cpp/data/network-scripts/98-nanokvm-wifi-source
+base  file  /etc/udhcpc/post-deconfig/98-nanokvm-wifi-source 0755 server-cpp/data/network-scripts/98-nanokvm-wifi-source
+# The mount points of the state on the last partition (nkos-state, nkos-data).
+base  dir   /boot                                         0755
+base  dir   /data                                         0755
+base  dir   /media/stock                                  0755
+
+# nanokvm: the capture library, the USB audio helper and the status screen
+app   file  /kvmapp/server/dl_lib/libkvm.so               0755  @native/libkvm.so
+app   file  /kvmapp/system/bin/usb-audio-capture          0755  @native/usb-audio-capture
+app   file  /kvmapp/kvm_system/kvm_system                 0755  @system/kvm_system
+
+# nanokvm-rustdesk and nanokvm-host-sensors: with versions of their own
+rustdesk     tree  /etc/init.d                            0755  @rustdesk/etc/init.d
+rustdesk     tree  /usr/bin                               0755  @rustdesk/usr/bin
+rustdesk     tree  /usr/share                             0644  @rustdesk/usr/share
+host-sensors tree  /usr/share                             0644  @host-sensors/usr/share

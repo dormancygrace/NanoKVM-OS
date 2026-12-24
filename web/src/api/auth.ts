@@ -8,6 +8,8 @@ export function parseRole(role: unknown): UserRole {
   return role === 'admin' || role === 'user' ? role : 'viewer';
 }
 
+export type AccountOrigin = 'ldap' | 'oidc';
+
 export type Account = {
   username: string;
   role: UserRole;
@@ -16,6 +18,8 @@ export type Account = {
   // Two-factor authentication; absent on older servers.
   totpEnabled?: boolean;
   recoveryCodesLeft?: number;
+  // Where the account signs in when it is not one of the device.
+  origin?: AccountOrigin;
 };
 
 export type User = Omit<Account, 'mustChangePassword' | 'recoveryCodesLeft'> & {
@@ -30,6 +34,10 @@ export const LOGIN_TOTP_REQUIRED = -6;
 export const TOTP_CLOCK_NOT_SET = -7;
 // The challenge expired, ran out of attempts or the account changed.
 export const LOGIN_EXPIRED = -8;
+
+// The LDAP directory did not answer, or its account has no role here.
+export const LOGIN_DIRECTORY_DOWN = -12;
+export const LOGIN_NO_ACCESS = -13;
 
 export function login(username: string, password: string) {
   const data = {
@@ -205,7 +213,7 @@ export function resetUserPassword(username: string, password: string) {
 
 // The confirmation that routes acting as root ask for (lib/recheck.ts).
 export function getRecheck() {
-  return http.get<{ fresh: boolean; totp: boolean }>('/api/auth/recheck');
+  return http.get<{ fresh: boolean; totp: boolean; oidc?: boolean }>('/api/auth/recheck');
 }
 
 export function recheck(password: string, otp: string) {

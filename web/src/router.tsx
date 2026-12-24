@@ -12,6 +12,13 @@ export const router = createHashRouter([
     }
   },
   {
+    path: '/auth/confirmed',
+    lazy: async () => {
+      const { Confirmed } = await import('./pages/auth/confirmed');
+      return { Component: Confirmed };
+    }
+  },
+  {
     path: '/',
     element: (
       <ProtectedRoute>

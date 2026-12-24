@@ -6,11 +6,11 @@
 # 1. the new file is written beside it as fip.new and checked on the card;
 # 2. the old one is copied (not renamed) to fip.prev and checked, the copy
 #    that recovery puts back;
-# 3. fip.new is renamed over fip.bin. FAT rewrites fip.bin's directory entry
-#    in place to point at the new clusters, then removes fip.new's. The old
-#    clusters are freed when the old file is let go, and sync writes the FAT
-#    before the directory: so the old file is held open until the new entry
-#    is on the card, and its clusters stay allocated until then.
+# 3. fip.new is renamed over fip.bin. Syncing the directory removes the name
+#    fip.new, but fip.bin still points at the old clusters on the card: that
+#    entry belongs to the file and changes only when the file is synced. The
+#    old clusters are freed when the old file is let go, so it is held open
+#    until both are done.
 set -eu
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin
 payload=/usr/lib/nanokvm/bootloader/fip.bin
@@ -44,7 +44,7 @@ cleanup() {
         # until the entry naming the previous one is on the card. The
         # original stays held (fd 8) until then too.
         if [ "$(oncard /boot/fip.bin)" = "$previous" ] ||
-            { exec 7< /boot/fip.bin && mv /boot/fip.prev /boot/fip.bin && sync /boot &&
+            { exec 7< /boot/fip.bin && mv /boot/fip.prev /boot/fip.bin && sync /boot /boot/fip.bin &&
                 exec 7<&- && sync /boot; }; then
             echo 'Bootloader update failed; fip.bin is the previous one.' >&2
         else
@@ -69,7 +69,7 @@ if [ -n "$board" ] && [ -f "$logo" ] && ! cmp -s "$logo" /boot/oled-logo.bin; th
     cp "$logo" /boot/oled-logo.new
     sync /boot/oled-logo.new
     mv /boot/oled-logo.new /boot/oled-logo.bin
-    sync /boot
+    sync /boot /boot/oled-logo.bin
 fi
 want=$(sha256sum "$payload" | cut -d ' ' -f 1)
 # The card's own bytes, not the page cache.
@@ -100,7 +100,7 @@ if [ -f /boot/fip.bin ]; then
     exec 8< /boot/fip.bin
 fi
 mv /boot/fip.new /boot/fip.bin
-sync /boot
+sync /boot /boot/fip.bin
 exec 8<&-
 sync /boot
 [ "$(oncard /boot/fip.bin)" = "$want" ] || { echo 'Installed bootloader does not match the package.' >&2; exit 1; }

@@ -23,14 +23,22 @@ struct Totp {
 
 struct User {
 	std::string username;
-	std::string password_hash;
+	std::string password_hash;        // or, for an account that signs in elsewhere, its mark (external_mark)
 	std::string role;  // "admin", "user" or "viewer" (auth/session.hpp)
 	bool enabled = true;
 	std::uint64_t token_version = 0;
 	bool must_change_password = false;
 	bool system_account = false;
 	std::optional<Totp> totp;
+
+	// Where the password is checked: "" here, "ldap" or "oidc" (auth/external.hpp).
+	std::string origin() const;
 };
+
+// Accounts that sign in elsewhere stand in the same file with a mark in place of the hash: "!ldap", or "!oidc:" and a
+// digest of the person's identity at the provider. No password matches a mark, in earlier releases either.
+inline constexpr const char *ldap_mark = "!ldap";
+inline constexpr const char *oidc_mark = "!oidc:";
 
 struct UserPatch {
 	std::optional<std::string> username, role;
@@ -47,6 +55,9 @@ inline constexpr const char *self_delete = "administrators cannot delete themsel
 inline constexpr const char *system_account = "the device owner account must remain an enabled administrator";
 inline constexpr const char *system_account_rename = "only the device owner can rename the device owner account";
 inline constexpr const char *session_revoked = "session revoked";
+inline constexpr const char *external_account = "the account's name, password and role come from the directory or the sign-in provider";
+inline constexpr const char *name_taken = "the device has another account with this name";
+inline constexpr const char *account_disabled = "the account is disabled on the device";
 } // namespace errors
 
 std::optional<std::string> validate_username(const std::string &username);  // nullopt: valid, else the message
@@ -76,6 +87,11 @@ public:
 	                                 const std::function<std::optional<std::string>(const User &)> &expect,
 	                                 const std::function<std::optional<std::string>()> &after_commit, std::string &error);
 	std::optional<User> revoke(const std::string &username, std::string &error);
+	// The account of a person who signed in elsewhere: the one with this mark (oidc) or this name and mark (ldap), made
+	// at the first sign-in, with the role they have there now. role_changed: its sessions must end. An account made
+	// on the device is never taken over: a name that differs from one only in letter case is refused too.
+	std::optional<User> sign_in_external(const std::string &username, const std::string &mark, const std::string &role,
+	                                     bool &role_changed, std::string &error);
 	// Changes a user under the lock; change sets save when the file must be written. An error from change is
 	// returned as is (TOTP enable/disable/use, revocation).
 	std::optional<User> modify(const std::string &username,

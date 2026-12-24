@@ -4,6 +4,8 @@
 
 A fresh browser uses the **device transport**, which is **H.265 Direct** over HTTPS until an administrator chooses another. Browser preferences that already exist are kept. A browser without secure WebCodecs falls back to WebRTC, then to MJPEG when WebRTC is unavailable. H.265 falls back to H.264 when the browser cannot decode it over the chosen transport. H.265 is available over Direct and WebRTC.
 
+**H.265 over Direct without WebCodecs.** Some browsers play H.265 in a video element but not with WebCodecs, Firefox among them. There the page wraps the same Direct stream into MP4 fragments, without re-encoding, and plays it through Media Source Extensions. The video element keeps a few pictures ahead, so the delay is some tens of milliseconds higher than with WebCodecs; it plays 5 % faster while it is behind and jumps to a new key frame when it is far behind. **Settings → Video** says so under the codec, and the choice between smooth and immediate playback does not apply. A browser that never chose a codec takes H.264 there as long as the device has no codec selected. Screenshots, recording and the renderers work as with WebRTC.
+
 The device transport (`/kvmapp/kvm/transport`: `direct`, `webrtc` or `mjpeg`) is the transport an administrator last applied in **Settings → Video** or the quick video menu. A browser that has never chosen a transport of its own opens the video with it. Browsers that chose different transports can watch at the same time: each transport is one more subscriber of the same encoder, and only a different codec is refused. When an administrator's browser plays another transport than the device's, the video settings offer to make it the device transport. The RustDesk add-on does not use the device transport: it accepts a WebRTC connection whenever the client offers one, and TCP or relay otherwise.
 
 The quick video menu shows the measured stream size, frame rate and bitrate. Its Mode, Bitrate and Transport rows change those settings. Browser scale and a link to **Settings → Video** are also there.
@@ -18,7 +20,7 @@ The quick video menu shows the measured stream size, frame rate and bitrate. Its
 | Encoding | in the encoder until the device has taken the result | on the device |
 | Network | Direct: from the device having the encoded picture until the page has it, waiting in the device's queue included. WebRTC: half the round trip | Direct: the picture's timestamp against the device's clock, which the page asks for once a second. WebRTC: the browser's statistics |
 | Decoding | in the browser's decoder | in the page |
-| Buffer, display | from the decoded picture until it is drawn: smooth playback of Direct, the jitter buffer of WebRTC | in the page |
+| Buffer, display | with Media Source Extensions: from the picture reaching the video element until it is shown, decoding included. Otherwise from the decoded picture until it is drawn: smooth playback of Direct, the jitter buffer of WebRTC | in the page |
 
 A stage without a measurement shows a dash and the total says that it covers the measured part. The computer's own drawing, the HDMI link and the monitor in front of the viewer are not in it. The page compares its clock with the device's through the fastest of the last ten answers, so Direct's network time is off by half that round trip at most. Below the stages are the rates sent and shown, the bit rate, the round trip and, for WebRTC, the packets lost.
 

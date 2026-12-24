@@ -17,7 +17,7 @@ inputs:
     description: attach the SD image (it is always built, as a check that the packages install)
     default: 'true'
   pro_installer:
-    description: include the NanoKVM Pro slot B installer
+    description: include the NanoKVM Pro slot B installer and stock migration package
     default: 'false'
   offline:
     description: include the offline update archive in public releases
@@ -47,6 +47,8 @@ runs:
         # The key options are words: -e FILE, or -d.
         # shellcheck disable=SC2086
         scripts/sign-release.sh -o "$OUT" $KEYS
+        # shellcheck disable=SC2086
+        [ ! -d "$OUT/pro" ] || scripts/sign-release.sh -o "$OUT/pro" $KEYS
 
     - name: Assets
       shell: bash
@@ -56,26 +58,37 @@ runs:
         PRO_INSTALLER: ${{ inputs.pro_installer }}
         OFFLINE: ${{ inputs.offline }}
       run: |
-        a=$OUT/assets
-        rm -rf "$a"
-        mkdir -p "$a"
-        repo=$OUT/release/apk/recipes/riscv64
-        python3 -c 'import json, sys
+        a=$OUT/assets pro=$OUT/pro
+        rm -rf "$a" "$pro/assets"
+        # packages OUTPUT ARCH: the changed packages, the indexes and the lists.
+        packages() {
+          repo=$1/release/apk/recipes/$2
+          mkdir -p "$1/assets"
+          python3 -c 'import json, sys
         for p in json.load(open(sys.argv[1]))["packages"].values():
             p["changed"] and print(p["apk"])' "$repo/packages.json" |
-          while read -r apk; do cp "$repo/$apk" "$a/"; done
-        cp "$repo/APKINDEX.tar.gz" "$repo/Packages.adb" "$repo/packages.json" "$a/"
+            while read -r apk; do cp "$repo/$apk" "$1/assets/"; done
+          cp "$repo/APKINDEX.tar.gz" "$repo/Packages.adb" "$repo/packages.json" \
+            "$1/release/installed-packages.txt" "$1/release/installed-licenses.txt" "$1/assets/"
+        }
+        packages "$OUT" riscv64
         [ "$IMAGE" != true ] || cp "$OUT"/release/image/*.img.zip "$OUT/release/image/build-manifest.json" "$a/"
-        cp "$OUT/release/installed-packages.txt" "$OUT/release/installed-licenses.txt" "$a/"
         if [ -d "$OUT/release/stock-installer" ]; then
           cp "$OUT"/release/stock-installer/nanokvm_*.tar.gz "$a/"
         fi
         if [ "$OFFLINE" = true ] && [ ! -f "$OUT/offline-no-baseline" ]; then
           cp "$OUT/release/NanoKVM-OS-$NANOKVM_VERSION-offline.tar" "$a/"
         fi
+        if [ -d "$pro" ]; then
+          packages "$pro" aarch64
+          python3 scripts/release_assets.py "$pro/assets" "$NANOKVM_VERSION"
+          if [ "$OFFLINE" = true ] && [ ! -f "$pro/offline-no-baseline" ]; then
+            cp "$pro/release/NanoKVM-OS-$NANOKVM_VERSION-ax630c-offline.tar" "$a/"
+          fi
+        fi
         args=()
         if [ "$PRO_INSTALLER" = true ]; then
-          args+=(--pro-installer "$OUT/release/pro-installer.tar")
+          args+=(--pro-installer "$OUT/release/pro-installer.tar" --pro-migration "$OUT/release/pro-migration.tar.gz")
         fi
         python3 scripts/release_assets.py "$a" "$NANOKVM_VERSION" "${args[@]}"
         ls -la "$a/public" "$a/packages"

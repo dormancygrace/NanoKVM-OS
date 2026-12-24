@@ -58,7 +58,8 @@ export const Users = () => {
           role: parseRole(user.role),
           enabled: user.enabled !== false,
           systemAccount: user.systemAccount === true,
-          totpEnabled: user.totpEnabled === true
+          totpEnabled: user.totpEnabled === true,
+          origin: user.origin
         }))
       );
       setLoadFailed(false);
@@ -188,7 +189,9 @@ export const Users = () => {
               {users.map((user) => {
                 const isSelf = user.username === account.username;
                 const isProtected = isSelf || user.systemAccount;
-                const canRename = !user.systemAccount || isSelf;
+                // The name, the role and the password are kept elsewhere.
+                const isExternal = !!user.origin;
+                const canRename = !isExternal && (!user.systemAccount || isSelf);
                 return (
                   <li key={user.username} className="flex flex-wrap items-center gap-2 px-4 py-3">
                     <span className="min-w-32 flex-1 truncate">
@@ -196,6 +199,11 @@ export const Users = () => {
                       {user.systemAccount && (
                         <span className="text-fg-muted ml-2 text-xs">
                           {t('settings.account.users.deviceOwner')}
+                        </span>
+                      )}
+                      {user.origin && (
+                        <span className="text-fg-muted ml-2 text-xs">
+                          {user.origin === 'ldap' ? 'LDAP' : 'OpenID Connect'}
                         </span>
                       )}
                       {user.totpEnabled && (
@@ -207,7 +215,7 @@ export const Users = () => {
                     <Select<UserRole>
                       className="w-28"
                       value={user.role}
-                      disabled={isLoading || isProtected}
+                      disabled={isLoading || isProtected || isExternal}
                       options={roleOptions}
                       onChange={(role) => updateUser(user, { role })}
                     />
@@ -233,7 +241,7 @@ export const Users = () => {
                     </Button>
                     <Button
                       size="small"
-                      disabled={isLoading || isProtected}
+                      disabled={isLoading || isProtected || isExternal}
                       onClick={() => setPasswordUser(user.username)}
                     >
                       {t('settings.account.users.resetPassword')}
@@ -252,7 +260,11 @@ export const Users = () => {
                       </Popconfirm>
                     )}
                     <Popconfirm
-                      title={t('settings.account.users.deleteConfirm')}
+                      title={t(
+                        isExternal
+                          ? 'settings.account.users.deleteExternalConfirm'
+                          : 'settings.account.users.deleteConfirm'
+                      )}
                       okButtonProps={{ danger: true }}
                       okText={t('settings.account.okBtn')}
                       cancelText={t('settings.account.cancelBtn')}

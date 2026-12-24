@@ -1,8 +1,8 @@
 #include "recovery/routes.hpp"
 
 #include "api/multipart.hpp"
+#include "auth/external.hpp"
 #include "auth/session.hpp"
-#include "auth/store.hpp"
 #include "common/base64.hpp"
 #include "common/gojson.hpp"
 #include "common/log.hpp"
@@ -50,8 +50,8 @@ void handle(const std::string &action, const std::string &username, const Form &
 	Request req;
 	if (body.size() > body_limit || !read_request(form, body, req)) return reply(out, "", "invalid or excessive recovery request");
 	std::string error;
-	auto user = auth::store().authenticate(username, req.password, error);
-	if (!error.empty() || !user || user->role != "admin") return reply(out, "", "current administrator password is required");
+	auto user = auth::external::check_password(username, req.password).user;
+	if (!user || user->role != "admin") return reply(out, "", "current administrator password is required");
 	if (action == "reboot" && live().pending()) return reply(out, "", reboot());
 	auto lock = osupdate::lock(error);
 	if (!lock) return reply(out, "", error);

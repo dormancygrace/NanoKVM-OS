@@ -10,6 +10,7 @@ inline constexpr RateTier rate_tiers[] = {{0, 0, 120}};
 inline constexpr int frequencies[] = {208, 500, 800, 1200};
 inline constexpr std::string_view cpufreq_drivers[] = {"cpufreq-dt"};
 inline constexpr std::string_view thermal_zones[] = {"soc-thermal"};
+inline constexpr std::string_view packages[] = {"nanokvm-npu", "nanokvm-rustdesk", "nanokvm-host-sensors"};
 
 inline constexpr Chip chip{
 	.usb = {.endpoints = {.in = 7, .out = 7, .total = 14}, .max_in = 30},
@@ -53,6 +54,8 @@ inline constexpr Chip chip{
 	},
 	.system = {
 		.service = "nkos-server",
+		.package_directory = "ax630c",
+		.packages = packages,
 		// The policy and the keys are mounted from persistent state at boot.
 		.ssh_state_service = "nkos-ssh-state",
 		.unique_id_file = "/sys/class/net/eth0/address",

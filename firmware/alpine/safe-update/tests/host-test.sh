@@ -33,7 +33,7 @@ case "\$*" in
 esac
 EOF
 for part in kernel bootloader; do
-	printf '#!/bin/sh\necho %s$1 >> "%s/activate.calls"\n[ ! -e "%s/activate.%s.fails" ]\n' "$part" "$W" "$W" "$part" > "$T/libexec/activate-$part"
+	printf '#!/bin/sh\necho %s$1 >> "%s/activate.calls"\n[ ! -e "%s/activate.%s$1.fails" ]\n' "$part" "$W" "$W" "$part" > "$T/libexec/activate-$part"
 done
 printf '#!/bin/sh\n[ -e "%s/server.up" ]\n' "$W" > "$T/libexec/server-up"
 printf '#!/bin/sh\necho default\n' > "$T/bin/ip"
@@ -62,6 +62,7 @@ calls() { if [ -e "$W/$1.calls" ]; then wc -l < "$W/$1.calls" | tr -d ' '; else 
 reset() {
 	rm -rf "${T:?}/w"
 	mkdir -p "$W/run" "$W/state" "$W/defer" "$W/modules" "$W/payload" "$W/os-update/offline" "$W/boot"
+	echo 1.0-old > "$W/payload/kernel.release"
 	NOW=1000 rebooting="" TOOL=$T/bin/uname
 }
 trial() { touch "$W/cp.disabled" "$W/defer/flag"; printf 'id=%s\nboot=test-boot\n' "$1" > "$W/state/pending"; echo 2000 > "$W/run/deadline"; echo disarmed > "$W/run/guard.state"; }
@@ -189,7 +190,7 @@ check "a reset between the commit and the boot files: kept, and they are install
 kernel() {
 	reset; echo fip > "$W/fip.bin"; echo fip > "$W/boot/fip.bin"; echo 2.0-new > "$W/payload/kernel.release"
 	echo " kernel" > "$W/state/activate"
-	[ -z "${1:-}" ] || printf 'boot=%s\nroute=1\n' "$1" > "$W/state/kernel-tried"
+	[ -z "${1:-}" ] || printf 'boot=%s\nroute=1\narmed=1\n' "$1" > "$W/state/kernel-tried"
 }
 ran() { [ "$(cat "$W/activate.calls" 2> /dev/null)" = "$1" ]; }
 kernel; ( activate ) > /dev/null 2>&1; r=$?
@@ -202,8 +203,20 @@ kernel earlier-boot; echo result=started >> "$W/state/kernel-tried"; ( cmd_boot 
 check "an attempt cut short while the kernel was being checked: one more" 'ran kernelonce && [ "$(get again "$W/state/kernel-tried")" = 1 ]'
 kernel earlier-boot; printf 'again=1\nresult=started\n' >> "$W/state/kernel-tried"; ( cmd_boot ) > /dev/null 2>&1
 check "cut short twice: given up" '[ "$(calls activate)" = 0 ] && [ -e "$W/state/kernel-failed" ]'
-kernel earlier-boot; touch "$W/boot/boot.arm"; ( cmd_boot ) > /dev/null 2>&1
-check "a bootloader that left the request: installed as before" 'ran kernel && [ ! -e "$W/state/activate" ] && [ ! -e "$W/state/kernel-tried" ]'
+waits() { ! grep -qx kernel "$W/activate.calls" 2> /dev/null && [ ! -e "$W/state/kernel-failed" ] && [ "$(cat "$W/state/activate")" = " kernel" ]; }
+kernel earlier-boot; touch "$W/boot/boot.arm"; ( cmd_boot ) > /dev/null 2>&1; r=$?
+check "a request the bootloader left: reported, the next boot tries it" '[ "$r" != 0 ] && waits && [ "$(calls activate)" = 0 ] && [ -e "$W/state/activate-failed" ]'
+kernel; touch "$W/activate.kernelonce.fails"; ( activate ) > /dev/null 2>&1; r=$?
+check "the attempt cannot be written: reported, not installed" '[ "$r" != 0 ] && waits && [ "$(cat "$W/state/activate-failed")" = " kernel" ]'
+rm "$W/activate.kernelonce.fails" "$W/activate.calls"; boot_id() { echo next-boot; }; ( cmd_boot ) > /dev/null 2>&1; r=$?
+check "the next boot prepares it again" '[ "$r" = 0 ] && ran kernelonce && waits && [ "$(get again "$W/state/kernel-tried")" = 0 ]'
+boot_id() { echo test-boot; }
+kernel; mkdir "$W/state/kernel-tried.new"; ( activate ) > /dev/null 2>&1; r=$?
+check "no record, no attempt" '[ "$r" != 0 ] && waits && [ "$(calls activate)" = 0 ]'
+kernel; echo 1.0-old > "$W/payload/kernel.release"; touch "$W/boot/boot.once"; ( cmd_boot ) > /dev/null 2>&1
+check "the new kernel runs without a record: checked first" 'waits && [ "$(calls activate)" = 0 ]'
+kernel; rm "$W/boot/fip.bin"; ( activate ) > /dev/null 2>&1; r=$?
+check "the bootloader on the card cannot be read: nothing written" '[ "$r" != 0 ] && waits && [ "$(calls activate)" = 0 ]'
 kernel; echo other > "$W/boot/fip.bin"; ( activate ) > /dev/null 2>&1
 check "another bootloader on the card: installed as before" 'ran kernel && [ ! -e "$W/state/kernel-tried" ]'
 sleep() { NOW=$((NOW + ${1%.*})); }

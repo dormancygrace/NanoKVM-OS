@@ -197,41 +197,54 @@ restore_modules() {
 	rm -rf "${MODULES:?}/$KEPT"
 }
 
-# Whether the next boot can try the installed kernel once: it is another release than the running one (which
-# is how the boot after that tells them apart), and the packaged bootloader, which knows boot.once, is on the card.
+# Whether the next boot can try the installed kernel once. 0: yes. 1: no, it is installed at once: it has the release
+# of the running one (the boot after that tells them apart by it), or the bootloader on the card is not the packaged
+# one, which knows boot.once. More: that could not be read.
 can_try_kernel() {
-	[ "$(cat "$PAYLOAD/kernel.release" 2> /dev/null)" != "$(uname -r)" ] && cmp -s "$BOOTLOADER" "$BOOT/fip.bin"
+	new=$(cat "$PAYLOAD/kernel.release" 2> /dev/null)
+	[ -n "$new" ] || return 2
+	[ "$new" != "$(uname -r)" ] && [ -e "$BOOTLOADER" ] || return 1
+	cmp -s "$BOOTLOADER" "$BOOT/fip.bin"
+}
+
+# Arms one boot of the installed kernel. 0: it waits for that boot. 1: that did not work, the next boot tries again.
+# 2: the attempt is over, the kernel is given up. $STATE/kernel-tried exists from before the first write to /boot until
+# the result; it has "armed" once /boot is ready, and "result" from the check on the new kernel (check_kernel).
+try_kernel() {
+	tried=$STATE/kernel-tried again=0
+	if [ -e "$tried" ]; then
+		again=$(get again "$tried")
+		# Neither: a reset or an error came before /boot was ready.
+		if [ -n "$(get armed "$tried")$(get result "$tried")" ]; then
+			[ "$(get boot "$tried")" != "$(boot_id)" ] || return 0
+			# The bootloader could not delete the request, and left the attempt for the next boot.
+			[ ! -e "$BOOT/boot.arm" ] || return 1
+			# The attempt is used up, and this is the previous kernel again. One that a power loss or a restart cut
+			# short is repeated once.
+			if [ "$(get result "$tried")" != started ] || [ "$again" = 1 ]; then kernel_failed; return 2; fi
+			again=1
+		fi
+	fi
+	ip route show default 2> /dev/null | grep -q . && route=1 || route=0
+	printf 'boot=%s\nroute=%s\nagain=%s\n' "$(boot_id)" "$route" "$again" > "$tried.new" && sync "$tried.new" &&
+		mv "$tried.new" "$tried" && sync "$STATE" && "$LIBEXEC/activate-kernel" once &&
+		echo armed=1 >> "$tried" && sync "$tried" || return 1
 }
 
 # Installs the boot files of a committed update. $STATE/activate lists them until they are in place, so that
-# every boot continues where the last one ended. A new kernel is first tried by one boot; $STATE/kernel-tried,
-# with the boot that armed it, exists until the result.
+# every boot continues where the last one ended. A new kernel is first tried by one boot.
 activate() {
 	[ -e "$STATE/activate" ] || return 0
 	rm -f "$STATE/activate-failed"
 	left='' failed=''
 	read -r parts < "$STATE/activate"
 	for part in $parts; do
-		if [ "$part" = kernel ] && can_try_kernel; then
-			armed=$(get boot "$STATE/kernel-tried") again=0
-			if [ "$armed" = "$(boot_id)" ]; then
-				left="$left $part"; continue         # waits for the next boot
-			elif [ -n "$armed" ] && [ ! -e "$BOOT/boot.arm" ]; then
-				# The bootloader used the attempt up, and this is the previous kernel again. An attempt that a
-				# power loss or a restart cut short is repeated once.
-				if [ "$(get result "$STATE/kernel-tried")" != started ] || [ "$(get again "$STATE/kernel-tried")" = 1 ]; then
-					kernel_failed; continue
-				fi
-				armed='' again=1
-			fi
-			if [ -z "$armed" ] && "$LIBEXEC/activate-kernel" once; then
-				ip route show default 2> /dev/null | grep -q . && route=1 || route=0
-				printf 'boot=%s\nroute=%s\nagain=%s\n' "$(boot_id)" "$route" "$again" > "$STATE/kernel-tried"
-				left="$left $part"; continue
-			fi
-			# Neither tried nor to be tried once, so it is installed as before.
-		fi
-		if "$LIBEXEC/activate-$part"; then
+		once=1
+		if [ "$part" = kernel ]; then can_try_kernel; once=$?; fi
+		if [ "$once" = 0 ]; then
+			try_kernel
+			case $? in 0) left="$left $part"; continue ;; 2) continue ;; esac
+		elif [ "$once" = 1 ] && "$LIBEXEC/activate-$part"; then
 			[ "$part" != kernel ] || rm -f "$STATE/kernel-tried"
 			continue
 		fi
@@ -258,7 +271,7 @@ healthy() {
 # back to the previous one by a reboot.
 check_kernel() {
 	flock 9                                     # no update until this is decided
-	[ -e "$STATE/kernel-tried" ] || return 0
+	grep -qsw kernel "$STATE/activate" || return 0
 	echo result=started >> "$STATE/kernel-tried"; sync
 	end=$(( $(up) + KERNEL_MAX )) ok=0
 	while [ "$ok" -lt 5 ]; do                   # in a row: a server that keeps restarting answers now and then
@@ -440,7 +453,9 @@ cmd_boot() {
 		fi
 		rm -f "$STATE/pending" "$STATE/applied"; sync
 	fi
-	if [ -e "$STATE/kernel-tried" ] && [ "$(cat "$PAYLOAD/kernel.release" 2> /dev/null)" = "$(uname -r)" ]; then
+	# boot.once is there until its kernel is installed: also without a record, this may be the boot that tries it.
+	if [ "$(cat "$PAYLOAD/kernel.release" 2> /dev/null)" = "$(uname -r)" ] && grep -qsw kernel "$STATE/activate" &&
+		{ [ -e "$STATE/kernel-tried" ] || [ -e "$BOOT/boot.once" ]; }; then
 		mkdir -p "$RUN" "${LOCK%/*}" && chmod 0700 "$RUN" || die "cannot create $RUN"
 		setsid "$0" __kernel < /dev/null > "$RUN/kernel.log" 2>&1 9>> "$LOCK" &
 		return 0

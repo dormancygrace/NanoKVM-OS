@@ -22,6 +22,9 @@ depend() {
 # initial EDID profile. Keep the first connection
 # on MJPEG even if the hardware video encoder failed to probe.
 start_pre() {
+    # After a package update without a restart the earlier server used the
+    # settings under their former name.
+    [ ! -L /etc/nkos ] || /usr/sbin/nkos-update settings-boot || return 1
     mkdir -p /kvmapp/kvm
     [ -s /kvmapp/kvm/mjpeg_chroma ] || printf '420' > /kvmapp/kvm/mjpeg_chroma
     [ -s /kvmapp/kvm/transport ] || printf 'mjpeg' > /kvmapp/kvm/transport

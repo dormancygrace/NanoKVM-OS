@@ -26,6 +26,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 # The runtime path is $ORIGIN/dl_lib alone (libkvm), as for the Go server; no build paths.
 set(CMAKE_SKIP_BUILD_RPATH ON)
 
+set(CHIP_DIR "" CACHE PATH "the chip's part of the server: soc/<chip>/server (src/device/soc.hpp)")
 set(LWS_ROOT "" CACHE PATH "libwebsockets install prefix")
 set(OPENSSL_ROOT "" CACHE PATH "OpenSSL build or install prefix")
 set(GLAZE_ROOT "" CACHE PATH "glaze source tree")
@@ -44,7 +45,7 @@ set(TRANSMISSION_SRC "" CACHE PATH "Transmission source tree (libtransmission/)"
 set(TRANSMISSION_ROOT "" CACHE PATH "libtransmission build (lib/*.a, include/)")
 set(TORRENT_OPT "-O3" CACHE STRING "the optimization level of nkos-torrent (soc/sg2002/cpu-profile.json torrent_optimization)")
 
-foreach(v LWS_ROOT OPENSSL_ROOT GLAZE_ROOT RYML_HEADER KVM_INCLUDE KVM_LIB_DIR TURBOJPEG_ROOT SPNG_SRC ZLIB_ROOT UNPACK_ROOT CURL_INCLUDE CURL_LIB LDC_ROOT LIVE555_SRC TRANSMISSION_SRC TRANSMISSION_ROOT)
+foreach(v CHIP_DIR LWS_ROOT OPENSSL_ROOT GLAZE_ROOT RYML_HEADER KVM_INCLUDE KVM_LIB_DIR TURBOJPEG_ROOT SPNG_SRC ZLIB_ROOT UNPACK_ROOT CURL_INCLUDE CURL_LIB LDC_ROOT LIVE555_SRC TRANSMISSION_SRC TRANSMISSION_ROOT)
   if(NOT ${v})
     message(FATAL_ERROR "${v} is not set")
   endif()
@@ -190,6 +191,8 @@ add_executable(NanoKVM-Server
   src/config/yaml.cpp
   src/config/config.cpp
   src/config/config_tls.cpp
+  src/device/identity.cpp
+  ${CHIP_DIR}/chip.cpp
   src/http/server.cpp
   src/http/multipart.cpp
   src/http/upload.cpp
@@ -207,6 +210,7 @@ add_executable(NanoKVM-Server
   src/input/hid_setup_routes.cpp
   src/input/jiggler.cpp
   src/input/keyboard_routes.cpp
+  src/input/code_input.cpp
   src/input/media_keys.cpp
   src/input/region.cpp
   src/input/ws.cpp
@@ -381,6 +385,7 @@ add_executable(NanoKVM-Server
 
 target_include_directories(NanoKVM-Server PRIVATE
   src
+  ${CHIP_DIR}
   ${CMAKE_BINARY_DIR}/generated
   ${CMAKE_BINARY_DIR}/third_party
   ${LWS_ROOT}/include
@@ -401,8 +406,6 @@ set_source_files_properties(${SPNG_SRC}/spng.c PROPERTIES COMPILE_OPTIONS "-w;${
 # The C906 string functions (src/common/string_c906.S) on the SG2002; elsewhere the C library's.
 if(CMAKE_SYSTEM_PROCESSOR STREQUAL "riscv64")
   target_sources(NanoKVM-Server PRIVATE src/common/string_c906.S)
-elseif(NKOS_AX630C)
-  set_source_files_properties(src/video/screen_text.cpp src/video/screen_watch.cpp PROPERTIES COMPILE_DEFINITIONS NKOS_AX630C)
 endif()
 target_compile_options(NanoKVM-Server PRIVATE -Wall -Wextra -Wno-missing-field-initializers)
 target_compile_definitions(NanoKVM-Server PRIVATE RTC_STATIC)
@@ -521,7 +524,7 @@ foreach(ext IN ITEMS html js)
 endforeach()
 
 add_executable(nkos-standby src/standby/helper.cpp src/standby/core.cpp src/storage/go.cpp src/common/fs.cpp src/common/oserr.cpp src/common/path.cpp src/common/text.cpp)
-target_include_directories(nkos-standby PRIVATE src ${CMAKE_BINARY_DIR}/generated ${OPENSSL_ROOT}/include)
+target_include_directories(nkos-standby PRIVATE src ${CHIP_DIR} ${CMAKE_BINARY_DIR}/generated ${OPENSSL_ROOT}/include)
 target_compile_options(nkos-standby PRIVATE -Wall -Wextra -Wno-missing-field-initializers)
 target_link_options(nkos-standby PRIVATE -static)
 target_link_libraries(nkos-standby PRIVATE ${OPENSSL_ROOT}/libssl.a ${OPENSSL_ROOT}/libcrypto.a pthread)

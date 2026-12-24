@@ -107,7 +107,9 @@ const video = {
   effectiveFps: 60,
   quality: 80,
   bitRate: 8000,
-  bitRateAuto: true
+  bitRateAuto: true,
+  codec: 'h264',
+  transport: 'direct'
 };
 const hdmi = { enabled: true, signal: true, viewerCount: 1, idleTimeout: 0 };
 const files = ['alpine-standard.iso', 'debian-netinst.iso', 'rescue.img'];

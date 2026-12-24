@@ -5,6 +5,7 @@
 #include "common/oserr.hpp"
 #include "common/process.hpp"
 #include "config/config.hpp"
+#include "device/soc.hpp"
 #include "notify/notify.hpp"
 #include "video/screen.hpp"
 #include "video/vision.hpp"
@@ -116,19 +117,6 @@ bool exists(const std::string &path)
 	return ::stat(path.c_str(), &st) == 0;
 }
 
-// Read once per value the scripts publish before the server starts; anything unknown is read again.
-std::string identity_value(const char *path, std::initializer_list<const char *> known)
-{
-	static std::map<std::string, std::string> cache;
-	static std::mutex mutex;  // the device thread reads it too
-	std::lock_guard lock(mutex);
-	if (auto it = cache.find(path); it != cache.end()) return it->second;
-	std::string v = trim(read(path).value_or(""));
-	for (auto *k : known)
-		if (v == k) cache[path] = v;
-	return v;
-}
-
 edid::Hardware hardware() { return {board(), receiver_chip()}; }
 
 std::optional<edid::Identity> saved_identity()
@@ -173,8 +161,8 @@ bool programmed(const std::string &path, std::uint16_t height)
 	if (!want) return false;
 	auto recorded = read(hash_file);
 	if (!recorded) {
-		// A Cube, Lite or Pro without a recorded write has an unknown EDID: its rate is not inferred.
-		if (hardware().checked_once() || booted_video_pool().ax630c) return false;
+		// A receiver without a recorded write has an unknown EDID: its rate is not inferred.
+		if (hardware().checked_once() || soc::chip.video.receiver_stock_edid) return false;
 		auto legacy = profile_sha256(edid::profile_path(hardware(), edid_dir, height), id);
 		return legacy && *legacy == *want;
 	}
@@ -630,7 +618,7 @@ std::string saved_profile_path(int fps)
 // The old default stream rate of 100 fps becomes 90, with the retired 100 Hz profiles.
 std::string retire_stream_rate(int &fps)
 {
-	if (axera_codecs || fps != 100) return "";
+	if (soc::chip.video.receiver_stock_edid || fps != 100) return "";
 	if (!config::atomic_write("/kvmapp/kvm/fps", "90", 0600)) return "saving the stream rate failed: " + oserr::errno_text(errno);
 	fps = 90;
 	loop::post([] { set_screen("fps", 90); });
@@ -801,21 +789,8 @@ void finish_start(bool hdmi_disabled, int fps)
 
 } // namespace
 
-std::string board()
-{
-	if (booted_video_pool().ax630c) return "pro";
-	return identity_value("/etc/kvm/hw", {"alpha", "beta", "pcie"});
-}
-std::string receiver_chip()
-{
-	if (booted_video_pool().ax630c) {
-		auto chip = identity_value("/proc/lt6911_info/chip_id", {"lt6911uxc", "lt6911d"});
-		if (chip == "lt6911uxc") return "ux";
-		if (chip == "lt6911d") return "d";
-		return "";
-	}
-	return identity_value("/etc/kvm/hdmi_version", {"c", "ux", "d", "ue"});
-}
+std::string board() { return soc::monitor_board(); }
+std::string receiver_chip() { return soc::hdmi_receiver(); }
 
 std::string receiver_model()
 {
@@ -828,7 +803,7 @@ bool high_refresh_supported() { return hardware().high_refresh(); }
 bool requires_power_cycle() { return hardware().power_cycle(); }
 bool refresh_kept() { return hardware().checked_once(); }
 bool power_cycle_pending() { return exists(power_cycle_file) && hardware().checked_once(); }
-bool refresh_follows_stream() { return hardware().follows_refresh() && (!booted_video_pool().ax630c || exists(hash_file)); }
+bool refresh_follows_stream() { return hardware().follows_refresh() && (!soc::chip.video.receiver_stock_edid || exists(hash_file)); }
 
 std::pair<std::uint16_t, std::uint16_t> size(std::uint16_t id) { return edid::size(id); }
 
@@ -921,7 +896,7 @@ int refresh_hz()
 	return 0;
 }
 
-bool stock_profile() { return (hardware().checked_once() || booted_video_pool().ax630c) && !exists(hash_file); }
+bool stock_profile() { return (hardware().checked_once() || soc::chip.video.receiver_stock_edid) && !exists(hash_file); }
 
 std::string identity_json()
 {
@@ -983,9 +958,8 @@ std::string clear_power_cycle_pending()
 
 void start(bool hdmi_disabled, std::function<void()> restart)
 {
-	// Pro keeps the receiver EDID until an explicit selection. The startup
-	// migrations and video pool adjustments below are for SG2002 images.
-	if (booted_video_pool().ax630c) return;
+	// The receiver keeps its EDID until an explicit selection: nothing below applies to it.
+	if (soc::chip.video.receiver_stock_edid) return;
 	int fps = screen().fps;
 	vision::run_paused([hdmi_disabled, fps, restart = std::move(restart)] {
 		std::string error;

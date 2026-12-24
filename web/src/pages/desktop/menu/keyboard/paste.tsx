@@ -2,17 +2,17 @@ import { ChangeEvent, useEffect, useRef, useState } from 'react';
 import { Button, Checkbox, Divider, Input, Modal, Select } from 'antd';
 import type { InputRef } from 'antd';
 import clsx from 'clsx';
-import { useSetAtom } from 'jotai';
+import { useAtomValue, useSetAtom } from 'jotai';
 import { ClipboardIcon, ClipboardPasteIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
 import { writeComputerClipboard } from '@/api/computer-agent.ts';
-import { paste } from '@/api/hid';
+import { paste, type CodeInput } from '@/api/hid';
 import { clipboardBytes, maxClipboardBytes, pasteKeys } from '@/lib/computer-agent.ts';
 import { KeyboardReport } from '@/lib/keyboard.ts';
 import * as storage from '@/lib/localstorage.ts';
 import { client, MessageEvent } from '@/lib/websocket.ts';
-import { keyboardLockAtom } from '@/jotai/keyboard.ts';
+import { hostOsAtom, keyboardLockAtom, type HostOs } from '@/jotai/keyboard.ts';
 import { useComputerAgent } from '@/hooks/useComputerAgent.ts';
 import { MenuRow } from '@/components/ui/menu.tsx';
 
@@ -29,6 +29,13 @@ function press(keys: readonly string[]) {
   send(keyboard.reset());
 }
 
+// The ways to type a character by its code that each system has.
+const codeInputs: Record<HostOs, CodeInput[]> = {
+  win: ['off', 'alt', 'alt-hex'],
+  linux: ['off', 'linux'],
+  mac: ['off', 'mac']
+};
+
 export const Paste = () => {
   const { t } = useTranslation();
   const setKeyboardLock = useSetAtom(keyboardLockAtom);
@@ -42,6 +49,10 @@ export const Paste = () => {
     return ['en', 'en-GB', 'de', 'fr', 'ru', 'es', 'it', 'ja'].includes(saved) ? saved : 'en';
   });
   const [speed, setSpeed] = useState(storage.getPasteSpeed);
+  const hostOs = useAtomValue(hostOsAtom);
+  const [savedCodeInput, setSavedCodeInput] = useState(storage.getPasteCodeInput);
+  // The saved choice may be another system's.
+  const codeInput = codeInputs[hostOs].find((value) => value === savedCodeInput) ?? 'off';
   const [status, setStatus] = useState<InputStatus>('');
   const [errMsg, setErrMsg] = useState('');
   const [isLoading, setIsLoading] = useState(false);
@@ -72,7 +83,7 @@ export const Paste = () => {
 
   function onChange(e: ChangeEvent<HTMLTextAreaElement>) {
     const value = e.target.value;
-    setStatus(isValidForLanguage(value, langue) ? '' : 'error');
+    setStatus(canType(value, langue, codeInput) ? '' : 'error');
     setInputValue(value);
   }
 
@@ -105,7 +116,7 @@ export const Paste = () => {
     }
     setIsLoading(true);
 
-    (shortcut ? writeComputerClipboard(inputValue) : paste(inputValue, langue, speed))
+    (shortcut ? writeComputerClipboard(inputValue) : paste(inputValue, langue, speed, codeInput))
       .then((rsp) => {
         if (rsp.code !== 0) {
           setErrMsg(shortcut ? t('computer.pasteFailed') : rsp.msg);
@@ -130,6 +141,11 @@ export const Paste = () => {
     }
 
     setKeyboardLock({ source: 'paste-modal', locked: open });
+  }
+
+  // With an input by code the server names what cannot be typed.
+  function canType(value: string, selectedLangue: string, selectedCodeInput: CodeInput) {
+    return selectedCodeInput !== 'off' || isValidForLanguage(value, selectedLangue);
   }
 
   function isValidForLanguage(value: string, selectedLangue: string) {
@@ -192,9 +208,11 @@ export const Paste = () => {
       >
         <div className="flex flex-col">
           <span className="text-xl">{t('keyboard.paste')}</span>
-          <span className="text-fg-muted text-sm">
-            {t(shortcut ? 'computer.pasteTips' : 'keyboard.tips')}
-          </span>
+          {(shortcut || codeInput === 'off') && (
+            <span className="text-fg-muted text-sm">
+              {t(shortcut ? 'computer.pasteTips' : 'keyboard.tips')}
+            </span>
+          )}
         </div>
 
         <Divider style={{ margin: '14px 0' }} />
@@ -240,7 +258,7 @@ export const Paste = () => {
                 onChange={(value) => {
                   setLangue(value);
                   storage.setPasteLayout(value);
-                  setStatus(isValidForLanguage(inputValue, value) ? '' : 'error');
+                  setStatus(canType(inputValue, value, codeInput) ? '' : 'error');
                 }}
                 options={languages}
               ></Select>
@@ -261,6 +279,36 @@ export const Paste = () => {
             </>
           )}
         </div>
+
+        {!shortcut && (
+          <div className="pb-3">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <label htmlFor="paste-code-input" className="text-sm">
+                {t('keyboard.codeInput.label')}
+              </label>
+              <Select
+                id="paste-code-input"
+                value={codeInput}
+                variant="filled"
+                popupMatchSelectWidth={false}
+                onChange={(value) => {
+                  setSavedCodeInput(value);
+                  storage.setPasteCodeInput(value);
+                  setStatus(canType(inputValue, langue, value) ? '' : 'error');
+                }}
+                options={codeInputs[hostOs].map((value) => ({
+                  value,
+                  label: t(`keyboard.codeInput.${value}.label`)
+                }))}
+              />
+            </div>
+            {codeInput !== 'off' && (
+              <div className="text-fg-muted pt-1 text-xs">
+                {t(`keyboard.codeInput.${codeInput}.hint`)}
+              </div>
+            )}
+          </div>
+        )}
 
         <Input.TextArea
           ref={inputRef}

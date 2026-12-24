@@ -76,7 +76,6 @@ chmod 0755 "$sdk/cc" "$sdk/cxx"
 cat > "$sdk/toolchain.cmake" <<CMAKE
 set(CMAKE_SYSTEM_NAME Linux)
 set(CMAKE_SYSTEM_PROCESSOR aarch64)
-set(NKOS_AX630C ON)
 set(CMAKE_C_COMPILER $sdk/cc)
 set(CMAKE_CXX_COMPILER $sdk/cxx)
 set(CMAKE_ASM_COMPILER $sdk/cc)
@@ -180,6 +179,6 @@ done
 if llvm-nm "$kb/kvm_system" | grep -q -i i2c; then echo "kvm_system: I2C code in the Pro build" >&2; exit 1; fi
 llvm-strip "$kb/kvm_system"
 
-NANOKVM_LLVM_SDK=$sdk CROSS=llvm- CFLAGS=-O2 PGO=none LTO=none \
+NKOS_SOC=ax630c NANOKVM_LLVM_SDK=$sdk CROSS=llvm- CFLAGS=-O2 PGO=none LTO=none \
     OPENSSL=$out/openssl ZLIB=$out/zlib NATIVE=$out/native CMAKE=$(command -v cmake) JOBS=$(nproc) \
     bash "$repo/server-cpp/build.sh" "$out/server/src" "$out/server-out"

@@ -61,7 +61,7 @@ fi
 units="ai/agent_acp ai/agent_store ai/files ai/json ai/keys ai/mcp ai/tools api/multipart auth/api_tokens auth/brute_force auth/external auth/jwt auth/ldap auth/oidc auth/password auth/session auth/sign_ins auth/store auth/totp bmc/config bmc/ipmi bmc/ipmi_sensors bmc/ipmi_sol
 	bmc/redfish bmc/redfish_manager bmc/redfish_tasks bmc/ssdp common/fs common/log common/loop common/oserr common/path common/process common/text config/config config/yaml http/multipart http/router input/control input/hid input/code_input input/keyboard_routes input/media_keys network/util network/wifi osupdate/osupdate osupdate/offline
 	common/tz input/jiggler_schedule
-	input/ch9329 input/ch9329_proto input/hid_setup kvmswitch/kvmswitch kvmswitch/xh_hk4401 kvmswitch/xh_hk4401_proto storage/download storage/go storage/unpack storage/userdisk system/serial_exchange system/serial_ports system/serial_terminal system/ssh_keys system/tls_x509 usb/gotext usb/host_sensors_core video/clip_store
+	input/ch9329 input/ch9329_proto input/hid_setup kvmswitch/button kvmswitch/hotkey kvmswitch/kvmswitch kvmswitch/tesmart kvmswitch/xh_hk4401 kvmswitch/xh_hk4401_proto storage/download storage/go storage/unpack storage/userdisk system/serial_exchange system/serial_ports system/serial_terminal system/ssh_keys system/tls_x509 usb/gotext usb/host_sensors_core video/clip_store
 	network/discovery network/lan_scan
 	video/edid_profiles video/frame video/mp4 video/parameter_sets video/saved_recordings video/screen_watch_core video/videogate"
 units+=" vnc/rfb"

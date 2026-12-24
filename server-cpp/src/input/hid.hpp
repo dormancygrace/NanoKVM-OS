@@ -131,6 +131,10 @@ void forget_target();
 // While blocked, no report is taken: each completes at once with false (outcome refused). Releases (release_all,
 // release_wait) are not reports and go on. For the time the computer is being switched. Any thread.
 void block_input(bool blocked);
+// A keyboard report of whoever blocked the input and holds transition_mutex(), written past the block and waited for:
+// the keys that tell a KVM switch which computer to connect. "" when it was written, else why not; a report that was
+// not written within timeout is not written later. Not from the loop thread or a writer.
+std::string command_keys(std::vector<std::uint8_t> report, std::chrono::milliseconds timeout);
 // Held from before the release to the end of settling by whatever changes where the input goes: a change of the
 // transport (input/hid_setup) and a change of the computer behind a KVM switch (kvmswitch). One owner at a time:
 // each of them stops the input and gives it back, and two at once would give back what the other still holds.

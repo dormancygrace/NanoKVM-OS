@@ -355,6 +355,21 @@ int main(int argc, char **argv)
 			system::journal::action("action.kvm-switch-manual",
 			                        {{"channel", std::to_string(channel)}, {"previous", previous ? std::to_string(previous) : "?"}, {"name", name}}, "");
 		};
+		if (system::atx::available()) {
+			kvmswitch::hooks.output_refused = [](const std::string &output) -> std::string {
+				const auto &board = system::hardware();
+				if ((output == "power" ? board.gpio_power : board.gpio_reset).empty()) return "this board does not have that output";
+				if (system::atx::enabled()) return "the ATX outputs press the computer's buttons: turn those off in Settings > Computer > Power first";
+				return "";
+			};
+			kvmswitch::hooks.press_output = [](const std::string &output, std::chrono::milliseconds duration) {
+				kvmswitch::button::Pressed out;
+				if (out.error = kvmswitch::hooks.output_refused(output); !out.error.empty()) return out;
+				const auto &board = system::hardware();
+				out.error = system::atx::pulse_line(output == "power" ? board.gpio_power : board.gpio_reset, duration, out.reached);
+				return out;
+			};
+		}
 		kvmswitch::start();
 		ai::start();
 		input::jiggler::start();

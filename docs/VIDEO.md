@@ -202,6 +202,28 @@ Files: `/etc/nkos/watermark.json` and, for the camera, `/etc/nkos/camera_waterma
 
 The server is [live555](http://www.live555.com/liveMedia/), built into NanoKVM-Server and running on a thread of its own. File: `/etc/nkos/rtsp.json` (on/off, port, password, mode 0600), part of the settings that backup, restore and reset handle. API: `GET` and `POST /api/stream/rtsp` (administrators); `POST` takes `enabled`, `port` (1–65535, not 80 or 443) and `newPassword: true`.
 
+## Incident recorder
+
+**Settings → Video → Recorder** (administrators) keeps the last minutes of the computer's screen in the device's memory, to see afterwards what happened: a crash, a restart, what somebody did. It is off by default. While it is on, everything on the screen is recorded, passwords included.
+
+- **What is recorded.** The H.264 or H.265 stream of the remote console, at its codec, resolution, frame rate and bit rate, without sound. The encoder runs all the time then, also with nobody watching; viewers share it. The recorder does not hold the codec: a viewer that needs the other one gets it, and the recording goes on in that codec. A viewer whose connection makes the Auto bit rate step down lowers it for the recording too.
+- **Memory.** 64 MiB, and 128 MiB on a device with 512 MiB of memory or more (NanoKVM Pro). It is taken as the recording grows. The limit is a size, not a time. Measured at 1080p60 with the Auto bit rate, two minutes take 2 to 4 MiB of a still desktop, 25 to 32 MiB of scrolling, moving windows and typing, and 281 MiB of full-screen motion: 64 MiB hold more than half an hour, four to five minutes, and 17 to 26 seconds of these. The oldest pictures go in whole key frame intervals of up to 10 seconds, which is why the last figure varies.
+- **Short of memory.** The recorder stops growing when less than 48 MiB (128 MiB on the larger devices) would be left, and gives up its oldest part, 8 MiB at a time, when less than that is left (16 MiB while the text on the screen is read and a crash is saved, so that the minutes before it are not given up) or when the encoder gets no pictures although there is a signal. It keeps at least 8 MiB and grows back after a minute with enough memory.
+- **Parts.** The recording is a list of parts, each of which downloads as one MP4 file, whole or its last minutes. A new part begins when the resolution, the codec or another parameter of the stream changes, and after a pause of more than 5 seconds, such as a lost signal. Files begin at a key frame, so they can start up to 10 seconds early.
+- **Keep the recording** stops recording, so that nothing is replaced until it is resumed. A download does not stop the recording; what it has yet to send is not replaced.
+- **On the card only crashes.** The recording is lost when the server or the device restarts, when the recorder is turned off and when the power goes. Nothing is written to the card, except with **Save crashes to the card** on (below).
+- **Without a signal** for 10 seconds the encoder is let go until the signal is back. The HDMI idle timeout does not stop the capture while the recorder is on.
+- **Crash watch.** To read the text of a crashed screen, the crash watch needs the memory of the encoder: with nobody watching, the recorder pauses for those seconds and then goes on in a new part.
+
+**Save crashes to the card** (off by default) saves the recording when the crash watch recognises a blue screen or a kernel panic. It turns the watch on by itself, also when no notification channel takes its events; text recognition has to be installed and on, and the input at most Full HD.
+
+- **What is saved.** Up to 3 minutes before the screen changed to the crash, as far as the memory reaches back, and the crash until it was recognised, 10 to 30 seconds. A crash that comes in another resolution or codec makes a second MP4 file.
+- **When.** The watch looks every 10 seconds and reads the text of a screen that holds still. A picture that stands still takes little memory, so what came before is still there. A stop screen the classifier is sure of is saved without its text, also while somebody watches. A panic has to be read, and that waits while a browser shows the video: if a page stays open for longer than the memory reaches back, the recording is gone by then.
+- **Where.** `/data/.nanokvm/recordings`, which the file page does not show. The 5 newest crashes are kept, and 256 MiB of the card stay free: older crashes go first, and without enough room nothing is saved and the page says why. Backups do not contain them, and resetting the settings does not remove them.
+- The event log's entry of the crash opens the page with the recording.
+
+File: `/etc/nkos/recorder.json` (both switches), part of the settings that backup, restore and reset handle. API (administrators): `GET /api/stream/recorder` for the state, the parts and the saved crashes, `POST` takes `enabled`, `save_crashes`, `held` and `clear: true`; `GET /api/stream/recorder/download?clip=<id>` sends a part, with `&last=<seconds>` its end only; `GET /api/stream/recorder/saved/download?id=<id>&part=<n>` sends a file of a saved crash and `POST /api/stream/recorder/saved/delete` with `id` removes one. The server puts the MP4 together from memory (`server-cpp/src/video/recorder.cpp`, `clip_store.cpp`, `mp4.cpp`, `saved_recordings.cpp`).
+
 ## Video straight from capture
 
 The CSI bridge writes NV21 (4:2:0) directly into the capture buffers for both H.264 and H.265. At the input resolution, the video encoder can read those buffers directly. The server can request a lower frame rate by taking fewer frames. Scaling, mirror, flip and a [watermark](#watermark) use the VPSS.

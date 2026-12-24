@@ -1301,7 +1301,8 @@
       "idle": "Bezczynność",
       "running": "Połączono",
       "connecting": "Łączenie",
-      "auth": "Wymagane uwierzytelnienie"
+      "auth": "Wymagane uwierzytelnienie",
+      "reconnecting": "Ponowne łączenie"
     },
     "device": "Urządzenie",
     "connected": "Połączono"

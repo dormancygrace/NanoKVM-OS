@@ -1,12 +1,15 @@
 #include "auth/session.hpp"
 
 #include "api/response.hpp"
+#include "auth/api_tokens.hpp"
 #include "auth/sign_ins.hpp"
 #include "auth/store.hpp"
+#include "common/base64.hpp"
 #include "common/log.hpp"
 #include "common/loop.hpp"
 #include "config/config.hpp"
 
+#include <algorithm>
 #include <cctype>
 #include <set>
 #include <arpa/inet.h>
@@ -238,11 +241,35 @@ void save_sign_ins_soon()
 	});
 }
 
+// --- API tokens --------------------------------------------------------------------------------------------------
+
+ApiTokens api_tokens{api_tokens_file};
+bool api_tokens_unsaved = false;
+
+void save_api_tokens_soon()
+{
+	if (api_tokens_unsaved) return;
+	api_tokens_unsaved = true;
+	loop::after(std::chrono::seconds(5), [] {
+		api_tokens_unsaved = false;
+		if (!api_tokens.save()) log::warn("cannot write {}", api_tokens_file);
+	});
+}
+
+// The account of a token while it may be used: it exists, is enabled and has set its own password.
+std::optional<User> api_token_account(const ApiToken &token)
+{
+	std::string error;
+	auto user = store().get(token.username, error);
+	if (!user || !user->enabled || user->must_change_password) return std::nullopt;
+	return user;
+}
+
 } // namespace
 
 bool recent_auth(const http::Request &request)
 {
-	if (!request.auth) return false;
+	if (!request.auth || !request.auth->api_token.empty()) return false;  // a program confirms no password
 	if (!request.auth->has_token) return true;  // authentication disabled
 	auto it = recent.find(request.auth->session_key);
 	return it != recent.end() && Clock::now() - it->second < recent_window;
@@ -274,6 +301,37 @@ std::pair<std::string, bool> bearer(const std::string &header)
 	while (!token.empty() && std::isspace(static_cast<unsigned char>(token.back()))) token.pop_back();
 	if (token.empty() || token.find_first_of(" \t\r\n") != std::string::npos) return {"", true};
 	return {token, true};
+}
+
+// The API token of the request: a bearer token, or the password of Basic for programs that know only a name and a
+// password (the name does not matter). Never from the cookie: a browser would send it with every site's requests.
+std::string api_token_text(const std::string &header, const std::string &bearer_token)
+{
+	if (bearer_token.starts_with(api_token_prefix)) return bearer_token;
+	constexpr std::string_view prefix = "basic ";
+	if (lower(header.substr(0, prefix.size())) != prefix) return "";
+	auto plain = base64::decode(std::string_view(header).substr(prefix.size()));
+	auto colon = plain ? plain->find(':') : std::string::npos;
+	if (colon == std::string::npos || !std::string_view(*plain).substr(colon + 1).starts_with(api_token_prefix)) return "";
+	return plain->substr(colon + 1);
+}
+
+// The account's own routes (password, second factor, sign-ins, tokens) belong to people.
+bool api_token_route(const http::Request &r)
+{
+	return !r.path.starts_with("/api/auth/") || (r.method == "GET" && r.path == "/api/auth/account");
+}
+
+bool authenticate_api_token(http::Request &request, const std::string &text)
+{
+	auto now = std::time(nullptr);
+	auto token = api_tokens.find(text, now);
+	auto user = token ? api_token_account(*token) : std::nullopt;
+	if (!user || !api_token_route(request)) return false;
+	if (api_tokens.used(token->id, client_address(request), now)) save_api_tokens_soon();
+	request.auth = http::Auth{user->username, lower_role(token->role, user->role), false, true, user->token_version,
+	                          "api-token:" + token->id, token->created, token->expires, token->id, {}};
+	return true;
 }
 
 } // namespace
@@ -356,10 +414,11 @@ bool authenticate(http::Request &request, bool &over)
 	over = false;
 	const auto &conf = config::get();
 	if (conf.authentication == "disable") {
-		request.auth = http::Auth{"admin", "admin", false, false, 0, {}, 0, 0, {}};
+		request.auth = http::Auth{"admin", "admin", false, false, 0, {}, 0, 0, {}, {}};
 		return true;
 	}
 	auto [raw, supplied] = bearer(request.header("authorization"));
+	if (auto text = api_token_text(request.header("authorization"), raw); !text.empty()) return authenticate_api_token(request, text);
 	if (!supplied) {
 		std::string name = session_cookie_name(request);
 		auto value = cookie(request, name);
@@ -389,7 +448,7 @@ bool authenticate(http::Request &request, bool &over)
 	if (sign_ins.used(*token, client_address(request), [&request] { return request.header("user-agent"); }, std::time(nullptr)))
 		save_sign_ins_soon();
 	request.auth = http::Auth{user->username, user->role, user->must_change_password, true, token->token_version,
-	                          key, token->issued, token->expires, {}};
+	                          key, token->issued, token->expires, {}, {}};
 	request.auth->sign_in_id = token->id;
 	return true;
 }
@@ -521,6 +580,7 @@ struct OpenSession {
 	std::string idle_key;
 	std::int64_t issued = 0, expires = 0;
 	bool stream = false;
+	std::string api_token;
 	std::function<void()> end;  // closes the connection; it leaves the registry from its own close path
 };
 
@@ -564,7 +624,15 @@ void recheck()
 			ended.push_back(s.end);
 			continue;
 		}
-		if (s.stream && !s.idle_key.empty()) {
+		if (!s.api_token.empty()) {
+			auto token = api_tokens.get(s.api_token, std::time(nullptr));
+			if (!token || !api_token_account(*token)) {
+				ended.push_back(s.end);
+				continue;
+			}
+		}
+		// A program has no page that could show it idle.
+		if (s.stream && !s.idle_key.empty() && s.api_token.empty()) {
 			TimePoint issued = s.issued ? from_seconds(s.issued) : TimePoint{};
 			if (!idle_state(s.idle_key, issued, from_seconds(s.expires), false, now).first) {
 				ended.push_back(s.end);
@@ -817,7 +885,7 @@ http::WsRoute guarded_ws(http::WsRoute route, Guard guard)
 		h->inner = std::move(inner);
 		const http::Auth &a = *req.auth;
 		h->session = OpenSession{a.username, a.token_version, a.has_token, a.has_token ? a.session_key : "",
-		                         a.issued, a.expires, true, nullptr};
+		                         a.issued, a.expires, true, a.api_token, nullptr};
 		return h;
 	};
 }
@@ -827,7 +895,7 @@ std::uint64_t join_session(const http::Request &request, std::function<void()> e
 	const http::Auth &a = *request.auth;
 	std::uint64_t id = (std::uint64_t{1} << 63) | ++next_stream_id;
 	add_session(id, OpenSession{a.username, a.token_version, a.has_token, a.has_token ? a.session_key : "", a.issued,
-	                            a.expires, true, std::move(end)});
+	                            a.expires, true, a.api_token, std::move(end)});
 	return id;
 }
 
@@ -896,7 +964,8 @@ std::optional<std::string> end_other_sign_ins(const http::Request &request)
 	                                 std::time(nullptr));
 	std::vector<std::function<void()>> ended;
 	for (auto &[open_id, open] : open_sessions)
-		if (open.has_token && open.username == own.username && open.idle_key != own.session_key) ended.push_back(open.end);
+		if (open.has_token && open.api_token.empty() && open.username == own.username && open.idle_key != own.session_key)
+			ended.push_back(open.end);
 	log::info("the other sign-ins of {} ended", own.username);
 	end_sessions(ended);
 	return saved ? std::nullopt : std::optional<std::string>(not_saved);
@@ -905,6 +974,44 @@ std::optional<std::string> end_other_sign_ins(const http::Request &request)
 std::uint64_t sign_in_generation(const std::string &username, std::uint64_t token_version)
 {
 	return sign_ins.generation(username, token_version);
+}
+
+std::vector<ApiToken> list_api_tokens(const http::Request &request)
+{
+	if (!request.auth || !request.auth->has_token) return {};
+	auto all = api_tokens.list();
+	if (request.auth->role != "admin") std::erase_if(all, [&](const ApiToken &t) { return t.username != request.auth->username; });
+	return all;
+}
+
+std::optional<std::string> create_api_token(const http::Request &request, const std::string &name, const std::string &role, int days, std::string &error)
+{
+	if (!request.auth || !request.auth->has_token) return error = "authentication is disabled", std::nullopt;
+	if (lower_role(role, request.auth->role) != role) return error = "invalid role", std::nullopt;
+	auto text = api_tokens.create(request.auth->username, name, role, days, std::time(nullptr), error);
+	if (text) log::info("API token \"{}\" ({}) created by {}", name, role, request.auth->username);
+	return text;
+}
+
+std::optional<std::string> delete_api_token(const http::Request &request, const std::string &id)
+{
+	auto listed = list_api_tokens(request);
+	auto token = std::ranges::find(listed, id, &ApiToken::id);
+	if (token == listed.end()) return std::string("token not found");
+	std::vector<std::function<void()>> ended;
+	for (auto &[open_id, open] : open_sessions)
+		if (open.api_token == id) ended.push_back(open.end);
+	std::string error;
+	bool saved = api_tokens.remove(id, error);
+	log::info("API token \"{}\" of {} deleted by {}", token->name, token->username, request.auth->username);
+	end_sessions(ended);
+	if (!saved) return error;
+	return std::nullopt;
+}
+
+void move_api_tokens(const std::string &from, const std::string &to)
+{
+	if (!(to.empty() ? api_tokens.remove_user(from) : api_tokens.rename_user(from, to))) log::error("cannot write {}", api_tokens_file);
 }
 
 void revoke_user_sessions(const std::string &username)

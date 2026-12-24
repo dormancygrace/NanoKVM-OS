@@ -78,6 +78,30 @@ if [ "$syslog_changed" = yes ]; then
 fi
 unset syslog_conf syslog_marker syslog_changed
 
+# One Chrony configuration (/etc/chrony.conf) for the daemon and the server's time settings. Releases up to 5.4 gave it
+# as an argument beside Alpine's file, which the service still checked.
+chronyd_conf=/etc/conf.d/chronyd
+if [ -d /etc/conf.d ] && { [ ! -e "$chronyd_conf" ] || ! grep -q '^[[:space:]]*cfgfile=' "$chronyd_conf"; }; then
+    chronyd_old=$(grep -v -e '^[[:space:]]*#' -e '^[[:space:]]*$' "$chronyd_conf" 2>/dev/null || true)
+    case "$chronyd_old" in
+        '' | 'command_args="-f /etc/chrony.conf"') printf '%s\n' 'cfgfile="/etc/chrony.conf"' > "$chronyd_conf" ;;
+    esac
+    unset chronyd_old
+fi
+unset chronyd_conf
+
+# openresolv owns /etc/resolv.conf from the first start; the server keeps the line (server-cpp/src/network/dns.cpp).
+udhcpc_conf=/etc/udhcpc/udhcpc.conf
+udhcpc_line='RESOLV_CONF="no" # NanoKVM: openresolv owns /etc/resolv.conf'
+if ! grep -Fqx "$udhcpc_line" "$udhcpc_conf" 2>/dev/null; then
+    mkdir -p "${udhcpc_conf%/*}"
+    printf '%s\n' "$udhcpc_line" >> "$udhcpc_conf"
+fi
+unset udhcpc_conf udhcpc_line
+
+# The scheduled tasks are root's, as Alpine has them.
+[ ! -d /etc/nkos/cron/crontabs ] || chmod 0700 /etc/nkos/cron/crontabs
+
 # Temporary files stay in RAM.
 tmpfs_entry='tmpfs /tmp tmpfs rw,nosuid,nodev,noexec,mode=1777,size=64M 0 0'
 if ! grep -qE '^[^#]+[[:space:]]+/tmp[[:space:]]' /etc/fstab 2>/dev/null; then

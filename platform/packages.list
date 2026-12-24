@@ -56,6 +56,9 @@ base  dir   /usr/libexec/nanokvm                          0700
 base  file  /usr/libexec/nanokvm/dhcpv6                   0755  server-cpp/data/network-scripts/nanokvm-dhcpv6
 base  file  /usr/libexec/nanokvm/dhcpv6-event             0755  server-cpp/data/network-scripts/nanokvm-dhcpv6-event
 base  file  /usr/libexec/nanokvm/alpine-setup             0755  firmware/alpine/compat/nanokvm-alpine-setup
+# The settings of a new installation, empty files below /etc/nkos: SSH and mDNS off, the USB flags of the first
+# composition. For the image, nkos-state, the migration from a stock system and the factory reset.
+base  file  /usr/share/nanokvm/first-settings             0644  firmware/alpine/first-settings
 base  file  /usr/libexec/nanokvm/check-volume             0755  firmware/alpine/compat/nanokvm-check-volume
 base  file  /usr/libexec/nanokvm/dev-archive              0755  firmware/alpine/compat/nanokvm-dev-archive
 base  file  /usr/libexec/nanokvm/run-task                 0755  firmware/alpine/compat/nanokvm-run-task

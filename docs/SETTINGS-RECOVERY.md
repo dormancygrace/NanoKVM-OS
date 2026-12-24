@@ -131,7 +131,9 @@ The acme.sh program files are also removed. Package removal is offline;
 if APK cannot resolve it, the operation reports failure instead of forcing it.
 
 Network settings reset regardless of these choices. Reconnect using Ethernet and
-DHCP; configure Wi-Fi/VPN again. USB composition returns to the current defaults.
+DHCP; configure Wi-Fi/VPN again. mDNS, the USB composition and the time servers
+return to those of a new installation, which is the same on every device
+(`firmware/alpine/first-settings`).
 
 ### Without the web interface: the BOOT button
 

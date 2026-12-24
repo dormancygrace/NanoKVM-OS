@@ -28,6 +28,13 @@
 
 namespace nkos::auth {
 
+void note_root_password()
+{
+	if (::access("/etc/init.d/nanokvm-boot-ok", X_OK) != 0) return;
+	if (!process::run({"rc-service", "nanokvm-boot-ok", "note"}).ok())
+		log::warn("the rescue system keeps the previous root password until the next restart");
+}
+
 namespace {
 
 using namespace std::chrono_literals;
@@ -398,6 +405,7 @@ std::optional<std::string> change_root_password(const std::string &password)
 		log::error("failed to change root password");
 		return std::string("exit status " + std::to_string(WIFEXITED(status) ? WEXITSTATUS(status) : -1));
 	}
+	note_root_password();
 	return std::nullopt;
 }
 

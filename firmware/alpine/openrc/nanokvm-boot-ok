@@ -1,6 +1,8 @@
 #!/sbin/openrc-run
 # shellcheck shell=sh disable=SC2034,SC3043
 description="Record that the system started"
+extra_commands="note"
+description_note="Keep what the rescue system needs on /boot"
 
 # The initramfs of boot.sd counts starts in $NANOKVM_BOOT_STATE/tries and
 # opens the rescue system at the fourth that did not get here
@@ -21,13 +23,15 @@ started() {
 }
 
 # The rescue system cannot read the root partition when it is damaged, so
-# the address and name for its network are kept on /boot, and whether a
-# reinstallation may write the bootloader.
-save_network() {
+# the address and name for its network are kept on /boot, the hash of root's
+# password for its page, and whether a reinstallation may write the
+# bootloader. The server calls this too when it changes the password.
+note() {
     local want
     mountpoint -q "${NANOKVM_RESCUE_NET%/*}" || return 0
     want="mac=$(cat /sys/class/net/eth0/address)
-hostname=$(cat /etc/hostname)"
+hostname=$(cat /etc/hostname)
+root=$(sed -n 's/^root:\([^:]*\):.*/\1/p' /etc/shadow)"
     [ ! -e /etc/kvm/bootloader-update.disabled ] && [ ! -e /etc/nkos/bootloader-update.disabled ] || want="$want
 bootloader=keep"
     [ "$want" != "$(cat "$NANOKVM_RESCUE_NET" 2> /dev/null)" ] || return 0
@@ -43,7 +47,7 @@ watch() {
         sleep 2
     done
     started
-    save_network
+    note
 }
 
 start() {
@@ -59,5 +63,6 @@ stop() {
     pid=$(cat /run/nanokvm/boot-ok.pid 2> /dev/null)
     case "$(tr '\0' ' ' < "/proc/$pid/cmdline" 2> /dev/null)" in *nanokvm-boot-ok*) kill "$pid" 2> /dev/null ;; esac
     started
+    note
     return 0
 }

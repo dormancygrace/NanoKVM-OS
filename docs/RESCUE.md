@@ -30,9 +30,10 @@ server the address is `192.168.90.1`. The serial console shows it and has a
 shell.
 
 Sign in as `root` with root's password, which is the web password of the device
-owner. If the system partition cannot be read, there is no password to compare
-with, and everyone on the network can open the page. The connection is not
-encrypted.
+owner. If the system partition cannot be read, it is the password at the last
+good start, change in the web interface or orderly restart. The page is open to
+everyone on the network only if the system has had no good start yet. The
+connection is not encrypted.
 
 | Action | What it does |
 |---|---|
@@ -53,8 +54,9 @@ starts.
 
 - `soc/sg2002/boot/init` counts the starts in `/var/lib/nkos-boot/tries` and
   hands over to `soc/sg2002/boot/rescue/rescue`.
-- `nanokvm-boot-ok` clears the count, and keeps the MAC address, the host name
-  and whether bootloader updates are switched off in `/boot/rescue.net`.
+- `nanokvm-boot-ok` clears the count, and keeps the MAC address, the host name,
+  the hash of root's password and whether bootloader updates are switched off in
+  `/boot/rescue.net`. Only root can read `/boot`.
 - `activate-kernel` writes the release of `boot.prev` to `/boot/boot.prev.release`.
 - BusyBox `httpd` serves `index.html` and the script `api`. Requests that change
   something need the header `X-Rescue: 1`, which other sites cannot send.

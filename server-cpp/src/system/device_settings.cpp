@@ -6,6 +6,7 @@
 #include "api/request.hpp"
 #include "api/response.hpp"
 #include "auth/password.hpp"
+#include "auth/routes.hpp"
 #include "auth/session.hpp"
 #include "auth/store.hpp"
 #include "common/fs.hpp"
@@ -478,6 +479,7 @@ void add_device_settings_routes(http::Router &router)
 				log::error("failed to change root password before enabling SSH");
 				return api::err(out, -1, "could not set root password");
 			}
+			auth::note_root_password();
 			start_ssh(out);
 		});
 	}, admin_recent));

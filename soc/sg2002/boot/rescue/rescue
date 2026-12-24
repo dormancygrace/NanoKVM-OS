@@ -32,12 +32,18 @@ probe() {
 	mv "$run/state.new" "$run/state"
 }
 
-# The page asks for root's password (the device owner's web password). A root
-# partition that cannot be read has none to compare with: then the page is open.
+# The page asks for root's password (the device owner's web password). For a root
+# partition that cannot be read, or that an unfinished reinstallation left with
+# the password of the image, it is the one noted on /boot (nanokvm-boot-ok,
+# write_root). Without either the page is open.
 password() {
-	mount_root ro,norecovery || return 0
-	hash=$(sed -n 's/^root:\([^:]*\):.*/\1/p' /realroot/etc/shadow)
-	umount /realroot
+	hash=$(sed -n 's/^root=//p' /boot/rescue.net 2> /dev/null)
+	if { [ -z "$hash" ] || [ ! -s /boot/rescue ]; } && mount_root ro,norecovery; then
+		current=$(sed -n 's/^root:\([^:]*\):.*/\1/p' /realroot/etc/shadow)
+		umount /realroot
+		hash=${current:-${hash:-!}}
+	fi
+	[ -n "$hash" ] || return 0
 	case "$hash" in
 		'$'[0-9]*) ;;
 		*) hash=$(dd if=/dev/urandom bs=24 count=1 2> /dev/null | sha256sum | cut -c 1-48) ;; # no password login
@@ -210,8 +216,8 @@ write_root() {
 		dd bs=1M count=1 iflag=fullblock of="$run/first" || return 1
 	dd if="$run/first" bs=4 skip=256 count=1 of="$run/magic"
 	printf '\020\040\365\362' | cmp - "$run/magic" || { echo 'The image has no system partition.'; return 1; }
-	# The note is on the card before /boot/rescue makes it count.
-	boot_rw && { grep -sv '^bootloader=' /boot/rescue.net; [ ! -e "$run/keep-bootloader" ] || echo bootloader=keep; } > /boot/rescue.new &&
+	# The notes are on the card before /boot/rescue makes them count.
+	boot_rw && { grep -sv '^bootloader=\|^root=' /boot/rescue.net; sed -n 's/^\/:root:/root=/p' /etc/httpd.conf; [ ! -e "$run/keep-bootloader" ] || echo bootloader=keep; } > /boot/rescue.new &&
 		sync && mv /boot/rescue.new /boot/rescue.net && sync && echo reinstall > /boot/rescue && boot_ro && [ -s /boot/rescue ] || return 1
 	dd if=/dev/zero of="$root" bs=1M count=1 conv=notrunc,fsync || return 1
 	dd bs=1M seek=1 iflag=fullblock of="$root" conv=notrunc,fsync 2> "$run/dd" || { cat "$run/dd"; return 1; }

@@ -25,13 +25,12 @@ neither list is longer than the window:
 - the settings: a row that leads back to the page the settings were opened
   from, a search field that finds the settings pages by their name or the
   name of their group, and the groups of the settings as one tree, one group
-  open at a time.
+  open at a time, with **About** below it.
 
-**About**, **Reboot** and **Sign out** are at the bottom of both. A page of the
-settings opens the settings list from wherever it is reached (the arrow of a
-panel, a link of a card). The event log, the files and the camera are rows of
-the work at a settings address, and About is below both lists: they keep the
-list they were opened from.
+**Reboot** and **Sign out** are at the bottom of both. A page of the settings
+opens the settings list from wherever it is reached (the arrow of a panel, a
+link of a card). The event log, the files and the camera are rows of the work at
+a settings address: they keep the list they were opened from.
 
 The settings have seven groups:
 

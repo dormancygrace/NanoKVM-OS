@@ -50,8 +50,8 @@ const row = 'box-border min-h-9 w-full rounded-lg px-3';
 // overview and a page of the settings, not an entry here. active: the
 // settings page that is open, if one is; view: the page that is open
 // otherwise. collapsed: a strip of icons, the same in both modes, which
-// leaves the page (the remote screen above all) the width. About is below
-// the list in both modes, so that it is in reach from every page.
+// leaves the page (the remote screen above all) the width. About is a page
+// of the settings: it is below their list, and not in the work's.
 export const Sidebar = ({
   frame,
   mode,
@@ -180,13 +180,6 @@ export const Sidebar = ({
       item
     );
   };
-  const aboutOpen = active === 'about' || frame.collection === 'about';
-  const about = link(
-    settingsPath('about'),
-    <InfoIcon size={18} />,
-    t('settings.about.title'),
-    active !== undefined && aboutOpen
-  );
   const collapse = (
     <Tooltip title={t(collapsed ? 'overview.expand' : 'overview.collapse')} placement="right">
       <button
@@ -440,9 +433,8 @@ export const Sidebar = ({
                 '/settings',
                 <SettingsIcon size={18} />,
                 t('settings.title'),
-                view === 'settings' && !aboutOpen
+                view === 'settings'
               )}
-            {collapsed && about}
           </>
         )}
       </nav>
@@ -474,7 +466,13 @@ export const Sidebar = ({
               <ChevronRightIcon size={12} className="shrink-0" />
             </Link>
           )}
-          {about}
+          {mode === 'settings' &&
+            link(
+              settingsPath('about'),
+              <InfoIcon size={18} />,
+              t('settings.about.title'),
+              active === 'about' || frame.collection === 'about'
+            )}
           <SessionActions isAdmin={admin} disabled={locked} mobile={false} />
         </div>
       )}

@@ -81,7 +81,7 @@ def main() -> int:
             text = path.read_text()
         except UnicodeDecodeError:
             continue
-        server = name.startswith(("server-cpp/src/", "server-cpp/tools/")) and not name.startswith("server-cpp/src/recovery/")
+        server = re.match(r"server-cpp/(?:src/(?!recovery/)|tools/)|soc/\w+/server/", name)
         for number, line in enumerate(text.splitlines(), 1):
             if re.search(r"etc/kvm\b", line) and not name.startswith(FORMER_NAME):
                 problems.append(f"{name}:{number}: /etc/kvm is /etc/nkos now")

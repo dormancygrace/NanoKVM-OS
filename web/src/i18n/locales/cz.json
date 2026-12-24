@@ -2915,7 +2915,7 @@
       "server": "Server",
       "port": "Port",
       "security": "Šifrování",
-      "securityNone": "Bez šifrování",
+      "securityNone": "LDAP bez šifrování",
       "securityNoneHint": "Hesla jdou sítí čitelně. Použijte jen tam, kde nikdo jiný nemůže poslouchat.",
       "baseDn": "Kde hledat lidi (base DN)",
       "bindDn": "Účet pro hledání (bind DN)",

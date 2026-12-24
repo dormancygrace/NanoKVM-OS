@@ -34,7 +34,7 @@ shows the entry, its groups and the role.
 
 | Setting | OpenLDAP, FreeIPA, lldap | Active Directory |
 | --- | --- | --- |
-| Encryption | LDAPS (636) or StartTLS (389) | the same |
+| Encryption | LDAPS (636), StartTLS (389) or none (389) | the same; many domains refuse a password sent without encryption |
 | Account for the search | `cn=nanokvm,ou=services,dc=example,dc=com` with its password | `{username}@corp.example.com`, no password |
 | Filter for the person | `(uid={username})` | `(&(objectClass=user)(sAMAccountName={username}))` |
 | Attribute with the groups | `memberOf` | `memberOf` |
@@ -48,7 +48,11 @@ A group is written by its name or its whole DN. Write the DN when the directory 
 than one place, or lets people make groups themselves.
 
 The certificate is checked against the public authorities, or against the one given on the page: that of
-your own authority or of the server. Without encryption the passwords cross the network readable.
+your own authority or of the server.
+
+**LDAP without encryption** works too, for a directory that offers neither. The page warns that names and
+passwords then cross the network readable; use it only where nobody else can listen. A StartTLS that the
+directory refuses is an error and never falls back to it.
 
 Wrong passwords count toward the device's own lockout. When the directory does not answer within ten
 seconds, the sign-in page says so and nothing is counted. The device's log names the reason of every

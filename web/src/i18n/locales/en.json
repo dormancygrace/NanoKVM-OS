@@ -3672,7 +3672,7 @@
       "server": "Server",
       "port": "Port",
       "security": "Encryption",
-      "securityNone": "No encryption",
+      "securityNone": "LDAP, no encryption",
       "securityNoneHint": "Passwords cross the network readable. Use this only where nobody else can listen.",
       "baseDn": "Where to look for people (base DN)",
       "bindDn": "Account for the search (bind DN)",

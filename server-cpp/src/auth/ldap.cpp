@@ -319,7 +319,7 @@ public:
 	Connection &operator=(const Connection &) = delete;
 	~Connection()
 	{
-		if (fd_ >= 0) (void)write(tlv(tag_sequence, integer(tag_integer, ++id_) + tlv(op_unbind, "")));
+		if (ssl_ || plain_) (void)write(tlv(tag_sequence, integer(tag_integer, ++id_) + tlv(op_unbind, "")));
 		if (ssl_) SSL_free(ssl_);
 		if (context_) SSL_CTX_free(context_);
 		if (fd_ >= 0) ::close(fd_);
@@ -329,11 +329,13 @@ public:
 
 	bool open(const Settings &s)
 	{
+		if (s.security != "ldaps" && s.security != "starttls" && s.security != "none") return error = "invalid security", false;
 		if (!dial(s.server, std::to_string(s.port))) return false;
-		if (s.security == "none") return true;
+		// Only this setting sends anything readable: a StartTLS that fails never becomes it.
+		if (s.security == "none") return plain_ = true;
 		if (s.security == "starttls") {
 			// The server's go-ahead must be all it has sent: what follows would be taken for encrypted.
-			auto answer = request(tlv(op_extended, tlv(0x80, "1.3.6.1.4.1.1466.20037")), op_extended_answer);
+			auto answer = ask_for_tls();
 			if (!answer) return false;
 			if (answer->code != 0) return error = "the server refused StartTLS: " + describe(*answer), false;
 			if (!in_.empty()) return error = "the server sent data before the encryption", false;
@@ -363,6 +365,7 @@ private:
 	int fd_ = -1;
 	SSL_CTX *context_ = nullptr;
 	SSL *ssl_ = nullptr;
+	bool plain_ = false;  // the administrator chose a connection without encryption
 	std::uint32_t id_ = 0;
 	std::string in_;
 	Clock::time_point deadline_;
@@ -468,27 +471,39 @@ private:
 		return false;
 	}
 
-	bool write(std::string_view data)
+	// The one message a StartTLS connection sends in the clear, always the same 31 bytes.
+	std::optional<Result> ask_for_tls()
+	{
+		if (!send_plain(tlv(tag_sequence, integer(tag_integer, ++id_) + tlv(op_extended, tlv(0x80, "1.3.6.1.4.1.1466.20037"))))) return std::nullopt;
+		return answer_to(id_, op_extended_answer);
+	}
+
+	bool send_plain(std::string_view data)
 	{
 		while (!data.empty()) {
-			ssize_t n;
-			if (ssl_) {
-				if (!SSL_is_init_finished(ssl_)) return false;
-				ERR_clear_error();
-				n = SSL_write(ssl_, data.data(), static_cast<int>(data.size()));
-				if (n <= 0) {
-					if (again(static_cast<int>(n))) continue;
-					if (error.empty()) error = "TLS: " + ssl_error_text();
-					return false;
-				}
-			} else {
-				n = ::send(fd_, data.data(), data.size(), MSG_NOSIGNAL);
-				if (n < 0) {
-					if (errno == EINTR) continue;
-					if ((errno == EAGAIN || errno == EWOULDBLOCK) && wait(fd_, POLLOUT)) continue;
-					if (error.empty()) error = oserr::errno_text(errno);
-					return false;
-				}
+			ssize_t n = ::send(fd_, data.data(), data.size(), MSG_NOSIGNAL);
+			if (n < 0) {
+				if (errno == EINTR) continue;
+				if ((errno == EAGAIN || errno == EWOULDBLOCK) && wait(fd_, POLLOUT)) continue;
+				if (error.empty()) error = oserr::errno_text(errno);
+				return false;
+			}
+			data.remove_prefix(static_cast<std::size_t>(n));
+		}
+		return true;
+	}
+
+	bool write(std::string_view data)
+	{
+		if (plain_) return send_plain(data);
+		if (!ssl_ || !SSL_is_init_finished(ssl_)) return error = "the connection is not encrypted", false;
+		while (!data.empty()) {
+			ERR_clear_error();
+			int n = SSL_write(ssl_, data.data(), static_cast<int>(data.size()));
+			if (n <= 0) {
+				if (again(n)) continue;
+				if (error.empty()) error = "TLS: " + ssl_error_text();
+				return false;
 			}
 			data.remove_prefix(static_cast<std::size_t>(n));
 		}
@@ -523,12 +538,18 @@ private:
 		}
 	}
 
-	// Sends an operation and reads up to its final answer; the entries of a search on the way.
+	// Sends an operation and reads its answer.
 	std::optional<Result> request(const std::string &op, unsigned char final, std::vector<Entry> *entries = nullptr, std::uint32_t limit = 0)
 	{
 		error.clear();
 		std::uint32_t id = ++id_;
 		if (!write(tlv(tag_sequence, integer(tag_integer, id) + op))) return std::nullopt;
+		return answer_to(id, final, entries, limit);
+	}
+
+	// Reads up to the final answer to message id; the entries of a search on the way.
+	std::optional<Result> answer_to(std::uint32_t id, unsigned char final, std::vector<Entry> *entries = nullptr, std::uint32_t limit = 0)
+	{
 		std::size_t total = 0;
 		for (;;) {
 			std::size_t header = 0, size;

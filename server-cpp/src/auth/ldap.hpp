@@ -15,7 +15,7 @@ namespace nkos::auth::ldap {
 struct Settings {
 	std::string server;
 	int port = 636;
-	std::string security = "ldaps";  // "ldaps", "starttls" or "none"
+	std::string security = "ldaps";  // "ldaps", "starttls" or "none": in the clear, as the administrator chose
 	std::string ca;                  // PEM certificates to trust instead of the system's
 	bool skipVerify = false;
 	// The account that looks people up. With {username} in it the person's own name and password are used at once

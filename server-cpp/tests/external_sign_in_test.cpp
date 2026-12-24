@@ -15,7 +15,10 @@
 #include <openssl/core_names.h>
 #include <openssl/ecdsa.h>
 #include <openssl/evp.h>
+#include <openssl/pem.h>
 #include <openssl/rsa.h>
+#include <openssl/ssl.h>
+#include <openssl/x509v3.h>
 
 #include <arpa/inet.h>
 #include <sys/socket.h>
@@ -120,12 +123,55 @@ std::string entry(const std::string &dn, const std::vector<std::string> &values)
 	return tlv(0x64, tlv(4, dn) + tlv(0x30, tlv(0x30, tlv(4, "memberOf") + tlv(0x31, set))));
 }
 
+// The directory's key and its certificate, for 127.0.0.1.
+struct Identity {
+	EVP_PKEY *key = EVP_EC_gen("P-256");
+	X509 *certificate = X509_new();
+	std::string pem;
+	Identity()
+	{
+		X509_set_version(certificate, X509_VERSION_3);
+		ASN1_INTEGER_set(X509_get_serialNumber(certificate), 1);
+		X509_gmtime_adj(X509_getm_notBefore(certificate), -3600);
+		X509_gmtime_adj(X509_getm_notAfter(certificate), 3600);
+		X509_set_pubkey(certificate, key);
+		X509_NAME *name = X509_NAME_new();
+		X509_NAME_add_entry_by_txt(name, "CN", MBSTRING_ASC, reinterpret_cast<const unsigned char *>("directory"), -1, -1, 0);
+		X509_set_subject_name(certificate, name);
+		X509_set_issuer_name(certificate, name);
+		X509_NAME_free(name);
+		X509_EXTENSION *address = X509V3_EXT_conf_nid(nullptr, nullptr, NID_subject_alt_name, "IP:127.0.0.1");
+		X509_add_ext(certificate, address, -1);
+		X509_EXTENSION_free(address);
+		X509_sign(certificate, key, EVP_sha256());
+		BIO *out = BIO_new(BIO_s_mem());
+		PEM_write_bio_X509(out, certificate);
+		char *data = nullptr;
+		pem.assign(data, static_cast<std::size_t>((BIO_get_mem_data(out, &data), BIO_pending(out))));
+		BIO_free(out);
+	}
+	~Identity()
+	{
+		X509_free(certificate);
+		EVP_PKEY_free(key);
+	}
+	Identity(const Identity &) = delete;
+	Identity &operator=(const Identity &) = delete;
+};
+
+const Identity &identity()
+{
+	static const Identity one;
+	return one;
+}
+
 // Answers one connection: respond gives the bytes to send for each request (its number from 1, its operation's tag
-// and all of it); empty ends the connection.
+// and all of it); empty ends the connection. After the go-ahead for StartTLS the connection is encrypted, with ldaps
+// from its beginning.
 class Directory {
 public:
 	using Respond = std::function<std::string(int id, int tag, const std::string &request)>;
-	explicit Directory(Respond respond)
+	explicit Directory(Respond respond, bool ldaps = true)
 	{
 		listener_ = ::socket(AF_INET, SOCK_STREAM, 0);
 		sockaddr_in address{};
@@ -135,18 +181,33 @@ public:
 		if (::bind(listener_, reinterpret_cast<sockaddr *>(&address), size) != 0 || ::listen(listener_, 4) != 0) std::abort();
 		getsockname(listener_, reinterpret_cast<sockaddr *>(&address), &size);
 		port = ntohs(address.sin_port);
-		thread_ = std::thread([this, respond = std::move(respond)] {
+		thread_ = std::thread([this, ldaps, respond = std::move(respond)] {
 			int fd = ::accept(listener_, nullptr, nullptr);
+			SSL_CTX *context = SSL_CTX_new(TLS_server_method());
+			SSL_CTX_use_certificate(context, identity().certificate);
+			SSL_CTX_use_PrivateKey(context, identity().key);
+			SSL *tls = nullptr;
+			auto encrypt = [&] {
+				tls = SSL_new(context);
+				SSL_set_fd(tls, fd);
+				return SSL_accept(tls) == 1;
+			};
 			char buffer[8192];
-			for (ssize_t n; fd >= 0 && (n = ::recv(fd, buffer, sizeof buffer, 0)) > 4;) {
+			bool open = fd >= 0 && (!ldaps || encrypt());
+			for (ssize_t n; open && (n = tls ? SSL_read(tls, buffer, sizeof buffer) : ::recv(fd, buffer, sizeof buffer, 0)) > 4;) {
 				std::string request(buffer, static_cast<std::size_t>(n));
+				if (!tls) in_the_clear += request;
 				std::size_t header = static_cast<unsigned char>(request[1]) & 0x80 ? 2 + (static_cast<unsigned char>(request[1]) & 0x7f) : 2;
 				int tag = static_cast<unsigned char>(request[header + 3]);
 				seen += static_cast<char>(tag);
 				std::string answer = respond(static_cast<unsigned char>(request[header + 2]), tag, request);
 				if (answer.empty()) break;
-				(void)::send(fd, answer.data(), answer.size(), MSG_NOSIGNAL);
+				if (tls) (void)SSL_write(tls, answer.data(), static_cast<int>(answer.size()));
+				else (void)::send(fd, answer.data(), answer.size(), MSG_NOSIGNAL);
+				if (!tls && tag == 0x77 && answer == message(1, result(0x78, 0))) open = encrypt();
 			}
+			SSL_free(tls);
+			SSL_CTX_free(context);
 			if (fd >= 0) ::close(fd);
 		});
 	}
@@ -159,19 +220,21 @@ public:
 		::close(listener_);
 	}
 	int port = 0;
-	std::string seen;  // the tags of the requests, once finish() has returned
+	// Once finish() has returned: the tags of the requests, and all that came without encryption.
+	std::string seen, in_the_clear;
 
 private:
 	int listener_ = -1;
 	std::thread thread_;
 };
 
-ldap::Settings plain(int port)
+ldap::Settings to(int port, const std::string &security = "ldaps")
 {
 	ldap::Settings s;
 	s.server = "127.0.0.1";
 	s.port = port;
-	s.security = "none";
+	s.security = security;
+	s.ca = identity().pem;
 	s.bindDn = "cn=lookup";
 	s.bindPassword = "secret";
 	s.baseDn = "dc=x";
@@ -197,24 +260,24 @@ void directory()
 	};
 	{
 		Directory d(usual);
-		auto a = ldap::check(plain(d.port), "anna", "right");
+		auto a = ldap::check(to(d.port), "anna", "right");
 		CHECK(a.kind == Kind::ok && a.dn == person && a.groups == std::vector<std::string>{"cn=admins,dc=x"}, a.detail);
 		d.finish();
 		CHECK(d.seen == std::string("\x60\x63\x60\x42", 4), "the lookup account, the search, the person, the end");
 	}
 	{
 		Directory d(usual);
-		CHECK(ldap::check(plain(d.port), "anna", "bad").kind == Kind::wrong);
+		CHECK(ldap::check(to(d.port), "anna", "bad").kind == Kind::wrong);
 	}
 	{
 		Directory d(usual);
-		CHECK(ldap::check(plain(d.port), "boris", "right").kind == Kind::wrong);
+		CHECK(ldap::check(to(d.port), "boris", "right").kind == Kind::wrong);
 	}
 	// No password is a bind that succeeds without one: the directory is not even asked.
-	CHECK(ldap::check(plain(1), "anna", "").kind == Kind::wrong);
+	CHECK(ldap::check(to(1), "anna", "").kind == Kind::wrong);
 	{
 		Directory d(usual);
-		auto s = plain(d.port);
+		auto s = to(d.port);
 		s.bindPassword = "other";
 		CHECK(ldap::check(s, "anna", "right").kind == Kind::failed, "the lookup account's password");
 	}
@@ -222,7 +285,7 @@ void directory()
 	// An answer with what for the search, after a usual bind.
 	auto search = [&](std::function<std::string(int)> what) {
 		Directory d([&](int id, int tag, const std::string &) { return tag == 0x60 ? message(id, result(0x61, 0)) : tag == 0x63 ? what(id) : ""; });
-		return ldap::check(plain(d.port), "anna", "right", 1500ms);
+		return ldap::check(to(d.port), "anna", "right", 1500ms);
 	};
 	CHECK(search([&](int id) { return message(id, entry(person, {})) + message(id, result(0x65, 0)); }).kind == Kind::ok);
 	CHECK(search([&](int id) { return message(id, entry(person, {})) + message(id, entry("cn=other", {})) + message(id, result(0x65, 0)); }).kind == Kind::failed, "two people");
@@ -240,17 +303,59 @@ void directory()
 	CHECK(search([&](int) { return bytes({0x30, 0x20, 2}); }).kind == Kind::failed, "half a message");
 	CHECK(std::chrono::steady_clock::now() - begun < 4s, "the time limit");
 
-	// StartTLS: refused, and with data smuggled in behind the go-ahead.
-	for (bool smuggled : {false, true}) {
-		Directory d([&](int id, int tag, const std::string &) {
-			if (tag != 0x77) return std::string();
-			return message(id, result(0x78, smuggled ? 0 : 2)) + (smuggled ? message(2, result(0x61, 0)) : "");
-		});
-		auto s = plain(d.port);
-		s.security = "starttls";
-		CHECK(ldap::check(s, "anna", "right").kind == Kind::failed);
+	// Without encryption, where the administrator chose it. Another word for it is not taken for it.
+	{
+		Directory d(usual, false);
+		auto a = ldap::check(to(d.port, "none"), "anna", "right");
+		CHECK(a.kind == Kind::ok && a.dn == person && a.groups.size() == 1, a.detail);
 		d.finish();
-		CHECK(d.seen.find('\x60') == std::string::npos, "no password without encryption");
+		CHECK(d.seen == std::string("\x60\x63\x60\x42", 4));
+	}
+	{
+		Directory d(usual, false);
+		CHECK(ldap::check(to(d.port, "none"), "anna", "bad").kind == Kind::wrong);
+	}
+	for (const char *security : {"", "LDAPS", "plain"}) {
+		Directory d(usual, false);
+		CHECK(ldap::check(to(d.port, security), "anna", "right").kind == Kind::failed, security);
+		d.finish();
+		CHECK(d.seen.empty(), security);
+	}
+
+	const std::string go_ahead = message(1, result(0x78, 0));
+	const std::string start = tlv(0x30, tlv(2, bytes({1})) + tlv(0x77, tlv(0x80, "1.3.6.1.4.1.1466.20037")));
+	{
+		Directory d([&](int id, int tag, const std::string &request) { return tag == 0x77 ? go_ahead : usual(id, tag, request); }, false);
+		auto a = ldap::check(to(d.port, "starttls"), "anna", "right");
+		CHECK(a.kind == Kind::ok && a.dn == person, a.detail);
+		d.finish();
+		CHECK(d.in_the_clear == start && d.seen == std::string("\x77\x60\x63\x60\x42", 5), "only the request for StartTLS is readable");
+	}
+	// No StartTLS: refused, unavailable, the connection closed, no answer, something else behind the go-ahead,
+	// and data smuggled in behind it. The names and the passwords stay here.
+	for (const std::string &answer : {message(1, result(0x78, 2)), message(1, result(0x78, 52)), std::string(), bytes({0x30, 0x20, 2}),
+	                                  go_ahead + "x", go_ahead + message(2, result(0x61, 0))}) {
+		Directory d([&](int, int tag, const std::string &) { return tag == 0x77 ? answer : std::string(); }, false);
+		CHECK(ldap::check(to(d.port, "starttls"), "anna", "right", 1500ms).kind == Kind::failed);
+		d.finish();
+		CHECK(d.in_the_clear == start, "no password without encryption");
+	}
+	// A directory without TLS at the port for LDAPS, and one whose certificate is not the one trusted.
+	{
+		Directory d(usual, false);
+		CHECK(ldap::check(to(d.port), "anna", "right", 1500ms).kind == Kind::failed);
+		d.finish();
+		CHECK(d.in_the_clear.find("secret") == std::string::npos && d.in_the_clear.find("cn=lookup") == std::string::npos);
+	}
+	for (const char *security : {"ldaps", "starttls"}) {
+		Directory d([&](int id, int tag, const std::string &request) { return tag == 0x77 ? go_ahead : usual(id, tag, request); },
+		            security == std::string("ldaps"));
+		auto s = to(d.port, security);
+		s.ca = Identity().pem;
+		auto a = ldap::check(s, "anna", "right");
+		CHECK(a.kind == Kind::failed && a.detail.find("not trusted") != std::string::npos, a.detail);
+		d.finish();
+		CHECK(d.seen.find('\x60') == std::string::npos, security);
 	}
 }
 
@@ -453,6 +558,10 @@ void settings()
 		LdapSettings bad = l;
 		change(bad);
 		CHECK(problem(bad));
+	}
+	for (const char *security : {"ldaps", "starttls", "none"}) {
+		l.directory.security = security;
+		CHECK(!problem(l), security);
 	}
 	OidcSettings o;
 	o.provider.issuer = "https://sso.example";

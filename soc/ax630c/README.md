@@ -517,7 +517,8 @@ AArch64. This setting does not affect the JENC hardware encoder.
 - The table shows native capture and encode throughput on a Pro Desk with
   LT6911UXC. Each run encoded 100 frames of a static text chart with no
   scaling or network transport. The HDMI source set each timing directly.
-  HDMI refresh and delivered frame rate can differ.
+  HDMI refresh and delivered frame rate can differ. The runs in this table
+  and in the two notes below it predate the 533 MHz clocks of `0033`.
 
   | HDMI input | MJPEG fps | H.264 fps | H.265 fps |
   | --- | ---: | ---: | ---: |
@@ -525,6 +526,22 @@ AArch64. This setting does not affect the JENC hardware encoder.
   | 2560×1440 at 60 Hz | 45.5 | 60.5 | 60.6 |
   | 3840×2160 at 30 Hz | 19.6 | 29.9 | 29.5 |
 
+- The encoders alone, at 312 MHz and at 533 MHz: 300 pictures from memory,
+  noise with moving windows, a fixed quantizer, one picture at a time. The
+  streams are equal byte for byte at both clocks.
+
+  | Picture | Codec | ms at 312 MHz | ms at 533 MHz | fps at 533 MHz |
+  | --- | --- | ---: | ---: | ---: |
+  | 2560×1440 | MJPEG | 18.6 | 11.0 | 91 |
+  | 2560×1440 | H.264 | 14.7 | 8.7 | 107 |
+  | 2560×1440 | H.265 | 14.3 | 9.5 | 108 |
+  | 3840×2160 | MJPEG | 41.1 | 24.5 | 41 |
+  | 3840×2160 | H.264 | 32.2 | 24.4 | 44 |
+  | 3840×2160 | H.265 | 31.1 | 20.7 | 51 |
+
+  With H.265 at full speed and the VPP, TDP, GDC and IVE working beside it,
+  the chip reached 72 °C after three minutes and was still warming slowly;
+  the kernel slows the CPU down at 80 °C.
 - With a 2560×1440 input at 60 Hz, short runs at 1920×1080 reached
   54 fps for JPEG and 60 fps for H.264 and H.265 with VPP. Scaling
   on the CPU gave 23–25 fps. All three reached 60 fps at 1280×720.

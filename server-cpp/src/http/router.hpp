@@ -30,6 +30,7 @@ struct Auth {
 	std::uint64_t token_version = 0;
 	std::string session_key;
 	std::int64_t issued = 0, expires = 0;
+	std::string sign_in_id;         // the id of its token, empty for a token without one
 };
 
 struct Request {

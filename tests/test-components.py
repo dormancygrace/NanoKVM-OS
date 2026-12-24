@@ -123,8 +123,8 @@ class Components(unittest.TestCase):
     def test_the_content_of_a_file_named_by_the_environment_counts(self):
         self.replace('table.toml', 'cat in/web', 'cat $PROFILE in/web')
         self.write('table.toml', (self.repo / 'table.toml').read_text() + 'env_files = ["PROFILE"]\n')
-        for profile in (self.repo.with_name('profile'), self.repo / 'profile'):
-            self.env['PROFILE'] = str(profile)
+        for profile, name in ((self.repo.with_name('profile'), '../profile'), (self.repo / 'profile', 'profile')):
+            self.env['PROFILE'] = name
             for content in ('1', '2'):
                 profile.write_text(content)
                 self.assertEqual(self.build()[-1], 'web')

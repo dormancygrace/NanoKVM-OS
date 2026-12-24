@@ -147,7 +147,7 @@ class Table:
         return result
 
     def named_files(self, name):
-        return {variable: REPO / os.environ[variable] for variable in self.components[name].get('env_files', [])
+        return {variable: Path(os.path.normpath(REPO / os.environ[variable])) for variable in self.components[name].get('env_files', [])
                 if os.environ.get(variable)}
 
     def checks(self, name):

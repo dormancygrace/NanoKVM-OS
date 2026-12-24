@@ -7,7 +7,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 
-from release_assets import digest, image_versions, newer_public_os, pro_installer_name, public_checksum_name
+from release_assets import digest, image_versions, newer_public_os, pro_names, public_checksum_name
 
 
 def gh(*args):
@@ -73,11 +73,11 @@ def validate_public_names(version, names, *, require_versioned=False):
         required.add(versioned)
     images = [n for n in names if (versions := image_versions(n)) and versions[1] == version]
     installer = {'nanokvm_' + version.removeprefix('v').split('-', 1)[0] + '.tar.gz'} & set(names)
-    if version.startswith('v5.') and pro_installer_name(version) in names:
-        installer.add(pro_installer_name(version))
-    offline = {f'NanoKVM-OS-{version}-offline.tar'}
-    if '-beta' not in version and offline.intersection(names):
-        required.update(offline)
+    if version.startswith('v5.'):
+        installer |= set(pro_names(version)) & set(names)
+    offline = {f'NanoKVM-OS-{version}-offline.tar', f'NanoKVM-OS-{version}-ax630c-offline.tar'}
+    if '-beta' not in version:
+        required.update(offline.intersection(names))
     if (len(names) != len(set(names)) or any(Path(n).name != n for n in names)
             or len(images) > 1 or set(names) != required | set(images) | installer):
         raise ValueError(f'{version}: original public download set is incomplete or unexpected')

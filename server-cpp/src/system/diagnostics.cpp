@@ -157,7 +157,7 @@ const std::vector<std::string> &package_names()
 	static const std::vector<std::string> names = {
 		"nanokvm",        "nanokvm-web",      "nanokvm-app",        "nanokvm-base",  "nanokvm-release", "nanokvm-kernel",
 		"nanokvm-kmod",   "nanokvm-firmware", "nanokvm-bootloader", "nanokvm-zlib",  "nanokvm-musl",     "nanokvm-openssl3",
-		"nanokvm-openssl", "nanokvm-tpu"};
+		"nanokvm-openssl", "nanokvm-tpu",      "nanokvm-npu"};
 	return names;
 }
 

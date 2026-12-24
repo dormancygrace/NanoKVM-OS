@@ -473,7 +473,7 @@ target_link_libraries(NanoKVM-Server PRIVATE
 # The apk commit hooks' helper: applies a package transaction to the running services. On its own, without the
 # server's libraries (it runs from apk while those may be replaced).
 add_executable(nkos-apply-updates tools/nkos-apply-updates.cpp)
-target_include_directories(nkos-apply-updates PRIVATE src ${GLAZE_ROOT}/include)
+target_include_directories(nkos-apply-updates PRIVATE src ${CHIP_DIR} ${GLAZE_ROOT}/include)
 target_compile_options(nkos-apply-updates PRIVATE -Wall -Wextra -Wno-missing-field-initializers)
 target_link_options(nkos-apply-updates PRIVATE ${nk_runtime_flags})
 
@@ -507,7 +507,7 @@ add_executable(nkos-update
   src/recovery/filesystem.cpp
   src/recovery/yaml_edit.cpp
 )
-target_include_directories(nkos-update PRIVATE src ${GLAZE_ROOT}/include ${CMAKE_BINARY_DIR}/third_party ${OPENSSL_ROOT}/include)
+target_include_directories(nkos-update PRIVATE src ${CHIP_DIR} ${GLAZE_ROOT}/include ${CMAKE_BINARY_DIR}/third_party ${OPENSSL_ROOT}/include)
 target_compile_options(nkos-update PRIVATE -Wall -Wextra -Wno-missing-field-initializers)
 target_link_options(nkos-update PRIVATE ${nk_runtime_flags})
 target_link_libraries(nkos-update PRIVATE ${OPENSSL_ROOT}/libcrypto.so pthread)

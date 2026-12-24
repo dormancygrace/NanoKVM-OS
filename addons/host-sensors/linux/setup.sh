@@ -471,6 +471,8 @@ menu() {
     _count=$# _at=1 _entry=
     raw || die 'this terminal has no single keys: see --help for the commands'
     while :; do
+        # (pattern) with both parentheses: macOS's sh, bash 3.2, takes a single one
+        # for the end of the $( ).
         _screen=$(
             line ''
             line "$(printf '  \033[1;32mNanoKVM OS Agent\033[0m  %s' "$VERSION")"
@@ -482,16 +484,16 @@ menu() {
                 _i=$((_i + 1)) _mark='  ' _look=
                 [ "$_i" != "$_at" ] || _mark='> ' _look='\033[7m'
                 case "$_row" in
-                    desktop) _name=$T_desktop _state=$_d _text=$_desktop ;;
-                    sensors) _name=$T_sensors _state=$_s _text=$_sensors ;;
-                    console) _name=$T_console _state=$_c _text=$_console ;;
-                    *)
+                    (desktop) _name=$T_desktop _state=$_d _text=$_desktop ;;
+                    (sensors) _name=$T_sensors _state=$_s _text=$_sensors ;;
+                    (console) _name=$T_console _state=$_c _text=$_console ;;
+                    (*)
                         eval "_name=\$T_$_row"
                         _buttons="$_buttons$(printf '%b[ %s ]\033[0m' "$_look" "$_name")  "
                         continue
                         ;;
                 esac
-                case "$ON " in *" $_row "*) _box='[x]' ;; *) _box='[ ]' ;; esac
+                case "$ON " in (*" $_row "*) _box='[x]' ;; (*) _box='[ ]' ;; esac
                 line "$(printf '%s%s \033[1m%s\033[0m%s' "$_mark" "$_box" "$_name" "${_state:+  ($_state)}")"
                 [ -z "$_short" ] || continue
                 printf '\033[2m'

@@ -2841,6 +2841,20 @@
         "codesSaved": "I have saved them",
         "turnOffHint": "Enter your password and a code from the app or a recovery code.",
         "newCodesHint": "Your current recovery codes stop working. Enter your password and a code from the app or a recovery code."
+      },
+      "signIns": {
+        "title": "Sign-ins",
+        "description": "Browsers and programs signed in to the web interface.",
+        "current": "This browser",
+        "inUse": "in use now",
+        "lastUse": "last used {{time}}",
+        "since": "signed in {{time}}",
+        "unknownClient": "Unknown program",
+        "end": "Sign out",
+        "endConfirm": "End this sign-in? Its video and connections close at once.",
+        "endOthers": "Sign out others",
+        "endOthersConfirm": "End all your other sign-ins, also those not listed here?",
+        "failed": "The sign-in was not ended."
       }
     },
     "security": {

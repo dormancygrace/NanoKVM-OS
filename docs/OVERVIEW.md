@@ -124,11 +124,30 @@ A round button switches between the light and the dark theme: in the lower
 right corner of a wide window, at the right end of the title line of a narrow
 one.
 
+## The console window
+
+**Open**, the picture of the screen and the rows of the **KVM switch** panel
+open the remote console in a window of its own, without tabs, as the consoles
+of server management controllers do. The address stays visible in some
+browsers: they do not let a page hide it. The overview stays where it was.
+
+- The picture follows the size of the window. The first time the window has the
+  shape of the computer's picture; after that it opens with the size it was
+  last given. The browser remembers it for each device's address.
+- With the window already open, **Open** brings it forward. Its size stays and
+  the video is not started again.
+- A click with Ctrl (Cmd on a Mac) held, or with the middle button, on
+  **Open** or the picture opens the console in a new tab.
+- On a phone, a tablet or a window narrower than 768 px, and where the browser
+  blocks the window, the console opens in the same page. So does **Remote
+  console** in the navigation.
+
 ## What the overview shows
 
 - **Remote console**: a small still picture of what the computer shows, renewed
   every few seconds, with an **Open** button. A click on the picture or the
-  button opens the remote screen with video and control.
+  button opens the remote screen with video and control
+  [in a window of its own](#the-console-window).
 - **Host**: whether the computer is on (with the host's LEDs on): what its
   power LED says or, where that LED is not connected, that its
   [NanoKVM OS Agent](COMPUTER-AGENT.md) reports. While the agent reports

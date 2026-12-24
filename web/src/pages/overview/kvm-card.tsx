@@ -1,7 +1,6 @@
 import clsx from 'clsx';
 import { ChevronRightIcon, TriangleAlertIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { useNavigate } from 'react-router-dom';
 
 import {
   channelOffered,
@@ -11,6 +10,7 @@ import {
   shownChannel
 } from '@/lib/kvm-switch.ts';
 import { useKvmChannelChoice } from '@/hooks/useKvmChannelChoice.ts';
+import { useOpenConsole } from '@/hooks/useOpenConsole.ts';
 import { Panel, StatusBadge } from '@/components/ui/settings.tsx';
 
 // The computers behind a KVM switch, each a way into the console: the one on the screen opens it at once,
@@ -18,7 +18,7 @@ import { Panel, StatusBadge } from '@/components/ui/settings.tsx';
 // and takes no input until the switch says it followed). Nothing while the switch is off.
 export const KvmSwitchCard = ({ locked, className }: { locked: boolean; className?: string }) => {
   const { t } = useTranslation();
-  const navigate = useNavigate();
+  const openConsole = useOpenConsole();
   const { status, choose, pending } = useKvmChannelChoice();
   if (!status?.enabled) return null;
 
@@ -32,7 +32,7 @@ export const KvmSwitchCard = ({ locked, className }: { locked: boolean; classNam
 
   function open(channel: number) {
     if (channel !== active) void choose(channel);
-    navigate('/screen');
+    openConsole();
   }
 
   return (

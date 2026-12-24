@@ -40,7 +40,7 @@ encrypted.
 | Check and repair the disk | `fsck.f2fs` on the system partition |
 | Go back to the previous kernel | Swaps `boot.sd` and `boot.prev`. Again swaps them back. The page says so when the system no longer has the modules of that kernel: video and Wi-Fi then do not work |
 | Reset settings | Renames `/etc/nkos`, so that the next start uses the defaults. The network files on the boot partition stay |
-| Reinstall NanoKVM OS | Replaces the system partition with the one in the `.img.zip` of a release, and writes its kernel and bootloader. The data partition stays, and so does the bootloader if its updates are switched off ([Boot chain](BOOT.md)) |
+| Reinstall NanoKVM OS | Replaces the system partition, with the settings and logs on it, with the one in the `.img.zip` of a release, and writes its kernel and bootloader. The data partition stays, and so does the bootloader if its updates are switched off ([Boot chain](BOOT.md)) |
 
 A reinstallation that breaks off leaves the device without a main system. The
 rescue system then starts every time until a repeated one is through.

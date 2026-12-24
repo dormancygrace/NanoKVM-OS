@@ -91,7 +91,7 @@ start() {
 	now > "$run/seen"
 	network
 	httpd -p 80 -h /rescue/www -c /etc/httpd.conf
-	printf '\nNanoKVM OS rescue system: %s\n' "$1" > /dev/console
+	printf '\nNanoKVM OS rescue system: %s\n' "$(cat "$run/reason")" > /dev/console
 	ip -4 address show dev eth0 | sed -n 's/^ *inet \([^/]*\).*/Open http:\/\/\1/p' > /dev/console
 	setsid sh < /dev/console > /dev/console 2>&1 &
 	while sleep 5; do
@@ -209,7 +209,7 @@ write_root() {
 	dd if="$run/first" bs=4 skip=256 count=1 of="$run/magic"
 	printf '\020\040\365\362' | cmp - "$run/magic" || { echo 'The image has no system partition.'; return 1; }
 	boot_rw && echo reinstall > /boot/rescue &&
-		{ [ ! -e "$run/keep-bootloader" ] || echo bootloader=keep >> /boot/rescue.net; } && boot_ro && [ -s /boot/rescue ] || return 1
+		{ [ ! -e "$run/keep-bootloader" ] || grep -qsx bootloader=keep /boot/rescue.net || echo bootloader=keep >> /boot/rescue.net; } && boot_ro && [ -s /boot/rescue ] || return 1
 	dd if=/dev/zero of="$root" bs=1M count=1 conv=notrunc,fsync || return 1
 	dd bs=1M seek=1 iflag=fullblock of="$root" conv=notrunc,fsync 2> "$run/dd" || { cat "$run/dd"; return 1; }
 	grep -q '^767+0 records out' "$run/dd" || { echo 'The image is incomplete.'; return 1; }

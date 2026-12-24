@@ -195,6 +195,8 @@ struct Link : std::enable_shared_from_this<Link> {
 std::shared_ptr<Link> link;
 // The computer's user has not let this NanoKVM in: its program said so, and no session came since.
 bool approval = false;
+// The agent removed itself from the computer, and no session came since.
+bool removed = false;
 std::string last_end;
 std::string last_version;
 // The connection is in the log.
@@ -215,6 +217,7 @@ void Link::close(std::string_view why)
 	bool was_connected = session->connected();
 	session->end(std::string(why));
 	if (session->refused()) approval = true;
+	if (session->removal() == Removal::removed) removed = true;
 	if (was_connected) log::info("computer agent: disconnected: {}", session->reason());
 	else if (session->reason() != last_end) log::info("computer agent: no session: {}", session->reason());
 	last_end = session->reason();
@@ -275,7 +278,7 @@ void tick()
 	}
 	if (link) link->tick();
 	if (auto *s = session()) {
-		approval = false;
+		approval = removed = false;
 		last_end.clear();
 		if (!logged_connection && !s->version().empty()) {
 			logged_connection = true;
@@ -497,14 +500,42 @@ void file_done(std::uint32_t id, FileStatus status, std::string_view path)
 	if (--page->left == 0) page->ws->close(1000, "done");
 }
 
+// --- the agent's removal ---
+
+const char *removal_name(Removal r)
+{
+	switch (r) {
+	case Removal::started: return "started";
+	case Removal::asked: return "asked";
+	case Removal::declined: return "declined";
+	case Removal::failed: return "failed";
+	case Removal::removed: return "removed";
+	case Removal::none: break;
+	}
+	return "";
+}
+
+std::string state_json();
+
+void remove_agent(http::Request &req, http::Response &res)
+{
+	auto *s = session();
+	if (!s || !s->remove_agent()) return api::err(res, -1, "unavailable");
+	std::string actor = req.auth ? req.auth->username : "";
+	log::info("computer agent: {} removes it from the computer", actor);
+	loop::blocking([actor] { system::journal::action("action.computer-agent-remove", {}, actor); });
+	api::send(res, 0, "success", state_json());
+}
+
 // --- the settings ---
 
 std::string state_json()
 {
 	auto *s = session();
-	return std::format(R"({{"usb":{},"approval":{},"fingerprint":{},"version":{},"ours":{},"settings":{{"clipboard":{},"files":{},"terminal":{}}},"status":{}}})",
+	return std::format(R"({{"usb":{},"approval":{},"fingerprint":{},"version":{},"ours":{},"removable":{},"removal":"{}","settings":{{"clipboard":{},"files":{},"terminal":{}}},"status":{}}})",
 	                   in_composition(), approval, api::quote(key ? key->fingerprint() : ""),
-	                   api::quote(s ? s->version() : ""), s && s->ours(), settings.clipboard, settings.files, settings.terminal, status_json());
+	                   api::quote(s ? s->version() : ""), s && s->ours(), s && s->removable(),
+	                   removal_name(s ? s->removal() : removed ? Removal::removed : Removal::none), settings.clipboard, settings.files, settings.terminal, status_json());
 }
 
 void change_settings(http::Request &req, http::Response &res)
@@ -572,6 +603,7 @@ void add_routes(http::Router &router)
 	const std::string base = "/api/vm/computer-agent";
 	router.add("GET", base, auth::guarded([](http::Request &, http::Response &res) { api::send(res, 0, "success", state_json()); }));
 	router.add("PUT", base, auth::guarded(change_settings, auth::Guard{{"admin"}}));
+	router.add("POST", base + "/remove", auth::guarded(remove_agent, auth::Guard{{"admin"}}));
 	router.add("POST", base + "/clipboard/read", auth::guarded(read_clipboard));
 	router.add("POST", base + "/clipboard/write", auth::guarded(write_clipboard));
 	router.ws(base + "/files", auth::guarded_ws([](http::Request &, http::Response &) { return std::make_shared<FilesPage>(); }));

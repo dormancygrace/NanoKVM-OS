@@ -67,6 +67,25 @@ namespace NanoKvmSensors
             });
         }
 
+        // The exit code of AskRemoval when the user does not remove it.
+        private const int Declined = 4;
+
+        // AskRemoval shows that somebody asked for the removal on the page of
+        // the NanoKVM, and removes the agent with the rights that Windows asks
+        // for. A program in the background that asked for them itself would get
+        // a blinking button in the taskbar, not the question. The exit code is
+        // 0 when the removal has started.
+        private static int AskRemoval()
+        {
+            if (!HasDesktop()) return NotShown;
+            FreeOwnConsole();
+            return OnWindow(window =>
+            {
+                window.ShowRemoval();
+                return window.Run(true) == 0 ? 0 : Declined;
+            });
+        }
+
         // Opened says whether nanokvm-agent.exe, which the user opened, runs.
         // The exit code says that the window was shown, not whether it runs.
         private static int Opened(string error)
@@ -120,6 +139,7 @@ namespace NanoKvmSensors
                 ["failed"] = w => w.ShowResult(false, "failed", "schtasks: 1"),
                 ["allow"] = w => w.ShowQuestion("34:75:0F:98:BD:59:FC:FC", false),
                 ["another"] = w => w.ShowQuestion("34:75:0F:98:BD:59:FC:FC", true),
+                ["remove"] = w => w.ShowRemoval(),
             };
             return OnWindow(unused =>
             {
@@ -293,6 +313,32 @@ namespace NanoKvmSensors
                 // Enter alone allows nothing.
                 Button("Close").IsDefault = true;
                 Button("Close").Focus();
+            }
+
+            public void ShowRemoval()
+            {
+                Page("AllowPage", Texts.Get("removeHeading"), Texts.Get("removeWho"));
+                foreach (string name in new[] { "Another", "FingerprintCard" })
+                    ((FrameworkElement)window.FindName(name)).Visibility = Visibility.Collapsed;
+                Text("AllowText").Text = Texts.Get("removeText");
+                Text("AllowHint").Text = Texts.Get("removeHint");
+                Button("Main").Content = Texts.Get("remove");
+                Button("Main").Click += (sender, e) =>
+                {
+                    try
+                    {
+                        Process.Start(new ProcessStartInfo(OwnPath(), "uninstall") { UseShellExecute = true, Verb = "runas", WindowStyle = ProcessWindowStyle.Hidden });
+                    }
+                    catch (System.ComponentModel.Win32Exception)
+                    {
+                        return; // no rights: the question stays
+                    }
+                    allowed = true;
+                    window.Close();
+                };
+                Buttons(true, false, "cancel");
+                Button("Main").IsDefault = true;
+                Button("Main").Focus();
             }
 
             // Save draws the page at twice its size.
@@ -472,6 +518,21 @@ namespace NanoKvmSensors
                 ["update"] = new[] { "Update", "Обновить", "Aktualizovat" },
                 ["again"] = new[] { "Install again", "Установить заново", "Nainstalovat znovu" },
                 ["remove"] = new[] { "Remove", "Удалить", "Odebrat" },
+                ["removeHeading"] = new[] { "Remove NanoKVM OS Agent?", "Удалить NanoKVM OS Agent?", "Odebrat NanoKVM OS Agent?" },
+                ["removeWho"] = new[] { "Asked for on the page of the NanoKVM", "Об этом попросили на странице NanoKVM", "Požádáno na stránce NanoKVM" },
+                ["removeText"] = new[]
+                {
+                    "The clipboard, files, terminal and sensors of this computer will no longer reach the NanoKVM, for any user of the computer. The picture, keyboard and mouse stay.",
+                    "Буфер обмена, файлы, терминал и датчики этого компьютера больше не будут доступны NanoKVM ни у одного пользователя. Изображение, клавиатура и мышь останутся.",
+                    "Schránka, soubory, terminál a senzory tohoto počítače už nebudou pro NanoKVM dostupné u žádného uživatele. Obraz, klávesnice a myš zůstanou.",
+                },
+                ["removeHint"] = new[]
+                {
+                    "Windows asks for administrator rights next. The PawnIO driver stays.",
+                    "Затем Windows запросит права администратора. Драйвер PawnIO останется.",
+                    "Windows si pak vyžádá práva správce. Ovladač PawnIO zůstane.",
+                },
+                ["cancel"] = new[] { "Cancel", "Отмена", "Zrušit" },
                 ["close"] = new[] { "Close", "Закрыть", "Zavřít" },
                 ["keys"] = new[]
                 {

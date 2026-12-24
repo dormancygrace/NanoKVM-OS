@@ -115,6 +115,24 @@ uses, and replaces what was in the computer's clipboard. **Type it with the
 keyboard** brings the usual way back, for a sign-in screen or a firmware
 setup, which the agent does not reach.
 
+## Removing the agent
+
+**Settings > Computer > NanoKVM OS Agent > Remove the agent** removes it from
+the computer. The button is there while the agent is connected and can do it
+(from version 1.3.0), and only for administrators. It does what the removal in
+the agent's setup does, and nothing else can be named in the request:
+
+- **Windows** shows a window on the computer's screen that asks to confirm,
+  then asks for administrator rights. The agent goes for every user of the
+  computer, with its sensors; the PawnIO driver stays.
+- **Linux** and **macOS** remove the program of the signed-in user and its
+  start at the sign-in at once. On Linux, the sensors without a desktop and the
+  login console, which the setup installs as root, stay: the setup removes
+  them.
+
+The computer keeps its list of allowed NanoKVMs. An agent from Homebrew is
+Homebrew's to remove, so the button is not shown for it.
+
 ## Who may use it
 
 The three switches in **Settings > Computer > NanoKVM OS Agent** turn each
@@ -135,7 +153,8 @@ first start: another device in the same USB port has to be allowed anew. The key
 copy of the settings on another NanoKVM gets a key of its own, and the
 computer asks again.
 
-The event log says who opened a terminal and who sent which files. What is
+The event log says who opened a terminal, who sent which files and who asked to
+remove the agent. What is
 copied is never written to a log.
 
 ## API
@@ -146,6 +165,7 @@ All under `/api/vm/computer-agent`:
 | --- | --- |
 | `GET` | Whether the USB function is on, the fingerprint, whether the computer waits for approval, the version, whether it is NanoKVM OS Agent (`ours`), the switches, and what works now |
 | `PUT` `{"clipboard","files","terminal"}` | The switches (an administrator) |
+| `POST remove` | Asks the agent to remove itself (an administrator). `removable` of the first answer says whether it can, `removal` how far it is: `asked` (it waits for the computer's user), `started`, `declined`, `failed`, `removed` |
 | `POST clipboard/read` | `{"text","truncated"}` |
 | `POST clipboard/write` `{"text"}` | Puts the text into the computer's clipboard |
 | WebSocket `files` | The page sends `{"files":[{"name","size"}]}`, then binary messages: the number of the file (32 bits, little endian) and its next bytes, never more than the `credit` messages allow. A `done` message ends each file with its status and path. |
@@ -164,7 +184,8 @@ on Windows, so no driver is installed there.
 
 The protocol is version 5 of
 [IP-KVM OS Services](https://github.com/jetkvm/os-services/blob/main/PROTOCOL.md),
-published by JetKVM. NanoKVM OS Agent adds one service to it, the sensors:
+published by JetKVM. NanoKVM OS Agent adds two services to it, the sensors and
+its own removal:
 
 - `session.info` carries `"nanokvm_agent": true`, which is how the NanoKVM
   tells it from another program.
@@ -173,8 +194,12 @@ published by JetKVM. NanoKVM OS Agent adds one service to it, the sensors:
 - Each report is one message of the service `0x4e01`, kind 1: the JSON of
   [Computer sensors](HOST-SENSORS.md#what-the-nanokvm-accepts), at most 64 KiB.
   A longer report is cut at a whole reading.
+- `"nanokvm_remove": true` in `session.info` says that the agent can remove
+  itself. The NanoKVM asks for it with service `0x4e02`, kind 1, without a
+  payload. The agent answers with kind 2, one byte: 1 started, 2 waits for the
+  user, 3 declined, 4 failed. After 1 the session ends once it is removed.
 
-A program that speaks the protocol without that service, such as JetKVM's own
+A program that speaks the protocol without those services, such as JetKVM's own
 on a Mac, gives the clipboard, files and terminal; the page then says that the
 sensors do not come from it.
 

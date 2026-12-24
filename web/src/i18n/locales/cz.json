@@ -3135,7 +3135,18 @@
       "reconnectConfirm": "Klávesnice, myš, síť USB a připojené obrazy se na okamžik odpojí od počítače.",
       "windowsHint": "Poklepejte na NanoKVM-OS-Agent-Setup-Windows.exe. Nabídne ovladač PawnIO, který potřebují senzory procesoru a desky.",
       "linuxHint": "V terminálu spusťte sh NanoKVM-OS-Agent-Setup-Linux.sh jako uživatel plochy. Umí nainstalovat i samotné senzory, pro počítač bez plochy, a přihlašovací konzoli na sériovém portu USB.",
-      "macosHint": "Poklepejte na NanoKVM-OS-Agent-Setup-macOS.command a zvolte v terminálu, co udělat. Pokud macOS stažený soubor neotevře, spusťte ho v Terminálu pomocí sh. Teploty a otáčky ventilátorů na Macu nejsou."
+      "macosHint": "Poklepejte na NanoKVM-OS-Agent-Setup-macOS.command a zvolte v terminálu, co udělat. Pokud macOS stažený soubor neotevře, spusťte ho v Terminálu pomocí sh. Teploty a otáčky ventilátorů na Macu nejsou.",
+      "removal": {
+        "button": "Odebrat agenta",
+        "confirm": "Odebrat agenta z počítače?",
+        "text": "Schránka, soubory, terminál a senzory přes něj přestanou fungovat. Obraz, klávesnice a myš zůstanou. Instalátor ho kdykoli nainstaluje znovu.",
+        "windowsText": "Na obrazovce počítače se objeví okno s potvrzením a Windows si vyžádá práva správce. Schránka, soubory, terminál a senzory přestanou fungovat všem uživatelům počítače. Obraz, klávesnice a myš zůstanou.",
+        "asked": "Potvrďte odebrání na obrazovce počítače.",
+        "started": "Odebírání…",
+        "declined": "Odebrání bylo na počítači zrušeno.",
+        "failed": "Agenta se nepodařilo odebrat. Použijte jeho instalátor na počítači.",
+        "removed": "Odebrán z počítače"
+      }
     },
     "externalSignIn": {
       "description": "Lidé se přihlašují účtem, který už mají jinde. Účty zařízení fungují dál a ověřují se jako první: s nimi se přihlásíte, i když adresář nebo poskytovatel neodpovídá.",

@@ -48,6 +48,8 @@ struct Settings {
 enum class System { unknown = 0, windows = 1, macos = 2, linux_os = 3 };
 enum class ClipboardStatus { ok = 0, unsupported = 1, empty = 2, denied = 3, failed = 4 };
 enum class FileStatus { ok = 0, failed = 1, cancelled = 2 };
+// How far the agent's removal from the computer is. removed: it had started when the session ended.
+enum class Removal { none = 0, started = 1, asked = 2, declined = 3, failed = 4, removed = 5 };
 
 struct File {
 	std::string name;
@@ -95,6 +97,11 @@ public:
 	const std::string &version() const { return version_; }
 	// NanoKVM OS Agent, not another program that speaks the protocol.
 	bool ours() const { return ours_; }
+	// The agent can remove itself from the computer.
+	bool removable() const { return removable_; }
+	// False when it cannot.
+	bool remove_agent();
+	Removal removal() const { return removal_; }
 	System system() const { return system_; }
 	bool can_read_clipboard() const { return clipboard_flags_ & 1 && settings_.clipboard; }
 	bool can_write_clipboard() const { return clipboard_flags_ & 2 && settings_.clipboard; }
@@ -124,7 +131,7 @@ public:
 	void cancel_file(std::uint32_t id);
 
 private:
-	enum Service : std::uint16_t { session = 0, video = 1, clipboard = 2, terminal = 3, file = 4, sensors = 0x4e01 };
+	enum Service : std::uint16_t { session = 0, video = 1, clipboard = 2, terminal = 3, file = 4, sensors = 0x4e01, program = 0x4e02 };
 	struct Terminal {
 		Millis asked = 0;
 		bool opened = false, closing = false;
@@ -166,7 +173,8 @@ private:
 	std::string input_;
 	std::size_t searched_ = 0;
 	std::uint64_t skip_ = 0;  // the rest of a message nobody wants
-	bool open_ = false, over_ = false, connected_ = false, refused_ = false, ours_ = false;
+	bool open_ = false, over_ = false, connected_ = false, refused_ = false, ours_ = false, removable_ = false;
+	Removal removal_ = Removal::none;
 	std::string reason_, version_;
 	System system_ = System::unknown;
 	std::uint32_t clipboard_flags_ = 0, last_id_ = 0;

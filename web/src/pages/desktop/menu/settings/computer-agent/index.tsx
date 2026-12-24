@@ -6,6 +6,7 @@ import { Link } from 'react-router-dom';
 
 import {
   getComputerAgent,
+  removeComputerAgent,
   setComputerAgent,
   type ComputerAgentSettings,
   type ComputerAgentState
@@ -15,6 +16,7 @@ import { newerVersion } from '@/lib/host-sensors.ts';
 import { refreshLiveStatus } from '@/lib/live-status.ts';
 import { showRequestError } from '@/lib/show-request-error.ts';
 import { pollWhileVisible } from '@/lib/visible-poll.ts';
+import { confirmAction } from '@/components/ui/confirm.ts';
 import { Panel, SettingRow, SettingsSection, StatusBadge } from '@/components/ui/settings.tsx';
 import { settingsPath } from '@/pages/overview/paths.ts';
 
@@ -70,6 +72,26 @@ export const ComputerAgentPage = () => {
     }
   }
 
+  const removeAgent = () =>
+    confirmAction({
+      title: t('removal.confirm'),
+      content: t(system === 'windows' ? 'removal.windowsText' : 'removal.text'),
+      okText: t('removal.button'),
+      danger: true,
+      onConfirm: async () => {
+        generation.current++;
+        try {
+          const rsp = await removeComputerAgent();
+          if (rsp.code === 0) setState(rsp.data);
+          else showRequestError(rsp);
+        } catch (error) {
+          showRequestError(error);
+        } finally {
+          generation.current++;
+        }
+      }
+    });
+
   // The computer gets the disk with the setup when its USB devices reconnect.
   const [reconnecting, setReconnecting] = useState(false);
   async function reconnectUsb() {
@@ -118,7 +140,15 @@ export const ComputerAgentPage = () => {
           <Panel className="space-y-3 text-sm">
             <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
               <StatusBadge tone={connected ? 'success' : state.approval ? 'warning' : 'neutral'}>
-                {t(connected ? 'connected' : state.approval ? 'approval' : 'waiting')}
+                {t(
+                  connected
+                    ? 'connected'
+                    : state.approval
+                      ? 'approval'
+                      : state.removal === 'removed'
+                        ? 'removal.removed'
+                        : 'waiting'
+                )}
               </StatusBadge>
               {connected && (
                 <span className="text-fg-muted text-xs">
@@ -128,7 +158,7 @@ export const ComputerAgentPage = () => {
                 </span>
               )}
             </div>
-            {!connected && (
+            {!connected && state.removal !== 'removed' && (
               <p className="text-fg-muted m-0 text-xs">
                 {t(state.approval ? 'approvalHint' : 'waitingHint')}
               </p>
@@ -150,6 +180,25 @@ export const ComputerAgentPage = () => {
               <span className="text-fg-muted text-xs">{t('fingerprint')}</span>
               <code className="text-fg break-all">{state.fingerprint}</code>
             </div>
+            {connected && state.removable && (
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+                <Button
+                  size="small"
+                  danger
+                  loading={state.removal === 'started'}
+                  onClick={() => void removeAgent()}
+                >
+                  {t('removal.button')}
+                </Button>
+                {state.removal && state.removal !== 'removed' && (
+                  <span role="status" className="text-fg-muted text-xs">
+                    {t(
+                      `removal.${state.removal === 'asked' && system !== 'windows' ? 'started' : state.removal}`
+                    )}
+                  </span>
+                )}
+              </div>
+            )}
           </Panel>
         </SettingsSection>
       )}

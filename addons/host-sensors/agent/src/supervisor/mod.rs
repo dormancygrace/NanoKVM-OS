@@ -21,6 +21,7 @@ pub mod keeper;
 pub mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
+pub mod removal;
 #[cfg(target_os = "linux")]
 mod unit_files;
 #[cfg(windows)]
@@ -252,6 +253,11 @@ mod platform {
                 folder: data.join("nanokvm-agent"),
             })
         }
+    }
+
+    /// The program that the service runs, when it is installed.
+    pub fn installed() -> Result<PathBuf, Box<dyn Error>> {
+        Ok(Registration::of_user()?.folder.join("nanokvm-agent"))
     }
 
     /// What the program does when a user opens it.

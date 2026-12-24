@@ -1,0 +1,6 @@
+# Read by U-Boot at every boot; other variables are ignored.
+# Seconds to wait for a key on the serial console before booting; -2 boots
+# at once and ignores keys (the default), 0 only stops on a key already sent.
+#bootdelay=-2
+# Appended to the kernel command line.
+#extraargs=

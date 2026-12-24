@@ -1,19 +1,18 @@
 #!/bin/bash
-# build-zlib.sh OUT: zlib-ng as zlib in OUT/zlib, in place of Alpine's.
+# build-zlib.sh CHIP OUT: zlib-ng as zlib in OUT/zlib, in place of Alpine's.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
-out=$(realpath "${1:?server output directory}")
+chip=$1 out=$(realpath "${2:?server output directory}")
 sdk=$out/sdk
 source "$here/functions.sh"
 sys=$out/sysroot
-# Pro has CRC32 and NEON on both cores. Do not let configure tests on
-# the build host select the optional DotProd and PMULL/EOR3 variants.
+# The chip's cores are all alike and known (zlib_options): nothing is detected at run time, or by configure tests on
+# the build host.
 rm -rf "$out/zlib-src" "$out/zlib"
 fetch zlib-ng
 unpack_git zlib-ng . "$out/zlib-src"
 cmake -S "$out/zlib-src" -B "$out/zlib" -G Ninja -DCMAKE_TOOLCHAIN_FILE="$sdk/toolchain.cmake" \
-    -DCMAKE_BUILD_TYPE=Release -DZLIB_COMPAT=ON -DWITH_NEON=ON -DWITH_ARMV8=ON \
-    -DWITH_RUNTIME_CPU_DETECTION=OFF -DNEON_HAS_DOTPROD=OFF -DHAVE_ARMV8_PMULL_EOR3_INTRIN=OFF \
+    -DCMAKE_BUILD_TYPE=Release -DZLIB_COMPAT=ON "${zlib_options[@]}" -DWITH_RUNTIME_CPU_DETECTION=OFF \
     -DWITH_GTEST=OFF -DBUILD_TESTING=OFF > "$out/zlib.log"
 cmake --build "$out/zlib" --target zlib-ng >> "$out/zlib.log"
 # Retain the versioned entry points of the Alpine library we replace.

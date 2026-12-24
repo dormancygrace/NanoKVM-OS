@@ -5,7 +5,8 @@
 set -euo pipefail
 here=$(cd "$(dirname "$0")/.." && pwd)
 out=$(realpath "${1:?server output directory}")
-source "$here/functions.sh"
+chip=ax630c
+source "$here/../../platform/chip/functions.sh"
 models=$out/ocr/models
 mkdir -p "$models"
 tmp=$(mktemp -d "$out/pulsar.XXXXXXXX")

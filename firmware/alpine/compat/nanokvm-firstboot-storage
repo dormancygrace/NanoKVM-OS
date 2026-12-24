@@ -91,6 +91,7 @@ geometry_is /sys/class/block/mmcblk0p1 size 131072 &&
 case "$(cat /sys/class/block/mmcblk0p1/start):$(cat /sys/class/block/mmcblk0p2/start)" in
     1:131073) start=1705984 ;;       # legacy image
     8192:139264) start=1712128 ;;    # 4 MiB aligned image
+    32768:163840) start=1736704 ;;   # PicoKVM: the boot loader is in front of the partitions
     *) leave_card "partitions 1 and 2 are not the fresh image layout" ;;
 esac
 

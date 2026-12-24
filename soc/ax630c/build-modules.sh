@@ -7,7 +7,8 @@ set -eo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../.." && pwd)
 out=$(realpath -e "${1:?output directory}")
-source "$here/functions.sh"
+chip=ax630c
+source "$here/../../platform/chip/functions.sh"
 fetch aic8800 regdb
 ksrc=$out/kernel/linux kout=$out/kernel/build
 . "$here/kernel-make.sh"

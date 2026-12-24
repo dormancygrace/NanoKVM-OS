@@ -2,7 +2,7 @@
 # fetch-host-sensors.sh SERVER: the agents of Settings > Computer in SERVER/host-sensors.
 #
 # They run on the managed computer, so the SG2002's published package has them
-# for the Pro too. The signed index of the add-on repository names it by its hash.
+# for the other chips too. The signed index of the add-on repository names it by its hash.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../.." && pwd)

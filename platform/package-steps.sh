@@ -1,7 +1,8 @@
 #!/bin/bash
 # Sourced by build.sh for the APKs, root filesystem, SD image and release archives.
-# NKOS_SOC names another chip for the payloads and packages steps; its image is
-# made by soc/$NKOS_SOC/build-rootfs.sh. What differs is in its chip.toml.
+# NKOS_SOC names another chip. What differs is in its chip.toml, and for the
+# rootfs and image steps in its image.sh; the Pro has no SD card and makes its
+# image in soc/ax630c/build-rootfs.sh.
 soc=${NKOS_SOC:-sg2002}
 chip_facts=$(python3 "$repo/scripts/chips.py" shell "$soc") || exit 2
 eval "$chip_facts"
@@ -333,7 +334,7 @@ package_versions() {
 
 # Build the OS packages with abuild in an Alpine tree of the chip.
 packages() (
-    local b=$out/apk-builder
+    local b=$out/apk-builder entry recipe
     register_qemu
     signing_key
     alpine_tree "$b"
@@ -343,6 +344,11 @@ packages() (
     mkdir -p "$b/build/src/scripts" "$b/build/src/firmware/alpine" "$b/root/.abuild"
     cp "$repo"/scripts/{build-alpine-packages,check-ec-key,check}.sh "$b/build/src/scripts/"
     cp -r "$repo/firmware/alpine/packages" "$repo/firmware/alpine/release.env" "$b/build/src/firmware/alpine/"
+    # The recipes of programs that are add-ons on the SG2002 and in the OS repository of the other chips.
+    for entry in $chip_packages; do
+        recipe=$here/chip/packages/${entry%%:*}
+        [ ! -d "$recipe" ] || cp -r "$recipe" "$b/build/src/firmware/alpine/packages/"
+    done
     # A chip's own recipes, and its files over the shared ones.
     [ ! -d "$repo/soc/$soc/packages" ] || cp -r "$repo/soc/$soc/packages" "$b/build/src/firmware/alpine/"
     cp -a "$out/payloads" "$b/build/payloads"
@@ -363,7 +369,8 @@ packages() (
     in_chroot "$b" /usr/bin/env -i HOME=/root PATH=/usr/sbin:/usr/bin:/sbin:/bin \
         PACKAGER_PRIVKEY=/root/.abuild/release.key PACKAGER_PUBKEY="/root/.abuild/$(basename "$ecpub")" \
         SOURCE_DATE_EPOCH="$(git -C "$repo" log -1 --format=%ct)" PAYLOAD_ROOT=/build/payloads \
-        CARCH="$chip_arch" CHIP_PACKAGES="$chip_packages" CHIP_RELEASE_DEPENDS="$chip_release_depends" REPODEST=/build/repo SRCDEST=/build/distfiles ABUILD_FLAGS='-F -d' PKGVERSIONS=/build/versions/versions.txt \
+        CARCH="$chip_arch" CHIP_PACKAGES="$chip_packages" CHIP_BASE_DEPENDS="$chip_base_depends" \
+        CHIP_RELEASE_DEPENDS="$chip_release_depends" REPODEST=/build/repo SRCDEST=/build/distfiles ABUILD_FLAGS='-F -d' PKGVERSIONS=/build/versions/versions.txt \
         /bin/sh /build/src/scripts/build-alpine-packages.sh stock
     # The release holds only the packages built here or reused from earlier
     # releases. Packages published on their own, including those nanokvm-release
@@ -399,10 +406,17 @@ check_first_settings() {
     [ ! -L "$r/etc/runlevels/default/nanokvm-mdns" ] || { echo "rootfs: mDNS starts at boot" >&2; return 1; }
 }
 
+# What soc/$soc/image.sh tells of the chip's root file system and image.
+console=ttyS0                                    # the serial port of the login
+chip_programs=() chip_files=()                   # that the root file system must have
+check_chip_root() { :; }                         # called with the root file system
+sd_image=()                                      # arguments of build-sd-image.py
+
 # Alpine 3.25 root file system: the minirootfs with nanokvm-release from the
 # packages step and its dependencies from the Alpine mirror.
 rootfs() {
     local r=$out/rootfs/root pub path
+    source "$repo/soc/$soc/image.sh"
     register_qemu
     signing_key
     rm -rf "$out/rootfs"
@@ -418,8 +432,7 @@ rootfs() {
     # from the signed index of the add-on repository, the line nanokvm-base
     # installs for the device, whose packages its signature authenticates by
     # hash.
-    printf '%s\n' /mnt/nanokvm-apk/recipes/riscv64/Packages.adb \
-        "$(cat "$repo/firmware/alpine/etc/apk/repositories.d/nanokvm-addons.list")" \
+    printf '%s\n' "/mnt/nanokvm-apk/recipes/$apk_arch/Packages.adb" "$(cat "$repo/$chip_addons_list")" \
         https://dl-cdn.alpinelinux.org/alpine/v3.25/main \
         https://dl-cdn.alpinelinux.org/alpine/v3.25/community > "$r/etc/apk/repositories"
     # --preserve-env keeps QEMU_CPU for the package scripts and triggers, which
@@ -428,6 +441,7 @@ rootfs() {
     # nanokvm-release, which does not depend on them: a device updated from a
     # release without them gets them from the server (base_packages in
     # server-cpp/src/osupdate/apkpkg.cpp, the same list).
+    [ "$console" = ttyS0 ] || printf '%s\n' "$console::respawn:/sbin/getty -L 115200 $console vt100" >> "$r/etc/inittab"
     BIND=$rel/apk:/mnt/nanokvm-apk in_chroot "$r" /sbin/apk --no-cache --preserve-env add 'nanokvm-release>=5.0.0_alpha0' \
         lldpd lldpd-openrc net-snmp net-snmp-openrc nut nut-openrc openvpn
     # They are installed: the server does not install them again, so one the
@@ -450,12 +464,12 @@ rootfs() {
         beta) channel_path=beta/ ;;
         *) echo 'Unknown NanoKVM release channel' >&2; exit 1 ;;
     esac
-    printf '%s\n' "https://dormancygrace.github.io/NanoKVM-OS/${channel_path}alpine/v3.25/riscv64/Packages.adb" https://dl-cdn.alpinelinux.org/alpine/v3.25/main \
+    printf '%s\n' "https://dormancygrace.github.io/NanoKVM-OS/${channel_path}alpine/v3.25/$chip_feed/Packages.adb" https://dl-cdn.alpinelinux.org/alpine/v3.25/main \
         https://dl-cdn.alpinelinux.org/alpine/v3.25/community > "$r/etc/apk/repositories"
     rm -f "$r/etc/resolv.conf"
     # OpenRC and the server must agree on the installed helper paths.
     for helper in usb-gadget usb-normal usb-hid usb-network identity ethernet ipv6 wifi wifi-driver \
-                  ssh-policy persistent-cron memory mss-clamp application hardware board-config watchdog hwcrypto; do
+                  ssh-policy persistent-cron memory mss-clamp application watchdog firstboot-storage activate-kernel; do
         [ -x "$r/usr/libexec/nanokvm/$helper" ] || { echo "rootfs: missing helper $helper" >&2; exit 1; }
     done
     for script in "$r"/etc/init.d/S[0-9][0-9]*; do
@@ -466,13 +480,11 @@ rootfs() {
     done
     # The settings APIs call these; refuse an incomplete root.
     for path in usr/sbin/nkos-usb-internet etc/init.d/nanokvm-usb-internet usr/sbin/iw usr/sbin/ethtool usr/sbin/nanokvm_update_edid etc/init.d/nanokvm-policy \
-                kvmapp/system/bin/usb-audio-capture \
-                usr/sbin/nkos-board-probe usr/sbin/nkos-board-select usr/libexec/nanokvm/nkos-uvc usr/libexec/nanokvm/nkos-agent \
-                usr/bin/nanokvm-rustdesk etc/init.d/nanokvm-rustdesk; do
+                kvmapp/system/bin/usb-audio-capture usr/libexec/nanokvm/nkos-uvc usr/libexec/nanokvm/nkos-agent \
+                usr/bin/nanokvm-rustdesk etc/init.d/nanokvm-rustdesk "${chip_programs[@]}"; do
         [ -x "$r/$path" ] || { echo "rootfs: missing $path" >&2; exit 1; }
     done
-    for path in usr/share/nanokvm/host-sensors/nanokvm-sensors.exe usr/share/nanokvm/host-sensors/nanokvm-sensors.sh \
-                usr/lib/nanokvm-tpu/models/screen.cvimodel; do
+    for path in usr/share/nanokvm/host-sensors/nanokvm-sensors.exe usr/share/nanokvm/host-sensors/nanokvm-sensors.sh "${chip_files[@]}"; do
         [ -f "$r/$path" ] || { echo "rootfs: missing $path" >&2; exit 1; }
     done
     # RustDesk is off until it is switched on (server-cpp/src/rustdesk).
@@ -484,11 +496,7 @@ rootfs() {
     local db=$r/lib/apk/db/installed
     check_present 'rootfs: nanokvm-openssl3 is not installed' -x 'P:nanokvm-openssl3' "$db"
     check_absent "rootfs: Alpine's OpenSSL is installed" -xE 'P:(openssl|openssl3|libcrypto3|libssl3)' "$db"
-    # nanokvm-musl replaces Alpine's musl; both installed would share the dynamic linker.
-    check_present 'rootfs: nanokvm-musl is not installed' -x 'P:nanokvm-musl' "$db"
-    check_absent "rootfs: Alpine's musl is installed" -x 'P:musl' "$db"
-    [ "$(readlink "$r/lib/libc.musl-riscv64.so.1")" = ld-musl-riscv64.so.1 ] || {
-        echo "rootfs: the C library is not nanokvm-musl's" >&2; exit 1; }
+    check_chip_root "$r"
     # nanokvm-zlib replaces Alpine's zlib; both installed would share libz.so.1.
     check_absent "rootfs: Alpine's zlib is installed" -x 'P:zlib' "$db"
     [ "$(readlink "$r/usr/lib/libz.so.1")" = libz.so.1.3.2.zlib-ng ] || {
@@ -519,12 +527,16 @@ clean() {
     rm -rf "${out:?}/apk-builder" "$out/rootfs"
 }
 
-# The SD card image: boot partition with fip.bin and the detect boot.sd,
+# The SD card image: boot partition with boot.sd,
 # F2FS root partition from the rootfs step.
 image() {
+    local f2fs=$bo/host/sbin
+    # The SG2002 build has its own; the other chips take those of the build host.
+    [ -x "$f2fs/mkfs.f2fs" ] || f2fs=$(dirname "$(command -v mkfs.f2fs)")
+    source "$repo/soc/$soc/image.sh"
     rm -rf "${rel:?}/image"
-    PATH=$bo/host/sbin:$host:$PATH "$host/python3" "$repo/soc/sg2002/scripts/build-alpine-sd-image.py" \
-        --rootfs-archive "$rel/alpine-rootfs.tar.gz" --fip "$img/fip.bin" --f2fs-tools "$bo/host/sbin" \
+    PATH=$bo/host/sbin:$host:$PATH "$host/python3" "$here/build-sd-image.py" \
+        --rootfs-archive "$rel/alpine-rootfs.tar.gz" --f2fs-tools "$f2fs" "${sd_image[@]}" \
         --output "$rel/image" --version "$version" --profile "$kernel_profile"
 }
 

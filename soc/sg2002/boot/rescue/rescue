@@ -209,7 +209,7 @@ do_reinstall() {
 	return "$result"
 }
 
-# The layout is fixed (soc/sg2002/scripts/build-alpine-sd-image.py): 4 MiB, a 64 MiB boot and a 768 MiB root partition.
+# The layout is fixed (platform/build-sd-image.py): 4 MiB, a 64 MiB boot and a 768 MiB root partition.
 write_root() {
 	dd bs=1M count=1 iflag=fullblock of="$run/first" || return 1
 	dd if="$run/first" bs=2 skip=223 count=16 of="$run/table"

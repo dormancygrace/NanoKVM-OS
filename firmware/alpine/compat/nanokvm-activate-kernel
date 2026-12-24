@@ -11,8 +11,19 @@ payload=/usr/lib/nanokvm/boot
 # boot.sd stays; nkos-safe-update runs this script again when the kernel works.
 once=
 [ "${1:-}" != once ] || { once=1; shift; }
-profile=${1:-$(tr -d '\000' < /sys/firmware/devicetree/base/sipeed,board-revision)}
-case "$profile" in alpha|beta|pcie|lite) ;; *) echo "Unsupported board profile: $profile" >&2; exit 1;; esac
+# The board, as the payload names its device tree: a property on the SG2002, where one kernel has a tree for each
+# board; elsewhere the model of the tree that runs ("luckfox,picokvm-lite").
+tree=/sys/firmware/devicetree/base
+if [ -n "${1:-}" ]; then
+    profile=$1
+elif [ -e "$tree/sipeed,board-revision" ]; then
+    profile=$(tr -d '\000' < "$tree/sipeed,board-revision")
+else
+    profile=$(tr '\000' '\n' < "$tree/compatible" | sed -n '1s/.*,//p')
+fi
+# "detect" is the image that finds out which board it is on.
+case "$profile" in ''|detect|*[!a-z0-9-]*) echo "Unsupported board profile: $profile" >&2; exit 1;; esac
+[ -e "$payload/$profile.dtb" ] || { echo "Unsupported board profile: $profile" >&2; exit 1; }
 # One boot image per board: a reusable CMA region holds the video buffers of
 # every resolution. Earlier releases had an image per video memory mode,
 # selected in /etc/nkos/video-memory-mode; every mode becomes this one.

@@ -45,7 +45,8 @@ done
 mkdir -p "$out"; touch "$out/$marker"
 rm -f "$out"/{u-boot.bin,uboot.gz,uboot.img,mkimage,SHA256SUMS}
 
-source "$here/functions.sh"
+chip=ax630c
+source "$here/../../platform/chip/functions.sh"
 fetch u-boot
 src=$out/u-boot
 rm -rf "$src"; mkdir -p "$src"

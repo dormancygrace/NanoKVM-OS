@@ -304,8 +304,8 @@ std::optional<TlsSettings> read_tls(const std::string &path)
 	if (auto p = scalar(root->get("proto"), ok)) s.proto = *p;
 	if (const yaml::Value *c = root->get("cert")) {
 		if (c->kind == yaml::Value::Kind::map) {
-			if (auto v = scalar(c->get("crt"), ok)) s.cert.crt = *v;
-			if (auto v = scalar(c->get("key"), ok)) s.cert.key = *v;
+			if (auto v = scalar(c->get("crt"), ok)) s.cert.crt = settings_path(*v);
+			if (auto v = scalar(c->get("key"), ok)) s.cert.key = settings_path(*v);
 		} else if (!(c->kind == yaml::Value::Kind::scalar && c->text.empty())) {
 			ok = false;
 		}

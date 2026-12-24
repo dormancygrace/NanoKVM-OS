@@ -1,6 +1,7 @@
 // The settings directory: the move from /etc/kvm, the copies at other places, backup, restore and reset.
 #include "check.hpp"
 #include "common/fs.hpp"
+#include "config/config.hpp"
 #include "recovery/recovery.hpp"
 
 #include <cerrno>
@@ -86,6 +87,7 @@ void test_layout_and_copies()
 {
 	const Engine e = device(root);
 	CHECK(stdfs::read_symlink(root + "/etc/kvm") == "nkos" && get("etc/kvm/web-title") == "Rack\n");
+	CHECK(nkos::config::settings_path("/etc/kvm/server.crt") == nkos::config::default_cert_file, "in the server.yaml of earlier releases");
 	CHECK(get("var/lib/nanokvm/device/hw") == "beta\n" && get("etc/nkos/hw") == "-");
 	CHECK(get("var/lib/nanokvm/acme/bin/acme.sh") == "program" && !stdfs::exists(root + "/etc/nkos/acme/bin"));
 	CHECK(get("etc/nkos/system/boot/eth.nodhcp") == "192.0.2.5/24\n" && get("etc/nkos/system/etc/shadow") == "$hash\n");

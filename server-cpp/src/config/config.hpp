@@ -26,6 +26,9 @@ struct Cert {
 	Cert with_defaults() const;  // empty paths are the defaults
 };
 
+// A path in server.yaml, which earlier releases wrote with /etc/kvm, the name of the settings directory then.
+std::string settings_path(std::string path);
+
 struct Logger {
 	std::string level = "info";
 	std::string file = "stdout";

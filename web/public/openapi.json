@@ -1,0 +1,1352 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "NanoKVM OS",
+    "version": "1",
+    "summary": "The routes programs use most",
+    "description": "Make a token in Settings, System, Users and security. A token acts with its own role, at most its account's. It cannot use routes that ask people to confirm their password: the terminal, running and uploading scripts, SSH keys and accounts.\n\nEvery JSON answer has `code` (0 on success), `msg` and `data`, with HTTP status 200 also for most errors.\n\nThe web interface uses more routes than this file describes; those can change between releases.",
+    "license": {
+      "name": "GPL-3.0"
+    }
+  },
+  "servers": [
+    {
+      "url": "/",
+      "description": "This device"
+    }
+  ],
+  "security": [
+    {
+      "token": []
+    },
+    {
+      "basic": []
+    }
+  ],
+  "tags": [
+    {
+      "name": "Account"
+    },
+    {
+      "name": "Computer"
+    },
+    {
+      "name": "Power"
+    },
+    {
+      "name": "Input"
+    },
+    {
+      "name": "Virtual media"
+    },
+    {
+      "name": "Device"
+    }
+  ],
+  "paths": {
+    "/api/auth/account": {
+      "get": {
+        "tags": ["Account"],
+        "operationId": "getAccount",
+        "summary": "The account and role of this token",
+        "description": "Role: viewer or higher.",
+        "responses": {
+          "200": {
+            "description": "The result; an error has a non-zero code.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Envelope"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "object",
+                          "properties": {
+                            "username": {
+                              "type": "string"
+                            },
+                            "role": {
+                              "$ref": "#/components/schemas/Role"
+                            },
+                            "mustChangePassword": {
+                              "type": "boolean"
+                            },
+                            "totpEnabled": {
+                              "type": "boolean"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/vm/info": {
+      "get": {
+        "tags": ["Device"],
+        "operationId": "getInfo",
+        "summary": "Addresses, name and versions of the device",
+        "description": "Role: viewer or higher.",
+        "responses": {
+          "200": {
+            "description": "The result; an error has a non-zero code.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Envelope"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "object",
+                          "properties": {
+                            "ips": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "name": {
+                                    "type": "string"
+                                  },
+                                  "addr": {
+                                    "type": "string"
+                                  },
+                                  "version": {
+                                    "type": "string",
+                                    "enum": ["IPv4", "IPv6"]
+                                  },
+                                  "type": {
+                                    "type": "string"
+                                  }
+                                }
+                              }
+                            },
+                            "mdns": {
+                              "type": "string"
+                            },
+                            "application": {
+                              "type": "string",
+                              "description": "Version of NanoKVM OS"
+                            },
+                            "deviceKey": {
+                              "type": "string"
+                            },
+                            "model": {
+                              "type": "string"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/vm/dashboard": {
+      "get": {
+        "tags": ["Device"],
+        "operationId": "getDashboard",
+        "summary": "Load, memory, temperature and storage of the device",
+        "description": "Role: viewer or higher.",
+        "responses": {
+          "200": {
+            "description": "The result; an error has a non-zero code.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Envelope"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "object",
+                          "properties": {
+                            "application": {
+                              "type": "string"
+                            },
+                            "hardware": {
+                              "type": "string"
+                            },
+                            "memory": {
+                              "type": "object",
+                              "properties": {
+                                "totalBytes": {
+                                  "type": "integer"
+                                },
+                                "availableBytes": {
+                                  "type": "integer"
+                                },
+                                "usedBytes": {
+                                  "type": "integer"
+                                },
+                                "cachedBytes": {
+                                  "type": "integer"
+                                }
+                              }
+                            },
+                            "system": {
+                              "type": "object",
+                              "properties": {
+                                "now": {
+                                  "type": "integer",
+                                  "description": "The device's clock, milliseconds since 1970"
+                                },
+                                "hostname": {
+                                  "type": "string"
+                                },
+                                "kernel": {
+                                  "type": "string"
+                                },
+                                "uptime": {
+                                  "type": "number",
+                                  "description": "Seconds"
+                                },
+                                "cpuUsage": {
+                                  "type": ["number", "null"],
+                                  "description": "Percent"
+                                },
+                                "load": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string"
+                                  }
+                                },
+                                "temperature": {
+                                  "type": ["number", "null"],
+                                  "description": "Degrees Celsius"
+                                },
+                                "storage": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object"
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/vm/live-status": {
+      "get": {
+        "tags": ["Device"],
+        "operationId": "getLiveStatus",
+        "summary": "The state the start page shows, in one answer",
+        "description": "Role: viewer or higher.",
+        "responses": {
+          "200": {
+            "description": "The result; an error has a non-zero code.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Envelope"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "object",
+                          "description": "HDMI, power and disk LEDs, input, audio, USB and more. A part that the role may not read is absent or null.",
+                          "additionalProperties": true
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/vm/hdmi": {
+      "get": {
+        "tags": ["Computer"],
+        "operationId": "getHdmi",
+        "summary": "Whether the computer sends a picture",
+        "description": "Role: viewer or higher.",
+        "responses": {
+          "200": {
+            "description": "The result; an error has a non-zero code.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Envelope"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "object",
+                          "properties": {
+                            "enabled": {
+                              "type": "boolean",
+                              "description": "HDMI capture is on"
+                            },
+                            "signal": {
+                              "type": "boolean",
+                              "description": "A signal is present"
+                            },
+                            "viewerCount": {
+                              "type": "integer"
+                            },
+                            "idleTimeout": {
+                              "type": "integer",
+                              "description": "Seconds without viewers until capture stops, 0 for never"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/vm/screen/preview": {
+      "get": {
+        "tags": ["Computer"],
+        "operationId": "getScreenPreview",
+        "summary": "A picture of the screen, 640 pixels wide",
+        "description": "Role: viewer or higher.",
+        "responses": {
+          "200": {
+            "description": "With Accept: image/jpeg the picture itself, otherwise JSON with it in base64.",
+            "content": {
+              "image/jpeg": {
+                "schema": {
+                  "type": "string",
+                  "contentMediaType": "image/jpeg"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Envelope"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "object",
+                          "properties": {
+                            "state": {
+                              "type": "string",
+                              "description": "\"ok\" when there is a picture"
+                            },
+                            "jpeg": {
+                              "type": "string",
+                              "contentEncoding": "base64"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/stream/mjpeg": {
+      "get": {
+        "tags": ["Computer"],
+        "operationId": "getMjpegStream",
+        "summary": "The screen as an endless MJPEG stream",
+        "description": "Role: viewer or higher.",
+        "responses": {
+          "200": {
+            "description": "JPEG pictures, each a part of the answer",
+            "content": {
+              "multipart/x-mixed-replace": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/vm/atx": {
+      "get": {
+        "tags": ["Power"],
+        "operationId": "getAtx",
+        "summary": "Whether the power wires are connected and used",
+        "description": "Role: viewer or higher.",
+        "responses": {
+          "200": {
+            "description": "The result; an error has a non-zero code.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Envelope"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "object",
+                          "properties": {
+                            "available": {
+                              "type": "boolean"
+                            },
+                            "enabled": {
+                              "type": "boolean",
+                              "description": "The power and reset buttons can be pressed"
+                            },
+                            "leds": {
+                              "type": "boolean",
+                              "description": "The LEDs are read"
+                            },
+                            "default": {
+                              "type": "boolean"
+                            },
+                            "board": {
+                              "type": "string"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/vm/gpio": {
+      "get": {
+        "tags": ["Power"],
+        "operationId": "getLeds",
+        "summary": "The computer's power and disk LEDs",
+        "description": "Role: user or higher.",
+        "responses": {
+          "200": {
+            "description": "The result; an error has a non-zero code.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Envelope"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "object",
+                          "properties": {
+                            "pwr": {
+                              "type": "boolean"
+                            },
+                            "hdd": {
+                              "type": "boolean"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      },
+      "post": {
+        "tags": ["Power"],
+        "operationId": "pressButton",
+        "summary": "Press the computer's power or reset button",
+        "description": "Refused with code -4 while a page in a browser has input control.\n\nRole: user or higher.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["type"],
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": ["power", "reset"]
+                  },
+                  "duration": {
+                    "type": "integer",
+                    "description": "Milliseconds, 800 when absent. Holding power for 5000 or more switches most computers off.",
+                    "minimum": 0,
+                    "maximum": 60000
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The result; an error has a non-zero code.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Envelope"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/network/wol": {
+      "post": {
+        "tags": ["Power"],
+        "operationId": "wakeOnLan",
+        "summary": "Send a Wake-on-LAN packet",
+        "description": "Role: user or higher.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["mac"],
+                "properties": {
+                  "mac": {
+                    "type": "string",
+                    "examples": ["02:00:00:00:00:01"]
+                  },
+                  "interface": {
+                    "type": "string",
+                    "description": "The network interface; eth0 or the first one when absent"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The result; an error has a non-zero code.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Envelope"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/network/wol/mac": {
+      "get": {
+        "tags": ["Power"],
+        "operationId": "listWakeOnLan",
+        "summary": "The Wake-on-LAN list",
+        "description": "Role: user or higher.",
+        "responses": {
+          "200": {
+            "description": "The result; an error has a non-zero code.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Envelope"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "object",
+                          "properties": {
+                            "macs": {
+                              "type": "array",
+                              "description": "The address and, after a space, its name",
+                              "items": {
+                                "type": "string"
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/hid/paste": {
+      "post": {
+        "tags": ["Input"],
+        "operationId": "pasteText",
+        "summary": "Type a text on the computer's keyboard",
+        "description": "Refused with code -4 while a page in a browser has input control.\n\nRole: user or higher.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["content"],
+                "properties": {
+                  "content": {
+                    "type": "string",
+                    "description": "At most 833 characters"
+                  },
+                  "langue": {
+                    "type": "string",
+                    "description": "The keyboard layout of the computer",
+                    "enum": ["en", "en-GB", "de", "fr", "es", "it", "ru", "ja"],
+                    "default": "en"
+                  },
+                  "speed": {
+                    "type": "string",
+                    "enum": ["normal", "slow"],
+                    "default": "normal"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The result; an error has a non-zero code.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Envelope"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/hid/sequence": {
+      "post": {
+        "tags": ["Input"],
+        "operationId": "sendSequence",
+        "summary": "Send Ctrl+Alt+Del or a SysRq key",
+        "description": "Refused with code -4 while a page in a browser has input control.\n\nRole: user or higher.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["sequence"],
+                "properties": {
+                  "sequence": {
+                    "type": "string",
+                    "enum": ["ctrl-alt-del", "sysrq", "reisub"]
+                  },
+                  "key": {
+                    "type": "string",
+                    "description": "The SysRq key, for sysrq"
+                  },
+                  "delayMs": {
+                    "type": "integer",
+                    "description": "The pause of reisub, 1000 to 30000"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The result; an error has a non-zero code.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Envelope"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "object",
+                          "properties": {
+                            "sequence": {
+                              "type": "string"
+                            },
+                            "durationMs": {
+                              "type": "integer"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/hid/leds": {
+      "get": {
+        "tags": ["Input"],
+        "operationId": "getKeyboardLeds",
+        "summary": "Num Lock, Caps Lock and Scroll Lock of the computer",
+        "description": "Role: viewer or higher.",
+        "responses": {
+          "200": {
+            "description": "The result; an error has a non-zero code.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Envelope"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "object",
+                          "properties": {
+                            "known": {
+                              "type": "boolean",
+                              "description": "The computer has reported them"
+                            },
+                            "numLock": {
+                              "type": "boolean"
+                            },
+                            "capsLock": {
+                              "type": "boolean"
+                            },
+                            "scrollLock": {
+                              "type": "boolean"
+                            },
+                            "keyboardEnabled": {
+                              "type": "boolean"
+                            },
+                            "updatedAt": {
+                              "type": "string"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/vm/mouse-jiggler": {
+      "get": {
+        "tags": ["Input"],
+        "operationId": "getMouseJiggler",
+        "summary": "The mouse jiggler",
+        "description": "Role: administrator.",
+        "responses": {
+          "200": {
+            "description": "The result; an error has a non-zero code.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Envelope"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "object",
+                          "properties": {
+                            "enabled": {
+                              "type": "boolean"
+                            },
+                            "mode": {
+                              "type": "string",
+                              "enum": ["relative", "absolute"]
+                            }
+                          },
+                          "additionalProperties": true
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/vm/mouse-jiggler/": {
+      "post": {
+        "tags": ["Input"],
+        "operationId": "setMouseJiggler",
+        "summary": "Switch the mouse jiggler",
+        "description": "Role: administrator.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["enabled"],
+                "properties": {
+                  "enabled": {
+                    "type": "boolean"
+                  },
+                  "mode": {
+                    "type": "string",
+                    "enum": ["relative", "absolute"]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The result; an error has a non-zero code.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Envelope"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/storage/image": {
+      "get": {
+        "tags": ["Virtual media"],
+        "operationId": "listImages",
+        "summary": "The disk images on the device",
+        "description": "Role: administrator.",
+        "responses": {
+          "200": {
+            "description": "The result; an error has a non-zero code.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Envelope"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "object",
+                          "properties": {
+                            "files": {
+                              "type": ["array", "null"],
+                              "items": {
+                                "type": "string"
+                              },
+                              "description": "Paths, null when there are none"
+                            }
+                          },
+                          "additionalProperties": true
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/storage/image/mounted": {
+      "get": {
+        "tags": ["Virtual media"],
+        "operationId": "getMountedImage",
+        "summary": "The image in a virtual drive",
+        "description": "Role: administrator.",
+        "parameters": [
+          {
+            "name": "drive",
+            "in": "query",
+            "description": "The virtual drive",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "default": 0,
+              "minimum": 0,
+              "maximum": 3
+            }
+          },
+          {
+            "name": "all",
+            "in": "query",
+            "description": "1 for every drive",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": ["1"]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The result; an error has a non-zero code.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Envelope"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "object",
+                          "properties": {
+                            "file": {
+                              "type": "string",
+                              "description": "Empty when the drive is"
+                            },
+                            "presented": {
+                              "type": "boolean",
+                              "description": "The computer sees the drive"
+                            }
+                          },
+                          "additionalProperties": true
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/storage/image/mount": {
+      "post": {
+        "tags": ["Virtual media"],
+        "operationId": "mountImage",
+        "summary": "Insert or eject an image",
+        "description": "Role: administrator.",
+        "parameters": [
+          {
+            "name": "drive",
+            "in": "query",
+            "description": "The virtual drive",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "default": 0,
+              "minimum": 0,
+              "maximum": 3
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "description": "A path from the list; empty or absent ejects"
+                  },
+                  "cdrom": {
+                    "type": "boolean",
+                    "description": "As a CD"
+                  },
+                  "force": {
+                    "type": "boolean",
+                    "description": "Also while the computer keeps the medium locked"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The result; an error has a non-zero code.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Envelope"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/vm/system/reboot": {
+      "post": {
+        "tags": ["Device"],
+        "operationId": "rebootDevice",
+        "summary": "Restart the NanoKVM (not the computer)",
+        "description": "Role: administrator.",
+        "responses": {
+          "200": {
+            "description": "The result; an error has a non-zero code.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Envelope"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/vm/journal": {
+      "get": {
+        "tags": ["Device"],
+        "operationId": "getJournal",
+        "summary": "The event log",
+        "description": "Role: administrator.",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "The latest so many",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "lang",
+            "in": "query",
+            "description": "Language of the texts, such as en",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The result; an error has a non-zero code.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Envelope"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "object",
+                          "properties": {
+                            "entries": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "seq": {
+                                    "type": "integer"
+                                  },
+                                  "time": {
+                                    "type": "string",
+                                    "format": "date-time"
+                                  },
+                                  "kind": {
+                                    "type": "string"
+                                  },
+                                  "severity": {
+                                    "type": "string"
+                                  },
+                                  "title": {
+                                    "type": "string"
+                                  },
+                                  "body": {
+                                    "type": "string"
+                                  }
+                                }
+                              }
+                            },
+                            "kept": {
+                              "type": "integer"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "token": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "An API token, nkt_…"
+      },
+      "basic": {
+        "type": "http",
+        "scheme": "basic",
+        "description": "For programs without bearer tokens: any user name, the API token as the password"
+      }
+    },
+    "schemas": {
+      "Role": {
+        "type": "string",
+        "enum": ["admin", "user", "viewer"]
+      },
+      "Envelope": {
+        "type": "object",
+        "required": ["code", "msg", "data"],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "description": "0 on success"
+          },
+          "msg": {
+            "type": "string"
+          },
+          "data": {}
+        }
+      }
+    },
+    "responses": {
+      "Unauthorized": {
+        "description": "No valid token, or a route closed to API tokens",
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "Forbidden": {
+        "description": "The role is too low, or the route asks people for their password (code -11)",
+        "content": {
+          "application/json": {
+            "schema": {}
+          }
+        }
+      }
+    }
+  }
+}

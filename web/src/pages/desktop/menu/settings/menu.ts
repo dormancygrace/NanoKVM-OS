@@ -30,6 +30,7 @@ export const builtinMenu = [
   { id: 'video', order: 10, icon: 'video', title: { key: 'videoSettings.title' } },
   { id: 'video-general', order: 10, title: { key: 'settings.network.general' } },
   { id: 'video-watermark', order: 20, title: { key: 'videoSettings.watermark.title' } },
+  { id: 'video-recorder', order: 30, title: { key: 'videoSettings.recorder.title' } },
   { id: 'host-sound', order: 15, icon: 'volume', title: { key: 'settings.sound.title' } },
   { id: 'host-input', order: 20, icon: 'keyboard', title: { key: 'settings.input.title' } },
   { id: 'usb', order: 30, icon: 'usb', title: { key: 'settings.usb.menu' } },

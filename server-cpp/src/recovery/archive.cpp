@@ -41,13 +41,13 @@ const char *const format_1_text = R"(
  etc/kvm/monitor_portrait_resolution etc/kvm/monitor_edid_sha256 etc/kvm/monitor_identity
  etc/kvm/shortcuts.json etc/kvm/server.yaml etc/kvm/ssh_stop etc/kvm/ssh-keys-only.conf etc/kvm/mdns_disabled
  etc/kvm/hevc_vi_direct etc/kvm/watermark.json etc/kvm/camera_watermark.json etc/kvm/hdmi_disable etc/kvm/hdmi_idle_timeout etc/kvm/hdmi_audio_disable etc/kvm/atx etc/kvm/atx-leds etc/kvm/screen-text-off
- etc/kvm/rtsp.json etc/kvm/firewall.json
+ etc/kvm/rtsp.json etc/kvm/recorder.json etc/kvm/firewall.json
  etc/kvm/mcp.json etc/kvm/ai-control.mode etc/kvm/ai-tools.json etc/kvm/autostart.list etc/kvm/host-sensors
  etc/kvm/wifi.ssid etc/kvm/wifi.pass etc/kvm/wifi.disabled etc/kvm/wifi.band_preference etc/kvm/wifi.country etc/kvm/wifi.vht etc/kvm/wifi.he
  etc/kvm/wifi.ap.enabled etc/kvm/wifi.ap.ssid etc/kvm/wifi.ap.pass etc/kvm/wifi.ap.band etc/kvm/wifi.ap.channel
  etc/kvm/wifi.ap.hidden etc/kvm/wifi.ap.subnet etc/kvm/wifi.ap.internet etc/kvm/wifi.ap.dns
  etc/kvm/usb-before-rustdesk.json
- etc/kvm/zeroclaw.json etc/kvm/pwd
+ etc/kvm/zeroclaw.json etc/kvm/pwd etc/kvm/api-tokens.json
  kvmapp/kvm/fps kvmapp/kvm/qlty kvmapp/kvm/bitrate kvmapp/kvm/res kvmapp/kvm/type
  kvmapp/kvm/transport kvmapp/kvm/mjpeg_chroma kvmapp/kvm/ap.pass
  boot/hostname.prefix boot/eth.mac boot/eth.disabled boot/eth.nodhcp boot/eth.vlan boot/eth.link boot/hostname
@@ -78,14 +78,18 @@ const std::vector<SettingsGroup> &groups()
 {
 	static const std::string zerotier = "system/var/lib/zerotier-one/";
 	static const std::vector<SettingsGroup> list{
+		// The accounts' API tokens (their hashes); a backup from before them leaves the device's as they are.
+		{"api-tokens", {"api-tokens.json"}, {"api-tokens.json"}},
 		// A fixed Ethernet link mode; a backup from before it, or of a device on autonegotiation, leaves the device's
 		// as it is.
 		{"ethernet-link", {"system/boot/eth.link"}, {"system/boot/eth.link"}},
 		// Device-specific filter rules and automatic service sources.
 		{"firewall", {"firewall.json"}, {"firewall.json"}},
-		// The RTSP stream (on/off, port, password).
+		// The incident recorder (on/off); a backup from before it leaves the device's as it is.
+		{"recorder", {"recorder.json"}, {"recorder.json"}},
+		// The RTSP stream (on/off, port, password); a backup from before it leaves the device's as it is.
 		{"rtsp", {"rtsp.json"}, {"rtsp.json"}},
-		// The AI agent's model and key.
+		// The AI agent's model and key; a backup from before ZeroClaw leaves the device's as it is.
 		{"zeroclaw", {"zeroclaw.json"}, {"zeroclaw.json"}},
 		// The node identity and the networks joined with it. Without identity.secret ZeroTier had not started:
 		// network files then are only preseeded join requests, and restoring them would delete the identity and
@@ -498,8 +502,9 @@ std::optional<std::string> store_name(std::int64_t format, const std::string &p)
 		if (p == "boot/wifi.ssid" || p == "boot/wifi.pass") return p.substr(5);
 		return copied(p) ? "system/" + p : "";
 	}
-	if (!p.starts_with("etc/nkos/") || p[9] == '.') return std::nullopt;
+	if (!p.starts_with("etc/nkos/")) return std::nullopt;
 	std::string name = p.substr(9);
+	if (no_setting(name)) return std::nullopt;
 	if (name.starts_with("system/") && !copied(name.substr(7))) return std::nullopt;
 	return name;
 }
@@ -530,7 +535,7 @@ std::vector<File> store_files(const Archive &a)
 
 bool users(const std::string &p)
 {
-	return p == "pwd" || p == "ssh-keys-only.conf" || p == "system/root/.ssh/authorized_keys" || p == root_password_file;
+	return p == "pwd" || p == "api-tokens.json" || p == "ssh-keys-only.conf" || p == "system/root/.ssh/authorized_keys" || p == root_password_file;
 }
 
 bool board_policy(const std::string &p) { return p == "oled" || p == "hdmi_mode" || p == "bootloader-update.disabled"; }
@@ -547,7 +552,7 @@ bool portable(const std::string &p)
 		if (prefix(x)) return false;
 	static const std::set<std::string> local{
 		"atx", "atx-leds", "bmc/config.json", "cron/crontabs/root", "cache/wol", "server.yaml", "server.crt", "server.key", "ssh_stop",
-		"usb-before-rustdesk.json", "mcp.json", "autostart.list", "zeroclaw.json", "rtsp.json", "firewall.json",
+		"usb-before-rustdesk.json", "mcp.json", "autostart.list", "zeroclaw.json", "rtsp.json", "recorder.json", "firewall.json",
 		"kvm-switch.json", "hid-backend.json", "host-os",
 		// Notification channels hold tokens and passwords; the addresses are this device's login history.
 		"notify/config.json", "notify/addresses.json"};

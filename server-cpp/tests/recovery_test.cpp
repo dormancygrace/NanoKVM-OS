@@ -58,6 +58,7 @@ Engine device(const std::string &name)
 	put("etc/kvm/web-title", "Rack\n");
 	put("etc/kvm/oled", "1\n");
 	put("etc/kvm/.jwt_secret", "secret");
+	put("etc/kvm/sign-ins.json", "{}");
 	put("etc/nut/nut.conf", "MODE=none\n");
 	put("var/lib/nanokvm/events.jsonl", "{}\n");
 	stdfs::create_directories(root + "/etc/runlevels/default");
@@ -112,6 +113,14 @@ void test_layout_and_copies()
 	stdfs::remove(root + "/boot/hostname");
 	CHECK(e.sync().empty() && get("etc/nkos/system/boot/hostname") == "desk\n");
 
+	// The mount point of the settings after a package update: a link to the former directory until the next start.
+	Engine image = e;
+	image.root = root + "/image";
+	put("image/etc/kvm/cron/crontabs/root", "image\n");
+	stdfs::create_directory_symlink("kvm", image.root + "/etc/nkos");
+	CHECK(image.layout(true).empty() && !stdfs::is_symlink(image.root + "/etc/nkos") && stdfs::read_symlink(image.root + "/etc/kvm") == "nkos");
+	CHECK(get("image/etc/nkos/cron/crontabs/root") == "image\n");
+
 	// A new system image that kept the directory takes everything from it.
 	stdfs::remove_all(root + "/var/lib/nanokvm-recovery");
 	put("etc/hostname", "image\n");
@@ -128,7 +137,8 @@ void test_backup_and_restore()
 	const auto plain = seal_plain(*backup, error);
 	const auto opened = open(plain.value_or(""), "", error);
 	CHECK(opened && opened->files->size() == backup->files->size(), error);
-	for (const auto &f : *backup->files) CHECK(f.path != "etc/nkos/.jwt_secret");
+	CHECK(get("etc/nkos/sign-ins.json") == "{}");
+	for (const auto &f : *backup->files) CHECK(f.path != "etc/nkos/.jwt_secret" && f.path != "etc/nkos/sign-ins.json");
 
 	put("etc/nkos/web-title", "Other\n");
 	put("etc/nkos/later-setting", "1\n");
@@ -136,12 +146,12 @@ void test_backup_and_restore()
 	put("etc/shadow", "root:$new:1::::::\n");
 	CHECK(apply(e, &*opened, {"restore", "device"}).empty());
 	CHECK(get("etc/nkos/web-title") == "Rack\n" && get("etc/nkos/later-setting") == "-" && get("boot/eth.nodhcp") == "192.0.2.5/24\n");
-	CHECK(get("etc/shadow") == "root:$hash:1::::::\n" && get("etc/nkos/.jwt_secret") == "-");
+	CHECK(get("etc/shadow") == "root:$hash:1::::::\n" && get("etc/nkos/.jwt_secret") == "-" && get("etc/nkos/sign-ins.json") == "-");
 
 	// Another device takes the title, not the network, and an archive names only what belongs in the directory.
 	put("boot/eth.nodhcp", "198.51.100.1/24\n");
 	CHECK(apply(e, &*opened, {"restore", "migrate"}).empty() && get("boot/eth.nodhcp") == "198.51.100.1/24\n");
-	for (const char *bad : {"etc/passwd", "etc/nkos/../passwd", "etc/nkos/system/etc/passwd", "etc/nkos/.jwt_secret"}) {
+	for (const char *bad : {"etc/passwd", "etc/nkos/../passwd", "etc/nkos/system/etc/passwd", "etc/nkos/.jwt_secret", "etc/nkos/sign-ins.json"}) {
 		Archive a = *backup;
 		a.files->push_back({bad, "x", 0600});
 		CHECK(!validate(a).empty(), bad);

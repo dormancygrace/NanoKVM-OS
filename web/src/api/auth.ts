@@ -101,6 +101,59 @@ export function setIdle(limit: number) {
   return http.post<IdleState>('/api/auth/idle', { limit });
 }
 
+// A sign-in to the web interface: times in seconds, connections are its open
+// streams and sockets.
+export type SignIn = {
+  id: string;
+  username: string;
+  address: string;
+  userAgent: string;
+  signedIn: number;
+  seen: number;
+  expires: number;
+  connections: number;
+  current: boolean;
+};
+
+// The account's own sign-ins, or everyone's for an administrator.
+export function getSignIns() {
+  return http.get<{ signIns: SignIn[] }>('/api/auth/sign-ins');
+}
+
+export function endSignIn(id: string) {
+  return http.delete<null>(`/api/auth/sign-ins/${encodeURIComponent(id)}`);
+}
+
+// Every sign-in of this account but the one that asks.
+export function endOtherSignIns() {
+  return http.post<null>('/api/auth/sign-ins/end-others');
+}
+
+// A token of a program: times in seconds, expires 0 is never, used 0 not yet.
+export type ApiToken = {
+  id: string;
+  name: string;
+  username: string;
+  role: UserRole;
+  created: number;
+  expires: number;
+  used: number;
+  address: string;
+};
+
+export function getApiTokens() {
+  return http.get<{ tokens: ApiToken[] }>('/api/auth/tokens');
+}
+
+// The answer has the token's text, which the server does not keep.
+export function createApiToken(name: string, role: UserRole, days: number) {
+  return http.post<{ token: string }>('/api/auth/tokens', { name, role, days });
+}
+
+export function deleteApiToken(id: string) {
+  return http.delete<null>(`/api/auth/tokens/${encodeURIComponent(id)}`);
+}
+
 export function getAccount() {
   return http.get<Account>('/api/auth/account');
 }

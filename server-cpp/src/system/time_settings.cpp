@@ -392,7 +392,7 @@ void add_time_routes(http::Router &router)
 {
 	router.add("GET", "/api/vm/date-time", auth::guarded([](http::Request &req, http::Response &res) {
 		http::defer(req, res, [](http::Response &out) { date_time(out); });
-	}));
+	}, auth::viewer_guard()));
 	router.add("POST", "/api/vm/date-time", auth::guarded([](http::Request &req, http::Response &res) {
 		TimeConfig cfg;
 		if (auto e = glz::read<glz::opts{.error_on_unknown_keys = false}>(cfg, req.body); e || req.body.empty())

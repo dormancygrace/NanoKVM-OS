@@ -223,6 +223,7 @@ fn primary_supported() -> bool {
 /// failed write of the primary selection answers Failed. The clipboard
 /// still takes the text, for a paste by hand.
 fn write(clipboard: &mut arboard::Clipboard, text: String) -> ClipboardStatus {
+    let text = with_line_ends(text, cfg!(windows));
     #[cfg(not(any(target_os = "macos", windows)))]
     let primary = if WRITES_PRIMARY.load(Ordering::Acquire) {
         use arboard::{LinuxClipboardKind, SetExtLinux};
@@ -508,7 +509,7 @@ fn read(clipboard: &mut arboard::Clipboard, limit: usize) -> GetResult {
     match read {
         Ok(text) if text.is_empty() => without_text(ClipboardStatus::Empty),
         Ok(text) => {
-            let (text, truncated) = truncate(text, limit);
+            let (text, truncated) = truncate(with_line_ends(text, false), limit);
             GetResult {
                 status: ClipboardStatus::Ok,
                 truncated,
@@ -537,6 +538,22 @@ fn status_for(err: &arboard::Error) -> ClipboardStatus {
     match err {
         arboard::Error::ClipboardNotSupported => ClipboardStatus::Unsupported,
         _ => ClipboardStatus::Failed,
+    }
+}
+
+/// The text with the line ends of Windows, or of every other system. The
+/// browser's computer can have another system than this one, and a text that
+/// Windows copies would leave a mark on every line of a script.
+fn with_line_ends(text: String, windows: bool) -> String {
+    let text = if text.contains("\r\n") {
+        text.replace("\r\n", "\n")
+    } else {
+        text
+    };
+    if windows {
+        text.replace('\n', "\r\n")
+    } else {
+        text
     }
 }
 
@@ -605,6 +622,17 @@ mod tests {
         let (kept, truncated) = truncate("short".to_owned(), CLIPBOARD_MAX_TEXT);
         assert!(!truncated);
         assert_eq!(kept, "short");
+    }
+
+    #[test]
+    fn lines_end_as_the_system_ends_them() {
+        let mixed = "a\r\nb\nc\r\n\n";
+        for (windows, expected) in [(false, "a\nb\nc\n\n"), (true, "a\r\nb\r\nc\r\n\r\n")] {
+            let text = with_line_ends(mixed.to_owned(), windows);
+            assert_eq!(text, expected);
+            assert_eq!(with_line_ends(text, windows), expected);
+        }
+        assert_eq!(with_line_ends("50%\r100%".to_owned(), false), "50%\r100%");
     }
 
     #[test]

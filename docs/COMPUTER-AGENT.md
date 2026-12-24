@@ -114,7 +114,8 @@ this browser and the computer:
 
 Text goes up to 16 MB, files have no limit but the free space of the
 computer's disk. Up to 256 files go at once; pack folders into an archive on
-the way to the computer. Pictures without a file are not carried. Shift+Insert,
+the way to the computer. Pictures without a file are not carried. Lines of text
+end as the computer's system ends them, CRLF only on Windows. Shift+Insert,
 Ctrl+Insert and the terminals' Ctrl+Shift+C and Ctrl+Shift+V work as well.
 
 A Mac copies with Cmd, other computers with Ctrl. When one of the two is a Mac,

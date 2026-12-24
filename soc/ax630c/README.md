@@ -362,11 +362,10 @@ for `qemu-aarch64`, so it needs no host root. The image lives on the stock
 root partition as `/nkos/rootfs.img`; the partition table is unchanged.
 
 ```
-soc/ax630c/build-rootfs.sh -o OUT -s SYSROOT -m MODULES -v SERVER
+soc/ax630c/build-rootfs.sh -o OUT -p PACKAGES
 ```
 
-MODULES is `OUT/modules` of `build-kernel.sh`, SERVER the output directory of
-`build-server.sh` (below).
+PACKAGES is the output directory of `build-packages.sh`.
 
 The root is F2FS because an [update on trial](update.md#undo-an-update) needs
 it. Images up to 5.4 are ext4. `/init` mounts both.

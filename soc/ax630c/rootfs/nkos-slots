@@ -164,8 +164,6 @@ boot() {
                 nkos-boot-ok --try-b && restart_required
             fi ;;
         trial:B)
-            # No update until this is decided: a restart would end both.
-            mkdir -p "${lock%/*}" && touch "$lock" && exec 8>> "$lock" && flock -n 8
             if healthy; then
                 nkos-boot-ok && write "$record" "commit $version" && commit
             else
@@ -186,6 +184,12 @@ phase='' version='' online=''
 state() { [ ! -e "$record" ] || read -r phase version online < "$record"; }
 case ${1:-} in
     stage | boot)
+        # No update while "boot" decides, copies or restarts, and the other way
+        # round. An update holds this lock when its trigger asks for the one below.
+        if [ "$1" = boot ] && mkdir -p "${lock%/*}" && touch "$lock"; then
+            exec 8>> "$lock"
+            flock 8
+        fi
         # A trial holds the lock for up to five minutes.
         exec 9> "$nkos/update.lock"
         n=0

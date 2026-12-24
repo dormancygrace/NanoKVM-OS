@@ -4138,6 +4138,7 @@
       },
       "sendingText": "Odesílání textu",
       "placed": "Ve schránce počítače",
+      "kept": "Neodesláno: v počítači se kopírovalo později",
       "waiting": "Spojení se ztratilo. Přenos bude pokračovat, až se obnoví."
     },
     "limitShort": "64 KB",
@@ -4157,7 +4158,7 @@
       "more_many": "a {{count}} dalších",
       "more_other": "a {{count}} dalších",
       "download": "Stáhnout",
-      "asked": "Mac se ptá, zda agent smí tyto soubory otevřít. Povolte to na obrazovce Macu a stahování bude pokračovat.",
+      "asked": "Pokud se Mac zeptá, zda agent smí tyto soubory otevřít, povolte to na jeho obrazovce. Stahování pak bude pokračovat.",
       "refused": "macOS nedovolí agentovi tyto soubory otevřít. Povolte to na Macu: Nastavení systému > Soukromí a zabezpečení > Soubory a složky."
     }
   },

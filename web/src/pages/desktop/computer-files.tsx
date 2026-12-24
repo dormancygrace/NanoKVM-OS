@@ -112,9 +112,11 @@ const TransferCard = ({ transfer }: { transfer: FileTransfer }) => {
         : t('computer.transfer.sending', { done, count: files.length })
       : done === files.length && !error
         ? t(target === 'downloads' ? 'computer.transfer.sent' : 'computer.transfer.placed')
-        : cancelled
-          ? t('computer.transfer.cancelled')
-          : t('computer.transfer.failed');
+        : transfer.placed === 'kept'
+          ? t('computer.transfer.kept')
+          : cancelled
+            ? t('computer.transfer.cancelled')
+            : t('computer.transfer.failed');
   return (
     <section
       aria-label={t('computer.sendFiles')}

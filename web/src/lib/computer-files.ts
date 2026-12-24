@@ -196,7 +196,8 @@ export function sendFiles(
     if (message.type === 'placed') {
       set({ placed: message.status });
       const errors = { ok: '', kept: '', space: 'space', failed: 'clipboard' } as const;
-      return end(message.status === 'ok' ? 'ok' : 'failed', errors[message.status]);
+      const rest = { ok: 'ok', kept: 'cancelled', space: 'failed', failed: 'failed' } as const;
+      return end(rest[message.status], errors[message.status]);
     }
     if (!state.files[message.file]) return;
     if (message.type === 'resume') {

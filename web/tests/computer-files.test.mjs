@@ -178,6 +178,11 @@ test('the page is told why nothing is put into its clipboard', () => {
   assert.equal(full.last().error, 'space');
   assert.equal(full.last().files[0].state, 'failed');
 
+  const kept = start([new File(['1'], 'a')], options);
+  kept.socket.onopen();
+  kept.say({ type: 'placed', status: 'kept' });
+  assert.deepEqual([kept.last().error, kept.last().files[0].state], ['', 'cancelled']);
+
   const cancelled = start([new File(['1'], 'a')], options);
   cancelled.socket.onopen();
   cancelled.say({ type: 'credit', file: 0, bytes: 0 });

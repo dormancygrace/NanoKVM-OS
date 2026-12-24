@@ -199,6 +199,8 @@ export function useClipboardKeys(
       if (waiting()) return release(true);
       if (closed.current) return;
       if (inputs.current !== before || !document.hasFocus()) {
+        // The card of the transfer says why nothing was sent.
+        if (long && done === 'kept') return;
         const { agent, converted } = now.current;
         const cmd = converted ? mac : agent.system === 'macos';
         message.success(t('computer.pressPaste', { keys: cmd ? 'Cmd+V' : 'Ctrl+V' }));

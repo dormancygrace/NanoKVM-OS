@@ -177,7 +177,7 @@ files = [
 ]
 pins = ["openssl"]
 locked = ["linux"]
-keep = ["boardbuild/images/**", "openssl-3.5.10/include/**", "openssl-3.5.10/lib*.so*"]
+keep = ["boardbuild/images/**", "openssl-3.5.10/include/**", "openssl-3.5.10/lib*.so*", "openssl-3.5.10/lib*.a"]
 for = ["payloads", "packaging"]
 
 [zlib]

@@ -143,6 +143,11 @@ Response perform(const Request &request)
 	curl_easy_setopt(curl, CURLOPT_XFERINFOFUNCTION, on_progress);
 	curl_easy_setopt(curl, CURLOPT_XFERINFODATA, &transfer);
 	curl_easy_setopt(curl, CURLOPT_NOPROGRESS, request.progress ? 0L : 1L);
+	if (!request.ca.empty()) {
+		curl_blob blob{const_cast<char *>(request.ca.data()), request.ca.size(), CURL_BLOB_COPY};
+		curl_easy_setopt(curl, CURLOPT_CAINFO_BLOB, &blob);
+		curl_easy_setopt(curl, CURLOPT_CAPATH, nullptr);
+	}
 	if (!request.unix_socket.empty()) curl_easy_setopt(curl, CURLOPT_UNIX_SOCKET_PATH, request.unix_socket.c_str());
 	if (request.method == "GET") {
 		curl_easy_setopt(curl, CURLOPT_HTTPGET, 1L);

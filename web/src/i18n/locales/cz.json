@@ -51,6 +51,23 @@
       "invalidCode": "Neplatný ověřovací kód",
       "clockNotSet": "Hodiny NanoKVM nejsou nastavené, proto nelze ověřit kódy z aplikace. Použijte záložní kód nebo nastavte datum a čas zařízení.",
       "expired": "Přihlášení vypršelo. Přihlaste se znovu."
+    },
+    "external": {
+      "or": "nebo",
+      "signIn": "Přihlásit se přes {{name}}",
+      "directoryDown": "Adresář LDAP neodpovídá. Zkuste to znovu, nebo se přihlaste účtem zařízení.",
+      "off": "Přihlášení přes poskytovatele je vypnuté.",
+      "busy": "Příliš mnoho přihlášení najednou. Zkuste to znovu.",
+      "provider": "Poskytovatel přihlášení neodpověděl správně. Důvod je v protokolu zařízení.",
+      "expired": "Přihlášení trvalo příliš dlouho, nebo začalo v jiném prohlížeči. Zkuste to znovu.",
+      "cancelled": "Přihlášení bylo u poskytovatele zrušeno.",
+      "clock": "Hodiny zařízení jdou špatně, takže odpověď poskytovatele nelze ověřit. Přihlaste se účtem zařízení a nastavte datum a čas.",
+      "name": "Poskytovatel nepředal jméno, které by zde účet mohl mít.",
+      "role": "Váš účet nemá k tomuto zařízení přístup. Obraťte se na správce.",
+      "taken": "Zařízení má jiný účet s vaším jménem. Obraťte se na správce.",
+      "disabled": "Váš účet je na tomto zařízení zakázán.",
+      "person": "U poskytovatele se přihlásil někdo jiný než zde.",
+      "again": "Poskytovatel vás nepožádal o nové přihlášení, takže to není potvrzení. Pro tuto akci použijte účet zařízení."
     }
   },
   "wifi": {
@@ -1637,7 +1654,8 @@
         "totpOn": "2FA",
         "resetTotp": "Resetovat 2FA",
         "resetTotpConfirm": "Vypnout tomuto uživateli dvoufázové ověření? Bude se přihlašovat jen heslem, dokud ho znovu nenastaví.",
-        "totpReset": "Dvoufázové ověření vypnuto"
+        "totpReset": "Dvoufázové ověření vypnuto",
+        "deleteExternalConfirm": "Smazat účet a ukončit jeho relace? Při dalším přihlášení této osoby vznikne znovu. Chcete-li jí přístup zakázat, účet vypněte."
       },
       "roles": {
         "admin": "Správce",
@@ -1708,6 +1726,11 @@
         "createFailed": "Token se nepodařilo vytvořit",
         "deleteFailed": "Token se nepodařilo smazat",
         "copyFailed": "Token se nepodařilo zkopírovat: označte a zkopírujte jej ručně"
+      },
+      "origin": {
+        "label": "Přihlášení přes",
+        "ldapHint": "Heslo a role jsou z adresáře LDAP.",
+        "oidcHint": "Heslo, druhý faktor a role jsou od poskytovatele."
       }
     },
     "security": {
@@ -2991,6 +3014,71 @@
       "usbOn": "Zapnuto",
       "usbOff": "Vypnuto",
       "usbOpen": "Režim USB"
+    },
+    "externalSignIn": {
+      "description": "Lidé se přihlašují účtem, který už mají jinde. Účty zařízení fungují dál a ověřují se jako první: s nimi se přihlásíte, i když adresář nebo poskytovatel neodpovídá.",
+      "ldapHint": "Heslo z přihlašovací stránky se ověřuje v adresáři: OpenLDAP, Active Directory, FreeIPA a další.",
+      "ldapEnable": "Přihlášení přes LDAP",
+      "server": "Server",
+      "port": "Port",
+      "security": "Šifrování",
+      "securityNone": "LDAP bez šifrování",
+      "securityNoneHint": "Hesla jdou sítí čitelně. Použijte jen tam, kde nikdo jiný nemůže poslouchat.",
+      "baseDn": "Kde hledat lidi (base DN)",
+      "bindDn": "Účet pro hledání (bind DN)",
+      "bindDnHint": "Obsahuje-li {username}, například {username}@corp.example.com, hledá se jménem a heslem samotné osoby a zvláštní účet není potřeba. Prázdné: anonymní hledání.",
+      "bindPassword": "Jeho heslo",
+      "kept": "Uloženo; nové heslo ho nahradí",
+      "userFilter": "Filtr pro osobu",
+      "userFilterHint": "{username} je jméno z přihlašovací stránky. Filtr musí najít právě jednu osobu.",
+      "more": "Další nastavení",
+      "groupAttribute": "Atribut se skupinami osoby",
+      "groupAttributeHint": "Ve většině adresářů memberOf.",
+      "groupFilter": "Filtr pro skupiny",
+      "groupFilterHint": "Pro adresář bez takového atributu nebo pro vnořené skupiny. {dn} je záznam osoby, {username} její jméno.",
+      "groupBase": "Kde hledat skupiny",
+      "ca": "Důvěryhodný certifikát",
+      "caHint": "PEM vaší vlastní certifikační autority nebo serveru. Prázdné: veřejné autority.",
+      "skipVerify": "Neověřovat certifikát (kdokoli po cestě by mohl číst hesla)",
+      "ldapRolesHint": "Které skupiny dávají jakou roli; platí nejvyšší. Stačí název skupiny; vyskytuje-li se dvakrát, zadejte celé DN. Role se načítá znovu při každém přihlášení.",
+      "oidcRolesHint": "Které skupiny dávají jakou roli; platí nejvyšší. Pište je tak, jak je posílá poskytovatel. Role se načítá znovu při každém přihlášení.",
+      "groupsPlaceholder": "Skupiny, po každé Enter",
+      "otherwise": "Všichni ostatní",
+      "noAccess": "Bez přístupu",
+      "rolesMissing": "Nikdo by se nepřihlásil: zadejte aspoň jednu skupinu, nebo dejte roli všem ostatním.",
+      "testHint": "Před uložením vyzkoušejte nastavení výše s něčím jménem a heslem. Nic se neukládá.",
+      "check": "Ověřit",
+      "testGroups": "Skupiny:",
+      "testNoGroups": "Adresář nepředal žádné skupiny.",
+      "test": {
+        "ok": "Tato osoba se může přihlásit. Role: {{role}}",
+        "noRole": "Heslo je správné, ale žádná skupina nedává roli: přihlásit se nelze.",
+        "wrong": "Chybné jméno nebo heslo.",
+        "failed": "S tímto nastavením adresář nefunguje."
+      },
+      "save": "Uložit",
+      "saved": "Uloženo",
+      "oidcHint": "Přihlašovací stránka dostane tlačítko, které vede k poskytovateli: Keycloak, Authentik, Authelia, Microsoft Entra ID, Google a další.",
+      "oidcEnable": "Přihlášení přes poskytovatele",
+      "redirectUri": "Adresa pro návrat",
+      "redirectUriHint": "Zaregistrujte ji u poskytovatele. Platí pro adresu, na které je tato stránka otevřená: lidé musí zařízení otevírat na stejné.",
+      "copy": "Kopírovat",
+      "copied": "Zkopírováno",
+      "issuer": "Adresa poskytovatele (issuer)",
+      "issuerHint": "Bez /.well-known/openid-configuration.",
+      "clientId": "ID klienta",
+      "clientSecret": "Tajný klíč klienta",
+      "clientSecretHint": "U veřejného klienta prázdné.",
+      "name": "Název na tlačítku",
+      "nameHint": "„Přihlásit se přes …“",
+      "scopes": "Rozsahy (scopes)",
+      "scopesHint": "Authelia a Dex posílají skupiny jen s rozsahem groups.",
+      "usernameClaim": "Údaj se jménem (claim)",
+      "groupsClaim": "Údaj se skupinami (claim)",
+      "groupsClaimHint": "Lze zadat cestu: realm_access.roles jsou role realmu v Keycloaku.",
+      "checkProvider": "Ověřit poskytovatele",
+      "providerFound": "Poskytovatel odpovídá. Zda jsou ID a tajný klíč klienta správné, ukáže první přihlášení.",
+      "providerNotFound": "S tímto nastavením poskytovatel nefunguje."
     }
   },
   "picoclaw": {
@@ -3851,7 +3939,13 @@
     "password": "Heslo",
     "code": "Kód z ověřovací aplikace nebo záložní kód",
     "confirm": "Potvrdit",
-    "failed": "Heslo se nepodařilo ověřit."
+    "failed": "Heslo se nepodařilo ověřit.",
+    "providerDescription": "Tato akce běží na NanoKVM jako root. Chcete-li pokračovat, přihlaste se u svého poskytovatele ještě jednou; několik minut se znovu neptá.",
+    "provider": "Přihlásit se u poskytovatele",
+    "providerWaiting": "Čekám na druhé okno…",
+    "confirmed": "Potvrzeno. Toto okno můžete zavřít.",
+    "close": "Zavřít",
+    "providerTitle": "Potvrďte, že jste to vy"
   },
   "media": {
     "title": "Virtuální média",

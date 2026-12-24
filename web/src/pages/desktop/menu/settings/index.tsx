@@ -101,6 +101,11 @@ const About = lazyPage(() => import('./about').then((module) => ({ default: modu
 const Licenses = lazyPage(() =>
   import('./about/licenses').then((module) => ({ default: module.Licenses }))
 );
+const ExternalSignInPage = lazyPage(() =>
+  import('./account/external-sign-in.tsx').then((module) => ({
+    default: module.ExternalSignInPage
+  }))
+);
 const Account = lazyPage(() => import('./account').then((module) => ({ default: module.Account })));
 const Appearance = lazyPage(() =>
   import('./appearance').then((module) => ({ default: module.Appearance }))
@@ -484,6 +489,7 @@ export const Settings = ({
         'system-general': <System />,
         'system-access': null,
         'system-users': <Account />,
+        'system-sign-in': <ExternalSignInPage />,
         'system-security': <Security />,
         'system-date-time': <DateTimeSettings />,
         'system-recovery': <Recovery />,

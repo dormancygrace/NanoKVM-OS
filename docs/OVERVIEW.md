@@ -47,8 +47,8 @@ The settings have seven groups:
 
 A row that holds several pages shows them as tabs above the page: Video
 (General, Watermark), USB (Mode, Identity), KVM switch (Connection, Channels),
-Users and security, Updates and packages, Diagnostics (Diagnostics, Event
-log). Each tab keeps its own address, and the addresses of pages that moved
+Users and security (Users, LDAP and OpenID Connect, Security), Updates and
+packages, Diagnostics (Diagnostics, Event log). Each tab keeps its own address, and the addresses of pages that moved
 between groups did not change.
 
 **Sound** has the HDMI audio switch (where the device's receiver captures

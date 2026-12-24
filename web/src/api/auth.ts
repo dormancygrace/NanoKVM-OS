@@ -137,6 +137,31 @@ export function endOtherSignIns() {
   return http.post<null>('/api/auth/sign-ins/end-others');
 }
 
+// A token of a program: times in seconds, expires 0 is never, used 0 not yet.
+export type ApiToken = {
+  id: string;
+  name: string;
+  username: string;
+  role: UserRole;
+  created: number;
+  expires: number;
+  used: number;
+  address: string;
+};
+
+export function getApiTokens() {
+  return http.get<{ tokens: ApiToken[] }>('/api/auth/tokens');
+}
+
+// The answer has the token's text, which the server does not keep.
+export function createApiToken(name: string, role: UserRole, days: number) {
+  return http.post<{ token: string }>('/api/auth/tokens', { name, role, days });
+}
+
+export function deleteApiToken(id: string) {
+  return http.delete<null>(`/api/auth/tokens/${encodeURIComponent(id)}`);
+}
+
 export function getAccount() {
   return http.get<Account>('/api/auth/account');
 }

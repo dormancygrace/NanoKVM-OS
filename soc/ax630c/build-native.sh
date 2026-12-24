@@ -8,7 +8,7 @@ repo=$(cd "$here/../.." && pwd)
 mkdir -p "$out/native"
 # Capture through VIN and encode with JENC or VENC.
 "$sdk/cc" -O2 -Wall -Wextra -Werror -fPIC -shared -Wl,-soname,libkvm.so -Wl,-z,defs -Wl,--exclude-libs,ALL \
-    -I"$repo/soc/sg2002/support/additional/kvm/include" -o "$out/native/libkvm.so" "$here/rootfs/kvm_pro.c" "$here/rootfs/hantro.c" "$here/rootfs/transform.c"
+    -I"$repo/parts/capture" -o "$out/native/libkvm.so" "$here/rootfs/kvm_pro.c" "$here/rootfs/hantro.c" "$here/rootfs/transform.c"
 # The webcam: nkos-uvc holds the UVC function's video node.
 "$sdk/cc" -O2 -static -Wall -Wextra -Werror "$repo/firmware/services/nkos-uvc.c" -o "$out/native/nkos-uvc"
 llvm-strip "$out/native/nkos-uvc"

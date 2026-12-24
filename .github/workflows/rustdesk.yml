@@ -20,12 +20,14 @@ on:
       - soc/sg2002/components.toml
       - soc/sg2002/llvm/**
       - soc/sg2002/musl/**
+      - platform/llvm/**
       - platform/musl/**
       - scripts/addon_llvm.py
       - addons/rustdesk/**
       - firmware/alpine/packages/nanokvm-rustdesk/**
       - scripts/addon_packages.py
       - scripts/pages_store.py
+      - scripts/check.sh
       - scripts/build-rustdesk-addon.py
       - scripts/next-addon-revision.py
       - scripts/rust_profile_rename.py
@@ -62,7 +64,7 @@ jobs:
             NK_OUT=/sdk python3 scripts/components.py soc/sg2002/components.toml keys --relative sdk || echo none
             git ls-files -s .github/workflows/rustdesk.yml .github/actions/llvm-sdk soc/sg2002/llvm/nanokvm_llvm.py \
               scripts/addon_llvm.py addons/rustdesk firmware/alpine/packages/nanokvm-rustdesk scripts/addon_packages.py \
-              scripts/pages_store.py scripts/build-rustdesk-addon.py scripts/next-addon-revision.py \
+              scripts/pages_store.py scripts/check.sh scripts/build-rustdesk-addon.py scripts/next-addon-revision.py \
               scripts/rust_profile_rename.py tests/test-rust-profile-rename.py
           )
           git worktree add -q --detach "$RUNNER_TEMP/base" "$BASE"

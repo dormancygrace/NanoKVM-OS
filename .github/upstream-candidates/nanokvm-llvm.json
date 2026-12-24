@@ -5,7 +5,7 @@
   "candidate_key": "7b4854813e96825f7d4bb6fe362f8d853b31bbb8",
   "status": "pending-review",
   "upstream": "https://github.com/dormancygrace/nanokvm-llvm/compare/e921399e2f587a6a3575c53543bc8b24684ae479...7b4854813e96825f7d4bb6fe362f8d853b31bbb8",
-  "source_path": "soc/sg2002/llvm/fetch",
+  "source_path": "platform/llvm/fetch",
   "strategy": "llvm-pin",
   "evidence": {
     "commit": "7b4854813e96825f7d4bb6fe362f8d853b31bbb8",
@@ -15,6 +15,6 @@
     "llvm_commit": "8bd1f7f0e77138b8a5a310dd1d74e74510aa32a3"
   },
   "pin_files_updated": [
-    "soc/sg2002/llvm/fetch"
+    "platform/llvm/fetch"
   ]
 }

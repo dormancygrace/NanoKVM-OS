@@ -1,7 +1,7 @@
 source "$(dirname "$0")/env"
 cd "$B"
 mkdir -p src
-tar -C "$W" -cf - scripts/nanokvm_cpu_profile.py soc/sg2002/scripts/build-system.py soc/sg2002/support/kvm_system/main soc/sg2002/support/additional/kvm/{include,src/vi_state_shared.cpp} soc/sg2002/cpu-profile.json |tar -xf - -C src
+tar -C "$W" -cf - scripts/nanokvm_cpu_profile.py soc/sg2002/scripts/build-system.py parts/kvm_system parts/capture parts/aic8800/aic_sdio.hpp soc/sg2002/cpu-profile.json |tar -xf - -C src
 install -m 644 "$D/nanokvm_llvm.py" src/scripts/
 export LLVM_ROOT=$T C906_ROOT=$K NANOKVM_LLVM_SDK=$B NANOKVM_SYSTEM_OUTPUT=$B/board
 python3 -B src/soc/sg2002/scripts/build-system.py

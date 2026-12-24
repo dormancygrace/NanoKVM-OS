@@ -1,6 +1,6 @@
 --- a/src/platform/windows_winusb/enumeration.rs
 +++ b/src/platform/windows_winusb/enumeration.rs
-@@ -5,7 +5,7 @@ use windows_sys::Win32::Devices::{
+@@ -9,7 +9,7 @@ use windows_sys::Win32::Devices::{
      Properties::{
          DEVPKEY_Device_Address, DEVPKEY_Device_BusReportedDeviceDesc, DEVPKEY_Device_DeviceDesc,
          DEVPKEY_Device_HardwareIds, DEVPKEY_Device_InstanceId, DEVPKEY_Device_LocationPaths,
@@ -9,16 +9,16 @@
      },
      Usb::{GUID_DEVINTERFACE_USB_DEVICE, GUID_DEVINTERFACE_USB_HUB},
  };
-@@ -283,7 +283,7 @@ pub(crate) fn get_usbccgp_winusb_device_path(child: DevInst) -> Result<WCString,
-                 } else {
-                     debug!("Failed to get DeviceInterfaceGUID or DeviceInterfaceGUIDs from registry: {e}, {f}");
-                 }
+@@ -315,7 +315,7 @@ pub(crate) fn get_usbccgp_winusb_device_path(child: DevInst) -> Result<WCString,
+             Ok(s) => s,
+             Err(e2) => {
+                 debug!("Failed to get DeviceInterfaceGUIDs ({e1}) or DeviceInterfaceGUID ({e2}) from registry");
 -                return Err(Error::new(
 +                return get_device_object_path(child).ok_or_else(|| Error::new(
                      ErrorKind::Unsupported,
                      "Could not find DeviceInterfaceGUIDs in registry. WinUSB driver may not be correctly installed for this interface."
                  ));
-@@ -303,6 +303,19 @@ pub(crate) fn get_usbccgp_winusb_device_path(child: DevInst) -> Result<WCString,
+@@ -335,6 +335,19 @@ pub(crate) fn get_usbccgp_winusb_device_path(child: DevInst) -> Result<WCString,
      Ok(path.to_owned())
  }
  

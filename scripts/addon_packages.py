@@ -45,7 +45,7 @@ def selected_builds(paths, changed_pins=()):
     """Add-on CI targets for repository paths and changed sources.lock entries."""
     selected = set()
     common = {'.github/workflows/addon.yml', 'scripts/build-addon.py',
-              'scripts/addon_packages.py', 'scripts/next-addon-revision.py', 'LICENSE'}
+              'scripts/addon_packages.py', 'scripts/next-addon-revision.py', 'scripts/check.sh', 'LICENSE'}
     calibration = {'det': 'ocr', 'latin': 'ocr-latin', 'latin-sure': 'ocr-latin',
                    'cyrillic': 'ocr-cyrillic', 'chinese': 'ocr-chinese',
                    'chinese-sure': 'ocr-chinese', 'screen': 'screen'}
@@ -60,12 +60,14 @@ def selected_builds(paths, changed_pins=()):
                 selected.add(name)
         elif path.startswith('soc/sg2002/tpu/models/calibration/') and path.endswith('.cali') and path.rsplit('/', 1)[1][:-5] in calibration:
             selected.add('nanokvm-model-' + calibration[path.rsplit('/', 1)[1][:-5]])
-        elif path.startswith('soc/sg2002/tpu/models/screen/'):
+        elif path.startswith(('soc/sg2002/tpu/models/screen/', 'parts/models/screen/')):
             selected.add('nanokvm-model-screen')
-        elif path == 'soc/sg2002/tpu/models/latin_head.py':
+        elif path == 'parts/models/latin_head.py':
             selected.add('nanokvm-model-ocr-latin')
         elif path == 'soc/sg2002/tpu/models/fold_affine.py':
             selected.add('nanokvm-model-ocr-cyrillic')
+        elif path == 'parts/models/LICENSE.PaddleOCR':
+            selected.update(name for name in MODEL_ADDONS if '-ocr' in name)
         elif path.startswith('soc/sg2002/tpu/models/') or path == 'soc/sg2002/tpu/helpers/cvimodel-dmabuf.c':
             selected.update(MODEL_ADDONS)
     if 'tpu-runtime' in changed_pins:

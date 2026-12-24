@@ -21,6 +21,7 @@ on:
       - soc/sg2002/components.toml
       - soc/sg2002/llvm/**
       - soc/sg2002/musl/**
+      - platform/llvm/**
       - platform/musl/**
       - scripts/addon_llvm.py
       - firmware/alpine/packages/nanokvm-zeroclaw/**
@@ -34,6 +35,7 @@ on:
       - soc/sg2002/cpu-profile.json
       - scripts/addon_packages.py
       - scripts/pages_store.py
+      - scripts/check.sh
       - scripts/next-addon-revision.py
 
 permissions:
@@ -74,7 +76,7 @@ jobs:
             python3 -c 'import json, tomllib; print(json.dumps(tomllib.load(open("addons/rustdesk/Cargo.toml", "rb"))["profile"]["release"], sort_keys=True))'
             git ls-files -s firmware/alpine/packages/nanokvm-zeroclaw scripts/build-zeroclaw-addon.py scripts/rust_profile_rename.py \
               addons/rustdesk/rust-toolchain.toml addons/rustdesk/.cargo/config.toml \
-              scripts/nanokvm_cpu_profile.py scripts/addon_packages.py scripts/pages_store.py \
+              scripts/nanokvm_cpu_profile.py scripts/addon_packages.py scripts/pages_store.py scripts/check.sh \
               scripts/next-addon-revision.py .github/workflows/zeroclaw.yml .github/actions/llvm-sdk soc/sg2002/llvm/nanokvm_llvm.py \
               scripts/addon_llvm.py
           )

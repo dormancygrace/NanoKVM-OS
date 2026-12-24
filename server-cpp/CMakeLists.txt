@@ -31,7 +31,7 @@ set(LWS_ROOT "" CACHE PATH "libwebsockets install prefix")
 set(OPENSSL_ROOT "" CACHE PATH "OpenSSL build or install prefix")
 set(GLAZE_ROOT "" CACHE PATH "glaze source tree")
 set(RYML_HEADER "" CACHE FILEPATH "rapidyaml single header")
-set(KVM_INCLUDE "" CACHE PATH "kvm_vision.h directory")
+set(PARTS_DIR "" CACHE PATH "parts/ of the repository: kvm_vision.h and aic_sdio.hpp")
 set(KVM_LIB_DIR "" CACHE PATH "libkvm.so directory")
 set(TURBOJPEG_ROOT "" CACHE PATH "libjpeg-turbo install (include/turbojpeg.h, lib/libturbojpeg.a)")
 set(SPNG_SRC "" CACHE PATH "libspng source directory (spng.c, spng.h)")
@@ -45,7 +45,7 @@ set(TRANSMISSION_SRC "" CACHE PATH "Transmission source tree (libtransmission/)"
 set(TRANSMISSION_ROOT "" CACHE PATH "libtransmission build (lib/*.a, include/)")
 set(TORRENT_OPT "-O3" CACHE STRING "the optimization level of nkos-torrent (soc/sg2002/cpu-profile.json torrent_optimization)")
 
-foreach(v CHIP_DIR LWS_ROOT OPENSSL_ROOT GLAZE_ROOT RYML_HEADER KVM_INCLUDE KVM_LIB_DIR TURBOJPEG_ROOT SPNG_SRC ZLIB_ROOT UNPACK_ROOT CURL_INCLUDE CURL_LIB LDC_ROOT LIVE555_SRC TRANSMISSION_SRC TRANSMISSION_ROOT)
+foreach(v CHIP_DIR LWS_ROOT OPENSSL_ROOT GLAZE_ROOT RYML_HEADER PARTS_DIR KVM_LIB_DIR TURBOJPEG_ROOT SPNG_SRC ZLIB_ROOT UNPACK_ROOT CURL_INCLUDE CURL_LIB LDC_ROOT LIVE555_SRC TRANSMISSION_SRC TRANSMISSION_ROOT)
   if(NOT ${v})
     message(FATAL_ERROR "${v} is not set")
   endif()
@@ -427,7 +427,8 @@ target_include_directories(NanoKVM-Server PRIVATE
   ${LWS_ROOT}/include
   ${OPENSSL_ROOT}/include
   ${GLAZE_ROOT}/include
-  ${KVM_INCLUDE}
+  ${PARTS_DIR}/capture
+  ${PARTS_DIR}/aic8800
   ${TURBOJPEG_ROOT}/include
   ${SPNG_SRC}
   ${ZLIB_ROOT}

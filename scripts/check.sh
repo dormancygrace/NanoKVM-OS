@@ -13,7 +13,7 @@
 check_found() {
     # -c, as -q stops reading, and the command before the pipe then dies of it.
     check_status=0
-    check_count=$(grep -c "$@") || check_status=$?
+    grep -c "$@" > /dev/null || check_status=$?
     [ "$check_status" -lt 2 ] || { echo "Check failed to run: grep $*" >&2; exit 2; }
     return "$check_status"
 }

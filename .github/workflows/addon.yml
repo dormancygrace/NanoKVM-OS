@@ -21,6 +21,7 @@ on:
     paths:
       - .github/workflows/addon.yml
       - scripts/pages_store.py
+      - scripts/check.sh
       - scripts/build-addon.py
       - scripts/addon_packages.py
       - scripts/next-addon-revision.py
@@ -28,6 +29,7 @@ on:
       - firmware/services/nanokvm-serial-console.sh
       - addons/model-*/**
       - soc/sg2002/tpu/models/**
+      - parts/models/**
       - soc/sg2002/tpu/helpers/cvimodel-dmabuf.c
       - platform/sources.lock
       - soc/sg2002/sources.lock

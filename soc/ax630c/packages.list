@@ -16,7 +16,7 @@ npu   file  /usr/bin/axrun                                0755  @native/axrun
 npu   file  /usr/lib/nanokvm-npu/bin/nanokvm-ocr          0755  @native/nanokvm-ocr
 npu   file  /usr/lib/nanokvm-npu/bin/nanokvm-screen       0755  @native/nanokvm-screen
 npu   tree  /usr/lib/nanokvm-npu/models                   0644  @models
-npu   file  /usr/share/licenses/nanokvm-npu/LICENSE.PaddleOCR 0644 soc/sg2002/tpu/models/LICENSE.PaddleOCR
+npu   file  /usr/share/licenses/nanokvm-npu/LICENSE.PaddleOCR 0644 parts/models/LICENSE.PaddleOCR
 npu   file  /usr/share/licenses/nanokvm-npu/NOTICE.ocr    0644  soc/ax630c/rootfs/NOTICE.ocr
 npu   file  /usr/share/licenses/nanokvm-npu/axera-npu-LICENSE 0644 @axera-npu-LICENSE
 
@@ -35,8 +35,8 @@ base  file  /etc/init.d/nkos-usb                          0755  soc/ax630c/rootf
 base  file  /etc/init.d/nkos-video                        0755  soc/ax630c/rootfs/etc/init.d/nkos-video
 base  file  /etc/init.d/nkos-watchdog                     0755  soc/ax630c/rootfs/etc/init.d/nkos-watchdog
 base  file  /etc/conf.d/nanokvm-usb-internet              0644  soc/ax630c/rootfs/etc/conf.d/nanokvm-usb-internet
-base  file  /etc/modprobe.d/nanokvm-wifi.conf             0644  soc/sg2002/rootfs/modprobe.d/nanokvm-wifi.conf
-base  file  /usr/libexec/nanokvm/wifi-driver              0755  soc/sg2002/rootfs/kvmapp/system/init.d/wifi-driver
+base  file  /etc/modprobe.d/nanokvm-wifi.conf             0644  parts/aic8800/nanokvm-wifi.conf
+base  file  /usr/libexec/nanokvm/wifi-driver              0755  parts/aic8800/wifi-driver
 base  file  /usr/libexec/nanokvm/check-volume             0755  firmware/alpine/compat/nanokvm-check-volume
 base  file  /usr/libexec/nanokvm/activate-kernel          0755  soc/ax630c/rootfs/activate-kernel
 base  file  /usr/libexec/nanokvm/slots.sh                 0644  soc/ax630c/bringup/slots.sh

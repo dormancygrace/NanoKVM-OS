@@ -21,14 +21,17 @@ package() {
 	mkdir -p "$pkgdir"
 	cp -a "$srcdir/$pkgname-$pkgver/." "$pkgdir/"
 	# Public keys in /etc/apk/keys and nothing else, never a private key.
-	local f count=0
+	local f count=0 status
 	for f in $(cd "$pkgdir" && find . ! -type d | LC_ALL=C sort); do
 		case $f in
 			./etc/apk/keys/*.pub) ;;
 			*) die "unexpected file $f" ;;
 		esac
-		[ -f "$pkgdir/$f" ] && [ "$(head -n 1 "$pkgdir/$f")" = "-----BEGIN PUBLIC KEY-----" ] &&
-			[ "$(grep -c PRIVATE "$pkgdir/$f")" = 0 ] || die "$f is not a public key"
+		[ -f "$pkgdir/$f" ] && [ "$(head -n 1 "$pkgdir/$f")" = "-----BEGIN PUBLIC KEY-----" ] ||
+			die "$f is not a public key"
+		status=0
+		grep -c PRIVATE "$pkgdir/$f" > /dev/null || status=$?
+		[ "$status" = 1 ] || die "$f is not a public key or could not be read"
 		count=$((count + 1))
 	done
 	[ "$count" -gt 0 ] || die "no keys in the payload"

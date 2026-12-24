@@ -22,7 +22,7 @@ modules() {
     # The small core's program (the Opus encoder), embedded in nanokvm_c906l.
     cp "$B/c906l.bin" "$src/c906l/c906l.bin"
     cp -r "$repo/soc/sg2002/modules/cv181x-aximon" "$src/aximon"
-    apply_patches "$src/wifi" "$repo/soc/sg2002/modules/aic8800"
+    apply_patches "$src/wifi" "$repo/parts/aic8800"
     # OpenVPN's data channel offload, built here (not in the kernel tree) to take its execution profile; the kernel
     # keeps CONFIG_OVPN=m, which exports the symbols it uses, and its own ovpn.ko is left out of the image.
     cp -r "$ksrc/drivers/net/ovpn" "$src/ovpn"
@@ -335,7 +335,7 @@ EOF
     # runtime finds its CPU functions in a table (model.cpp), so linking only
     # what is referenced keeps them.
     for helper in nanokvm-ocr nanokvm-screen; do
-        "$cxx" -std=gnu++17 -Wall -Wextra -pthread "${cpu_flags[@]}" -I"$inst/include" \
+        "$cxx" -std=gnu++17 -Wall -Wextra -pthread "${cpu_flags[@]}" -I"$inst/include" -I"$repo/parts/models" \
             -ffile-prefix-map="$repo"=. -ffile-prefix-map="$t"=tpu "$repo/soc/sg2002/tpu/helpers/$helper.cpp" \
             "$inst/lib/libcviruntime-static.a" "$inst/lib/libcvikernel-static.a" \
             "${runtime[@]}" -o "$t/$helper"

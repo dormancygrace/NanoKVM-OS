@@ -16,7 +16,7 @@ case $2 in
             libdatachannel libjuice libsrtp usrsctp plog
         # prepare_server unpacks into server/src below out.
         prepare_server
-        bash "$repo/server-cpp/build-libs.sh" "$out/server/src" "$out/server-out" ;;
+        JPEG_SIMD=ON bash "$repo/server-cpp/build-libs.sh" "$out/server/src" "$out/server-out" ;;
     server) NKOS_SOC=ax630c bash "$repo/server-cpp/build.sh" "$out/server/src" "$out/server-out" ;;
     ipp)
         fetch cups

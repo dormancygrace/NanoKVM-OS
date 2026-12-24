@@ -12,7 +12,7 @@ import urllib.parse
 import urllib.request
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / 'soc/sg2002/llvm'))
+sys.path.insert(0, str(ROOT / 'platform/llvm'))
 from llvm_release import kernel_version_code, release_pins
 
 spec = importlib.util.spec_from_file_location('kernel_proposals', ROOT / 'scripts/propose-kernel-update.py')
@@ -222,7 +222,7 @@ def apkbuild_changes(source, result, root=ROOT):
     return {path: text}, dict(archive=url, sha512=checksum)
 
 
-LLVM_FETCH = 'soc/sg2002/llvm/fetch'
+LLVM_FETCH = 'platform/llvm/fetch'
 
 
 def llvm_kernel_config(config, version, revision):
@@ -253,8 +253,12 @@ def llvm_package_revisions(root, config):
     if revisions['kernel'] != revisions['kmod']:
         raise ValueError('Kernel and module revisions disagree')
 
-    # The module directory must follow the APK revision in both kernel profiles.
-    old = '-nanokvm-os-r' + str(revisions['kernel'])
+    # An initramfs-only package update can leave the module directory at an older
+    # revision. Check both kernel profiles and build.sh against the actual suffix.
+    suffixes = re.findall(r'^CONFIG_LOCALVERSION="-nanokvm-os-r([0-9]+)"$', config, re.MULTILINE)
+    if len(suffixes) != 1 or int(suffixes[0]) > revisions['kernel']:
+        raise ValueError('Expected one kernel release revision no newer than its APK')
+    old = '-nanokvm-os-r' + suffixes[0]
     new = '-nanokvm-os-r' + str(revisions['kernel'] + 1)
     files['soc/sg2002/kernel/config'] = publisher.replace_once(
         config, f'^CONFIG_LOCALVERSION="{old}"$', f'CONFIG_LOCALVERSION="{new}"')
@@ -265,7 +269,7 @@ def llvm_package_revisions(root, config):
     build = (root / path).read_text()
     releases = re.findall(r'^release=([0-9.]+)' + old + '$', build, re.MULTILINE)
     if len(releases) != 1:
-        raise ValueError('Kernel release does not match the APK revision')
+        raise ValueError('Kernel release does not match CONFIG_LOCALVERSION')
     current, latest = releases[0] + old, releases[0] + new
     files[path] = publisher.replace_once(build, '^release=' + re.escape(current) + '$', 'release=' + latest)
     path = 'platform/README.md'
@@ -303,7 +307,7 @@ def llvm_changes(source, result, root=ROOT):
         if assets.get(archive) != 'sha256:' + digest:
             raise ValueError('Missing or mismatched LLVM release digest for ' + archive)
     files = {LLVM_FETCH: text}
-    release_path = 'soc/sg2002/llvm/release'
+    release_path = 'platform/llvm/release'
     if (root / release_path).read_text() != lock:
         files[release_path] = lock
     # The SDK's clang --version embeds the commit behind the annotated release tag.
@@ -313,11 +317,14 @@ def llvm_changes(source, result, root=ROOT):
     updated = llvm_kernel_config(config, version, revision)
     if updated != config:
         files.update(llvm_package_revisions(root, updated))
-    pro_path = 'soc/ax630c/kernel/config'
-    pro_config = (root / pro_path).read_text()
-    pro_updated = llvm_kernel_config(pro_config, version, revision)
-    if pro_updated != pro_config:
-        files[pro_path] = pro_updated
+    for path in sorted(root.glob('soc/*/kernel/config')):
+        name = str(path.relative_to(root))
+        if name == config_path:
+            continue  # with its packages, above
+        config = path.read_text()
+        updated = llvm_kernel_config(config, version, revision)
+        if updated != config:
+            files[name] = updated
     return files, dict(commit=commit, archive=url, sha256=checksum, llvm_version=version, llvm_commit=revision)
 
 

@@ -57,9 +57,7 @@ jobs:
           changed() { if check_found -zP "$2" "$files"; then echo "$1=true"; else echo "$1=false"; fi; }
           {
             # The inputs of the packages, the root file system and the installers, and what the component table names.
-            pro='^soc/ax630c/(?!(tests/|.*README[.]md$))|^soc/sg2002/(llvm/(release|fetch)$|modules/aic8800/|scripts/(build-[a-z-]+-edids?|edid-rgb-range)[.]py$)'
-            pro+='|^soc/sg2002/support/(kvm_system/main|usb-audio-capture|nanokvm_update_edid|additional/kvm/(include|src))/'
-            pro+='|^soc/sg2002/(rootfs/(modprobe[.]d/|kvmapp/system/init[.]d/wifi-driver$)|tpu/(models/|helpers/[^/]+[.]hpp$))'
+            pro='^soc/ax630c/(?!(tests/|.*README[.]md$))|^parts/(?!.*[.]md$)'
             pro+='|^platform/(?!(musl|lolcat)/|.*[.]md$)|^server-cpp/(?!tests/)|^devices/|^web/|^firmware/(alpine|services|probes/edid120)/|^kvmapp/(system/|zeroclaw/instructions[.]md$)'
             pro+='|^addons/(rustdesk/(?!pgo/|tests/)|host-sensors/addon[.]json$)'
             pro+='|^[.]github/(actions/(components|firmware-runner|llvm-fetch)/|workflows/(release-build|release-images|pro-installer)[.]yml$)'
@@ -70,7 +68,7 @@ jobs:
             package='^[.]github/(workflows/(release|release-build|release-images|pro-installer)[.]yml$|actions/(assemble-release|components|firmware-runner|llvm-fetch)/)'
             package+='|^soc/sg2002/(llvm/(build|finish|env|audit|audit[.]py)$|packages[.]list$|scripts/build-stock-installer[.]py$|stock-install/)'
             package+='|^platform/(package-steps[.]sh|packages[.]list)$|^firmware/alpine/offline-minimums[.]json$'
-            package+='|^scripts/((pages_store|next-release|publish-release|release_assets|release_build_tar|offline_delta|apk_resign|install-stock)[.]py|(publish-release|sign-release|build-offline-repository|check-release-key|alpine-signer)[.]sh)$'
+            package+='|^scripts/((pages_store|next-release|publish-release|release_assets|release_build_tar|offline_delta|apk_resign|install-stock)[.]py|(publish-release|sign-release|build-offline-repository|check|check-ec-key|check-release-key|alpine-signer)[.]sh)$'
             package+='|^tests/test-(offline-delta|apk-resign|release-build-tar)[.]py$'
             changed package "$package"
           } | tee -a "$GITHUB_OUTPUT"

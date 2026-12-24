@@ -197,11 +197,12 @@ The root file system uses official Alpine packages (`BUILD_PROFILE="stock"`), wi
 The build also uses these parts of the repository:
 - `soc/sg2002/`: the SG2002 boot chain, out-of-tree modules, media libraries and the other SoC-only parts ([soc/sg2002/README.md](../soc/sg2002/README.md));
 - `soc/sg2002/llvm/`: the LLVM builder: its steps, the compiler checks and the audit;
+- `platform/llvm/`: the compilers every chip is built with: `fetch` downloads and builds them, `release` pins the LLVM release;
 - `soc/sg2002/boards/`: the board device trees and the board probe;
 - `soc/sg2002/sensor/patches/`: NanoKVM I2C/MIPI wiring and LT6911UXC/LT6911D identification; applied before compiling MMF;
 - `soc/sg2002/mpi/`: the MMF capture-size helper and compatibility headers;
 - `firmware/alpine/`: the APK recipes, OpenRC services and compatibility scripts, `release.env` with the version;
-- `server-cpp/`, `web/`, `soc/sg2002/support/` (including `nanokvm_update_edid/`), `kvmapp/`: the application;
+- `server-cpp/`, `web/`, `parts/`, `soc/sg2002/support/` (including `nanokvm_update_edid/`), `kvmapp/`: the application;
 - `scripts/`: the component builders the build calls.
 
 ## U-Boot console and uEnv.txt
@@ -248,7 +249,7 @@ gh run download RUN-ID -n outputs-sha256 -D ci
 scripts/compare-outputs.py --check ci/SHA256SUMS "$NK_OUT/boardbuild/images/SHA256SUMS"
 ```
 
-The build uses the [pinned LLVM release](../soc/sg2002/llvm/release) with upstream Clang and the C906 compiler of [nanokvm-llvm](https://github.com/dormancygrace/nanokvm-llvm) where the T-Head extensions are used. The kernel uses `-O2` with ThinLTO and `-mno-strict-align` (the C906 handles misaligned scalar accesses to normal RAM in hardware); the server `-Os` with full LTO and its recorded execution profile; OpenSSL `-Os`; the TPU runtime `-O3`; scalar `-O2` is the userspace default. [Component profiles](../docs/COMPONENT-BUILD-PROFILES.md) lists each.
+The build uses the [pinned LLVM release](../platform/llvm/release) with upstream Clang and the C906 compiler of [nanokvm-llvm](https://github.com/dormancygrace/nanokvm-llvm) where the T-Head extensions are used. The kernel uses `-O2` with ThinLTO and `-mno-strict-align` (the C906 handles misaligned scalar accesses to normal RAM in hardware); the server `-Os` with full LTO and its recorded execution profile; OpenSSL `-Os`; the TPU runtime `-O3`; scalar `-O2` is the userspace default. [Component profiles](../docs/COMPONENT-BUILD-PROFILES.md) lists each.
 
 On the SG2002, `riscv_hwprobe` reports fast misaligned scalar access and unsupported misaligned vector access. XTheadVector loads and stores require natural alignment for each element. Use byte elements for arbitrary packet or image addresses. The T-Head extension remains available through the vendor extension key.
 

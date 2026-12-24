@@ -21,6 +21,7 @@ on:
       - soc/sg2002/components.toml
       - soc/sg2002/llvm/**
       - soc/sg2002/musl/**
+      - platform/llvm/**
       - platform/musl/**
       - scripts/addon_llvm.py
       - firmware/alpine/packages/nanokvm-zerotier/**
@@ -32,6 +33,7 @@ on:
       - soc/sg2002/cpu-profile.json
       - scripts/addon_packages.py
       - scripts/pages_store.py
+      - scripts/check.sh
       - scripts/next-addon-revision.py
 
 permissions:
@@ -68,7 +70,7 @@ jobs:
             # The compiler and the target libraries. A base without the table counts as changed.
             NK_OUT=/sdk python3 scripts/components.py soc/sg2002/components.toml keys --relative sdk || echo none
             git ls-files -s firmware/alpine/packages/nanokvm-zerotier scripts/build-zerotier-addon.py \
-              scripts/nanokvm_cpu_profile.py scripts/addon_packages.py scripts/pages_store.py \
+              scripts/nanokvm_cpu_profile.py scripts/addon_packages.py scripts/pages_store.py scripts/check.sh \
               scripts/next-addon-revision.py soc/sg2002/modules/hwcrypto/hwcrypto.h \
               soc/sg2002/cpu/go-crypto-c906/gen_ghash_table.py pgo/profile_fit.py .github/workflows/zerotier.yml \
               .github/actions/llvm-sdk soc/sg2002/llvm/nanokvm_llvm.py scripts/addon_llvm.py

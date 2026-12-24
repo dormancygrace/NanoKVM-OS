@@ -52,10 +52,13 @@ check() {
 }
 
 package() {
-	if [ "$(grep -c EmbeddedNetworkController zerotier-one)" != 0 ]; then
+	local status=0
+	grep -ac EmbeddedNetworkController zerotier-one > /dev/null || status=$?
+	if [ "$status" = 0 ]; then
 		error "zerotier-one contains the non-free network controller"
 		return 1
 	fi
+	[ "$status" = 1 ] || { error "cannot check zerotier-one for the network controller"; return 1; }
 	install -Dm755 zerotier-one "$pkgdir"/usr/sbin/zerotier-one
 	ln -s zerotier-one "$pkgdir"/usr/sbin/zerotier-cli
 	ln -s zerotier-one "$pkgdir"/usr/sbin/zerotier-idtool

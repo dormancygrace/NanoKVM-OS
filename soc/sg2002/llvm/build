@@ -19,7 +19,7 @@ keys=()
 # Debug packages and images are for test cards and need the test keys.
 [[ ${NANOKVM_KERNEL_PROFILE:-release} == release ]] || keys=(-d)
 bash platform/build.sh "${keys[@]}" -o "$out" payloads
-python3 server-cpp/libkvm.py check soc/sg2002/support/additional/kvm/include/kvm_vision.h \
+python3 server-cpp/libkvm.py check parts/capture/kvm_vision.h \
     "$out/images/server/NanoKVM-Server" "$out/images/native/libkvm.so"
 python3 "$D/verify.py" "$out/payloads" readelf "$B" "$W" >"$B/elf-audit.txt"
 tail -1 "$B/elf-audit.txt"

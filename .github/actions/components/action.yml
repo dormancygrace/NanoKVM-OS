@@ -41,7 +41,7 @@ runs:
         OUTPUT: ${{ inputs.output }}
       run: |
         # The paths are part of the component keys: the same in every workflow.
-        source soc/sg2002/llvm/release
+        source platform/llvm/release
         work=$RUNNER_TEMP/llvm
         {
           echo "JOBS=$(nproc)"

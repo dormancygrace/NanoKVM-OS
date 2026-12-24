@@ -7,7 +7,7 @@ if ! test -e "$out/kernel/configured";then
  git -C "$ksrc" apply "$D/kernel-relocs.patch"
  install -m644 "$D/check-relocations.py" "$ksrc/arch/riscv/tools/nanokvm-relocs.py"
  sed -i "s/-mno-strict-align -fno-tree-loop-distribute-patterns/-fno-builtin-memcpy -mllvm -disable-loop-idiom-memcpy/" "$ksrc/arch/riscv/lib/Makefile"
- grep -Fq -- 'CFLAGS_memcpy_misaligned.o += -fno-builtin-memcpy -mllvm -disable-loop-idiom-memcpy' "$ksrc/arch/riscv/lib/Makefile"
+ check_present 'arch/riscv/lib/Makefile: the options of memcpy_misaligned.o changed upstream' -F -- 'CFLAGS_memcpy_misaligned.o += -fno-builtin-memcpy -mllvm -disable-loop-idiom-memcpy' "$ksrc/arch/riscv/lib/Makefile"
  echo stpcpy >>"$ksrc/nanokvm-ksyms-keep.txt"
  # The committed configuration is the one this compiler resolves: olddefconfig must leave it unchanged.
  if [ "$kernel_profile" = debug ];then
@@ -18,11 +18,11 @@ if ! test -e "$out/kernel/configured";then
   cp "$repo/soc/sg2002/kernel/config" "$kbuild/.config"
  fi
  kernel_make olddefconfig
- grep -Fx "CONFIG_CLANG_VERSION=$LLVM_VERSION_CODE" "$kbuild/.config"
+ check_present "The kernel configuration is not for LLVM $LLVM_VERSION" -Fx "CONFIG_CLANG_VERSION=$LLVM_VERSION_CODE" "$kbuild/.config"
  if [ "$kernel_profile" = debug ];then
   # Each fragment line survives olddefconfig, or the fragment is stale.
   grep -E '^(CONFIG_|# CONFIG_.* is not set$)' "$repo/soc/sg2002/kernel/config-debug.fragment"|while read -r option;do
-  grep -qxF "$option" "$kbuild/.config"||{ echo "debug kernel lacks $option" >&2;exit 1;}
+  check_present "debug kernel lacks $option" -xF "$option" "$kbuild/.config"
   done
   cp "$kbuild/.config" "$out/kernel/config-debug.expected"
  else
@@ -31,8 +31,7 @@ if ! test -e "$out/kernel/configured";then
  touch "$out/kernel/configured"
 fi
 # usb-audio-capture (the tools step) plays through the USB audio function.
-grep -qx CONFIG_USB_U_AUDIO=y "$kbuild/.config"
-grep -qx CONFIG_USB_F_UAC1=y "$kbuild/.config"
+for option in USB_U_AUDIO USB_F_UAC1;do check_present "The kernel lacks CONFIG_$option=y" -x "CONFIG_$option=y" "$kbuild/.config";done
 if [ "$kernel_profile" = release ];then python3 "$D/kernel-profile.py" "$ksrc" "$kbuild/kernel.profdata";fi
 kernel_make -j"$jobs" Image modules
 test "$(cat "$kbuild/include/config/kernel.release")" = "$release"

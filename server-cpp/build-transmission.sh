@@ -5,6 +5,7 @@
 # image's libcurl; no daemon, clients, utilities, web assets, translations or tests. OUTPUT gets lib/ (every static
 # library) and the source tree's headers stay where they are (include libtransmission/... from SOURCE).
 set -euo pipefail
+source "$(dirname "$0")/../scripts/check.sh"
 src=$1 out=$2 toolchain=$3 ssl=$4 curl_include=$5 curl_lib=$6 cflags=$7
 build=$out.build
 rm -rf "$build" "$out"
@@ -19,7 +20,7 @@ NANOKVM_WERROR=0 cmake -S "$src" -B "$build" -G Ninja -DCMAKE_TOOLCHAIN_FILE="$t
   -DOPENSSL_SSL_LIBRARY="$ssl/libssl.so" -DOPENSSL_CRYPTO_LIBRARY="$ssl/libcrypto.so" \
   -DCURL_INCLUDE_DIR="$curl_include" -DCURL_LIBRARY="$curl_lib" > "$build.log" 2>&1 \
   || { tail -30 "$build.log" >&2; exit 1; }
-ninja -C "$build" transmission >> "$build.log" 2>&1 || { grep -E "error|FAILED" "$build.log" | head -20 >&2; exit 1; }
+ninja -C "$build" transmission >> "$build.log" 2>&1 || check_log "$build.log"
 mkdir -p "$out/lib"
 find "$build" -name '*.a' -exec cp {} "$out/lib/" \;
 # Headers generated at configure time (version.h) live in the build tree.

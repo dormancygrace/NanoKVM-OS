@@ -4,6 +4,7 @@
 set -euo pipefail
 src=$(realpath "$1") out=$2
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+source "$here/../scripts/check.sh"
 : "${NANOKVM_LLVM_SDK:?}" "${CROSS:?}" "${CFLAGS:?}" "${OPENSSL:?}" "${ZLIB:?}" "${CMAKE:=cmake}" "${JOBS:=4}"
 mkdir -p "$out/deps"
 out=$(realpath "$out")

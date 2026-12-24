@@ -24,6 +24,7 @@ import {
 
 import { atxLedsFromStatus } from '@/lib/atx.ts';
 import { adoptLiveCapture } from '@/lib/capture-control.ts';
+import { openConsoleWindow, rememberConsoleWindowSize } from '@/lib/console-window.ts';
 import { subscribeLiveStatus } from '@/lib/live-status.ts';
 import { atxEnabledAtom, atxLedsAtom, atxLocalChange } from '@/jotai/atx.ts';
 import { brandingAtom, brandingFavicon } from '@/jotai/branding';
@@ -162,7 +163,7 @@ const Overview = ({
 // The remote screen and the assistant are pages among the others, in the
 // same place. They take the whole window where it has no navigation beside
 // the page (a narrow one), in a window of their own (?popout=1, opened by
-// the button in the title) and, the screen, in full screen. The elements
+// the button in the title and, the screen, from the overview) and, the screen, in full screen. The elements
 // around the page come and go; the page itself stays mounted through it: a
 // video session is not started again for a change of its frame.
 const Layout = ({ frame, tab }: { frame: SettingsFrame; tab?: string }) => {
@@ -215,13 +216,17 @@ const Layout = ({ frame, tab }: { frame: SettingsFrame; tab?: string }) => {
   // The page in a window of its own; this one goes back to the overview, so
   // that the device does not serve the same screen twice.
   const popOut = () => {
-    const opened = window.open(
-      `${window.location.pathname}${window.location.search}#${pathname}?popout=1`,
-      `nanokvm${pathname.replace('/', '-')}`,
-      'popup,width=1280,height=800'
-    );
+    const opened =
+      view === 'screen'
+        ? openConsoleWindow()
+        : window.open(
+            `${window.location.pathname}${window.location.search}#${pathname}?popout=1`,
+            `nanokvm${pathname.replace('/', '-')}`,
+            'popup,width=1280,height=800'
+          );
     if (opened) navigate('/overview');
   };
+  useEffect(() => (view === 'screen' ? rememberConsoleWindowSize() : undefined), [view]);
   const locked = frame.locked;
   const way = wayOf(locked);
   // a settings page is open

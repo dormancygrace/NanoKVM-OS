@@ -51,7 +51,7 @@ for = ["image"]
 [initramfs]
 run = "bash soc/ax630c/bringup/initramfs.sh {out}/sysroot {out}/initramfs"
 needs = ["compiler", "sysroot"]
-files = ["soc/ax630c/bringup", "soc/ax630c/userspace-target.sh"]
+files = ["soc/ax630c/bringup", "soc/ax630c/userspace-target.sh", "scripts/check.sh"]
 
 # Linux and its modules. The trees keep what external modules need of them.
 [linux]
@@ -187,7 +187,7 @@ for = ["image"]
 run = "bash soc/ax630c/build-display.sh {out}/server"
 needs = ["compiler", "sdk"]
 files = [
-    "soc/ax630c/build-display.sh", "soc/ax630c/display/*.cpp", "soc/ax630c/display/*.h",
+    "soc/ax630c/build-display.sh", "scripts/check.sh", "soc/ax630c/display/*.cpp", "soc/ax630c/display/*.h",
     "parts/kvm_system", "parts/capture", "parts/aic8800/aic_sdio.hpp",
 ]
 keep = ["server/kvm_system/kvm_system"]
@@ -212,7 +212,7 @@ needs = ["compiler", "sdk", "openssl", "zlib"]
 files = [
     "soc/ax630c/build-server.sh", "soc/ax630c/functions.sh", "server-cpp/build-common.sh", "server-cpp/build-libs.sh",
     "server-cpp/build-libwebsockets.sh", "server-cpp/build-transmission.sh", "server-cpp/build-unpack.sh",
-    "server-cpp/generate-lws-header-table.sh", "server-cpp/profile-fit.py", "server-cpp/patches",
+    "server-cpp/generate-lws-header-table.sh", "scripts/check.sh", "server-cpp/profile-fit.py", "server-cpp/patches",
     ":(exclude)server-cpp/patches/cups",
 ]
 pins = [
@@ -230,7 +230,7 @@ drop = ["**/*.o", "server/server-out/deps/*.build/**/*.a"]
 run = "bash soc/ax630c/build-server.sh {out}/server server"
 needs = ["compiler", "sdk", "openssl", "zlib", "server-libs"]
 files = [
-    "soc/ax630c/build-server.sh", "soc/ax630c/functions.sh", "soc/ax630c/server",
+    "soc/ax630c/build-server.sh", "soc/ax630c/functions.sh", "scripts/check.sh", "soc/ax630c/server",
     "parts/capture/kvm_vision.h",
     "parts/aic8800/aic_sdio.hpp", "devices/*/device.yaml", "scripts/device-boards.py",
     "server-cpp", ":(exclude)server-cpp/tests", ":(exclude)server-cpp/patches", ":(exclude)server-cpp/ipp",
@@ -246,7 +246,7 @@ for = ["image"]
 run = "bash soc/ax630c/build-rustdesk.sh {out}/server"
 needs = ["compiler", "sdk"]
 files = [
-    "soc/ax630c/build-rustdesk.sh", "addons/rustdesk", ":(exclude)addons/rustdesk/pgo", ":(exclude)addons/rustdesk/tests",
+    "soc/ax630c/build-rustdesk.sh", "scripts/check.sh", "addons/rustdesk", ":(exclude)addons/rustdesk/pgo", ":(exclude)addons/rustdesk/tests",
     "firmware/alpine/packages/nanokvm-rustdesk/nanokvm-rustdesk.initd",
 ]
 keep = ["server/rustdesk/**", "server/rustdesk.version"]

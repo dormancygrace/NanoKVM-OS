@@ -43,6 +43,8 @@ jobs:
         env:
           BEFORE: ${{ github.event.before }}
         run: |
+          set -o pipefail
+          . scripts/check.sh
           files=$RUNNER_TEMP/changed-files
           base=$BEFORE
           if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then base=$(git rev-parse HEAD^1); fi
@@ -52,16 +54,16 @@ jobs:
             printf '.github/workflows/ci.yml\0' > "$files"
           fi
           all='^\.github/workflows/ci[.]yml$'
-          changed() { grep -zqP "$all|$1" "$files" && echo true || echo false; }
+          changed() { if check_found -zP "$all|$2" "$files"; then echo "$1=true"; else echo "$1=false"; fi; }
           {
-            echo "web=$(changed '^web/|^\.nvmrc$')"
-            echo "rustdesk=$(changed '^addons/rustdesk/')"
-            echo "assembly=$(changed '^soc/sg2002/(cpu/go-crypto-c906|crypto/openssl-c906)/|^addons/rustdesk/src/(poly1305|salsa20)_c906[.]S$|^soc/sg2002/kernel/[0-9]+-crypto-')"
-            echo "openssl=$(changed '^soc/sg2002/crypto/openssl-c906/|^platform/sources[.]lock$|^tests/test-openssl-source[.]py$')"
-            echo "signing=$(changed '^firmware/alpine/(packages/(?!nanokvm-(?:rustdesk|zeroclaw|zerotier)/)|release[.]env$)|^scripts/(build-alpine-packages|check-ec-key|build-offline-repository)[.]sh$|^scripts/(package-versions|offline_delta)[.]py$|^platform/sources[.]lock$|^tests/test-(ecdsa-packages|offline-delta)[.]py$')"
-            echo "safe_update=$(changed '^firmware/alpine/safe-update/')"
-            echo "server=$(changed '^server-cpp/|^devices/|^scripts/device-boards[.]py$|^soc/[^/]+/server/|^parts/(capture/kvm_vision[.]h|aic8800/aic_sdio[.]hpp)$|^platform/sources[.]lock$')"
-            echo "docs=$(changed '^docs/|^docs-site/|^web/public/nanokvm-os-connection[.]svg$|^\.nvmrc$')"
+            changed web '^web/|^\.nvmrc$'
+            changed rustdesk '^addons/rustdesk/'
+            changed assembly '^soc/sg2002/(cpu/go-crypto-c906|crypto/openssl-c906)/|^addons/rustdesk/src/(poly1305|salsa20)_c906[.]S$|^soc/sg2002/kernel/[0-9]+-crypto-'
+            changed openssl '^soc/sg2002/crypto/openssl-c906/|^platform/sources[.]lock$|^tests/test-openssl-source[.]py$'
+            changed signing '^firmware/alpine/(packages/(?!nanokvm-(?:rustdesk|zeroclaw|zerotier)/)|release[.]env$)|^scripts/(build-alpine-packages|check|check-ec-key|build-offline-repository)[.]sh$|^scripts/(package-versions|offline_delta)[.]py$|^platform/sources[.]lock$|^tests/test-(ecdsa-packages|offline-delta)[.]py$'
+            changed safe_update '^firmware/alpine/safe-update/'
+            changed server '^server-cpp/|^devices/|^scripts/device-boards[.]py$|^soc/[^/]+/server/|^parts/(capture/kvm_vision[.]h|aic8800/aic_sdio[.]hpp)$|^platform/sources[.]lock$'
+            changed docs '^docs/|^docs-site/|^web/public/nanokvm-os-connection[.]svg$|^\.nvmrc$'
           } | tee -a "$GITHUB_OUTPUT"
 
   test-budget:
@@ -152,12 +154,15 @@ jobs:
       - uses: actions/checkout@v7
       - name: Shellcheck (errors only; parses each script per its shebang)
         run: |
+          set -o pipefail
+          . scripts/check.sh
           git ls-files -z | while IFS= read -r -d '' f; do
             case "$f" in *.patch) continue ;; esac
             [ -f "$f" ] || continue
-            if head -n1 "$f" | grep -qE '^#!.*(/|env )(ba|da)?sh( |$)'; then
+            head -n1 "$f" > "$RUNNER_TEMP/first"
+            if check_found -E '^#!.*(/|env )(ba|da)?sh( |$)' "$RUNNER_TEMP/first"; then
               printf '%s\0' "$f" >> "$RUNNER_TEMP/shell-scripts"
-            elif head -n1 "$f" | grep -qE '^#!/sbin/openrc-run( |$)'; then
+            elif check_found -E '^#!/sbin/openrc-run( |$)' "$RUNNER_TEMP/first"; then
               printf '%s\0' "$f" >> "$RUNNER_TEMP/openrc-scripts"
             fi
           done
@@ -234,6 +239,7 @@ jobs:
       - name: Script tests
         run: |
           set -e
+          bash tests/test-check.sh
           # The components are built in user namespaces, which Ubuntu lets AppArmor deny by default.
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           for t in tests/test-components.py tests/test-bootloader-optout.py tests/test-component-revisions.py tests/test-apk-resign.py tests/test-release-build-tar.py tests/test-llvm-diagnostics.py firmware/services/test_serial_bridge.py; do

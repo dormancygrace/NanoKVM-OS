@@ -61,8 +61,7 @@ sdk=$out/sdk
 rm -rf "$sdk"; mkdir -p "$sdk"
 tar -xf "$dl/ax620e-sdk.tar" -C "$sdk"
 sdk_version=$(sed -n 's/^# SDK_VERSION=//p' "$here/sources.lock")
-[[ -n "$sdk_version" ]] && grep -Fxq "SDK_VERSION=$sdk_version" "$sdk/build/version.mak" ||
-    { echo "AX620E SDK version differs from sources.lock" >&2; exit 1; }
+check_present 'AX620E SDK version differs from sources.lock' -Fx "SDK_VERSION=${sdk_version:?}" "$sdk/build/version.mak"
 key=$sdk/tools/imgsign/private.pem
 project=AX630C_emmc_arm64_k419_sipeed_nanokvm
 jobs=$(nproc)

@@ -54,7 +54,7 @@ inline constexpr Chip chip{
 		.unique_id_file = "/etc/machine-id",
 		.root_carrier = "",
 		.shutdown_action = "",
-		.lcd_panel = false,
+		.unidentified_board = "",
 	},
 };
 

@@ -55,14 +55,14 @@ jobs:
           all='^\.github/workflows/ci[.]yml$'
           changed() { grep -zqP "$all|$1" "$files" && echo true || echo false; }
           {
-            echo "pro=$(changed '^soc/ax630c/|^soc/sg2002/(llvm/(release|fetch$)|support/|modules/aic8800/|rootfs/|scripts/|tpu/models/|tpu/helpers/ocr-script[.]hpp$|sources[.]lock)|^platform/|^server-cpp/|^web/|^firmware/(alpine|services|probes/edid120)/|^kvmapp/(system/|zeroclaw/instructions[.]md$)|^addons/(rustdesk/|host-sensors/addon[.]json$)|^[.]github/actions/(firmware-runner|llvm-fetch)/|^scripts/(check-upstream|build-serial-console-disk)[.]py$')"
+            echo "pro=$(changed '^soc/ax630c/|^soc/sg2002/(llvm/(release|fetch$)|support/|modules/aic8800/|rootfs/|scripts/|tpu/models/|tpu/helpers/ocr-script[.]hpp$|sources[.]lock)|^platform/|^server-cpp/|^devices/|^web/|^firmware/(alpine|services|probes/edid120)/|^kvmapp/(system/|zeroclaw/instructions[.]md$)|^addons/(rustdesk/|host-sensors/addon[.]json$)|^[.]github/actions/(firmware-runner|llvm-fetch)/|^scripts/(check-upstream|build-serial-console-disk|device-boards)[.]py$')"
             echo "web=$(changed '^web/|^\.nvmrc$')"
             echo "rustdesk=$(changed '^addons/rustdesk/')"
             echo "assembly=$(changed '^soc/sg2002/(cpu/go-crypto-c906|crypto/openssl-c906)/|^addons/rustdesk/src/(poly1305|salsa20)_c906[.]S$|^soc/sg2002/kernel/[0-9]+-crypto-')"
             echo "openssl=$(changed '^soc/sg2002/crypto/openssl-c906/|^platform/sources[.]lock$|^tests/test-openssl-source[.]py$')"
             echo "signing=$(changed '^firmware/alpine/(packages/(?!nanokvm-(?:rustdesk|zeroclaw|zerotier)/)|release[.]env$)|^scripts/(build-alpine-packages|check-ec-key|build-offline-repository)[.]sh$|^scripts/(package-versions|offline_delta)[.]py$|^platform/sources[.]lock$|^tests/test-(ecdsa-packages|offline-delta)[.]py$')"
             echo "safe_update=$(changed '^firmware/alpine/safe-update/')"
-            echo "server=$(changed '^server-cpp/|^soc/[^/]+/server/|^platform/sources[.]lock$')"
+            echo "server=$(changed '^server-cpp/|^devices/|^scripts/device-boards[.]py$|^soc/[^/]+/server/|^platform/sources[.]lock$')"
             echo "docs=$(changed '^docs/|^docs-site/|^web/public/nanokvm-os-connection[.]svg$|^\.nvmrc$')"
           } | tee -a "$GITHUB_OUTPUT"
 

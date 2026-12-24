@@ -102,7 +102,7 @@ new file mode 100644
 index 0000000..36fa288
 --- /dev/null
 +++ b/drivers/dma/axera-pdma.c
-@@ -0,0 +1,501 @@
+@@ -0,0 +1,503 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/* AX620E peripheral DMA. Each assigned request owns one physical channel. */
 +#include <linux/bitfield.h>
@@ -158,6 +158,7 @@ index 0000000..36fa288
 +	struct virt_dma_desc vd;
 +	struct dma_pool *pool;
 +	unsigned int count, bytes, period, pos;
++	bool rx;
 +	struct {
 +		struct pdma_link *link;
 +		dma_addr_t address;
@@ -230,6 +231,7 @@ index 0000000..36fa288
 +		return NULL;
 +	tx->pool = controller(c)->pool;
 +	tx->period = period;
++	tx->rx = rx;
 +	for (i = 0; i < count; i++) {
 +		struct pdma_link *link;
 +		size_t len = period;
@@ -273,8 +275,12 @@ index 0000000..36fa288
 +		tx->bytes += len;
 +		addr += len;
 +	}
-+	if (period)
-+		tx->blocks[count - 1].link->next_count |= cpu_to_le64(tx->blocks[0].address);
++	/* The controller sometimes loads the next descriptor too early. After the
++	 * last one that was address 0, and the channel hung on what it read there.
++	 * Let it load the last descriptor again.
++	 */
++	tx->blocks[count - 1].link->next_count |=
++		cpu_to_le64(tx->blocks[period ? 0 : count - 1].address);
 +	return vchan_tx_prep(&c->vc, &tx->vd, flags);
 +fail:
 +	free_tx(&tx->vd);
@@ -318,19 +324,11 @@ index 0000000..36fa288
 +		return;
 +	c->running = container_of(vd, struct pdma_tx, vd);
 +	head = c->running->blocks[0].address;
-+	/* About one start in 27,000 hung with a source address that came from no
-+	 * descriptor. Make sure that memory holds the list, and the controller
-+	 * its address, before the start.
-+	 */
-+	mb();
-+	READ_ONCE(c->running->blocks[c->running->count - 1].link->next_count);
-+	mb();
 +	writel(upper_32_bits(head), p->regs + HEAD_HI(n));
 +	writel(lower_32_bits(head), p->regs + HEAD_LO(n));
 +	writel(GENMASK(5, 0), p->regs + ACK(n));
 +	writel(ERRORS | (c->running->period ? PERIOD : FINISH), p->regs + EVENTS(n));
 +	update(p, ENABLE, BIT(n), true);
-+	readl(p->regs + HEAD_LO(n));
 +	writel(BIT(n), p->regs + START);
 +}
 +
@@ -464,11 +462,15 @@ index 0000000..36fa288
 +			vchan_cookie_complete(&tx->vd);
 +			start_next(c);
 +		} else if (tx && (events & PERIOD) && tx->period) {
-+			/* Assumes one IRQ per period. Coalesced PERIOD bits cannot
-+			 * tell us how many links the hardware consumed. */
-+			tx->pos += tx->period;
-+			if (tx->pos == tx->bytes)
-+				tx->pos = 0;
++			struct pdma_link *link = tx->blocks[0].link;
++
++			/* Take the period from the controller. It can skip the
++			 * rest of one, and interrupts can merge.
++			 */
++			tx->pos = tx->rx ?
++				readl(p->regs + DST_LO(n)) - (u32)le64_to_cpu(link->dst) :
++				readl(p->regs + SRC_LO(n)) - (u32)le64_to_cpu(link->src);
++			tx->pos = rounddown(tx->pos, tx->period) % tx->bytes;
 +			vchan_cyclic_callback(&tx->vd);
 +		}
 +		spin_unlock(&c->vc.lock);

@@ -7,7 +7,7 @@
 use super::clipboard::{self, GetResult, Held};
 use crate::protocol::{ExchangeReply, ExchangeRequest, STREAM_CHUNK};
 use std::{
-    collections::{HashMap, VecDeque},
+    collections::{HashMap, HashSet, VecDeque},
     error::Error,
     fs::{self, File, Metadata},
     hash::{DefaultHasher, Hash, Hasher},
@@ -194,7 +194,7 @@ fn describe_text(result: GetResult, offers: &Mutex<Offers>) -> serde_json::Value
 fn describe_files(files: Vec<PathBuf>, offers: &Mutex<Offers>) -> serde_json::Value {
     let single = single_file(&files);
     let access = if cfg!(target_os = "macos") {
-        access(&files, ACCESS_WAIT)
+        access(&files)
     } else {
         Access::Open
     };
@@ -242,20 +242,29 @@ enum Access {
 
 /// Opens the files, so that macOS asks when they are copied and not when they
 /// are read. The call returns only with the user's answer.
-fn access(files: &[PathBuf], wait: Duration) -> Access {
+fn access(files: &[PathBuf]) -> Access {
     let (answer, answered) = mpsc::channel();
     let files = files[..files.len().min(NAMES_SHOWN)].to_vec();
     thread::spawn(move || {
         let refused = files.iter().any(|file| {
-            let opened = if file.is_dir() {
-                fs::read_dir(file).map(drop)
-            } else {
-                File::open(file).map(drop)
-            };
+            let opened = fs::metadata(file).and_then(|metadata| {
+                if metadata.is_dir() {
+                    fs::read_dir(file).map(drop)
+                } else if metadata.is_file() {
+                    File::open(file).map(drop)
+                } else {
+                    // The archive skips special files. Opening a FIFO could wait forever.
+                    Ok(())
+                }
+            });
             opened.is_err_and(|error| error.kind() == io::ErrorKind::PermissionDenied)
         });
         let _ = answer.send(refused);
     });
+    access_answer(answered, ACCESS_WAIT)
+}
+
+fn access_answer(answered: mpsc::Receiver<bool>, wait: Duration) -> Access {
     match answered.recv_timeout(wait) {
         Ok(false) => Access::Open,
         Ok(true) => Access::Refused,
@@ -272,14 +281,11 @@ fn single_file(files: &[PathBuf]) -> Option<u64> {
 
 /// Differs when the file was changed or replaced. 0: it may still change
 /// unnoticed.
-fn version(metadata: &Metadata) -> u64 {
+fn version(metadata: &Metadata, now: SystemTime) -> u64 {
     let Ok(modified) = metadata.modified() else {
         return 0;
     };
-    if !SystemTime::now()
-        .duration_since(modified)
-        .is_ok_and(|age| age > SETTLED)
-    {
+    if !now.duration_since(modified).is_ok_and(|age| age > SETTLED) {
         return 0;
     }
     let mut hasher = DefaultHasher::new();
@@ -328,7 +334,7 @@ fn send(offer: &Offer, from: (u64, u64), out: &mut Outlet) -> Result<(), Box<dyn
             if !metadata.is_file() {
                 return Err("it is not a file any more".into());
             }
-            let offset = out.start(from, metadata.len(), version(&metadata));
+            let offset = out.start(from, metadata.len(), version(&metadata, SystemTime::now()));
             file.seek(SeekFrom::Start(offset))?;
             // What is added to the file meanwhile is not part of this version.
             let rest = metadata.len() - offset;
@@ -338,15 +344,20 @@ fn send(offer: &Offer, from: (u64, u64), out: &mut Outlet) -> Result<(), Box<dyn
         }
         Offer::Archive(files) => {
             let mut archive = ZipWriter::new_stream(&mut *out);
+            // Keep generated folders clear of all the real top-level names,
+            // including files that come later in the list.
+            let reserved: HashSet<_> = files.iter().map(|file| name_of(file)).collect();
+            let mut seen = HashSet::new();
+            let mut folder = 0;
             for (index, file) in files.iter().enumerate() {
-                let name = name_of(file);
-                // Files from several folders can have the same name.
-                let taken = files[..index].iter().any(|other| name_of(other) == name);
-                let name = if taken {
-                    format!("{}/{name}", index + 1)
-                } else {
-                    name
-                };
+                let mut name = name_of(file);
+                if !seen.insert(name.clone()) {
+                    folder = (folder + 1).max(index + 1);
+                    while reserved.contains(&folder.to_string()) {
+                        folder += 1;
+                    }
+                    name = format!("{folder}/{name}");
+                }
                 add(&mut archive, file, &name)?;
             }
             archive.finish()?;
@@ -608,21 +619,19 @@ mod tests {
         fs::remove_dir_all(folder).unwrap();
     }
 
-    #[cfg(unix)]
     #[test]
-    fn a_file_that_does_not_open_is_waited_for_a_moment() {
-        let folder = folder("access");
-        let plain = folder.join("a.txt");
-        fs::write(&plain, "a").unwrap();
-        let wait = Duration::from_millis(200);
-        assert_eq!(access(&[plain, folder.clone()], wait), Access::Open);
-        // Opening a pipe waits for its other end, as macOS does for an answer.
-        let pipe = folder.join("pipe");
-        let name = std::ffi::CString::new(pipe.to_str().unwrap()).unwrap();
-        assert_eq!(unsafe { libc::mkfifo(name.as_ptr(), 0o600) }, 0);
-        assert_eq!(access(std::slice::from_ref(&pipe), wait), Access::Asked);
-        drop(File::options().write(true).open(&pipe).unwrap());
-        fs::remove_dir_all(folder).unwrap();
+    fn file_access_answers() {
+        for (refused, expected) in [
+            (Some(false), Access::Open),
+            (Some(true), Access::Refused),
+            (None, Access::Asked),
+        ] {
+            let (tx, rx) = mpsc::channel();
+            if let Some(value) = refused {
+                tx.send(value).unwrap();
+            }
+            assert_eq!(access_answer(rx, Duration::ZERO), expected);
+        }
     }
 
     #[test]
@@ -641,8 +650,22 @@ mod tests {
         let (start, second, all) = read((2, first));
         assert_eq!((start, all.as_slice()), (0, b"BBBB".as_slice()));
         assert!(second != 0 && second != first);
-        // One that was just written gives no version to go on from.
+        let metadata = fs::metadata(&file).unwrap();
+        let cutoff = metadata.modified().unwrap() + SETTLED;
+        assert_eq!(version(&metadata, cutoff), 0);
+        assert_eq!(
+            version(&metadata, cutoff + Duration::from_millis(1)),
+            second
+        );
+        // An unsettled modification time precludes resumption. Use a future
+        // time so a slow run cannot age the file out of the three-second window.
         fs::write(&file, b"CCCCCC").unwrap();
+        File::options()
+            .write(true)
+            .open(&file)
+            .unwrap()
+            .set_modified(SystemTime::now() + Duration::from_secs(86_400))
+            .unwrap();
         assert_eq!(read((2, second)), (0, 0, b"CCCCCC".to_vec()));
         assert_eq!(read((2, 0)), (0, 0, b"CCCCCC".to_vec()));
         fs::remove_dir_all(folder).unwrap();
@@ -719,7 +742,7 @@ mod tests {
             received.recv().unwrap(),
             ExchangeReply::Start { size: 200_000, .. }
         ));
-        assert!(received.recv_timeout(Duration::from_millis(50)).is_err());
+        // No credit was issued. The next reply must be End, never Data.
         drop(exchange);
         assert_eq!(
             received.recv().unwrap(),

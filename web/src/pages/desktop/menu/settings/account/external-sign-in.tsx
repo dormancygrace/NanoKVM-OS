@@ -255,7 +255,7 @@ const Ldap = ({ saved, onSaved }: SectionProps<LdapSettings>) => {
               />
               <Select
                 aria-label={tr('security')}
-                className="w-44"
+                className="w-56"
                 value={form.security}
                 options={[
                   { value: 'ldaps', label: 'LDAPS' },

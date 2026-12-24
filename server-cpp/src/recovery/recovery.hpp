@@ -48,6 +48,8 @@ struct Options {
 struct Plan {
 	// The directory .old beside the settings directory is this plan's, not an earlier one's.
 	bool started = false;
+	// Why it failed: the settings of before come back, also after a restart.
+	std::string undo;
 	Options options;
 	std::optional<Archive> archive;
 	std::optional<std::vector<std::string>> remove_packages;
@@ -133,7 +135,7 @@ private:
 	bool build(const Plan &p, std::map<std::string, std::optional<File>> &next, std::vector<std::string> &skipped, Error &error) const;
 	Error write_next(const Plan &p) const;
 	Error swap(const std::string &next, const std::string &old) const;
-	// Lets the directory win over every other place at the next sync.
+	// Lets the directory win over every other place at the next sync, and where that sync fails, until one succeeds.
 	Error push_all() const;
 };
 

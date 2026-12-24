@@ -125,7 +125,7 @@ std::string shown(const std::string &name) { return name.starts_with("system/") 
 
 std::string to_json(const Plan &p)
 {
-	return "{\"format\":2,\"started\":" + std::string(p.started ? "true" : "false") + ",\"options\":{\"action\":" + gojson::quote(p.options.action) +
+	return "{\"format\":2,\"started\":" + std::string(p.started ? "true" : "false") + ",\"undo\":" + gojson::quote(p.undo) + ",\"options\":{\"action\":" + gojson::quote(p.options.action) +
 	       ",\"mode\":" + gojson::quote(p.options.mode) + ",\"keepUsers\":" + (p.options.keep_users ? "true" : "false") + ",\"keepApps\":" +
 	       (p.options.keep_apps ? "true" : "false") + "},\"removePackages\":" + strings_json(p.remove_packages) +
 	       ",\"world\":" + (p.world ? gojson::quote(base64::encode(*p.world)) : std::string("null")) +
@@ -378,6 +378,7 @@ bool decode_plan(const std::string &data, Plan &p, Error &error)
 	for (const auto &[k, m] : doc->members) {
 		if (k == "format") ok = godecode::get_int(m, format, INT64_MIN, INT64_MAX) && ok;
 		else if (k == "started") ok = godecode::get(m, p.started) && ok;
+		else if (k == "undo") ok = godecode::get(m, p.undo) && ok;
 		else if (k == "options") ok = decode_options_value(m, p.options) && ok;
 		else if (k == "removePackages") ok = godecode::get_strings(m, p.remove_packages) && ok;
 		else if (k == "world") ok = godecode::get_bytes(m, p.world) && ok;
@@ -454,14 +455,7 @@ Error Engine::swap(const std::string &next, const std::string &old) const
 	if (::lstat((dir + old).c_str(), &st) != 0 && ::lstat(dir.c_str(), &st) == 0 && ::rename(dir.c_str(), (dir + old).c_str()) != 0)
 		return oserr::path_error("rename", dir, errno);
 	if (::rename((dir + next).c_str(), dir.c_str()) != 0) return oserr::path_error("rename", dir + next, errno);
-	int fd = ::open(path::dir(dir).c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
-	if (fd < 0 || ::fsync(fd) != 0) {
-		Error e = oserr::path_error("sync", path::dir(dir), errno);
-		if (fd >= 0) ::close(fd);
-		return e;
-	}
-	::close(fd);
-	return "";
+	return sync_dir(path::dir(dir));
 }
 
 Error Engine::resume(const std::function<Error(const std::vector<std::string> &)> &remove) const
@@ -500,6 +494,34 @@ Error Engine::resume(const std::function<Error(const std::vector<std::string> &)
 		File journal{"", to_json(p), 0600};
 		if (error = write(root, pending_path, &journal); !error.empty()) return abandon(error);
 	}
+	// Brings back the settings of before in every place. The journal goes only when they are confirmed there.
+	auto undo = [&](const Error &failed) -> Error {
+		const std::string next = root + "/" + store + ".next";
+		if (p.undo.empty()) {
+			p.undo = failed.substr(0, 2000);
+			File journal{"", to_json(p), 0600};
+			// Without the note a restart goes forward again, from whichever directory is in place.
+			(void)write(root, pending_path, &journal);
+		}
+		Error e;
+		if (there(".old")) {
+			// A restore may have changed the other places already: they are no newer settings. A reset gets here only
+			// before it touches them.
+			if (p.options.action == "restore") e = push_all();
+			if (e.empty() && there("")) e = remove_tree(next);
+			if (e.empty()) e = swap(".old", ".next");
+		} else {
+			e = sync_dir(path::dir(root + "/" + store));
+		}
+		// The second time is for an error that has passed.
+		if (e.empty())
+			if (e = sync(); !e.empty()) e = sync();
+		if (!e.empty()) return "recovery failed: " + p.undo + "\nand so did the way back: " + e;
+		(void)remove_tree(next);
+		return finish({"failed", "Settings restored after a recovery error: " + p.undo +
+		                         (package_reset ? ". Some optional packages may have been removed." : "")});
+	};
+	if (!p.undo.empty()) return undo(p.undo);
 	if (!there(".old")) {
 		if (error = write_next(p); !error.empty()) return abandon(error);
 		if (package_reset) {
@@ -512,22 +534,10 @@ Error Engine::resume(const std::function<Error(const std::vector<std::string> &)
 	}
 	// A power loss between the two renames leaves .old and .next, one after them only .old.
 	if (there(".next"))
-		if (error = swap(".next", ".old"); !error.empty()) {
-			if (!there("") && ::rename((root + "/" + store + ".old").c_str(), (root + "/" + store).c_str()) != 0) return error;
-			return abandon(error);
-		}
-	error = sync();
-	if (!error.empty() && p.options.action != "reset") {
-		// The settings of before, in every place.
-		const Error failed = error;
-		if (error = remove_tree(root + "/" + store + ".next"); error.empty() &&
-		    ::rename((root + "/" + store).c_str(), (root + "/" + store + ".next").c_str()) != 0) error = oserr::errno_text(errno);
-		if (error.empty()) error = swap(".old", ".next");
-		if (error.empty()) error = sync();
-		if (!error.empty()) return "recovery failed: " + failed + "\nand so did the way back: " + error;
-		(void)remove_tree(root + "/" + store + ".next");
-		return finish({"failed", "Settings restored after a recovery error: " + failed + ". Some optional packages may have been removed."});
-	}
+		if (error = swap(".next", ".old"); !error.empty()) return undo(error);
+	error = push_all();
+	if (auto e = sync(); !e.empty()) error += (error.empty() ? "" : "\n") + e;
+	if (!error.empty() && p.options.action != "reset") return undo(error);
 	if (p.options.action == "reset")
 		for (const auto &name : reset_history())
 			if (auto e = remove_tree(root + "/" + name); !e.empty()) error += (error.empty() ? "" : "\n") + e;

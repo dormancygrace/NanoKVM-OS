@@ -23,6 +23,8 @@ bool copied(const std::string &path);
 // Traces of use outside the settings, which a reset deletes.
 const std::vector<std::string> &reset_history();
 Error remove_tree(const std::string &path);
+// fsync of a directory: the names in it are on the disk.
+Error sync_dir(const std::string &path);
 std::string sha256(const std::string &data);
 
 // The archive's files by the names of the settings, whatever its format.

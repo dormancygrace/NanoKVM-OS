@@ -27,7 +27,7 @@ namespace {
 namespace stdfs = std::filesystem;
 
 constexpr const char *copies_path = "var/lib/nanokvm-recovery/copies";
-// While it exists the settings directory wins over every file outside it.
+// While it exists the settings directory wins over the files outside it that it names, or over all when it is empty.
 constexpr const char *push_path = "var/lib/nanokvm-recovery/push";
 // Services whose link sync has changed, until the server starts or stops them.
 constexpr const char *services_path = "run/nkos-services";
@@ -111,16 +111,6 @@ bool mounted(const std::string &path)
 {
 	struct stat st{}, up{};
 	return ::lstat(path.c_str(), &st) == 0 && ::lstat(path::dir(path).c_str(), &up) == 0 && st.st_dev != up.st_dev;
-}
-
-Error sync_dir(const std::string &path)
-{
-	int fd = ::open(path.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
-	if (fd < 0) return oserr::path_error("open", path, errno);
-	Error e;
-	if (::fsync(fd) != 0) e = oserr::path_error("sync", path, errno);
-	::close(fd);
-	return e;
 }
 
 // Moves what from holds over what to holds; to's other entries stay.
@@ -254,6 +244,16 @@ std::string sha256(const std::string &data)
 
 bool copied(const std::string &path) { return find_copy(path) != nullptr; }
 
+Error sync_dir(const std::string &path)
+{
+	int fd = ::open(path.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+	if (fd < 0) return oserr::path_error("open", path, errno);
+	Error e;
+	if (::fsync(fd) != 0) e = oserr::path_error("sync", path, errno);
+	::close(fd);
+	return e;
+}
+
 Error remove_tree(const std::string &path)
 {
 	std::error_code ec;
@@ -358,7 +358,13 @@ Error Engine::sync() const
 	auto fail = [&](const std::string &path, const Error &e) { errors += (errors.empty() ? "" : "\n") + path + ": " + e; };
 	auto known = read_records(*this, error);
 	if (!error.empty()) return copies_path + (": " + error);
-	const bool push = exists(root + "/" + push_path);
+	const auto marker_file = read(root, push_path, max_data, error);
+	if (!error.empty()) return push_path + (": " + error);
+	const bool push_every = marker_file && marker_file->data->empty();
+	std::set<std::string> pushed, unfinished;
+	if (marker_file)
+		for (const auto &name : gostr::split(*marker_file->data, "\n"))
+			if (!name.empty()) pushed.insert(name);
 	Records before = known.value_or(Records{}), after = before;
 	std::string services;
 	// Settings on a volume that is not mounted are not gone.
@@ -369,7 +375,11 @@ Error Engine::sync() const
 	}
 	for (const auto &c : copies) {
 		const std::string base = c.path;
-		if ((base.starts_with("boot/") && !boot) || (c.kind == Kind::password && !root_password)) continue;
+		if (c.kind == Kind::password && !root_password) continue;
+		if (base.starts_with("boot/") && !boot) {
+			if (push_every || pushed.contains(base)) unfinished.insert(base);
+			continue;
+		}
 		std::set<std::string> names;
 		if (c.kind == Kind::tree) {
 			add_below(root, base, names);
@@ -383,6 +393,9 @@ Error Engine::sync() const
 		}
 		for (const auto &name : names) {
 			const std::string inside = store + "/system/" + name;
+			// One named in the marker is written again even when it looks right: its last write may not be on the disk.
+			const bool again = pushed.contains(name), push = push_every || again;
+			if (push) unfinished.insert(name);
 			auto outer = read_outside(*this, c, name, error);
 			if (!error.empty()) {
 				fail(name, error);
@@ -396,7 +409,7 @@ Error Engine::sync() const
 			auto sum = [](const std::optional<File> &f) { return f ? sha256(*f->data) : std::string(); };
 			std::string in = sum(inner), out = sum(outer);
 			const std::string was = before.contains(name) ? before.at(name) : "";
-			if (in != out) {
+			if (in != out || again) {
 				// The file changed where its program or the user keeps it: that is the setting. Otherwise the copy
 				// changed, by a restore, a reset or by hand; and so it did when this system has never been compared
 				// with the directory, as after a new image that kept it.
@@ -406,31 +419,40 @@ Error Engine::sync() const
 					in = out;
 				} else {
 					error = write_outside(*this, c, name, inner);
-					if (error.empty() && c.kind == Kind::service) services += path::base(name) + "\n";
+					if (error.empty() && c.kind == Kind::service && in != out) services += path::base(name) + "\n";
 				}
 				if (!error.empty()) {
 					fail(name, error);
 					continue;
 				}
 				// Not installed yet: compared again at the next start.
-				if (c.kind == Kind::service && !in.empty() && !exists(root + "/" + name)) continue;
+				if (c.kind == Kind::service && !in.empty() && !exists(root + "/" + name)) {
+					unfinished.erase(name);
+					continue;
+				}
 			}
+			unfinished.erase(name);
 			if (in.empty()) after.erase(name);
 			else after[name] = in;
 		}
 	}
+	bool recorded = true;
 	if (!known || after != before) {
 		std::string text;
 		for (const auto &[name, sum] : after) text += sum + " " + name + "\n";
 		File f{"", text, 0600};
-		if (auto e = write(root, copies_path, &f); !e.empty()) fail(copies_path, e);
+		if (auto e = write(root, copies_path, &f); !e.empty()) fail(copies_path, e), recorded = false;
 	}
 	if (!services.empty()) {
 		File f{"", osupdate::files::read(root + "/" + services_path).value_or("") + services, 0600};
 		if (auto e = write(root, services_path, &f); !e.empty()) fail(services_path, e);
 	}
-	if (push && errors.empty())
-		if (auto e = write(root, push_path, nullptr); !e.empty()) fail(push_path, e);
+	if (marker_file && recorded && (push_every || unfinished != pushed)) {
+		std::string text;
+		for (const auto &name : unfinished) text += name + "\n";
+		File f{"", text, 0600};
+		if (auto e = write(root, push_path, unfinished.empty() ? nullptr : &f); !e.empty()) fail(push_path, e);
+	}
 	return errors;
 }
 

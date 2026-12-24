@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Button } from 'antd';
 import clsx from 'clsx';
 import { useAtomValue } from 'jotai';
@@ -11,6 +11,7 @@ import { getScreenPreview, type ScreenPreview as Preview } from '@/api/vm.ts';
 import { colorOf, manualChangeText, shownChannel, useKvmSwitch } from '@/lib/kvm-switch.ts';
 import { pollWhileVisible } from '@/lib/visible-poll.ts';
 import { captureOffAtom, captureReadyAtom, isHdmiEnabledAtom } from '@/jotai/screen.ts';
+import { useConsoleLink } from '@/hooks/useOpenConsole.ts';
 import { KvmChannelBadge } from '@/components/kvm-channel-badge.tsx';
 import { Panel } from '@/components/ui/settings.tsx';
 
@@ -20,7 +21,7 @@ const interval = 5000;
 const soon = 1500;
 
 // The host screen as a small still picture. A click opens the remote screen
-// with its controls; the picture itself starts no video session. With the
+// with its controls, in a window of its own; the picture itself starts no video session. With the
 // capture off there is no screen to show, and no panel: the capture is
 // switched on the status page and in the video settings. Nor is there one
 // while the device has not answered yet and the capture was off the last
@@ -118,6 +119,12 @@ const ChannelPreview = ({ channel, kvm, className }: ChannelPreviewProps) => {
   }, [blob]);
 
   const picture = preview?.state === 'ok' && address;
+  const image = useRef<HTMLImageElement>(null);
+  const openConsole = useConsoleLink(() =>
+    image.current
+      ? { width: image.current.naturalWidth, height: image.current.naturalHeight }
+      : undefined
+  );
   const state = !ready
     ? t('capture.checking')
     : !preview
@@ -136,7 +143,7 @@ const ChannelPreview = ({ channel, kvm, className }: ChannelPreviewProps) => {
           <KvmChannelBadge />
         </span>
         {/* A narrow window has a button of its own under the panel. */}
-        <Link to="/screen" className="hidden md:block">
+        <Link to="/screen" className="hidden md:block" onClick={openConsole}>
           <Button type="primary" size="small" icon={<MonitorIcon size={14} />}>
             {tr('open')}
           </Button>
@@ -144,12 +151,14 @@ const ChannelPreview = ({ channel, kvm, className }: ChannelPreviewProps) => {
       </div>
       <Link
         to="/screen"
+        onClick={openConsole}
         aria-label={tr('open')}
         className="group relative flex aspect-video items-center justify-center overflow-hidden rounded-md bg-black no-underline"
         style={channel && kvm ? { boxShadow: `0 0 0 2px ${colorOf(kvm, channel)}` } : undefined}
       >
         {picture ? (
           <img
+            ref={image}
             src={picture}
             alt={tr('title')}
             className="h-full w-full object-contain transition-opacity group-hover:opacity-80"

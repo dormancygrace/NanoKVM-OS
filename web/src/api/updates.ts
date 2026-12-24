@@ -33,6 +33,8 @@ export type UpdateTrial = {
   last: '' | 'kept' | 'undone';
   lastId: string;
   bootFilesFailed: boolean;
+  // The release of a new kernel that did not work; the previous one runs.
+  failedKernel: string;
 };
 
 export const getUpdateTrial = () =>

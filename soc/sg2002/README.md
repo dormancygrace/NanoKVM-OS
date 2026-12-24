@@ -10,7 +10,7 @@ reads this directory.
 |---|---|
 | [boards/](boards/README.md) | SG2002 device trees for alpha, beta and PCIe, and the first-boot board detection |
 | `build-steps.sh` | The build steps only this SoC has, sourced by `platform/build.sh`: the out-of-tree modules, U-Boot, OpenSBI, the FIP, the initramfs, the boot images, the media libraries, the TPU, the board service and the board firmware |
-| `boot/` | FIT template, initramfs file list and `init`; `stock-init` is the stock Sipeed initramfs init, and `stock-init.diff` turns it into `init` |
+| `boot/` | FIT template, initramfs file list, `init` and the [rescue system](../../docs/RESCUE.md) (`rescue/`); `stock-init` is the stock Sipeed initramfs init, and `stock-init.diff` turns it into `init` |
 | [buildroot/](buildroot/README.md) | Buildroot external tree: cross toolchain, host tools and initramfs utilities only |
 | `cpu-profile.json` | The CPU flags and optimization levels of every component |
 | `cpu/` | Generators of the C906 crypto assembly in the kernel patches, OpenSSL and the RustDesk add-on |

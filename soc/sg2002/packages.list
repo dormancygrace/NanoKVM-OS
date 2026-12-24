@@ -57,6 +57,7 @@ base  file  /etc/init.d/nanokvm-usb                       0755  firmware/alpine/
 base  file  /etc/init.d/nanokvm-watchdog                  0755  firmware/alpine/openrc/nanokvm-watchdog
 # Applies the per-interface IPv6 setting to Ethernet or Wi-Fi added after boot.
 base  file  /usr/lib/udev/rules.d/90-nanokvm-ipv6.rules    0644  server-cpp/data/network-scripts/90-nanokvm-ipv6.rules
+base  file  /usr/libexec/nanokvm/server-up                0755  firmware/alpine/compat/nanokvm-server-up
 base  file  /usr/libexec/nanokvm/console-policy           0755  firmware/alpine/compat/nanokvm-console-policy
 base  file  /usr/libexec/nanokvm/check-volume             0755  firmware/alpine/compat/nanokvm-check-volume
 base  file  /usr/libexec/nanokvm/usb-flags-migrate        0755  firmware/alpine/compat/nanokvm-usb-flags-migrate
@@ -82,6 +83,7 @@ base  file  /usr/sbin/nanokvm_update_edid                 0755  @tools/nanokvm_u
 base  file  /usr/sbin/nkos-board-probe                    0755  @tools/nkos-board-probe
 base  file  /usr/sbin/nkos-board-select                   0755  soc/sg2002/rootfs/compat/nkos-board-select
 base  file  /usr/sbin/nkos-safe-update                    0755  firmware/alpine/safe-update/nkos-safe-update
+base  file  /etc/init.d/nanokvm-boot-ok                   0755  firmware/alpine/openrc/nanokvm-boot-ok
 base  file  /etc/init.d/nkos-safe-update                  0755  firmware/alpine/safe-update/nkos-safe-update.initd
 
 # nanokvm-app: the SG2002 files (the rest is in platform/packages.list)

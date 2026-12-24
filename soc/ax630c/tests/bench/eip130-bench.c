@@ -108,9 +108,47 @@ static void cpu(const struct op*o,size_t n,EVP_CIPHER_CTX*c,EVP_MD_CTX*m,const E
   else HMAC(md,key,o->klen,in,n,ref,&u);}
 static int cmp(const void*a,const void*b){double x=*(double*)a-*(double*)b;return x<0?-1:x>0;}
 static double med(double*v,int n){qsort(v,n,sizeof*v,cmp);return v[n/2];}
+// --- queues, shorter tokens, authenticated modes ---
+static void put(int m,uint32_t*t,int words){t[0]=(t[0]&~0xffffu)|++seq;t[1]=0x4f5a3647;__asm__("dsb sy");
+  for(int i=0;i<words;i+=2)*(volatile uint64_t*)(R+(m-1)*0x400+i*4)=(uint64_t)t[i+1]<<32|t[i];__asm__("dsb sy");RD(CTRL)=1u<<(4*(m-1));}
+static int full(int m){return RD(CTRL)>>(4*(m-1))&2;}
+static uint32_t get(int m,uint32_t*r,int words){double b=now();while(!full(m))if(now()-b>200000)lost();for(int i=0;i<words;i++)r[i]=RD((m-1)*0x400+i*4);RD(CTRL)=2u<<(4*(m-1));return r[0];}
+static const struct op ctr={"",0,0,2,16,""},ecb={"",0,0,0,16,""},hm={"",2,1,0,20,""},s1={"",1,1,0,0,""};
+static double best(double(*f)(int),int x){double v[41];for(int i=0;i<41;i++)v[i]=f(x);return med(v,41);}
+static double shortw(int words){uint32_t t[64],r[8];token(t,&ctr,1216);double a=now();put(MB,t,words);if(get(MB,r,1)>>31)return -1;return now()-a;}
+static double pair(int k){uint32_t t[64],u[64],r[8];token(t,k==1?&hm:&ctr,1216);token(u,k==2?&ctr:&hm,1216);double a=now();put(3,t,64);put(4,u,64);get(3,r,1);get(4,r,7);return now()-a;}
+static double chain(int depth){ // 32 packets: CTR, then HMAC of each, at most depth requests in flight
+  uint32_t t[64],u[64],r[8];token(t,&ctr,1216);token(u,&hm,1216);double a=now();
+  if(depth==1)for(int i=0;i<32;i++){put(3,t,64);get(3,r,1);put(3,u,64);get(3,r,7);}
+  else{put(3,t,64);for(int i=0;i<32;i++){put(4,u,64);get(3,r,1);if(i<31)put(3,t,64);get(4,r,7);}}
+  return (now()-a)/32;}
+static double keystream(int n){uint32_t t[64],u[64],r[8];token(t,&ecb,n*1216);token(u,&hm,1216);double a=now();put(3,t,64);get(3,r,1);for(int i=0;i<n;i++){put(3,u,64);get(3,r,7);}return (now()-a)/n;}
+static void probe(const char*name,int algo,int mode,const uint8_t*want,const uint8_t*tag,int klen){
+  int seen[256]={0};uint32_t r[64];
+  for(uint32_t w12=0;w12<3;w12++)for(uint32_t v=0;v<(1u<<16);v++){
+    uint32_t t[64];memset(t,0,256);t[0]=1u<<24;t[2]=t[5]=t[8]=64;t[3]=pin;t[6]=pout;t[9]=pout+0x8000;
+    t[11]=algo|mode<<4|1u<<15|(v&3)<<13|(v>>2)<<18|(algo?0:1u<<16);t[12]=w12==0?0:w12==1?16:12;
+    memcpy(t+13,iv,16);memcpy(t+17,key,klen);put(MB,t,64);uint32_t s=get(MB,r,1);int c=s>>24;
+    if(seen[c]++<(c<128?6:2)){put(MB,t,64);get(MB,r,40);flush(out,96);
+      printf("%s w11 %08x w12 %x: %02x, text %s, tag at",name,t[11],t[12],c,memcmp(out,want,64)?"no":"yes");
+      for(int i=1;i<37;i++)if(!memcmp(r+i,tag,16))printf(" r%d",i);if(!memcmp(out+64,tag,16))printf(" out");
+      printf(" r");for(int i=0;i<10;i++)printf(" %08x",r[i]);puts("");}}
+  printf("%s codes:",name);for(int i=0;i<256;i++)if(seen[i])printf(" %02x*%d",i,seen[i]);puts("");}
+static void more(int mem){
+  RD(CTRL)=4u<<12;if(!(RD(CTRL)&(4u<<12)))die("link 4");if(RD(CTRL)&(2u<<12))RD(CTRL)=2u<<12;
+  if(!in)alloc(mem,1<<20);for(size_t i=0;i<cap;i++)in[i]=i*131+(i>>8);flush(in,cap);flush(out,cap);
+  static const int w[]={64,32,24,22};for(int i=0;i<4;i++)printf("ctr 1216 with %d token words: %.2f us\n",w[i],best(shortw,w[i]));
+  printf("ctr+hmac 1216 in two mailboxes %.2f, hmac+hmac %.2f, ctr+ctr %.2f us\n",best(pair,0),best(pair,1),best(pair,2));
+  printf("packet of 1216, ctr then hmac: one at a time %.2f, two in flight %.2f us\n",best(chain,1),best(chain,2));
+  printf("packet of 1216, one ecb for a frame then hmac each: 8 packets %.2f, 32 packets %.2f us\n",best(keystream,8),best(keystream,32));
+  uint8_t c[80],tag[16];int l;EVP_CIPHER_CTX*g=EVP_CIPHER_CTX_new();EVP_EncryptInit_ex(g,EVP_CIPHER_fetch(0,"AES-128-GCM",0),0,key,iv);EVP_EncryptUpdate(g,c,&l,in,64);EVP_EncryptFinal_ex(g,c+64,&l);EVP_CIPHER_CTX_ctrl(g,0x10,16,tag);
+  probe("gcm",0,7,c,tag,16);
+  uint8_t cv[16];memcpy(cv,iv,16);g=EVP_CIPHER_CTX_new();EVP_EncryptInit_ex(g,EVP_CIPHER_fetch(0,"ChaCha20",0),0,key,cv);EVP_EncryptUpdate(g,c,&l,in,64);
+  probe("chacha",7,0,c,tag,32);
+  RD(CTRL)=8u<<12;}
 int main(int argc,char**argv){
   signal(SIGINT,SIG_IGN);signal(SIGTERM,SIG_IGN);signal(SIGHUP,SIG_IGN);signal(SIGPIPE,SIG_IGN);setvbuf(stdout,0,_IOLBF,0);
-  if(argc<2){printf("eb all | info\n");return 0;}
+  if(argc<2){printf("eip130-bench info | all | more\n");return 0;}
   int f=open("/dev/mem",O_RDWR|O_SYNC);int mem=open("/dev/mem",O_RDONLY);if(f<0||mem<0)die("open");
   R=mmap(0,0x4000,PROT_READ|PROT_WRITE,MAP_SHARED,f,BASE);if(R==MAP_FAILED)die("mmap");
   uint32_t st=RD(0x3fe0);printf("module %08x ctrl %08x lockout %08x options %08x %08x\n",st,RD(CTRL),RD(0x3f10),RD(0x3ff8),RD(0x3ffc));
@@ -123,6 +161,7 @@ int main(int argc,char**argv){
   for(int i=0;i<64;i++){memset(t,0,256);xchg(t,r,1);a[i]=tw;b[i]=te;c[i]=tr;}
   printf("nop token: write %.2f engine %.2f read1 %.2f us\n",med(a,64),med(b,64),med(c,64));
   if(!strcmp(argv[1],"info")){RD(CTRL)=8u<<SH;return 0;}
+  if(!strcmp(argv[1],"more")){more(mem);printf("end module %08x ctrl %08x\n",RD(0x3fe0),RD(CTRL));RD(CTRL)=8u<<SH;return 0;}
   alloc(mem,1<<20);
   for(size_t i=0;i<cap;i++)in[i]=i*131+(i>>8);
   static const size_t sz[]={16,64,256,512,1024,1216,2048,4096,8192,16384,65536,262144,1<<20};

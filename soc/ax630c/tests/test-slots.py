@@ -182,8 +182,8 @@ def again(device):
     device.package('old')
     assert device.run('stage')[0] == 0 and device.settle() == 'old'
     device.reset()
-    assert device.run('stage')[0] == 0 and device.restart() == 'new'
-    # A kept update that was interrupted repeats this while the kernel is tried.
+    # A kept update that was interrupted does this at any time beside "boot".
+    assert device.run('stage')[0] == 0 and device.run('boot')[0] == 0 and device.restart() == 'new'
     assert device.run('stage')[0] == 0 and device.system('B') == 'new'
     device.run('confirm')
     assert device.run('boot')[0] == 0 and device.system('A') == 'new'

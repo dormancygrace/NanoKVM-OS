@@ -113,6 +113,7 @@ stage() {
     ! default_route || online=" online"
     if write "$record" "write $version" && write_slot && write "$record" "trial $version$online" && nkos-boot-ok --try-b; then
         rm -f "$nkos/update-result"
+        : > "$run/nkos-staged"
         restart_required
         return
     fi
@@ -153,7 +154,9 @@ boot() {
         write:*) stage ;;
         trial:A)
             # Equal slots: this was cut off after the copy.
-            if nkos-boot-ok --tried || same_slots; then
+            if [ -e "$run/nkos-staged" ]; then
+                : # by a kept update that this boot finished first (nkos-safe-update)
+            elif nkos-boot-ok --tried || same_slots; then
                 say "Kernel $version did not start; restoring slot B."
                 copy_slot B && finish failed
             else

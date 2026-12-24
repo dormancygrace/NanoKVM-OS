@@ -298,6 +298,22 @@ const settings: Record<string, object> = {
     error: '',
     streaming: false
   },
+  '/api/stream/recorder': {
+    enabled: false,
+    held: false,
+    state: 'off',
+    error: '',
+    capacity: 67108864,
+    limit: 0,
+    used: 0,
+    bytes: 0,
+    clips: [],
+    save_crashes: false,
+    can_detect: false,
+    saving: false,
+    save_error: '',
+    saved: []
+  },
   '/api/camera': { present: false, enabled: false, devices: [] },
   '/api/extensions/acme/status': service,
   '/api/extensions/vpn/versions': {},

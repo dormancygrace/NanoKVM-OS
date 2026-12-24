@@ -71,4 +71,14 @@ function subscribe(listener: () => void) {
   };
 }
 
-export const useHostSensors = (): HostSensorsView => useSyncExternalStore(subscribe, () => view);
+const nothing: HostSensorsView = { lost: false };
+const noSubscription = () => () => {};
+
+// wanted: false where there is nothing to ask for (a viewer is not given the
+// readings) or no need to.
+export const useHostSensors = (wanted = true): HostSensorsView =>
+  useSyncExternalStore(wanted ? subscribe : noSubscription, () => (wanted ? view : nothing));
+
+// Whether the computer's agent reports now: its last report has not gone old.
+export const hostReports = ({ state, lost }: HostSensorsView) =>
+  !!state && state.mode !== 'off' && !!state.status.report && !state.status.stale && !lost;

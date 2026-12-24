@@ -32,6 +32,8 @@ private:
 
 // Starts background work; nullptr while video holds the gate or other background work runs.
 std::shared_ptr<Work> begin();
+// Background work runs.
+bool working();
 
 // A hold of the gate, released when destroyed. granted() at once when no background work ran; otherwise the work was
 // cancelled and the callback given to hold runs (on the loop, later) once it has ended. A hold destroyed before that

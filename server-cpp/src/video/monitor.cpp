@@ -37,37 +37,37 @@ namespace nkos::video::monitor {
 namespace {
 
 constexpr const char *edid_dir = "/usr/share/nanokvm/edid";
-constexpr const char *resolution_file = "/etc/kvm/monitor_resolution";
-constexpr const char *portrait_file = "/etc/kvm/monitor_portrait";
-constexpr const char *portrait_resolution_file = "/etc/kvm/monitor_portrait_resolution";
-constexpr const char *identity_file = "/etc/kvm/monitor_identity";
-constexpr const char *hash_file = "/etc/kvm/monitor_edid_sha256";
-constexpr const char *power_cycle_file = "/etc/kvm/monitor_power_cycle_pending";
-constexpr const char *verified_file = "/etc/kvm/monitor_edid_verified";
+constexpr const char *resolution_file = "/etc/nkos/monitor_resolution";
+constexpr const char *portrait_file = "/etc/nkos/monitor_portrait";
+constexpr const char *portrait_resolution_file = "/etc/nkos/monitor_portrait_resolution";
+constexpr const char *identity_file = "/etc/nkos/monitor_identity";
+constexpr const char *hash_file = "/etc/nkos/monitor_edid_sha256";
+constexpr const char *power_cycle_file = "/var/lib/nanokvm/device/monitor_power_cycle_pending";
+constexpr const char *verified_file = "/var/lib/nanokvm/device/monitor_edid_verified";
 constexpr const char *system_version_file = "/kvmapp/version";
 // The written profile when an identity is set: nanokvm_update_edid takes a file.
 constexpr const char *identity_profile_file = "/run/nanokvm-monitor-edid.bin";
 constexpr const char *update_tool = "/usr/sbin/nanokvm_update_edid";
 constexpr const char *write_skipped = "Requested EDID already installed; flash write skipped";
 // First install before the board or receiver was identified. Only a Cube/Lite UXC needs this write.
-constexpr const char *initial_file = "/etc/kvm/monitor_edid_initial";
+constexpr const char *initial_file = "/var/lib/nanokvm/device/monitor_edid_initial";
 // A profile queued for first start by setup, a video memory switch or the retired portrait migration.
-constexpr const char *deferred_file = "/etc/kvm/monitor_edid_deferred";
+constexpr const char *deferred_file = "/var/lib/nanokvm/device/monitor_edid_deferred";
 // Set once a start found the receiver holding the recorded profile, or could not read it: later starts of the same
 // boot do not reset the receiver again.
 constexpr const char *receiver_checked_file = "/run/nanokvm-monitor-edid-checked";
 // nanokvm_update_edid keeps it from before an LT6911D write on a Cube or Lite until the software replug after it.
-constexpr const char *replug_pending_file = "/etc/kvm/monitor_edid_replug_pending";
+constexpr const char *replug_pending_file = "/var/lib/nanokvm/device/monitor_edid_replug_pending";
 // The EDID tool's record of an LT6911UXC EDID memory update it has not completed.
-constexpr const char *memory_pending_file = "/etc/kvm/monitor_edid_memory_pending";
+constexpr const char *memory_pending_file = "/var/lib/nanokvm/device/monitor_edid_memory_pending";
 // Set once the first start found a Cube receiver EDID within 720p/1080p at 60 Hz.
-constexpr const char *edid_checked_file = "/etc/kvm/monitor_edid_checked";
+constexpr const char *edid_checked_file = "/var/lib/nanokvm/device/monitor_edid_checked";
 // Set once the first start found a Cube or Lite receiver EDID declaring the RGB range selectable, or programmed a
 // profile that does.
-constexpr const char *rgb_range_checked_file = "/etc/kvm/monitor_rgb_range_checked";
+constexpr const char *rgb_range_checked_file = "/var/lib/nanokvm/device/monitor_rgb_range_checked";
 // The retired Windows absolute-pointer profile: its marker and USB ContainerID.
 constexpr const char *retired_pointer_marker = "/boot/usb.pointer_windows";
-constexpr const char *retired_container_id_file = "/etc/kvm/usb_container_id";
+constexpr const char *retired_container_id_file = "/etc/nkos/usb_container_id";
 // Set in the environment of the process that replaced itself after lowering the profile: it does not again.
 constexpr const char *fit_restart_marker = "NKOS_MONITOR_FIT_RESTARTED";
 // 1920x1080 and 1080x1920 at 100 Hz, which earlier releases programmed (now 90 Hz).
@@ -421,7 +421,7 @@ bool unreadable(const char *path)
 std::uint16_t retired_portrait_replacement()
 {
 	std::string codec;
-	for (const char *path : {"/etc/kvm/encoder_codec", "/kvmapp/kvm/type"}) {
+	for (const char *path : {"/etc/nkos/encoder_codec", "/kvmapp/kvm/type"}) {
 		auto data = read(path);
 		if (!data) continue;
 		codec = trim(*data);

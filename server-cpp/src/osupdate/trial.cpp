@@ -27,7 +27,7 @@ namespace {
 constexpr const char *tool = "/usr/sbin/nkos-safe-update";
 // The tool's copy that started the trial also ends it, whichever version the update installed.
 constexpr const char *running_tool = "/run/nkos-safe-update/tool";
-constexpr const char *disabled_path = "/etc/kvm/update-trial.disabled";
+constexpr const char *disabled_path = "/etc/nkos/update-trial.disabled";
 constexpr const char *root_device = "/dev/mmcblk0p2";
 constexpr unsigned min_free_percent = 30;  // the tool's preflight: SPARE + 10
 constexpr int tool_lock_fd = 9;

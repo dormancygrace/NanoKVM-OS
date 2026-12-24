@@ -21,7 +21,7 @@ copy_config() (
 case "${1:-}" in
     start)
         "$NANOKVM_CONFIG_SSH_IMPORT" "$NANOKVM_CONFIG_BOOT/sshd_config" \
-            "$NANOKVM_CONFIG_ETC/ssh/sshd_config" "$NANOKVM_CONFIG_ETC/kvm/ssh-keys-only.conf"
+            "$NANOKVM_CONFIG_ETC/ssh/sshd_config" "$NANOKVM_CONFIG_ETC/nkos/ssh-keys-only.conf"
         copy_config "$NANOKVM_CONFIG_BOOT/resolv.conf" "$NANOKVM_CONFIG_ETC/resolv.conf" 644
         # NanoKVM OS is a NanoKVM receiver, not an Alpha/Beta camera.
         # Keep a populated sensor configuration, seed a missing/empty one from LT.

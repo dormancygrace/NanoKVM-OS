@@ -13,7 +13,7 @@ struct OledTarget {
 };
 
 // The device tree's sipeed,board-revision decides; images without it fall
-// back to the first letter of /etc/kvm/hw, and to Alpha without either.
+// back to the first letter of /var/lib/nanokvm/device/hw, and to Alpha without either.
 // Either argument may be NULL.
 OledBoard oled_board(const char *revision, const char *hw);
 
@@ -21,7 +21,7 @@ OledBoard oled_board(const char *revision, const char *hw);
 // 0x3D are the only ones in use). The layout follows the board, never the
 // address: a module added to a Lite stays 128x64 at either address.
 //
-// override_text is the content of /etc/kvm/oled, or NULL: "off", or lines
+// override_text is the content of /etc/nkos/oled, or NULL: "off", or lines
 // of bus=N, address=0xNN and layout=wide|narrow. A given address is the
 // only one tried. A malformed file is ignored.
 bool oled_detect(OledBoard board, const char *override_text,

@@ -29,8 +29,8 @@ namespace {
 using namespace std::chrono_literals;
 using Clock = std::chrono::steady_clock;
 
-constexpr const char *config_file = "/etc/kvm/mouse-jiggler";
-constexpr const char *schedule_file = "/etc/kvm/mouse-jiggler.json";
+constexpr const char *config_file = "/etc/nkos/mouse-jiggler";
+constexpr const char *schedule_file = "/etc/nkos/mouse-jiggler.json";
 // Outside the hours of the schedule: how often the clock is looked at.
 constexpr auto closed_check = 30s;
 constexpr auto move_time = 100ms;

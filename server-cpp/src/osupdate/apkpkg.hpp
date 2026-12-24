@@ -52,7 +52,7 @@ bool world_selected(const std::string &world, const std::string &name);
 
 // EnsureBasePackages: installs the network service packages (lldpd, net-snmp, nut and their OpenRC scripts,
 // openvpn) a device updated from an older release lacks, in the background until it succeeds; their services stay
-// off. Starts a thread; nothing when /etc/kvm/base-packages exists.
+// off. Starts a thread; nothing when /var/lib/nanokvm/device/base-packages exists.
 void start();
 
 // The pieces of EnsureBasePackages: one attempt (the marker written when every base package is complete), and the

@@ -61,7 +61,7 @@ constexpr unsigned buffer_count = 4;
 // An RTP packet of at most 1216 bytes, as the HDMI stream (webrtc.cpp): with SRTP, UDP and IPv6 within 1280.
 constexpr std::size_t rtp_mtu = 1216, rtp_header = 12;
 constexpr int max_viewers = 4;
-constexpr const char *format_file = "/etc/kvm/camera_format";
+constexpr const char *format_file = "/etc/nkos/camera_format";
 // A capture opened for a single picture gives none for this long: the camera's exposure settles first.
 constexpr auto shot_settle = 1s;
 
@@ -296,7 +296,7 @@ std::optional<Choice> choose(int fd, const Format &want, bool chain)
 	return c;
 }
 
-// The chosen format, kept in /etc/kvm/camera_format ("W H FPS CODEC", each part optional from the right); the
+// The chosen format, kept in /etc/nkos/camera_format ("W H FPS CODEC", each part optional from the right); the
 // camera gets the nearest it has. Any thread.
 std::mutex wanted_mutex;
 std::optional<Format> wanted_cache;

@@ -1,7 +1,7 @@
 #pragma once
 
 // When the mouse jiggler moves the mouse: how long after the last input, and at which hours of which days of the
-// device's clock (/etc/kvm/mouse-jiggler.json).
+// device's clock (/etc/nkos/mouse-jiggler.json).
 
 #include "common/tz.hpp"
 

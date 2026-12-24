@@ -4,9 +4,9 @@
 description="NanoKVM Ethernet and Wi-Fi setup"
 
 : "${NANOKVM_NETWORK_HELPER_DIR:=/usr/libexec/nanokvm}"
-: "${NANOKVM_BOARD_PROFILE:=/etc/kvm/board-profile}"
+: "${NANOKVM_BOARD_PROFILE:=/var/lib/nanokvm/device/board-profile}"
 : "${NANOKVM_ETH_DISABLED:=/boot/eth.disabled}"
-: "${NANOKVM_WIFI_ETC_DIR:=/etc/kvm}"
+: "${NANOKVM_WIFI_ETC_DIR:=/etc/nkos}"
 : "${NANOKVM_BLUETOOTH_CONF:=/etc/modprobe.d/nanokvm-bluetooth.conf}"
 : "${NANOKVM_NETWORK_PENDING:=/run/nanokvm-network.pending}"
 

@@ -45,8 +45,8 @@ int service_port(const char *file, int default_port)
 Ports app_ports()
 {
 	Ports ports;
-	ports.rtsp = service_port("/etc/kvm/rtsp.json", 8554);
-	ports.vnc = service_port("/etc/kvm/vnc.json", 5900);
+	ports.rtsp = service_port("/etc/nkos/rtsp.json", 8554);
+	ports.vnc = service_port("/etc/nkos/vnc.json", 5900);
 	std::string error;
 	auto bmc = nkos::bmc::load(nkos::bmc::config_path, error);
 	if (error.empty() && bmc.ipmi) ports.ipmi = static_cast<int>(bmc.ipmi_port);

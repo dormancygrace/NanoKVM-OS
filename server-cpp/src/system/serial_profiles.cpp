@@ -22,7 +22,7 @@ namespace nkos::system::serial_profiles {
 
 namespace {
 
-constexpr auto profile_file = "/etc/kvm/serial-profiles.json";
+constexpr auto profile_file = "/etc/nkos/serial-profiles.json";
 constexpr std::size_t max_profiles = 64;
 constexpr std::size_t max_request = 4096;
 
@@ -72,7 +72,7 @@ bool normalize(Profile &profile)
 bool write(const std::vector<Profile> &profiles)
 {
 	std::string data;
-	return !glz::write_json(profiles, data) && fs::mkdir_all("/etc/kvm", 0755).empty() &&
+	return !glz::write_json(profiles, data) && fs::mkdir_all("/etc/nkos", 0755).empty() &&
 	       config::atomic_write(profile_file, data, 0600);
 }
 

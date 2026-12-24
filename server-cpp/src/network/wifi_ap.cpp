@@ -1,5 +1,5 @@
 // The administrator's Wi-Fi access point and the Wi-Fi country, as the Go server's service/network wifi_ap.go and
-// wifi_country.go: one file per setting in /etc/kvm (read by wifi), the stations from hostapd and the leases, the
+// wifi_country.go: one file per setting in /etc/nkos (read by wifi), the stations from hostapd and the leases, the
 // regulatory database and the channels the country allows.
 
 #include "network/internal.hpp"

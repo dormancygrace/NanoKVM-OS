@@ -1,6 +1,6 @@
 #pragma once
 
-// The mouse jiggler, as the Go server's service/vm/jiggler: while on (/etc/kvm/mouse-jiggler holds the mode,
+// The mouse jiggler, as the Go server's service/vm/jiggler: while on (/etc/nkos/mouse-jiggler holds the mode,
 // "relative" or "absolute"), every 15 s without manual input it moves the pointer a little and back. It is
 // background input: it skips a turn while manual input is active or the control mode is changing. Loop thread.
 

@@ -15,7 +15,7 @@ esac
 case ${TERM:-} in ''|dumb) return 0 ;; esac
 command -v lolcat >/dev/null 2>&1 || return 0
 nanokvm_rainbow_style=
-[ -r /etc/kvm/banner-style ] && IFS= read -r nanokvm_rainbow_style < /etc/kvm/banner-style
+[ -r /etc/nkos/banner-style ] && IFS= read -r nanokvm_rainbow_style < /etc/nkos/banner-style
 [ "$nanokvm_rainbow_style" = rainbow ] || { unset nanokvm_rainbow_style; return 0; }
 unset nanokvm_rainbow_style
 

@@ -4,6 +4,7 @@ set -eu
 
 : "${NANOKVM_ID_BOOT:=/boot}"
 : "${NANOKVM_ID_ETC:=/etc}"
+: "${NANOKVM_ID_DEVICE:=/var/lib/nanokvm/device}"
 : "${NANOKVM_ID_UID:=/sys/class/cvi-base/base_uid}"
 : "${NANOKVM_ID_HOSTNAME:=hostname}"
 : "${NANOKVM_ID_EFUSE:=/sys/class/cvi-base/base_efuse_shadow}"
@@ -53,7 +54,7 @@ crc16() (
 factory_mac() (
     role=$1
     payload=''
-    [ -f "$NANOKVM_ID_ETC/kvm/factory-macs" ] || return 1
+    [ -f "$NANOKVM_ID_DEVICE/factory-macs" ] || return 1
     bytes=$(hexdump -v -s 64 -n 36 -e '1/1 "%02x "' "$NANOKVM_ID_EFUSE" 2>/dev/null) || return 1
     set -- $bytes
     [ "$#" -eq 36 ] || return 1
@@ -108,7 +109,7 @@ valid_hostname "$new_hostname" || die 'invalid hostname'
 # An empty eth.mac is no override, as in stock firmware. kept_mac is the
 # 16-bit address this device ran with before an update (written by the
 # package's post-upgrade to the root filesystem, which it can always write).
-kept_mac=$NANOKVM_ID_ETC/kvm/eth.mac.legacy
+kept_mac=$NANOKVM_ID_DEVICE/eth.mac.legacy
 override=
 if [ -s "$NANOKVM_ID_BOOT/eth.mac" ]; then
     ethmac=$(read_value "$NANOKVM_ID_BOOT/eth.mac")

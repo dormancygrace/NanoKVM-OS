@@ -38,7 +38,7 @@ constexpr std::size_t max_listeners = 8;
 constexpr int max_sessions = 8;
 const char *const helper = "/kvmapp/system/bin/usb-audio-capture";
 // HDMI audio is offered unless this file exists.
-const char *const hdmi_off_file = "/etc/kvm/hdmi_audio_disable";
+const char *const hdmi_off_file = "/etc/nkos/hdmi_audio_disable";
 
 // The ALSA card of the Pro's HDMI receiver, and where its driver reports the source's audio: "disappear" without
 // audio packets, otherwise the sample rate in kHz (44 for 44.1 kHz).

@@ -19,7 +19,7 @@ PROGRAMS = {'/usr/bin/zeroclaw': ('zeroclaw-pgo-generate', 'zeroclaw'),
             '/kvmapp/server/NanoKVM-Server': ('NanoKVM-Server', None)}
 PROCESSES = ['NanoKVM-Server', 'zeroclaw']
 MEASURED = ['zeroclaw']
-STATE = ['/etc/kvm/ai-control.mode']
+STATE = ['/etc/nkos/ai-control.mode']
 
 
 def chat(prompts, cancel=None):

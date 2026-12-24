@@ -1,7 +1,7 @@
 #pragma once
 
 // A VNC server: the picture, the keyboard and the mouse of the computer for VNC viewers (TigerVNC and others that
-// know VeNCrypt). Off by default; an administrator turns it on, sets the port and gets the password (/etc/kvm/vnc.json).
+// know VeNCrypt). Off by default; an administrator turns it on, sets the port and gets the password (/etc/nkos/vnc.json).
 //
 // The picture goes out as the device has it, never encoded again: the H.264 stream to a viewer that knows the Open
 // H.264 encoding while the device codec is H.264, else the changed tiles of the MJPEG capture as Tight JPEG

@@ -4,7 +4,7 @@
 // GET/DELETE /api/vm/script, POST /api/vm/script/upload, /run and /autostart (recent password confirmation);
 // GET/POST/DELETE /api/vm/schedule, POST /api/vm/schedule/preview and /run, GET /api/vm/schedule/log (admin).
 //
-// Scripts are .sh and .py files under /etc/kvm/scripts. Those marked "run at startup" run once per boot (start_
+// Scripts are .sh and .py files under /etc/nkos/scripts. Those marked "run at startup" run once per boot (start_
 // autostart, after the listeners exist), each in a session of its own, with the first 64 KiB of their output and
 // their exit status in /run/nanokvm/autostart. Scheduled tasks live in root's crontab: a "# nanokvm-task {json}"
 // line per task and, for an enabled one, its job line; run-task keeps their output and status in /run/nanokvm/tasks.

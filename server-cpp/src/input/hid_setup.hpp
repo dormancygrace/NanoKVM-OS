@@ -1,7 +1,7 @@
 #pragma once
 
 // Which transport carries the HID reports, as the administrator set it: the USB gadget (the default) or a CH9329 on
-// a UART. The setting is kept in /etc/kvm/hid-backend.json and applied at the server's start and when it is
+// a UART. The setting is kept in /etc/nkos/hid-backend.json and applied at the server's start and when it is
 // changed.
 //
 // A change is all or nothing. The new transport's serial port is taken first (a port another function has is a
@@ -21,7 +21,7 @@
 
 namespace nkos::input::hid_setup {
 
-inline std::string config_file = "/etc/kvm/hid-backend.json";
+inline std::string config_file = "/etc/nkos/hid-backend.json";
 // The gadget controller's state file ("configured" when a computer has enumerated it); "" to find it under
 // /sys/class/udc. A variable for the checks.
 inline std::string udc_state_file;

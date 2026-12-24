@@ -43,7 +43,7 @@
 
 namespace nkos::kvmswitch {
 
-inline std::string config_file = "/etc/kvm/kvm-switch.json";
+inline std::string config_file = "/etc/nkos/kvm-switch.json";
 
 // How the switch is told a channel.
 enum class Kind { xh_hk4401, tesmart, hotkey, button };

@@ -261,7 +261,9 @@ export class WsClient {
     const previous = this.instance;
     this.instance = null;
     previous?.close();
-    const socket = new WebSocket(`${this.options.url}?page=${this.page}`);
+    const url = new URL(this.options.url, window.location.href);
+    url.searchParams.set('page', this.page);
+    const socket = new WebSocket(url.href);
     this.instance = socket;
     this.openedAt = null;
     this.createdAt = Date.now();

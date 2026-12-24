@@ -107,7 +107,7 @@ void add_client(Client *c)
 	if (before) {
 		// The page lost its connection, and this end has not noticed yet: it goes on as it was.
 		if (before->manual_view_only) c->manual_view_only = true;
-		if (controller == before) {
+		if (controller == before && !c->manual_view_only) {
 			before->revoke_input();
 			controller = c;
 		}

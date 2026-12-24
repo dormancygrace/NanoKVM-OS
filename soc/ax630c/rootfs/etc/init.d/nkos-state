@@ -60,6 +60,9 @@ start() {
     usable || { eend 1 "$state is not a directory owned by root"; return 1; }
     chmod 0700 "$state"
     rc=0
+    recovery=/var/lib/nanokvm-recovery/pending.json
+    [ -e "$recovery" ] || recovery=
+    mac=$(cat "$state/boot/eth.mac" 2> /dev/null)
     # The directory's name before /etc/nkos.
     [ -e "$state/etc/nkos" ] || [ ! -d "$state/etc/kvm" ] || mv "$state/etc/kvm" "$state/etc/nkos" || rc=1
     for f in $files $legacy_files; do
@@ -82,6 +85,16 @@ start() {
     fi
     bind etc/nkos || rc=1
     import /boot/resolv.conf /etc/resolv.conf 644 || rc=1
+    # The initramfs gave eth0 the address from before a restore or reset
+    # (bringup/init.c), so the device would move to another one at a later
+    # start. init restarts it after this runlevel, except while it tries a
+    # kernel, which a restart would reject.
+    if [ -n "$recovery" ] && [ ! -e "$recovery" ] && [ -e /media/stock/nkos/carrier ] &&
+        [ "$(cat /boot/eth.mac 2> /dev/null)" != "$mac" ] &&
+        ! grep -q '^trial ' /media/stock/nkos/update-state 2> /dev/null; then
+        einfo "Restarting for the Ethernet address of the new settings"
+        reboot
+    fi
     eend $rc "some settings could not be restored"
 }
 

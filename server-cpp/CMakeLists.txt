@@ -333,6 +333,7 @@ add_executable(NanoKVM-Server
   src/storage/data_files.cpp
   src/video/capture_status.cpp
   src/video/capture_worker.c
+  src/video/clip_store.cpp
   src/video/direct.cpp
   src/video/edid_profiles.cpp
   src/video/encoder.cpp
@@ -341,7 +342,10 @@ add_executable(NanoKVM-Server
   src/video/hdmi.cpp
   src/video/mjpeg.cpp
   src/video/monitor.cpp
+  src/video/mp4.cpp
   src/video/parameter_sets.cpp
+  src/video/recorder.cpp
+  src/video/saved_recordings.cpp
   src/video/routes.cpp
   src/video/rtsp.cpp
   src/video/screen.cpp

@@ -38,7 +38,7 @@ ENVIRONMENT = ('HOME', 'PATH', 'USER', 'JOBS', 'LLVM_ROOT', 'C906_ROOT', 'NK_DOW
                'NANOKVM_PNPM_STORE', 'CARGO_HOME', 'RUSTUP_HOME', 'HTTP_PROXY', 'HTTPS_PROXY', 'NO_PROXY',
                'http_proxy', 'https_proxy', 'no_proxy', 'SSL_CERT_FILE', 'SSL_CERT_DIR', 'CURL_CA_BUNDLE',
                'NODE_EXTRA_CA_CERTS')
-FIELDS = {'steps', 'run', 'needs', 'files', 'lines', 'pins', 'locked', 'env', 'version', 'keep', 'drop', 'for',
+FIELDS = {'steps', 'run', 'needs', 'files', 'lines', 'pins', 'locked', 'env', 'env_files', 'version', 'keep', 'drop', 'for',
           'external', 'portable', 'checked', 'at'}
 WARNINGS = 'soc/sg2002/llvm/check-warnings.py'
 
@@ -138,9 +138,23 @@ class Table:
                     and line.split(None, 1)[0] in wanted]
             wanted -= {row.split(None, 1)[0] for row in rows}
             result[lock] = ('file', result.get(lock, ('', b''))[1] + ''.join(rows).encode())
+        # A file of the checkout that the environment names is visible like a declared one.
+        for file in self.named_files(name).values():
+            if file.is_relative_to(REPO) and file.is_file():
+                result[str(file.relative_to(REPO))] = ('file', file.read_bytes())
         if wanted:
             fail(f'{name}: not pinned: {sorted(wanted)}')
         return result
+
+    def named_files(self, name):
+        return {variable: REPO / os.environ[variable] for variable in self.components[name].get('env_files', [])
+                if os.environ.get(variable)}
+
+    def checks(self, name):
+        """The programs that judge the logs of a component. They run outside its view."""
+        component = self.components[name]
+        checks = self.step['checks'] if self.step and 'steps' in component else []
+        return checks + [WARNINGS] * bool(component.get('checked'))
 
     def load_functions(self):
         """The functions and settings of platform/build.sh, as Bash prints them."""
@@ -193,6 +207,13 @@ class Table:
             'env': {variable: os.environ.get(variable, '') for variable in component.get('env', [])},
             'keep': component.get('keep'), 'drop': component.get('drop'),
         }
+        # A result in the cache has passed these checks. Others have to judge it again, with all its logs.
+        if checks := self.checks(name):
+            inputs['checks'] = {path: digest((REPO / path).read_bytes()) for path in checks}
+        # A missing file has a meaning of its own: PGO_PROFILE then selects a build without a profile.
+        if named := self.named_files(name):
+            inputs['env_files'] = {variable: [os.environ[variable], digest(file.read_bytes()) if file.is_file() else None]
+                                   for variable, file in named.items()}
         if not component.get('external'):
             # The distribution release stands for its tools (Bison, CMake, dtc): it only gets fixes for them.
             release = dict(re.findall(r'^(ID|VERSION_ID)="?([^"\n]*)', Path('/etc/os-release').read_text(), re.M))
@@ -211,7 +232,7 @@ class Table:
 
     def environment(self, name, output, base):
         component = self.components[name]
-        env = {variable: os.environ[variable] for variable in (*ENVIRONMENT, *component.get('env', []))
+        env = {variable: os.environ[variable] for variable in (*ENVIRONMENT, *component.get('env', []), *component.get('env_files', []))
                if variable in os.environ}
         # Only what a component declares that it needs: without a compiler among the needs it gets none.
         if not self.external(name):
@@ -266,15 +287,13 @@ class Build:
     def prepare(self):
         """The directories and host tools every component finds in OUTPUT."""
         base = self.parts / 'skeleton'
+        # Of an earlier run, which can have had other inputs.
         if base.exists():
-            return
-        partial = self.parts / 'skeleton.part'
-        shutil.rmtree(partial, ignore_errors=True)
-        partial.mkdir(parents=True)
+            remove(base)
+        base.mkdir(parents=True)
         if self.table.skeleton:
             # Standard output is for the answer of plan and keys.
-            subprocess.run([*self.table.skeleton.split(), str(partial)], cwd=REPO, check=True, stdout=sys.stderr)
-        partial.rename(base)
+            subprocess.run([*self.table.skeleton.split(), str(base)], cwd=REPO, check=True, stdout=sys.stderr)
 
     def restore(self, name):
         target = self.parts / name
@@ -401,11 +420,10 @@ class Build:
             fail(f'{self.output} exists; use a new output directory')
         if re.search(r'[\s",:\\]', f'{self.output}{REPO}'):
             fail('the output directory and the checkout need paths without spaces, quotes, commas and colons')
+        # A failed build left finished parts and logs; their inputs may have changed since.
+        if self.parts.exists():
+            remove(self.parts)
         self.prepare()
-        # A failed build left finished parts; their inputs may have changed since.
-        for part in self.parts.iterdir():
-            if part.name != 'skeleton':
-                remove(part)
         self.output.mkdir(parents=True, exist_ok=True)
         plan = self.table.plan(use, self.available())
         print(f'From the cache: {" ".join(plan["restore"]) or "nothing"}\nTo build: {" ".join(plan["build"]) or "nothing"}', flush=True)

@@ -56,7 +56,6 @@ python3 "$repo/scripts/build-serial-console-disk.py" --script "$sc/nanokvm-seria
 # nanokvm-zlib and nanokvm-openssl3
 install -D -t "$img/tools/zlib-ng" "$server/zlib/libz.so.1.3.2.zlib-ng"
 cp "$server/zlib-src/LICENSE.md" "$img/tools/zlib-ng/"
-llvm-strip "$img/tools/zlib-ng/libz.so.1.3.2.zlib-ng"
 ssl=$server/openssl tls=$img/tools/openssl
 mkdir -p "$tls"/{etc/ssl,usr/bin,usr/lib/engines-3,usr/lib/ossl-modules,usr/share/licenses/nanokvm-openssl3}
 cp "$ssl"/apps/{openssl,ct_log_list}.cnf "$tls/etc/ssl/"
@@ -65,7 +64,6 @@ cp "$ssl"/lib{crypto,ssl}.so.3 "$tls/usr/lib/"
 cp "$ssl"/engines/{afalg,capi,loader_attic,padlock}.so "$tls/usr/lib/engines-3/"
 cp "$ssl/providers/legacy.so" "$tls/usr/lib/ossl-modules/"
 cp "$ssl/LICENSE.txt" "$tls/usr/share/licenses/nanokvm-openssl3/"
-llvm-strip --strip-unneeded "$tls"/usr/{bin/openssl,lib/*.so.3,lib/*/*.so}
 # What the shared recipe says it provides.
 ver=$(awk -F= '/^(MAJOR|MINOR|PATCH)=/ {v[$1]=$2} END {print v["MAJOR"] "." v["MINOR"] "." v["PATCH"]}' "$ssl/VERSION.dat")
 grep -q "^provides=.* libcrypto3=$ver-r100 " "$repo/firmware/alpine/packages/nanokvm-openssl3/APKBUILD"

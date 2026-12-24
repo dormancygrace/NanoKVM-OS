@@ -103,6 +103,37 @@ class Components(unittest.TestCase):
             result = self.run_tool('build', check=False)
             self.assertIn('web failed', result.stderr)
 
+    def test_a_failed_build_can_be_repeated(self):
+        self.replace('table.toml', 'cat in/web', 'false; cat in/web')
+        self.assertIn('web failed', self.run_tool('build', '--for', 'image', check=False).stderr)
+        self.replace('table.toml', 'false; cat in/web', 'cat in/web')
+        self.assertEqual(self.build(), ['web'])
+
+    def test_a_changed_check_judges_again(self):
+        self.replace('table.toml', 'cat in/web', 'echo warning: w; cat in/web')
+        self.build()
+        self.write('soc/sg2002/llvm/check-warnings.py', '')
+        self.write('table.toml', (self.repo / 'table.toml').read_text() + 'checked = true\n')
+        self.assertEqual(self.build(), ['web'])
+        self.assertEqual(self.build(), ['nothing'])
+        shutil.copy(ROOT / 'soc/sg2002/llvm/check-warnings.py', self.repo / 'soc/sg2002/llvm')
+        shutil.rmtree(self.output)
+        self.assertIn('not built: web', self.run_tool('build', check=False).stderr)
+
+    def test_the_content_of_a_file_named_by_the_environment_counts(self):
+        self.replace('table.toml', 'cat in/web', 'cat $PROFILE in/web')
+        self.write('table.toml', (self.repo / 'table.toml').read_text() + 'env_files = ["PROFILE"]\n')
+        for profile in (self.repo.with_name('profile'), self.repo / 'profile'):
+            self.env['PROFILE'] = str(profile)
+            for content in ('1', '2'):
+                profile.write_text(content)
+                self.assertEqual(self.build()[-1], 'web')
+                self.assertEqual((self.output / 'web').read_text(), content + 'w\n')
+            self.assertEqual(self.build(), ['nothing'])
+            profile.unlink()
+            shutil.rmtree(self.output)
+            self.assertIn('web failed', self.run_tool('build', '--for', 'image', check=False).stderr)
+
     def test_plan(self):
         plan = json.loads(self.run_tool('plan', '--for', 'image', '--have', 'headers,web').stdout)
         self.assertEqual(plan.pop('files').keys(), {'headers', 'server', 'web'})

@@ -31,4 +31,4 @@ for lib in libcrypto.so.3 libssl.so.3; do
     test -s "$lib.alpine"
     diff -u "$lib.alpine" "$lib.pro"
 done
-test -x apps/openssl
+llvm-strip --strip-unneeded apps/openssl lib{crypto,ssl}.so.3 engines/*.so providers/legacy.so

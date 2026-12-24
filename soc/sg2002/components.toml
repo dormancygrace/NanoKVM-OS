@@ -11,7 +11,7 @@ include = { "platform/components.toml" = "boardbuild" }
 directory = "soc/sg2002/llvm"
 run = "bash soc/sg2002/llvm/stage"
 check = "bash soc/sg2002/llvm/audit"
-# The check runs outside a component's view and changes no result, so a change of it rebuilds nothing.
+checks = ["soc/sg2002/llvm/audit", "soc/sg2002/llvm/audit.py", "soc/sg2002/llvm/check-warnings.py"]
 files = ["soc/sg2002/llvm/stage", "soc/sg2002/llvm/env", "soc/sg2002/llvm/release"]
 
 # soc/sg2002/llvm/fetch makes it. The release and the backend commit identify both compilers.
@@ -254,7 +254,8 @@ pins = [
     "transmission", "libdatachannel", "libjuice", "libsrtp", "usrsctp", "plog",
 ]
 locked = ["linux"]
-env = ["PGO", "PGO_PROFILE", "SERVER_OPT", "SERVER_LTO", "TORRENT_OPT", "WEBRTC_OPT", "JPEG_OPT"]
+env = ["PGO", "SERVER_OPT", "SERVER_LTO", "TORRENT_OPT", "WEBRTC_OPT", "JPEG_OPT"]
+env_files = ["PGO_PROFILE"]
 keep = [
     "boardbuild/server/src/rapidyaml.hpp", "boardbuild/server/src/glaze/include/**",
     "boardbuild/server/src/libspng/**", "boardbuild/server/src/live555/**", "boardbuild/server/src/curl/include/**",
@@ -276,7 +277,8 @@ files = [
     ":(exclude)server-cpp/generate-lws-header-table.sh",
 ]
 locked = ["linux"]
-env = ["PGO", "PGO_PROFILE", "SERVER_OPT", "SERVER_LTO", "TORRENT_OPT", "WEBRTC_OPT", "JPEG_OPT"]
+env = ["PGO", "SERVER_OPT", "SERVER_LTO", "TORRENT_OPT", "WEBRTC_OPT", "JPEG_OPT"]
+env_files = ["PGO_PROFILE"]
 keep = [
     "boardbuild/images/**", "boardbuild/server/out/*", "boardbuild/server/out/build/NanoKVM-Server",
     "boardbuild/server/out/build/nkos-*",

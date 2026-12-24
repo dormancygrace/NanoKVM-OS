@@ -115,10 +115,11 @@ The key of a component is a hash of what its table entry declares, and the build
 | `pins` | Entries of the `sources.lock` files it downloads and uses |
 | `locked` | Entries it only reads, for example for a version |
 | `env` | Environment variables that change the result |
+| `env_files` | Environment variables that name a file: its content counts, and whether it is there |
 | `version` | A command whose output is part of the key, for inputs no file pins, such as the current Alpine packages |
 | `keep`, `drop` | Patterns of the results. `drop` leaves out some of what `keep` names; without `keep`, everything stays |
 | `for` | The uses that need the results: `payloads`, `packaging`, `sdk` or `image` |
-| `checked` | Fail on warnings in its log. Steps are always checked |
+| `checked` | Fail on warnings in its log. Steps are always checked. The checks are part of the key |
 | `portable` | The results do not depend on the directory of the build |
 | `external` | Made outside the build: the compiler |
 

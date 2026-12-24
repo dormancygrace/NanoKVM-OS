@@ -21,11 +21,14 @@ printf '#!/bin/sh\n' > "$t/bin/sync"
 chmod +x "$t/bin/"*
 export PATH="$t/bin:$PATH" NKOS="$t/nkos"
 
-# NAME STATE VOLUME: STATE "-" is none, "?" one that cannot be read.
-boot() {
+# STATE VOLUME: STATE "-" is none, "?" one that cannot be read.
+setup() {
     rm -rf "$NKOS" && mkdir "$NKOS"
-    case $2 in -) ;; \?) mkdir "$NKOS/data-state" ;; *) echo "$2" > "$NKOS/data-state" ;; esac
-    if [ "$3" = unreadable ]; then mkdir "$NKOS/p18"; else printf '%s' "$3" > "$NKOS/p18"; fi
+    case $1 in -) ;; \?) mkdir "$NKOS/data-state" ;; *) echo "$1" > "$NKOS/data-state" ;; esac
+    if [ "$2" = unreadable ]; then mkdir "$NKOS/p18"; else printf '%s' "$2" > "$NKOS/p18"; fi
+}
+boot() {
+    setup "$2" "$3"
     again "$1"
 }
 again() {
@@ -51,8 +54,17 @@ boot 'unreadable partition' new unreadable; expect refused '' '' new
 boot 'short partition' new abc; expect refused '' abc new
 boot 'damaged volume' ready "$blank"; expect refused '' "$blank" ready
 boot 'damaged old volume' new 'xxxEXFAT   half'; expect refused '' 'xxxEXFAT   half' new
-rm -rf "$NKOS" && mkdir "$NKOS" && echo new > "$NKOS/data-state" && printf '%s' "$blank" > "$NKOS/p18" && : > "$NKOS/cut"
+setup new "$blank"; : > "$NKOS/cut"
 again 'power cut while formatting'; expect refused 'mkfs with formatting' 'xxxEXFAT   half' formatting
 rm "$NKOS/cut"
 again 'after the power cut'; expect mounted "$(printf 'mkfs with formatting\nmkfs with formatting')" "$new" ready
+setup new "$old"; mkdir "$NKOS/data-state.new"
+again 'old volume, the record cannot be written'; expect mounted '' "$old" new
+setup formatting "$blank"; mkdir "$NKOS/data-state.new"
+again 'formatted, the record cannot be written'; expect refused 'mkfs with formatting' "$new" formatting
+rmdir "$NKOS/data-state.new"
+again 'and the next boot, of a volume nobody could write to'
+expect mounted "$(printf 'mkfs with formatting\nmkfs with formatting')" "$new" ready
+echo "$new, a file" > "$NKOS/p18"
+again 'and the one after it'; expect mounted "$(printf 'mkfs with formatting\nmkfs with formatting')" "$new, a file" ready
 echo 'data partition: ok'

@@ -70,7 +70,9 @@ mount_partition() {
         esac
     fi
     if [ "$state" = formatting ]; then
-        mkfs.exfat -L NANOKVM "$data" > /dev/null && sync || return 1
+        # Nobody writes to the volume before the record is out of "formatting".
+        mkfs.exfat -L NANOKVM "$data" > /dev/null && sync && record ready || return 1
+        state=ready
     fi
     ! /usr/libexec/nanokvm/check-volume --dirty "$data" || : > "$data_check"
     mount -t exfat -o noatime,nosuid,nodev,noexec "$data" /data || return 1

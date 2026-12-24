@@ -310,8 +310,9 @@ def main():
                 renamed = work / 'zeroclaw.renamed.proftext.xz'
                 renamed.write_bytes(used_profile)
                 pgo_record['sha256'] = hashlib.sha256(used_profile).hexdigest()
-                print(f'renamed profile: {renamed} (commit it as {PKG.relative_to(ROOT)}/zeroclaw.proftext.xz '
-                      'to build once)')
+                # The recording is the C906's, and the names carry the target too.
+                print(f'renamed profile: {renamed}' + (f' (commit it as {PKG.relative_to(ROOT)}/zeroclaw.proftext.xz '
+                                                       'to build once)' if toolchain.cpu == 'c906' else ''))
                 shutil.copyfile(log_path, work / 'build-before-renaming.log')
                 log_text = cargo_build(pgo_flags('zeroclaw-renamed', renamed_text))
         pgo_record['functions_without_counts'] = len(rust_profile_rename.missing_functions(log_text))

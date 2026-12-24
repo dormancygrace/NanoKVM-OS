@@ -2,7 +2,9 @@
 
 `APKBUILD` pins ZeroClaw's release archive; `scripts/build-zeroclaw-addon.py` builds the package from it with
 the RustDesk add-on's toolchain and code generation, at opt-level "s" (measured: pgo/README.md), and `.github/workflows/zeroclaw.yml`
-publishes it. The packages of all chips are built from this recipe (`--chip`).
+publishes it. The packages of all chips are built from this recipe (`--chip`) with this one profile. The names
+of the functions also carry the target, so the build for another chip than the SG2002 always renames them and
+compiles twice.
 
 `zeroclaw.proftext.xz` holds the counters of ZeroClaw's Rust code from agent sessions on a NanoKVM, in LLVM's
 text format. It must keep the functions that never ran, with their zero counts: a function missing from the

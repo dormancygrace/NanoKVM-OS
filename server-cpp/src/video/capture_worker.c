@@ -87,6 +87,8 @@ static void read_access_unit(nk_capture_worker *w, nk_capture_slot *s, const nk_
     s->result = kvmv_read_video_sink_v3(p->width, p->height, p->codec, p->h264_profile, p->bitrate,
         p->fps, assemble_pack, (uintptr_t)w);
     if (w->failed) s->size = 0;
+    s->capture_us = s->encode_us = -1;
+    if (s->result >= 0) kvmv_video_times(&s->capture_us, &s->encode_us);
     w->filling = NULL;
 }
 

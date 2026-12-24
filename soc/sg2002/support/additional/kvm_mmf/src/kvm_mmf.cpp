@@ -2109,6 +2109,18 @@ int mmf_vi_drop_pending(int ch) {
     return _mmf_release_vi_frame(ch);
 }
 
+int mmf_vi_frame_age_us(int ch)
+{
+	if (ch < 0 || ch >= MMF_VI_MAX_CHN || !priv.vi_frame_valid[ch]) return -1;
+	// The driver stamps a frame with the monotonic clock when it is complete.
+	const uint64_t pts = priv.vi_frame[ch].stVFrame.u64PTS;
+	struct timespec time;
+	clock_gettime(CLOCK_MONOTONIC, &time);
+	const uint64_t now = (uint64_t)time.tv_sec * 1000000 + time.tv_nsec / 1000;
+	// Anything else than a recent moment is not that clock.
+	return pts != 0 && pts <= now && now - pts < 1000000 ? (int)(now - pts) : -1;
+}
+
 int mmf_vi_frame_pop_native(int ch, int *len, int *width, int *height, int *format) {
 	if (ch < 0 || ch >= MMF_VI_MAX_CHN || !priv.vi_chn_is_inited[ch] || priv.vi_chn_stopping[ch]) {
 		return -1;

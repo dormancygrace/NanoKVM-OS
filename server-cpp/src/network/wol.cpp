@@ -317,6 +317,35 @@ std::pair<int, std::string> set_wol_mac_name(const std::string &mac_in, const st
 	return {0, "success"};
 }
 
+std::pair<int, std::string> add_wol_mac(const std::string &mac_in, const std::string &name_in)
+{
+	auto mac = parse_mac(mac_in);
+	if (!mac) return {-2, "invalid MAC address"};
+	std::string name = sanitize_wol_mac_name(name_in);
+	std::lock_guard lock(wol_mac_mutex);
+	flush_wol_pending_locked();
+	Error err;
+	auto macs = read_wol_macs(&err);
+	if (!macs && !err.not_exist()) {
+		log::error("failed to open {}: {}", paths.wol_mac_file, err.text);
+		return {-2, "read failed"};
+	}
+	auto lines = macs.value_or(std::vector<std::string>{});
+	if (!is_mac_exist(*mac)) {
+		lines.push_back(format_wol_mac_line(*mac, name));
+	} else if (!name.empty()) {
+		bool found = false;
+		lines = rewrite_history(lines, *mac, &name, found);
+	}
+	err = mkdir_all(dir_name(paths.wol_mac_file), 0755);
+	if (!err) err = write_wol_macs(bound_wol_history(lines));
+	if (err) {
+		log::error("failed to write {}: {}", paths.wol_mac_file, err.text);
+		return {-3, "write failed"};
+	}
+	return {0, "success"};
+}
+
 std::pair<int, std::string> delete_wol_mac(const std::string &mac_in)
 {
 	auto mac = parse_mac(mac_in);

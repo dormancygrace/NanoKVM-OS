@@ -227,6 +227,7 @@ add_executable(NanoKVM-Server
   src/input/hid_setup.cpp
   src/input/hid_setup_routes.cpp
   src/input/jiggler.cpp
+  src/input/jiggler_schedule.cpp
   src/input/keyboard_routes.cpp
   src/input/code_input.cpp
   src/input/media_keys.cpp
@@ -397,6 +398,7 @@ add_executable(NanoKVM-Server
   src/network/ipv6.cpp
   src/network/gateway.cpp
   src/network/wol.cpp
+  src/network/lan_scan.cpp
   src/network/discovery.cpp
   src/network/webrtc_servers.cpp
   src/network/routes.cpp

@@ -782,6 +782,23 @@
       "needsVideoMemory": "The HDMI input {{size}} needs more video memory. Restart the device to use the updated system.",
       "restart": "Restart device",
       "restartConfirm": "Restart the device now? Video and remote input stop for about a minute."
+    },
+    "delay": {
+      "title": "Delay by stage",
+      "on": "Shown",
+      "off": "Hidden",
+      "capture": "Capture",
+      "encode": "Encoding",
+      "network": "Network",
+      "decode": "Decoding",
+      "display": "Buffer, display",
+      "total": "Total",
+      "totalPartial": "Total, measured part",
+      "ms": "{{value}} ms",
+      "sent": "sent {{value}} fps",
+      "shown": "shown {{value}} fps",
+      "rtt": "round trip {{value}}",
+      "loss": "loss {{value}} %"
     }
   },
   "keyboard": {
@@ -1177,7 +1194,16 @@
     "save": "Save name",
     "cancel": "Cancel",
     "send": "Send Wake-on-LAN",
-    "remove": "Remove from history"
+    "remove": "Remove from history",
+    "scan": {
+      "start": "Find computers on the network",
+      "running": "Searching…",
+      "found": "Answered in {{network}}. Add a computer now to wake it later: one that is off does not answer.",
+      "none": "No computer answered in {{network}}.",
+      "add": "Add {{name}} to the list",
+      "listed": "In the list",
+      "failed": "The search failed."
+    }
   },
   "download": {
     "progress": "Transfer progress",
@@ -1857,7 +1883,17 @@
         "description": "Prevent the remote host from sleeping",
         "disable": "Disable",
         "absolute": "Absolute mode",
-        "relative": "Relative mode"
+        "relative": "Relative mode",
+        "interval": "Move the mouse after",
+        "intervalDescription": "Time without input through the NanoKVM. Your own work in the console puts the next move off.",
+        "seconds": "{{count}} s",
+        "minutes": "{{count}} min",
+        "limited": "Only at set times",
+        "limitedDescription": "Outside these hours the computer may go to sleep. The times are those of the NanoKVM's clock.",
+        "days": "Days",
+        "from": "From",
+        "to": "To",
+        "nextDay": "The period ends on the next day."
       },
       "mdns": {
         "description": "Enable mDNS discovery service",

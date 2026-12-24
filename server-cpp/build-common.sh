@@ -66,4 +66,3 @@ patches() {
         patch -d "$dir" -p1 -s -N < "$p"
     done
 }
-

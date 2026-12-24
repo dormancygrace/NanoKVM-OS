@@ -147,7 +147,8 @@ class Table:
         return result
 
     def named_files(self, name):
-        return {variable: Path(os.path.normpath(REPO / os.environ[variable])) for variable in self.components[name].get('env_files', [])
+        return {variable: (REPO / os.environ[variable]).resolve()
+                for variable in self.components[name].get('env_files', [])
                 if os.environ.get(variable)}
 
     def checks(self, name):
@@ -212,7 +213,7 @@ class Table:
             inputs['checks'] = {path: digest((REPO / path).read_bytes()) for path in checks}
         # A missing file has a meaning of its own: PGO_PROFILE then selects a build without a profile.
         if named := self.named_files(name):
-            inputs['env_files'] = {variable: [os.environ[variable], digest(file.read_bytes()) if file.is_file() else None]
+            inputs['env_files'] = {variable: [str(file), digest(file.read_bytes()) if file.is_file() else None]
                                    for variable, file in named.items()}
         if not component.get('external'):
             # The distribution release stands for its tools (Bison, CMake, dtc): it only gets fixes for them.
@@ -232,8 +233,9 @@ class Table:
 
     def environment(self, name, output, base):
         component = self.components[name]
-        env = {variable: os.environ[variable] for variable in (*ENVIRONMENT, *component.get('env', []), *component.get('env_files', []))
+        env = {variable: os.environ[variable] for variable in (*ENVIRONMENT, *component.get('env', []))
                if variable in os.environ}
+        env.update({variable: str(file) for variable, file in self.named_files(name).items()})
         # Only what a component declares that it needs: without a compiler among the needs it gets none.
         if not self.external(name):
             env.pop('LLVM_ROOT', None)

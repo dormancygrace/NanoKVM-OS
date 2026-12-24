@@ -84,8 +84,9 @@ gpio::Line *held = nullptr;
 bool stopped = false;
 
 // "" or the error. Blocking: the press lasts its full length.
-std::string pulse(const std::string &device, std::chrono::milliseconds duration)
+std::string pulse(const std::string &device, std::chrono::milliseconds duration, bool *reached = nullptr)
 {
+	if (reached) *reached = false;
 	if (duration.count() <= 0 || duration > std::chrono::minutes(1)) return "ATX duration must be between 1 ns and 60 seconds";
 	if (pressing.exchange(true)) return "another ATX pulse is in progress";
 	struct Done {
@@ -98,6 +99,7 @@ std::string pulse(const std::string &device, std::chrono::milliseconds duration)
 		std::lock_guard lock(held_mutex);
 		if (stopped) return "the server is stopping";
 		held = &*line;
+		if (reached) *reached = true;
 		if (!line->set(true, error)) {
 			std::string release_error;
 			line->set(false, release_error);
@@ -115,7 +117,7 @@ std::string pulse(const std::string &device, std::chrono::milliseconds duration)
 
 } // namespace
 
-std::string pulse_line(const std::string &device, std::chrono::milliseconds duration) { return pulse(device, duration); }
+std::string pulse_line(const std::string &device, std::chrono::milliseconds duration, bool *reached) { return pulse(device, duration, reached); }
 
 bool available() { return !hardware().gpio_power.empty(); }
 

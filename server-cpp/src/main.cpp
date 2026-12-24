@@ -357,9 +357,11 @@ int main(int argc, char **argv)
 				return "";
 			};
 			kvmswitch::hooks.press_output = [](const std::string &output, std::chrono::milliseconds duration) {
-				if (auto why = kvmswitch::hooks.output_refused(output); !why.empty()) return why;
+				kvmswitch::button::Pressed out;
+				if (out.error = kvmswitch::hooks.output_refused(output); !out.error.empty()) return out;
 				const auto &board = system::hardware();
-				return system::atx::pulse_line(output == "power" ? board.gpio_power : board.gpio_reset, duration);
+				out.error = system::atx::pulse_line(output == "power" ? board.gpio_power : board.gpio_reset, duration, &out.reached);
+				return out;
 			};
 		}
 		kvmswitch::start();

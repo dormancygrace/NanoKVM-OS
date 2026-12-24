@@ -92,12 +92,13 @@ Result Device::select(int channel, std::string &error)
 		// Where a press that fails leaves it is not known.
 		at_ = 0;
 		lock.unlock();
-		error = press_(output, std::chrono::milliseconds(settings_.press_ms));
+		auto pressed = press_(output, std::chrono::milliseconds(settings_.press_ms));
 		lock.lock();
-		if (!error.empty()) {
-			error = "the switch's button could not be pressed: " + error;
+		if (!pressed.error.empty()) {
+			error = (pressed.reached ? "the switch's button may not have been pressed properly: " : "the switch's button could not be pressed: ") + pressed.error;
 			status_.last_error = error;
-			if (i) {
+			// The switch may have moved, by an earlier press or by this one.
+			if (i || pressed.reached) {
 				status_.requested = channel;
 				return Result::no_report;
 			}

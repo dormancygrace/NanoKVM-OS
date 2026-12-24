@@ -51,7 +51,7 @@ The pins of the ATX connector (on a Cube or Lite those of the KVM-B board) that 
 - **One button, next channel**: the button is pressed as many times as it takes from the channel that is connected. While that is not known it is pressed once, and the console asks where that led, also with `trusted`. A switch that skips ports without a computer ends elsewhere: set the number of channels to the ports in use.
 - **A button for each channel**: there are two outputs, so two channels can have one.
 
-`buttonPressMs` (200) is the length of a press, `buttonPauseMs` (600) the pause between two. The outputs cannot press the computer's buttons at the same time: **Settings > Computer > Power** and this setting refuse each other.
+`buttonPressMs` (200) is the length of a press, `buttonPauseMs` (600) the pause between two. When a press fails after the output went active, the switch may have moved: the input stays stopped until the computer on the screen is confirmed. The outputs cannot press the computer's buttons at the same time: **Settings > Computer > Power** and this setting refuse each other.
 
 ## Setting
 

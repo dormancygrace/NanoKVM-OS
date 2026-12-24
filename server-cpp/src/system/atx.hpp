@@ -16,8 +16,9 @@ namespace nkos::system::atx {
 
 bool available();
 // One press of a line (held for duration); "" or the error. The page's presses, the sensors watchdog and the BMC share
-// it, so presses never overlap.
-std::string pulse_line(const std::string &device, std::chrono::milliseconds duration);
+// it, so presses never overlap. reached (when asked for): the line was told to go active, so that after an error too
+// what is wired to it may have been pressed.
+std::string pulse_line(const std::string &device, std::chrono::milliseconds duration, bool *reached = nullptr);
 // The host's buttons are pressed through the board.
 bool enabled();
 // The host's LEDs are read through the board.

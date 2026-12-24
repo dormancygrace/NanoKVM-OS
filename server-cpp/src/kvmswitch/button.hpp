@@ -30,8 +30,14 @@ std::string validate(const Settings &settings);
 // The outputs the setting uses.
 bool uses(const Settings &settings, const std::string &output);
 
-// Presses the output for that long: "" or why not. Blocking.
-using Press = std::function<std::string(const std::string &output, std::chrono::milliseconds duration)>;
+// What came of a press: "" or what went wrong, and then whether the switch may have felt it all the same (the output
+// went active and could not be released, or not surely).
+struct Pressed {
+	std::string error;
+	bool reached = false;
+};
+// Presses the output for that long. Blocking.
+using Press = std::function<Pressed(const std::string &output, std::chrono::milliseconds duration)>;
 
 class Device : public Switch {
 public:

@@ -321,8 +321,8 @@ void hotkey_switch()
 void button_switch()
 {
 	std::vector<std::string> pressed;
-	std::string failure;
 	int fail_at = 0;
+	bool reached = false;  // the press that fails: the output went active and was not released
 	hooks.press_output = nullptr;
 	Config c = base();
 	c.kind = Kind::button;
@@ -330,10 +330,10 @@ void button_switch()
 	c.button.press_ms = 20;
 	c.button.pause_ms = 20;
 	CHECK(apply(c) == "this board has no outputs for a button");
-	hooks.press_output = [&](const std::string &output, std::chrono::milliseconds) -> std::string {
-		if (fail_at && static_cast<int>(pressed.size()) + 1 == fail_at) return "stuck";
-		pressed.push_back(output);
-		return "";
+	hooks.press_output = [&](const std::string &output, std::chrono::milliseconds) -> button::Pressed {
+		const bool fails = fail_at && static_cast<int>(pressed.size()) + 1 == fail_at;
+		if (!fails || reached) pressed.push_back(output);
+		return fails ? button::Pressed{"stuck", reached} : button::Pressed{};
 	};
 	std::string refused = "the ATX outputs are the computer's";
 	hooks.output_refused = [&](const std::string &output) { return output == "power" ? refused : std::string(); };
@@ -362,7 +362,16 @@ void button_switch()
 	pressed.clear();
 	fail_at = 1;
 	CHECK(!select(1).empty() && !hid::input_blocked() && channel_now() == 4);
+	// It went through, and only its end failed: the switch may have moved, so nothing is typed until a person says
+	// where it is, and the next count starts there.
+	reached = true;
+	e = select(1);
+	CHECK(e.find("stuck") != std::string::npos && hid::input_blocked() && channel_now() == 0 && pressed.size() == 1, e);
 	fail_at = 0;
+	reached = false;
+	CHECK(confirm(1, pending_id()).empty() && !hid::input_blocked() && channel_now() == 1);
+	pressed.clear();
+	CHECK(select(4, false, &out).empty() && out.needs_confirmation && pressed.size() == 3 && confirm(4, pending_id()).empty());
 	// Taken as followed, once a person said where it is; before that the question is asked all the same.
 	c.trusted = true;
 	CHECK(apply(c).empty());
@@ -385,6 +394,12 @@ void button_switch()
 	pressed.clear();
 	CHECK(select(2, false, &out).empty() && !out.needs_confirmation && pressed == std::vector<std::string>{"reset"} && channel_now() == 2);
 	CHECK(select(3) == "no button is set for channel 3" && channel_now() == 2);
+	pressed.clear();
+	fail_at = 1;
+	reached = true;
+	CHECK(!select(1).empty() && hid::input_blocked() && channel_now() == 0);
+	fail_at = 0;
+	CHECK(confirm(1, pending_id()).empty() && !hid::input_blocked() && channel_now() == 1);
 	stop();
 	CHECK(channel_now() == 0);
 	start();

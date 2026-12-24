@@ -62,9 +62,14 @@ units="ai/agent_acp ai/agent_store ai/files ai/json ai/keys ai/mcp ai/tools api/
 	bmc/redfish bmc/redfish_manager bmc/redfish_tasks bmc/ssdp common/fs common/log common/loop common/oserr common/path common/process common/text config/config config/yaml http/multipart http/router input/control input/hid input/keyboard_routes input/media_keys network/util network/wifi osupdate/osupdate osupdate/offline
 	input/ch9329 input/ch9329_proto input/hid_setup kvmswitch/kvmswitch kvmswitch/xh_hk4401 kvmswitch/xh_hk4401_proto storage/download storage/go storage/unpack storage/userdisk system/serial_exchange system/serial_ports system/serial_terminal system/ssh_keys system/tls_x509 usb/gotext usb/host_sensors_core
 	video/edid_profiles"
-# The host runs osupdate_test.cpp against the SG2002 repository fixtures.
-flags=(-std=c++23 -DNKOS_TEST_RISCV64 -O1 -pthread -ffunction-sections -fdata-sections -I"$src" -I"$b/glaze/include" -I"$b/inc"
-	-I"$b/lws/include" -I"$b/unpack/include" -I"$tests" -I"$tests/../../soc/sg2002/support/additional/kvm/include")
+# The chip of the tests has no hardware; the parts of the others only have to answer everything (src/device/soc.hpp).
+soc=$tests/../../soc
+flags=(-std=c++23 -O1 -pthread -ffunction-sections -fdata-sections -I"$src" -I"$b/glaze/include" -I"$b/inc"
+	-I"$b/lws/include" -I"$b/unpack/include" -I"$tests" -I"$soc/sg2002/support/additional/kvm/include")
+for chip in "$soc"/*/server; do
+	g++ "${flags[@]}" -I"$chip" -Wall -Wextra -Werror -fsyntax-only "$chip/chip.cpp"
+done
+flags+=(-I"$soc/virtual/server")
 export b src
 printf '%s\n' $units | xargs -P "$(nproc)" -I{} sh -c 'o="$b/obj/$(echo {} | tr / _).o"; g++ "$@" -c "$src/{}.cpp" -o "$o"' _ "${flags[@]}"
 rm -f "$b/libserver.a" && ar rcs "$b/libserver.a" "$b"/obj/*.o

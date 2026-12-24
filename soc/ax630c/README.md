@@ -11,8 +11,9 @@ from Sipeed's SDK, and a full eMMC image replaces the stock system.
 | Path | Contents |
 |---|---|
 | `kernel/` | Patches for the [pinned Linux kernel](../../platform/sources.lock) (applied after `platform/kernel/`) and the kernel `config` |
-| `bringup/` | The bring-up `/init`, its DHCP script and `initramfs.sh`, which stages the initramfs |
-| `rootfs/` | The services and settings of the root file system image, and `nkos-boot-ok.c` |
+| `bringup/` | The bring-up `/init`, its DHCP script, `nkos-migrate`, which finishes a [migration from stock](migration.md), and `initramfs.sh`, which stages the initramfs |
+| `rootfs/` | The services and settings of the package `nanokvm-base`, `nkos-boot-ok.c`, and `nkos-slots`, which installs a new kernel |
+| `packages/`, `packages.list` | The recipes of the APK packages that differ from the shared ones, and the files in the packages |
 | `uboot/` | Patches for U-Boot v2026.10, the board's defconfig among them |
 | `boot/` | Patches for the boot stages (TF-A) |
 | `components.toml` | The [components](../../platform/README.md#components) of the firmware: what each is made of, and so what a change rebuilds |
@@ -21,14 +22,16 @@ from Sipeed's SDK, and a full eMMC image replaces the stock system.
 | `tools/axp.py` | Packs and checks the AXDL bundle (`.axp`) |
 | `build-kernel.sh` | Builds the kernel, the dtb and both boot images |
 | `build-uboot.sh` | Builds U-Boot and its `uboot` partition image |
-| `build-rootfs.sh` | Builds the root file system image |
+| `build-packages.sh` | Builds the APK packages, which also [update](update.md) an installed system |
+| `build-rootfs.sh` | Builds the root file system image from them |
 | `build-server.sh` | Builds NanoKVM-Server, the libraries linked into it and the printer's helpers for aarch64 |
-| `build-sysroot.sh`, `build-sdk.sh`, `build-zlib.sh`, `build-openssl.sh`, `build-native.sh`, `build-npu.sh`, `build-audio.sh`, `build-display.sh`, `build-tools.sh`, `models/build.sh` | Build the other components of the root file system |
+| `build-sysroot.sh`, `build-sdk.sh`, `build-zlib.sh`, `build-openssl.sh`, `build-native.sh`, `build-npu.sh`, `build-audio.sh`, `build-display.sh`, `build-tools.sh`, `build-rustdesk.sh`, `models/build.sh` | Build the other components of the packages |
 | `build-boot.sh` | Builds the first-stage loader, its DDR-init partition and TF-A |
 | `build-fdl.sh` | Builds the two download agents of the boot ROM's USB download mode |
 | `build-image.sh` | Assembles the full eMMC image and, with the agents, the AXDL bundle |
-| `build-release.sh` | Builds the boot chain, kernel, server, root filesystem and slot B installer for the [Release workflow](../../docs/RELEASE-NAMING.md) |
+| `build-release.sh` | Builds the boot chain, kernel, server, packages, root filesystem, slot B installer and stock migration package for the [Release workflow](../../docs/RELEASE-NAMING.md) |
 | `build-slot-b.sh` | Builds the [first-install package](slot-b.md) for the factory system in A |
+| `build-migration.sh` | Builds the [package that replaces the factory system](migration.md) |
 
 ## Kernel
 
@@ -38,10 +41,11 @@ pin controller, GPIO, watchdog, Ethernet (stmmac) and USB (DWC3) glue, the
 eMMC controller integration, PWM, I2S, the panel and the HDMI receiver's
 management driver, the device tree and the bring-up `/init`. They are
 GPL-2.0. Patches 0001-0013 and 0015 are their files unchanged and keep their
-author. The `/init` in `bringup/` is theirs with three changes: it sets the
+author. The `/init` in `bringup/` is theirs with four changes: it sets the
 stock root partition read-only (`BLKROSET`) before mounting it, it takes
-root's `authorized_keys` from it for the SSH login, and it boots the root
-file system image when one boot of it is armed (see Root file system).
+root's `authorized_keys` from it for the SSH login, it boots the root
+file system image when one boot of it is armed (see Root file system), and
+it finishes a [migration from the stock system](migration.md).
 
 On top of them:
 
@@ -379,7 +383,7 @@ of the image. The bring-up `/init` then:
 OpenRC seeds the persistent `/root/.ssh` directory from the image's
 stock key copy on the first boot. From then on, NanoKVM OS uses
 `/nkos/state/root-ssh` on the stock partition for its SSH keys. Keys
-added or removed in NanoKVM OS survive reboots and image updates. The
+added or removed in NanoKVM OS survive reboots and a new image. The
 SSH authentication mode is restored before the listener starts.
 
 Without the file `/init` goes on with the bring-up. If any of steps 2-4
@@ -447,15 +451,13 @@ supplies the feature selection. I use `getauxval` on musl for AArch64
 feature detection. The build compares versioned symbols in libcrypto
 and libssl with the Alpine libraries. I keep Alpine's TLS configuration
 and install the shared libraries, engines and legacy provider in the
-local `nanokvm-openssl` package. The separate FIPS package is absent.
-If Alpine ships a different version or package revision, the image build
-stops so I can review the changes before replacing either library.
+`nanokvm-openssl3` package. The separate FIPS package is absent.
 
 I build the pinned zlib-ng in compatibility mode for the server and the
 IPP helpers. Both cores support the NEON and CRC32 paths. The build omits
 DotProd and PMULL/EOR3 and checks the exported functions against Alpine
-zlib. The root filesystem installs the same shared library as a local
-`nanokvm-zlib` package with its license. The compressed size can differ
+zlib. The package `nanokvm-zlib` has the same shared library with its
+license. The compressed size can differ
 from Alpine zlib at the same compression level.
 
 The software JPEG decoder requires libjpeg-turbo's NEON routines on
@@ -744,6 +746,14 @@ address prefix comes from a hash of eth0's MAC address where the SG2002
 hashes the chip UID. The image also carries `nkos-torrent`, the server's
 BitTorrent helper for disk images.
 
+The image has the packages of the SG2002: `build-rootfs.sh` installs
+`nanokvm-release`, which brings the other `nanokvm-*` packages, and the
+network services beside it. OpenSSL with its command and zlib-ng are built
+here for these cores. `build-rustdesk.sh` builds RustDesk from
+`addons/rustdesk`. The agents for the managed computer come from the SG2002's
+published package. LLDP, SNMP, UPS, OpenVPN and RustDesk stay off until you
+turn them on.
+
 The device's settings outlive an image install: `nkos-state`, first in the
 boot runlevel, keeps them in `/media/stock/nkos/state` (mode 0700) on the
 stock system's partition. The directories the server and the scripts write
@@ -759,6 +769,9 @@ before a clean shutdown. As the SG2002's `board-config` does,
 the stock system's (`/init` installs them). When the state directory cannot
 be used the device starts with the image's settings; removing it (`/nkos/state`
 on the stock system) starts over from them.
+
+Packages added with `apk` live in the image: a [package update](update.md)
+keeps them, a new image does not have them.
 
 IPv6 follows the network settings as on the SG2002: `ethernet` and `wifi`
 run `ipv6` for the interface they bring up, which turns IPv6 on or off
@@ -872,10 +885,29 @@ address, as usb-gadget does.
 starts D-Bus) unless the server's mDNS setting is off
 (`/etc/kvm/mdns_disabled`); the server publishes its web UI there.
 
-`nkos-data` mounts the stock system's `/data` directory (on its root
-partition, 28 GiB) at `/data` with `nosuid`, `nodev` and `noexec`, as the
-SG2002 system mounts its exFAT partition: the server keeps disk images, the
-user disk and files there, and both systems see the same images.
+`nkos-data` mounts `/data`, where the server keeps disk images, the user disk
+and files, with `nosuid`, `nodev` and `noexec`. Beside a stock system it is the
+stock `/data` directory (on its root partition), so both systems see the same
+images. Without one (the full image or a migration) it has a partition:
+
+| Partition | 16 GB eMMC | 32 GB and larger |
+| --- | --- | --- |
+| 1 to 16: boot images, both slots | 278 MiB | 278 MiB |
+| 17, ext4: the system and its settings | 2 GiB | 4 GiB |
+| 18, exFAT as on the SG2002: `/data` | the rest | the rest |
+
+The command line of the kernel keeps the stock table, where partition 17 runs
+to the end. `nkos-data` splits it in the running kernel on every boot, so one
+image fits every eMMC. The first boot also formats partition 18 and grows the
+system: the root file system gets the size of partition 17 less 512 MiB.
+
+`/nkos/data-state` on partition 17 decides about the format. A new image says
+`new` there: the first boot formats partition 18, unless it has an exFAT volume
+of an earlier installation, which stays. After that it says `ready`. Without
+this file, for example with a restored partition 17, nothing is formatted. A
+partition that does not mount leaves `/data` empty and read-only. To format it
+after all, and lose its files, run
+`echo formatting > /media/stock/nkos/data-state` and restart.
 
 The Pro has no chip UID the system can read. Its factory record is eth0's
 MAC address, in the stock `/etc/network/interfaces`, which the boot assigns
@@ -1010,7 +1042,9 @@ stock U-Boot shows the eMMC to the computer as a disk, and Etcher, Rufus or
 `dd` writes `nanokvm-pro-emmc.img.xz` to it. That mode belongs to the stock
 U-Boot, so it is gone once the image is written. The way back is the boot
 ROM's download mode with an AXDL bundle (below): Sipeed's `.axp` returns the
-stock system, and `nanokvm-pro.axp` writes this one again.
+stock system, and `nanokvm-pro.axp` writes this one again. The
+[migration package](migration.md) writes the same system, except the two
+first stages, from a running stock system.
 
 I build the early stages with nanokvm-llvm and `-mtune=ax630c` too.
 
@@ -1056,7 +1090,8 @@ development key signs every image; the boot ROM checks no key on the Pro.
 
 The root partition is a carrier: an ext4 file system with
 `/nkos/rootfs.img`, the empty `/nkos/carrier` and `/nkos/boot-once`, and
-`/data`. With `/nkos/carrier` the bring-up `/init` boots the image on every
+`/nkos/data-state`.
+With `/nkos/carrier` the bring-up `/init` boots the image on every
 boot, armed or not, because there is no stock system to return to. It also
 keeps the image's own login. The initial root password is `root`.
 `nkos-state` persists `/etc/shadow` and `nkos-ssh-state` binds the persistent
@@ -1064,8 +1099,7 @@ SSH directory over `/root/.ssh`. eth0 gets a locally administered address derive
 chip UID, which the first-stage loader leaves in on-chip RAM. The factory
 address lives on the stock root partition, which the image replaces, so the
 DHCP lease is not the stock system's. On the first boot `nkos-data` grows
-the file system to the end of the eMMC. An update writes a new image to
-`/media/stock/nkos`, as on the stock partition.
+the file systems and makes the partition for `/data`.
 
 ### AXDL bundle
 

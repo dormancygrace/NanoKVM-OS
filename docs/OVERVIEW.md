@@ -38,7 +38,7 @@ The settings have seven groups:
 - **Computer**: Video, Sound, Keyboard and mouse, USB, Power, KVM switch,
   Computer sensors;
 - **Network**: General, Wi-Fi, Ethernet, Bluetooth, Firewall, VPN;
-- **Remote access**: Redfish and IPMI, RustDesk, RTSP, WebRTC;
+- **Remote access**: Redfish and IPMI, RustDesk, RTSP, VNC, WebRTC;
 - **Monitoring and tasks**: UPS, SNMP, LLDP, Notifications, Scheduled tasks;
 - **System**: Device, Users and security, Date and time, Updates and
   packages, Backup and reset, Diagnostics;
@@ -47,14 +47,15 @@ The settings have seven groups:
 
 A row that holds several pages shows them as tabs above the page: Video
 (General, Watermark), USB (Mode, Identity), KVM switch (Connection, Channels),
-Users and security, Updates and packages, Diagnostics (Diagnostics, Event
-log). Each tab keeps its own address, and the addresses of pages that moved
+Users and security (Users, LDAP and OpenID Connect, Security), Updates and
+packages, Diagnostics (Diagnostics, Event log). Each tab keeps its own address, and the addresses of pages that moved
 between groups did not change.
 
 **Sound** has the HDMI audio switch (where the device's receiver captures
 audio) and says whether the USB sound card is on. **Keyboard and mouse** has what carries the input to the computer (the USB
 gadget, or a CH9329 on a serial port), the system the computer runs and the
-mouse jiggler. **Power** has the ATX connection to the computer. **System >
+mouse jiggler, with how long it waits after the last input and the days and
+hours it works in. **Power** has the ATX connection to the computer. **System >
 Device** has the device's own screen (an OLED with its layout, or an LCD with
 its touch panel and knob, whichever the device reports), its performance and
 memory, and its own restart and shutdown.

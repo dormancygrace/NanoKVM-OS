@@ -196,7 +196,11 @@ add_executable(NanoKVM-Server
   src/api/multipart.cpp
   src/api/request.cpp
   src/auth/brute_force.cpp
+  src/auth/external.cpp
+  src/auth/external_routes.cpp
   src/auth/jwt.cpp
+  src/auth/ldap.cpp
+  src/auth/oidc.cpp
   src/auth/password.cpp
   src/auth/routes.cpp
   src/auth/session.cpp
@@ -227,6 +231,7 @@ add_executable(NanoKVM-Server
   src/input/hid_setup.cpp
   src/input/hid_setup_routes.cpp
   src/input/jiggler.cpp
+  src/input/jiggler_schedule.cpp
   src/input/keyboard_routes.cpp
   src/input/code_input.cpp
   src/input/media_keys.cpp
@@ -283,6 +288,7 @@ add_executable(NanoKVM-Server
   src/osupdate/offline.cpp
   src/osupdate/notice.cpp
   src/osupdate/osupdate.cpp
+  src/osupdate/trial.cpp
   src/osupdate/routes.cpp
   src/osupdate/offline_upload.cpp
   src/extensions/acme.cpp
@@ -366,6 +372,9 @@ add_executable(NanoKVM-Server
   src/video/screen_watch.cpp
   src/video/screen_watch_core.cpp
   src/video/videogate.cpp
+  src/vnc/rfb.cpp
+  src/vnc/viewer.cpp
+  src/vnc/vnc.cpp
   src/standby/core.cpp
   src/standby/standby.cpp
   src/bmc/config.cpp
@@ -463,7 +472,7 @@ target_link_libraries(NanoKVM-Server PRIVATE
 # The apk commit hooks' helper: applies a package transaction to the running services. On its own, without the
 # server's libraries (it runs from apk while those may be replaced).
 add_executable(nkos-apply-updates tools/nkos-apply-updates.cpp)
-target_include_directories(nkos-apply-updates PRIVATE src ${GLAZE_ROOT}/include)
+target_include_directories(nkos-apply-updates PRIVATE src ${CHIP_DIR} ${GLAZE_ROOT}/include)
 target_compile_options(nkos-apply-updates PRIVATE -Wall -Wextra -Wno-missing-field-initializers)
 target_link_options(nkos-apply-updates PRIVATE ${nk_runtime_flags})
 
@@ -491,13 +500,14 @@ add_executable(nkos-update
   src/osupdate/offline.cpp
   src/osupdate/notice.cpp
   src/osupdate/osupdate.cpp
+  src/osupdate/trial.cpp
   src/osupdate/software.cpp
   src/recovery/archive.cpp
   src/recovery/engine.cpp
   src/recovery/filesystem.cpp
   src/recovery/yaml_edit.cpp
 )
-target_include_directories(nkos-update PRIVATE src ${GLAZE_ROOT}/include ${CMAKE_BINARY_DIR}/third_party ${OPENSSL_ROOT}/include)
+target_include_directories(nkos-update PRIVATE src ${CHIP_DIR} ${GLAZE_ROOT}/include ${CMAKE_BINARY_DIR}/third_party ${OPENSSL_ROOT}/include)
 target_compile_options(nkos-update PRIVATE -Wall -Wextra -Wno-missing-field-initializers)
 target_link_options(nkos-update PRIVATE ${nk_runtime_flags})
 target_link_libraries(nkos-update PRIVATE ${OPENSSL_ROOT}/libcrypto.so pthread)

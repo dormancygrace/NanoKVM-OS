@@ -22,7 +22,7 @@ The result, below OUTPUT:
                          packages.json (the version and content of each package),
                          addons.json (the pins of the BASE add-on packages)
   legacy/, stable/       the active 4.x and 5.x repositories
-  addons/vX.Y/riscv64/   the add-on APKs and addons.json (their pins); devices
+  addons/riscv64/        the add-on APKs and addons.json (their pins); devices
                          read it from /etc/apk/repositories.d/nanokvm-addons.list
   keys/                  the public release keys (firmware/alpine/keys)
   index.html             the repository lines
@@ -54,7 +54,6 @@ INDEXES = ('APKINDEX.tar.gz', 'Packages.adb')
 MARKER = '.nanokvm-apk-repository'
 MARKER_CONTENT = 'NanoKVM APK repository assembler v1\n'
 PAGES_URL = 'https://dormancygrace.github.io/NanoKVM-OS'
-ADDON_DIR = 'addons'
 
 
 RETRY_DELAYS = (5, 10, 20, 30, 60)
@@ -273,7 +272,7 @@ def image_badge(output, published, include_beta=False):
 ''')
 
 
-def assemble(output, published, keep, branch, keys, fetch=fetch, channel='stable', base=None, prefix=None, addon_branch=None, arch='riscv64'):
+def assemble(output, published, keep, branch, keys, fetch=fetch, channel='stable', base=None, prefix=None, addon_feed='addons/riscv64', arch='riscv64'):
     """base: the pins of the add-on repository's packages that nanokvm-release
     depends on (addon_packages.BASE), which the OS index offers too."""
     published = [r for r in published if channel == 'beta' or not is_beta(r)]
@@ -330,7 +329,7 @@ def assemble(output, published, keep, branch, keys, fetch=fetch, channel='stable
     prefix = ('beta' if channel == 'beta' else '') if prefix is None else prefix
     prefix = prefix + '/' if prefix else ''
     line = f'{PAGES_URL}/{prefix}alpine/v{branch}/{arch}/Packages.adb'
-    addon_line = addon_repository(addon_branch or branch, arch)
+    addon_line = f'{PAGES_URL}/{addon_feed}/Packages.adb'
     (output / 'index.html').write_text(f'''<!doctype html>
 <meta charset="utf-8">
 <title>NanoKVM OS packages</title>
@@ -348,15 +347,11 @@ in <code>/etc/apk/repositories.d/nanokvm-addons.list</code> (the <code>nanokvm-b
     return newest['tag_name'], sorted(wanted)
 
 
-def addon_repository(branch, arch='riscv64'):
-    return f'{PAGES_URL}/{ADDON_DIR}/v{branch}/{arch}/Packages.adb'
-
-
-def assemble_addons(output, branch, independent, fetch=fetch, arch='riscv64'):
-    """The add-on repository below OUTPUT, an assembled site: the APKs of the
+def assemble_addons(output, feed, independent, fetch=fetch):
+    """The add-on repository FEED below OUTPUT, an assembled site: the APKs of the
     independent add-on releases, checked against their pins, which addons.json
     keeps for the package check. Its index is made and signed as the OS ones."""
-    repo = Path(output) / ADDON_DIR / ('v' + branch) / addon_packages.architecture(arch)
+    repo = Path(output) / feed
     if repo.exists():
         raise ValueError(f'{repo} exists: assemble the OS repository first')
     repo.mkdir(parents=True)

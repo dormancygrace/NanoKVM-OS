@@ -1,0 +1,16 @@
+#!/sbin/openrc-run
+# Finish an update after the restart, or undo it (nkos-slots). It watches a
+# new system for some minutes, so it runs beside the rest of the boot.
+
+description="NanoKVM OS update after a restart"
+
+depend() {
+    need localmount
+    after nkos-watchdog nkos-server
+}
+
+start() {
+    ebegin "Checking for an update to finish"
+    /usr/sbin/nkos-slots boot 2>&1 | logger -t nkos-slots &
+    eend 0
+}

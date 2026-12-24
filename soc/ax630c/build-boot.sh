@@ -45,6 +45,8 @@ outputs=(spl.img ddrinit.img atf.img optee.img)
 rm -f "${outputs[@]/#/$out/}" "$out/SHA256SUMS"
 
 source "$here/functions.sh"
+# OP-TEE writes its build time into the version string.
+export SOURCE_DATE_EPOCH=${uboot_epoch:?}
 fetch ax620e-sdk tf-a optee-os
 
 # The same compiler as the system.

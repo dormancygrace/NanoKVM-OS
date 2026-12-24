@@ -54,7 +54,7 @@ function savedDraft(
     height: status.height,
     fps: status.fps,
     transport,
-    codec: shownEncoderCodec(status.codec, h265),
+    codec: shownEncoderCodec(status.codec, h265, transport === 'direct'),
     bitRate: status.bitRateAuto ? BITRATE_AUTO : status.bitRate,
     quality: status.quality,
     mjpegChroma: status.mjpegChroma === 422 ? 422 : 420,

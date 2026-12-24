@@ -167,6 +167,8 @@ jobs:
         run: python3 scripts/check-upstream.py --inventory > /dev/null
       - name: Shared code names no chip
         run: python3 scripts/check-chip-names.py
+      - name: The Pro formats its data partition only on a new installation
+        run: sh soc/ax630c/tests/test-data.sh
       - name: Python syntax
         run: git ls-files -z '*.py' | xargs -0 python3 -m py_compile
       - name: Generated OLED font is up to date

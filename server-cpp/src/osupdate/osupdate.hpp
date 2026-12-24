@@ -82,6 +82,24 @@ Error prepare_offline_upload(const UpdateLock &lock);
 void discard_offline_upload(const UpdateLock &lock);
 Error start_offline(const UpdateLock &lock);
 
+// ---- Updates on trial (trial.cpp) ----
+
+struct TrialStatus {
+	bool enabled = true;
+	std::string unavailable;     // why updates cannot run on trial here: unsupported, watchdog, space
+	// none, applying (packages are being installed), waiting (for an administrator to keep it), keeping, undoing
+	std::string state = "none";
+	std::int64_t remaining = 0;  // waiting: seconds until the update is undone
+	std::string last, last_id;   // the last trial: kept or undone
+	bool boot_files_failed = false;  // kept, but its kernel or bootloader is not on the boot partition
+};
+TrialStatus get_trial();
+TrialStatus trial_progress(const std::string &root, const std::string &boot_id, std::int64_t uptime);
+std::string to_json(const TrialStatus &s);
+Error set_trial_enabled(bool enabled);
+// Keeps or undoes the waiting update; the result shows in the status.
+Error end_trial(bool keep);
+
 // ---- Versions and apk output ----
 
 int compare_apk_versions(const std::string &a, const std::string &b);
@@ -99,6 +117,11 @@ std::string pending_upgrades(const std::string &listing, const std::map<std::str
 std::string bounded_upgrades(const std::string &plan, const std::vector<std::string> &bounded);
 std::vector<std::string> other_install_changes(const std::string &simulation, const std::vector<std::string> &names);
 std::vector<std::string> installed_changes(const std::string &simulation, const std::vector<std::string> &reinstall);
+// Whether apk worked a simulation out. It also exits with an error for packages that were broken before, and counts
+// them in its last line ("2 errors; 49 MiB in 53 packages"); broken is how many the installed database records.
+bool simulation_complete(bool ok, const std::string &output, std::size_t broken);
+// Whether every change that a simulation listed is in the installed packages. No change proves nothing: false.
+bool changes_installed(const std::string &simulation, const std::map<std::string, std::string> &installed);
 std::map<std::string, std::string> parse_installed_db(const std::string &data);
 // KeptByRemoval: the packages of names that an `apk del --simulate` does not purge (apk exits 0 and keeps a package
 // that another selected package still needs, after taking it out of the world).

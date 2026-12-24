@@ -78,6 +78,7 @@ export const builtinMenu = [
   { id: 'services-bmc', order: 10, icon: 'server', title: { key: 'settings.bmc.title' } },
   { id: 'services-rustdesk', order: 20, icon: 'rustdesk', title: { text: 'RustDesk' } },
   { id: 'services-rtsp', order: 30, icon: 'cast', title: { text: 'RTSP' } },
+  { id: 'services-vnc', order: 35, icon: 'cast', title: { text: 'VNC' } },
   { id: 'network-webrtc', order: 40, icon: 'radio-tower', title: { text: 'WebRTC' } },
 
   // What watches the device and its surroundings, and what acts by itself.
@@ -112,6 +113,7 @@ export const builtinMenu = [
   { id: 'system-general', order: 10, icon: 'settings', title: { key: 'settings.system.device' } },
   { id: 'system-access', order: 20, icon: 'user', title: { key: 'settings.system.access' } },
   { id: 'system-users', order: 10, title: { key: 'settings.account.title' } },
+  { id: 'system-sign-in', order: 15, title: { text: 'LDAP, OpenID Connect' } },
   { id: 'system-security', order: 20, title: { key: 'settings.security.title' } },
   { id: 'system-date-time', order: 30, icon: 'clock', title: { key: 'dateTime.title' } },
   { id: 'system-upkeep', order: 40, icon: 'package', title: { key: 'settings.system.upkeep' } },

@@ -1,5 +1,13 @@
 #!/bin/bash
 # Sourced by build.sh for the APKs, root filesystem, SD image and release archives.
+# NKOS_SOC=ax630c: the payloads and packages steps for the Pro, whose image
+# soc/ax630c/build-rootfs.sh makes.
+soc=${NKOS_SOC:-sg2002}
+case $soc in
+    sg2002) apk_arch=riscv64 alpine_root=alpine elf_machine=f3 ;;
+    ax630c) apk_arch=aarch64 alpine_root=alpine-aarch64 elf_machine=b7 ;;
+    *) echo "Unknown chip $soc" >&2; exit 2 ;;
+esac
 
 package_step() {
     local version profile=stock
@@ -22,7 +30,7 @@ ec_public() { echo "${1%.key}.pub"; }
 # Assemble the package payloads from packages.list and the SoC's list.
 payloads() {
     local p=$out/payloads gen pkg type path mode src dest file twice
-    local lists=("$here/packages.list" "$repo/soc/sg2002/packages.list")
+    local lists=("$here/packages.list" "$repo/soc/$soc/packages.list")
     # A payload path belongs to one list only.
     twice=$(awk '!/^#/ && NF { print $1 $3 }' "${lists[@]}" | sort | uniq -d)
     [ -z "$twice" ] || { echo "packages.list: listed twice: $twice" >&2; exit 1; }
@@ -71,6 +79,8 @@ payloads() {
             *) echo "packages.list: unknown type $type" >&2; exit 1 ;;
         esac
     done < <(cat "${lists[@]}")
+    # A package that follows a version of its own (scripts/package-versions.py).
+    for file in "$img"/*.version; do [ ! -f "$file" ] || cp "$file" "$p/"; done
     # The files of each application payload, for support requests.
     for component in app web; do
         "$host/python3" - "$p/$component/kvmapp" <<'PY'
@@ -143,13 +153,14 @@ in_userns() (
 
 # The build host's qemu-user (Ubuntu 26.04: static binaries). The binfmt entry
 # below opens it at registration, so it runs inside the chroots too.
-qemu=/usr/bin/qemu-riscv64
+qemu=/usr/bin/qemu-$apk_arch
 # Our userspace code uses the C906's T-Head extensions (cpu-profile.json), which
 # qemu's default RISC-V CPU lacks, and the chroot steps run some of it: zlib-ng
 # as libz.so.1 in apk and kmod. qemu has no XTheadVector, which nothing loaded
 # there uses. (-cpu thead-c906 would warn on every program about zfa.)
 qemu_cpu=rv64,xtheadba=true,xtheadbb=true,xtheadbs=true,xtheadcmo=true,xtheadcondmov=true,xtheadfmemidx=true
 qemu_cpu=$qemu_cpu,xtheadmac=true,xtheadmemidx=true,xtheadmempair=true,xtheadsync=true
+[ "$soc" = sg2002 ] || qemu_cpu=max
 
 register_qemu() {
     local bfm
@@ -162,7 +173,7 @@ register_qemu() {
     bfm=$(mktemp -d)
     mount -t binfmt_misc binfmt_misc "$bfm"
     # F: the kernel opens qemu now, so it need not exist inside the chroot.
-    printf '%s%s:F' ':nkos-riscv64:M::\x7fELF\x02\x01\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00\x02\x00\xf3\x00:\xff\xff\xff\xff\xff\xff\xff\x00\xff\xff\xff\xff\xff\xff\xff\xff\xfe\xff\xff\xff:' \
+    printf '%s%s:F' ":nkos-$apk_arch:M::"'\x7fELF\x02\x01\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00\x02\x00\x'"$elf_machine"'\x00:\xff\xff\xff\xff\xff\xff\xff\x00\xff\xff\xff\xff\xff\xff\xff\xff\xfe\xff\xff\xff:' \
         "$qemu" > "$bfm/register"
 }
 
@@ -171,7 +182,7 @@ alpine_tree() {
     rm -rf "$1"
     mkdir -p "$1"
     local url
-    read -r _ url _ <<< "$(lock alpine)"
+    read -r _ url _ <<< "$(lock "$alpine_root")"
     tar --numeric-owner -xzf "$dl/${url##*/}" -C "$1"
 }
 
@@ -284,7 +295,7 @@ previous_file() {
 # the packages.json of the previous release. Without it, or before the first
 # release with packages.json, build every package.
 package_versions() {
-    local v=$b/build/versions apkver dir=$b/build/repo/stock/recipes/riscv64 file sum source feed baseline peer_feed= primary_manifest peer_manifest resolved_previous= previous=()
+    local v=$b/build/versions apkver dir=$b/build/repo/stock/recipes/$apk_arch file sum source feed baseline peer_feed= primary_manifest peer_manifest resolved_previous= previous=()
     apkver=${NANOKVM_APK_VERSION:-$(sed -n 's/^NANOKVM_APK_VERSION=//p' "$repo/firmware/alpine/release.env")}
     mkdir -p "$v"
     if [ -n "${NANOKVM_PREVIOUS:-}" ] && previous_file packages.json "$v/previous.json"; then
@@ -312,7 +323,7 @@ package_versions() {
         previous+=(--previous "$primary_manifest")
     fi
     "$host/python3" "$repo/scripts/package-versions.py" select --payloads "$b/build/payloads" \
-        --recipes "$repo/firmware/alpine/packages" --version "$apkver" "${previous[@]}" --output "$v"
+        --recipes "$b/build/src/firmware/alpine/packages" --chip "$soc" --version "$apkver" "${previous[@]}" --output "$v"
     [ "${#previous[@]}" -gt 0 ] || return 0
     mkdir -p "$dir"
     "$host/python3" "$repo/scripts/package-versions.py" reused --versions "$v/versions.json" "${previous[@]}" > "$v/reused"
@@ -324,7 +335,7 @@ package_versions() {
     done < "$v/reused"
 }
 
-# Build the OS packages with abuild in an Alpine riscv64 tree.
+# Build the OS packages with abuild in an Alpine tree of the chip.
 packages() (
     local b=$out/apk-builder
     register_qemu
@@ -339,6 +350,8 @@ packages() (
     mkdir -p "$b/build/src/scripts" "$b/build/src/firmware/alpine" "$b/root/.abuild"
     cp "$repo/scripts/build-alpine-packages.sh" "$repo/scripts/check-ec-key.sh" "$b/build/src/scripts/"
     cp -r "$repo/firmware/alpine/packages" "$repo/firmware/alpine/release.env" "$b/build/src/firmware/alpine/"
+    # A chip's own recipes, and its files over the shared ones.
+    [ ! -d "$repo/soc/$soc/packages" ] || cp -r "$repo/soc/$soc/packages" "$b/build/src/firmware/alpine/"
     cp -a "$out/payloads" "$b/build/payloads"
     # A test image trusts the test keys too; nanokvm-keys owns them there.
     if [ -n "$devkey" ]; then
@@ -357,29 +370,29 @@ packages() (
     in_chroot "$b" /usr/bin/env -i HOME=/root PATH=/usr/sbin:/usr/bin:/sbin:/bin \
         PACKAGER_PRIVKEY=/root/.abuild/release.key PACKAGER_PUBKEY="/root/.abuild/$(basename "$ecpub")" \
         SOURCE_DATE_EPOCH="$(git -C "$repo" log -1 --format=%ct)" PAYLOAD_ROOT=/build/payloads \
-        REPODEST=/build/repo SRCDEST=/build/distfiles ABUILD_FLAGS='-F -d' PKGVERSIONS=/build/versions/versions.txt \
+        NKOS_SOC="$soc" REPODEST=/build/repo SRCDEST=/build/distfiles ABUILD_FLAGS='-F -d' PKGVERSIONS=/build/versions/versions.txt \
         /bin/sh /build/src/scripts/build-alpine-packages.sh stock
     # The release holds only the packages built here or reused from earlier
     # releases. Packages published on their own, including those nanokvm-release
     # depends on, are in the add-on repository on Pages.
-    in_chroot "$b" /bin/sh -c 'cd /build/repo/stock/recipes/riscv64 && /sbin/apk verify ./*.apk'
+    in_chroot "$b" /bin/sh -c 'cd /build/repo/stock/recipes/'"$apk_arch"' && /sbin/apk verify ./*.apk'
     # Every package signature was verified before signing the new ECDSA index.
-    in_chroot "$b" /bin/sh -c 'cd /build/repo/stock/recipes/riscv64 &&
+    in_chroot "$b" /bin/sh -c 'cd "/build/repo/stock/recipes/$2" &&
         /sbin/apk --sign-key /root/.abuild/release.key --allow-untrusted mkndx \
-            --description "$1" --output Packages.adb ./*.apk' sh "NanoKVM OS $version"
+            --description "$1" --output Packages.adb ./*.apk' sh "NanoKVM OS $version" "$apk_arch"
     rm -f "$b/root/.abuild/release.key"
     # Neither the RSA key nor Alpine keys can satisfy these checks.
     rm -rf "$b/build/verify"
     mkdir -p "$b/build/verify/ec"
     install -m 0644 "$ecpub" "$b/build/verify/ec/"
     in_chroot "$b" /sbin/apk --keys-dir /build/verify/ec verify \
-        /build/repo/stock/recipes/riscv64/APKINDEX.tar.gz /build/repo/stock/recipes/riscv64/Packages.adb
+        "/build/repo/stock/recipes/$apk_arch/APKINDEX.tar.gz" "/build/repo/stock/recipes/$apk_arch/Packages.adb"
     rm -rf "${rel:?}/apk"
     mkdir -p "$rel/apk"
     cp -a "$b/build/repo/stock/." "$rel/apk/"
     cp "$ecpub" "$rel/apk/"
     "$host/python3" "$repo/scripts/package-versions.py" manifest \
-        --versions "$b/build/versions/versions.json" --repo "$rel/apk/recipes/riscv64"
+        --versions "$b/build/versions/versions.json" --repo "$rel/apk/recipes/$apk_arch"
 )
 
 # Alpine 3.25 root file system: the minirootfs with nanokvm-release from the

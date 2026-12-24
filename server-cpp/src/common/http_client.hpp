@@ -23,6 +23,8 @@ struct Request {
 	std::chrono::milliseconds timeout{std::chrono::seconds(30)};  // the whole transfer
 	std::chrono::milliseconds connect_timeout{std::chrono::seconds(15)};
 	bool follow_redirects = true;
+	// PEM certificates to trust instead of the system's bundle.
+	std::string ca;
 	// A Unix socket to connect to instead (the URL's host only names the request).
 	std::string unix_socket;
 	// Bytes of the response body kept in Response::body; more fails the request (too_large).

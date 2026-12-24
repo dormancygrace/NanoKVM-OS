@@ -1,7 +1,7 @@
 name: Release images
 
-# Build everything a release publishes: the packages, root file system and SD image of the SG2002 devices and the
-# installer of NanoKVM Pro. The Release workflow signs the result; a dry run, and a pull request that changes the
+# Build everything a release publishes: the packages, root file system and SD image of the SG2002 devices and, for
+# 5.x, the packages and installers of NanoKVM Pro. The Release workflow signs the result; a dry run, and a pull request that changes the
 # release process (release-build.yml), assemble it with local test keys and keep the assets as an artifact.
 # These jobs have no secrets.
 on:
@@ -19,6 +19,10 @@ on:
       stock_installer:
         type: boolean
         default: false
+      pro:
+        description: build the packages of NanoKVM Pro in a 5.x release
+        type: boolean
+        default: true
       pro_installer:
         type: boolean
         default: false
@@ -26,6 +30,9 @@ on:
         type: boolean
         default: false
       dry_run:
+        type: boolean
+        default: false
+      power_cuts:
         type: boolean
         default: false
     outputs:
@@ -37,6 +44,8 @@ on:
         value: ${{ jobs.version.outputs.apk_version }}
       image:
         value: ${{ jobs.version.outputs.image }}
+      pro:
+        value: ${{ jobs.version.outputs.pro }}
       pro_installer:
         value: ${{ jobs.version.outputs.pro_installer }}
       draft:
@@ -60,6 +69,7 @@ jobs:
       version: ${{ steps.version.outputs.version }}
       apk_version: ${{ steps.version.outputs.apk_version }}
       image: ${{ steps.version.outputs.image }}
+      pro: ${{ inputs.pro && startsWith(steps.version.outputs.version, 'v5.') }}
       pro_installer: ${{ env.BUILD_PRO_INSTALLER }}
       draft: ${{ steps.version.outputs.draft }}
       publish: ${{ steps.version.outputs.publish }}
@@ -167,11 +177,13 @@ jobs:
   pro:
     name: NanoKVM Pro
     needs: version
-    if: needs.version.outputs.skip != 'true' && inputs.pro_installer
+    if: needs.version.outputs.skip != 'true' && needs.version.outputs.pro == 'true'
     uses: ./.github/workflows/pro-installer.yml
     with:
       version: ${{ needs.version.outputs.version }}
       apk_version: ${{ needs.version.outputs.apk_version }}
+      channel: ${{ needs.version.outputs.channel }}
+      power_cuts: ${{ inputs.power_cuts }}
 
   build:
     name: Build
@@ -237,7 +249,7 @@ jobs:
   dry-run:
     name: Assemble with test keys
     needs: [version, pro, build]
-    # The Pro job is skipped when no installer is wanted.
+    # The Pro job is skipped for 4.x, and for a pull request that does not affect it.
     if: >-
       !cancelled() && needs.version.outputs.publish != 'true' && needs.build.result == 'success' &&
       (needs.pro.result == 'success' || needs.pro.result == 'skipped')
@@ -258,11 +270,14 @@ jobs:
           out: ${{ runner.temp }}/assembled
           keys: -d
           image: ${{ needs.version.outputs.image }}
+          pro: ${{ needs.version.outputs.pro }}
           pro_installer: ${{ needs.version.outputs.pro_installer }}
           offline: ${{ inputs.packages_only != true && !contains(needs.version.outputs.version, '-beta') }}
 
       - uses: actions/upload-artifact@v7
         with:
           name: release-test-keys
-          path: ${{ runner.temp }}/assembled/assets
+          path: |
+            ${{ runner.temp }}/assembled/assets
+            ${{ runner.temp }}/assembled/pro/assets
           retention-days: 7

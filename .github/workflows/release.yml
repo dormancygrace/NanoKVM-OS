@@ -11,7 +11,8 @@ name: Release
 # the run. It signs the packages that changed and both indexes, then
 # stages them as temporary Actions artifacts for Pages. Public OS releases
 # contain the offline update and checksums. SD image releases also include
-# the stock Sipeed migration package.
+# the stock Sipeed migration package. A 5.x release has the packages of the
+# NanoKVM Pro too, with the same version and in a directory of their own.
 # A patch release is published at once, which publishes its packages (apk-repository.yml); a minor release and a pushed tag
 # stay drafts for their notes.
 #
@@ -39,7 +40,7 @@ on:
         type: boolean
         default: false
       pro_installer:
-        description: 'Include the NanoKVM Pro beta installer for factory slot B (5.x)'
+        description: 'Include the NanoKVM Pro slot B installer and stock migration package (5.x)'
         type: boolean
         default: false
       packages_only:
@@ -125,6 +126,7 @@ jobs:
           out: ${{ env.OUT }}
           keys: -e ${{ runner.temp }}/keys/${{ env.EC_KEY_NAME }}.key
           image: ${{ needs.images.outputs.image }}
+          pro: ${{ needs.images.outputs.pro }}
           pro_installer: ${{ needs.images.outputs.pro_installer }}
           offline: ${{ inputs.packages_only != true && !contains(needs.images.outputs.version, '-beta') }}
 
@@ -141,6 +143,17 @@ jobs:
           args=()
           [ "$PACKAGES_ONLY" != true ] || args+=(--packages-only)
           python3 scripts/pages_store.py --stage "$OUT/assets/packages" --kind os --tag "$NANOKVM_VERSION" "${args[@]}"
+
+      - name: Stage signed packages of the NanoKVM Pro for Pages
+        id: candidate-pro
+        if: needs.images.outputs.pro == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PACKAGES_ONLY: ${{ inputs.packages_only }}
+        run: |
+          args=()
+          [ "$PACKAGES_ONLY" != true ] || args+=(--packages-only)
+          python3 scripts/pages_store.py --stage "$OUT/pro/assets/packages" --kind os --arch ax630c --tag "$NANOKVM_VERSION" "${args[@]}"
 
       # Prepare the complete public draft before freezing its matching package
       # candidate. A retry before candidate upload can repair a partial draft;
@@ -172,6 +185,13 @@ jobs:
         with:
           name: pages-candidate-os-${{ needs.images.outputs.version }}
           path: ${{ env.OUT }}/assets/packages
+          retention-days: 90
+
+      - uses: actions/upload-artifact@v7
+        if: steps.candidate-pro.outputs.upload == 'true'
+        with:
+          name: pages-candidate-os-ax630c-${{ needs.images.outputs.version }}
+          path: ${{ env.OUT }}/pro/assets/packages
           retention-days: 90
 
       - name: Release

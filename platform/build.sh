@@ -437,14 +437,14 @@ for step in "${steps[@]}"; do
             # OUTPUT is the boardbuild directory of soc/sg2002/llvm/build.
             [ -f "$out/.llvm-build" ] || { echo "$step: use the boardbuild directory of soc/sg2002/llvm/build as OUTPUT" >&2; exit 2; }
             if [ "$step" = hashes ]; then hashes; continue; fi
+            declare -F package_step >/dev/null || source "$here/package-steps.sh"
             case "$step" in
                 packages|rootfs|image)
                     [ -n "$devkey$laterkey" ] || { echo "Images require -d or -u" >&2; exit 2; }
-                    fetch alpine ;;
+                    fetch "$alpine_root" ;;
             esac
             host=/usr/bin
             bo=$out/host-tools
-            declare -F package_step >/dev/null || source "$here/package-steps.sh"
             package_step "$step" ;;
         *) echo "$step: the firmware is built by soc/sg2002/llvm/build (soc/sg2002/llvm/README.md)" >&2; exit 2 ;;
     esac

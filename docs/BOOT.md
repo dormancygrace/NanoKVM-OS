@@ -26,24 +26,28 @@ ordinary update. The kernel package rewrites `boot.sd`
 (`nanokvm-activate-kernel`). The new image is written as `boot.new`, read
 back from the card and renamed over `boot.sd`, so `boot.sd` is always there;
 the result is read back again.
+Both scripts sync the directory and then the file after a rename. FAT changes
+the entry of a replaced file only when the file itself is written back, up to
+half a minute later, and its old clusters are free by then.
 Before that, the image being replaced is copied to `boot.prev`, but only when
 it is known to be good: its hash, recorded in `boot.sd.sha256` when it was
 installed, matches the card (a `boot.sd` with no records is the image the
 device booted from). A damaged `boot.sd` therefore never replaces a good
 `boot.prev`, and a wrong installed image is replaced by a copy of
 `boot.prev`. A transaction that leaves the image unchanged writes nothing. `boot.prev`
-keeps the previous kernel, whose modules the update may have removed: booted
-from it, the system starts, but without the drivers that need them.
+keeps the previous kernel. An update on trial leaves its modules on the root;
+one installed directly removes them, and the system booted from `boot.prev`
+then starts without the drivers that need them.
 
 An update on trial (`firmware/alpine/safe-update`) runs on a root mounted
 with F2FS `checkpoint=disable`, which a reboot rolls back; `/boot` is not
 part of that. While `/run/nanokvm/defer-kernel-activation` exists on such a
 root, `nanokvm-activate-kernel` still checks the board profile, the kernel
 release and its modules, but writes nothing to `/boot`: it records the
-release in `/run/nanokvm/kernel-activation-deferred` and succeeds. A caller
-that sets the flag must run activation again after confirming the update and
-re-enabling checkpoints. The flag then has no effect, and successful activation
-clears the deferred record. `nkos-safe-update` does not set the flag yet.
+release in `/run/nanokvm/kernel-activation-deferred` and succeeds. `activate-bootloader` does the same.
+`nkos-safe-update` sets the flag, and runs both activations once the update is
+kept and committed. It also keeps the modules of the kernel the update
+replaces, for the trial itself and for `boot.prev`.
 
 ## Services and helpers
 

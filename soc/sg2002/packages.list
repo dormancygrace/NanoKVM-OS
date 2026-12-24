@@ -1,13 +1,32 @@
-# The SG2002 part of the core NanoKVM APK payloads: the files in soc/sg2002 and
-# the outputs built from SG2002-only sources (boot chain, kernel and modules,
-# media libraries, TPU, firmware, board tools). Same format as
-# platform/packages.list; build.sh reads that list first. A payload path is in
-# one list only.
+# The SG2002 part of the core NanoKVM APK payloads: the files in soc/sg2002, the
+# outputs built from SG2002-only sources (boot chain, kernel and modules, media
+# libraries, TPU, firmware, board tools), its services, and the packages the
+# other chips take from Alpine. Same format as platform/packages.list; build.sh
+# reads that list first. A payload path is in one list only.
 
-# nanokvm-bootloader: the SG2002 files (the rest is in platform/packages.list)
+# nanokvm-bootloader: fip.bin (FSBL, OpenSBI, U-Boot); its trigger
+# puts it on the boot partition (docs/BOOT.md)
+bootloader file /usr/libexec/nanokvm/activate-bootloader 0755 firmware/alpine/packages/nanokvm-bootloader/activate-bootloader
 bootloader file /usr/lib/nanokvm/bootloader/fip.bin  0644  @fip.bin
 bootloader tree /usr/lib/nanokvm/bootloader/oled 0644 @oled-logo
 bootloader tree /usr/share/licenses/nanokvm-bootloader 0644 @fip-licenses
+
+# nanokvm-musl: musl, the C library and dynamic linker, in place of Alpine's musl
+musl  file  /lib/ld-musl-riscv64.so.1                    0755  @tools/musl/ld-musl-riscv64.so.1
+musl  link  /lib/libc.musl-riscv64.so.1                  -     ld-musl-riscv64.so.1
+musl  file  /usr/share/licenses/nanokvm-musl/COPYRIGHT   0644  @tools/musl/COPYRIGHT
+
+# nanokvm-openssl3: how it was built (the rest is in platform/packages.list)
+openssl tree /usr/share/nanokvm/openssl 0644 @tools/openssl/usr/share/nanokvm/openssl
+
+# nanokvm-exfatprogs1: exFAT filesystem tools
+exfatprogs file /usr/sbin/mkfs.exfat                       0755  @tools/exfatprogs/mkfs.exfat
+exfatprogs file /usr/sbin/fsck.exfat                       0755  @tools/exfatprogs/fsck.exfat
+exfatprogs file /usr/sbin/tune.exfat                       0755  @tools/exfatprogs/tune.exfat
+exfatprogs file /usr/sbin/exfatlabel                       0755  @tools/exfatprogs/exfatlabel
+exfatprogs file /usr/sbin/dump.exfat                       0755  @tools/exfatprogs/dump.exfat
+exfatprogs file /usr/sbin/exfat2img                        0755  @tools/exfatprogs/exfat2img
+exfatprogs file /usr/share/licenses/nanokvm-exfatprogs1/COPYING 0644 @tools/exfatprogs/COPYING
 
 # nanokvm-tpu: the programs that run models on the TPU, linked
 # statically with the runtime (soc/sg2002/tpu/README.md). The models are add-ons, in
@@ -18,6 +37,36 @@ tpu file /usr/lib/nanokvm-tpu/bin/nanokvm-screen  0755  @tpu/nanokvm-screen
 tpu file /usr/share/licenses/nanokvm-tpu/NOTICE 0644 @tpu/NOTICE
 
 # nanokvm-base: the SG2002 files (the rest is in platform/packages.list)
+# The add-on repository, apart from the OS line in /etc/apk/repositories that
+# the update channel switches (firmware/alpine/README.md).
+base  file  /etc/apk/repositories.d/nanokvm-addons.list   0644  firmware/alpine/etc/apk/repositories.d/nanokvm-addons.list
+base  file  /etc/rc.conf.d/nanokvm-boot.conf             0644  firmware/alpine/etc/rc.conf.d/nanokvm-boot.conf
+base  link  /etc/rc.conf.d/nanokvm-module-lists/etc-modules -     /etc/modules
+base  link  /etc/rc.conf.d/nanokvm-module-lists/etc-modules-load.d -     /etc/modules-load.d
+base  link  /etc/rc.conf.d/nanokvm-module-lists/lib-modules-load.d -     /lib/modules-load.d
+base  link  /etc/rc.conf.d/nanokvm-module-lists/usr-lib-modules-load.d -     /usr/lib/modules-load.d
+base  link  /etc/rc.conf.d/nanokvm-module-lists/run-modules-load.d -     /run/modules-load.d
+base  file  /etc/init.d/nanokvm-app                       0755  firmware/alpine/openrc/nanokvm-app
+base  file  /etc/init.d/nanokvm-board                     0755  firmware/alpine/openrc/nanokvm-board
+base  file  /etc/init.d/nanokvm-clock                     0755  firmware/alpine/openrc/nanokvm-clock
+base  file  /etc/init.d/nanokvm-policy                    0755  firmware/alpine/openrc/nanokvm-policy
+base  file  /etc/init.d/nanokvm-policy-late               0755  firmware/alpine/openrc/nanokvm-policy-late
+base  file  /etc/init.d/nanokvm-rescue                    0755  firmware/alpine/openrc/nanokvm-rescue
+base  file  /etc/init.d/nanokvm-storage                   0755  firmware/alpine/openrc/nanokvm-storage
+base  file  /etc/init.d/nanokvm-usb                       0755  firmware/alpine/openrc/nanokvm-usb
+base  file  /etc/init.d/nanokvm-watchdog                  0755  firmware/alpine/openrc/nanokvm-watchdog
+# Applies the per-interface IPv6 setting to Ethernet or Wi-Fi added after boot.
+base  file  /usr/lib/udev/rules.d/90-nanokvm-ipv6.rules    0644  server-cpp/data/network-scripts/90-nanokvm-ipv6.rules
+base  file  /usr/libexec/nanokvm/console-policy           0755  firmware/alpine/compat/nanokvm-console-policy
+base  file  /usr/libexec/nanokvm/check-volume             0755  firmware/alpine/compat/nanokvm-check-volume
+base  file  /usr/libexec/nanokvm/usb-flags-migrate        0755  firmware/alpine/compat/nanokvm-usb-flags-migrate
+base  file  /usr/libexec/nanokvm/board-config             0755  firmware/alpine/compat/board-config
+base  file  /usr/libexec/nanokvm/watchdog                 0755  kvmapp/system/init.d/watchdog
+base  file  /usr/sbin/devmem                              0755  @tools/devmem
+base  file  /usr/bin/lolcat                               0755  @tools/lolcat/lolcat
+base  file  /usr/share/licenses/lolcat/LICENSE            0644  @tools/lolcat/LICENSE
+base  link  /usr/sbin/watchdog                            -     /sbin/watchdog
+base  file  /usr/share/licenses/nanokvm-base/busybox-LICENSE 0644 @tools/busybox-LICENSE
 base  file  /etc/init.d/nanokvm-modules                   0755  soc/sg2002/rootfs/openrc/nanokvm-modules
 base  file  /etc/modprobe.d/nanokvm-media.conf            0644  soc/sg2002/rootfs/modprobe.d/nanokvm-media.conf
 base  file  /etc/modprobe.d/nanokvm-accelerators.conf     0644  soc/sg2002/rootfs/modprobe.d/nanokvm-accelerators.conf
@@ -32,8 +81,12 @@ base  file  /usr/sbin/nanokvm-wifi-tx-policy              0755  soc/sg2002/rootf
 base  file  /usr/sbin/nanokvm_update_edid                 0755  @tools/nanokvm_update_edid
 base  file  /usr/sbin/nkos-board-probe                    0755  @tools/nkos-board-probe
 base  file  /usr/sbin/nkos-board-select                   0755  soc/sg2002/rootfs/compat/nkos-board-select
+base  file  /usr/sbin/nkos-safe-update                    0755  firmware/alpine/safe-update/nkos-safe-update
+base  file  /etc/init.d/nkos-safe-update                  0755  firmware/alpine/safe-update/nkos-safe-update.initd
 
 # nanokvm-app: the SG2002 files (the rest is in platform/packages.list)
+app   file  /usr/libexec/nanokvm/application              0755  kvmapp/system/init.d/application
+app   file  /kvmapp/system/init.d/nanokvm-server-supervisor 0755 kvmapp/system/init.d/nanokvm-server-supervisor
 app   file  /kvmapp/kvm_system/kvm_system                 0755  @system/kvm_system
 app   tree  /kvmapp/server/dl_lib                         0644  @native
 app   tree  /usr/share/licenses/nanokvm/native           0644  @native-licenses
@@ -55,6 +108,3 @@ firmware file /usr/share/nanokvm/board-defaults/sensor_cfg.ini.LT    0644 soc/sg
 kernel tree /usr/lib/nanokvm/boot                  0644  @boot
 kernel tree /usr/share/licenses/nanokvm-kernel/initramfs 0644 @licenses/initramfs
 kmod   tree /lib/modules                           0644  @lib/modules
-
-# Complete an interrupted HID-only migration before binding the gadget.
-base file /usr/libexec/nanokvm/usb-restore 0755 firmware/alpine/compat/nanokvm-usb-restore

@@ -37,6 +37,21 @@ void get_encoder_state(http::Request &, http::Response &res)
 	api::ok(res, state);
 }
 
+struct TimingState {
+	bool active = false;
+	std::optional<double> captureMs, encodeMs;
+	int fps = 0, kbps = 0;
+};
+
+// The device's part of the delay between the computer's picture and the viewer's.
+void get_timing(http::Request &, http::Response &res)
+{
+	TimingState state;
+	if (auto t = stream_timing()) state = {true, t->capture_ms, t->encode_ms, t->fps, t->kbps};
+	res.set_header("Cache-Control", "no-store");
+	api::ok(res, state);
+}
+
 // Selecting a codec is an explicit shared-setting change, never a side effect of joining.
 void set_encoder_state(http::Request &req, http::Response &res)
 {
@@ -70,6 +85,7 @@ void add_routes(http::Router &router)
 {
 	router.add("GET", "/api/stream/state", auth::guarded(get_encoder_state, auth::viewer_guard()));
 	router.add("POST", "/api/stream/state", auth::guarded(set_encoder_state));
+	router.add("GET", "/api/stream/timing", auth::guarded(get_timing, auth::viewer_guard()));
 	direct::add_routes(router);
 	mjpeg::add_routes(router);
 	rtsp::add_routes(router);

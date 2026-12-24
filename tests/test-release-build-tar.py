@@ -104,7 +104,7 @@ class UnpackTests(unittest.TestCase):
 
     def test_anything_but_the_release_outputs_is_refused(self):
         for name in ('buildroot-output/host/bin/python3', 'images/Image', 'release/alpine-rootfs.tar.gz',
-                     'release/keys/nanokvm-build-ec.key', 'release/apkevil'):
+                     'release/keys/nanokvm-build-ec.key', 'release/apkevil', 'pro/release/image/evil'):
             info = tarfile.TarInfo(name)
             info.size, info.mode = 4, 0o755
             self.refused(info, 'Unexpected member', b'evil')

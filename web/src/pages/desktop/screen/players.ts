@@ -8,7 +8,7 @@ type Player = ComponentType<PlayerProps>;
 // Only one player is used per session, so each one is a separate chunk.
 const imports = new Map<string, () => Promise<Player>>([
   ['mjpeg', () => import('./mjpeg.tsx').then((module) => module.Mjpeg)],
-  ['direct', () => import('./h264-direct.tsx').then((module) => module.H264Direct)],
+  ['direct', () => import('./direct.tsx').then((module) => module.Direct)],
   ['h264', () => import('./h264-webrtc.tsx').then((module) => module.H264Webrtc)]
 ]);
 

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Build the Pro installer in the unprivileged release build job.
+# Build the Pro packages and installers in the unprivileged release build job.
 # Usage: NANOKVM_VERSION=v5.4.0 NK_GIT_DOWNLOADS=... C906_ROOT=... LLVM_ROOT=... build-release.sh OUT
 # With COMPONENT_CACHE (scripts/components.py) only components whose inputs changed are built.
 set -euo pipefail
@@ -13,6 +13,9 @@ out=$(realpath -m "${1:?provide a new Pro build directory}")
 python3 "$repo/server-cpp/libkvm.py" check "$repo/soc/sg2002/support/additional/kvm/include/kvm_vision.h" \
     "$out/server/server-out/NanoKVM-Server" "$out/server/native/libkvm.so"
 export PATH="$out/bin:$PATH"
-"$here/build-rootfs.sh" -o "$out/rootfs" -t "$out/tools" -m "$out/kernel/modules" -v "$out/server"
-bash "$here/tools/check-image.sh" "$out/rootfs/rootfs.img" "$out/server" > "$out/image-packages.txt"
+"$here/fetch-host-sensors.sh" "$out/server"
+"$here/build-packages.sh" "$out/packages" "$out/boot" "$out/uboot" "$out/kernel" "$out/server" "$out/tools"
+"$here/build-rootfs.sh" -o "$out/rootfs" -p "$out/packages"
+bash "$here/tools/check-image.sh" "$out/rootfs/rootfs.img" "$out/server"
 "$here/build-slot-b.sh" "$out/bundle" "$out/boot" "$out/uboot" "$out/kernel" "$out/rootfs"
+"$here/build-migration.sh" "$out/bundle" "$out/bundle/nanokvm-pro-slot-b.tar" "$out/rootfs/rootfs.img" "$NANOKVM_VERSION"

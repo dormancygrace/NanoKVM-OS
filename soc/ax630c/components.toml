@@ -1,5 +1,5 @@
 # The components of the NanoKVM Pro firmware (platform/README.md, "Components"): what each is made of, and so what a
-# change rebuilds. build-release.sh makes the root file system and the installer from them.
+# change rebuilds. build-release.sh makes the packages, the root file system and the installers from them.
 
 [table]
 locks = ["platform/sources.lock", "soc/ax630c/sources.lock"]
@@ -59,17 +59,18 @@ files = [
 ]
 pins = ["linux", "axera-npu", "aic8800", "regdb", "ax620e-sdk"]
 keep = [
-    "kernel/Image", "kernel/*.dtb", "kernel/*.gz", "kernel/*.img", "kernel/SHA256SUMS", "kernel/modules/**",
+    "kernel/Image", "kernel/*.dtb", "kernel/*.gz", "kernel/*.img", "kernel/kernel.release", "kernel/SHA256SUMS",
+    "kernel/modules/**",
 ]
 for = ["image"]
 
-# The small static programs of the root file system.
+# The small static programs of nanokvm-base.
 [tools]
 run = "bash soc/ax630c/build-tools.sh {out}/tools {out}/sysroot"
 needs = ["compiler", "sysroot"]
 files = [
     "soc/ax630c/build-tools.sh", "soc/ax630c/userspace-target.sh", "soc/ax630c/rootfs/nkos-boot-ok.c",
-    "soc/ax630c/rootfs/nkos-shutdown.c", "soc/ax630c/rootfs/nanokvm_update_edid.c",
+    "soc/ax630c/rootfs/nkos-optee.c", "soc/ax630c/rootfs/nkos-shutdown.c", "soc/ax630c/rootfs/nanokvm_update_edid.c",
 ]
 for = ["image"]
 
@@ -209,4 +210,15 @@ files = [
     ":(exclude)server-cpp/build-unpack.sh", ":(exclude)server-cpp/generate-lws-header-table.sh",
 ]
 keep = ["server/server-out/NanoKVM-Server", "server/server-out/nkos-*"]
+for = ["image"]
+
+# The remote desktop endpoint, with the Rust compiler that addons/rustdesk/rust-toolchain.toml names.
+[rustdesk]
+run = "bash soc/ax630c/build-rustdesk.sh {out}/server"
+needs = ["compiler", "sdk"]
+files = [
+    "soc/ax630c/build-rustdesk.sh", "addons/rustdesk", ":(exclude)addons/rustdesk/pgo", ":(exclude)addons/rustdesk/tests",
+    "firmware/alpine/packages/nanokvm-rustdesk/nanokvm-rustdesk.initd",
+]
+keep = ["server/rustdesk/**", "server/rustdesk.version"]
 for = ["image"]

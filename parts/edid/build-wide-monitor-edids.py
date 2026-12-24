@@ -6,7 +6,7 @@ One file per size and refresh rate, NanoKVM-monitor-<w>x<h>-<hz>.bin
 CVT reduced blanking (v1), the 800x600 legacy fallback, the source's
 established and standard timings smaller than the profile in both
 directions, the source's HDMI identity and audio blocks. platform/build.sh adds the RGB range declaration
-to every profile afterwards (soc/sg2002/scripts/edid-rgb-range.py).
+to every profile afterwards (parts/edid/edid-rgb-range.py).
 """
 import argparse
 import hashlib

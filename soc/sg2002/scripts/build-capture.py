@@ -26,8 +26,8 @@ sdk = Toolchain()
 cross = sdk.tool('')
 flags = ['-std=gnu++17', '-Wall', '-Wextra', '-Werror', '-fPIC',
          '-ffunction-sections', '-fdata-sections', *cpu_flags(), '-D__CV181X__', '-DNANOKVM_OS']
-flags += ['-I'+str(p) for p in [base/'include', repo/'soc/sg2002/support/additional/kvm_mmf/include', mpi/'include']]
-sources = sorted((base/'src').glob('*.cpp'))
+flags += ['-I'+str(p) for p in [base/'include', repo/'parts/capture', repo/'soc/sg2002/support/additional/kvm_mmf/include', mpi/'include']]
+sources = [*sorted((base/'src').glob('*.cpp')), repo/'parts/capture/vi_state_shared.cpp']
 if {p.name for p in sources} != {'kvm_vision.cpp', 'vi_state_shared.cpp', 'kvm_capture.cpp', 'kvm_i2c.cpp'}:
     raise SystemExit('Review changed capture source set')
 output.mkdir(parents=True, exist_ok=True)

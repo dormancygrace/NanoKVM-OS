@@ -28,6 +28,7 @@ on:
       - firmware/services/nanokvm-serial-console.sh
       - addons/model-*/**
       - soc/sg2002/tpu/models/**
+      - parts/models/**
       - soc/sg2002/tpu/helpers/cvimodel-dmabuf.c
       - platform/sources.lock
       - soc/sg2002/sources.lock

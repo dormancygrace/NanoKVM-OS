@@ -10,7 +10,7 @@ does not drive, so it gets none and boots without a logo.
 An image is "NKOL", version 1, board class 0, the I2C address and one reserved zero
 byte, then records: a control byte (0x00 commands, 0x40 data), a length and
 that many bytes. The records are the commands kvm_system sends
-(soc/sg2002/support/kvm_system/main/lib/oled_ctrl/oled_ctrl.cpp: OLED_Init, the
+(parts/kvm_system/lib/oled_ctrl/oled_ctrl.cpp: OLED_Init, the
 orientation, the position commands of OLED_Set_Pos), so the
 panel is set up the same way before and after Linux starts."""
 import math
@@ -19,7 +19,7 @@ import sys
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[3]
-FONT = REPO / 'soc/sg2002/support/kvm_system/main/lib/oled_ctrl/oled_font.h'
+FONT = REPO / 'parts/kvm_system/lib/oled_ctrl/oled_font.h'
 
 # OLED_Init without its trailing clear and display on.
 INIT = [0xAE, 0x00, 0x10, 0x40, 0x81, 0xCF, 0xA1, 0xC8, 0xA6, 0xA8, 0x3F, 0xD3, 0x00,

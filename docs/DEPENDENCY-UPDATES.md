@@ -79,7 +79,7 @@ The scheduled workflow starts on `main` at 05:23 UTC. The report and proposal jo
 | Sources | Draft PR behavior |
 |---|---|
 | U-Boot, OpenSBI, Buildroot, zlib-ng | Update source pins; local patches/configuration and output hashes still require validation. |
-| nanokvm-llvm | Every new commit of its `main`: `backend=` and the archive's SHA-256 in `soc/sg2002/llvm/fetch` (mode `llvm-pin`). CI rebuilds with the new compiler; re-record an execution profile in the same PR if the compiler changed the code before instrumentation (the PR body says how to tell). |
+| nanokvm-llvm | Every new commit of its `main`: `backend=` and the archive's SHA-256 in `platform/llvm/fetch` (mode `llvm-pin`). CI rebuilds with the new compiler; re-record an execution profile in the same PR if the compiler changed the code before instrumentation (the PR body says how to tell). |
 | AIC8800, Sophgo osdrv/cvi_mpi/sensors, Sipeed SDK | Update the commit and the exact selected Git tree/blob IDs. **AIC8800 tracks radxa-pkg/aic8800.** Commits with unchanged selected paths do not create a PR. |
 | json-c, miniz, inih, Opus, Transmission, tinyalsa, wireless-regdb, BusyBox devmem | Update source commits or archive URLs and SHA-256, plus companion metadata and archive/extraction paths where applicable. |
 | Node.js, pnpm, Alpine minirootfs | Update archive pins; Node stays in the selected major and minirootfs in the selected Alpine branch. |

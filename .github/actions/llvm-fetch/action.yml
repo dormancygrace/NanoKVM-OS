@@ -14,7 +14,7 @@ runs:
         path: |
           ${{ runner.temp }}/llvm/backend-*.tar.gz
           ${{ runner.temp }}/llvm/compiler/*.tar.xz
-        key: llvm-archives-v1-${{ runner.arch }}-${{ hashFiles('soc/sg2002/llvm/fetch', 'soc/sg2002/llvm/release') }}
+        key: llvm-archives-v1-${{ runner.arch }}-${{ hashFiles('platform/llvm/fetch', 'platform/llvm/release') }}
     - name: Compute the compiler cache key
       id: compiler-key
       if: env.NANOKVM_COLD_BUILD != 'true'
@@ -34,7 +34,7 @@ runs:
       env:
         NANOKVM_C906_CACHE_HIT: ${{ steps.compiler.outputs.cache-hit }}
         CHIP: ${{ inputs.chip }}
-      run: bash soc/sg2002/llvm/fetch "$RUNNER_TEMP/llvm" "$CHIP"
+      run: bash platform/llvm/fetch "$RUNNER_TEMP/llvm" "$CHIP"
     - name: Save LLVM archives
       if: steps.llvm-archives.outputs.cache-hit != 'true'
       uses: actions/cache/save@v6

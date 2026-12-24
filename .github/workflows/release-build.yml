@@ -55,9 +55,7 @@ jobs:
           changed() { grep -zqP "$1" "$files" && echo true || echo false; }
           {
             # The inputs of the packages, the root file system and the installers, and what the component table names.
-            pro='^soc/ax630c/(?!(tests/|.*README[.]md$))|^soc/sg2002/(llvm/(release|fetch)$|modules/aic8800/|scripts/(build-[a-z-]+-edids?|edid-rgb-range)[.]py$)'
-            pro+='|^soc/sg2002/support/(kvm_system/main|usb-audio-capture|nanokvm_update_edid|additional/kvm/(include|src))/'
-            pro+='|^soc/sg2002/(rootfs/(modprobe[.]d/|kvmapp/system/init[.]d/wifi-driver$)|tpu/(models/|helpers/[^/]+[.]hpp$))'
+            pro='^soc/ax630c/(?!(tests/|.*README[.]md$))|^parts/(?!.*[.]md$)'
             pro+='|^platform/(?!(musl|lolcat)/|.*[.]md$)|^server-cpp/(?!tests/)|^devices/|^web/|^firmware/(alpine|services|probes/edid120)/|^kvmapp/(system/|zeroclaw/instructions[.]md$)'
             pro+='|^addons/(rustdesk/(?!pgo/|tests/)|host-sensors/addon[.]json$)'
             pro+='|^[.]github/(actions/(components|firmware-runner|llvm-fetch)/|workflows/(release-build|release-images|pro-installer)[.]yml$)'

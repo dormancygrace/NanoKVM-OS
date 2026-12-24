@@ -8,8 +8,8 @@ payload builder. For a fresh directory, set WORK and run the following.
 
 ```bash
 export WORK=/absolute/path/to/new-work
-bash soc/sg2002/llvm/fetch "$WORK"
-source soc/sg2002/llvm/release
+bash platform/llvm/fetch "$WORK"
+source platform/llvm/release
 export LLVM_ROOT="$WORK/compiler/LLVM-$LLVM_VERSION-Linux-X64"
 export C906_ROOT="$WORK/c906/tool"
 export NK_DOWNLOADS="$WORK/downloads" NK_GIT_DOWNLOADS="$WORK/downloads"
@@ -37,7 +37,7 @@ support, QEMU user emulation (thead-c906), depmod, patchelf, unzip, the host
 libuuid shared library and the Alpine packaging prerequisites. Enable the same
 user namespace and binfmt support used by the platform image builder.
 
-The [release file](release) pins the LLVM version and both archive digests.
+The [release file](../../../platform/llvm/release) pins the LLVM version and both archive digests.
 Upstream watch reads the selected backend's `build/fetch` as data, verifies
 both digests against the LLVM release and proposes the matching pins together.
 It also refreshes the compiler identifiers in the SG2002 kernel configuration
@@ -52,7 +52,7 @@ If verification fails, it opens a review request without changing the pins.
 The build compares the release file with the verified backend before fetching
 the SDK, including on a compiler cache hit.
 
-For a manual bootstrap, use the `backend` commit in [fetch](fetch) from
+For a manual bootstrap, use the `backend` commit in [fetch](../../../platform/llvm/fetch) from
 [nanokvm-llvm](https://github.com/dormancygrace/nanokvm-llvm).
 In the example, `LLVM_REPO` names that checkout and
 `WORK` is an absolute scratch directory outside the source tree. Use paths
@@ -60,12 +60,12 @@ without spaces. Start from the NanoKVM OS repository.
 
 ```bash
 export NK_DOWNLOADS="$WORK/downloads" NK_GIT_DOWNLOADS="$WORK/downloads"
-source soc/sg2002/llvm/release
+source platform/llvm/release
 export LLVM_ROOT="$WORK/compiler/LLVM-$LLVM_VERSION-Linux-X64"
 export C906_ROOT="$WORK/c906/tool"
 export NK_OUT="$WORK/llvm-image"
 
-python3 soc/sg2002/llvm/llvm_release.py "$LLVM_REPO/build/fetch" | diff -u soc/sg2002/llvm/release - || exit 1
+python3 platform/llvm/llvm_release.py "$LLVM_REPO/build/fetch" | diff -u platform/llvm/release - || exit 1
 bash "$LLVM_REPO/build/fetch" "$WORK/compiler"
 mkdir -p "$NK_DOWNLOADS"
 cp -n "$WORK/compiler/llvm-project-$LLVM_VERSION.src.tar.xz" "$NK_DOWNLOADS/"

@@ -184,7 +184,8 @@ The [platform build](platform/README.md) uses **Buildroot 2026.11**, **U-Boot 20
 | --- | --- |
 | `server-cpp/`, `web/` | The C++ streaming and API server and the React/TypeScript interface |
 | `addons/` | Packages released on their own (RustDesk, computer sensors, OCR and screen models), with their source and packaging |
-| `soc/sg2002/support/` | Native media/board integration and device tools (`kvm_system`, MMF, `nanokvm_update_edid`) |
+| [`parts/`](parts/README.md) | What devices with different chips share: the Wi-Fi driver patches, the board service `kvm_system`, monitor profiles |
+| `soc/sg2002/support/` | Native media integration and the EDID tool (MMF, `nanokvm_update_edid`) |
 | `soc/sg2002/tpu/` | TPU runtime integration and the OCR and screen-crash programs |
 | [`soc/ax630c/`](soc/ax630c/README.md) | NanoKVM Pro (ARM64) development builds, including U-Boot, Linux, Alpine and HDMI capture |
 | `kvmapp/` | Init scripts and the AI agent's instructions |

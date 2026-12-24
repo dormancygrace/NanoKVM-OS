@@ -45,19 +45,11 @@ done
 mkdir -p "$out"; touch "$out/$marker"
 rm -f "$out"/{u-boot.bin,uboot.gz,uboot.img,SHA256SUMS}
 
-# U-Boot, pinned in platform/sources.lock
-read -r _ url sha < <(grep -E '^u-boot[[:space:]]' "$repo/platform/sources.lock")
-tarball=$out/u-boot-${url##*/}
-# Only a complete, verified download is reusable after an interrupted build.
-if ! echo "$sha  $tarball" | sha256sum -c --status 2>/dev/null; then
-    curl -fL --retry 3 -o "$tarball.part" "$url"
-    echo "$sha  $tarball.part" | sha256sum -c --quiet
-    mv -f "$tarball.part" "$tarball"
-fi
-
+source "$here/functions.sh"
+fetch u-boot
 src=$out/u-boot
 rm -rf "$src"; mkdir -p "$src"
-tar -xzf "$tarball" -C "$src" --strip-components=1
+tar -xzf "$(archive u-boot)" -C "$src" --strip-components=1
 for patch in "$here"/uboot/*.patch; do
     GIT_CEILING_DIRECTORIES=$out git -C "$src" apply --whitespace=nowarn "$patch"
 done

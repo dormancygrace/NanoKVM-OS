@@ -44,11 +44,7 @@ mkdir -p "$out"; touch "$out/$marker"
 outputs=(spl.img ddrinit.img atf.img optee.img)
 rm -f "${outputs[@]/#/$out/}" "$out/SHA256SUMS"
 
-# The fetch and unpack functions of platform/build.sh, on this SoC's lock file
-eval "$(bash "$repo/platform/build.sh" -o "$out" component-functions)"
-dl=$out/downloads
-lock_files() { locks=("$repo/soc/ax630c/sources.lock"); }
-lock_files
+source "$here/functions.sh"
 fetch ax620e-sdk tf-a optee-os
 
 # The same compiler as the system.
@@ -114,10 +110,9 @@ python3 "$here/tools/axpack.py" spl "$spl" "$out/spl.img" --key "$key" \
 python3 "$here/tools/axpack.py" ddrinit "$out/ddrinit.img" --key "$key"
 
 # BL31 dispatches secure calls to BL32.
-read -r _ url _ < <(grep -E '^tf-a[[:space:]]' "$repo/soc/ax630c/sources.lock")
 atf=$out/tf-a
 rm -rf "$atf" "$out/build/atf"; mkdir -p "$atf"
-tar -xzf "$dl/${url##*/}" -C "$atf" --strip-components=1
+tar -xzf "$(archive tf-a)" -C "$atf" --strip-components=1
 for patch in "$here"/boot/tf-a/*.patch; do
     GIT_CEILING_DIRECTORIES=$out git -C "$atf" apply --whitespace=nowarn "$patch"
 done
@@ -136,11 +131,10 @@ python3 "$here/tools/axpack.py" sign "$out/atf.gz" "$out/atf.img" --key "$key" >
 rm -f "$out/atf.gz"
 
 # Unpaged BL32 at the SDK's fixed load address.
-read -r _ url _ < <(grep -E '^optee-os[[:space:]]' "$repo/soc/ax630c/sources.lock")
-release=${url##*/}
+release=$(basename "$(archive optee-os)")
 os=$out/optee
 rm -rf "$os" "$out/build/optee"; mkdir -p "$os"
-tar -xzf "$dl/${url##*/}" -C "$os" --strip-components=1
+tar -xzf "$(archive optee-os)" -C "$os" --strip-components=1
 plat=$os/core/arch/arm/plat-ax630c
 mkdir "$plat"
 cp "$here"/boot/optee/* "$sdk/build/tools/imgsign/eip_ax620e.bin" "$plat/"

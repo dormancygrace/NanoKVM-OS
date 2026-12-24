@@ -1,50 +1,43 @@
 #!/bin/bash
 # Build the root file system image for the NanoKVM Pro (AX630C).
 #
-#   soc/ax630c/build-rootfs.sh -o OUT -s SYSROOT -m MODULES -v SERVER
+#   soc/ax630c/build-rootfs.sh -o OUT -t TOOLS -m MODULES -v SERVER
 #
-# OUT receives rootfs.img (ext4) and rootfs.img.gz. SYSROOT is the Alpine 3.25
-# aarch64 root that build-kernel.sh takes; nkos-boot-ok is built against it.
-# MODULES is OUT/modules of build-kernel.sh, SERVER the output directory of
-# build-server.sh.
+# OUT receives rootfs.img (ext4) and rootfs.img.gz. TOOLS is the
+# output directory of build-tools.sh, MODULES OUT/modules of build-kernel.sh,
+# SERVER the output directory of the server's components (components.toml).
 # Needs apk.static (apk-tools 3), qemu-aarch64 (package qemu-user), newuidmap and newgidmap (package
 # uidmap) with subordinate IDs for the build user, mke2fs and Linux 6.7 or
 # newer for a binfmt_misc of the user namespace (platform/README.md).
 set -eo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
-source "$here/userspace-target.sh"
 repo=$(cd "$here/../.." && pwd)
 usage() { sed -n 2,12p "$0"; exit 2; }
-out='' sysroot='' modules='' server=''
-while getopts o:s:m:v: opt; do
+out='' tools='' modules='' server=''
+while getopts o:t:m:v: opt; do
     case $opt in
         o) out=$(realpath -m "$OPTARG") ;;
-        s) sysroot=$(realpath -e "$OPTARG") ;;
+        t) tools=$(realpath -e "$OPTARG") ;;
         m) modules=$(realpath -e "$OPTARG") ;;
         v) server=$(realpath -e "$OPTARG") ;;
         *) usage ;;
     esac
 done
-[ -n "$out" ] && [ -n "$sysroot" ] && [ -n "$modules" ] && [ -n "$server" ] || usage
+[ -n "$out" ] && [ -n "$tools" ] && [ -n "$modules" ] && [ -n "$server" ] || usage
 
 if [ "${NKOS_ROOTFS_USERNS:-0}" != 1 ]; then
-    mkdir -p "$out/dl"
+    dl=${NK_GIT_DOWNLOADS:-$out/dl}
+    mkdir -p "$out" "$dl"
     # Alpine minirootfs, pinned in platform/sources.lock
     read -r _ url sha < <(grep -E '^alpine-aarch64[[:space:]]' "$repo/platform/sources.lock")
-    tarball=$out/dl/${url##*/}
+    tarball=$dl/${url##*/}
     [ -f "$tarball" ] || curl -fL --retry 3 -o "$tarball" "$url"
     echo "$sha  $tarball" | sha256sum -c --quiet
-    for tool in nkos-boot-ok nkos-shutdown nanokvm_update_edid; do
-        clang "${userspace_target[@]}" --sysroot="$sysroot" -static -O2 -Wall -Wextra -Werror \
-            -fuse-ld=lld -rtlib=compiler-rt --unwindlib=none -resource-dir="$sysroot/usr/lib/llvm23/lib/clang/23" \
-            -o "$out/$tool" "$here/rootfs/$tool.c"
-        llvm-strip "$out/$tool"
-    done
     # Root of a user namespace with the subordinate IDs, so that the files
     # get their owners without host root.
     exec env NKOS_ROOTFS_USERNS=1 NKOS_TARBALL="$tarball" unshare --user --map-root-user \
-        --map-users=auto --map-groups=auto --mount --pid --fork --kill-child "$0" -o "$out" -s "$sysroot" -m "$modules" -v "$server"
+        --map-users=auto --map-groups=auto --mount --pid --fork --kill-child "$0" -o "$out" -t "$tools" -m "$modules" -v "$server"
 fi
 
 mount --make-rprivate /
@@ -84,7 +77,6 @@ zver=$(awk '$2 == "ZLIBNG_VERSION" {gsub(/"/, "", $3); print $3}' "$server/zlib/
 test -n "$zver"
 payload="$r/tmp/nkos-zlib"
 install -Dm755 "$server/zlib/libz.so.1" "$payload/usr/lib/libz.so.1"
-llvm-strip "$payload/usr/lib/libz.so.1"
 install -Dm644 "$server/zlib-src/LICENSE.md" "$payload/usr/share/licenses/nanokvm-zlib/LICENSE.md"
 apk.static mkpkg -I name:nanokvm-zlib -I "version:$zver-r0" -I arch:aarch64 -I license:Zlib \
     -I "description:zlib-ng for NanoKVM Pro" -I "depends:so:libc.musl-aarch64.so.1" \
@@ -109,7 +101,6 @@ install -m755 "$ssl"/lib{crypto,ssl}.so.3 "$payload/usr/lib/"
 install -m755 "$ssl"/engines/{afalg,capi,loader_attic,padlock}.so "$payload/usr/lib/engines-3/"
 install -Dm755 "$ssl/providers/legacy.so" "$payload/usr/lib/ossl-modules/legacy.so"
 install -Dm644 "$ssl/LICENSE.txt" "$payload/usr/share/licenses/nanokvm-openssl/LICENSE.txt"
-llvm-strip --strip-unneeded "$payload"/usr/lib/{*.so.3,*/*.so}
 apk.static mkpkg -I name:nanokvm-openssl -I "version:$ver-r0" -I arch:aarch64 -I license:Apache-2.0 \
     -I "description:OpenSSL for NanoKVM Pro" -I "depends:so:libc.musl-aarch64.so.1" \
     -I "provides:libcrypto3=$ver-r0 libssl3=$ver-r0 so:libcrypto.so.3=3 so:libssl.so.3=3" \
@@ -143,7 +134,7 @@ install -D -m 0755 "$repo/firmware/alpine/compat/nanokvm-import-ssh-config" "$r/
 install -m 0755 "$repo/firmware/alpine/openrc/nanokvm-ssh" "$r/etc/init.d/nanokvm-ssh"
 install -m 0755 "$repo/firmware/alpine/compat/ssh-policy" "$r/usr/libexec/nanokvm/ssh-policy"
 chmod 0755 "$r"/etc/init.d/nkos-*
-install -m 0755 "$out/nkos-boot-ok" "$out/nkos-shutdown" "$out/nanokvm_update_edid" "$r/usr/sbin/"
+install -m 0755 "$tools/nkos-boot-ok" "$tools/nkos-shutdown" "$tools/nanokvm_update_edid" "$r/usr/sbin/"
 profiles=$r/usr/share/nanokvm/edid
 bash "$repo/platform/build-edid.sh" python3 "$profiles" --pro
 python3 "$here/tools/edid-audio.py" "$profiles"/NanoKVM-monitor-*.bin \

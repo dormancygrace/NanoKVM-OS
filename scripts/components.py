@@ -95,22 +95,28 @@ class Table:
                 self.visit(need, (*above, name))
             self.order.append(name)
 
+    def listed(self, name, specs):
+        if not specs:
+            return set()
+        # --error-unmatch: a declaration that matches nothing is a typo or a removed file.
+        result = subprocess.run(['git', 'ls-files', '-z', '-co', '--exclude-standard', '--error-unmatch', '--', *specs],
+                                cwd=REPO, capture_output=True, text=True)
+        if result.returncode:
+            fail(f'{name}: {result.stderr.strip()}')
+        return {path for path in result.stdout.split('\0') if path and os.path.lexists(REPO / path)}
+
     def files(self, name):
         """The declared files with their content: path -> (mode, bytes)."""
         component = self.components[name]
         specs = list(component.get('files', []))
         if 'steps' in component:
             specs += self.step['files'] + [f'{self.step["directory"]}/{step}' for step in component['steps']]
-        paths = []
-        if specs:
-            # --error-unmatch: a declaration that matches nothing is a typo or a removed file.
-            listed = subprocess.run(['git', 'ls-files', '-z', '-co', '--exclude-standard', '--error-unmatch', '--', *specs,
-                                     ':(exclude)*.md'], cwd=REPO, capture_output=True, text=True)
-            if listed.returncode:
-                fail(f'{name}: {listed.stderr.strip()}')
-            paths = [path for path in listed.stdout.split('\0') if path and os.path.lexists(REPO / path)]
+        # Not Git's own exclusion: it drops everything when all pathspecs share a directory (Git 2.43).
+        excluded = [spec.removeprefix(':(exclude)') for spec in specs if spec.startswith(':(exclude)')]
+        paths = self.listed(name, [spec for spec in specs if not spec.startswith(':(exclude)')])
+        paths = {path for path in paths - self.listed(name, excluded) if not path.endswith('.md')}
         result = {}
-        for path in sorted(set(paths)):
+        for path in sorted(paths):
             file = REPO / path
             if file.is_symlink():
                 result[path] = ('link', os.readlink(file).encode())
@@ -126,7 +132,7 @@ class Table:
             rows = [line for line in (REPO / lock).read_text().splitlines(True) if line.split(None, 1)[:1]
                     and line.split(None, 1)[0] in wanted]
             wanted -= {row.split(None, 1)[0] for row in rows}
-            result[lock] = ('file', ''.join(rows).encode())
+            result[lock] = ('file', result.get(lock, ('', b''))[1] + ''.join(rows).encode())
         if wanted:
             fail(f'{name}: not pinned: {sorted(wanted)}')
         return result
@@ -194,7 +200,7 @@ class Table:
         if 'version' in component:
             inputs['version'] = subprocess.run(['bash', '-euo', 'pipefail', '-c', component['version']], cwd=REPO,
                                                env=self.environment(name, output, output.with_name(output.name + '.parts') / 'skeleton'),
-                                               check=True, capture_output=True, text=True).stdout
+                                               stdin=subprocess.DEVNULL, check=True, stdout=subprocess.PIPE, text=True).stdout
         result = self.cached_keys[name] = digest(json.dumps(inputs, sort_keys=True).encode())
         return result
 

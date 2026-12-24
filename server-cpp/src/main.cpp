@@ -360,7 +360,7 @@ int main(int argc, char **argv)
 				kvmswitch::button::Pressed out;
 				if (out.error = kvmswitch::hooks.output_refused(output); !out.error.empty()) return out;
 				const auto &board = system::hardware();
-				out.error = system::atx::pulse_line(output == "power" ? board.gpio_power : board.gpio_reset, duration, &out.reached);
+				out.error = system::atx::pulse_line(output == "power" ? board.gpio_power : board.gpio_reset, duration, out.reached);
 				return out;
 			};
 		}

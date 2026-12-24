@@ -15,6 +15,7 @@
 
 #include <atomic>
 #include <cerrno>
+#include <climits>
 #include <cstring>
 #include <fcntl.h>
 #include <map>
@@ -212,7 +213,8 @@ private:
 			if (size < header + 4) return false;
 			header += 4 + 4 * ((u8(header + 2) << 8) | u8(header + 3));
 		}
-		if (size < header) return false;
+		// EVP_EncryptUpdate takes the payload length as an int.
+		if (size < header || size - header > INT_MAX) return false;
 		std::uint16_t seq = static_cast<std::uint16_t>((u8(2) << 8) | u8(3));
 		std::uint32_t ssrc = (u8(8) << 24) | (u8(9) << 16) | (u8(10) << 8) | u8(11);
 		it.data = data;

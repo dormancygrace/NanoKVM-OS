@@ -16,6 +16,7 @@ The installation guides cover NanoKVM Lite, Cube and PCIe (SG2002). [NanoKVM Pro
 ## Video and accelerators
 
 - [Video and HDMI](VIDEO.md): transports, codecs, monitor profiles, MJPEG, limits, API
+- [VNC](VNC.md): the picture, keyboard and mouse in a VNC viewer
 - [Accelerators](ACCELERATORS.md): IVE, TPU, DWA/RGN, random numbers, CryptoDMA, small-core audio
 
 ## USB and virtual media
@@ -35,6 +36,7 @@ The installation guides cover NanoKVM Lite, Cube and PCIe (SG2002). [NanoKVM Pro
 - [Ethernet interrupt coalescing](ETHERNET-RX-BATCHING.md)
 - [VPN profiles](VPN.md)
 - [Accounts and roles](ACCOUNTS.md): administrator, user and viewer
+- [Sign-in through LDAP and OpenID Connect](EXTERNAL-SIGN-IN.md)
 - [Two-factor authentication](TWO-FACTOR.md)
 - [Sign-out after inactivity](IDLE-SIGNOUT.md)
 - [SSH public keys](SSH-KEYS.md)

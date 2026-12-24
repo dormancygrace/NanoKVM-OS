@@ -10,6 +10,7 @@
 #include "http/websocket.hpp"
 
 #include <functional>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -67,6 +68,9 @@ std::pair<std::string, std::string> external_address(const http::Request &reques
 std::string session_cookie_name(const http::Request &request);
 void set_session_cookie(const http::Request &request, http::Response &response, const std::string &token);
 void clear_session_cookie(const http::Request &request, http::Response &response);
+
+// The value of a cookie of the request.
+std::optional<std::string> request_cookie(const http::Request &request, const std::string &name);
 
 // Idle sign-out (/etc/kvm/idle-signout).
 inline const std::vector<int> idle_limits{0, 300, 900, 1800, 3600, 14400};

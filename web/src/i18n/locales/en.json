@@ -633,7 +633,8 @@
       "downloadPart": "MP4, part {{part}}",
       "deleteSaved": "Delete",
       "deleteSavedConfirm": "Delete this recording?"
-    }
+    },
+    "codecAsVideoHint": "This browser plays H.265 over Direct as ordinary video, which adds a little delay. H.264, or H.265 over WebRTC where the browser has it, responds faster."
   },
   "capture": {
     "downloadStatusFailed": "Could not refresh download status. Reconnecting…",
@@ -697,6 +698,23 @@
       "invalidCode": "Invalid authentication code",
       "clockNotSet": "The NanoKVM clock is not set, so app codes cannot be checked. Use a recovery code, or set the device's date and time.",
       "expired": "The sign-in expired. Sign in again."
+    },
+    "external": {
+      "or": "or",
+      "signIn": "Sign in with {{name}}",
+      "directoryDown": "The LDAP directory does not answer. Try again, or sign in with an account of the device.",
+      "off": "Sign-in through the provider is switched off.",
+      "busy": "Too many sign-ins at once. Try again.",
+      "provider": "The sign-in provider did not answer as it should. The device's log says why.",
+      "expired": "The sign-in took too long or began in another browser. Try again.",
+      "cancelled": "The sign-in was cancelled at the provider.",
+      "clock": "The device's clock is wrong, so the provider's answer cannot be checked. Sign in with an account of the device and set the date and time.",
+      "name": "The provider gave no name that an account here can have.",
+      "role": "Your account has no access to this device. Ask its administrator.",
+      "taken": "The device has another account with your name. Ask its administrator.",
+      "disabled": "Your account is disabled on this device.",
+      "person": "Another person signed in at the provider than here.",
+      "again": "The provider did not ask you to sign in again, so this is no confirmation. Use an account of the device for this action."
     }
   },
   "wifi": {
@@ -2916,7 +2934,8 @@
         "totpOn": "2FA",
         "resetTotp": "Reset 2FA",
         "resetTotpConfirm": "Turn off two-factor authentication for this user? They sign in with the password only until they set it up again.",
-        "totpReset": "Two-factor authentication turned off"
+        "totpReset": "Two-factor authentication turned off",
+        "deleteExternalConfirm": "Delete the account and end its sessions? It is made again if this person signs in. To keep them out, disable it."
       },
       "totp": {
         "title": "Two-factor authentication",
@@ -2980,6 +2999,11 @@
         "createFailed": "The token was not created",
         "deleteFailed": "The token was not deleted",
         "copyFailed": "The token was not copied: select and copy it by hand"
+      },
+      "origin": {
+        "label": "Signs in through",
+        "ldapHint": "The password and the role come from the LDAP directory.",
+        "oidcHint": "The password, the second factor and the role come from the provider."
       }
     },
     "security": {
@@ -3610,6 +3634,40 @@
         "state": "State",
         "noValues": "The UPS does not answer yet.",
         "allValues": "All readings"
+      },
+      "vnc": {
+        "description": "The computer's picture, keyboard and mouse in a VNC viewer, without a browser: TigerVNC and others that sign in through TLS (VeNCrypt X509Plain) and know Tight JPEG or H.264.",
+        "enable": "VNC server",
+        "enableHint": "Anyone who has the password controls the computer.",
+        "port": "Port",
+        "portHint": "TCP. VNC viewers use 5900 unless they are told another port.",
+        "save": "Save",
+        "layout": "Computer's keyboard layout",
+        "layoutHint": "For viewers that send characters instead of keys. TigerVNC sends the keys, and this does not matter to it.",
+        "connect": "Connect",
+        "address": "Address",
+        "username": "User name",
+        "password": "Password",
+        "copyAddress": "Copy address",
+        "copyUsername": "Copy user name",
+        "copyPassword": "Copy password",
+        "copied": "Copied",
+        "show": "Show password",
+        "hide": "Hide password",
+        "connectHint": "With the device's own certificate the viewer asks once whether to trust it. With H.264 chosen in Settings > Video, a viewer that knows H.264 gets the stream itself; the others get JPEG pictures.",
+        "newPassword": "New password",
+        "newPasswordConfirm": "Everyone connected over VNC is disconnected.",
+        "viewers": "Connected viewers",
+        "noViewers": "Nobody is connected.",
+        "controls": "Controls",
+        "watches": "Watches",
+        "noPicture": "No picture",
+        "controlHint": "A viewer gets the keyboard and the mouse while no page of this interface controls the computer. The control button on the remote screen takes them back.",
+        "problem": {
+          "encryption": "{{address}} left without signing in: its viewer does not know the encrypted sign-in (VeNCrypt X509Plain). Use another viewer, such as TigerVNC.",
+          "encoding": "{{address}} was disconnected: its viewer takes neither Tight JPEG nor H.264 pictures, or not in full colour. macOS Screen Sharing is one of these.",
+          "resize": "{{address}} was disconnected: the picture changed its size, which its viewer cannot follow. It can connect again."
+        }
       }
     },
     "hidBackend": {
@@ -3781,6 +3839,71 @@
       "usbOn": "On",
       "usbOff": "Off",
       "usbOpen": "USB mode"
+    },
+    "externalSignIn": {
+      "description": "People sign in with the account they have elsewhere. The device's own accounts keep working and are asked first: they let you in when the directory or the provider is down.",
+      "ldapHint": "The password typed on the sign-in page is checked in the directory: OpenLDAP, Active Directory, FreeIPA and others.",
+      "ldapEnable": "Sign in through LDAP",
+      "server": "Server",
+      "port": "Port",
+      "security": "Encryption",
+      "securityNone": "LDAP, no encryption",
+      "securityNoneHint": "Passwords cross the network readable. Use this only where nobody else can listen.",
+      "baseDn": "Where to look for people (base DN)",
+      "bindDn": "Account for the search (bind DN)",
+      "bindDnHint": "With {username} in it, for example {username}@corp.example.com, people are looked up with their own name and password and no separate account is needed. Empty: an anonymous search.",
+      "bindPassword": "Its password",
+      "kept": "Saved; type to replace it",
+      "userFilter": "Filter for the person",
+      "userFilterHint": "{username} is the name typed on the sign-in page. The filter must find exactly one person.",
+      "more": "More settings",
+      "groupAttribute": "Attribute with the person's groups",
+      "groupAttributeHint": "memberOf in most directories.",
+      "groupFilter": "Filter for groups",
+      "groupFilterHint": "For a directory without such an attribute, or for nested groups. {dn} is the person's entry, {username} the name.",
+      "groupBase": "Where to look for groups",
+      "ca": "Certificate to trust",
+      "caHint": "PEM, of your own certificate authority or of the server. Empty: the public authorities.",
+      "skipVerify": "Do not check the certificate (anyone in between could read the passwords)",
+      "ldapRolesHint": "Which groups give which role; the highest one counts. A group's name is enough; write the whole DN if the name occurs twice. The role is read again at each sign-in.",
+      "oidcRolesHint": "Which groups give which role; the highest one counts. Write them as the provider sends them. The role is read again at each sign-in.",
+      "groupsPlaceholder": "Groups, Enter after each",
+      "otherwise": "Everyone else",
+      "noAccess": "No access",
+      "rolesMissing": "Nobody could sign in: name at least one group or give everyone else a role.",
+      "testHint": "Try the settings above with someone's name and password before saving. Nothing is stored.",
+      "check": "Check",
+      "testGroups": "Groups:",
+      "testNoGroups": "The directory gave no groups.",
+      "test": {
+        "ok": "This person may sign in. Role: {{role}}",
+        "noRole": "The password is right, but no group gives a role: this person may not sign in.",
+        "wrong": "Wrong name or password.",
+        "failed": "The directory cannot be used with these settings."
+      },
+      "save": "Save",
+      "saved": "Saved",
+      "oidcHint": "The sign-in page gets a button that leads to the provider: Keycloak, Authentik, Authelia, Microsoft Entra ID, Google and others.",
+      "oidcEnable": "Sign in through a provider",
+      "redirectUri": "Redirect address",
+      "redirectUriHint": "Register it at the provider. It is for the address this page is open at: people must open the device at the same one.",
+      "copy": "Copy",
+      "copied": "Copied",
+      "issuer": "Provider address (issuer)",
+      "issuerHint": "Without /.well-known/openid-configuration.",
+      "clientId": "Client ID",
+      "clientSecret": "Client secret",
+      "clientSecretHint": "Empty for a public client.",
+      "name": "Name on the button",
+      "nameHint": "“Sign in with …”",
+      "scopes": "Scopes",
+      "scopesHint": "Authelia and Dex send groups only with the scope groups.",
+      "usernameClaim": "Claim with the name",
+      "groupsClaim": "Claim with the groups",
+      "groupsClaimHint": "A path is allowed: realm_access.roles are the realm roles of Keycloak.",
+      "checkProvider": "Check the provider",
+      "providerFound": "The provider answers. Whether the client ID and the secret are right shows at the first sign-in.",
+      "providerNotFound": "The provider cannot be used with these settings."
     }
   },
   "picoclaw": {
@@ -4040,7 +4163,8 @@
       "ssdp": "Redfish discovery (SSDP)",
       "mdns": "mDNS discovery",
       "snmp": "SNMP",
-      "openvpn": "OpenVPN"
+      "openvpn": "OpenVPN",
+      "vnc": "VNC"
     },
     "activeRules": "Active rules",
     "activeEmpty": "The NanoKVM firewall table is currently absent.",
@@ -4110,7 +4234,13 @@
     "password": "Password",
     "code": "Authenticator or recovery code",
     "confirm": "Confirm",
-    "failed": "The password could not be confirmed."
+    "failed": "The password could not be confirmed.",
+    "providerDescription": "This acts as root on the NanoKVM. Sign in at your provider once more to continue; it is not asked again for a few minutes.",
+    "provider": "Sign in at the provider",
+    "providerWaiting": "Waiting for the other window…",
+    "confirmed": "Confirmed. You can close this window.",
+    "close": "Close",
+    "providerTitle": "Confirm that it is you"
   },
   "media": {
     "title": "Virtual media",

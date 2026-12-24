@@ -87,7 +87,7 @@ if [ -z "${CHIP_PACKAGES:-}" ]; then
 	facts=$(python3 "$ROOT/scripts/chips.py" shell "${NKOS_SOC:-sg2002}") || exit 2
 	eval "$facts"
 	# shellcheck disable=SC2154 # set by chips.py
-	CARCH=$chip_arch CHIP_PACKAGES=$chip_packages CHIP_RELEASE_DEPENDS=$chip_release_depends
+	CARCH=$chip_arch CHIP_PACKAGES=$chip_packages CHIP_BASE_DEPENDS=$chip_base_depends CHIP_RELEASE_DEPENDS=$chip_release_depends
 fi
 payloads=$CHIP_PACKAGES
 packages=
@@ -168,7 +168,7 @@ for entry in $payloads; do
 	archive_payload "${entry%%:*}" "$payload"
 done
 
-export CARCH REPODEST SRCDEST PKGVER CHIP_RELEASE_DEPENDS
+export CARCH REPODEST SRCDEST PKGVER CHIP_BASE_DEPENDS CHIP_RELEASE_DEPENDS
 # The versions of the other packages, for the dependencies of
 # nanokvm-release: V_nanokvm_web for nanokvm-web, and so on.
 for pkg in $packages; do

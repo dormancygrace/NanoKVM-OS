@@ -14,7 +14,7 @@ python3 "$repo/server-cpp/libkvm.py" check "$repo/parts/capture/kvm_vision.h" \
     "$out/server/server-out/NanoKVM-Server" "$out/server/native/libkvm.so"
 # Everything is compiled and stripped by now: the packages need no compiler, which a full cache does not fetch.
 export PATH="$out/bin:$PATH"
-"$here/fetch-host-sensors.sh" "$out/server"
+"$repo/platform/chip/fetch-host-sensors.sh" "$out/server"
 "$here/build-packages.sh" "$out/packages" "$out/boot" "$out/uboot" "$out/kernel" "$out/server" "$out/tools"
 "$here/build-rootfs.sh" -o "$out/rootfs" -p "$out/packages"
 bash "$here/tools/check-image.sh" "$out/rootfs/files.sha256" "$out/server"

@@ -6,7 +6,9 @@ url="https://github.com/sipeed/NanoKVM"
 arch="riscv64"
 license="GPL-3.0-only AND GPL-2.0-only AND WTFPL"
 # Keep the application and OpenRC helper paths in sync across upgrades.
-depends="nanokvm-app-helpers=2 nanokvm-keys dnsmasq iproute2 bash chrony-openrc avahi-openrc dbus-openrc busybox-openrc openssh-server openssh-server-common nftables>=1.1.6-r0 iproute2-tc util-linux openrc eudev kmod nanokvm-exfatprogs1 dosfstools f2fs-tools nanokvm-ipmi-server=1"
+depends="nanokvm-app-helpers=2 nanokvm-keys dnsmasq iproute2 bash chrony-openrc avahi-openrc dbus-openrc busybox-openrc openssh-server openssh-server-common nftables>=1.1.6-r0 iproute2-tc util-linux openrc eudev kmod dosfstools f2fs-tools nanokvm-ipmi-server=1"
+# With what the chip has instead of a package of Alpine (soc/*/chip.toml, base_depends).
+depends="$depends ${CHIP_BASE_DEPENDS:?}"
 # IPMI, once the nanokvm-ipmi add-on, is served by NanoKVM-Server. A world
 # entry nanokvm-ipmi stays satisfied by this package; the versioned name
 # cannot be installed twice, so a separate nanokvm-ipmi package is removed.

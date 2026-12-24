@@ -443,7 +443,7 @@ for step in "${steps[@]}"; do
             case "$step" in
                 packages|rootfs|image)
                     [ -n "$devkey$laterkey" ] || { echo "Images require -d or -u" >&2; exit 2; }
-                    fetch "$alpine_root" ;;
+                    fetch "$chip_minirootfs" ;;
             esac
             host=/usr/bin
             bo=$out/host-tools

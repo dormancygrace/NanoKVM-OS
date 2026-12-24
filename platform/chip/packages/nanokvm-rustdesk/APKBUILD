@@ -3,10 +3,10 @@ pkgver=${PKGVER:-0.1.0}
 pkgrel=0
 pkgdesc="RustDesk endpoint for NanoKVM HDMI capture and USB HID"
 url="https://github.com/dormancygrace/NanoKVM-OS"
-arch="aarch64"
+arch="riscv64"
 license="AGPL-3.0-only"
 # The program of the shared recipe, which has its scripts, built by
-# soc/ax630c/build-rustdesk.sh. The version is that of the program.
+# platform/chip/build-rustdesk.sh. The version is that of the program.
 depends="nanokvm-os>=5.0.0 nanokvm-rustdesk-bridge=2 nanokvm-rustdesk-webrtc=1 nanokvm-rustdesk-audio=1 nanokvm-rustdesk-auto-codec=1 nanokvm-rustdesk-usb-defaults=1 openrc"
 install="$pkgname.pre-upgrade $pkgname.post-upgrade $pkgname.pre-deinstall"
 source="$pkgname-$pkgver.tar.gz"

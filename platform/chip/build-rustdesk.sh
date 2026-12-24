@@ -1,8 +1,8 @@
 #!/bin/bash
-# Build the RustDesk endpoint (addons/rustdesk) for the Pro as a file tree
-# for its package (build-packages.sh).
+# Build the RustDesk endpoint (addons/rustdesk) for a chip as a file tree for its
+# package (stage-packages.sh).
 #
-#   build-rustdesk.sh SERVER    the output directory of build-server.sh
+#   build-rustdesk.sh CHIP SERVER    the output directory of build-server.sh
 #
 # The SG2002's add-on (scripts/build-rustdesk-addon.py) is this source with the
 # C906's instructions and a profile recorded there. Needs rustup or the
@@ -10,21 +10,23 @@
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../.." && pwd)
-server=$(realpath -e "${1:?provide the server output}")
+chip=$1 server=$(realpath -e "${2:?provide the server output}")
+source "$repo/soc/$chip/build.conf"
 source=$repo/addons/rustdesk
 package=$repo/firmware/alpine/packages/nanokvm-rustdesk
-target=aarch64-unknown-linux-musl
+target=${rust_target:?}
 # Cargo names the settings of a target after it.
 name=CARGO_TARGET_$(tr a-z- A-Z_ <<< "$target")
 # The musl and libunwind of the sysroot, not rustup's older copies (rust-flags).
-# The cores have no AES and SHA instructions.
 export "${name}_LINKER=$server/sdk/cc" "CARGO_TARGET_DIR=$server/rustdesk-build"
-export "${name}_RUSTFLAGS=$(cat "$here/rust-flags") -L $server/sysroot/usr/lib"
+export "${name}_RUSTFLAGS=$(cat "$repo/soc/$chip/rust-flags") -L $server/sysroot/usr/lib"
 cd "$source"
+# The compiler file there names the targets of the first chips.
+! command -v rustup > /dev/null || rustup target add "$target"
 cargo build --color never --locked --release --target "$target" > "$server/rustdesk.log" 2>&1 ||
     { tail -n 50 "$server/rustdesk.log" >&2; exit 1; }
 binary=$CARGO_TARGET_DIR/$target/release/nanokvm-rustdesk
-llvm-readelf -h "$binary" | grep -q 'Machine:.*AArch64'
+llvm-readelf -h "$binary" | grep -q "Machine:.*$rust_machine"
 ! llvm-readelf -l "$binary" | grep -q INTERP
 
 p=$server/rustdesk

@@ -24,8 +24,8 @@ from Sipeed's SDK, and a full eMMC image replaces the stock system.
 | `build-uboot.sh` | Builds U-Boot and its `uboot` partition image |
 | `build-packages.sh` | Builds the APK packages, which also [update](update.md) an installed system |
 | `build-rootfs.sh` | Builds the root file system image from them |
-| `build-server.sh` | Builds NanoKVM-Server, the libraries linked into it and the printer's helpers for aarch64 |
-| `build-sysroot.sh`, `build-sdk.sh`, `build-zlib.sh`, `build-openssl.sh`, `build-native.sh`, `build-npu.sh`, `build-audio.sh`, `build-display.sh`, `build-tools.sh`, `build-rustdesk.sh`, `models/build.sh` | Build the other components of the packages |
+| `build.conf` | The settings of the shared build scripts ([`platform/chip`](../../platform/chip)) for these cores |
+| `build-npu.sh`, `build-display.sh`, `models/build.sh` | Build the components of the packages that only the Pro has |
 | `build-boot.sh` | Builds the first-stage loader, its DDR-init partition and TF-A |
 | `build-fdl.sh` | Builds the two download agents of the boot ROM's USB download mode |
 | `build-image.sh` | Assembles the full eMMC image and, with the agents, the AXDL bundle |
@@ -867,7 +867,7 @@ the virtual drive) are the SG2002 system's too; `build-packages.sh` builds the
 helper disk with `scripts/build-serial-console-disk.py`.
 
 The USB printer, the webcam and the computer agent's interface are the SG2002
-system's: `build-server.sh` builds the IPP helpers (`nkos-ipp`,
+system's: `platform/chip/build-server.sh` builds the IPP helpers (`nkos-ipp`,
 `nkos-ipp-engine`) with `server-cpp/build-ipp.sh`, `build-native.sh` builds
 `nkos-uvc` and `nkos-agent`, and `usb-gadget` runs `usb-ipp`, `usb-uvc` and `usb-agent` for
 them when the USB settings turn them on.

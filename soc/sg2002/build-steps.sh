@@ -82,7 +82,7 @@ uboot() {
     mkdir -p "$u/build" "$img"
     tar -xzf "$dl/v2026.10.tar.gz" -C "$u"
     mv "$u/u-boot-2026.10" "$u/src"
-    apply_patches "$u/src" "$repo/soc/sg2002/uboot"
+    apply_patches "$u/src" "$here/uboot" "$repo/soc/sg2002/uboot"
     cp "$repo/soc/sg2002/uboot/defconfig" "$u/build/.config"
     local boot_flags boot_isa boot_abi flag
     local boot_tools
@@ -276,8 +276,8 @@ boot() {
     # The package carries one FIT template and the device trees; compose-fit
     # rebuilds an image on the device and checks it against the hash of the
     # image built here.
-    python3 "$repo/soc/sg2002/boot/fit-layout.py" "$img/boot-fit" "$img/dtb" "$img/boot"
-    install -m 0644 "$repo/soc/sg2002/boot/compose-fit" "$img/boot/compose-fit"
+    python3 "$repo/platform/boot/fit-layout.py" "$img/boot-fit" "$img/dtb" "$img/boot"
+    install -m 0644 "$repo/platform/boot/compose-fit" "$img/boot/compose-fit"
     echo "$release" > "$img/boot/kernel.release"
 }
 

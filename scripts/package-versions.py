@@ -116,7 +116,8 @@ def own_version(payloads, payload):
     return match[1], int(match[2])
 
 
-def content(payloads, recipes, name, packages=PACKAGES):
+def content(payloads, recipes, name, packages=PACKAGES, depends=''):
+    """depends: what the chip adds to the dependencies in the shared recipe."""
     payload = packages[name]
     if payload is not None and not (Path(payloads) / payload).is_dir():
         raise ValueError(f'missing payload {payload} of {name}')
@@ -124,7 +125,7 @@ def content(payloads, recipes, name, packages=PACKAGES):
     if not (recipe / 'APKBUILD').is_file():
         raise ValueError(f'missing recipe {recipe}/APKBUILD')
     return hashlib.sha256(('signing ecdsa-sha256-v1 payload ' + tree_digest(payload and Path(payloads) / payload)
-                           + ' recipe ' + tree_digest(recipe)).encode()).hexdigest()
+                           + ' recipe ' + tree_digest(recipe) + (depends and f' depends {depends}')).encode()).hexdigest()
 
 
 def select(payloads, recipes, version, previous, peer=None, chip='sg2002'):
@@ -139,7 +140,8 @@ def select(payloads, recipes, version, previous, peer=None, chip='sg2002'):
     components = component_versions(chip)
     revisions = component_revisions(recipes, components)
     for name, payload in CHIPS[chip].items():
-        digest = content(payloads, recipes, name, CHIPS[chip])
+        depends = chips.chips()[chip].base_depends if name == 'nanokvm-base' else ''
+        digest = content(payloads, recipes, name, CHIPS[chip], depends)
         old = published.get(name)
         own = own_version(payloads, payload)
         if own:
@@ -154,6 +156,10 @@ def select(payloads, recipes, version, previous, peer=None, chip='sg2002'):
             re.search(r'_(alpha|beta|pre|rc)', old['version']))
         changed = promote or name in ALWAYS or old is None or old.get('content_sha256') != digest
         chosen[name] = {'version': version if changed else old['version'], 'content_sha256': digest, 'changed': changed}
+    # Where they follow the release, a new kernel or new modules bring both: each names the other's version.
+    if not components and set(KERNEL) <= set(chosen) and any(chosen[name]['changed'] for name in KERNEL):
+        for name in KERNEL:
+            chosen[name].update(version=version, changed=True)
     # For upstream-versioned components the signed file can come from either channel.
     # Kernel and kmod form a single build and point at the same revision.
     for group in (KERNEL, ('nanokvm-openssl3',), ('nanokvm-exfatprogs1',), ('nanokvm-musl',)) if components else ():

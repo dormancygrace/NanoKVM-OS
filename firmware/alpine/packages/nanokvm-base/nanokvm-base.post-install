@@ -117,7 +117,8 @@ if ! grep -qE '^[^#]+[[:space:]]+/tmp[[:space:]]' /etc/fstab 2>/dev/null; then
     printf '%s\n' "$tmpfs_entry" >> /etc/fstab
 fi
 unset tmpfs_entry
-if ! grep -q '^ttyS0::respawn:' /etc/inittab 2>/dev/null; then
+# The serial console, unless the image already names another port (soc/*/image.sh).
+if ! grep -q '^ttyS[0-9]*::respawn:' /etc/inittab 2>/dev/null; then
     printf '%s\n' 'ttyS0::respawn:/sbin/getty -L 115200 ttyS0 vt100' >> /etc/inittab
 fi
 [ -s /etc/hostname ] || printf '%s\n' nanokvm-alpine > /etc/hostname

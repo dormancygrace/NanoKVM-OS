@@ -1,8 +1,8 @@
 #!/bin/bash
-# build-openssl.sh OUT: the Pro libraries in OUT/openssl, with Alpine's AArch64 features and module paths.
+# build-openssl.sh CHIP OUT: OpenSSL for the chip's cores in OUT/openssl, with Alpine's features and module paths.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
-out=$(realpath "$1")
+chip=$1 out=$(realpath "$2")
 source "$here/functions.sh"
 fetch openssl
 test -x "$out/sdk/bb-clang" && test -d "$out/sysroot/usr/lib" || exit 2
@@ -19,7 +19,7 @@ export LDFLAGS="-Wl,--as-needed,-O1,-z,relro,-z,now"
 # Use the pinned source timestamp for the build date embedded in libcrypto.
 SOURCE_DATE_EPOCH=$(stat -c %Y VERSION.dat)
 export SOURCE_DATE_EPOCH
-perl ./Configure linux-aarch64 --prefix=/usr --libdir=lib --openssldir=/etc/ssl \
+perl ./Configure "${openssl_target:?}" --prefix=/usr --libdir=lib --openssldir=/etc/ssl \
     shared enable-fips enable-ktls no-zlib no-async no-comp no-idea no-mdc2 \
     no-rc5 no-ec2m no-ssl3 no-seed no-weak-ssl-ciphers no-tests
 make -j"$(nproc)" build_sw > "$out/openssl.log"
@@ -30,9 +30,9 @@ exports() {
 }
 for lib in libcrypto.so.3 libssl.so.3; do
     exports "$out/sysroot/usr/lib/$lib" > "$lib.alpine"
-    exports "$lib" > "$lib.pro"
+    exports "$lib" > "$lib.ours"
     test -s "$lib.alpine"
-    diff -u "$lib.alpine" "$lib.pro"
+    diff -u "$lib.alpine" "$lib.ours"
 done
 llvm-strip --strip-unneeded apps/openssl lib{crypto,ssl}.so.3 engines/*.so providers/legacy.so
 test -x apps/openssl

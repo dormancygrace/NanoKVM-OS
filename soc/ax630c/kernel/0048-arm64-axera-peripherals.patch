@@ -220,7 +220,7 @@ index 1d6eb7e..950e307 100644
 +
 +		pdma: dma-controller@48a0000 {
 +			compatible = "axera,ax620e-pdma";
-+			reg = <0x0 0x48a0000 0x0 0x200>;
++			reg = <0x0 0x48a0000 0x0 0x300>;
 +			interrupts = <GIC_SPI 112 IRQ_TYPE_LEVEL_HIGH>;
 +			clocks = <&periph_clk AX630C_ACLK_AX_DMA_PER_EB>,
 +				 <&periph_clk AX630C_PCLK_AX_DMA_PER_EB>;

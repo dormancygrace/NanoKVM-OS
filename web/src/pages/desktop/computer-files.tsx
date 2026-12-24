@@ -9,11 +9,13 @@ import { useComputerAgent } from '@/hooks/useComputerAgent.ts';
 import {
   cancelComputerTransfer,
   dismissComputerTransfer,
-  startComputerTransfer,
+  sendToDownloads,
   useComputerTransfer
 } from '@/hooks/useComputerTransfer.ts';
 import { useResponsiveDevice } from '@/hooks/useResponsiveDevice.ts';
 import { IconButton } from '@/components/ui/settings.tsx';
+
+import { CopiedCard } from './computer-clipboard.tsx';
 
 const hasFiles = (event: DragEvent) => event.dataTransfer?.types.includes('Files') ?? false;
 
@@ -21,8 +23,9 @@ const hasFiles = (event: DragEvent) => event.dataTransfer?.types.includes('Files
 // on their way are.
 export const ComputerFiles = () => {
   const { t } = useTranslation();
-  const { files: available } = useComputerAgent();
+  const { files: available, exchange } = useComputerAgent();
   const transfer = useComputerTransfer();
+  const device = useResponsiveDevice();
   const running = Boolean(transfer && !transfer.ended);
   const [dragging, setDragging] = useState(false);
 
@@ -52,7 +55,7 @@ export const ComputerFiles = () => {
       if (files.length < items.length) message.warning(t('computer.transfer.noFolders'));
       if (files.length > maxComputerFiles)
         message.error(t('computer.transfer.tooMany', { count: maxComputerFiles }));
-      else startComputerTransfer(files);
+      else sendToDownloads(files, exchange);
     };
     window.addEventListener('dragover', over);
     window.addEventListener('dragleave', leave);
@@ -63,10 +66,22 @@ export const ComputerFiles = () => {
       window.removeEventListener('drop', drop);
       setDragging(false);
     };
-  }, [available, running, t]);
+  }, [available, exchange, running, t]);
 
   return (
     <>
+      <div
+        className="fixed flex w-[min(340px,calc(100vw-2rem))] flex-col gap-2"
+        style={{
+          zIndex: layer.computerFiles,
+          // clear of a phone's bar
+          right: device.isPhoneLandscape ? 'calc(72px + env(safe-area-inset-right))' : 16,
+          bottom: device.isMobilePortrait ? 'calc(72px + env(safe-area-inset-bottom))' : 16
+        }}
+      >
+        <CopiedCard />
+        {transfer && <TransferCard transfer={transfer} />}
+      </div>
       {dragging && (
         <div
           className="pointer-events-none fixed inset-0 flex items-center justify-center bg-black/60"
@@ -78,36 +93,34 @@ export const ComputerFiles = () => {
           </div>
         </div>
       )}
-      {transfer && <TransferCard transfer={transfer} />}
     </>
   );
 };
 
 const TransferCard = ({ transfer }: { transfer: FileTransfer }) => {
   const { t } = useTranslation();
-  const device = useResponsiveDevice();
-  const { files, ended, error } = transfer;
+  const { files, ended, error, target, waiting } = transfer;
   const size = files.reduce((sum, file) => sum + file.size, 0);
   const sent = files.reduce((sum, file) => sum + file.sent, 0);
   const done = files.filter((file) => file.state === 'ok').length;
   const cancelled = files.some((file) => file.state === 'cancelled');
-  const title = !ended
-    ? t('computer.transfer.sending', { done, count: files.length })
-    : done === files.length
-      ? t('computer.transfer.sent')
-      : cancelled
-        ? t('computer.transfer.cancelled')
-        : t('computer.transfer.failed');
+  const title = waiting
+    ? t('computer.transfer.waiting')
+    : !ended
+      ? target === 'text'
+        ? t('computer.transfer.sendingText')
+        : t('computer.transfer.sending', { done, count: files.length })
+      : done === files.length && !error
+        ? t(target === 'downloads' ? 'computer.transfer.sent' : 'computer.transfer.placed')
+        : transfer.placed === 'kept'
+          ? t('computer.transfer.kept')
+          : cancelled
+            ? t('computer.transfer.cancelled')
+            : t('computer.transfer.failed');
   return (
     <section
       aria-label={t('computer.sendFiles')}
-      className="border-line bg-panel text-fg rounded-panel fixed w-[min(340px,calc(100vw-2rem))] border p-3 text-sm shadow-lg shadow-black/30"
-      style={{
-        zIndex: layer.computerFiles,
-        // clear of a phone's bar
-        right: device.isPhoneLandscape ? 'calc(72px + env(safe-area-inset-right))' : 16,
-        bottom: device.isMobilePortrait ? 'calc(72px + env(safe-area-inset-bottom))' : 16
-      }}
+      className="border-line bg-panel text-fg rounded-panel border p-3 text-sm shadow-lg shadow-black/30"
     >
       <div className="flex items-center justify-between gap-2">
         <span role="status" className="min-w-0 font-medium">
@@ -135,21 +148,25 @@ const TransferCard = ({ transfer }: { transfer: FileTransfer }) => {
       {error && (
         <p className="text-danger mt-1 mb-0 text-xs">{t(`computer.transfer.errors.${error}`)}</p>
       )}
-      <ul className="m-0 mt-2 max-h-40 list-none space-y-1.5 overflow-y-auto p-0 text-xs">
-        {files.map((file, index) => (
-          <li key={index} className="flex items-start gap-2">
-            {file.state === 'ok' ? (
-              <CircleCheckIcon size={14} className="text-success mt-0.5 shrink-0" aria-hidden />
-            ) : file.state === 'failed' ? (
-              <CircleAlertIcon size={14} className="text-danger mt-0.5 shrink-0" aria-hidden />
-            ) : (
-              <UploadIcon size={14} className="text-fg-muted mt-0.5 shrink-0" aria-hidden />
-            )}
-            {/* Once it is there: where the computer saved it, under what name. */}
-            <span className="text-fg-muted min-w-0 break-all">{file.path || file.name}</span>
-          </li>
-        ))}
-      </ul>
+      {target !== 'text' && (
+        <ul className="m-0 mt-2 max-h-40 list-none space-y-1.5 overflow-y-auto p-0 text-xs">
+          {files.map((file, index) => (
+            <li key={index} className="flex items-start gap-2">
+              {file.state === 'ok' ? (
+                <CircleCheckIcon size={14} className="text-success mt-0.5 shrink-0" aria-hidden />
+              ) : file.state === 'failed' ? (
+                <CircleAlertIcon size={14} className="text-danger mt-0.5 shrink-0" aria-hidden />
+              ) : (
+                <UploadIcon size={14} className="text-fg-muted mt-0.5 shrink-0" aria-hidden />
+              )}
+              {/* Once it is there: where the computer saved it, under what name. */}
+              <span className="text-fg-muted min-w-0 break-all">
+                {(target === 'downloads' && file.path) || file.name}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
     </section>
   );
 };

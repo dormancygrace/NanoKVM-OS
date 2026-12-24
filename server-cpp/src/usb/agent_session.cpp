@@ -21,7 +21,8 @@ constexpr std::size_t max_search = 8 << 20;
 constexpr std::uint64_t max_video_frame = 8 << 20;
 constexpr std::uint16_t video_frame = 5;
 constexpr Session::Millis handshake_ms = 15000, silence_ms = 15000, clipboard_ms = 2000, open_ms = 5000,
-                          transfer_ms = 30000;
+                          transfer_ms = 30000, look_ms = 10000;
+constexpr std::size_t content_window = 512 << 10;
 
 std::uint64_t number(std::string_view p, std::size_t at, std::size_t size)
 {
@@ -56,7 +57,18 @@ Pkey private_key(std::string_view seed)
 struct Info {
 	std::string version;
 	std::vector<std::string> displays;
-	bool nanokvm_agent = false, nanokvm_remove = false;
+	bool nanokvm_agent = false, nanokvm_remove = false, nanokvm_exchange = false;
+};
+
+// As the agent writes it (services/exchange.rs).
+struct Described {
+	int status = -1;
+	std::string kind, text, name, access;
+	std::uint32_t offer = 0;
+	std::optional<std::uint64_t> size, total;
+	std::uint64_t count = 0;
+	std::vector<std::string> names;
+	bool truncated = false;
 };
 
 } // namespace
@@ -115,6 +127,13 @@ bool valid_file_name(std::string_view name)
 	});
 }
 
+bool valid_batch_key(std::string_view key)
+{
+	return key.size() >= 8 && key.size() <= 64 && std::ranges::all_of(key, [](char c) {
+		return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-';
+	});
+}
+
 // ---------------------------------------------------------------------------------------------------------------
 // The session
 
@@ -146,7 +165,8 @@ void Session::end(std::string reason)
 	input_.clear();
 	drop_clipboard();
 	drop_terminals();
-	drop_files();
+	drop_files(FileStatus::lost);
+	drop_exchange();
 	hooks_.changed();
 }
 
@@ -215,7 +235,7 @@ bool Session::receive(std::string_view data, Millis now)
 				break;
 			}
 			// Nothing asked for a picture; and a service or kind of a later version is passed over.
-			if (frame || (service > file && service != sensors && service != program)) {
+			if (frame || (service > file && service != sensors && service != program && service != exchange)) {
 				at += envelope_size;
 				auto here = std::min<std::uint64_t>(size, input_.size() - at);
 				at += here;
@@ -232,6 +252,7 @@ bool Session::receive(std::string_view data, Millis now)
 				else if (service == clipboard) clipboard_flags_ = 0, drop_clipboard();
 				else if (service == terminal) terminal_registered_ = false, drop_terminals();
 				else if (service == file) files_registered_ = false, drop_files();
+				else if (service == exchange) exchange_ = false, drop_exchange();
 				hooks_.changed();
 			}
 		}
@@ -262,6 +283,14 @@ bool Session::tick(Millis now)
 		if (r.write) r.write(ClipboardStatus::failed);
 	}
 	late.clear();
+	for (auto &[id, l] : looks_)
+		if (now - l.asked > look_ms) late.push_back(id);
+	for (auto id : late) {
+		auto done = std::move(looks_.at(id).done);
+		looks_.erase(id);
+		done({});
+	}
+	late.clear();
 	for (auto &[id, t] : terminals_)
 		if (!t.opened && now - t.asked > open_ms) late.push_back(id);
 	for (auto id : late) {
@@ -287,6 +316,7 @@ bool Session::message(std::uint16_t service, std::uint16_t kind, std::string_vie
 	case sensors:
 		if (kind == 1 && settings_.sensors) hooks_.sensors_report(p);
 		return true;
+	case exchange: return exchange_message(kind, p);
 	case program:
 		if (kind != 2) return true;
 		if (p.size() != 1 || u8(p, 0) < 1 || u8(p, 0) > 4) return false;
@@ -333,10 +363,12 @@ bool Session::session_message(std::uint16_t kind, std::string_view p)
 		    !text::valid_utf8(info.version) || info.displays.size() > 64)
 			return false;
 		registered();
-		if (info.version != version_ || info.nanokvm_agent != ours_ || info.nanokvm_remove != removable_) {
+		if (info.version != version_ || info.nanokvm_agent != ours_ || info.nanokvm_remove != removable_ ||
+		    info.nanokvm_exchange != exchange_) {
 			version_ = info.version;
 			ours_ = info.nanokvm_agent;
 			removable_ = info.nanokvm_remove;
+			exchange_ = info.nanokvm_exchange;
 			hooks_.changed();
 		}
 		return true;
@@ -370,7 +402,7 @@ void Session::apply(const Settings &settings)
 	if (!open_) return;
 	send_config();
 	if (clipboard_changed && clipboard_flags_) send(clipboard, 7, std::string(1, static_cast<char>(settings_.clipboard)));
-	if (!settings_.clipboard) drop_clipboard();
+	if (!settings_.clipboard) drop_clipboard(), drop_exchange();
 	// The computer ends its shells and transfers itself and says so; what is open here ends now.
 	if (!settings_.terminal) drop_terminals();
 	if (!settings_.files) drop_files();
@@ -586,9 +618,10 @@ bool Session::file_message(std::uint16_t kind, std::string_view p)
 	return true;
 }
 
-std::vector<std::uint32_t> Session::send_files(const std::vector<File> &files)
+std::vector<std::uint32_t> Session::send_files(const std::vector<File> &files, const std::optional<Batch> &batch)
 {
 	if (over_ || !can_receive_files() || files.empty() || files.size() > max_files) return {};
+	if (batch && (!can_exchange() || !valid_batch_key(batch->key))) return {};
 	std::string p;
 	put(p, files.size(), 4);
 	std::vector<std::uint32_t> ids;
@@ -601,6 +634,11 @@ std::vector<std::uint32_t> Session::send_files(const std::vector<File> &files)
 		p += f.name;
 	}
 	if (p.size() > max_payload) return {};
+	if (batch) {
+		static constexpr const char *targets[] = {"downloads", "files", "text"};
+		send(exchange, 17, std::string(R"({"id":)") + std::to_string(ids[0]) + R"(,"key":")" + batch->key + R"(","target":")" +
+		                       targets[static_cast<int>(batch->target)] + R"("})");
+	}
 	if (transfers_.empty()) progress_ = now_;
 	for (std::size_t i = 0; i < files.size(); i++) transfers_[ids[i]] = {.size = files[i].size};
 	send(file, 2, p);
@@ -630,12 +668,13 @@ bool Session::file_data(std::uint32_t id, std::string_view data)
 }
 
 // The computer answers with file.done.
-void Session::cancel_file(std::uint32_t id)
+void Session::cancel_file(std::uint32_t id, bool keep)
 {
 	auto it = transfers_.find(id);
 	if (it == transfers_.end() || it->second.cancelled) return;
 	it->second.cancelled = true;
-	send(file, 7, id_payload(id));
+	if (keep && can_exchange()) send(exchange, 21, id_payload(id));
+	else send(file, 7, id_payload(id));
 }
 
 void Session::end_file(std::uint32_t id, FileStatus status, std::string_view path)
@@ -643,9 +682,138 @@ void Session::end_file(std::uint32_t id, FileStatus status, std::string_view pat
 	if (transfers_.erase(id)) hooks_.file_done(id, status, path);
 }
 
-void Session::drop_files()
+void Session::drop_files(FileStatus status)
 {
-	for (auto &[id, t] : std::exchange(transfers_, {})) hooks_.file_done(id, FileStatus::failed, {});
+	for (auto &[id, t] : std::exchange(transfers_, {})) hooks_.file_done(id, status, {});
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// The exchange: files and long texts for the clipboard, and what is copied there
+
+bool Session::exchange_message(std::uint16_t kind, std::string_view p)
+{
+	if (!can_exchange()) return true;
+	switch (kind) {
+	case 1:
+		if (!p.empty()) return false;
+		hooks_.copied();
+		return true;
+	case 2: return read_content(p);
+	case 3: {
+		if (p.size() != 12) return false;
+		auto it = transfers_.find(u32(p, 0));
+		if (it == transfers_.end()) return true;
+		auto &t = it->second;
+		auto offset = number(p, 4, 8);
+		if (t.ready || offset > t.size) return false;
+		progress_ = now_;
+		t.sent = t.allowed = offset;
+		if (!t.cancelled) hooks_.file_resumed(it->first, offset);
+		return true;
+	}
+	case 4:
+		if (p.size() != 5 || u8(p, 4) > 2) return false;
+		hooks_.files_placed(u32(p, 0), static_cast<Placed>(u8(p, 4)));
+		return true;
+	case 5: {
+		if (p.size() < 5) return false;
+		auto it = contents_.find(u32(p, 0));
+		if (it == contents_.end()) return true;  // closed while the message was on its way
+		auto data = p.substr(4);
+		if (data.size() > it->second.window) return false;
+		it->second.window -= data.size();
+		it->second.started = true;
+		hooks_.content_data(it->first, data);
+		return true;
+	}
+	case 6:
+		if (p.size() != 5 || u8(p, 4) > 1) return false;
+		if (contents_.erase(u32(p, 0))) hooks_.content_ended(u32(p, 0), u8(p, 4) == 1);
+		return true;
+	case 7: {
+		if (p.size() != 28) return false;
+		auto it = contents_.find(u32(p, 0));
+		if (it == contents_.end()) return true;
+		auto offset = number(p, 4, 8), size = number(p, 12, 8);
+		if (std::exchange(it->second.started, true) || offset > size || (offset && offset != it->second.offset)) return false;
+		hooks_.content_started(it->first, offset, size, number(p, 20, 8));
+		return true;
+	}
+	default: return kind < 16;  // the others are the KVM's own
+	}
+}
+
+bool Session::read_content(std::string_view p)
+{
+	Described d;
+	if (p.size() < 4 || !text::valid_utf8(p.substr(4)) || !json::read_bounded(d, p.substr(4)) || d.status < 0 || d.status > 4) return false;
+	auto it = looks_.find(u32(p, 0));
+	if (it == looks_.end()) return true;  // late
+	auto done = std::move(it->second.done);
+	looks_.erase(it);
+	Content c;
+	c.status = static_cast<ClipboardStatus>(d.status);
+	if (c.status == ClipboardStatus::ok) {
+		c.files = d.kind == "files";
+		c.truncated = d.truncated;
+		c.offer = d.offer;
+		c.text = std::move(d.text);
+		c.name = std::move(d.name);
+		c.size = d.size;
+		c.total = d.total;
+		c.count = d.count;
+		c.names = std::move(d.names);
+		if (d.access == "asked" || d.access == "refused") c.access = d.access;
+	}
+	done(std::move(c));
+	return true;
+}
+
+void Session::look(Looked done)
+{
+	Content none;
+	none.status = can_exchange() ? ClipboardStatus::failed : ClipboardStatus::unsupported;
+	if (over_ || !can_exchange() || looks_.size() >= max_clipboard_requests) return done(none);
+	auto id = next_id();
+	looks_[id] = {now_, std::move(done)};
+	send(exchange, 16, id_payload(id));
+}
+
+std::uint32_t Session::open_content(std::uint32_t offer, std::uint64_t offset, std::uint64_t version)
+{
+	if (over_ || !can_exchange() || contents_.size() >= max_contents) return 0;
+	auto id = next_id();
+	contents_[id] = {content_window, offset};
+	std::string p = id_payload(id);
+	put(p, offer, 4);
+	put(p, offset, 8);
+	put(p, version, 8);
+	send(exchange, 18, p);
+	send(exchange, 19, id_payload(id) + id_payload(content_window));
+	return id;
+}
+
+void Session::content_taken(std::uint32_t id, std::size_t bytes)
+{
+	auto it = contents_.find(id);
+	if (it == contents_.end() || !bytes) return;
+	it->second.window += bytes;
+	send(exchange, 19, id_payload(id) + id_payload(static_cast<std::uint32_t>(bytes)));
+}
+
+void Session::close_content(std::uint32_t id)
+{
+	if (contents_.erase(id)) send(exchange, 20, id_payload(id));
+}
+
+void Session::drop_exchange()
+{
+	for (auto &[id, l] : std::exchange(looks_, {})) {
+		Content none;
+		none.status = ClipboardStatus::unsupported;
+		l.done(std::move(none));
+	}
+	for (auto &[id, reading] : std::exchange(contents_, {})) hooks_.content_ended(id, false);
 }
 
 } // namespace nkos::usb::agent

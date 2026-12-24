@@ -24,6 +24,7 @@
   "action.media-ejected": { "title": "Imagen expulsada", "body": "{actor} retiró la imagen de la unidad virtual." },
   "action.computer-terminal": { "title": "Terminal en el ordenador", "body": "{actor} abrió un terminal en el ordenador." },
   "action.computer-files": { "title": "Archivos enviados al ordenador", "body": "{actor} envió {files} al ordenador." },
+  "action.computer-files-taken": { "title": "Archivos tomados del ordenador", "body": "{actor} tomó {files} del ordenador." },
   "action.computer-agent-remove": { "title": "Eliminación del agente del ordenador", "body": "{actor} pidió eliminar NanoKVM OS Agent del ordenador." },
   "journal.dropped": { "title": "Eventos no registrados", "body": "Se omitieron {count} eventos: más de los que el registro admite por minuto." },
   "watchdog.agent-silent": { "title": "El agente de sensores no responde", "body": "El agente de sensores del equipo no ha enviado nada en {minutes} min, pero el equipo responde en la red USB: el agente se detuvo. No se hizo nada." },

@@ -16,8 +16,8 @@ may ask before it starts its setup ("More info", "Run anyway"). macOS starts
 the setup from the NANOKVM disk; one downloaded with a browser it blocks at a
 double click, so start that one in Terminal with `sh`.
 
-The agent for macOS is built for macOS 11 and later and tested on macOS 15 and
-26 without a NanoKVM: its connection over USB has not been tried on a Mac yet.
+The agent for macOS is built for macOS 11 and later. It is tested on macOS 15
+and 26 without a NanoKVM, and with one on a MacBook Air M5 with macOS 27.
 
 ## Setting it up
 
@@ -94,19 +94,59 @@ USB**, and the setups as downloads.
 
 ## In the remote console
 
-While the agent is connected, the bar has a **Clipboard and files** button:
+While the agent is connected, the ordinary keys share the clipboard between
+this browser and the computer:
+
+- **Ctrl+V** pastes on the computer what was copied here. The page puts it into
+  the computer's clipboard first and then presses the keys. Copied files are
+  pasted too, into the folder that is open there. Keys pressed meanwhile wait
+  for a short text; after files and long texts, which take longer, the page
+  pastes only if nothing else was pressed or clicked in between, and otherwise
+  says that all is ready to be pasted.
+- **Ctrl+C** and **Ctrl+X** copy on the computer, and the text comes to this
+  browser's clipboard. For files, a card with their names and **Download**
+  appears: a browser cannot put files into its clipboard. Several files or a
+  folder come as one ZIP. macOS asks once per folder, such as Downloads or
+  Desktop, whether the agent may open files there, and again after an update of
+  the agent.
+- **The later copy wins.** If somebody copied something at the computer after
+  you did here, Ctrl+V pastes that.
+
+Text goes up to 16 MB, files have no limit but the free space of the
+computer's disk. Up to 256 files go at once; pack folders into an archive on
+the way to the computer. Pictures without a file are not carried. Lines of text
+end as the computer's system ends them, CRLF only on Windows. Shift+Insert,
+Ctrl+Insert and the terminals' Ctrl+Shift+C and Ctrl+Shift+V work as well.
+
+A Mac copies with Cmd, other computers with Ctrl. When one of the two is a Mac,
+the page presses the keys the computer knows: Ctrl+C here is Cmd+C on a Mac
+there, and Cmd+C on a Mac here is Ctrl+C on Windows or Linux. Turn this off in
+the menu below to send the keys as they are, for example Ctrl+C in the Mac's
+Terminal. Both switches are kept in this browser.
+
+If the connection breaks during a transfer, it goes on from where it stopped,
+for up to ten minutes. The page has to stay open.
+
+The bar has a **Clipboard and files** button with the same and more:
 
 - **Copy my clipboard to the computer** and **Copy the computer's clipboard
-  here** carry text, up to 64 KB, when they are pressed. Nothing is copied by
-  itself, and pictures or files in a clipboard are not carried. The first one
-  needs an HTTPS page, because browsers give the clipboard to no other.
-- **Send files to the computer** sends up to 256 files at once. Files can also
-  be dropped on the computer's screen. The agent saves them in the user's
-  Downloads folder, or in the home folder if there is none, and gives a file a
-  new name rather than replace one. Folders are not sent. NanoKVM keeps no
-  copy: the bytes pass through its memory as fast as the computer takes them.
+  here**, for a phone or without the keys. The first one carries text and needs
+  an HTTPS page, because browsers give the clipboard to no other.
+- **Send files to the computer** puts the files into the user's Downloads
+  folder, or into the home folder if there is none, and gives a file a new name
+  rather than replace one. Files can also be dropped on the computer's screen.
+- The two switches: the shared clipboard, and Cmd for Ctrl.
 - **Computer terminal** opens a shell on the computer in a new tab. It is also
   one of the terminals on the **Terminal** page. It ends with the page.
+
+NanoKVM keeps no copy: the bytes pass through its memory as fast as the other
+side takes them. The computer keeps pasted files in the agent's cache folder
+until an hour after something else was copied, a day at most, or until the agent
+ends. The speed is that of the NanoKVM's processor: about 4 MB/s on a Cube with
+the video open.
+
+With an agent older than 1.3.0 the buttons carry text up to 64 KB, and Ctrl+C
+and Ctrl+V are only keys.
 
 **Keyboard > Paste** uses the computer's clipboard too: the text is put there
 and pasted with Ctrl+V (Shift+Insert on Linux, Command+V on macOS). It then
@@ -153,9 +193,11 @@ first start: another device in the same USB port has to be allowed anew. The key
 copy of the settings on another NanoKVM gets a key of its own, and the
 computer asks again.
 
-The event log says who opened a terminal, who sent which files and who asked to
-remove the agent. What is
-copied is never written to a log.
+The agent tells the NanoKVM only that something was copied, not what. It is read
+when somebody presses the copy keys or the button in the remote console.
+
+The event log says who opened a terminal, who sent or took which files and who
+asked to remove the agent. A copied text is never written to a log.
 
 ## API
 
@@ -167,8 +209,10 @@ All under `/api/vm/computer-agent`:
 | `PUT` `{"clipboard","files","terminal"}` | The switches (an administrator) |
 | `POST remove` | Asks the agent to remove itself (an administrator). `removable` of the first answer says whether it can, `removal` how far it is: `asked` (it waits for the computer's user), `started`, `declined`, `failed`, `unconfirmed` (the connection ended after it started) |
 | `POST clipboard/read` | `{"text","truncated"}` |
-| `POST clipboard/write` `{"text"}` | Puts the text into the computer's clipboard |
-| WebSocket `files` | The page sends `{"files":[{"name","size"}]}`, then binary messages: the number of the file (32 bits, little endian) and its next bytes, never more than the `credit` messages allow. A `done` message ends each file with its status and path. |
+| `POST clipboard/write` `{"text","since"}` | Puts the text into the computer's clipboard. With `since`, how many milliseconds ago it was copied, a later copy at the computer stays, and the answer is `{"kept":true}` |
+| `POST clipboard/copy` `{"wait"}` | What the computer copies within so many milliseconds, or has copied already with 0: a text, or an offer of a long text or files |
+| `GET clipboard/content/{offer}` | What was offered, as a download. One file that has not changed since goes on from a `Range` with its `ETag` in `If-Range`; without that, or once it changed, all of it is sent |
+| WebSocket `files` | The page sends `{"files":[{"name","size"}]}`, then binary messages: the number of the file (32 bits, little endian) and its next bytes, never more than the `credit` messages allow. A `done` message ends each file with its status and path. With `"key"`, the same in each attempt, a broken transfer goes on: `resume` says how much of a file is there already. `"target":"files"` or `"text"` puts them into the clipboard instead of Downloads, and `placed` ends that. |
 | WebSocket `terminal` | Binary messages are the terminal's bytes both ways; a text message `{"rows","cols"}` is its size. Close code 4411 carries why it ended. |
 
 `status` of the first answer is also `agent` in `GET /api/vm/live-status`.
@@ -184,8 +228,8 @@ on Windows, so no driver is installed there.
 
 The protocol is version 5 of
 [IP-KVM OS Services](https://github.com/jetkvm/os-services/blob/main/PROTOCOL.md),
-published by JetKVM. NanoKVM OS Agent adds two services to it, the sensors and
-its own removal:
+published by JetKVM. NanoKVM OS Agent adds three services to it, the sensors,
+its own removal, and the exchange of files and long texts:
 
 - `session.info` carries `"nanokvm_agent": true`, which is how the NanoKVM
   tells it from another program.
@@ -200,10 +244,19 @@ its own removal:
   user, 3 declined, 4 failed. The removal stops the agent before it is done,
   so nothing confirms it: the page says that the agent disconnected during the
   removal and how to check.
+- `"nanokvm_exchange": true` in `session.info` stands for service `0x4e03`. The
+  agent says that something was copied (kind 1), answers what the clipboard has
+  (2) and sends an offer as a stream (5, 6), which the NanoKVM paces. Before a
+  text or a single file it says the length, the version and where it starts (7):
+  at 0 when the file is no longer the version that the browser has a part of. For files
+  to the computer, which still go over `file.drop`, the NanoKVM names each batch
+  with a key first (17); the agent answers how much of a file it has (3) and
+  when the batch is in the clipboard (4). All kinds are in
+  `addons/host-sensors/agent/src/protocol/mod.rs`.
 
 A program that speaks the protocol without those services, such as JetKVM's own
-on a Mac, gives the clipboard, files and terminal; the page then says that the
-sensors do not come from it.
+on a Mac, gives the buttons for the clipboard, files and terminal; the page then
+says that the sensors do not come from it.
 
 ## Source and licence
 

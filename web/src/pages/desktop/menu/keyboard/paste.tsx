@@ -108,7 +108,7 @@ export const Paste = () => {
   function submit() {
     if (isLoading || !inputValue || tooLongToType) return;
     if (shortcut && clipboardBytes(inputValue) > maxClipboardBytes) {
-      setErrMsg(t('computer.clipboardErrors.toolong'));
+      setErrMsg(t('computer.clipboardErrors.toolong', { limit: t('computer.limitShort') }));
       return;
     }
     setIsLoading(true);
@@ -206,7 +206,9 @@ export const Paste = () => {
           <span className="text-xl">{t('keyboard.paste')}</span>
           {(shortcut || codeInput === 'off') && (
             <span className="text-fg-muted text-sm">
-              {t(shortcut ? 'computer.pasteTips' : 'keyboard.tips')}
+              {t(shortcut ? 'computer.pasteTips' : 'keyboard.tips', {
+                limit: t('computer.limitShort')
+              })}
             </span>
           )}
         </div>

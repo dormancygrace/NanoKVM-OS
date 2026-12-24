@@ -8,7 +8,7 @@ import { Link } from 'react-router-dom';
 
 import { subscribeLiveStatus } from '@/lib/live-status.ts';
 import { atxEnabledAtom, atxLedsAtom, atxLocalChange } from '@/jotai/atx.ts';
-import { useHostSensors } from '@/hooks/useHostSensors.ts';
+import { hostReports, useHostSensors } from '@/hooks/useHostSensors.ts';
 import { HostSystemLines } from '@/components/host-system.tsx';
 import { Robot } from '@/components/icons/robot.tsx';
 import { Panel, StatusBadge } from '@/components/ui/settings.tsx';
@@ -16,16 +16,29 @@ import { Power } from '@/pages/desktop/menu/power';
 
 import { cameFrom, settingsPath, wayOf } from './paths.ts';
 
-function HostPowerStatus({ header = false }: { header?: boolean }) {
-  const { t } = useTranslation();
-  const [powerOn, setPowerOn] = useState<boolean | null>(null);
+// A viewer is not given what the computer's agent reports.
+const useMayReadHost = () => useAuth().account.role !== 'viewer';
+
+// Whether the computer is on: what its power LED says, and where the LED says
+// nothing (it is not connected) a computer whose agent reports is on.
+function usePowerOn(): boolean | null {
+  // undefined: the device has not answered yet
+  const [led, setLed] = useState<boolean | null>();
+  const mayRead = useMayReadHost();
+  const reports = hostReports(useHostSensors(led === null && mayRead));
   useEffect(
     () =>
       subscribeLiveStatus((live, startedAt) => {
-        if (startedAt >= atxLocalChange.at) setPowerOn(live?.powerOn ?? null);
+        if (startedAt >= atxLocalChange.at) setLed(live?.powerOn ?? null);
       }),
     []
   );
+  return led ?? (reports ? true : null);
+}
+
+function HostPowerStatus({ header = false }: { header?: boolean }) {
+  const { t } = useTranslation();
+  const powerOn = usePowerOn();
   const status = powerOn === null ? 'unknown' : powerOn ? 'poweredOn' : 'poweredOff';
   const label = t(`overview.host.${status}`);
   if (!header) return label;
@@ -68,10 +81,11 @@ const Line = ({ label, children }: { label: string; children: ReactNode }) => (
 export const HostCard = ({ className }: { className?: string }) => {
   const { t } = useTranslation();
   const leds = useAtomValue(atxLedsAtom);
-  const { state, lost } = useHostSensors();
+  const view = useHostSensors(useMayReadHost());
+  const { state } = view;
   const report = state && state.mode !== 'off' ? state.status.report : null;
   if (!leds && !report) return null;
-  const fresh = !!report && !state?.status.stale && !lost;
+  const fresh = hostReports(view);
 
   return (
     <Panel className={clsx('@container flex flex-col gap-3', className)}>

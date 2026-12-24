@@ -23,6 +23,9 @@ struct Subscriber {
 	// Whether it reports its viewers' lag (report_lag): Direct, RTSP and WebRTC. While any subscriber does not
 	// (RustDesk), its viewers count as keeping up and the bit rate does not step down.
 	virtual bool reports_lag() const { return false; }
+	// Whether nobody watches it (the incident recorder). It keeps the encoder running but not its codec: a viewer that
+	// needs another one gets it, and the background subscribers are told that the session ended.
+	virtual bool background() const { return false; }
 	// The highest H.264 profile all of its viewers decode. The stream has the lowest one among the subscribers:
 	// Constrained Baseline while a viewer agreed on Baseline alone (Firefox over WebRTC offers nothing else), High
 	// while every viewer agreed on High without Main, else Main. A change starts a new stream with a key frame.
@@ -52,8 +55,10 @@ inline constexpr Codec default_codec = Codec::h265;
 
 // The device codec as streams use it: a selected H.264 that cannot encode the current input reads as H.265.
 std::optional<Codec> effective_selected_codec();
-// The codec of a running session with subscribers.
+// The codec of a running session with subscribers that watch it (not only Subscriber::background ones).
 std::optional<Codec> active_codec();
+// The codec the encoder runs at, whoever takes the stream.
+std::optional<Codec> running_codec();
 // An explicit selection (saved by the caller); a running session at another codec ends.
 void select_codec(Codec codec);
 

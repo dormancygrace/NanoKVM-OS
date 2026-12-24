@@ -1618,6 +1618,20 @@
         "codesSaved": "Mám je uložené",
         "turnOffHint": "Zadejte heslo a kód z aplikace nebo záložní kód.",
         "newCodesHint": "Současné záložní kódy přestanou platit. Zadejte heslo a kód z aplikace nebo záložní kód."
+      },
+      "signIns": {
+        "title": "Aktivní přihlášení",
+        "description": "Prohlížeče a programy přihlášené do webového rozhraní.",
+        "current": "Tento prohlížeč",
+        "inUse": "právě používáno",
+        "lastUse": "naposledy použito {{time}}",
+        "since": "přihlášeno {{time}}",
+        "unknownClient": "Neznámý program",
+        "end": "Odhlásit",
+        "endConfirm": "Ukončit toto přihlášení? Jeho video a připojení se ihned zavřou.",
+        "endOthers": "Odhlásit ostatní",
+        "endOthersConfirm": "Ukončit všechna vaše ostatní přihlášení, i ta, která zde nejsou uvedena?",
+        "failed": "Přihlášení se nepodařilo ukončit."
       }
     },
     "security": {
@@ -3433,7 +3447,8 @@
       "stopped": "Zastaveno",
       "notInstall": "Nenainstalováno",
       "auth": "Je vyžadováno ověření se",
-      "notLogin": "Nepřihlášeni"
+      "notLogin": "Nepřihlášeni",
+      "reconnecting": "Opětovné navazování spojení"
     },
     "capture": "Zachytávání",
     "connected": "Připojeno",
@@ -3456,6 +3471,12 @@
       "online": "Napájení ze sítě",
       "onBattery": "Napájení z baterie",
       "lowBattery": "Slabá baterie",
+      "outputOff": "Výstup vypnutý",
+      "bypass": "Režim bypass",
+      "overload": "Přetížení",
+      "replaceBattery": "Vyměňte baterii",
+      "shutdown": "Vypíná se",
+      "alarm": "Alarm",
       "charge": "Nabití",
       "runtime": "Doba provozu",
       "minutes": "{{count}} min",

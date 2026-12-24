@@ -1299,7 +1299,8 @@
       "idle": "Inattivo",
       "running": "Connesso",
       "connecting": "Connessione",
-      "auth": "Autenticazione richiesta"
+      "auth": "Autenticazione richiesta",
+      "reconnecting": "Riconnessione"
     },
     "device": "Dispositivo",
     "connected": "Connesso"

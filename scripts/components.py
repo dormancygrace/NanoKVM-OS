@@ -35,8 +35,9 @@ REPO = Path(__file__).resolve().parents[1]
 FORMAT = 2
 # What a step inherits. Any other variable that changes a result is declared in the table (env).
 ENVIRONMENT = ('HOME', 'PATH', 'USER', 'JOBS', 'LLVM_ROOT', 'C906_ROOT', 'NK_DOWNLOADS', 'NK_GIT_DOWNLOADS',
-               'NANOKVM_PNPM_STORE', 'HTTP_PROXY', 'HTTPS_PROXY', 'NO_PROXY', 'http_proxy', 'https_proxy',
-               'no_proxy', 'SSL_CERT_FILE', 'SSL_CERT_DIR', 'CURL_CA_BUNDLE', 'NODE_EXTRA_CA_CERTS')
+               'NANOKVM_PNPM_STORE', 'CARGO_HOME', 'RUSTUP_HOME', 'HTTP_PROXY', 'HTTPS_PROXY', 'NO_PROXY',
+               'http_proxy', 'https_proxy', 'no_proxy', 'SSL_CERT_FILE', 'SSL_CERT_DIR', 'CURL_CA_BUNDLE',
+               'NODE_EXTRA_CA_CERTS')
 FIELDS = {'steps', 'run', 'needs', 'files', 'lines', 'pins', 'locked', 'env', 'version', 'keep', 'drop', 'for',
           'external', 'portable', 'checked', 'at'}
 WARNINGS = 'soc/sg2002/llvm/check-warnings.py'

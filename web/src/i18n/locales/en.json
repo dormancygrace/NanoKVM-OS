@@ -3917,7 +3917,7 @@
       "allowed": "What this page may use",
       "clipboard": {
         "title": "Clipboard",
-        "description": "Text both ways, up to 64 KB, and only when asked: nothing is copied by itself."
+        "description": "Text up to 16 MB and files, both ways. The computer's clipboard is read only when you copy in the remote console."
       },
       "files": {
         "title": "Files to the computer",
@@ -4386,21 +4386,22 @@
     "copiedThere": "Your clipboard is on the computer",
     "copiedHere": "The computer's clipboard is copied",
     "ownClipboardEmpty": "There is no text in your clipboard.",
-    "truncated": "The text was longer than 64 KB: only its beginning is copied.",
+    "truncated": "The text was longer than {{limit}}: only its beginning is copied.",
     "copy": "Copy",
     "close": "Close",
-    "pasteTips": "The text goes through the computer's clipboard and replaces what is in it. Any language and symbols, up to 64 KB.",
+    "pasteTips": "The text goes through the computer's clipboard and replaces what is in it. Any language and symbols, up to {{limit}}.",
     "pasteTyping": "Type it with the keyboard",
     "pasteFailed": "The computer did not take the text. Type it with the keyboard instead.",
     "terminalBusy": "Too many terminals of the computer are open. Close one, then press Enter.",
     "terminalUnavailable": "The program on the computer is not connected, or its terminal is off in Settings. Press Enter to try again.",
     "terminalFailed": "The computer could not open a terminal. Press Enter to try again.",
     "clipboardErrors": {
-      "empty": "There is no text in the computer's clipboard.",
+      "empty": "There is nothing in the computer's clipboard that can be copied.",
       "denied": "The computer refused access to its clipboard.",
       "failed": "The clipboard could not be copied.",
       "unavailable": "The program on the computer is not connected.",
-      "toolong": "The text is longer than 64 KB."
+      "toolong": "The text is longer than {{limit}}.",
+      "busy": "Another transfer is still going. Try again when it is done."
     },
     "transfer": {
       "sending": "Sending files: {{done}} of {{count}}",
@@ -4414,8 +4415,29 @@
         "unavailable": "The program on the computer is not connected.",
         "invalid": "The computer does not take a file with such a name.",
         "lost": "The connection was lost. Send the files again.",
-        "unreadable": "A file could not be read in this browser."
-      }
+        "unreadable": "A file could not be read in this browser.",
+        "space": "The computer's disk does not have enough room.",
+        "clipboard": "The computer could not put this into its clipboard."
+      },
+      "sendingText": "Sending the text",
+      "placed": "In the computer's clipboard",
+      "waiting": "The connection was lost. Waiting to go on."
+    },
+    "limitShort": "64 KB",
+    "limitLong": "16 MB",
+    "pressPaste": "Ready. Press {{keys}} to paste.",
+    "keys": {
+      "shared": "{{copy}} and {{paste}} share the clipboard",
+      "sharedHint": "What you copy here can be pasted on the computer, and the other way round. Files too.",
+      "converted": "Press {{to}} for {{from}}",
+      "convertedHintMac": "Copy, cut and paste as on this computer. Turn it off if you need Ctrl+C in the Mac's Terminal.",
+      "convertedHintPc": "Copy, cut and paste as on this Mac. Turn it off to send Cmd as the Windows key."
+    },
+    "copiedFiles": {
+      "title": "Files copied on the computer",
+      "more_one": "and {{count}} more",
+      "more_other": "and {{count}} more",
+      "download": "Download"
     }
   }
 }

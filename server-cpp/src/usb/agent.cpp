@@ -243,7 +243,8 @@ void Link::close(std::string_view why)
 	if (auto w = std::exchange(watch, 0)) http::unwatch_fd(w);
 	if (link == self) link.reset();
 	if (!session) return;
-	bool was_connected = session->connected();
+	// Not session->connected(): a session that the computer closed is over by now.
+	bool was_connected = logged_connection || session->connected();
 	session->end(std::string(why));
 	files_lost();
 	clipboard = {};

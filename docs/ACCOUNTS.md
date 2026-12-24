@@ -40,8 +40,8 @@ ends all sign-ins of the account.
 
 The list is `/etc/kvm/sign-ins.json`, not part of a settings backup, and keeps the 128 sign-ins used
 last; one that leaves the list stays valid. A sign-in made before this list existed appears with its next
-request. Redfish, IPMI, SSH and the
-MCP key have their own sign-ins and are not listed.
+request. Redfish, IPMI, SSH and the MCP key have their own sign-ins and are not listed. API tokens
+([API.md](API.md)) are not sign-ins either: **Sign out others** leaves them, delete a token to end it.
 
 The routes are `GET /api/auth/sign-ins`, `DELETE /api/auth/sign-ins/{id}` and
 `POST /api/auth/sign-ins/end-others`.

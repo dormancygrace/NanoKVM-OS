@@ -44,6 +44,7 @@ NOT_SETTINGS = {
     "/boot/usb.": "the USB flags of releases before /etc/nkos/usb",
     "/boot/net-trial.json": "a network change on trial",
     "/boot/image.json": "about the installed image",
+    "/boot/boot.sd": "the installed kernel",
     "/boot/kernel.release": "about the installed kernel",
     "/boot/rec": "the vendor's recovery flag",
     "/boot/ver": "about the installed image",

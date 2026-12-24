@@ -22,19 +22,16 @@ npu   file  /usr/share/licenses/nanokvm-npu/axera-npu-LICENSE 0644 @axera-npu-LI
 
 # nanokvm-base: the services of the Pro and its helpers
 base  file  /etc/apk/repositories.d/nanokvm-addons.list   0644  soc/ax630c/rootfs/etc/apk/repositories.d/nanokvm-addons.list
+base  file  /etc/init.d/nanokvm-app                       0755  soc/ax630c/rootfs/etc/init.d/nanokvm-app
+base  file  /etc/init.d/nanokvm-watchdog                  0755  soc/ax630c/rootfs/etc/init.d/nanokvm-watchdog
 base  file  /etc/init.d/nkos-boot-ok                      0755  soc/ax630c/rootfs/etc/init.d/nkos-boot-ok
 base  file  /etc/init.d/nkos-data                         0755  soc/ax630c/rootfs/etc/init.d/nkos-data
 base  file  /etc/init.d/nkos-display                      0755  soc/ax630c/rootfs/etc/init.d/nkos-display
 base  file  /etc/init.d/nkos-npu                          0755  soc/ax630c/rootfs/etc/init.d/nkos-npu
-base  file  /etc/init.d/nkos-policy                       0755  soc/ax630c/rootfs/etc/init.d/nkos-policy
-base  file  /etc/init.d/nkos-server                       0755  soc/ax630c/rootfs/etc/init.d/nkos-server
 base  file  /etc/init.d/nkos-slots                        0755  soc/ax630c/rootfs/etc/init.d/nkos-slots
 base  file  /etc/init.d/nkos-ssh-state                    0755  soc/ax630c/rootfs/etc/init.d/nkos-ssh-state
 base  file  /etc/init.d/nkos-state                        0755  soc/ax630c/rootfs/etc/init.d/nkos-state
-base  file  /etc/init.d/nkos-usb                          0755  soc/ax630c/rootfs/etc/init.d/nkos-usb
 base  file  /etc/init.d/nkos-video                        0755  soc/ax630c/rootfs/etc/init.d/nkos-video
-base  file  /etc/init.d/nkos-watchdog                     0755  soc/ax630c/rootfs/etc/init.d/nkos-watchdog
-base  file  /etc/conf.d/nanokvm-usb-internet              0644  soc/ax630c/rootfs/etc/conf.d/nanokvm-usb-internet
 base  file  /etc/modprobe.d/nanokvm-wifi.conf             0644  parts/aic8800/nanokvm-wifi.conf
 base  file  /usr/libexec/nanokvm/wifi-driver              0755  parts/aic8800/wifi-driver
 base  file  /usr/libexec/nanokvm/check-volume             0755  firmware/alpine/compat/nanokvm-check-volume

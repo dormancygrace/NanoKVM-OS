@@ -68,9 +68,12 @@ soc=$tests/../../soc
 flags=(-std=c++23 -O1 -pthread -ffunction-sections -fdata-sections -I"$src" -I"$b/glaze/include" -I"$b/inc"
 	-I"$b/lws/include" -I"$b/unpack/include" -I"$tests" -I"$soc/sg2002/support/additional/kvm/include")
 for chip in "$soc"/*/server; do
-	g++ "${flags[@]}" -I"$chip" -Wall -Wextra -Werror -fsyntax-only "$chip/chip.cpp"
+	boards=$b/boards/$(basename "${chip%/server}")
+	mkdir -p "$boards"
+	python3 "$soc/../scripts/device-boards.py" "${boards##*/}" "$boards/boards.inc"
+	g++ "${flags[@]}" -I"$chip" -I"$boards" -Wall -Wextra -Werror -fsyntax-only "$chip/chip.cpp" "$src/device/board.cpp"
 done
-flags+=(-I"$soc/virtual/server")
+flags+=(-I"$soc/virtual/server" -I"$b/boards/virtual")
 export b src
 printf '%s\n' $units | xargs -P "$(nproc)" -I{} sh -c 'o="$b/obj/$(echo {} | tr / _).o"; g++ "$@" -c "$src/{}.cpp" -o "$o"' _ "${flags[@]}"
 rm -f "$b/libserver.a" && ar rcs "$b/libserver.a" "$b"/obj/*.o

@@ -1,0 +1,14 @@
+name: NanoKVM PCIe
+soc: sg2002
+screen: oled
+usb_port_power: none
+atx_by_default: true
+boards:
+  pcie:
+    version: PCIE
+    monitor: pcie
+    atx:
+      power: 3020000.gpio:23
+      power_led: 3020000.gpio:24
+      reset: 3020000.gpio:25
+      hdd_led: 5021000.gpio:3

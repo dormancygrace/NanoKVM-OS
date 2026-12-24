@@ -14,7 +14,7 @@ TABLE = '''
 locks = ["pins"]
 
 [headers]
-run = "mkdir $NK_OUT/include; cp in/header $NK_OUT/include/; echo object > $NK_OUT/include/x.o"
+run = "mkdir -p $NK_OUT/include/empty; cp in/header $NK_OUT/include/; echo object > $NK_OUT/include/x.o"
 files = ["in/header"]
 drop = ["**/*.o"]
 
@@ -89,6 +89,7 @@ class Components(unittest.TestCase):
         self.assertEqual((self.output / 'server').read_text(), 'server!\nS\nH\nssl 2\n')
         self.build('all')
         self.assertTrue((self.output / 'include/header').exists())
+        self.assertTrue((self.output / 'include/empty').is_dir())
         self.assertFalse((self.output / 'include/x.o').exists())
         shutil.rmtree(self.output)
         self.run_tool('build', '--for', 'all', '--whole', 'headers')

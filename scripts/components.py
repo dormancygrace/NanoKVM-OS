@@ -32,7 +32,7 @@ import tomllib
 
 REPO = Path(__file__).resolve().parents[1]
 # Part of every key: raise it when a change here alters what a component's steps see or what is kept of them.
-FORMAT = 1
+FORMAT = 2
 # What a step inherits. Any other variable that changes a result is declared in the table (env).
 ENVIRONMENT = ('HOME', 'PATH', 'USER', 'JOBS', 'LLVM_ROOT', 'C906_ROOT', 'NK_DOWNLOADS', 'NK_GIT_DOWNLOADS',
                'NANOKVM_PNPM_STORE', 'HTTP_PROXY', 'HTTPS_PROXY', 'NO_PROXY', 'http_proxy', 'https_proxy',
@@ -379,15 +379,15 @@ class Build:
                 relative = path.relative_to(upper / component.get('at', ''))
                 if not path.is_symlink() and path.is_char_device():
                     fail(f'{name} deletes {relative}, which another component made')
-                if path.is_dir() and not path.is_symlink():
-                    if not any(path.iterdir()):
-                        path.rmdir()
+                # A directory the step left empty is a result like a file: packages contain it.
+                folder = path.is_dir() and not path.is_symlink()
+                if folder and any(path.iterdir()):
                     continue
                 logs = len(relative.parts) == 1 and path.suffix in ('.log', '.trace')
                 if relative.parts[0] == 'tmp' or not logs and (
                         keep is not None and not matches(relative, keep) or
                         matches(relative, drop)):
-                    path.unlink()
+                    path.rmdir() if folder else path.unlink()
 
     def lay_out(self, names):
         """OUTPUT with the results, as links: the parts are not needed afterwards."""

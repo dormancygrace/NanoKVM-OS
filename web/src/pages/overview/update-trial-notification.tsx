@@ -88,7 +88,10 @@ export const UpdateTrialNotification = () => {
 
   const undone = isAdmin && !active && trial?.last === 'undone' ? trial.lastId : '';
   useEffect(() => {
-    if (!undone || undoneUpdateSeen(undone)) return;
+    if (!undone || undoneUpdateSeen(undone)) {
+      api.destroy(UNDONE_KEY);
+      return;
+    }
     api.info({
       key: UNDONE_KEY,
       title: t('settings.updates.trial.undone'),

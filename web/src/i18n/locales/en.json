@@ -1293,7 +1293,7 @@
         "undo": "Undo update",
         "undoConfirm": "Restart the device and return to the previous version? Settings changed since the update are undone too.",
         "undone": "The last update was undone",
-        "undoneDescription": "It failed, nobody kept it in time or the device restarted before that. The device runs the version from before the update.",
+        "undoneDescription": "That happens on request, or when it fails, nobody keeps it in time or the device restarts before that. The device runs the version from before the update.",
         "bootFilesFailed": "The update is installed, but its kernel or bootloader could not be written to the boot partition. The device tries again at the next start.",
         "before": "Keep the update within 15 minutes after the installation. Otherwise the device restarts and returns to the current version.",
         "space": "This update cannot be undone: that takes at least 30% of free space on the system partition.",

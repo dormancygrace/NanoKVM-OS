@@ -112,7 +112,7 @@ class Device:
             'CUT': str(cut)}).returncode
         return status, int((self.t / 'count').read_text())
 
-    def restart(self, power=False):
+    def restart(self, power=False, selects=True):
         """The first stage: the slot it starts. One without a header resets into the other."""
         register = (self.t / 'reg').read_text().strip()
         slot, confirmed = ('A', True) if power else (register[0], '+' in register)
@@ -132,7 +132,7 @@ class Device:
             if (self.t / 'modules/.sets' / version).is_dir() and not link.is_dir() or link.is_symlink():
                 link.unlink(missing_ok=True)
                 link.symlink_to(f'.sets/{version}')
-            assert {p.name: p.read_text() for p in link.iterdir()} == {'x.ko': version, f'{version}.ko': version}
+            assert not selects or {p.name: p.read_text() for p in link.iterdir()} == {'x.ko': version, f'{version}.ko': version}
         return version
 
     def system(self, slot):
@@ -223,6 +223,20 @@ def again(device):
     assert device.run('stage')[0] == 0 and not (device.t / 'run/reboot-required').exists()
 
 
+def unselected(device):
+    """The initramfs cannot select its modules: the set is gone, or a directory has the place of the link."""
+    for update in 'new', 'modules':
+        device.reset()
+        device.package(update)
+        assert device.run('stage')[0] == 0
+        if update == 'new':
+            shutil.rmtree(device.t / 'modules/.sets/new')
+        assert device.restart(selects=False) == update
+        device.run('confirm')
+        assert device.run('boot')[0] == 0 and (device.t / 'reboot').exists() and device.system('A') == 'old'
+        assert device.settle() == 'old' and (device.nkos / 'update-result').read_text().startswith('failed ')
+
+
 def busy(device, healthy):
     device.reset()
     assert device.run('stage')[0] == 0 and device.restart() == 'new' and device.run('confirm')[0] == 0
@@ -250,6 +264,7 @@ def cut_power(name, carrier, update, cuts):
 def main():
     with tempfile.TemporaryDirectory(prefix='nkos-slots.') as t:
         again(device := Device(Path(t)))
+        unselected(device)
         for healthy in True, False:
             busy(device, healthy)
     # A power cut before the restart: the start after it asks for another one.

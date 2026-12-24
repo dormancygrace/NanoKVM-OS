@@ -1597,7 +1597,8 @@ static void nkos_uid_mac(int memfd)
 /*
  * NanoKVM OS: point /lib/modules/RELEASE to the modules this kernel partition
  * was built with (rootfs/nkos-slots). The two slots can hold the same kernel
- * with other modules, and each start uses those of its slot.
+ * with other modules, and each start uses those of its slot. If this fails,
+ * nkos-slots sees the link and does not keep a slot that is on trial.
  */
 static void nkos_link_modules(void)
 {
@@ -1622,9 +1623,11 @@ static void nkos_link_modules(void)
 		return;
 	snprintf(tmp, sizeof(tmp), "%s.link", dir);
 	(void)unlink(tmp);
-	if (symlink(target, tmp) != 0 || rename(tmp, path) != 0)
+	if (symlink(target, tmp) != 0 || rename(tmp, path) != 0) {
 		kmsg_hex("openkvm: nkos: WARNING cannot link the modules, errno: ",
 			 (uint32_t)errno);
+		(void)unlink(tmp);
+	}
 }
 
 /*

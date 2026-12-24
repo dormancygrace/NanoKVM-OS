@@ -17,7 +17,9 @@
 #
 # update-state holds one line, and none when there is no update:
 #   write RELEASE            slot B is being written; a start does it again.
-#   trial RELEASE [online]   slot B waits for the restart, or is being tried.
+#   trial RELEASE ID [online]
+#                            slot B waits for the restart, or is being tried
+#                            with the modules ID.
 #                            A start from slot A after the trial means that it
 #                            failed, and slot B becomes a copy of A again.
 #   commit RELEASE           the new kernel works. The rest is copying, which
@@ -127,7 +129,7 @@ stage() {
     fi
     online=
     ! default_route || online=" online"
-    if write "$record" "write $version" && write_slot && staged && write "$record" "trial $version$online" &&
+    if write "$record" "write $version" && write_slot && staged && write "$record" "trial $version $set$online" &&
         nkos-boot-ok --try-b; then
         rm -f "$nkos/update-result"
         : > "$run/nkos-staged"
@@ -182,7 +184,11 @@ boot() {
                 nkos-boot-ok --try-b && restart_required
             fi ;;
         trial:B)
-            if healthy; then
+            # The initramfs could not select the modules of this slot.
+            if [ -z "$set" ] || [ "$(readlink "$modules/$(uname -r)")" != ".sets/$set" ] || [ ! -d "$modules/.sets/$set" ]; then
+                say "Kernel $version has the wrong modules; restarting with the previous one."
+                reboot
+            elif healthy; then
                 nkos-boot-ok && write "$record" "commit $version" && commit
             else
                 say "Kernel $version does not work here; restarting with the previous one."
@@ -197,8 +203,8 @@ boot() {
     return 0
 }
 
-phase='' version='' online=''
-state() { [ ! -e "$record" ] || read -r phase version online < "$record"; }
+phase='' version='' set='' online=''
+state() { [ ! -e "$record" ] || read -r phase version set online < "$record"; }
 case ${1:-} in
     stage | boot)
         # No update while "boot" decides, copies or restarts, and the other way

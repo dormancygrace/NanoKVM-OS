@@ -69,6 +69,12 @@ def pro_installer_name(tag):
     return f'{tag[1:].split("-", 1)[0]}-pro-beta{number}.tar'
 
 
+def pro_names(tag):
+    """The slot B installer and the stock migration package of a 5.x release.
+    The stock updater of the Pro reads the version from the package itself."""
+    return pro_installer_name(tag), f'nanokvm_pro_{tag[1:]}.tar.gz'
+
+
 def digest(path):
     with path.open('rb') as stream:
         return hashlib.file_digest(stream, 'sha256').hexdigest()
@@ -89,7 +95,7 @@ def split(directory, version):
             raise ValueError(f'Not a regular release file: {file}')
         if (image_versions(file.name) or STOCK_INSTALLER.fullmatch(file.name)
                 or OFFLINE_BUNDLE.fullmatch(file.name)
-                or (version.startswith('v5.') and file.name == pro_installer_name(version))):
+                or (version.startswith('v5.') and file.name in pro_names(version))):
             public.append(file)
         elif file.name in TECHNICAL or file.name.endswith('.apk'):
             packages.append(file)
@@ -124,10 +130,12 @@ if __name__ == '__main__':
     parser.add_argument('directory', type=Path)
     parser.add_argument('version')
     parser.add_argument('--pro-installer', type=Path)
+    parser.add_argument('--pro-migration', type=Path)
     args = parser.parse_args()
-    if args.pro_installer:
-        source = args.pro_installer
+    for index, source in enumerate((args.pro_installer, args.pro_migration)):
+        if source is None:
+            continue
         if source.is_symlink() or not source.is_file() or not source.stat().st_size:
-            parser.error('Missing or invalid Pro installer')
-        source.rename(args.directory / pro_installer_name(args.version))
+            parser.error(f'Missing or invalid Pro package: {source}')
+        source.rename(args.directory / pro_names(args.version)[index])
     split(args.directory, args.version)

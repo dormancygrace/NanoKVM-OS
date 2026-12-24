@@ -11,7 +11,7 @@ from Sipeed's SDK, and a full eMMC image replaces the stock system.
 | Path | Contents |
 |---|---|
 | `kernel/` | Patches for the [pinned Linux kernel](../../platform/sources.lock) (applied after `platform/kernel/`) and the kernel `config` |
-| `bringup/` | The bring-up `/init`, its DHCP script and `initramfs.sh`, which stages the initramfs |
+| `bringup/` | The bring-up `/init`, its DHCP script, `nkos-migrate`, which finishes a [migration from stock](migration.md), and `initramfs.sh`, which stages the initramfs |
 | `rootfs/` | The services and settings of the root file system image, and `nkos-boot-ok.c` |
 | `uboot/` | Patches for U-Boot v2026.10, the board's defconfig among them |
 | `boot/` | Patches for the boot stages (TF-A) |
@@ -25,8 +25,9 @@ from Sipeed's SDK, and a full eMMC image replaces the stock system.
 | `build-boot.sh` | Builds the first-stage loader, its DDR-init partition and TF-A |
 | `build-fdl.sh` | Builds the two download agents of the boot ROM's USB download mode |
 | `build-image.sh` | Assembles the full eMMC image and, with the agents, the AXDL bundle |
-| `build-release.sh` | Builds the boot chain, kernel, server, root filesystem and slot B installer for the [Release workflow](../../docs/RELEASE-NAMING.md) |
+| `build-release.sh` | Builds the boot chain, kernel, server, root filesystem, slot B installer and stock migration package for the [Release workflow](../../docs/RELEASE-NAMING.md) |
 | `build-slot-b.sh` | Builds the [first-install package](slot-b.md) for the factory system in A |
+| `build-migration.sh` | Builds the [package that replaces the factory system](migration.md) |
 
 ## Kernel
 
@@ -36,10 +37,11 @@ pin controller, GPIO, watchdog, Ethernet (stmmac) and USB (DWC3) glue, the
 eMMC controller integration, PWM, I2S, the panel and the HDMI receiver's
 management driver, the device tree and the bring-up `/init`. They are
 GPL-2.0. Patches 0001-0013 and 0015 are their files unchanged and keep their
-author. The `/init` in `bringup/` is theirs with three changes: it sets the
+author. The `/init` in `bringup/` is theirs with four changes: it sets the
 stock root partition read-only (`BLKROSET`) before mounting it, it takes
-root's `authorized_keys` from it for the SSH login, and it boots the root
-file system image when one boot of it is armed (see Root file system).
+root's `authorized_keys` from it for the SSH login, it boots the root
+file system image when one boot of it is armed (see Root file system), and
+it finishes a [migration from the stock system](migration.md).
 
 On top of them:
 
@@ -1007,7 +1009,9 @@ stock U-Boot shows the eMMC to the computer as a disk, and Etcher, Rufus or
 `dd` writes `nanokvm-pro-emmc.img.xz` to it. That mode belongs to the stock
 U-Boot, so it is gone once the image is written. The way back is the boot
 ROM's download mode with an AXDL bundle (below): Sipeed's `.axp` returns the
-stock system, and `nanokvm-pro.axp` writes this one again.
+stock system, and `nanokvm-pro.axp` writes this one again. The
+[migration package](migration.md) writes the same system, except the two
+first stages, from a running stock system.
 
 I build the early stages with nanokvm-llvm and `-mtune=ax630c` too.
 

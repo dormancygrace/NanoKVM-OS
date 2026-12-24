@@ -54,7 +54,7 @@ mkdir -p "$out"; touch "$out/$marker"
 img=$out/nanokvm-pro-emmc.img
 axp=$out/nanokvm-pro.axp
 rm -f "$img" "$img.xz" "$axp" "$out/SHA256SUMS"
-rm -rf "$out/carrier" "$out/carrier.img"
+rm -f "$out/carrier.img"
 
 # The stock layout (the blkdevparts= of U-Boot and the kernel): name, size in
 # KiB, image. The partitions without an image stay zero; the last one, the
@@ -82,16 +82,6 @@ for f in "$boot"/{atf,optee}.img "$uboot/uboot.img" "$kernel"/{dtb,kernel}.img; 
     python3 "$axpack" hdrcheck "$f" > /dev/null
 done
 
-# The root partition: the image, the marker that this partition carries no
-# stock system (the bring-up /init boots the image on every boot), the boot
-# marker the running system renews, and /data.
-c=$out/carrier
-mkdir -p "$c/nkos" "$c/data"
-cp --sparse=always "$rootfs/rootfs.img" "$c/nkos/rootfs.img"
-: > "$c/nkos/carrier"
-: > "$c/nkos/boot-once"
-rootkib=$(( ($(stat -c %s "$rootfs/rootfs.img") / 1024 + 262144 + 1023) / 1024 * 1024 ))
-
 offset=0
 for p in "${layout[@]}"; do
     IFS=: read -r name kib file <<< "$p"
@@ -104,15 +94,8 @@ for p in "${layout[@]}"; do
     offset=$((offset + kib))
 done
 [ "$offset" -eq 284416 ] || { echo "the layout ends at ${offset}K, the root partition starts at 284416K" >&2; exit 1; }
-# mke2fs -d keeps the builder's owner; every file of the carrier is root's.
 fs=$out/carrier.img
-rm -f "$fs"
-mke2fs -q -t ext4 -L nkos-data -d "$c" -E root_owner=0:0 "$fs" "${rootkib}K"
-rm -rf "$c"
-for f in /nkos /nkos/rootfs.img /nkos/carrier /nkos/boot-once /data; do
-    printf 'sif %s uid 0\nsif %s gid 0\n' "$f" "$f"
-done | debugfs -w -f - "$fs" > /dev/null
-e2fsck -fn "$fs" > /dev/null
+bash "$here/tools/carrier.sh" "$rootfs/rootfs.img" "$fs"
 dd if="$fs" of="$img" bs=64K oflag=seek_bytes seek=$((offset * 1024)) conv=notrunc,sparse status=none
 # The bundle names the same partitions and files: FDL2 takes the table from
 # it and writes each file to its partition.
@@ -120,9 +103,10 @@ if [ -n "$fdl" ]; then
     python3 "$here/tools/axp.py" pack "$axp" --fdl1 "$fdl/fdl1.img" --fdl2 "$fdl/fdl2.img" \
         --eip "$fdl/eip.bin" "${layout[@]}" "rootfs:-:$fs"
 fi
+carrier=$(stat -c %s "$fs")
 rm -f "$fs"
 # conv=sparse skips trailing zeros: the image ends where the partition does.
-truncate -s $(( (offset + rootkib) * 1024 )) "$img"
+truncate -s $((offset * 1024 + carrier)) "$img"
 
 xz -T0 -6 -k "$img"
 rm -f "$img"

@@ -1,0 +1,127 @@
+#!/bin/sh
+# Finish a migration from the stock system (../migration.md). tools/migrate.sh
+# prepared it there; /init runs this from slot B before it mounts anything,
+# with "requested" in the restart that tools/migrate.sh asked for.
+#
+# logo_b (p9) holds the transaction: the plan at 0, its state in the sector
+# at 64K and the settings archive at 128K. The compressed root partition lies
+# in the free space of the stock one, behind the part that is written here.
+# The state changes with single sector writes:
+#   armed    nothing of the stock system has changed. Anything wrong here
+#            ends in "failed", and the stock system in slot A starts again.
+#            It counts only in the restart the installer asked for, which
+#            /init knows from the slot register: a power cut clears that. A
+#            device that lands in slot B some other day keeps its stock system.
+#   commit   slot A and the root partition are being replaced. Every step can
+#            run again, from either slot, until it is through.
+#   wipe     the new system is complete; what is left of the stock one goes.
+#
+# Exit status: 0 boot on (nothing to do, or migrated), 10 restart into the
+# stock system, anything else: stopped after the commit, a restart resumes.
+# shellcheck disable=SC3040 # busybox ash has pipefail
+set -u -o pipefail
+export PATH=/sbin:/bin
+dev=${NKOS_DEV:-/dev/mmcblk0p}
+mnt=${NKOS_MNT:-/mnt}
+run=${NKOS_RUN:-/run}
+log=${NKOS_LOG:-/dev/kmsg}
+
+say() { echo "nkos-migrate: $*" > "$log"; }
+sha() { sha256sum | cut -d' ' -f1; }
+# Read back from the eMMC, not from the cache.
+settle() { sync && echo 3 > /proc/sys/vm/drop_caches; }
+state() { dd if="${dev}9" bs=512 skip=128 count=1 2> /dev/null | tr -d '\0'; }
+set_state() {
+    printf '%s\n' "$*" | dd of="${dev}9" bs=512 seek=128 count=1 conv=sync,notrunc,fsync 2> /dev/null &&
+        settle && [ "$(state)" = "$*" ]
+}
+stop() {
+    say "$*"
+    [ "$phase" = armed ] || exit 1
+    set_state "failed $*" || say "cannot record the failure"
+    exit 10
+}
+# PARTITION KIB: zero the first KIB of it.
+zero() { dd if=/dev/zero of="$dev$1" bs=1024 count="$2" conv=notrunc,fsync 2> /dev/null; }
+same() { cmp -s "$dev$1" "$dev$2"; }
+payload() {
+    while read -r key start count _; do
+        [ "$key" = extent ] || continue
+        dd if="${dev}17" bs=4096 skip="$start" count="$count" 2> /dev/null || return 1
+    done < "$run/plan" | head -c "$payload_size"
+}
+settings() { dd if="${dev}9" bs=1024 skip=128 count=$(((settings_size + 1023) / 1024)) 2> /dev/null | head -c "$settings_size"; }
+carrier() { dd if="${dev}17" bs=1048576 count=$((carrier_size / 1048576)) 2> /dev/null; }
+
+# Slot A becomes a copy of slot B, which has just booted. U-Boot's header goes
+# first and comes back last: the first stage refuses a slot without it and
+# starts the other one, so a mix of both systems never runs.
+copy_slot() {
+    if same 5 6 && same 3 4 && same 10 11 && same 12 13 && same 14 15; then return 0; fi
+    zero 5 4 && settle || return 1
+    for pair in '4 3' '11 10' '13 12' '15 14'; do
+        # shellcheck disable=SC2086 # the two partition numbers
+        set -- $pair
+        dd if="$dev$1" of="$dev$2" bs=1048576 conv=notrunc,fsync 2> /dev/null || return 1
+    done
+    dd if="${dev}6" of="${dev}5" bs=4096 skip=1 seek=1 conv=notrunc,fsync 2> /dev/null && settle &&
+        same 3 4 && same 10 11 && same 12 13 && same 14 15 || return 1
+    dd if="${dev}6" of="${dev}5" bs=4096 count=1 conv=notrunc,fsync 2> /dev/null && settle && same 5 6
+}
+write_root() {
+    payload | gunzip -c | dd of="${dev}17" bs=1048576 conv=notrunc,fsync 2> /dev/null &&
+        settle && [ "$(carrier | sha)" = "$carrier_sha" ]
+}
+restore_settings() {
+    mount -t ext4 -o noatime "${dev}17" "$mnt" || return 1
+    mkdir -m 0700 "$mnt/nkos/state" && settings | tar -xzf - -C "$mnt/nkos/state" && sync
+    rc=$?
+    umount "$mnt" && return "$rc"
+}
+
+plan_size=65536
+dd if="${dev}9" bs="$plan_size" count=1 2> /dev/null | tr -d '\0' > "$run/plan"
+[ "$(head -n 1 "$run/plan")" = 'NKOS-PRO-MIGRATION 1' ] || exit 0
+plan_sha=$(sed '$d' "$run/plan" | sha)
+[ "$(tail -n 1 "$run/plan")" = "end $plan_sha" ] || { say "the plan is damaged"; exit 0; }
+phase=$(state)
+[ "${phase#* }" = "$plan_sha" ] || exit 0
+phase=${phase%% *}
+value() { awk -v key="$1" -v n="$2" '$1 == key { print $n }' "$run/plan"; }
+carrier_size=$(value carrier 2) carrier_sha=$(value carrier 3)
+payload_size=$(value payload 2) payload_sha=$(value payload 3)
+settings_size=$(value settings 2) settings_sha=$(value settings 3)
+
+[ "$phase" != armed ] || [ "${1:-}" = requested ] || stop "It was interrupted before the restart."
+case $phase in armed | commit)
+    say "$phase: checking the new system"
+    [ "$(settings | sha)" = "$settings_sha" ] || stop "The saved settings are damaged."
+    [ "$(payload | sha)" = "$payload_sha" ] || stop "The new system is damaged."
+    if [ "$phase" = armed ]; then
+        # The archive opens and holds what the plan promises, before anything
+        # depends on it.
+        [ "$(payload | gunzip -c | sha)" = "$carrier_sha" ] || stop "The new system does not unpack."
+        settings | tar -tzf - > /dev/null || stop "The saved settings do not unpack."
+        set_state "commit $plan_sha" || stop "Cannot start the migration."
+        phase=commit
+    fi
+    say "copying the boot images to slot A"
+    copy_slot || stop "cannot replace slot A"
+    say "writing the root partition"
+    write_root || stop "cannot write the root partition"
+    restore_settings || stop "cannot restore the settings"
+    set_state "wipe $plan_sha" || stop "cannot finish the migration"
+    phase=wipe
+esac
+[ "$phase" = wipe ] || exit 0
+# The stock environment, boot logos and /boot, and the settings archive,
+# which holds keys. The plan goes last: until then this runs again.
+say "removing what is left of the stock system"
+if zero 7 1024 && zero 8 6144 && zero 16 131072 &&
+    dd if=/dev/zero of="${dev}9" bs=1024 seek=128 count=6016 conv=notrunc,fsync 2> /dev/null &&
+    settle && zero 9 128 && settle; then
+    say "migrated"
+else
+    say "cannot clear the stock partitions; the next restart tries again"
+fi
+exit 0

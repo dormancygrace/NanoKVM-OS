@@ -3,7 +3,7 @@
 #include "api/multipart.hpp"
 #include "api/request.hpp"
 #include "auth/session.hpp"
-#include "common/arch.hpp"
+#include "device/soc.hpp"
 #include "common/fs.hpp"
 #include "common/gojson.hpp"
 #include "common/log.hpp"
@@ -263,8 +263,7 @@ void restart_service()
 			::dup2(null, 2);
 		}
 		process::cloexec_inherited();
-		constexpr const char *service = std::string_view(alpine_arch) == "aarch64" ? "nkos-server" : "nanokvm-app";
-		::execl("/sbin/rc-service", "rc-service", service, "restart", static_cast<char *>(nullptr));
+		::execl("/sbin/rc-service", "rc-service", soc::chip.system.service.c_str(), "restart", static_cast<char *>(nullptr));
 		::_exit(127);
 	}
 	int status = 0;

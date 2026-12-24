@@ -1,5 +1,6 @@
 // Public update channels and the exact signed-package set used for beta -> stable.
 #include "check.hpp"
+#include "common/arch.hpp"
 #include "osupdate/internal.hpp"
 
 #include <cstdlib>
@@ -12,7 +13,7 @@ using namespace nkos::osupdate;
 int main()
 {
 	const std::string pages = "https://dormancygrace.github.io/NanoKVM-OS/";
-	const std::string suffix = "v3.24/riscv64/Packages.adb";
+	const std::string suffix = std::string("v3.24/") + nkos::alpine_arch + "/Packages.adb";
 	const auto stable = pages + "stable/alpine/" + suffix;
 	const auto beta = pages + "beta/alpine/" + suffix;
 	std::string branch;
@@ -61,6 +62,16 @@ int main()
 	         {"5.0.1-r0", "5.0.1-r0", "5.0.2_beta1-r0", stable_channel},
 	         {"5.0.1-r0", "5.0.1-r0", "5.0.2-r0", {}}})
 		CHECK(!offline_eligibility(installed, base, to, selected).empty(), to);
+
+	// What apk's exit status and output prove about an upgrade (output of apk-tools 3.0.15).
+	const std::string plan = "(1/3) Upgrading a (1-r0 -> 2-r0)\n(2/3) Installing b (3-r0)\n(3/3) Purging c (1-r0)\n";
+	const std::string end = "2 errors; 49.4 MiB in 53 packages\n";
+	CHECK(simulation_complete(true, "", 0) && simulation_complete(false, plan + end, 2));
+	CHECK(!simulation_complete(false, plan + end, 1) && !simulation_complete(false, "ERROR: unable to select packages:\n", 2) &&
+	      !simulation_complete(false, "", 2) && !simulation_complete(false, end + "ERROR: index\n", 2));
+	CHECK(changes_installed(plan, {{"a", "2-r0"}, {"b", "3-r0"}}) && !changes_installed(plan, {{"a", "1-r0"}, {"b", "3-r0"}}));
+	CHECK(!changes_installed(plan, {{"a", "2-r0"}}) && !changes_installed(plan, {{"a", "2-r0"}, {"b", "3-r0"}, {"c", "1-r0"}}));
+	CHECK(!changes_installed(end, {{"a", "2-r0"}}) && !changes_installed("(1/1) Unknown a (1-r0)", {{"a", "1-r0"}}));
 
 	// The state of an update on trial, from the files of nkos-safe-update.
 	char dir[] = "/tmp/nkos-trial.XXXXXX";

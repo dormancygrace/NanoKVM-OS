@@ -27,4 +27,4 @@ export CROSS="$cross" CFLAGS="-march=$isa ${SERVER_OPT:-$(cpu llvm_server_optimi
 export PROFDATA="$T/bin/llvm-profdata" OPENSSL="$B/openssl-3.5.10" ZLIB="$B/zlib-ng/build" NATIVE="$B/media/dl_lib" CMAKE=/usr/bin/cmake JOBS=8 NANOKVM_LLVM_SDK=$B
 test -e "$OPENSSL/libssl.so"
 export HOSTCC=$B/bb-hostcc
-bash "$repo/server-cpp/build.sh" "$src" "$s/out"
+NKOS_SOC=sg2002 bash "$repo/server-cpp/build.sh" "$src" "$s/out"

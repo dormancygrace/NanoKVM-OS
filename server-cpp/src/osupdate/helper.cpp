@@ -13,6 +13,7 @@
 #include <cerrno>
 #include <csignal>
 #include <fcntl.h>
+#include <optional>
 #include <set>
 #include <sys/stat.h>
 #include <sys/wait.h>
@@ -83,15 +84,17 @@ Error install_rollback_recovery()
 	return "";
 }
 
-// The installed packages that apk marks broken (a script or a file failed) or that lack a dependency.
-std::set<std::string> broken_packages()
+// The installed packages that apk marks broken (a script or a file failed) or that lack a dependency; nothing when the
+// installed database cannot be read.
+std::optional<std::set<std::string>> broken_packages()
 {
 	Error e;
 	std::vector<std::string> names, missing, broken;
-	if (auto versions = installed_versions(e))
-		for (const auto &[name, version] : *versions) names.push_back(name);
-	if (!package_state(names, missing, broken, e)) return {};
-	return {broken.begin(), broken.end()};
+	auto versions = installed_versions(e);
+	if (!versions || versions->empty()) return std::nullopt;
+	for (const auto &[name, version] : *versions) names.push_back(name);
+	if (!package_state(names, missing, broken, e)) return std::nullopt;
+	return std::set<std::string>(broken.begin(), broken.end());
 }
 
 } // namespace
@@ -185,8 +188,19 @@ Error run_apk(const std::string &action)
 		auto r = apkrun::run(command(std::move(args)));
 		return r.ok ? Error() : r.error;
 	};
-	auto upgrade_pending = [&] {
-		return !other_install_changes(apkrun::combined_output(command({"upgrade", "--simulate"})).output, {}).empty();
+	// apk's list of what an upgrade would change now; nothing, with the error, when apk could not work it out.
+	auto plan_upgrade = [&](Error &e) -> std::optional<std::string> {
+		const auto broken = broken_packages();
+		auto r = apkrun::combined_output(command({"upgrade", "--simulate"}));
+		if (simulation_complete(r.ok, r.output, broken ? broken->size() : 0)) return r.output;
+		e = "APK upgrade plan failed: " + gostr::trim_space(r.output.empty() ? r.error : r.output);
+		return std::nullopt;
+	};
+	auto installed = [&] {
+		(void)check_updates(false);
+		ApkStatus s;
+		s.state = "installed";
+		return finish(save_apk_status(s));
 	};
 	if (auto e = run({"update"}); !e.empty()) {
 		// The page has one check for both: an unreachable Alpine mirror must not keep the NanoKVM OS repository
@@ -203,9 +217,10 @@ Error run_apk(const std::string &action)
 		upgrade_selections(skip, bounded);
 		std::string upgrades = installable_upgrades(listing.output, skip);
 		if (!bounded.empty()) {
-			auto plan = apkrun::combined_output(command({"upgrade", "--simulate"}));
-			if (!plan.ok) return finish("APK upgrade plan failed: " + gostr::trim_space(plan.output));
-			upgrades = gostr::trim_space(upgrades + "\n" + bounded_upgrades(plan.output, bounded));
+			Error e;
+			auto plan = plan_upgrade(e);
+			if (!plan) return finish(e);
+			upgrades = gostr::trim_space(upgrades + "\n" + bounded_upgrades(*plan, bounded));
 		}
 		ApkStatus s;
 		s.state = upgrades.empty() ? "up-to-date" : "ready";
@@ -214,12 +229,13 @@ Error run_apk(const std::string &action)
 		(void)check_updates(true);
 		return finish(save_apk_status(s));
 	}
+	const auto broken = broken_packages();
+	bool on_trial = false;
 	if (action == "install") {
 		auto names = nanokvm_file_pins();
-		// Undoing a trial takes a reboot: none for an upgrade that apk refuses or that has nothing to install.
-		if (!names.empty() || (Trial::possible() && upgrade_pending()))
-			if (auto e = begin_trial(); !e.empty()) return finish(e);
 		if (!names.empty()) {
+			if (auto e = begin_trial(); !e.empty()) return finish(e);
+			on_trial = true;
 			say("Taking " + gostr::join(names, ", ") + " back to the NanoKVM repositories: installed from local files\n");
 			std::vector<std::string> args{"add"};
 			args.insert(args.end(), names.begin(), names.end());
@@ -227,7 +243,6 @@ Error run_apk(const std::string &action)
 			if (auto e = run(args); !e.empty()) say("Kept the local file selections: " + e + "\n");
 		}
 	}
-	std::vector<std::string> args{"upgrade"};
 	if (action == "rollback") {
 		int err = 0;
 		auto data = files::read(repositories_path, err);
@@ -246,7 +261,7 @@ Error run_apk(const std::string &action)
 		Error e;
 		auto targets = stable_package_targets(search.output, e);
 		if (!e.empty()) return finish(e);
-		args = {"add", "--virtual", constraint};
+		std::vector<std::string> args{"add", "--virtual", constraint};
 		args.insert(args.end(), targets.begin(), targets.end());
 		// APK checks the complete dependency graph before installing anything.
 		auto simulate = args;
@@ -269,17 +284,24 @@ Error run_apk(const std::string &action)
 		s.state = "installed";
 		return cleanup(save_apk_status(s));
 	}
-	const auto broken = broken_packages();
-	if (auto e = run(args); !e.empty()) {
-		// apk also exits with an error for packages that were broken before: that is no reason to undo the update.
+	// Without a plan nothing says whether a trial is needed, and undoing one takes a reboot: neither starts then.
+	Error e;
+	const auto plan = plan_upgrade(e);
+	if (!plan) return finish(e);
+	if (other_install_changes(*plan, {}).empty()) return installed();
+	if (!on_trial)
+		if (e = begin_trial(); !e.empty()) return finish(e);
+	if (const Error failure = run({"upgrade"}); !failure.empty()) {
+		// apk also exits with an error for packages that were broken before. That is no reason to undo the update, if
+		// all of it is installed and nothing else broke.
 		const auto now = broken_packages();
-		if (broken.empty() || !std::ranges::includes(broken, now) || upgrade_pending())
-			return finish("APK package transaction failed: " + e);
+		const auto versions = installed_versions(e);
+		const auto rest = plan_upgrade(e);
+		if (!broken || !now || now->empty() || !std::ranges::includes(*broken, *now) || !versions ||
+		    !changes_installed(*plan, *versions) || !rest || !other_install_changes(*rest, {}).empty())
+			return finish("APK package transaction failed: " + failure);
 	}
-	(void)check_updates(false);
-	ApkStatus s;
-	s.state = "installed";
-	return finish(save_apk_status(s));
+	return installed();
 }
 
 Error run_scheduled_index_refresh()

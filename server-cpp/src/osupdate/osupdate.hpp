@@ -118,6 +118,11 @@ std::string pending_upgrades(const std::string &listing, const std::map<std::str
 std::string bounded_upgrades(const std::string &plan, const std::vector<std::string> &bounded);
 std::vector<std::string> other_install_changes(const std::string &simulation, const std::vector<std::string> &names);
 std::vector<std::string> installed_changes(const std::string &simulation, const std::vector<std::string> &reinstall);
+// Whether apk worked a simulation out. It also exits with an error for packages that were broken before, and counts
+// them in its last line ("2 errors; 49 MiB in 53 packages"); broken is how many the installed database records.
+bool simulation_complete(bool ok, const std::string &output, std::size_t broken);
+// Whether every change that a simulation listed is in the installed packages. No change proves nothing: false.
+bool changes_installed(const std::string &simulation, const std::map<std::string, std::string> &installed);
 std::map<std::string, std::string> parse_installed_db(const std::string &data);
 // KeptByRemoval: the packages of names that an `apk del --simulate` does not purge (apk exits 0 and keeps a package
 // that another selected package still needs, after taking it out of the world).

@@ -3,8 +3,8 @@
 set -eu
 
 # A base-only update must keep serving the older application's settings.
-if [ -f /usr/share/nanokvm/usb-flags-layout ] && [ -e /etc/kvm/usb/.layout-v1 ]; then
-    : "${NANOKVM_USB_NET_BOOT:=/etc/kvm/usb}"
+if [ -f /usr/share/nanokvm/usb-flags-layout ] && [ -e /etc/nkos/usb/.layout-v1 ]; then
+    : "${NANOKVM_USB_NET_BOOT:=/etc/nkos/usb}"
 else
     : "${NANOKVM_USB_NET_BOOT:=/boot}"
 fi

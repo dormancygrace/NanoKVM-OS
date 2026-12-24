@@ -42,7 +42,7 @@ const std::string helper = root + "/bin/nanokvm-ocr";
 const std::string models = root + "/models/";
 const std::string detector = models + limits.detector.c_str();
 const std::string picture_file = "/run/nanokvm/screen-text.bgr";
-const std::string off_file = "/etc/kvm/screen-text-off";
+const std::string off_file = "/etc/nkos/screen-text-off";
 // The TPU driver is kept out at boot and loaded on first use; without its device the runtime aborts.
 const std::string tpu_device = "/dev/cvi-tpu0";
 

@@ -29,7 +29,7 @@ int parse_gateway(const char *s, size_t len, struct in_addr *out)
 		n++;
 	}
 	// Something follows that is neither the end nor a separator, such as a
-	// host name in /etc/kvm/gateway: not an address this can read.
+	// host name in /etc/nkos/gateway: not an address this can read.
 	if (n < len && s[n] != 0 && s[n] != ' ' && s[n] != '\n' && s[n] != '\r' && s[n] != '\t') return 0;
 	buf[n] = 0;
 	if (n == 0) return 0;

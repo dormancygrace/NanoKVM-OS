@@ -21,9 +21,9 @@ extern kvm_sys_state_t kvm_sys_state;
 
 namespace {
 
-const char brightness_file[] = "/etc/kvm/lcd_brightness";
-const char language_file[] = "/etc/kvm/lcd_language";
-const char sleep_file[] = "/etc/kvm/oled_sleep";
+const char brightness_file[] = "/etc/nkos/lcd_brightness";
+const char language_file[] = "/etc/nkos/lcd_language";
+const char sleep_file[] = "/etc/nkos/oled_sleep";
 // The server answers here for the computer's buttons and the KVM switch
 // (server-cpp/src/system/panel.hpp describes the requests).
 const char server_socket[] = "/run/nanokvm/panel.sock";

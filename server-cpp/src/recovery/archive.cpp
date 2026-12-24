@@ -1,4 +1,4 @@
-// Settings archives and their policy, as the Go server's recovery/archive.go and policy.go.
+// Settings archives and which settings a backup, a restore and a reset treat how (docs/SETTINGS-RECOVERY.md).
 
 #include "recovery/internal.hpp"
 #include "common/path.hpp"
@@ -14,6 +14,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <map>
 #include <set>
 
 namespace nkos::recovery {
@@ -30,9 +31,9 @@ constexpr int iterations = 600000;
 constexpr std::size_t min_password = 6;
 constexpr std::size_t max_password = 256;
 
-// Paths relative to the root. Hardware detection records, kernel and boot binaries, package databases, disks and
-// arbitrary /etc are excluded.
-const char *const settings_text = R"(
+// What an archive of format 1 can hold, by the paths of that time: every setting was named here, and one that was not
+// is not in it. Do not add to it: format 2 holds the settings directory.
+const char *const format_1_text = R"(
  etc/kvm/frame_detect etc/kvm/encoder_codec etc/kvm/input-region.json etc/kvm/leader-key
  etc/kvm/mouse-jiggler etc/kvm/mouse-jiggler.json etc/kvm/oled_sleep etc/kvm/oled_layout etc/kvm/lcd_touch etc/kvm/lcd_knob_disabled etc/kvm/memory.conf
  etc/kvm/web-title etc/kvm/update-check.disabled etc/kvm/cpufreq etc/kvm/cpufreq.boot
@@ -63,9 +64,8 @@ const char *const settings_text = R"(
  etc/kvm/notify/config.json etc/kvm/notify/addresses.json
 )";
 
-// Settings that a later release added to the backup, by group. An archive lists the groups it covers. Restoring one
-// made before a group existed leaves that group's files on the device as they are: their absence from the archive
-// does not mean they were absent from the device.
+// Settings that a restore leaves on the device when the archive was made without any: it says nothing about them. An
+// archive lists the groups it covers.
 struct SettingsGroup {
 	const char *name;
 	std::vector<std::string> prefixes;
@@ -73,34 +73,35 @@ struct SettingsGroup {
 	std::vector<std::string> markers;
 };
 
-// Sorted by name (allGroups). Prefixes do not overlap, so the order of lookup does not matter.
+// Sorted by name, by the names in the settings directory. Prefixes do not overlap.
 const std::vector<SettingsGroup> &groups()
 {
+	static const std::string zerotier = "system/var/lib/zerotier-one/";
 	static const std::vector<SettingsGroup> list{
 		// The accounts' API tokens (their hashes); a backup from before them leaves the device's as they are.
-		{"api-tokens", {"etc/kvm/api-tokens.json"}, {"etc/kvm/api-tokens.json"}},
+		{"api-tokens", {"api-tokens.json"}, {"api-tokens.json"}},
 		// A fixed Ethernet link mode; a backup from before it, or of a device on autonegotiation, leaves the device's
 		// as it is.
-		{"ethernet-link", {"boot/eth.link"}, {"boot/eth.link"}},
+		{"ethernet-link", {"system/boot/eth.link"}, {"system/boot/eth.link"}},
 		// The LDAP directory and the OpenID Connect provider; a backup from before them leaves the device's as they are.
-		{"external-sign-in", {"etc/kvm/external-sign-in.json"}, {"etc/kvm/external-sign-in.json"}},
+		{"external-sign-in", {"external-sign-in.json"}, {"external-sign-in.json"}},
 		// Device-specific filter rules and automatic service sources.
-		{"firewall", {"etc/kvm/firewall.json"}, {"etc/kvm/firewall.json"}},
+		{"firewall", {"firewall.json"}, {"firewall.json"}},
 		// The incident recorder (on/off); a backup from before it leaves the device's as it is.
-		{"recorder", {"etc/kvm/recorder.json"}, {"etc/kvm/recorder.json"}},
+		{"recorder", {"recorder.json"}, {"recorder.json"}},
 		// The RTSP stream (on/off, port, password); a backup from before it leaves the device's as it is.
-		{"rtsp", {"etc/kvm/rtsp.json"}, {"etc/kvm/rtsp.json"}},
+		{"rtsp", {"rtsp.json"}, {"rtsp.json"}},
 		// The VNC server (on/off, port, password, sign-in), in the same way.
-		{"vnc", {"etc/kvm/vnc.json"}, {"etc/kvm/vnc.json"}},
+		{"vnc", {"vnc.json"}, {"vnc.json"}},
 		// The AI agent's model and key; a backup from before ZeroClaw leaves the device's as it is.
-		{"zeroclaw", {"etc/kvm/zeroclaw.json"}, {"etc/kvm/zeroclaw.json"}},
+		{"zeroclaw", {"zeroclaw.json"}, {"zeroclaw.json"}},
 		// The node identity and the networks joined with it. Without identity.secret ZeroTier had not started:
 		// network files then are only preseeded join requests, and restoring them would delete the identity and
 		// networks made since.
-		{"zerotier", {"var/lib/zerotier-one/identity.", "var/lib/zerotier-one/networks.d/"}, {"var/lib/zerotier-one/identity.secret"}},
+		{"zerotier", {zerotier + "identity.", zerotier + "networks.d/"}, {zerotier + "identity.secret"}},
 		// Configuration, which does not depend on the identity: covered once there is one, or once ZeroTier started
 		// (it then had none).
-		{"zerotier-config", {"var/lib/zerotier-one/local.conf"}, {"var/lib/zerotier-one/local.conf", "var/lib/zerotier-one/identity.secret"}},
+		{"zerotier-config", {zerotier + "local.conf"}, {zerotier + "local.conf", zerotier + "identity.secret"}},
 	};
 	return list;
 }
@@ -255,7 +256,7 @@ std::string password_problem(const std::string &password, bool sealing)
 	return "";
 }
 
-std::string digest(const std::string &data)
+std::string checksum(const std::string &data)
 {
 	unsigned char sum[32];
 	unsigned int n = 0;
@@ -286,6 +287,8 @@ bool decode_file(const godecode::Value &v, File &f)
 	}
 	return ok;
 }
+
+} // namespace
 
 bool decode_archive(const godecode::Value &v, Archive &a)
 {
@@ -321,8 +324,6 @@ bool decode_archive(const godecode::Value &v, Archive &a)
 }
 
 // Options.UnmarshalJSON: the plain fields, and for a reset explicit keepUsers and keepApps (exact keys, not null).
-} // namespace
-
 bool decode_options_value(const godecode::Value &v, Options &o)
 {
 	using K = godecode::Value::Kind;
@@ -385,20 +386,6 @@ std::optional<Archive> decode_manifest(const std::string &plain, Error &error)
 	return a;
 }
 
-const std::vector<std::string> &settings_list()
-{
-	static const std::vector<std::string> list = gostr::fields(settings_text);
-	return list;
-}
-
-const std::vector<std::string> &settings_trees()
-{
-	static const std::vector<std::string> trees{"etc/kvm/network", "etc/kvm/wifi.saved", "etc/kvm/usb", "etc/kvm/branding",
-	                                            "etc/kvm/scripts", "etc/kvm/wireguard", "etc/kvm/openvpn", "etc/kvm/tls",
-	                                            "etc/kvm/acme/data", "etc/nanokvm-rustdesk", "var/lib/zerotier-one/networks.d"};
-	return trees;
-}
-
 std::string group(const std::string &p)
 {
 	for (const auto &g : groups())
@@ -407,13 +394,13 @@ std::string group(const std::string &p)
 	return "";
 }
 
-std::vector<std::string> covered_groups(const std::vector<File> &files)
+std::vector<std::string> covered_groups(const std::vector<std::string> &settings)
 {
 	std::vector<std::string> names;
 	for (const auto &name : all_groups()) {
 		const auto &markers = find_group(name)->markers;
-		if (std::any_of(files.begin(), files.end(),
-		                [&](const File &f) { return std::find(markers.begin(), markers.end(), f.path) != markers.end(); }))
+		if (std::any_of(settings.begin(), settings.end(),
+		                [&](const std::string &s) { return std::find(markers.begin(), markers.end(), s) != markers.end(); }))
 			names.push_back(name);
 	}
 	return names;
@@ -488,57 +475,100 @@ bool version_pattern(const std::string &s, std::string &major, std::string &mino
 	return true;
 }
 
-// Files of earlier releases: accepted in an archive and not restored (PicoClaw's, replaced by ZeroClaw's).
-bool retired(const std::string &p)
+namespace {
+
+// A path of format 1.
+bool in_format_1(const std::string &p)
 {
-	return p == "etc/kvm/GOMEMLIMIT" || p == "etc/kvm/picoclaw-runtime.json" || p == "root/.picoclaw/config.json" ||
-	       p == "root/.picoclaw/.security.yml";
+	static const std::vector<std::string> list = gostr::fields(format_1_text);
+	static const std::vector<std::string> trees{"etc/kvm/network", "etc/kvm/wifi.saved", "etc/kvm/usb", "etc/kvm/branding",
+	                                            "etc/kvm/scripts", "etc/kvm/wireguard", "etc/kvm/openvpn", "etc/kvm/tls",
+	                                            "etc/kvm/acme/data", "etc/nanokvm-rustdesk", "var/lib/zerotier-one/networks.d"};
+	// Accepted and not restored: settings that were gone before format 2.
+	static const std::set<std::string> retired{"etc/kvm/GOMEMLIMIT", "etc/kvm/picoclaw-runtime.json", "root/.picoclaw/config.json",
+	                                           "root/.picoclaw/.security.yml"};
+	return retired.count(p) || std::find(list.begin(), list.end(), p) != list.end() ||
+	       std::any_of(trees.begin(), trees.end(), [&](const std::string &t) { return p.starts_with(t + "/"); });
 }
 
-bool allowed(const std::string &p)
+// The setting in the directory that an archive's file is, or "" for one that is not restored; nullopt for a path no
+// archive of the format holds.
+std::optional<std::string> store_name(std::int64_t format, const std::string &p)
 {
-	if (p.empty() || path::clean(p) != p || p[0] == '/' || p.find_first_of(std::string("\\\0\r\n", 4)) != std::string::npos) return false;
-	if (retired(p)) return true;
-	for (const auto &s : settings_list())
-		if (p == s) return true;
-	for (const auto &s : settings_trees())
-		if (p.rfind(s + "/", 0) == 0) return true;
-	return false;
+	if (p.empty() || path::clean(p) != p || p[0] == '/' || p.starts_with("../") || p.find_first_of(std::string("\\\0\r\n", 4)) != std::string::npos ||
+	    std::count(p.begin(), p.end(), '/') > 14)
+		return std::nullopt;
+	if (format == 1) {
+		if (!in_format_1(p)) return std::nullopt;
+		if (p == "etc/kvm/GOMEMLIMIT" || p == "etc/kvm/picoclaw-runtime.json") return "";
+		if (p.starts_with("etc/kvm/")) return p.substr(8);
+		// Wi-Fi put on the boot partition, which the device takes over at its start.
+		if (p == "boot/wifi.ssid" || p == "boot/wifi.pass") return p.substr(5);
+		return copied(p) ? "system/" + p : "";
+	}
+	if (!p.starts_with("etc/nkos/")) return std::nullopt;
+	std::string name = p.substr(9);
+	if (no_setting(name)) return std::nullopt;
+	if (name.starts_with("system/") && !copied(name.substr(7))) return std::nullopt;
+	return name;
+}
+
+} // namespace
+
+bool known_to_format_1(const std::string &name)
+{
+	return in_format_1(name.starts_with("system/") ? name.substr(7) : "etc/kvm/" + name);
+}
+
+std::vector<File> store_files(const Archive &a)
+{
+	std::map<std::string, File> files;
+	if (a.files)
+		for (File f : *a.files) {
+			auto name = store_name(a.format, f.path);
+			// Wi-Fi from the boot partition is the later choice; it sorts before etc.
+			if (!name || name->empty() || (files.contains(*name) && !f.path.starts_with("boot/"))) continue;
+			f.path = *name;
+			files[*name] = std::move(f);
+		}
+	if (!a.root_hash.empty()) files[root_password_file] = File{root_password_file, a.root_hash + "\n", 0600};
+	std::vector<File> out;
+	for (auto &[name, f] : files) out.push_back(std::move(f));
+	return out;
 }
 
 bool users(const std::string &p)
 {
-	return p == "etc/kvm/pwd" || p == "etc/kvm/api-tokens.json" || p == "root/.ssh/authorized_keys" || p == "etc/kvm/ssh-keys-only.conf";
+	return p == "pwd" || p == "api-tokens.json" || p == "ssh-keys-only.conf" || p == "system/root/.ssh/authorized_keys" || p == root_password_file;
 }
+
+bool board_policy(const std::string &p) { return p == "oled" || p == "hdmi_mode" || p == "bootloader-update.disabled"; }
 
 bool portable(const std::string &p)
 {
-	auto prefix = [&](const char *x) { return p.rfind(x, 0) == 0; };
+	auto prefix = [&](const char *x) { return p.starts_with(x); };
+	// Of what other programs read, only the time settings suit another device: the rest is the network, credentials
+	// and identities.
+	if (prefix("system/"))
+		return p == "system/etc/timezone" || p == "system/etc/localtime" || p == "system/etc/chrony.conf" || prefix("system/kvmapp/kvm/");
 	// A clone keeps its own credentials, identity, network and hardware policy (ATX depends on the board).
-	if (users(p) || p == "etc/kvm/atx" || p == "etc/kvm/atx-leds" || prefix("etc/ssh/") || prefix("boot/") || prefix("etc/kvm/wifi") || prefix("etc/kvm/network/") ||
-	    prefix("etc/kvm/monitor_"))
-		return false;
-	for (const char *x : {"etc/kvm/wireguard/", "etc/kvm/openvpn/", "etc/kvm/tls/", "etc/kvm/acme/", "etc/nanokvm-rustdesk/",
-	                      "var/lib/zerotier-one/", "etc/kvm/usb/"})
+	for (const char *x : {"wifi", "network/", "monitor_", "wireguard/", "openvpn/", "tls/", "acme/", "usb/", "scripts/", "lcd_code"})
 		if (prefix(x)) return false;
 	static const std::set<std::string> local{
-		"etc/kvm/vnc.json",
-		"etc/kvm/bmc/config.json", "etc/kvm/cron/crontabs/root", "etc/kvm/cache/wol", "etc/netbird/config.json",
-		"var/lib/tailscale/tailscaled.state", "etc/kvm/acme/settings.json", "etc/kvm/server.yaml", "etc/kvm/server.crt",
-		"etc/kvm/server.key", "etc/hostname", "etc/hosts", "etc/kvm/ssh_stop", "etc/kvm/usb-before-rustdesk.json",
-		"etc/kvm/mcp.json", "etc/kvm/autostart.list", "etc/kvm/zeroclaw.json", "etc/kvm/rtsp.json", "etc/kvm/recorder.json", "etc/kvm/firewall.json",
+		"atx", "atx-leds", "bmc/config.json", "cron/crontabs/root", "cache/wol", "server.yaml", "server.crt", "server.key", "ssh_stop",
+		"usb-before-rustdesk.json", "mcp.json", "autostart.list", "zeroclaw.json", "rtsp.json", "vnc.json", "recorder.json", "firewall.json",
+		"kvm-switch.json", "hid-backend.json", "host-os",
 		// The passwords for the directory and the provider.
-		"etc/kvm/external-sign-in.json",
+		"external-sign-in.json",
 		// Notification channels hold tokens and passwords; the addresses are this device's login history.
-		"etc/kvm/notify/config.json", "etc/kvm/notify/addresses.json"};
-	if (local.count(p)) return false;
-	return !prefix("etc/kvm/scripts/");
+		"notify/config.json", "notify/addresses.json"};
+	return !users(p) && !board_policy(p) && !local.count(p);
 }
 
 Error validate(const Archive &a)
 {
 	std::string major, minor, patch;
-	if (a.format != 1 || !version_pattern(a.version, major, minor, patch)) return "unsupported archive format or application version";
+	if ((a.format != 1 && a.format != 2) || !version_pattern(a.version, major, minor, patch)) return "unsupported archive format or application version";
 	std::size_t nfiles = a.files ? a.files->size() : 0, npackages = a.packages ? a.packages->size() : 0;
 	if (nfiles > max_files || npackages > 2048 || a.board.size() > 128) return "archive inventory too large";
 	if (a.root_hash.size() > 1024 || a.root_hash.find_first_of(std::string(":\r\n\0", 4)) != std::string::npos)
@@ -550,14 +580,15 @@ Error validate(const Archive &a)
 		for (const auto &f : *a.files) {
 			std::size_t size = f.data ? f.data->size() : 0;
 			total += size;
-			if (!allowed(f.path) || seen.count(f.path) || size > max_file || total > max_data || (f.mode & ~0777u) != 0)
+			const auto name = store_name(a.format, f.path);
+			if (!name || seen.count(f.path) || size > max_file || total > max_data || (f.mode & ~0777u) != 0)
 				return "invalid or excessive settings entry: " + f.path;
 			seen.insert(f.path);
-			if (auto g = group(f.path); !g.empty() && std::find(a.covers.begin(), a.covers.end(), g) == a.covers.end())
+			if (auto g = group(*name); !g.empty() && std::find(a.covers.begin(), a.covers.end(), g) == a.covers.end())
 				return "settings entry outside the archive's groups: " + f.path;
-			if (f.path == "etc/kvm/pwd")
+			if (*name == "pwd")
 				if (auto e = validate_accounts(f.data.value_or("")); !e.empty()) return e;
-			if (f.path == "etc/kvm/server.yaml" && !yamledit::valid_ports(f.data.value_or(""))) return "invalid server configuration";
+			if (*name == "server.yaml" && !yamledit::valid_ports(f.data.value_or(""))) return "invalid server configuration";
 		}
 	if (a.packages)
 		for (const auto &s : *a.packages)
@@ -639,7 +670,7 @@ std::optional<std::string> seal_plain(const Archive &a, Error &error)
 		OPENSSL_cleanse(data.data(), data.size());
 		return error = "archive exceeds size limit", std::nullopt;
 	}
-	std::string sum = digest(data);
+	std::string sum = checksum(data);
 	if (sum.empty()) return error = "checksum failed", std::nullopt;
 	std::string out(plain_magic);
 	out += sum;
@@ -655,7 +686,7 @@ std::optional<Archive> open(const std::string &data, const std::string &password
 	if (is_plain(data)) {
 		const std::size_t n = plain_magic.size() + 32;
 		if (data.size() > max_archive) return error = "archive too large", std::nullopt;
-		if (data.size() < n || data.compare(plain_magic.size(), 32, digest(data.substr(n))) != 0)
+		if (data.size() < n || data.compare(plain_magic.size(), 32, checksum(data.substr(n))) != 0)
 			return error = "damaged archive", std::nullopt;
 		auto a = decode_manifest(data.substr(n), error);
 		if (!a) return std::nullopt;

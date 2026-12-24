@@ -25,7 +25,7 @@ state, screen preview, keyboard LEDs, input capabilities, power state, the KVM s
 information, date and time) and the account's own routes (sign-out, password, second factor, idle sign-out). Everything else answers HTTP
 403 to a viewer. Routes for administrators stay theirs.
 
-The roles are stored in `/etc/kvm/pwd` as `admin`, `user` and `viewer`. A release without the viewer
+The roles are stored in `/etc/nkos/pwd` as `admin`, `user` and `viewer`. A release without the viewer
 role refuses an account file that has one, so before a downgrade change viewers to another role.
 
 ## Active sign-ins
@@ -41,7 +41,7 @@ running waits for its account as after a closed page (the terminal menu shows th
 shells). Ending a sign-in does not change the password: when somebody else knew it, change it too, which
 ends all sign-ins of the account.
 
-The list is `/etc/kvm/sign-ins.json`, not part of a settings backup, and keeps the 128 sign-ins used
+The list is `/etc/nkos/sign-ins.json`, not part of a settings backup, and keeps the 128 sign-ins used
 last; one that leaves the list stays valid. A sign-in made before this list existed appears with its next
 request. Redfish, IPMI, SSH and the MCP key have their own sign-ins and are not listed. API tokens
 ([API.md](API.md)) are not sign-ins either: **Sign out others** leaves them, delete a token to end it.

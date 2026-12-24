@@ -16,8 +16,8 @@
 #define LT6911C_WR_SIZE         16              // LT6911C单次读写最大字节数
 #define LT6911D_WR_SIZE         32              // LT6911D单次读写最大字节数
 
-#define VERSION_PATH "/etc/kvm/hdmi_version"
-#define PRODUCT_PATH "/etc/kvm/hw"
+#define VERSION_PATH "/var/lib/nanokvm/device/hdmi_version"
+#define PRODUCT_PATH "/var/lib/nanokvm/device/hw"
 
 typedef enum {
     CHIP_LT6911UXC = 0,

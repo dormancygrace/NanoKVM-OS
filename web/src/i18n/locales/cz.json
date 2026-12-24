@@ -3021,7 +3021,66 @@
       "open": "Otevřít"
     },
     "kvmSwitch": {
-      "inputNote": "Za přepínačem jej obvykle přenáší CH9329. Nastavuje se na stránce Klávesnice a myš."
+      "inputNote": "Za přepínačem jej obvykle přenáší CH9329. Nastavuje se na stránce Klávesnice a myš.",
+      "kind": "Přepínač",
+      "kindName": {
+        "xh-hk4401": "XH-HK4401 (sériový port)",
+        "tesmart": "TESmart (po síti)",
+        "hotkey": "Přepíná se klávesami",
+        "button": "Přepíná se tlačítkem"
+      },
+      "kindDescription": {
+        "xh-hk4401": "Příkazy i hlášení jdou po sériovém portu",
+        "tesmart": "Model se síťovým portem; kanál se nastavuje a zjišťuje po síti",
+        "hotkey": "Jakýkoli přepínač, který poslouchá klávesy na svém portu klávesnice, například dvakrát Scroll Lock a číslici",
+        "button": "Výstupy ATX desky stisknou tlačítko přepínače"
+      },
+      "address": "Adresa přepínače",
+      "addressDescription": "Adresa IPv4 a port TCP; z výroby 192.168.1.10 a 5000",
+      "addressPort": "Port TCP",
+      "keyHold": "Držet každou klávesu",
+      "keyPause": "Pauza mezi klávesami",
+      "buttonPress": "Držet tlačítko",
+      "buttonPause": "Pauza mezi dvěma stisky",
+      "trusted": "Neptat se, který počítač je na obrazovce",
+      "trustedDescription": "Tento přepínač neumí oznámit, že příkaz provedl, proto vstup po každém přepnutí čeká na vaši odpověď. Bez otázky půjde vstup nesprávnému počítači, pokud přepínač nezareagoval.",
+      "connectedNow": "Nyní připojen",
+      "connectedNowDescription": "Vyberte počítač, který je na obrazovce, pokud bylo použito tlačítko na samotném přepínači",
+      "notKnown": "Není známo",
+      "keys": {
+        "title": "Klávesy kanálu",
+        "press": "Tiskněte klávesy…",
+        "none": "Nenastaveno",
+        "record": "Nahrát",
+        "stop": "Hotovo",
+        "clear": "Vymazat klávesy",
+        "preset": "Vyplnit pro všechny kanály",
+        "presetDescription": "Běžné kombinace, zobrazené pro kanál 1; která je správná, uvádí návod k přepínači",
+        "presetChoose": "Vyberte kombinaci",
+        "missing": "Nenastaveno pro kanály: {{channels}}",
+        "set": "Nastaveno pro všechny zapnuté kanály",
+        "open": "Kanály",
+        "wiring": "USB zařízení NanoKVM musí být v portu klávesnice přepínače. Mnoho přepínačů tam přijímá jen prostou klávesnici: pokud klávesy nepůsobí, zvolte složení USB „Pouze klávesnice a myš“."
+      },
+      "button": {
+        "mode": "Tlačítka",
+        "next": "Jedno tlačítko, další kanál",
+        "each": "Tlačítko pro každý kanál",
+        "nextDescription": "Tlačítko se stiskne tolikrát, kolikrát je třeba; k tomu musí být známo, který počítač je připojen",
+        "eachDescription": "Výstupy jsou dva, tlačítko proto mohou mít dva kanály",
+        "output": "Výstup",
+        "outputDescription": "Kontakty konektoru ATX desky připojené ke kontaktům tlačítka",
+        "outputs": {
+          "power": "Tlačítko napájení ATX",
+          "reset": "Tlačítko resetu ATX",
+          "none": "Žádný"
+        },
+        "noOutputs": "Tato deska nemá výstupy ATX.",
+        "outputsBusy": "Výstupy ATX nyní tisknou tlačítka napájení počítače. Nejprve je vypněte v části Počítač > Napájení."
+      },
+      "links": {
+        "ready": "Připraven; tento přepínač svůj kanál nehlásí"
+      }
     },
     "hostPower": {
       "title": "Napájení",

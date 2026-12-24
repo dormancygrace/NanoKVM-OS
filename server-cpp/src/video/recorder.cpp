@@ -37,7 +37,7 @@ namespace {
 using namespace std::chrono_literals;
 using Clock = std::chrono::steady_clock;
 
-const std::string settings_file = "/etc/kvm/recorder.json";
+const std::string settings_file = "/etc/nkos/recorder.json";
 
 constexpr std::size_t mib = 1u << 20;
 constexpr std::int64_t large_memory_kib = 512 * 1024;

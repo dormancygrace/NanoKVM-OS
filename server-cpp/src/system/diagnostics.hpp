@@ -28,7 +28,7 @@ struct Paths {
 	std::string openvpn_run = "/run/nkos-openvpn";
 	std::string proc_dir = "/proc";
 	std::string archive_script = "/usr/libexec/nanokvm/dev-archive";
-	std::string archive_etc = "/etc/kvm";
+	std::string archive_etc = "/etc/nkos";
 };
 Paths &paths();
 

@@ -144,7 +144,7 @@ std::string cookie_line(const std::string &name, const std::string &value, int m
 
 // --- idle sign-out -----------------------------------------------------------------------------------------------
 
-constexpr const char *idle_limit_file = "/etc/kvm/idle-signout";
+constexpr const char *idle_limit_file = "/etc/nkos/idle-signout";
 
 struct IdleClock {
 	TimePoint last;

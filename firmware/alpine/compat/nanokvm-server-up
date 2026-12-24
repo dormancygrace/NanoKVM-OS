@@ -2,7 +2,7 @@
 # Exits with 0 while NanoKVM-Server listens on its web ports. For the SSH
 # rescue (nanokvm-rescue) and the check of a new kernel (nkos-safe-update).
 # shellcheck disable=SC3043,SC2034
-: "${NANOKVM_SERVER_CONFIG:=/etc/kvm/server.yaml}"
+: "${NANOKVM_SERVER_CONFIG:=/etc/nkos/server.yaml}"
 : "${NANOKVM_PROC_ROOT:=/proc}"
 : "${NANOKVM_PROC_NET:=$NANOKVM_PROC_ROOT/net}"
 

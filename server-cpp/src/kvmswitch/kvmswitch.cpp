@@ -34,7 +34,7 @@ std::mutex setup_mutex;   // one change of the setting at a time
 std::timed_mutex &switch_mutex = hid::transition_mutex();
 std::mutex state_mutex;   // the rest
 Config in_force;
-std::shared_ptr<xh_hk4401::Device> device;
+std::shared_ptr<Switch> device;
 std::string phase;         // "", "releasing", "switching", "settling"
 std::string last_warning;
 // What the page says of a change made at the switch itself, until the next one asked for here.
@@ -64,24 +64,38 @@ struct Saved {
 	std::string device = "/dev/ttyS2";
 	int variant = 3;
 	int baud = xh_hk4401::default_baud;
-	std::array<std::string, xh_hk4401::max_channels> names;
+	std::array<std::string, max_channels> names;
 	int channels = xh_hk4401::default_channels;
-	std::array<bool, xh_hk4401::max_channels> channelEnabled{true, true, true, true, true, true, true, true};
-	std::array<std::string, xh_hk4401::max_channels> colors;
+	std::array<bool, max_channels> channelEnabled = each_channel(true);
+	std::array<std::string, max_channels> colors;
 	int confirmTimeoutMs = 3000;
 	int settleMinMs = 500;
 	int settleTimeoutMs = 6000;
+	std::string kind = kind_name(Kind::xh_hk4401);
+	std::string address = tesmart::Settings{}.address;
+	int addressPort = tesmart::default_port;
+	std::array<std::string, max_channels> keys;
+	int keyHoldMs = hotkey::Settings{}.hold_ms;
+	int keyPauseMs = hotkey::Settings{}.pause_ms;
+	bool buttonNext = true;
+	std::string buttonOutput = button::Settings{}.output;
+	std::array<std::string, max_channels> buttonOutputs;
+	int buttonPressMs = button::Settings{}.press_ms;
+	int buttonPauseMs = button::Settings{}.pause_ms;
+	bool trusted = false;
 };
 
 std::string to_json(const Config &c)
 {
-	Saved s{c.enabled, c.device.device, c.device.variant, c.device.baud, c.names, c.device.channels, c.channel_enabled, c.colors, c.device.confirm_timeout_ms, c.settle_min_ms, c.settle_timeout_ms};
+	Saved s{c.enabled, c.device.device, c.device.variant, c.device.baud, c.names, c.device.channels, c.channel_enabled, c.colors, c.device.confirm_timeout_ms, c.settle_min_ms, c.settle_timeout_ms,
+	        kind_name(c.kind), c.network.address, c.network.port, c.keys.keys, c.keys.hold_ms, c.keys.pause_ms,
+	        c.button.next, c.button.output, c.button.outputs, c.button.press_ms, c.button.pause_ms, c.trusted};
 	std::string out;
 	(void)glz::write<glz::opts{.prettify = true}>(s, out);
 	return out + "\n";
 }
 
-std::shared_ptr<xh_hk4401::Device> current_device()
+std::shared_ptr<Switch> current_device()
 {
 	std::lock_guard lock(state_mutex);
 	return device;
@@ -217,7 +231,7 @@ void note_manual(const Config &c, int channel)
 		manual_previous = previous;
 		manual_at = std::format("{:%FT%TZ}", std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now()));
 	}
-	log::info("XH-HK4401: channel {} was selected at the switch", channel);
+	log::info("KVM switch: channel {} was selected at the switch", channel);
 	if (hooks.changed_at_switch) {
 		auto at = static_cast<std::size_t>(channel - 1);
 		hooks.changed_at_switch(channel, previous, at < c.names.size() ? c.names[at] : std::string());
@@ -225,7 +239,7 @@ void note_manual(const Config &c, int channel)
 }
 
 // The channel the switch itself says it is on now, 0 when it has not said since the last command.
-int reported_channel(const std::shared_ptr<xh_hk4401::Device> &d)
+int reported_channel(const std::shared_ptr<Switch> &d)
 {
 	if (!d) return 0;
 	auto s = d->status();
@@ -236,7 +250,7 @@ int reported_channel(const std::shared_ptr<xh_hk4401::Device> &d)
 // choose meanwhile (a press during the settling is one more change, not lost), then gives the input to the channel
 // it ended on. Returns that channel; 0 when the switch was still on another channel after the last round: nothing
 // is settled then, the input stays stopped, and its next report is settled on in turn. Under switch_mutex.
-int settle_on(const Config &c, const std::shared_ptr<xh_hk4401::Device> &d, int channel, bool &usb, std::string &warning)
+int settle_on(const Config &c, const std::shared_ptr<Switch> &d, int channel, bool &usb, std::string &warning)
 {
 	for (int round = 0;; round++) {
 		// From here the computer is another one, or not known to be the same.
@@ -268,7 +282,7 @@ void reconcile()
 {
 	std::unique_lock busy(switch_mutex);
 	Config c;
-	std::shared_ptr<xh_hk4401::Device> d;
+	std::shared_ptr<Switch> d;
 	int was, asked;
 	bool held;
 	{
@@ -283,11 +297,11 @@ void reconcile()
 	// Whatever held switch_mutex before has dealt with it.
 	if (!channel || (!held && channel == was)) return;
 	if (!held && was == 0) {
-		log::info("XH-HK4401: channel {} is active", channel);
+		log::info("KVM switch: channel {} is active", channel);
 	} else if (held && channel == asked) {
-		log::info("XH-HK4401: channel {} is reported after all", channel);
+		log::info("KVM switch: channel {} is reported after all", channel);
 	} else if (held && channel == was) {
-		log::info("XH-HK4401: it stayed on channel {}", channel);
+		log::info("KVM switch: it stayed on channel {}", channel);
 	} else {
 		note_manual(c, channel);
 	}
@@ -297,7 +311,7 @@ void reconcile()
 	bool usb = false;
 	std::string warning;
 	settle_on(c, d, channel, usb, warning);
-	if (!warning.empty()) log::warn("XH-HK4401: {}", warning);
+	if (!warning.empty()) log::warn("KVM switch: {}", warning);
 	set_warning(warning);
 	set_phase("");
 }
@@ -341,17 +355,35 @@ void stop_reconciler()
 	reconcile_queued = false;
 }
 
-std::shared_ptr<xh_hk4401::Device> make_device(const xh_hk4401::Settings &settings)
+std::shared_ptr<Switch> make_device(const Config &c)
 {
-	xh_hk4401::Events events;
+	Events events;
 	events.report = [](int channel) { on_report(channel); };
 	events.status = [] {
 		if (hooks.status_changed) hooks.status_changed(status_json());
 	};
-	return std::make_shared<xh_hk4401::Device>(settings, std::move(events));
+	int channels = c.device.channels;
+	switch (c.kind) {
+	case Kind::tesmart: return std::make_shared<tesmart::Device>(c.network, channels, std::move(events));
+	case Kind::hotkey: return std::make_shared<hotkey::Device>(c.keys, channels, c.trusted, std::move(events));
+	case Kind::button: return std::make_shared<button::Device>(c.button, channels, c.trusted, hooks.press_output, std::move(events));
+	case Kind::xh_hk4401: break;
+	}
+	return std::make_shared<xh_hk4401::Device>(c.device, std::move(events));
 }
 
-void set_in_force(const Config &c, std::shared_ptr<xh_hk4401::Device> d)
+// Why the setting's outputs cannot be a switch's buttons, "" when they can.
+std::string outputs_refused(const Config &c)
+{
+	if (c.kind != Kind::button) return "";
+	if (!hooks.press_output) return "this board has no outputs for a button";
+	for (const char *output : {"power", "reset"})
+		if (button::uses(c.button, output) && hooks.output_refused)
+			if (auto why = hooks.output_refused(output); !why.empty()) return why;
+	return "";
+}
+
+void set_in_force(const Config &c, std::shared_ptr<Switch> d)
 {
 	std::lock_guard lock(state_mutex);
 	in_force = c;
@@ -366,6 +398,34 @@ bool save(const Config &c, std::string &error)
 }
 
 } // namespace
+
+const char *link_name(Link link)
+{
+	switch (link) {
+	case Link::stopped: return "stopped";
+	case Link::offline: return "offline";
+	case Link::silent: return "silent";
+	case Link::ready: return "ready";
+	default: return "online";
+	}
+}
+
+const char *kind_name(Kind kind)
+{
+	switch (kind) {
+	case Kind::tesmart: return "tesmart";
+	case Kind::hotkey: return "hotkey";
+	case Kind::button: return "button";
+	default: return "xh-hk4401";
+	}
+}
+
+std::optional<Kind> kind_named(const std::string &name)
+{
+	for (Kind kind : {Kind::xh_hk4401, Kind::tesmart, Kind::hotkey, Kind::button})
+		if (name == kind_name(kind)) return kind;
+	return std::nullopt;
+}
 
 std::string validate(const Config &c)
 {
@@ -382,8 +442,17 @@ std::string validate(const Config &c)
 	}
 	if (c.settle_min_ms < 0 || c.settle_min_ms > 10000) return "the least settling time is 0 to 10000 ms";
 	if (c.settle_timeout_ms < c.settle_min_ms || c.settle_timeout_ms > 60000) return "the settling limit is the least settling time to 60000 ms";
-	// A switch that is off need not have usable settings yet, but what is saved is checked all the same.
-	return xh_hk4401::validate(c.device);
+	// A switch that is off need not have usable settings yet, but what is saved is checked all the same: of the kind
+	// in use everything, of the others what would not be readable again.
+	if (c.kind != Kind::xh_hk4401 && (c.device.channels < 2 || c.device.channels > max_channels))
+		return "the KVM switch has 2 to " + std::to_string(max_channels) + " channels";
+	if (auto e = hotkey::validate(c.keys); !e.empty()) return e;
+	if (auto e = button::validate(c.button); !e.empty()) return e;
+	switch (c.kind) {
+	case Kind::tesmart: return tesmart::validate(c.network);
+	case Kind::xh_hk4401: return xh_hk4401::validate(c.device);
+	default: return "";
+	}
 }
 
 Config load(std::string *error)
@@ -409,6 +478,16 @@ Config load(std::string *error)
 	c.colors = s.colors;
 	c.settle_min_ms = s.settleMinMs;
 	c.settle_timeout_ms = s.settleTimeoutMs;
+	auto kind = kind_named(s.kind);
+	if (!kind) {
+		if (error) *error = config_file + ": unknown kind of KVM switch \"" + s.kind + "\"";
+		return {};
+	}
+	c.kind = *kind;
+	c.network = {s.address, s.addressPort};
+	c.keys = {s.keys, s.keyHoldMs, s.keyPauseMs};
+	c.button = {s.buttonNext, s.buttonOutput, s.buttonOutputs, s.buttonPressMs, s.buttonPauseMs};
+	c.trusted = s.trusted;
 	if (auto e = validate(c); !e.empty()) {
 		if (error) *error = config_file + ": " + e;
 		return {};
@@ -429,8 +508,9 @@ void start()
 	Config c = load(&error);
 	if (!error.empty()) log::error("KVM switch setting ignored: {}", error);
 	if (!c.enabled) return set_in_force(c, nullptr);
-	auto d = make_device(c.device);
-	if (auto e = d->start(); !e.empty()) log::error("XH-HK4401: {}", e);
+	auto d = make_device(c);
+	if (auto e = outputs_refused(c); !e.empty()) log::error("KVM switch: {}", e);
+	if (auto e = d->start(); !e.empty()) log::error("KVM switch: {}", e);
 	set_in_force(c, d);
 }
 
@@ -454,7 +534,8 @@ std::string apply(const Config &next)
 	Config old = current();
 	auto old_device = current_device();
 	if (next == old) return "";
-	bool device_changes = next.enabled != old.enabled || !(next.device == old.device);
+	bool device_changes = next.enabled != old.enabled || next.kind != old.kind || !(next.device == old.device) || !(next.network == old.network) ||
+	                      !(next.keys == old.keys) || !(next.button == old.button) || next.trusted != old.trusted;
 	std::string error;
 	if (!device_changes) {
 		// Names and times only.
@@ -463,13 +544,16 @@ std::string apply(const Config &next)
 		if (hooks.status_changed) hooks.status_changed(status_json());
 		return "";
 	}
-	bool same_port = old_device && next.enabled && old.device.device == next.device.device;
-	if (next.enabled && !same_port)
+	bool on_port = next.enabled && next.kind == Kind::xh_hk4401;
+	bool same_port = old_device && on_port && old.kind == Kind::xh_hk4401 && old.device.device == next.device.device;
+	if (next.enabled)
+		if (auto e = outputs_refused(next); !e.empty()) return e;
+	if (on_port && !same_port)
 		if (auto conflict = system::serial_ports::conflict(next.device.device); !conflict.empty()) return conflict;
 	auto restore = [&] {
 		if (!same_port) return;
-		auto again = make_device(old.device);
-		if (auto e = again->start(); !e.empty()) log::error("XH-HK4401: {}", e);
+		auto again = make_device(old);
+		if (auto e = again->start(); !e.empty()) log::error("KVM switch: {}", e);
 		set_in_force(old, again);
 	};
 	if (same_port) {
@@ -477,9 +561,9 @@ std::string apply(const Config &next)
 		old_device.reset();
 		set_in_force(old, nullptr);
 	}
-	std::shared_ptr<xh_hk4401::Device> next_device;
+	std::shared_ptr<Switch> next_device;
 	if (next.enabled) {
-		next_device = make_device(next.device);
+		next_device = make_device(next);
 		if (auto e = next_device->start(); !e.empty()) {
 			restore();
 			return e;
@@ -558,7 +642,7 @@ std::string select(int channel, bool force, Outcome *outcome)
 	hold_input(channel);
 	set_phase("switching");
 	auto result = d->select(channel, error);
-	if (result == xh_hk4401::Result::not_sent) {
+	if (result == Result::not_sent) {
 		std::lock_guard lock(state_mutex);
 		unknown = was_unknown;
 		pending = was_pending;
@@ -573,48 +657,50 @@ std::string select(int channel, bool force, Outcome *outcome)
 	}
 	hid::forget_target();
 	bool usb = false;
-	if (result == xh_hk4401::Result::no_report) {
+	if (result == Result::no_report) {
 		auto s = d->status();
 		if (s.confirmed && s.channel == channel) {
 			// Its report came as the wait ended.
-			result = xh_hk4401::Result::confirmed;
+			result = Result::confirmed;
 		} else {
 			// The command went out and the switch did not say that it followed. A report of another channel that
 			// came during the wait proves nothing (the unit may have been on its way): the input stays stopped
 			// until a report that comes after the wait says where it is, or a person does.
 			set_warning(error);
-			log::warn("XH-HK4401: {}", error);
+			log::warn("KVM switch: {}", error);
 			return error + "; which computer is connected is not known, and the input is stopped until the switch reports or the computer is confirmed";
 		}
 	}
-	if (result == xh_hk4401::Result::unconfirmed) {
-		// This variant never says that it followed: a person has to.
+	if (result == Result::unconfirmed) {
+		// This switch never says that it followed: a person has to.
 		out.needs_confirmation = true;
 		out.warning = error + "; the input is stopped until the computer on the screen is confirmed";
 		set_warning(out.warning);
-		log::warn("XH-HK4401: channel {}: {}", channel, out.warning);
+		log::warn("KVM switch: channel {}: {}", channel, out.warning);
 		return "";
 	}
-	// Steps 9 to 12, on the channel the switch reported.
+	// Steps 9 to 12, on the channel the switch reported (or is taken to have followed to).
+	bool reported = result == Result::confirmed;
 	int final = settle_on(c, d, channel, usb, out.warning);
 	out.usb_ready = usb;
 	if (!final) {
 		error = "channel " + std::to_string(channel) + " was selected, but " + out.warning + "; the input is stopped until it reports where it is or the computer is confirmed";
 		set_warning(error);
-		log::warn("XH-HK4401: {}", error);
+		log::warn("KVM switch: {}", error);
 		return error;
 	}
 	if (final != channel) {
 		// Its buttons were used while the computer settled: what was asked for is not what is connected.
 		error = "channel " + std::to_string(channel) + " was selected, and then channel " + std::to_string(final) + " at the switch itself";
 		set_warning(error);
-		log::warn("XH-HK4401: {}", error);
+		log::warn("KVM switch: {}", error);
 		return error;
 	}
-	out.confirmed = true;
+	d->connected(channel);
+	out.confirmed = reported;
 	set_warning(out.warning);
-	if (!out.warning.empty()) log::warn("XH-HK4401: channel {}: {}", channel, out.warning);
-	else log::info("XH-HK4401: switched to channel {}", channel);
+	if (!out.warning.empty()) log::warn("KVM switch: channel {}: {}", channel, out.warning);
+	else log::info("KVM switch: switched to channel {}", channel);
 	return "";
 }
 
@@ -628,9 +714,9 @@ std::string confirm(int channel, std::uint64_t id)
 	if (channel < 1 || channel > c.device.channels) return "the KVM switch has channels 1 to " + std::to_string(c.device.channels);
 	{
 		std::lock_guard lock(state_mutex);
-		if (!unknown) return "the connected computer is known; there is nothing to confirm";
+		if (!unknown && !d->blind()) return "the connected computer is known; there is nothing to confirm";
 		// A question answered late: the switch was told something else since.
-		if (id != transition) return "the switch was changed again since that question; look at the screen and confirm once more";
+		if (id != (unknown ? transition : 0)) return "the switch was changed again since that question; look at the screen and confirm once more";
 	}
 	struct Done {
 		~Done() { set_phase(""); }
@@ -640,26 +726,35 @@ std::string confirm(int channel, std::uint64_t id)
 	bool usb = false;
 	std::string warning;
 	int final = settle_on(c, d, channel, usb, warning);
+	if (final) d->connected(final);
 	if (final && final != channel) warning = "channel " + std::to_string(final) + " was selected at the switch itself meanwhile";
 	set_warning(warning);
-	if (!warning.empty()) log::warn("XH-HK4401: channel {}: {}", final, warning);
+	if (!warning.empty()) log::warn("KVM switch: channel {}: {}", final, warning);
 	return "";
 }
 
 int channel_now()
 {
-	std::shared_ptr<xh_hk4401::Device> d;
+	std::shared_ptr<Switch> d;
 	{
 		std::lock_guard lock(state_mutex);
 		d = device;
+		// One that never says where it is: where the input goes was established otherwise.
+		if (d && d->blind()) return unknown ? 0 : target;
 	}
 	return d ? d->status().channel : 0;
+}
+
+bool uses_output(const std::string &output)
+{
+	std::lock_guard lock(state_mutex);
+	return in_force.enabled && in_force.kind == Kind::button && button::uses(in_force.button, output);
 }
 
 std::string status_json()
 {
 	Config c;
-	std::shared_ptr<xh_hk4401::Device> d;
+	std::shared_ptr<Switch> d;
 	std::string now, warning, manual = "null";
 	int input_to = 0, asked = 0;
 	bool held = false;
@@ -682,25 +777,31 @@ std::string status_json()
 		(void)glz::write_json(s, out);
 		return out;
 	};
-	xh_hk4401::Status s;
+	Status s;
 	if (d) s = d->status();
-	std::string names, enabled, colors;
+	std::string names, enabled, colors, keys, outputs;
 	for (int i = 0; i < c.device.channels; i++) {
 		auto at = static_cast<std::size_t>(i);
 		names += (i ? "," : "") + quote(c.names[at]);
 		enabled += std::string(i ? "," : "") + (c.channel_enabled[at] ? "true" : "false");
 		colors += (i ? "," : "") + quote(c.colors[at]);
+		keys += (i ? "," : "") + quote(c.keys.keys[at]);
+		outputs += (i ? "," : "") + quote(c.button.outputs[at]);
 	}
+	std::string settings = std::format(R"("kind":{},"address":{},"addressPort":{},"keys":[{}],"keyHoldMs":{},"keyPauseMs":{},"buttonNext":{},"buttonOutput":{},)"
+	                                   R"("buttonOutputs":[{}],"buttonPressMs":{},"buttonPauseMs":{},"trusted":{},"blind":{},)",
+	                                   quote(kind_name(c.kind)), quote(c.network.address), c.network.port, keys, c.keys.hold_ms, c.keys.pause_ms, c.button.next,
+	                                   quote(c.button.output), outputs, c.button.press_ms, c.button.pause_ms, c.trusted, c.kind == Kind::hotkey || c.kind == Kind::button);
 	std::string video = "null";
 	if (hooks.video_signal)
 		if (auto v = hooks.video_signal()) video = *v ? "true" : "false";
-	return std::format(R"({{"enabled":{},"device":{},"variant":{},"baud":{},"confirmTimeoutMs":{},"settleMinMs":{},"settleTimeoutMs":{},)"
+	return std::format(R"({{{}"enabled":{},"device":{},"variant":{},"baud":{},"confirmTimeoutMs":{},"settleMinMs":{},"settleTimeoutMs":{},)"
 	                   R"("names":[{}],"channelEnabled":[{}],"colors":[{}],"manual":{},"channels":{},"link":{},"lastError":{},"channel":{},"confirmed":{},"requested":{},"switching":{},)"
 	                   R"("warning":{},"confirms":{},"videoSignal":{},"target":{},"inputHeld":{},"pending":{},"pendingId":{}}})",
-	                   c.enabled, quote(c.device.device), c.device.variant, c.device.baud, c.device.confirm_timeout_ms, c.settle_min_ms,
-	                   c.settle_timeout_ms, names, enabled, colors, manual, c.device.channels, quote(xh_hk4401::link_name(s.link)), quote(s.last_error),
+	                   settings, c.enabled, quote(c.device.device), c.device.variant, c.device.baud, c.device.confirm_timeout_ms, c.settle_min_ms,
+	                   c.settle_timeout_ms, names, enabled, colors, manual, c.device.channels, quote(link_name(s.link)), quote(s.last_error),
 	                   s.channel, s.confirmed, s.requested, quote(now), quote(warning),
-	                   xh_hk4401::reports_periodically(static_cast<xh_hk4401::Variant>(c.device.variant)), video, held ? 0 : input_to, held, held ? asked : 0, held ? id : 0);
+	                   c.kind == Kind::tesmart || (c.kind == Kind::xh_hk4401 && xh_hk4401::reports_periodically(static_cast<xh_hk4401::Variant>(c.device.variant))), video, held ? 0 : input_to, held, held ? asked : 0, held ? id : 0);
 }
 
 } // namespace nkos::kvmswitch

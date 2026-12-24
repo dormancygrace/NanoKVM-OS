@@ -2,7 +2,12 @@ import { useEffect } from 'react';
 import type { TFunction } from 'i18next';
 import { atom, getDefaultStore, useAtomValue } from 'jotai';
 
-import { getKvmSwitch, kvmSwitchEvent, type KvmSwitchStatus } from '@/api/kvm-switch.ts';
+import {
+  getKvmSwitch,
+  kvmSwitchEvent,
+  type KvmSwitchKind,
+  type KvmSwitchStatus
+} from '@/api/kvm-switch.ts';
 import { browserPollEnv, pollWhileVisible } from '@/lib/visible-poll.ts';
 import { client } from '@/lib/websocket.ts';
 
@@ -34,7 +39,12 @@ export const channelOffered = (
   channel: number
 ) => channel >= 1 && channel <= status.channels && (status.channelEnabled[channel - 1] ?? true);
 
-export const channelCounts = [2, 4, 8];
+// How many channels a switch of this kind can have.
+export const channelCounts = (kind: KvmSwitchKind) =>
+  kind === 'xh-hk4401' ? [2, 4, 8] : Array.from({ length: 15 }, (_, i) => i + 2);
+
+// Alt with a digit chooses a channel: there is one for the first nine.
+export const channelHasKey = (channel: number) => channel <= 9;
 
 // What the switch last said, for everything on the page that shows it (the toolbar's buttons, the frame of the
 // screen, the settings).
@@ -57,7 +67,11 @@ export const channelSure = (status: KvmSwitchStatus, channel: number) =>
 const store = getDefaultStore();
 
 function adopt(next: KvmSwitchStatus) {
-  store.set(kvmSwitchAtom, (previous) => ({ ports: previous?.ports, ...next }));
+  store.set(kvmSwitchAtom, (previous) => ({
+    ports: previous?.ports,
+    outputs: previous?.outputs,
+    ...next
+  }));
 }
 
 async function load() {

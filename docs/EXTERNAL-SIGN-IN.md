@@ -94,11 +94,11 @@ short time.
 
 ## On the server
 
-The settings are in `/etc/kvm/external-sign-in.json` (mode 0600), part of the settings that backup,
+The settings are in `/etc/nkos/external-sign-in.json` (mode 0600), part of the settings that backup,
 restore and reset handle; a clone does not get them. The passwords for the directory and the provider
 are never sent to the page, and are forgotten when the server or the account they are for changes.
 
-In `/etc/kvm/pwd` an account from outside has `!ldap`, or `!oidc:` and a digest of the person's identity
+In `/etc/nkos/pwd` an account from outside has `!ldap`, or `!oidc:` and a digest of the person's identity
 at the provider, in place of a password hash. No password matches it, in a release without this feature
 either: there these accounts stay in the list and cannot sign in.
 

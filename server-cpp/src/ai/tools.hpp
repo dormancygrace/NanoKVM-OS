@@ -7,7 +7,7 @@
 // a third choice, ask: the tool is listed, and each call waits for the user's yes in the chat (agent_acp.cpp). An
 // MCP client has nobody to ask.
 //
-// /etc/kvm/ai-tools.json (0600) holds only the choices: {"agent":{"power":"ask"},"mcp":{"type_text":"deny"}}.
+// /etc/nkos/ai-tools.json (0600) holds only the choices: {"agent":{"power":"ask"},"mcp":{"type_text":"deny"}}.
 // A name or a value this server does not know is kept in the file and ignored.
 
 #include <map>
@@ -17,7 +17,7 @@
 
 namespace nkos::ai::tools {
 
-inline std::string permissions_file = "/etc/kvm/ai-tools.json";
+inline std::string permissions_file = "/etc/nkos/ai-tools.json";
 
 // The clients.
 enum class Who { agent, mcp };

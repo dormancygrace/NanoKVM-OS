@@ -2,7 +2,7 @@
 
 // The device stream over RTSP, for players and recorders that open a URL (OBS, VLC, ffmpeg): rtsp://host:port/stream
 // with the user "stream" and a generated password (Digest authentication). Off by default; an administrator turns
-// it on and sets the port in /etc/kvm/rtsp.json. The server is live555 on a thread of its own; every client
+// it on and sets the port in /etc/nkos/rtsp.json. The server is live555 on a thread of its own; every client
 // shares one subscription to the device stream (source.hpp), at the device codec, with RTP over the RTSP connection.
 // rtsp://host:port/camera is the USB camera's H.264 (camera.hpp), with the same user and password.
 

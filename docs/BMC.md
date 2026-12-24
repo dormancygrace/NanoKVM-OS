@@ -127,7 +127,7 @@ curl -k -u 'admin:<password>' -H 'Content-Type: application/json' -d '{}' \
   - User name: 1–16 characters.
   - Password: 8–20 bytes, the IPMI limit.
   - The `/redfish/` routes take no web login; the server checks the BMC account, as any BMC does.
-- **The password is kept as written** in `/etc/kvm/bmc/config.json` (root only). RMCP+ uses it as the key of its login handshake.
+- **The password is kept as written** in `/etc/nkos/bmc/config.json` (root only). RMCP+ uses it as the key of its login handshake.
 - **RMCP+ gives out a password hash.** It sends a hash of the password to anyone who starts a login (RAKP message 2), so an attacker who can reach UDP 623 can guess the password offline. Hence IPMI is off until turned on. Use a long password used nowhere else, and open the port only to trusted networks.
 - **IPMI answers are larger than the requests.** The ASF pong and RAKP message 2 are 2–3 times the size of their requests, which can be abused for reflection from forged addresses. This is inherent to the protocol.
 - **Login limits.**

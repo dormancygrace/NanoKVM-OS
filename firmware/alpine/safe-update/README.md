@@ -89,7 +89,7 @@ trial rolls back.
   - Any reset before that starts the old `boot.sd`. The boot service sees the old kernel and an attempt from an
     earlier boot, and writes `kernel-failed`. That kernel isn't tried again.
   - A power loss or a restart during the check isn't the kernel's fault: the next boot arms one more attempt.
-  - Without the packaged bootloader on the card (`/etc/kvm/bootloader-update.disabled`), or for a rebuilt kernel of the
+  - Without the packaged bootloader on the card (`/etc/nkos/bootloader-update.disabled`), or for a rebuilt kernel of the
     same release, `boot.sd` is replaced at once, as before.
 
 ## Usage

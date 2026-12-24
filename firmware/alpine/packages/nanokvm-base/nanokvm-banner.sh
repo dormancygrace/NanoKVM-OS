@@ -31,8 +31,8 @@ case ${TERM:-} in
 esac
 
 nanokvm_banner_style=default
-if [ -r /etc/kvm/banner-style ]; then
-    IFS= read -r nanokvm_banner_selected_style < /etc/kvm/banner-style || true
+if [ -r /etc/nkos/banner-style ]; then
+    IFS= read -r nanokvm_banner_selected_style < /etc/nkos/banner-style || true
     [ "$nanokvm_banner_selected_style" = rainbow ] && nanokvm_banner_style=rainbow
 fi
 

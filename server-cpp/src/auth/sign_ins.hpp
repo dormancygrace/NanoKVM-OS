@@ -4,7 +4,7 @@
 // ended one by one. A token carries its own proof, so ending it means remembering its id until it expires.
 // The list is only what is known of the sign-ins. Ending all others of an account does not go by it, but by the
 // generation in the token.
-// /etc/kvm/sign-ins.json (0600). Loop thread only.
+// /etc/nkos/sign-ins.json (0600). Loop thread only.
 
 #include "auth/jwt.hpp"
 
@@ -17,7 +17,7 @@
 
 namespace nkos::auth {
 
-inline constexpr const char *sign_ins_file = "/etc/kvm/sign-ins.json";
+inline constexpr const char *sign_ins_file = "/etc/nkos/sign-ins.json";
 // Beyond this many the one unused for longest leaves the list; its token stays valid.
 inline constexpr size_t max_sign_ins = 128;
 

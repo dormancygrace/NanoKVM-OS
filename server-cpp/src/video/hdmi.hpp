@@ -3,8 +3,8 @@
 // The HDMI capture's demand, as the Go server's service/vm/hdmi.go: viewers (per transport) and leases (a stream
 // session, a screenshot) keep it running. Without demand the VPSS outputs park after 20 s (at once before the first
 // viewer of this run), so the capture stops converting frames nobody reads; after the idle timeout
-// (/etc/kvm/hdmi_idle_timeout, minutes, 0 = never) the capture stops altogether until demand comes back. An
-// administrator can turn HDMI capture off (/etc/kvm/hdmi_disable). Loop thread only.
+// (/etc/nkos/hdmi_idle_timeout, minutes, 0 = never) the capture stops altogether until demand comes back. An
+// administrator can turn HDMI capture off (/etc/nkos/hdmi_disable). Loop thread only.
 
 #include "http/router.hpp"
 

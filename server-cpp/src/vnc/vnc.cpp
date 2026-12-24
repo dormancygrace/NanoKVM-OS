@@ -55,7 +55,7 @@ namespace {
 using namespace std::chrono_literals;
 using Clock = std::chrono::steady_clock;
 
-const std::string settings_file = "/etc/kvm/vnc.json";
+const std::string settings_file = "/etc/nkos/vnc.json";
 constexpr int default_port = 5900;
 constexpr const char *username = "vnc";  // what a viewer signs in with; also in the login limit and the notifications
 constexpr std::size_t password_size = 16;

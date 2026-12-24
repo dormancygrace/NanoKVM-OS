@@ -377,9 +377,9 @@ void uplink_of(const Runtime &r, const Prefix &subnet, std::string &dev, std::st
 Runtime default_runtime()
 {
 	// Base helpers can be upgraded before the application that understands the new layout.
-	bool layout = exists("/usr/share/nanokvm/usb-flags-layout") && exists("/etc/kvm/usb/.layout-v1");
-	return {layout ? "/etc/kvm/usb" : "/boot", "/run/nanokvm-usbnet", "/sys/kernel/config/usb_gadget/g0", "/sys/class/net",
-	        "/proc", "/etc/resolv.conf", "/etc/kvm/server.yaml"};
+	bool layout = exists("/usr/share/nanokvm/usb-flags-layout") && exists("/etc/nkos/usb/.layout-v1");
+	return {layout ? "/etc/nkos/usb" : "/boot", "/run/nanokvm-usbnet", "/sys/kernel/config/usb_gadget/g0", "/sys/class/net",
+	        "/proc", "/etc/resolv.conf", "/etc/nkos/server.yaml"};
 }
 
 bool enabled(const Runtime &r) { return exists(r.boot + "/usb.internet"); }

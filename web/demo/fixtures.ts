@@ -11,7 +11,8 @@ const trial = {
   last: '',
   lastId: '',
   bootFilesFailed: false,
-  failedKernel: ''
+  failedKernel: '',
+  settingsStay: false
 };
 const software = {
   installed: ['nanokvm', 'nanokvm-web', 'nanokvm-release'].map((name) => ({

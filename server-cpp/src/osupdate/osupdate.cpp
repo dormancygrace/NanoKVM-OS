@@ -894,13 +894,6 @@ ApkStatus get_apk_status()
 			if (s.upgrades.empty()) s.state = "up-to-date";
 		}
 	}
-	// The Pro went back from a kernel that did not work (nkos-slots).
-	constexpr std::string_view failed = "failed ";
-	if (const auto result = trim_space(files::read("/media/stock/nkos/update-result").value_or(""));
-	    s.state == "idle" && has_prefix(result, failed)) {
-		s.state = "failed";
-		s.message = "Kernel " + result.substr(failed.size()) + " did not work here. The previous one is running.";
-	}
 	s.reboot = files::exists("/run/reboot-required");
 	s.kernel = trim_space(files::read("/proc/sys/kernel/osrelease").value_or(""));
 	bool ok = false;

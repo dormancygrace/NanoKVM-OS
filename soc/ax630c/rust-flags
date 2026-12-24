@@ -1,0 +1,1 @@
+-C link-self-contained=no -C target-cpu=cortex-a53 -C target-feature=+crt-static,-aes,-sha2

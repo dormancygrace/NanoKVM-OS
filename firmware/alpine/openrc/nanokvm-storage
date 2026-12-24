@@ -143,7 +143,10 @@ start() {
     # dirsync: without it a file that replaced another by a rename stays the
     # old one on the card for up to half a minute, with its clusters freed.
     # umask: rescue.net has the hash of root's password (nanokvm-boot-ok).
-    mountpoint -q /boot || { check_boot; mount -o dirsync,umask=0077 /boot; }
+    if mountpoint -q /boot || { check_boot; mount -o dirsync,umask=0077 /boot; }; then
+        # fsck.fat saves orphaned clusters as FSCK0000.REC and up, 5 MB for a kernel.
+        rm -f /boot/FSCK[0-9][0-9][0-9][0-9].REC
+    fi
     # A previous failed start may have installed the read-only placeholder.
     if grep -q '^nanokvm-data-unavailable /data tmpfs ' /proc/mounts; then
         umount /data || { eend 1 "Cannot release unavailable data placeholder"; return 1; }

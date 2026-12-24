@@ -163,6 +163,12 @@ export const ComputerAgentPage = () => {
             <dt className="font-medium">Linux</dt>
             <dd className="text-fg-muted m-0">{t('linuxHint')}</dd>
           </div>
+          {setup?.macosAgent?.available && (
+            <div>
+              <dt className="font-medium">macOS</dt>
+              <dd className="text-fg-muted m-0">{t('macosHint')}</dd>
+            </div>
+          )}
         </dl>
         {setup && disk && (
           <Panel className="flex flex-wrap items-center gap-x-4 gap-y-2">
@@ -180,7 +186,8 @@ export const ComputerAgentPage = () => {
               (
                 [
                   ['Windows', setup.agent],
-                  ['Linux', setup.linuxAgent]
+                  ['Linux', setup.linuxAgent],
+                  ['macOS', setup.macosAgent]
                 ] as const
               ).map(
                 ([name, file]) =>

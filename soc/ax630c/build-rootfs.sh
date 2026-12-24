@@ -15,6 +15,7 @@ set -eo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../.." && pwd)
+source "$repo/scripts/check.sh"
 usage() { sed -n 2,13p "$0"; exit 2; }
 out='' packages=''
 while getopts o:p: opt; do
@@ -93,9 +94,9 @@ for l in "$r"/etc/runlevels/*/*; do
 done
 # One package owns each of these libraries, ours, built for these cores.
 db=$r/lib/apk/db/installed
-! grep -qxE 'P:(openssl|libcrypto3|libssl3|zlib)' "$db" || { echo "rootfs: Alpine's OpenSSL or zlib is installed" >&2; exit 1; }
+check_absent "rootfs: Alpine's OpenSSL or zlib is installed" -xE 'P:(openssl|libcrypto3|libssl3|zlib)' "$db"
 for pub in "$r"/etc/apk/keys/*; do
-    grep -qx "R:${pub##*/}" "$db" || { echo "rootfs: no package owns ${pub##*/}" >&2; exit 1; }
+    check_present "rootfs: no package owns ${pub##*/}" -x "R:${pub##*/}" "$db"
 done
 awk '/^P:/ { p = substr($0, 3) } /^V:/ { print p "=" substr($0, 3) }' "$db" | LC_ALL=C sort > "$out/installed-packages.txt"
 awk '/^P:/ { p = substr($0, 3) } /^V:/ { v = substr($0, 3) } /^L:/ { print p "=" v "\t" substr($0, 3) }' "$db" |

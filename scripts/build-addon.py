@@ -4,7 +4,7 @@
 The add-on is TPU models: files of a directory that soc/sg2002/tpu/models/convert.sh
 and stage.sh made, installed below MODELS_PREFIX, or a .NET program for the
 managed computer (Windows), which the NanoKVM only serves, with the agent of
-the user's session (Rust, for Windows and Linux) in it. Its files and
+the user's session (Rust, for Windows, Linux and macOS) in it. Its files and
 lifecycle scripts go with it, packed by apk-tools 3 mkpkg. It has
 the recipe's version and the given revision, never the OS release's.
 RustDesk has a builder of its own (scripts/build-rustdesk-addon.py).
@@ -60,8 +60,9 @@ def recipe(name, addons=ADDONS):
             raise ValueError(f'{name}: bad "dotnet"')
     if 'agent' in r:
         a = r['agent']
-        if ('dotnet' not in r or set(a) != {'build', 'setup', 'path'} or not a['path'].startswith('/usr/share/nanokvm/')
-                or '..' in Path(a['path']).parts or not all((directory / a[k]).is_file() for k in ('build', 'setup'))):
+        if ('dotnet' not in r or set(a) != {'build', 'setup', 'path', 'macos'}
+                or not all(a[k].startswith('/usr/share/nanokvm/') and '..' not in Path(a[k]).parts for k in ('path', 'macos'))
+                or not all((directory / a[k]).is_file() for k in ('build', 'setup'))):
             raise ValueError(f'{name}: bad "agent"')
     for path in r.get('models', []):
         parts = Path(path).parts
@@ -117,14 +118,15 @@ def pawnio_file(data, output, record):
     return path, dict(record, sha256=hashlib.sha256(data).hexdigest(), size=len(data))
 
 
-# What the Linux setup carries: its name for the part, and the file. The
-# console script is the one of the NanoKVM's serial console page.
+# A part of the Linux setup: the console script is the one of the NanoKVM's serial console page.
 CONSOLE_SCRIPT = ROOT / 'firmware/services/nanokvm-serial-console.sh'
+# The output of the agent's build-macos.sh, for both of Apple's processors.
+MACOS_AGENT = 'nanokvm-agent-macos'
 
 
 def build_agent(r, output):
     """Build the recipe's agent for the user's session: the directory with
-    the programs of build.sh."""
+    the programs of build.sh. The one for macOS can be built only on a Mac."""
     out = output / 'agent'
     subprocess.run([str(r['directory'] / r['agent']['build']), r['version'], str(out)], check=True)
     for name, magic in (('nanokvm-agent.exe', b'MZ'), ('nanokvm-agent-linux-x86_64', b'\x7fELF'),
@@ -134,14 +136,20 @@ def build_agent(r, output):
     return out
 
 
-def linux_setup(r, agent):
-    """The Linux setup: the recipe's script with the version and, at its
-    end, the programs (gzip, base64), so that it is one file to run."""
+def unix_setup(r, agent, system):
+    """The setup for Linux or Darwin (macOS): the recipe's script with the
+    version, the system and, at its end, the programs (gzip, base64), so that
+    it is one file to run."""
     script = (r['directory'] / r['agent']['setup']).read_text()
-    script, count = re.subn(r'^VERSION=0\.0\.0$', f"VERSION={r['version']}", script, flags=re.M)
-    if count != 1 or not script.endswith('\nexit\n'):
-        raise SystemExit(f"{r['name']}: the setup script needs one VERSION=0.0.0 and exit as its last line")
-    parts = {'sensors': r['directory'] / 'linux/nanokvm-sensors.sh', 'console': CONSOLE_SCRIPT,
+    for line, value in (('VERSION=0.0.0', f"VERSION={r['version']}"), ('SYSTEM=Linux', f'SYSTEM={system}')):
+        script, count = re.subn(f'^{re.escape(line)}$', value, script, flags=re.M)
+        if count != 1:
+            raise SystemExit(f"{r['name']}: the setup script needs one {line}")
+    if not script.endswith('\nexit\n'):
+        raise SystemExit(f"{r['name']}: the setup script needs exit as its last line")
+    # The name of each part in the script, and its file.
+    parts = {'agent-macos': agent / MACOS_AGENT} if system == 'Darwin' else {
+             'sensors': r['directory'] / 'linux/nanokvm-sensors.sh', 'console': CONSOLE_SCRIPT,
              'window': r['directory'] / 'linux/window.py',
              'agent-x86_64': agent / 'nanokvm-agent-linux-x86_64', 'agent-aarch64': agent / 'nanokvm-agent-linux-aarch64'}
     for name, path in parts.items():
@@ -217,9 +225,15 @@ def payload(r, binary, root, source, models=None, agent=None):
         # Served to the managed computer, never run on the NanoKVM.
         install(binary, r['dotnet']['path'], 0o644)
     if agent:
-        setup = root / r['agent']['path'].lstrip('/')
-        setup.write_bytes(linux_setup(r, agent))
-        setup.chmod(0o644)
+        systems = [('path', 'Linux')]
+        if (agent / MACOS_AGENT).is_file():
+            systems.append(('macos', 'Darwin'))
+        else:
+            print(f'No {MACOS_AGENT}: the package has no setup for macOS', file=sys.stderr)
+        for path, system in systems:
+            setup = root / r['agent'][path].lstrip('/')
+            setup.write_bytes(unix_setup(r, agent, system))
+            setup.chmod(0o644)
         install(agent / 'THIRD-PARTY.txt', f"/usr/share/licenses/{r['name']}/agent-THIRD-PARTY.txt", 0o644)
     for path in r.get('models', []):
         install(models / path, f'{MODELS_PREFIX}/{path}', 0o644)
@@ -262,7 +276,10 @@ def main():
     parser.add_argument('--pawnio', type=Path,
                         help='a PawnIO_setup.exe to use instead of downloading the latest release (a dotnet add-on)')
     parser.add_argument('--agent', type=Path,
-                        help="the output of the agent's build.sh to use instead of building it (a dotnet add-on)")
+                        help="the output of the agent's build.sh, and of its build-macos.sh for the setup for macOS, "
+                             'to use instead of building it (a dotnet add-on)')
+    parser.add_argument('--macos-setup', type=Path, metavar='FILE',
+                        help='write only the setup for macOS with the agent of --agent to FILE and stop')
     parser.add_argument('--models', type=Path,
                         help='the staged models, OUTPUT/usr/lib/nanokvm-tpu/models of soc/sg2002/tpu/models/stage.sh (a model add-on)')
     parser.add_argument('--apk', type=Path, help='host apk-tools 3 with mkpkg')
@@ -280,6 +297,11 @@ def main():
         return
     if args.kind_only:
         print(kind(r))
+        return
+    if args.macos_setup:
+        if 'agent' not in r or args.agent is None:
+            parser.error('--macos-setup needs --agent, for an add-on with an agent')
+        args.macos_setup.write_bytes(unix_setup(r, args.agent, 'Darwin'))
         return
     if None in (args.apk, args.output, args.commit, args.source_url):
         parser.error('--apk, --output, --commit and --source-url are required to build')

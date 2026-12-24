@@ -5,15 +5,19 @@ It shares that computer's clipboard with the remote console, takes files,
 opens a terminal and sends the computer's [sensors](HOST-SENSORS.md).
 Everything goes over the USB cable; the computer needs no network.
 
-| Part | Windows 11 and Windows Server 2022 and 2025, x64 (Windows 10 from version 1809, not tested) | Linux, x86-64 and ARM64 |
-| --- | --- | --- |
-| Clipboard, files, terminal | for each user who signs in | for the desktop user who installs it (X11 or Wayland) |
-| Sensors | a task of the system, before anyone signs in | with the desktop agent, or alone as a system service |
-| Login console on the USB serial port | no | the [console helper](USB-COMPOSITION.md#linux-host-setup-the-console-helper), in the same setup |
+| Part | Windows 11 and Windows Server 2022 and 2025, x64 (Windows 10 from version 1809, not tested) | Linux, x86-64 and ARM64 | macOS, Apple silicon and Intel |
+| --- | --- | --- | --- |
+| Clipboard, files, terminal | for each user who signs in | for the desktop user who installs it (X11 or Wayland) | for the user who installs it |
+| Sensors | a task of the system, before anyone signs in | with the desktop agent, or alone as a system service | with the agent; [no temperatures or fans](HOST-SENSORS.md#macos) |
+| Login console on the USB serial port | no | the [console helper](USB-COMPOSITION.md#linux-host-setup-the-console-helper), in the same setup | no |
 
-There is no program for macOS: one that others can start needs a signature
-with Apple's certificate. The setup for Windows is not signed either, so
-Windows may ask before it starts ("More info", "Run anyway").
+The setups are not signed with a certificate of Microsoft or Apple. Windows
+may ask before it starts its setup ("More info", "Run anyway"). macOS starts
+the setup from the NANOKVM disk; one downloaded with a browser it blocks at a
+double click, so start that one in Terminal with `sh`.
+
+The agent for macOS is built for macOS 11 and later and tested on macOS 15 and
+26 without a NanoKVM: its connection over USB has not been tried on a Mac yet.
 
 ## Setting it up
 
@@ -35,6 +39,10 @@ Windows may ask before it starts ("More info", "Run anyway").
      users open the NanoKVM's USB device. The window needs Python 3 with GTK 4
      (`python3-gi` and `gir1.2-gtk-4.0` on Debian and Ubuntu) and `pkexec`;
      without them there is the menu.
+   - **macOS:** double-click `NanoKVM-OS-Agent-Setup-macOS.command`. It opens
+     Terminal with the same menu as on Linux. It needs no administrator's
+     password. macOS may ask whether the accessory may connect, and whether
+     Terminal may open files on a removable volume: allow both.
 3. The agent asks on the computer's screen whether to allow this NanoKVM.
    On Windows Server without Desktop Experience and on a Linux desktop
    without GTK 4 the question is a plain system message.
@@ -49,29 +57,32 @@ agent never updates itself.
 
 ### The setups on the command line
 
-| | Windows, an administrator's console | Linux |
-| --- | --- | --- |
-| Everything | `NanoKVM-OS-Agent-Setup-Windows.exe install` | `sh NanoKVM-OS-Agent-Setup-Linux.sh install` |
-| Without the sensors | `install --no-sensors` | |
-| The sensors alone | `install --no-user` | `sensors install` (root) |
-| Login console on USB serial | | `console apply`, `console undo` (root) |
-| Remove | `uninstall` | `uninstall`, `sensors uninstall` |
-| What is installed | | `status` |
+| | Windows, an administrator's console | Linux | macOS |
+| --- | --- | --- | --- |
+| Everything | `NanoKVM-OS-Agent-Setup-Windows.exe install` | `sh NanoKVM-OS-Agent-Setup-Linux.sh install` | `sh NanoKVM-OS-Agent-Setup-macOS.command install` |
+| Without the sensors | `install --no-sensors` | | |
+| The sensors alone | `install --no-user` | `sensors install` (root) | |
+| Login console on USB serial | | `console apply`, `console undo` (root) | |
+| Remove | `uninstall` | `uninstall`, `sensors uninstall` | `uninstall` |
+| What is installed | | `status` | `status` |
 
 On Windows the programs are in `Program Files\NanoKVM`, with two scheduled
 tasks: **NanoKVM Sensors** runs as SYSTEM from the start of Windows, and
 **NanoKVM OS Agent** runs at the sign-in of each user with that user's rights and
 no more. On Linux the agent is in `~/.local/share/nanokvm-agent`, started by
 the systemd user unit `nanokvm-agent.service` (without systemd, by the
-desktop's autostart). Removing it keeps the list of the NanoKVMs the user
-allowed, so that an update by hand does not ask again;
-`~/.local/share/nanokvm-agent/nanokvm-agent --forget-kvm FINGERPRINT` removes
-one from it while the agent is installed.
+desktop's autostart). On macOS it is in
+`~/Library/Application Support/nanokvm-agent`, started at the user's sign-in by
+the launch agent `io.github.dormancygrace.nanokvm-agent`, and writes to
+`~/Library/Logs/NanoKVM OS Agent/service.log`. Removing it keeps the list of
+the NanoKVMs the user allowed, so that an update by hand does not ask again;
+`nanokvm-agent --forget-kvm FINGERPRINT`, run from the agent's directory,
+removes one from it while the agent is installed.
 
 ### The NANOKVM disk
 
 While the sensors or the agent's USB connection are on, the computer sees a
-small read-only disk labelled `NANOKVM` next to the virtual drive, with both
+small read-only disk labelled `NANOKVM` next to the virtual drive, with the
 setups, the console helper and a `README.txt`. It is a second LUN of the
 virtual drive, so it costs no USB endpoint and needs the virtual disk in the
 USB composition. The server puts it together itself
@@ -173,6 +184,9 @@ sensors do not come from it.
 [os-services](https://github.com/jetkvm/os-services), under the MIT licence,
 which stays in that directory and in the package. Removed from it: the
 picture of the screen and the description of what is on it (NanoKVM OS has the
-picture from HDMI), macOS, the update from the Internet. Added: the sensors
-and the setups above. `build.sh VERSION OUTPUT` there builds it for all three
-targets; `scripts/build-addon.py` puts it into the setups and the package.
+picture from HDMI) and the update from the Internet. Added: the sensors and the
+setups above. `build.sh VERSION OUTPUT` there builds it for Windows and Linux,
+`build-macos.sh VERSION OUTPUT` on a Mac for macOS (one program for both
+processors); `scripts/build-addon.py` puts them into the setups and the
+package. `addons/host-sensors/macos` has a Homebrew formula for the same
+program, made and tested with every build and not published yet.

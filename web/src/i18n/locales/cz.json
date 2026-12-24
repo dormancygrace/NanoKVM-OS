@@ -3134,7 +3134,8 @@
       "reconnect": "Znovu připojit USB",
       "reconnectConfirm": "Klávesnice, myš, síť USB a připojené obrazy se na okamžik odpojí od počítače.",
       "windowsHint": "Poklepejte na NanoKVM-OS-Agent-Setup-Windows.exe. Nabídne ovladač PawnIO, který potřebují senzory procesoru a desky.",
-      "linuxHint": "V terminálu spusťte sh NanoKVM-OS-Agent-Setup-Linux.sh jako uživatel plochy. Umí nainstalovat i samotné senzory, pro počítač bez plochy, a přihlašovací konzoli na sériovém portu USB."
+      "linuxHint": "V terminálu spusťte sh NanoKVM-OS-Agent-Setup-Linux.sh jako uživatel plochy. Umí nainstalovat i samotné senzory, pro počítač bez plochy, a přihlašovací konzoli na sériovém portu USB.",
+      "macosHint": "Poklepejte na NanoKVM-OS-Agent-Setup-macOS.command a zvolte v terminálu, co udělat. Pokud macOS stažený soubor neotevře, spusťte ho v Terminálu pomocí sh. Teploty a otáčky ventilátorů na Macu nejsou."
     },
     "externalSignIn": {
       "description": "Lidé se přihlašují účtem, který už mají jinde. Účty zařízení fungují dál a ověřují se jako první: s nimi se přihlásíte, i když adresář nebo poskytovatel neodpovídá.",

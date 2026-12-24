@@ -21,6 +21,7 @@ on:
     paths:
       - .github/workflows/addon.yml
       - scripts/pages_store.py
+      - scripts/check.sh
       - scripts/build-addon.py
       - scripts/addon_packages.py
       - scripts/next-addon-revision.py
@@ -85,10 +86,114 @@ jobs:
           print('Selected: ' + ', '.join(addons))
           PY
 
+  # NanoKVM OS Agent for macOS: only a Mac has the libraries to link it with.
+  macos:
+    name: Agent for macOS
+    needs: plan
+    if: contains(needs.plan.outputs.addons, 'nanokvm-host-sensors')
+    # Intel, which GitHub has free sooner; it builds for both processors.
+    runs-on: macos-26-intel
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Check, test and build
+        working-directory: addons/host-sensors/agent
+        run: |
+          set -euo pipefail
+          version=$(python3 ../../../scripts/build-addon.py --addon nanokvm-host-sensors --version-only)
+          ./prepare.sh
+          cargo clippy --locked --all-targets -- -D warnings
+          cargo test --locked
+          ./build-macos.sh "$version" "$RUNNER_TEMP/agent"
+          file "$RUNNER_TEMP/agent/nanokvm-agent-macos"
+          [ "$("$RUNNER_TEMP/agent/nanokvm-agent-macos" --version)" = "$version" ]
+          python3 licenses.py "$RUNNER_TEMP/agent/THIRD-PARTY.txt" aarch64-apple-darwin x86_64-apple-darwin
+
+      - name: Setup and Homebrew's archive
+        run: |
+          set -euo pipefail
+          version=$(python3 scripts/build-addon.py --addon nanokvm-host-sensors --version-only)
+          python3 scripts/build-addon.py --addon nanokvm-host-sensors --agent "$RUNNER_TEMP/agent" \
+            --macos-setup "$RUNNER_TEMP/agent/NanoKVM-OS-Agent-Setup-macOS.command"
+          # The address is that of the check. A release has its own.
+          addons/host-sensors/macos/homebrew.sh "$version" "$RUNNER_TEMP/agent" "$RUNNER_TEMP/agent/homebrew" \
+            "file://$RUNNER_TEMP/agent/homebrew"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: macos-agent
+          path: ${{ runner.temp }}/agent
+          retention-days: 14
+
+  # The setup as the user runs it, on both of Apple's processors.
+  macos-setup:
+    name: macOS setup (${{ matrix.os }})
+    needs: macos
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: macos-agent
+          path: ${{ runner.temp }}/agent
+
+      - name: Install, check and remove
+        run: |
+          set -euo pipefail
+          setup=$RUNNER_TEMP/agent/NanoKVM-OS-Agent-Setup-macOS.command
+          sh addons/host-sensors/macos/test-setup.sh "$setup"
+          python3 addons/host-sensors/linux/test-menu.py "$setup"
+
+      # The pasteboard and the question whether to allow a NanoKVM, which
+      # change what a user sees: not among the usual tests.
+      - name: The agent on the desktop
+        working-directory: addons/host-sensors/agent
+        run: |
+          set -euo pipefail
+          ./prepare.sh
+          cargo test --locked
+          cargo test --locked -- --ignored a_secret_on_the_pasteboard
+          mkdir "$RUNNER_TEMP/pictures"
+          for language in en ru cs; do
+            defaults write -g AppleLanguages -array "$language"
+            cargo test --locked -- --ignored --nocapture shows_the_question &
+            sleep 10
+            screencapture -x "$RUNNER_TEMP/pictures/question-$language.png"
+            wait $!
+          done
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: macos-question-${{ matrix.os }}
+          path: ${{ runner.temp }}/pictures
+          retention-days: 14
+
+      - name: Homebrew
+        run: |
+          # The formula names the folder of the job that packed it.
+          sed -i '' "s|\"file://.*/|\"file://$RUNNER_TEMP/agent/homebrew/|" "$RUNNER_TEMP/agent/homebrew/nanokvm-agent.rb"
+          sh addons/host-sensors/macos/test-homebrew.sh "$RUNNER_TEMP/agent/homebrew"
+
   build:
     name: Build and check (${{ matrix.addon }})
-    needs: plan
-    if: needs.plan.outputs.addons != '[]'
+    needs: [plan, macos]
+    # The agent for macOS is skipped for the model add-ons. Without a free Mac
+    # it ends as cancelled, which is neither.
+    if: >-
+      ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.addons != '[]' &&
+      contains(fromJSON('["success", "skipped"]'), needs.macos.result) }}
     runs-on: ubuntu-26.04
     # A model conversion takes most of it.
     timeout-minutes: 120
@@ -182,6 +287,16 @@ jobs:
           file "$RUNNER_TEMP"/agent/*
           "$RUNNER_TEMP/agent/nanokvm-agent-linux-x86_64" --version
 
+      - uses: actions/download-artifact@v8
+        if: steps.kind.outputs.kind == 'dotnet'
+        with:
+          name: macos-agent
+          path: ${{ runner.temp }}/macos
+
+      - name: Agent for macOS
+        if: steps.kind.outputs.kind == 'dotnet'
+        run: install -m 0755 "$RUNNER_TEMP/macos/nanokvm-agent-macos" "$RUNNER_TEMP/agent/"
+
       - name: Version
         id: version
         env:
@@ -261,9 +376,11 @@ jobs:
           a=$RUNNER_TEMP/addon
           mkdir -p "$RUNNER_TEMP/setup"
           docker run --rm -v "$a:$a" -v "$RUNNER_TEMP/setup:/setup" -v "$PWD:/src:ro" -e TAG -e ADDON -e GITHUB_SHA alpine:3.25 sh -euc '
+            set -o pipefail
+            . /src/scripts/check.sh
             apk add --no-cache file python3 > /dev/null
             apk=$1/$TAG.apk
-            apk adbdump "$apk" | grep -qx "  version: ${TAG#"$ADDON"-}"
+            apk adbdump "$apk" | check_present "not version ${TAG#"$ADDON"-}" -x "  version: ${TAG#"$ADDON"-}"
             d=$(mktemp -d)
             apk extract --allow-untrusted --destination "$d" "$apk"
             python3 - "$d" /src/addons/${ADDON#nanokvm-}/addon.json "$apk" <<"PY"
@@ -288,10 +405,11 @@ jobs:
                   if path.endswith(".sh"):
                       version = re.search(r"^VERSION=(\S+)$", open(root + path).read(), re.M)
                       assert version and version[1] == recipe["version"], path
-              # The Linux setup is one file with every part in it.
-              setup = root + recipe["agent"]["path"]
-              assert os.stat(setup).st_mode & 0o777 == 0o644, setup
-              assert "\nVERSION=" + recipe["version"] + "\n" in open(setup).read(), setup
+              # The setups for Linux and macOS are one file with every part in it.
+              for setup in (root + recipe["agent"]["macos"], root + recipe["agent"]["path"]):
+                  assert os.stat(setup).st_mode & 0o777 == 0o644, setup
+                  assert "\nVERSION=" + recipe["version"] + "\n" in open(setup).read(), setup
+              assert "\n#BEGIN agent-macos\n" in open(root + recipe["agent"]["macos"]).read()
               for arguments in ([], ["sensors"]):
                   said = subprocess.check_output(["sh", setup, *arguments, "--version"], text=True)
                   assert recipe["version"] in said, said
@@ -411,9 +529,12 @@ jobs:
 
   publish:
     name: Stage for Pages (${{ matrix.addon }})
-    # The Windows check is skipped for the model add-ons.
-    if: ${{ !failure() && !cancelled() && github.event_name == 'workflow_dispatch' && inputs.dry_run != true }}
-    needs: [plan, build, windows]
+    # The Windows and macOS checks are skipped for the model add-ons. A check
+    # without a free Mac ends as cancelled: nothing is published then.
+    if: >-
+      ${{ !failure() && !cancelled() && github.event_name == 'workflow_dispatch' && inputs.dry_run != true &&
+      needs.macos-setup.result != 'cancelled' }}
+    needs: [plan, build, windows, macos-setup]
     runs-on: ubuntu-26.04
     strategy:
       fail-fast: false

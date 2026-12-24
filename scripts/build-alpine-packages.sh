@@ -65,6 +65,8 @@ pkg_version() { pkg_field "$1" 2; }
 pkg_changed() { [ "$(pkg_field "$1" 3)" = 1 ]; }
 pkg_revision() { pkg_field "$1" 4; }
 
+. "$ROOT/scripts/check.sh"
+
 command -v "$ABUILD" >/dev/null 2>&1 || {
 	echo "build-alpine-packages: abuild is required" >&2
 	exit 1
@@ -121,7 +123,7 @@ make_release_payload() {
 	release_dir=$PROFILE_ROOT/release
 	if [ -d "$release_dir" ]; then
 		if [ "$(cat "$release_dir/etc/nanokvm-build-profile")" != "$PROFILE" ] ||
-		   ! grep -qxF "BUILD_PROFILE=\"$PROFILE\"" "$release_dir/etc/nanokvm-release"; then
+		   ! check_found -xF "BUILD_PROFILE=\"$PROFILE\"" "$release_dir/etc/nanokvm-release"; then
 			echo "build-alpine-packages: release metadata does not match $PROFILE; supply matching payloads or select their recorded profile" >&2
 			exit 1
 		fi
@@ -231,14 +233,8 @@ prepare_recipe() {
 		export PKGVER
 		run_abuild checksum
 	)
-	if grep -q 'sha256sums=""' "$recipe_dir/APKBUILD"; then
-		echo "build-alpine-packages: abuild checksum produced no checksums for $pkg" >&2
-		exit 1
-	fi
-	if grep -R -n -E '(^|[[:space:]])SKIP([[:space:]]|$)' "$recipe_dir"; then
-		echo "build-alpine-packages: checksum generation left SKIP in $pkg" >&2
-		exit 1
-	fi
+	check_absent "build-alpine-packages: abuild checksum produced no checksums for $pkg" 'sha256sums=""' "$recipe_dir/APKBUILD"
+	check_absent "build-alpine-packages: checksum generation left SKIP in $pkg" -R -E '(^|[[:space:]])SKIP([[:space:]]|$)' "$recipe_dir"
 }
 
 for pkg in $packages; do
@@ -273,14 +269,14 @@ index=$(find "$REPODEST" -type f -name APKINDEX.tar.gz -print -quit)
 	echo "build-alpine-packages: abuild produced no APKINDEX.tar.gz" >&2
 	exit 1
 }
-tar -tzf "$index" >/dev/null || {
-	echo "build-alpine-packages: invalid APKINDEX.tar.gz: $index" >&2
-	exit 1
+signed() {
+	tar -tzf "$1" > "$WORK/files" || {
+		echo "build-alpine-packages: invalid archive: $1" >&2
+		exit 1
+	}
+	check_present "build-alpine-packages: no SHA-256 signature: $1" -E '(^|/)\.SIGN\.RSA256\.' "$WORK/files"
 }
-tar -tzf "$index" | grep -qE '(^|/)\.SIGN\.RSA256\.' || {
-	echo "build-alpine-packages: APKINDEX.tar.gz has no SHA-256 signature: $index" >&2
-	exit 1
-}
+signed "$index"
 verify_keys=$WORK/verify-keys
 mkdir -p "$verify_keys"
 cp "$PACKAGER_PUBKEY" "$verify_keys/"
@@ -292,10 +288,7 @@ set -- $packages
 	exit 1
 }
 find "$REPODEST" -type f -name '*.apk' -print | while IFS= read -r apk; do
-	if ! tar -tzf "$apk" | grep -qE '(^|/)\.SIGN\.RSA256\.'; then
-		echo "build-alpine-packages: APK without a SHA-256 signature: $apk" >&2
-		exit 1
-	fi
+	signed "$apk"
 done
 echo "verified APK index: $index ($apk_count packages)"
 echo "APK repository written below $REPODEST"

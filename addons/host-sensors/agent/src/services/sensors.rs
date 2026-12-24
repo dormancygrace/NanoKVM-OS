@@ -6,7 +6,7 @@
 //! script that this program carries and runs as a child process, as the
 //! desktop user. On Windows the hardware is open only to the system account,
 //! so the sensors agent runs there as a task of its own and offers its last
-//! report on a named pipe.
+//! report on a named pipe. On macOS this program reads them itself (`macos`).
 
 /// The largest payload one message of the protocol takes.
 const MAX_REPORT: usize = 64 << 10;
@@ -54,6 +54,11 @@ fn fitted(line: &str, limit: usize) -> Option<String> {
     let last = head.rfind("},{")?;
     Some(format!("{}{END}", &head[..=last]))
 }
+
+#[cfg(target_os = "macos")]
+mod macos;
+#[cfg(target_os = "macos")]
+use macos as source;
 
 #[cfg(target_os = "linux")]
 mod source {
@@ -229,23 +234,23 @@ mod tests {
         assert_eq!(fitted("", 1000), None);
     }
 
-    /// The script that this program carries, on the computer that runs the
-    /// test.
-    #[cfg(target_os = "linux")]
+    /// The script that this program carries, or its own readings on macOS, on
+    /// the computer that runs the test.
+    #[cfg(unix)]
     #[test]
-    fn the_script_reports_until_it_is_stopped() {
+    fn the_source_reports_until_it_is_stopped() {
         use std::{sync::mpsc, time::Duration};
         let (reports, received) = mpsc::channel();
         let mut sensors = Sensors::default();
         sensors.start(move |report| {
             let _ = reports.send(report);
         });
-        let report = received.recv_timeout(Duration::from_secs(20)).unwrap();
+        let report = received.recv_timeout(Duration::from_secs(60)).unwrap();
         let report: serde_json::Value = serde_json::from_str(&report).unwrap();
         assert_eq!(report["v"], 1);
         assert!(report["sensors"].is_array());
         sensors.stop();
-        // The thread ends with the script and drops its sender.
+        // The thread ends with the source and drops its sender.
         assert_eq!(
             received
                 .iter()

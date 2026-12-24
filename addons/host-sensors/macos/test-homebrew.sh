@@ -5,7 +5,7 @@
 #                                file://DIRECTORY
 set -eu
 tap=nanokvm/test
-service=gui/$(id -u)/homebrew.mxcl.nanokvm-agent
+service=gui/$(id -u)/sh.brew.nanokvm-agent
 export HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1
 brew tap-new --no-git "$tap"
 cp "$1/nanokvm-agent.rb" "$(brew --repository "$tap")/Formula/"
@@ -28,6 +28,11 @@ launchctl print "$service" | grep -q 'state = running' || fail 'the service does
 grep -q 'nanokvm-agent .* running' "$(brew --prefix)/var/log/nanokvm-agent.log" || fail 'nothing in the log'
 # Homebrew's program leaves its start to Homebrew.
 if nanokvm-agent --install; then fail 'it registered a service of its own'; fi
+# Nor does the setup add a second agent beside the one of Homebrew.
+copy=$(mktemp -d)
+cp "$(brew --prefix)/bin/nanokvm-agent" "$copy/"
+if "$copy/nanokvm-agent" --install; then fail 'a second agent beside the one of Homebrew'; fi
+rm -r "$copy"
 brew services stop nanokvm-agent
 brew uninstall nanokvm-agent
 brew untap "$tap"

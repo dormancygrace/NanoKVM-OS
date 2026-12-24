@@ -14,7 +14,8 @@ use std::{
 };
 
 const LABEL: &str = "io.github.dormancygrace.nanokvm-agent";
-const HOMEBREW_LABEL: &str = "homebrew.mxcl.nanokvm-agent";
+/// The present name and the one of older versions.
+const HOMEBREW_LABELS: [&str; 2] = ["sh.brew.nanokvm-agent", "homebrew.mxcl.nanokvm-agent"];
 const LAUNCHCTL: &str = "/bin/launchctl";
 /// Longest wait for launchd to end the agent. It kills one that does not end
 /// by itself after 20 seconds.
@@ -76,12 +77,14 @@ pub fn install(enable: bool) -> Result<(), Box<dyn Error>> {
                     brew services start nanokvm-agent"
             .into());
     }
-    if loaded(&format!("{domain}/{HOMEBREW_LABEL}"))? {
-        return Err(
-            "the agent from Homebrew is already running; to use this one instead, \
-                    first run: brew services stop nanokvm-agent"
-                .into(),
-        );
+    for label in HOMEBREW_LABELS {
+        if loaded(&format!("{domain}/{label}"))? {
+            return Err(
+                "the agent from Homebrew is already running; to use this one instead, \
+                 first run: brew services stop nanokvm-agent"
+                    .into(),
+            );
+        }
     }
     copy_program(&current, &registration.program)?;
     let (program, log) = (utf8(&registration.program)?, utf8(&registration.log)?);

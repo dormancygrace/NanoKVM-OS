@@ -82,11 +82,12 @@ for path in usr/libexec/nanokvm/{usb-gadget,usb-normal,usb-hid,usb-network,ident
     usr/sbin/{nkos-slots,nkos-apply-updates,nkos-usb-internet,nanokvm_update_edid} \
     usr/bin/nanokvm-rustdesk usr/lib/nanokvm-npu/bin/nanokvm-ocr kvmapp/server/NanoKVM-Server \
     "lib/modules/$(cat "$boot/kernel.release")/modules.dep" usr/share/nanokvm/host-sensors/nanokvm-sensors.exe \
-    etc/runlevels/{boot/nkos-state,default/nkos-server,default/nanokvm-network}; do
+    etc/runlevels/{boot/nkos-state,default/nanokvm-app,default/nanokvm-network}; do
     [ -e "$r/$path" ] || [ -L "$r/$path" ] || { echo "rootfs: missing $path" >&2; exit 1; }
 done
 [ ! -e "$r/etc/runlevels/default/nanokvm-rustdesk" ] || { echo "rootfs: RustDesk starts at boot" >&2; exit 1; }
 for l in "$r"/etc/runlevels/*/*; do
+    case ${l##*/} in nkos-server | nkos-usb | nkos-policy | nkos-watchdog) continue ;; esac # nanokvm-base.post-install
     [ -e "$r/etc/init.d/${l##*/}" ] || { echo "rootfs: no service ${l##*/}" >&2; exit 1; }
 done
 # One package owns each of these libraries, ours, built for these cores.

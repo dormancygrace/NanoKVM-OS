@@ -47,7 +47,8 @@ inline constexpr Chip chip{
 		.hwmon = std::span<const std::string_view>{},
 	},
 	.system = {
-		.service = "nanokvm-app",
+		.services = std::span<const std::string_view>{},
+		.boot_image = "",
 		.package_directory = "virtual",
 		.packages = std::span<const std::string_view>{},
 		.ssh_state_service = "",

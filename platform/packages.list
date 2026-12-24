@@ -55,6 +55,7 @@ base  dir   /usr/libexec/nanokvm                          0700
 # The DHCPv6 client of an interface whose IPv6 address comes from DHCPv6.
 base  file  /usr/libexec/nanokvm/dhcpv6                   0755  server-cpp/data/network-scripts/nanokvm-dhcpv6
 base  file  /usr/libexec/nanokvm/dhcpv6-event             0755  server-cpp/data/network-scripts/nanokvm-dhcpv6-event
+base  file  /usr/libexec/nanokvm/alpine-setup             0755  firmware/alpine/compat/nanokvm-alpine-setup
 base  file  /usr/libexec/nanokvm/check-volume             0755  firmware/alpine/compat/nanokvm-check-volume
 base  file  /usr/libexec/nanokvm/dev-archive              0755  firmware/alpine/compat/nanokvm-dev-archive
 base  file  /usr/libexec/nanokvm/run-task                 0755  firmware/alpine/compat/nanokvm-run-task

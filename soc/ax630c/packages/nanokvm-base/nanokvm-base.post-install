@@ -7,11 +7,11 @@ add() {
     for service; do rc-update add "$service" "$level"; done
 }
 add sysinit devfs dmesg sysfs
-add boot loopback nkos-state nkos-ssh-state swclock hostname bootmisc sysctl seedrng syslog nanokvm-clock
+add boot loopback nkos-state nkos-ssh-state swclock hostname localmount sysctl seedrng syslog nanokvm-clock
 # nanokvm-network in default, as on the SG2002: after sysctl (boot), so the
 # interfaces it brings up get the default qdisc of sysctl.d.
 add default nanokvm-network chronyd nanokvm-ssh nanokvm-mdns nanokvm-policy nkos-data nkos-boot-ok nanokvm-watchdog nkos-slots nkos-safe-update \
-    nanokvm-usb nanokvm-usb-internet nkos-video nkos-npu nanokvm-app nanokvm-policy-late nanokvm-rescue nkos-display crond
+    nanokvm-usb nanokvm-usb-internet nkos-video nkos-npu nanokvm-app nanokvm-policy-late nanokvm-rescue nkos-display crond bootmisc
 # Their names up to 5.4.0: OpenRC passes over a service that is not installed,
 # and a return to such a release starts them (nanokvm-base.post-upgrade).
 for service in nkos-server nkos-usb nkos-policy nkos-watchdog; do
@@ -47,5 +47,5 @@ mkdir -p /etc/nkos/usb
 # of a stock system /init replaces it.
 printf 'PermitRootLogin yes\n' > /etc/ssh/sshd_config.d/00-nanokvm-root.conf
 printf 'root:root\n' | chpasswd
-# The kernel has no bpf syscall (kernel/config).
-sed -i '/^kernel\.unprivileged_bpf_disabled[[:space:]]*=/d' /usr/lib/sysctl.d/00-alpine.conf
+# The settings of Alpine's services, the same on every device.
+/usr/libexec/nanokvm/alpine-setup

@@ -161,7 +161,7 @@ reduced class-selection CPU time by 19–51% across models and program widths.
 
 ## Screen classifier
 
-`models/screen/`, ours (GPL-3.0-or-later): a small CNN (0.4 M weights, input
+[Screen classifier](../../../parts/models/screen/), ours (GPL-3.0-or-later): a small CNN (0.4 M weights, input
 224×128, INT8) that says what the screen shows: `normal` (a desktop or an
 application), `bsod` (a Windows stop screen, blue, green or black, old and
 new), `console` (a text console, where a kernel panic shows), `blank`, or
@@ -169,10 +169,11 @@ new), `console` (a text console, where a kernel panic shows), `blank`, or
 crash). The server's screen watcher runs it on a still screen and reads a
 `bsod` or `console` with the OCR before it reports a crash.
 
-There are no free pictures of real crash screens to learn from, so it is
-trained on screens drawn by `synth.py` (nothing copied from real screens)
-by `screen/train.sh`, which writes `screen.onnx` and
-`calibration/screen.cali`.
+The [training script](models/screen/train.sh) uses screens drawn by
+[`synth.py`](../../../parts/models/screen/synth.py) because there are no free
+pictures of real crash screens to learn from. It writes the shared model to
+[`parts/models/screen/screen.onnx`](../../../parts/models/screen/screen.onnx)
+and the TPU calibration table to [`models/calibration/screen.cali`](models/calibration/screen.cali).
 
 - **Accuracy on synthetic screens:** 99.7 % right on 3 000 screens it had not seen, none of them a desktop taken for a crash. The INT8 model on the TPU agreed on 299 of 300.
 - **On a real screen:** a desktop in a dark browser read as `normal` at 0.89 in the server, which scales the capture by block means (0.72 when scaled bilinearly, with `console` at 0.12). The watcher reads a screen with the OCR from 0.7.

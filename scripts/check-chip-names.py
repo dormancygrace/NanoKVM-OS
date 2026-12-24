@@ -17,7 +17,7 @@ CODE = re.compile(r'\.(c|cpp|h|hpp|inc|S|ts|tsx)$|CMakeLists\.txt$')
 # Instruction set extensions (__riscv_xtheadvector) are features of a CPU, not a chip.
 NAME = re.compile(r'sg2002|sg200x|cv18\dx|cvi[-_]|cvimodel|ax630c?|axera|axmodel|__aarch64__|__riscv\b'
                   r'|alpine_arch\b\)*\s*[=!]=|CMAKE_SYSTEM_PROCESSOR', re.I)
-OTHER_CHIP = re.compile(r'(?:\bsoc|\.\.)/(sg2002|ax630c|virtual)\b')
+OTHER_CHIP = re.compile(r'(?:\bsoc|\.\.)/([\w.-]+)')
 COMMENT = re.compile(r'''("(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\.|[^`\\])*`)|//[^\n]*|/\*.*?\*/''', re.S)
 CMAKE_COMMENT = re.compile(r'("(?:\\.|[^"\\])*")|#[^\n]*')
 
@@ -44,16 +44,17 @@ def without_comments(path, text):
     return pattern.sub(lambda m: m[1] or '\n' * m[0].count('\n'), text)
 
 
-def other_chips(path, line):
+def other_chips(path, line, chips):
     """The directories of other chips that LINE of a file of soc/ or parts/ names."""
     own = path.split('/')[1] if path.startswith('soc/') else None
-    return [m[0] for m in OTHER_CHIP.finditer(line) if m[1] != own]
+    return [m[0] for m in OTHER_CHIP.finditer(line) if m[1] in chips and m[1] != own]
 
 
 def borrowed():
     """Lines of soc/ and parts/ that take a file from the directory of another chip."""
-    chips = subprocess.run(['git', 'ls-files', '-z', '--', 'soc', 'parts'], capture_output=True, text=True, check=True).stdout
-    for path in chips.split('\0'):
+    files = subprocess.run(['git', 'ls-files', '-z', '--', 'soc', 'parts'], capture_output=True, text=True, check=True).stdout.split('\0')
+    chips = {path.split('/')[1] for path in files if path.startswith('soc/') and path.count('/') >= 2}
+    for path in files:
         if not path or path.endswith(('.md', '.patch')):
             continue
         try:
@@ -61,10 +62,13 @@ def borrowed():
                 text = f.read()
         except UnicodeDecodeError:
             continue
-        if CODE.search(path):
+        code = CODE.search(path)
+        if code:
             text = without_comments(path, text)
         for number, line in enumerate(text.split('\n'), 1):
-            for name in other_chips(path, line):
+            if not code and line.lstrip().startswith('# '):
+                continue
+            for name in other_chips(path, line, chips):
                 yield f'{path}:{number}: "{name}": what several chips need belongs in parts/'
 
 

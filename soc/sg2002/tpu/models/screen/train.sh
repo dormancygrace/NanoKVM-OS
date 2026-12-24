@@ -1,6 +1,6 @@
 #!/bin/bash
 # Train the screen-state classifier and measure its INT8 calibration table.
-#   soc/sg2002/tpu/screen/train.sh WORK
+#   soc/sg2002/tpu/models/screen/train.sh WORK
 # Draws 30 000 synthetic screens to learn from and 3 000 to check against
 # (synth.py), trains on the CPU (train.py) and writes
 # parts/models/screen/screen.onnx and ../calibration/screen.cali. Runs in Sophgo's

@@ -198,7 +198,7 @@ device controller and gadget, ext4. The rest is set as modules for the
 root file system (the HDMI receiver's management driver
 `CONFIG_LT6911_MANAGE`, video capture and encoder, the panel, the Wi-Fi and
 Bluetooth stacks, netfilter, WireGuard and others). `build-kernel.sh` builds
-them into `OUT/modules`, which `build-rootfs.sh` copies into the image.
+them into `OUT/modules`. `build-packages.sh` includes them in the kernel package.
 
 The kernel targets the Cortex-A53 r0p4. With 4 KiB pages, 39-bit virtual
 addresses use three page-table levels. The kernel retains the workaround for
@@ -367,8 +367,8 @@ root partition as `/nkos/rootfs.img`; the partition table is unchanged.
 soc/ax630c/build-rootfs.sh -o OUT -p PACKAGES
 ```
 
-PACKAGES is the output directory of `build-packages.sh`. `build-release.sh`
-makes both.
+PACKAGES is the output directory of `build-packages.sh`.
+`build-release.sh` runs both steps after building the components.
 
 The root is F2FS because an [update on trial](update.md#undo-an-update) needs
 it. Images up to 5.4 are ext4. `/init` mounts both.
@@ -861,7 +861,7 @@ no touch navigation or controller firmware update.
 
 The developer archive (`dev-archive`) and the headless-Linux console helper
 (its script and the read-only disk `usb-gadget` attaches with USB serial and
-the virtual drive) are the SG2002 system's too; `build-rootfs.sh` builds the
+the virtual drive) are the SG2002 system's too; `build-packages.sh` builds the
 helper disk with `scripts/build-serial-console-disk.py`.
 
 The USB printer, the webcam and the computer agent's interface are the SG2002
@@ -1280,7 +1280,7 @@ card is lost until a reboot. Boot is not affected.
 
 ## Continuous integration
 
-The **Pro installer and image contents** job builds slot B on changes
+The **Installer and image contents** job builds slot B on changes
 to Pro or its shared inputs. It uses the same nanokvm-llvm build as the SG2002 and
 runs independently of the SG2002 kernel and its execution profile. It
 verifies the installer checksum and compares the server, web entry point,

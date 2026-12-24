@@ -16,6 +16,9 @@ export PATH="$out/sdk:$PATH" CC=bb-clang CXX=cxx AR=llvm-ar RANLIB=llvm-ranlib
 export NM=llvm-nm STRIP=llvm-strip OBJCOPY=llvm-objcopy
 export CFLAGS="-O3 -fstack-protector-strong -fstack-clash-protection -Wformat -Werror=format-security -D_FORTIFY_SOURCE=2 -ffunction-sections -fdata-sections -Wa,--noexecstack"
 export LDFLAGS="-Wl,--as-needed,-O1,-z,relro,-z,now"
+# Use the pinned source timestamp for the build date embedded in libcrypto.
+SOURCE_DATE_EPOCH=$(stat -c %Y VERSION.dat)
+export SOURCE_DATE_EPOCH
 perl ./Configure linux-aarch64 --prefix=/usr --libdir=lib --openssldir=/etc/ssl \
     shared enable-fips enable-ktls no-zlib no-async no-comp no-idea no-mdc2 \
     no-rc5 no-ec2m no-ssl3 no-seed no-weak-ssl-ciphers no-tests
@@ -32,3 +35,4 @@ for lib in libcrypto.so.3 libssl.so.3; do
     diff -u "$lib.alpine" "$lib.pro"
 done
 llvm-strip --strip-unneeded apps/openssl lib{crypto,ssl}.so.3 engines/*.so providers/legacy.so
+test -x apps/openssl

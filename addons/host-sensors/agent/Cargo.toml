@@ -33,7 +33,7 @@ getrandom = { version = "0.4", features = ["std"] }
 zip = { version = "9.10.1", default-features = false }
 
 [target.'cfg(windows)'.dependencies]
-winapi = { version = "0.3", features = ["accctrl", "aclapi", "errhandlingapi", "fileapi", "handleapi", "jobapi2", "libloaderapi", "namedpipeapi", "processenv", "processthreadsapi", "sddl", "securitybaseapi", "synchapi", "winbase", "winerror", "winuser"] }
+winapi = { version = "0.3", features = ["accctrl", "aclapi", "errhandlingapi", "fileapi", "handleapi", "jobapi2", "libloaderapi", "minwinbase", "namedpipeapi", "processenv", "processthreadsapi", "sddl", "securitybaseapi", "synchapi", "winbase", "winerror", "winuser"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

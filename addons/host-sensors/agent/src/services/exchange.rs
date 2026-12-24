@@ -281,22 +281,58 @@ fn single_file(files: &[PathBuf]) -> Option<u64> {
 
 /// Differs when the file was changed or replaced. 0: it may still change
 /// unnoticed.
-fn version(metadata: &Metadata, now: SystemTime) -> u64 {
+fn version(file: &File, metadata: &Metadata, now: SystemTime) -> u64 {
     let Ok(modified) = metadata.modified() else {
         return 0;
     };
     if !now.duration_since(modified).is_ok_and(|age| age > SETTLED) {
         return 0;
     }
+    let Some(identity) = identity(file, metadata) else {
+        return 0;
+    };
     let mut hasher = DefaultHasher::new();
     (metadata.len(), modified, metadata.created().ok()).hash(&mut hasher);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::MetadataExt;
-        let changed = (metadata.ctime(), metadata.ctime_nsec());
-        (metadata.dev(), metadata.ino(), changed).hash(&mut hasher);
-    }
+    identity.hash(&mut hasher);
     hasher.finish().max(1)
+}
+
+/// The disk, the file on it, and when anything about the file changed.
+#[cfg(unix)]
+fn identity(_file: &File, metadata: &Metadata) -> Option<(u64, u64, (i64, i64))> {
+    use std::os::unix::fs::MetadataExt;
+    let changed = (metadata.ctime(), metadata.ctime_nsec());
+    Some((metadata.dev(), metadata.ino(), changed))
+}
+
+/// The same on Windows, where the time of creation is not enough: a file that
+/// takes the name of another one within 15 seconds gets that one's time.
+#[cfg(windows)]
+fn identity(file: &File, _metadata: &Metadata) -> Option<(u32, [u32; 2], i64)> {
+    use std::{mem, os::windows::io::AsRawHandle};
+    use winapi::um::{
+        fileapi::{GetFileInformationByHandle, BY_HANDLE_FILE_INFORMATION, FILE_BASIC_INFO},
+        minwinbase::FileBasicInfo,
+        winbase::GetFileInformationByHandleEx,
+    };
+    let handle = file.as_raw_handle().cast();
+    // SAFETY: the handle is open while `file` is borrowed, both structures are
+    // plain integers, and each call gets the size of the one it fills.
+    unsafe {
+        let mut place: BY_HANDLE_FILE_INFORMATION = mem::zeroed();
+        let mut times: FILE_BASIC_INFO = mem::zeroed();
+        let size = mem::size_of::<FILE_BASIC_INFO>() as u32;
+        let filled = GetFileInformationByHandle(handle, &mut place) != 0
+            && GetFileInformationByHandleEx(handle, FileBasicInfo, (&raw mut times).cast(), size)
+                != 0;
+        filled.then(|| {
+            (
+                place.dwVolumeSerialNumber,
+                [place.nFileIndexHigh, place.nFileIndexLow],
+                *times.ChangeTime.QuadPart(),
+            )
+        })
+    }
 }
 
 fn name_of(file: &Path) -> String {
@@ -334,7 +370,11 @@ fn send(offer: &Offer, from: (u64, u64), out: &mut Outlet) -> Result<(), Box<dyn
             if !metadata.is_file() {
                 return Err("it is not a file any more".into());
             }
-            let offset = out.start(from, metadata.len(), version(&metadata, SystemTime::now()));
+            let offset = out.start(
+                from,
+                metadata.len(),
+                version(&file, &metadata, SystemTime::now()),
+            );
             file.seek(SeekFrom::Start(offset))?;
             // What is added to the file meanwhile is not part of this version.
             let rest = metadata.len() - offset;
@@ -650,13 +690,15 @@ mod tests {
         let (start, second, all) = read((2, first));
         assert_eq!((start, all.as_slice()), (0, b"BBBB".as_slice()));
         assert!(second != 0 && second != first);
-        let metadata = fs::metadata(&file).unwrap();
+        let opened = File::open(&file).unwrap();
+        let metadata = opened.metadata().unwrap();
         let cutoff = metadata.modified().unwrap() + SETTLED;
-        assert_eq!(version(&metadata, cutoff), 0);
+        assert_eq!(version(&opened, &metadata, cutoff), 0);
         assert_eq!(
-            version(&metadata, cutoff + Duration::from_millis(1)),
+            version(&opened, &metadata, cutoff + Duration::from_millis(1)),
             second
         );
+        drop(opened);
         // An unsettled modification time precludes resumption. Use a future
         // time so a slow run cannot age the file out of the three-second window.
         fs::write(&file, b"CCCCCC").unwrap();

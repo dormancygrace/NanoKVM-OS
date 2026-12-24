@@ -49,6 +49,7 @@ Engine device(const std::string &name)
 	root = name;
 	stdfs::remove_all(root);
 	put("usr/share/zoneinfo/UTC", "TZif");
+	put("usr/share/nanokvm/first-settings", "ssh_stop\nmdns_disabled\nusb/usb.dev\nusb/usb.disk0\n");
 	put("etc/shadow", "root:$hash:1::::::\nnut:!:1::::::\n");
 	put("etc/apk/world", "nanokvm-release\ntailscale\n");
 	put("etc/hostname", "kvm-1234\n");
@@ -235,6 +236,7 @@ void test_reset()
 		CHECK(get("etc/nkos/oled") == (renamed ? "1\n" : "-") && (e.changed_services() == Services{{"tailscale", false}}));
 	}
 	CHECK(get("boot/eth.nodhcp") == "-" && get("etc/nkos/ssh_stop").empty() && get("etc/hostname") == "nanokvm\n");
+	CHECK(get("etc/nkos/mdns_disabled").empty() && get("etc/nkos/usb/usb.disk0").empty(), "as a new installation");
 	CHECK(!stdfs::exists(root + "/var/lib/nanokvm-recovery/push"));
 }
 

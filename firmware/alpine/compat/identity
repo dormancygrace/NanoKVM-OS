@@ -87,11 +87,13 @@ factory_mac() (
     printf '%s\n' "$mac"
 )
 
-case "${1:-}" in
+action=${1:-}
+case "$action" in
     factory-mac) factory_mac "${2:-}"; exit $? ;;
     stop) exit 0 ;;
-    start) ;;
-    *) echo "Usage: $0 {start|stop}" >&2; exit 2 ;;
+    # hostname: only the name, for a device whose loader sets the address.
+    start | hostname) ;;
+    *) echo "Usage: $0 {start|stop|hostname}" >&2; exit 2 ;;
 esac
 
 # Calculate once, check read failure instead of silently deriving an empty ID.
@@ -105,6 +107,46 @@ if [ -f "$NANOKVM_ID_BOOT/hostname.prefix" ]; then prefix=$(read_value "$NANOKVM
 new_hostname=$prefix-$suffix
 if [ -f "$NANOKVM_ID_BOOT/hostname" ]; then new_hostname=$(read_value "$NANOKVM_ID_BOOT/hostname"); fi
 valid_hostname "$new_hostname" || die 'invalid hostname'
+
+set_hostname() {
+    old_hostname=$(cat "$NANOKVM_ID_ETC/hostname")
+    hosts_tmp=$(mktemp "$NANOKVM_ID_ETC/.hosts.XXXXXX")
+    trap 'rm -f "$hosts_tmp"' EXIT
+    # Replace whole hostname fields only; never use a hostname as a sed regex.
+    # A new image is called localhost: that name stays beside the new one.
+    # Releases up to 5.4 replaced it, which left localhost.localdomain alone.
+    awk -v old="$old_hostname" -v new="$new_hostname" '
+        /^[[:space:]]*#/ {print; next}
+        {
+            loop = full = named = 0
+            for(i=2;i<=NF;i++) {
+                if(substr($i,1,1)=="#") break
+                if($i==old && old!="localhost" && old!=new) $i=new
+                if($i=="localhost") loop=1
+                if($i=="localhost.localdomain") full=1
+                if($i==new) named=1
+            }
+            if(($1=="127.0.0.1" || $1=="::1") && full && !loop) {$1=$1 " localhost"; loop=1}
+            if($1 ~ /^127\.0\.0\.1/ && loop && !named && old=="localhost" && new!="localhost" && i>NF) $0=$0 " " new
+            print
+        }
+    ' "$NANOKVM_ID_ETC/hosts" > "$hosts_tmp"
+    if ! cmp -s "$hosts_tmp" "$NANOKVM_ID_ETC/hosts"; then
+        chmod 644 "$hosts_tmp"
+        mv -f "$hosts_tmp" "$NANOKVM_ID_ETC/hosts"
+    fi
+    if [ "$old_hostname" != "$new_hostname" ]; then
+        "$NANOKVM_ID_HOSTNAME" "$new_hostname"
+        printf '%s\n' "$new_hostname" > "$NANOKVM_ID_ETC/hostname"
+    fi
+    rm -f "$hosts_tmp"
+    trap - EXIT
+}
+if [ "$action" = hostname ]; then
+    set_hostname
+    echo "hostname: $new_hostname"
+    exit 0
+fi
 
 # An empty eth.mac is no override, as in stock firmware. kept_mac is the
 # 16-bit address this device ran with before an update (written by the
@@ -152,21 +194,7 @@ fi
 ethmac=$(printf '%s' "$ethmac" | tr 'A-F' 'a-f')
 
 # Validate all inputs before changing identity or taking the link down.
-old_hostname=$(cat "$NANOKVM_ID_ETC/hostname")
-if [ "$old_hostname" != "$new_hostname" ]; then
-    hosts_tmp=$(mktemp "$NANOKVM_ID_ETC/.hosts.XXXXXX")
-    trap 'rm -f "$hosts_tmp"' EXIT
-    # Replace whole hostname fields only; never use a hostname as a sed regex.
-    awk -v old="$old_hostname" -v new="$new_hostname" '
-        /^[[:space:]]*#/ {print; next}
-        {for(i=2;i<=NF;i++) {if(substr($i,1,1)=="#") break; if($i==old) $i=new} print}
-    ' "$NANOKVM_ID_ETC/hosts" > "$hosts_tmp"
-    chmod 644 "$hosts_tmp"
-    "$NANOKVM_ID_HOSTNAME" "$new_hostname"
-    printf '%s\n' "$new_hostname" > "$NANOKVM_ID_ETC/hostname"
-    mv -f "$hosts_tmp" "$NANOKVM_ID_ETC/hosts"
-    trap - EXIT
-fi
+set_hostname
 "$NANOKVM_ID_IP" link set dev eth0 down
 "$NANOKVM_ID_IP" link set dev eth0 address "$ethmac"
 if [ ! -e "$NANOKVM_ID_BOOT/eth.disabled" ]; then

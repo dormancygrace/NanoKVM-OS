@@ -56,6 +56,7 @@ FORMER_NAME = (
     "docs/", "scripts/check-settings-paths.py", "server-cpp/src/recovery/", "server-cpp/tests/recovery_test.cpp",
     "firmware/alpine/packages/nanokvm-base/", "soc/ax630c/packages/nanokvm-base/",
     "firmware/alpine/packages/nanokvm-bootloader/activate-bootloader",
+    "firmware/alpine/openrc/nanokvm-boot-ok",  # preserve the bootloader opt-out during migration
     "tests/test-bootloader-optout.py", "firmware/alpine/packages/nanokvm/nanokvm.post-upgrade",
     "soc/ax630c/build-rootfs.sh", "soc/ax630c/rootfs/etc/init.d/nkos-state", "soc/ax630c/tools/",
     "soc/sg2002/boot/", "soc/sg2002/stock-install/",

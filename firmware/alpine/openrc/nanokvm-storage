@@ -142,7 +142,8 @@ start() {
     # steps below may give up.
     # dirsync: without it a file that replaced another by a rename stays the
     # old one on the card for up to half a minute, with its clusters freed.
-    mountpoint -q /boot || { check_boot; mount -o dirsync /boot; }
+    # umask: rescue.net has the hash of root's password (nanokvm-boot-ok).
+    mountpoint -q /boot || { check_boot; mount -o dirsync,umask=0077 /boot; }
     # A previous failed start may have installed the read-only placeholder.
     if grep -q '^nanokvm-data-unavailable /data tmpfs ' /proc/mounts; then
         umount /data || { eend 1 "Cannot release unavailable data placeholder"; return 1; }

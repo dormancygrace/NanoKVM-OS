@@ -81,7 +81,7 @@ that actually includes an image. Only a prerelease newer than Stable publishes a
 
 `firmware/alpine/release.env` defines the OS baseline and its APK-comparable
 version. `/boot/image.json` records the original installation and is not replaced
-by package updates. About can therefore show OS `v4.0.1` installed from image
+by package updates, only by a reinstallation. About can therefore show OS `v4.0.1` installed from image
 `v4.0.0` without implying that the SD card was reflashed.
 
 ## Separate image versions

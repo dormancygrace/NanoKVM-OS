@@ -48,6 +48,7 @@ import { ManualRegion } from './screen/manual-region.tsx';
 import { preloadPlayer } from './screen/players.ts';
 import { ScreenTextOverlay } from './screen/screen-text-overlay.tsx';
 import { UpdateNotification } from './update-notification.tsx';
+import { VideoDelay } from './video-delay';
 import { VideoRecovery } from './video-recovery.tsx';
 
 const powerCycleNoticeKey = 'nanokvm-power-cycle-notice';
@@ -504,6 +505,7 @@ export const Desktop = () => {
                       className="pointer-events-none absolute inset-0 z-10 bg-black"
                     />
                   )}
+                  {captureEnabled && <VideoDelay />}
                   <KvmSwitchFrame />
                   {captureEnabled ? (
                     <CaptureStatusOverlay status={captureStatus} />

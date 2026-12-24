@@ -14,10 +14,16 @@ import {
 import { getBaseUrl } from '@/lib/service.ts';
 import { client } from '@/lib/websocket.ts';
 import { mouseStyleAtom } from '@/jotai/mouse';
-import { screenshotSourceAtom, videoScaleAtom } from '@/jotai/screen.ts';
+import {
+  screenshotSourceAtom,
+  videoDelayShownAtom,
+  videoScaleAtom,
+  viewerDelayAtom
+} from '@/jotai/screen.ts';
 
 // Inline: a tab left open across a device reboot would fetch the worker script
 // over its stale connection, and the player would wait until that fetch failed.
+import type { ViewerDelay } from './delay-meter.ts';
 import DirectWorker from './direct.worker.ts?worker&inline';
 import { measureDisplaySize, observeDisplaySize } from './display-size';
 import { rendererSettingsAtom, rendererStatusAtom } from './presentation-state';
@@ -40,6 +46,14 @@ export const H264Direct = ({
   const setStatus = useSetAtom(rendererStatusAtom);
   const initial = useRef(settings);
   const scale = useAtomValue(videoScaleAtom);
+  const delayShown = useAtomValue(videoDelayShownAtom);
+  const delayShownRef = useRef(delayShown);
+  const setViewerDelay = useSetAtom(viewerDelayAtom);
+  useEffect(() => {
+    delayShownRef.current = delayShown;
+    workerRef.current?.postMessage({ type: 'delay', shown: delayShown });
+    return () => setViewerDelay(null);
+  }, [delayShown, setViewerDelay]);
   useEffect(() => {
     initial.current = settings;
     workerRef.current?.postMessage({ type: 'renderer', settings });
@@ -147,6 +161,7 @@ export const H264Direct = ({
           requestId?: number;
           blob?: Blob;
           packet?: RecordingPacket;
+          delay?: ViewerDelay;
           stats?: {
             seconds: number;
             counts: Record<string, number>;
@@ -159,6 +174,10 @@ export const H264Direct = ({
         const { type, width, height, code, detail } = event.data;
         if (type === 'renderer' && event.data.status) {
           if (!disposed) setStatus(event.data.status);
+          return;
+        }
+        if (type === 'delay' && event.data.delay) {
+          if (!disposed && delayShownRef.current) setViewerDelay(event.data.delay);
           return;
         }
         if (type === 'record-packet' && event.data.packet) {
@@ -236,6 +255,7 @@ export const H264Direct = ({
         },
         [offscreen]
       );
+      if (delayShownRef.current) worker.postMessage({ type: 'delay', shown: true });
       publishRecordingSource({
         codec,
         start: (onPacket, onEnd) => {
@@ -273,7 +293,7 @@ export const H264Direct = ({
       });
       pendingScreenshots.clear();
     };
-  }, [onEncoderConflict, setScreenshotSource, setStatus]);
+  }, [onEncoderConflict, setScreenshotSource, setStatus, setViewerDelay]);
 
   return (
     <div className="relative h-full min-h-0 w-full min-w-0 overflow-hidden">

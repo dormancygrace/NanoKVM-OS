@@ -54,7 +54,8 @@ between groups did not change.
 **Sound** has the HDMI audio switch (where the device's receiver captures
 audio) and says whether the USB sound card is on. **Keyboard and mouse** has what carries the input to the computer (the USB
 gadget, or a CH9329 on a serial port), the system the computer runs and the
-mouse jiggler. **Power** has the ATX connection to the computer. **System >
+mouse jiggler, with how long it waits after the last input and the days and
+hours it works in. **Power** has the ATX connection to the computer. **System >
 Device** has the device's own screen (an OLED with its layout, or an LCD with
 its touch panel and knob, whichever the device reports), its performance and
 memory, and its own restart and shutdown.

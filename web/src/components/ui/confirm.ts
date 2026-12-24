@@ -62,7 +62,11 @@ export const confirmAction = ({
     dismiss();
   };
   document.addEventListener('keydown', onKeyDown, true);
-  void flow.result.then(() => document.removeEventListener('keydown', onKeyDown, true));
+  open.add(dismiss);
+  void flow.result.then(() => {
+    document.removeEventListener('keydown', onKeyDown, true);
+    open.delete(dismiss);
+  });
 
   const modal = Modal.confirm({
     title,
@@ -80,6 +84,14 @@ export const confirmAction = ({
   });
   keepConfirmationLocal(flow.result);
   return flow.result;
+};
+
+const open = new Set<() => void>();
+
+// The page that asked is gone (pages/overview): so is its question, unless
+// its action runs. A static dialog does not close with the page.
+export const dismissConfirmations = () => {
+  for (const dismiss of [...open]) dismiss();
 };
 
 // Tab stays among the buttons of the confirmation on top: past the last one

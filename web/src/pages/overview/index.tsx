@@ -34,6 +34,7 @@ import { useScenarios, type Scenarios } from '@/hooks/useScenarios.ts';
 import { Head } from '@/components/head.tsx';
 import { KvmChannelBadge } from '@/components/kvm-channel-badge.tsx';
 import { ThemeToggle } from '@/components/theme-toggle.tsx';
+import { dismissConfirmations } from '@/components/ui/confirm.ts';
 import { PageLoading } from '@/components/ui/page-loading.tsx';
 import { toggleFullscreen, useFullscreen } from '@/pages/desktop/menu/fullscreen/state.ts';
 import { BrowserImageGuard } from '@/pages/desktop/menu/image/browser-guard.tsx';
@@ -507,6 +508,8 @@ export const Console = () => {
   useDeviceTime();
   const navigate = useNavigate();
   const tab = useMatch('/settings/:tab')?.params.tab;
+  const { pathname } = useLocation();
+  useEffect(() => dismissConfirmations, [pathname]);
   const [request, setRequest] = useAtom(settingsRequestAtom);
   const setAtxEnabled = useSetAtom(atxEnabledAtom);
   const setAtxLeds = useSetAtom(atxLedsAtom);
@@ -542,7 +545,6 @@ export const Console = () => {
   // A link to a settings page from anywhere (a panel, a notice) opens it as a
   // page here; over the remote screen the same request opens the dialog.
   // While the page is locked the request waits, as it does for the dialog.
-  const { pathname } = useLocation();
   const onScreen = pathname === '/screen';
   useEffect(() => {
     if (!request || locked || onScreen) return;

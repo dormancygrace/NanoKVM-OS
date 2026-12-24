@@ -67,10 +67,11 @@ menu = Menu(setup)
 screen = menu.wait('q: close')
 if '[x] Sensors as a service' not in screen or 'Remove' in screen:
     raise SystemExit(f'the first screen is wrong: {screen}')
-# Off and on again, then past the login console to Install.
+# Off and on again, then past the login console to Install, with two arrows
+# in one go, as from a key held down.
 menu.press(SPACE)
 menu.wait('[ ] Sensors as a service')
-menu.press(SPACE, DOWN, DOWN, ENTER)
+menu.press(SPACE, DOWN + DOWN, ENTER)
 menu.wait('Done.', 120)
 menu.end()
 if not runs():

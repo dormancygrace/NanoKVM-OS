@@ -213,24 +213,45 @@ choose() {
     esac
     [ -n "$_root" ] || return 0
     # shellcheck disable=SC2086 # the steps are words
-    as_root sh "$SELF" as-root "$AGENT" $_root || die "$T_root"
+    as_root sh "$SELF" as-root "$AGENT" $_root
+    case $? in
+        0) ;;
+        3) echo "$T_failed" >&2; exit 1 ;;
+        *) die "$T_root" ;;
+    esac
 }
 
-# as_root_steps AGENT STEP...: what choose does as root.
+# as_root_steps AGENT STEP...: what choose does as root. A step that fails
+# does not keep the others from being done; its reason comes last, where the
+# window shows it. Exit code 3: a step failed.
 as_root_steps() {
     [ "$(id -u)" = 0 ] || die "$T_root"
     _agent=$1
     shift
+    work
+    : > "$WORK/failed"
     for _step; do
-        case "$_step" in
-            access) "$_agent" --install-usb-access ;;
-            sensors-install) sensors install --drivers ;;
-            sensors-remove) sensors uninstall ;;
-            console-install) console apply --yes ;;
-            console-remove) console undo --yes ;;
-            *) die "unknown step $_step" ;;
-        esac || exit 1
+        (
+            case "$_step" in
+                access) "$_agent" --install-usb-access ;;
+                sensors-install) sensors install --drivers ;;
+                sensors-remove) sensors uninstall ;;
+                console-install) console apply --yes ;;
+                console-remove) console undo --yes ;;
+                *) die "unknown step $_step" ;;
+            esac
+        ) > "$WORK/step" 2>&1
+        _status=$?
+        cat "$WORK/step"
+        [ "$_status" = 0 ] || {
+            # The console script says why in lines of their own.
+            grep '^refuse:' "$WORK/step" || tail -n 1 "$WORK/step"
+        } >> "$WORK/failed"
     done
+    [ -s "$WORK/failed" ] || return 0
+    echo
+    cat "$WORK/failed"
+    exit 3
 }
 
 # has_desktop: whether somebody can sign in to a desktop here.
@@ -249,6 +270,7 @@ has_desktop() {
 # shellcheck disable=SC2034 # the menu takes the buttons' names with eval
 texts() {
     T_root='The steps that need root were not done.'
+    T_failed='Not everything was done; the reason is above.'
     T_have=installed
     T_about='Connects this computer with the NanoKVM plugged into it over USB. Choose what to install:'
     T_desktop='Clipboard, files, terminal and sensors'
@@ -267,6 +289,7 @@ texts() {
     case "${LC_ALL:-${LC_MESSAGES:-${LANG:-}}}" in
         ru*)
             T_root='Шаги, которым нужны права root, не выполнены.'
+            T_failed='Выполнено не всё, причина указана выше.'
             T_have=установлено
             T_about='Связывает этот компьютер с NanoKVM, подключённым к нему по USB. Выберите, что установить:'
             T_desktop='Буфер обмена, файлы, терминал и датчики'
@@ -284,6 +307,7 @@ texts() {
             ;;
         cs*)
             T_root='Kroky, které potřebují práva root, nebyly provedeny.'
+            T_failed='Neprovedlo se všechno; důvod je uveden výše.'
             T_have=nainstalováno
             T_about='Propojí tento počítač s NanoKVM, který je k němu připojen přes USB. Zvolte, co nainstalovat:'
             T_desktop='Schránka, soubory, terminál a senzory'
@@ -321,8 +345,9 @@ key() {
     _hex=$(dd bs=1 count=1 2>/dev/null | od -An -tx1 | tr -d ' \n')
     if [ "$_hex" = 1b ]; then
         # The rest of an arrow comes at once; after the key Esc nothing does.
+        # Two bytes and no more: behind them are the keys pressed meanwhile.
         stty min 0 time 1
-        _hex=$_hex$(dd bs=8 count=1 2>/dev/null | od -An -tx1 | tr -d ' \n')
+        _hex=$_hex$(dd bs=1 count=2 2>/dev/null | od -An -tx1 | tr -d ' \n')
         stty min 1 time 0
     fi
     case "$_hex" in

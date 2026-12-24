@@ -42,6 +42,20 @@ export function getWolMacs() {
   return http.get<{ macs: string[] }>('/api/network/wol/mac');
 }
 
+// Adds an address to the list without waking it; a name renames a listed one.
+export function addWolMac(mac: string, name: string) {
+  return http.post<null>('/api/network/wol/mac', { mac, name });
+}
+
+export type LanHost = { mac: string; addresses: string[]; name: string };
+
+// The computers that answer on an interface's network now; takes seconds.
+export function scanWol(networkInterface: string) {
+  return http.get<{ network: string; hosts: LanHost[] }>('/api/network/wol/scan', {
+    interface: networkInterface
+  });
+}
+
 export function deleteWolMac(mac: string) {
   const data = {
     mac

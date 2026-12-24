@@ -15,8 +15,8 @@ python3 "$repo/server-cpp/libkvm.py" check "$repo/soc/sg2002/support/additional/
 # Everything is compiled and stripped by now: the packages need no compiler, which a full cache does not fetch.
 export PATH="$out/bin:$PATH"
 "$here/fetch-host-sensors.sh" "$out/server"
-"$here/build-packages.sh" "$out/packages" "$out/boot" "$out/uboot" "$out/kernel" "$out/server" "$out/tools"
+"$here/build-packages.sh" "$out/packages" "$out/boot" "$out/uboot" "$out/fit" "$out/modules" "$out/server" "$out/tools"
 "$here/build-rootfs.sh" -o "$out/rootfs" -p "$out/packages"
 bash "$here/tools/check-image.sh" "$out/rootfs/files.sha256" "$out/server"
-"$here/build-slot-b.sh" "$out/bundle" "$out/boot" "$out/uboot" "$out/kernel" "$out/rootfs"
+"$here/build-slot-b.sh" "$out/bundle" "$out/boot" "$out/uboot" "$out/fit" "$out/rootfs"
 "$here/build-migration.sh" "$out/bundle" "$out/bundle/nanokvm-pro-slot-b.tar" "$out/rootfs/rootfs.img" "$NANOKVM_VERSION"

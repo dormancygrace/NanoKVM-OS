@@ -1,6 +1,6 @@
 #!/bin/bash
 # Build the first-install archive for a Pro running the factory system in A.
-# Usage: build-slot-b.sh OUT BOOT UBOOT KERNEL ROOTFS
+# Usage: build-slot-b.sh OUT BOOT UBOOT FIT ROOTFS
 set -euo pipefail
 [[ $# == 5 ]] || { head -n3 "$0" >&2; exit 2; }
 here=$(cd "$(dirname "$0")" && pwd)

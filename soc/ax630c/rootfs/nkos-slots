@@ -18,6 +18,8 @@
 #   commit RELEASE           the new kernel works. The rest is copying, which
 #                            any later start repeats, from either slot.
 #
+# staged-id names the package whose boot images and modules went through "stage".
+#
 # Beside a stock system in slot A, slot B is the only one of NanoKVM OS: it is
 # replaced where it is, and a new kernel that fails ends in the stock system.
 # shellcheck disable=SC3040,SC1091 # busybox ash has pipefail; slots.sh
@@ -39,7 +41,8 @@ carrier() { [ -e "$nkos/carrier" ]; }
 slot() { cat "$run/nkos-slot" 2> /dev/null || nkos-boot-ok --slot; }
 write() { echo "$2" > "$1.new" && sync && mv -f "$1.new" "$1" && sync; }
 # "installed" or "failed", for the web interface.
-finish() { write "$nkos/update-result" "$1 $version" && rm -f "$record" && sync && phase=; }
+finish() { write "$nkos/update-result" "$1 $version" && end; }
+end() { rm -f "$record" && sync && rm -rf "$modules/$version.old" && phase=; }
 default_route() { [ -n "$(ip route show default; ip -6 route show default)" ]; }
 
 # The boot images: file, partition in slot B, its size in KiB.
@@ -62,12 +65,24 @@ write_slot() {
 }
 
 # The package has the modules beside the boot images: apk must not remove
-# those of the running kernel with the package before.
+# those of the running kernel with the package before. A package with the same
+# kernel can have other modules. RELEASE.old then has those of the running
+# system until the update is over.
 link_modules() {
-    rm -rf "$modules/.new"
-    [ -d "$modules/$1" ] ||
-        { mkdir -p "$modules" && cp -al "$payload/modules/$1" "$modules/.new" && mv "$modules/.new" "$modules/$1"; }
+    [ -d "$modules/$1" ] || { mkdir -p "$modules" && copy_modules "$payload/modules/$1" "$modules/$1"; return; }
+    ! diff -qr "$payload/modules/$1" "$modules/$1" > /dev/null || return 0
+    [ -d "$modules/$1.old" ] || copy_modules "$modules/$1" "$modules/$1.old" && replace_modules "$payload/modules/$1" "$1"
 }
+copy_modules() { rm -rf "$modules/.new" && cp -al "$1" "$modules/.new" && mv "$modules/.new" "$2"; }
+# File by file: a start in between finds each module whole.
+replace_modules() {
+    rm -rf "$modules/.new"
+    (cd "$1" && find . -type f) | while read -r file; do
+        cmp -s "$1/$file" "$modules/$2/$file" ||
+            { mkdir -p "$modules/$2/${file%/*}" && cp -al "$1/$file" "$modules/.new" && mv -f "$modules/.new" "$modules/$2/$file"; } || exit 1
+    done && sync
+}
+undo_modules() { [ ! -d "$modules/$version.old" ] || replace_modules "$modules/$version.old" "$version"; }
 drop_modules() {
     rm -rf "$modules/.new"
     for d in "$modules"/*; do
@@ -82,7 +97,8 @@ restart_required() {
     say "Kernel $version starts with the next restart."
 }
 
-stage() {
+stage() { stage_package && write "$nkos/staged-id" "$(cat "$payload/id")"; }
+stage_package() {
     [ "$phase" != commit ] || commit
     release=$(cat "$payload/kernel.release") && [ -d "$payload/modules/$release" ] || fail "The kernel package is incomplete."
     rm -f "$run/nkos-optee.img"
@@ -97,7 +113,7 @@ stage() {
         # On trial: "boot" decides.
         [ "$phase:$here" != trial:B ] || return 0
         # Nothing new, or the way back from an update that waits.
-        [ -z "$phase" ] || { copy_slot B && rm -f "$record" && sync; }
+        [ -z "$phase" ] || { copy_slot B && end; }
         return
     fi
     [ "$phase:$here" != trial:B ] || fail "Kernel $version is being tried. Update again after the restart."
@@ -117,7 +133,7 @@ stage() {
         restart_required
         return
     fi
-    copy_slot B && rm -f "$record" && sync
+    copy_slot B && undo_modules && end
     fail "Slot B could not be written."
 }
 
@@ -158,7 +174,7 @@ boot() {
                 : # by a kept update that this boot finished first (nkos-safe-update)
             elif nkos-boot-ok --tried || same_slots; then
                 say "Kernel $version did not start; restoring slot B."
-                copy_slot B && finish failed
+                copy_slot B && undo_modules && finish failed
             else
                 # The power was cut before the restart.
                 nkos-boot-ok --try-b && restart_required
@@ -172,10 +188,9 @@ boot() {
             fi ;;
         commit:*) commit ;;
         *)
-            drop_modules
-            # The power was cut before the package's trigger ended.
-            release=$(cat "$payload/kernel.release") && [ "$release" != "$(uname -r)" ] &&
-                [ "$(cat "$nkos/update-result" 2> /dev/null)" != "failed $release" ] && stage ;;
+            # If not, the power was cut before the package's trigger ended.
+            [ "$(cat "$nkos/staged-id" 2> /dev/null)" = "$(cat "$payload/id")" ] || stage
+            [ -e "$record" ] || drop_modules ;;
     esac
     return 0
 }

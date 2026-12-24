@@ -1021,7 +1021,17 @@
         "description": "Zabránit přechodu vzdáleného hostitele do režimu spánku",
         "disable": "Zakázat",
         "absolute": "Absolutní režim",
-        "relative": "Relativní režim"
+        "relative": "Relativní režim",
+        "interval": "Pohnout myší po",
+        "intervalDescription": "Doba bez vstupu přes NanoKVM. Dokud pracujete v konzoli, myš se sama nepohne.",
+        "seconds": "{{count}} s",
+        "minutes": "{{count}} min",
+        "limited": "Jen ve stanovenou dobu",
+        "limitedDescription": "Mimo tuto dobu může počítač usnout. Platí čas hodin NanoKVM.",
+        "days": "Dny",
+        "from": "Od",
+        "to": "Do",
+        "nextDay": "Období končí následující den."
       },
       "mdns": {
         "description": "Povolit službu mDNS objevování",

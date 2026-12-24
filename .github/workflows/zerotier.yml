@@ -25,7 +25,7 @@ on:
       - platform/musl/**
       - scripts/addon_llvm.py
       - firmware/alpine/packages/nanokvm-zerotier/**
-      - soc/sg2002/modules/hwcrypto/hwcrypto.h
+      - platform/hwcrypto.h
       - soc/sg2002/cpu/go-crypto-c906/gen_ghash_table.py
       - scripts/build-zerotier-addon.py
       - pgo/profile_fit.py
@@ -71,7 +71,7 @@ jobs:
             NK_OUT=/sdk python3 scripts/components.py soc/sg2002/components.toml keys --relative sdk || echo none
             git ls-files -s firmware/alpine/packages/nanokvm-zerotier scripts/build-zerotier-addon.py \
               scripts/nanokvm_cpu_profile.py scripts/addon_packages.py scripts/pages_store.py scripts/check.sh \
-              scripts/next-addon-revision.py soc/sg2002/modules/hwcrypto/hwcrypto.h \
+              scripts/next-addon-revision.py platform/hwcrypto.h \
               soc/sg2002/cpu/go-crypto-c906/gen_ghash_table.py pgo/profile_fit.py .github/workflows/zerotier.yml \
               .github/actions/llvm-sdk soc/sg2002/llvm/nanokvm_llvm.py scripts/addon_llvm.py
           )
@@ -210,7 +210,7 @@ jobs:
           assert record["patch_sha512"] == digests, record
           assert set(record["modifications"]) == set(digests), record
           assert record["extra_sources"] == [
-              "soc/sg2002/modules/hwcrypto/hwcrypto.h", "soc/sg2002/cpu/go-crypto-c906/gen_ghash_table.py"
+              "platform/hwcrypto.h", "soc/sg2002/cpu/go-crypto-c906/gen_ghash_table.py"
           ], record
           assert "ZT_NONFREE=0" in record["build"], record
           PY

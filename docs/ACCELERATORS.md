@@ -176,7 +176,7 @@ A request qualifies when every range starts on a 16-byte boundary and is a whole
 
 ### The device: `/dev/nanokvm-hwcrypto`
 
-User-space programs use the misc device `/dev/nanokvm-hwcrypto` (mode 0600) with the ioctls of `soc/sg2002/modules/hwcrypto/hwcrypto.h` (ABI version 1). Buffers are passed as user-space virtual addresses.
+User-space programs use the misc device `/dev/nanokvm-hwcrypto` (mode 0600) with the ioctls of `platform/hwcrypto.h` (ABI version 1). Buffers are passed as user-space virtual addresses.
 
 | ioctl | Purpose |
 |---|---|

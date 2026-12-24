@@ -83,7 +83,7 @@ files. Hardware detection and bootloader/recovery overrides are retained.
 
 | Choice | Kept | Reset |
 | --- | --- | --- |
-| **Keep users** | Web accounts and passwords, root password, authorized SSH keys, SSH host keys and enabled/disabled SSH state | Other managed OS settings |
+| **Keep users** | Web accounts and passwords, API tokens, root password, authorized SSH keys, SSH host keys and enabled/disabled SSH state | Other managed OS settings |
 | **Keep apps** | **All installed software, including APK packages** and acme.sh | Managed settings of RustDesk, ZeroClaw, acme.sh, VPNs and NanoKVM OS |
 
 The choices are independent and checked initially. **Keep apps never means keep

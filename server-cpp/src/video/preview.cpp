@@ -6,6 +6,7 @@
 #include "common/image.hpp"
 #include "common/loop.hpp"
 #include "http/accept.hpp"
+#include "kvmswitch/kvmswitch.hpp"
 #include "system/failsafe.hpp"
 #include "video/hdmi.hpp"
 #include "video/screen.hpp"
@@ -16,6 +17,7 @@
 #include <chrono>
 #include <format>
 #include <memory>
+#include <utility>
 #include <vector>
 
 namespace nkos::video::preview {
@@ -41,7 +43,8 @@ struct Preview {
 
 Preview last;
 Clock::time_point last_at;
-std::uint64_t last_capture = 0;
+using Capture = std::pair<std::uint64_t, int>;
+Capture last_capture{};
 // A request for the preview: its handle, and whether it takes the picture as it is (Accept: image/jpeg).
 struct Asked {
 	std::uint64_t id = 0;
@@ -51,7 +54,8 @@ struct Asked {
 std::vector<Asked> waiting;
 bool taking = false;
 
-std::uint64_t capture_generation() { return hdmi::capture_switches() + watermark::changes(); }
+// Changing the computer also invalidates a cached or in-flight picture.
+Capture capture_generation() { return {hdmi::capture_switches() + watermark::changes(), kvmswitch::channel_now()}; }
 
 // The answer in JSON. With a picture it carries it as base64: for a caller that did not ask for the picture itself.
 std::string json(const Preview &p)
@@ -210,7 +214,7 @@ void take(std::function<void(Preview)> done)
 
 void request(const Asked &id)
 {
-	std::uint64_t capture = capture_generation();
+	auto capture = capture_generation();
 	if (last_capture != capture) {
 		last_capture = capture;
 		last = {};

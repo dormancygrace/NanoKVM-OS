@@ -16,9 +16,7 @@ import { hostOsAtom, keyboardLockAtom, type HostOs } from '@/jotai/keyboard.ts';
 import { useComputerAgent } from '@/hooks/useComputerAgent.ts';
 import { MenuRow } from '@/components/ui/menu.tsx';
 
-type InputStatus = '' | 'error';
-
-// The most characters the server types.
+// The text area's limit when typing through the keyboard.
 const maxTyped = 1024;
 
 function press(keys: readonly string[]) {
@@ -53,7 +51,6 @@ export const Paste = () => {
   const [savedCodeInput, setSavedCodeInput] = useState(storage.getPasteCodeInput);
   // The saved choice may be another system's.
   const codeInput = codeInputs[hostOs].find((value) => value === savedCodeInput) ?? 'off';
-  const [status, setStatus] = useState<InputStatus>('');
   const [errMsg, setErrMsg] = useState('');
   const [isLoading, setIsLoading] = useState(false);
 
@@ -63,6 +60,8 @@ export const Paste = () => {
   const agent = useComputerAgent();
   const [typing, setTyping] = useState(false);
   const shortcut = typing ? '' : agent.paste;
+  const tooLongToType = !shortcut && inputValue.length > maxTyped;
+  const invalid = tooLongToType || (!shortcut && !canType(inputValue, langue, codeInput));
 
   const inputRef = useRef<InputRef>(null);
 
@@ -82,9 +81,7 @@ export const Paste = () => {
   }, []);
 
   function onChange(e: ChangeEvent<HTMLTextAreaElement>) {
-    const value = e.target.value;
-    setStatus(canType(value, langue, codeInput) ? '' : 'error');
-    setInputValue(value);
+    setInputValue(e.target.value);
   }
 
   async function readFromClipboard() {
@@ -109,7 +106,7 @@ export const Paste = () => {
   }
 
   function submit() {
-    if (isLoading || !inputValue) return;
+    if (isLoading || !inputValue || tooLongToType) return;
     if (shortcut && clipboardBytes(inputValue) > maxClipboardBytes) {
       setErrMsg(t('computer.clipboardErrors.toolong'));
       return;
@@ -125,7 +122,6 @@ export const Paste = () => {
         if (shortcut) press(pasteKeys[shortcut]);
 
         setInputValue('');
-        setStatus('');
         setErrMsg('');
         setIsModalOpen(false);
       })
@@ -242,7 +238,6 @@ export const Paste = () => {
               onChange={(event) => {
                 setTyping(event.target.checked);
                 setErrMsg('');
-                setInputValue((value) => (event.target.checked ? value.slice(0, maxTyped) : value));
               }}
             >
               {t('computer.pasteTyping')}
@@ -258,7 +253,6 @@ export const Paste = () => {
                 onChange={(value) => {
                   setLangue(value);
                   storage.setPasteLayout(value);
-                  setStatus(canType(inputValue, value, codeInput) ? '' : 'error');
                 }}
                 options={languages}
               ></Select>
@@ -294,7 +288,6 @@ export const Paste = () => {
                 onChange={(value) => {
                   setSavedCodeInput(value);
                   storage.setPasteCodeInput(value);
-                  setStatus(canType(inputValue, langue, value) ? '' : 'error');
                 }}
                 options={codeInputs[hostOs].map((value) => ({
                   value,
@@ -313,7 +306,7 @@ export const Paste = () => {
         <Input.TextArea
           ref={inputRef}
           value={inputValue}
-          status={shortcut ? '' : status}
+          status={invalid ? 'error' : ''}
           showCount
           maxLength={shortcut ? maxClipboardBytes : maxTyped}
           autoSize={{ minRows: 6, maxRows: 12 }}
@@ -328,6 +321,7 @@ export const Paste = () => {
           <Button
             type="primary"
             loading={isLoading}
+            disabled={tooLongToType}
             htmlType="submit"
             style={{ width: '300px', maxWidth: '100%' }}
             onClick={submit}

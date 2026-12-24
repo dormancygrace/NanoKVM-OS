@@ -21,7 +21,8 @@
 // server's service/stream/direct. Messages to the page: 5 + u32 instance (the first one; a page that finds another
 // instance knows the server restarted under a dead socket), then per frame u8 key + u64 timestamp (us) + the
 // access unit. From the page: 2 + u64 ACK (cumulative, with ?flow=N), 3 resync (drop the queue, wait for an IDR),
-// 4 key frame request (a recording starts).
+// 4 key frame request (a recording starts), 6 + u64 the page's own number: a clock request, answered with 6 + that
+// number + u64 now on the clock of the frames' timestamps, which tells the page how long a frame was on its way.
 
 namespace nkos::video::direct {
 
@@ -31,7 +32,9 @@ using Clock = std::chrono::steady_clock;
 using namespace std::chrono_literals;
 
 constexpr unsigned char frame_ack_message = 2, stream_resync_message = 3, keyframe_request_message = 4,
-                        instance_message = 5;
+                        instance_message = 5, clock_message = 6;
+// Answers waiting behind a connection that does not take them: further requests are ignored.
+constexpr std::size_t max_clock_answers = 4;
 
 // The pending queue holds about queue_delay of video, so a stall costs the same at any rate; the frame count only
 // bounds it.
@@ -418,6 +421,13 @@ struct Client : http::WsHandler {
 			video::request_keyframe();
 		} else if (type == keyframe_request_message && data.size() == 1) {
 			video::request_keyframe();
+		} else if (type == clock_message && data.size() == 9 && socket.queue_.size() < max_clock_answers) {
+			auto clock = stream_clock();
+			if (!clock) return;
+			unsigned char m[17];
+			std::memcpy(m, data.data(), 9);
+			std::memcpy(m + 9, &*clock, 8);
+			socket.send(http::make_message(std::string_view(reinterpret_cast<char *>(m), sizeof m)));
 		}
 	}
 

@@ -1589,6 +1589,32 @@ static bool video_encoder_matches(const nanokvm::GeometrySnapshot &src, int widt
 // Guarded by vi_mutex.
 static bool camera_chain_open;
 
+// The picture submitted to the video encoder last (kvmv_video_times): its age
+// at that moment and the moment. Then the times of the last one taken.
+static int32_t submitted_age_us = -1;
+static uint64_t submitted_at_us;
+static int32_t video_capture_us = -1, video_encode_us = -1;
+
+static uint64_t monotonic_us()
+{
+	struct timespec time;
+	clock_gettime(CLOCK_MONOTONIC, &time);
+	return (uint64_t)time.tv_sec * 1000000 + time.tv_nsec / 1000;
+}
+
+// Before the push: the frame's lease may end with it.
+static void note_submission(int vi_ch)
+{
+	submitted_age_us = vi_ch >= 0 ? mmf_vi_frame_age_us(vi_ch) : -1;
+	submitted_at_us = monotonic_us();
+}
+
+void kvmv_video_times(int32_t *capture_us, int32_t *encode_us)
+{
+	*capture_us = video_capture_us;
+	*encode_us = video_encode_us;
+}
+
 /*
  * After the stream of frame N is out, submit the newest queued frame right
  * away so the hardware encodes it while frame N is copied and delivered; the
@@ -1615,6 +1641,7 @@ static void submit_next_video_frame(int vi_ch, int width, int height)
 			mjpeg_jpeg_reader_active(mjpeg_monotonic_ms()), jpeg_apart)) return;
 	int len = 0, w = 0, h = 0, format = 0;
 	if (mmf_vi_frame_try_pop_native(vi_ch, 5, &len, &w, &h, &format) != 0) return;
+	note_submission(vi_ch);
 	if (w != width || h != height || format != nanokvm::nv21_format()
 		|| mmf_venc_push_vi(kvm_venc.mmf_venc_chn, vi_ch) != 0)
 		mmf_vi_frame_release(vi_ch);
@@ -1653,6 +1680,7 @@ int8_t frame_to_video(const nanokvm::GeometrySnapshot &src, uint8_t *data, int w
   mmf_venc_request_idr(kvm_venc.mmf_venc_chn);
  }
 
+	if (!submitted) note_submission(vi_ch);
 	int push_ret = submitted ? 0 : vi_ch >= 0
 		? mmf_venc_push_vi(kvm_venc.mmf_venc_chn, vi_ch)
 		: mmf_venc_push(kvm_venc.mmf_venc_chn, data, width, height, format);
@@ -1673,6 +1701,8 @@ int8_t frame_to_video(const nanokvm::GeometrySnapshot &src, uint8_t *data, int w
 		return -1;
 	}
 
+	video_capture_us = submitted_age_us;
+	video_encode_us = (int32_t)(monotonic_us() - submitted_at_us);
 	ret = video_stream_dump(ret_stream, &stream, codec);
 	mmf_venc_free(kvm_venc.mmf_venc_chn);
 	if (ret >= 0 && vi_ch >= 0) submit_next_video_frame(vi_ch, width, height);

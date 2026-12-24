@@ -5,16 +5,21 @@
 #include "device/identity.hpp"
 #include "video/screen.hpp"
 
+#include <filesystem>
 #include <sys/stat.h>
 
 namespace nkos::soc {
 
 std::string board_id()
 {
-	// Sipeed version_fix recognizes (Desk- and (ATX- in the receiver version.
-	const auto version = fs::read_file("/proc/lt6911_info/version").value_or("");
-	if (version.contains("(Desk-")) return "pro-desk";
-	if (version.contains("(ATX-")) return "pro-pcie";
+	// The label in the receiver's flash, as Sipeed's server reads it. An EDID write could damage it, and then the touch
+	// controller decides: its driver binds only where the controller answers (0062-desk-identity.patch).
+	const auto label = fs::read_file("/proc/lt6911_info/version").value_or("");
+	if (label.contains("Desk")) return "pro-desk";
+	if (label.contains("ATX")) return "pro-pcie";
+	std::error_code ec;
+	for (const auto &device : std::filesystem::directory_iterator("/sys/bus/i2c/drivers/cst816x", ec))
+		if (device.path().filename().string().ends_with("-0015")) return "pro-desk";
 	return {};
 }
 

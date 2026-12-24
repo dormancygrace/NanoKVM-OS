@@ -14,12 +14,17 @@ import { createVideoAudioChannel, getVideoAudio, publishVideoAudio } from '@/lib
 import { recordAudioReceiver } from '@/lib/webrtc-audio-recording.ts';
 import { client } from '@/lib/websocket.ts';
 import { mouseStyleAtom } from '@/jotai/mouse.ts';
-import { screenRecordingAtom, screenshotSourceAtom } from '@/jotai/screen.ts';
+import {
+  screenRecordingAtom,
+  screenshotSourceAtom,
+  videoDelayShownAtom,
+  viewerDelayAtom
+} from '@/jotai/screen.ts';
 
 import { StallCheck, StallProbe } from './stall-check.ts';
 import { usePresentation } from './use-presentation';
 import { ScreenViewport } from './viewport.tsx';
-import { startWebrtcDiagnostics } from './webrtc-diagnostics.ts';
+import { startWebrtcDiagnostics, watchWebrtcDelay } from './webrtc-diagnostics.ts';
 import { canRecordReceiver, receiverRecording } from './webrtc-recording.ts';
 
 type SignalingMessage = {
@@ -67,6 +72,17 @@ export const H264Webrtc = ({
   const { layer, output } = usePresentation(videoRef, 'video');
   const diagnosticsRef = useRef<HTMLOutputElement | null>(null);
   const diagnostics = new URLSearchParams(window.location.search).get('webrtcStats') === '1';
+  const peerRef = useRef<RTCPeerConnection | null>(null);
+  const delayShown = useAtomValue(videoDelayShownAtom);
+  const setViewerDelay = useSetAtom(viewerDelayAtom);
+  useEffect(() => {
+    if (!delayShown) return;
+    const stop = watchWebrtcDelay(() => peerRef.current, setViewerDelay);
+    return () => {
+      stop();
+      setViewerDelay(null);
+    };
+  }, [delayShown, setViewerDelay]);
   const videoOfferSent = useRef(false);
   const videoIceCandidates = useRef<RTCIceCandidate[]>([]);
   const translationRef = useRef(t);
@@ -222,6 +238,7 @@ export const H264Webrtc = ({
 
       const peer = new RTCPeerConnection({ iceServers });
       video = peer;
+      peerRef.current = peer;
       if (diagnostics && diagnosticsRef.current)
         stopDiagnostics = startWebrtcDiagnostics(
           peer,
@@ -555,6 +572,7 @@ export const H264Webrtc = ({
 
       video?.close();
       video = null;
+      peerRef.current = null;
       closeRecording();
       if (videoElement) {
         videoElement.srcObject = null;

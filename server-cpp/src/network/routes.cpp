@@ -912,6 +912,34 @@ void set_mac_name(const Call &call, http::Response &res)
 	});
 }
 
+void add_mac(const Call &call, http::Response &res)
+{
+	auto b = Binder::bind(call.data, false);
+	std::string mac, name;
+	if (b.ok()) {
+		b.str("Mac", "mac", mac);
+		b.str("Name", "name", name);
+	}
+	if (!b.ok() || mac.empty()) return fail(res, -1, "invalid arguments");
+	defer_call(call, res, [mac, name](http::Response &out) {
+		auto [code, msg] = add_wol_mac(mac, name);
+		if (code) return fail(out, code, msg);
+		ok(out);
+	});
+}
+
+void scan_wol(const Call &call, http::Response &res)
+{
+	defer_call(call, res, [requested = go_query(call.data.query, "interface")](http::Response &out) {
+		auto iface = select_wol_interface(requested);
+		if (!iface) return fail(out, -2, "invalid network interface");
+		std::string error;
+		auto scan = scan_lan(*iface, error);
+		if (!scan) return fail(out, -3, error);
+		ok(out, lan_scan_json(*scan));
+	});
+}
+
 void delete_mac(const Call &call, http::Response &res)
 {
 	auto decoded = decode_delete_mac(call.data);
@@ -1151,6 +1179,8 @@ void add_routes(http::Router &router)
 	router.add("GET", "/api/network/wol/interfaces", auth::guarded(handler(get_wol_interfaces)));
 	router.add("GET", "/api/network/peers", auth::guarded(get_peers));
 
+	router.add("GET", "/api/network/wol/scan", auth::guarded(handler(scan_wol), admin));
+	router.add("POST", "/api/network/wol/mac", auth::guarded(handler(add_mac), admin));
 	router.add("DELETE", "/api/network/wol/mac", auth::guarded(handler(delete_mac), admin));
 	router.add("POST", "/api/network/wol/mac/name", auth::guarded(handler(set_mac_name), admin));
 	router.add("GET", "/api/network/wifi/scan", auth::guarded(handler(scan_wifi), admin));

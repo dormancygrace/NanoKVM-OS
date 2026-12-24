@@ -1,3 +1,4 @@
+import { webrtcDelay, type ViewerDelay } from './delay-meter.ts';
 import type { Status } from './render-policy';
 
 // Opt-in receiver diagnostics. No SDP, candidate addresses or credentials are exported.
@@ -175,5 +176,37 @@ export function startWebrtcDiagnostics(
     delete output.dataset.webrtcStats;
     delete output.dataset.webrtcHistory;
     output.textContent = 'WebRTC diagnostics: stopped';
+  };
+}
+
+// The viewer's part of the delay, once a second, of whatever connection plays.
+export function watchWebrtcDelay(
+  getPeer: () => RTCPeerConnection | null,
+  report: (delay: ViewerDelay) => void
+) {
+  let stopped = false;
+  let pending = false;
+  let previous: Counters | null = null;
+  const sample = async () => {
+    const peer = getPeer();
+    if (!peer || pending) return;
+    pending = true;
+    try {
+      const counters = readWebrtcCounters(await peer.getStats());
+      if (stopped || !counters) return;
+      const same = previous?.streamId === counters.streamId ? previous : null;
+      report(webrtcDelay(summarizeWebrtc(counters, same), same));
+      previous = counters;
+    } catch {
+      // The connection closed meanwhile; the next one reports.
+    } finally {
+      pending = false;
+    }
+  };
+  const timer = setInterval(() => void sample(), 1000);
+  void sample();
+  return () => {
+    stopped = true;
+    clearInterval(timer);
   };
 }

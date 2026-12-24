@@ -102,7 +102,7 @@ new file mode 100644
 index 0000000..36fa288
 --- /dev/null
 +++ b/drivers/dma/axera-pdma.c
-@@ -0,0 +1,495 @@
+@@ -0,0 +1,501 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/* AX620E peripheral DMA. Each assigned request owns one physical channel. */
 +#include <linux/bitfield.h>
@@ -131,6 +131,7 @@ index 0000000..36fa288
 +#define RAW(n)		(0xfc + 16 * (n))
 +#define STATUS(n)	(0x100 + 16 * (n))
 +#define SRC_LO(n)	(0x1f8 + 16 * (n))
++#define DST_LO(n)	(0x200 + 16 * (n))
 +#define FINISH		BIT(0)
 +#define PERIOD		BIT(1)
 +#define ERRORS		GENMASK(5, 3)
@@ -173,7 +174,6 @@ index 0000000..36fa288
 +struct pdma {
 +	struct dma_device dma;
 +	struct dma_pool *pool;
-+	struct regmap *sys;
 +	void __iomem *regs;
 +	spinlock_t lock; /* Shared enable and pause bits. Take after vc.lock. */
 +	struct pdma_chan channels[3];
@@ -307,26 +307,6 @@ index 0000000..36fa288
 +	spin_unlock(&p->lock);
 +}
 +
-+/* Only route the requests wired up and tested on this board. In particular
-+ * do not switch the boot console away from its existing interrupt path.
-+ */
-+static const u8 requests[] = { 17, 13, 12 };
-+
-+/* Peripheral syscon: enable the request, then select it in one six-bit field
-+ * of the first handshake mux (set/clear).
-+ */
-+static int route(struct pdma *p, unsigned int n)
-+{
-+	int ret;
-+
-+	ret = regmap_write(p->sys, 0x138, BIT(requests[n]));
-+	if (!ret)
-+		ret = regmap_write(p->sys, 0x15c, 0x3f << (6 * n));
-+	if (!ret)
-+		ret = regmap_write(p->sys, 0x158, requests[n] << (6 * n));
-+	return ret;
-+}
-+
 +static void start_next(struct pdma_chan *c)
 +{
 +	struct pdma *p = controller(c);
@@ -338,13 +318,19 @@ index 0000000..36fa288
 +		return;
 +	c->running = container_of(vd, struct pdma_tx, vd);
 +	head = c->running->blocks[0].address;
-+	/* The vendor driver selects the request again before every start. */
-+	route(p, n);
++	/* About one start in 27,000 hung with a source address that came from no
++	 * descriptor. Make sure that memory holds the list, and the controller
++	 * its address, before the start.
++	 */
++	mb();
++	READ_ONCE(c->running->blocks[c->running->count - 1].link->next_count);
++	mb();
 +	writel(upper_32_bits(head), p->regs + HEAD_HI(n));
 +	writel(lower_32_bits(head), p->regs + HEAD_LO(n));
 +	writel(GENMASK(5, 0), p->regs + ACK(n));
 +	writel(ERRORS | (c->running->period ? PERIOD : FINISH), p->regs + EVENTS(n));
 +	update(p, ENABLE, BIT(n), true);
++	readl(p->regs + HEAD_LO(n));
 +	writel(BIT(n), p->regs + START);
 +}
 +
@@ -376,16 +362,24 @@ index 0000000..36fa288
 +	c->running = NULL;
 +}
 +
++/* A transfer is terminated only when it hangs. Log what the controller holds
++ * and the descriptor that it should have read.
++ */
 +static void report(struct pdma_chan *c, struct pdma_tx *tx)
 +{
++	struct pdma_link *link = tx->blocks[0].link;
 +	struct pdma *p = controller(c);
 +	unsigned int n = c->index;
-+	u32 start = le64_to_cpu(tx->blocks[0].link->src);
 +
-+	dev_warn_ratelimited(p->dma.dev,
-+			     "channel %u stopped %u bytes into %u: events %#x state %#x\n",
-+			     n, readl(p->regs + SRC_LO(n)) - start, tx->bytes,
-+			     readl(p->regs + RAW(n)), readl(p->regs + PAUSED));
++	dev_warn(p->dma.dev,
++		 "channel %u hung: list %pad, head %#x%08x, source %#x, destination %#x, events %#x, state %#x\n",
++		 n, &tx->blocks[0].address, readl(p->regs + HEAD_HI(n)),
++		 readl(p->regs + HEAD_LO(n)), readl(p->regs + SRC_LO(n)),
++		 readl(p->regs + DST_LO(n)), readl(p->regs + RAW(n)),
++		 readl(p->regs + PAUSED));
++	dev_warn(p->dma.dev, "channel %u descriptor: %#llx %#llx %#llx %#llx\n", n,
++		 le64_to_cpu(link->src), le64_to_cpu(link->dst),
++		 le64_to_cpu(link->control), le64_to_cpu(link->next_count));
 +}
 +
 +static int terminate(struct dma_chan *chan)
@@ -399,7 +393,6 @@ index 0000000..36fa288
 +	active = c->running;
 +
 +	if (active) {
-+		/* Streams end here. A transfer gets here only when it hangs. */
 +		if (!active->period)
 +			report(c, active);
 +		stop(c);
@@ -483,6 +476,11 @@ index 0000000..36fa288
 +	return IRQ_RETVAL(pending);
 +}
 +
++/* Only route the requests wired up and tested on this board. In particular
++ * do not switch the boot console away from its existing interrupt path.
++ */
++static const u8 requests[] = { 17, 13, 12 };
++
 +static struct dma_chan *translate(struct of_phandle_args *spec, struct of_dma *of)
 +{
 +	struct pdma *p = of->of_dma_data;
@@ -501,6 +499,7 @@ index 0000000..36fa288
 +	struct device *dev = &pdev->dev;
 +	struct clk_bulk_data *clks;
 +	struct reset_control *rst;
++	struct regmap *sys;
 +	struct dma_device *d;
 +	struct pdma *p;
 +	int irq, ret, i;
@@ -511,9 +510,9 @@ index 0000000..36fa288
 +	p->regs = devm_platform_ioremap_resource(pdev, 0);
 +	if (IS_ERR(p->regs))
 +		return PTR_ERR(p->regs);
-+	p->sys = syscon_regmap_lookup_by_phandle(dev->of_node, "axera,periph-sys");
-+	if (IS_ERR(p->sys))
-+		return PTR_ERR(p->sys);
++	sys = syscon_regmap_lookup_by_phandle(dev->of_node, "axera,periph-sys");
++	if (IS_ERR(sys))
++		return PTR_ERR(sys);
 +	irq = platform_get_irq(pdev, 0);
 +	if (irq < 0)
 +		return irq;
@@ -564,7 +563,14 @@ index 0000000..36fa288
 +	for (i = 0; i < ARRAY_SIZE(requests); i++) {
 +		struct pdma_chan *c = &p->channels[i];
 +
-+		ret = route(p, i);
++		/* Peripheral syscon: enable request, then select it in one
++		 * six-bit field of the first handshake mux (set/clear).
++		 */
++		ret = regmap_write(sys, 0x138, BIT(requests[i]));
++		if (!ret)
++			ret = regmap_write(sys, 0x15c, 0x3f << (6 * i));
++		if (!ret)
++			ret = regmap_write(sys, 0x158, requests[i] << (6 * i));
 +		if (ret)
 +			return ret;
 +		writel(0, p->regs + EVENTS(i));

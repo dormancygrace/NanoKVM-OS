@@ -154,6 +154,20 @@ add_custom_command(
           ${CMAKE_SOURCE_DIR}/src/network/embed_scripts.cmake
   VERBATIM)
 
+# The boards of the chip's devices (src/device/board.cpp), from devices/*/device.yaml.
+set(NKOS_SOC "" CACHE STRING "the chip: a directory in soc/")
+set(REPO_DIR "" CACHE PATH "the repository, with devices/ and scripts/")
+if(NOT NKOS_SOC OR NOT REPO_DIR)
+  message(FATAL_ERROR "NKOS_SOC and REPO_DIR are not set")
+endif()
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+file(GLOB DEVICE_DESCRIPTIONS CONFIGURE_DEPENDS ${REPO_DIR}/devices/*/device.yaml)
+add_custom_command(
+  OUTPUT ${CMAKE_BINARY_DIR}/generated/boards.inc
+  COMMAND ${Python3_EXECUTABLE} ${REPO_DIR}/scripts/device-boards.py ${NKOS_SOC} ${CMAKE_BINARY_DIR}/generated/boards.inc
+  DEPENDS ${DEVICE_DESCRIPTIONS} ${REPO_DIR}/scripts/device-boards.py
+  VERBATIM)
+
 add_executable(NanoKVM-Server
   src/main.cpp
   src/ai/json.cpp
@@ -190,12 +204,15 @@ add_executable(NanoKVM-Server
   src/auth/password.cpp
   src/auth/routes.cpp
   src/auth/session.cpp
+  src/auth/sign_ins.cpp
   src/auth/store.cpp
   src/auth/totp.cpp
   src/config/yaml.cpp
   src/config/config.cpp
   src/config/config_tls.cpp
+  src/device/board.cpp
   src/device/identity.cpp
+  ${CMAKE_BINARY_DIR}/generated/boards.inc
   ${CHIP_DIR}/chip.cpp
   src/http/server.cpp
   src/http/multipart.cpp

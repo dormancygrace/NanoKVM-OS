@@ -6,6 +6,7 @@ import { useNavigate } from 'react-router-dom';
 import { SettingRow, SettingsSection } from '@/components/ui/settings.tsx';
 
 import { Logout } from './logout.tsx';
+import { SignIns } from './sign-ins.tsx';
 import { TwoFactor } from './two-factor.tsx';
 import { Users } from './users.tsx';
 
@@ -47,6 +48,8 @@ export const Account = () => {
 
       {/* A provider asks for its own second factor. */}
       {account.origin !== 'oidc' && <TwoFactor />}
+
+      <SignIns />
 
       {account.role === 'admin' && <Users />}
 

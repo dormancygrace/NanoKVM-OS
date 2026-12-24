@@ -22,7 +22,7 @@ cd web && pnpm install --frozen-lockfile && pnpm dev
 
 The server (`server-cpp/`, C++23, CMake) links the native libraries, OpenSSL and zlib-ng of the same build: the LLVM build's `server` step (`soc/sg2002/llvm/stage server` in an existing output) builds the server with the libraries pinned in `platform/sources.lock` (`server-cpp/build.sh`). See [UPDATES.md](UPDATES.md) for the native APK update flow.
 
-Everything the server needs to know about a chip is in `soc/<chip>/server/`, and `NKOS_SOC` chooses the chip for `server-cpp/build.sh`. The questions are in [`server-cpp/src/device/soc.hpp`](../server-cpp/src/device/soc.hpp): a chip that leaves one unanswered does not build. Common server code asks them instead of checking the CPU, and `scripts/check-chip-names.py` refuses the name of a chip in it. `soc/virtual/server/` answers for a chip without hardware: the server's tests use it, and the server part of a new port starts as a copy of it.
+Everything the server needs to know about a chip is in `soc/<chip>/server/`, and `NKOS_SOC` chooses the chip for `server-cpp/build.sh`. The questions are in [`server-cpp/src/device/soc.hpp`](../server-cpp/src/device/soc.hpp): a chip that leaves one unanswered does not build. Common server code asks them instead of checking the CPU, and `scripts/check-chip-names.py` refuses the name of a chip in it. `soc/virtual/server/` answers for a chip without hardware: the server's tests use it, and the server part of a new port starts as a copy of it. The models on each chip are described in [`devices/`](../devices/README.md).
 
 ## Dependency maintenance
 

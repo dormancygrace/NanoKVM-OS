@@ -1,0 +1,15 @@
+# Also a Cube whose OLED did not answer at the first boot (soc/sg2002/boards).
+name: NanoKVM Lite
+soc: sg2002
+screen: oled
+usb_port_power: shared
+atx_by_default: false
+boards:
+  lite:
+    version: Beta
+    monitor: beta
+    # No ATX of its own; with the KVM-B board it is wired as the Cube.
+    atx:
+      power: 3020000.gpio:23
+      power_led: 3020000.gpio:24
+      reset: 3020000.gpio:25

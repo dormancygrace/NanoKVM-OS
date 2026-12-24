@@ -1,6 +1,6 @@
 #pragma once
 
-// The device codec: H.264 or H.265, selected by an administrator and kept in /etc/kvm/encoder_codec. Every viewer
+// The device codec: H.264 or H.265, selected by an administrator and kept in /etc/nkos/encoder_codec. Every viewer
 // of the device stream shares one encoder, so a viewer asking for another codec than the running one is refused.
 
 #include <cstdint>

@@ -37,8 +37,8 @@ using Report = std::vector<std::uint8_t>;
 
 constexpr int input_owner_code = -4;
 constexpr const char *lease_header = "x-nanokvm-input-lease";
-constexpr const char *shortcut_file = "/etc/kvm/shortcuts.json";
-constexpr const char *leader_key_file = "/etc/kvm/leader-key";
+constexpr const char *shortcut_file = "/etc/nkos/shortcuts.json";
+constexpr const char *leader_key_file = "/etc/nkos/leader-key";
 
 struct Layout {
 	std::map<char32_t, KeyChar> keys;

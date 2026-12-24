@@ -48,7 +48,7 @@ constexpr std::uint16_t max_tiles = 24;
 constexpr std::size_t tiled_queue = 8;
 constexpr std::size_t tiles_header = 8, tiles_record = 12, whole_headroom = tiles_header + tiles_record;
 constexpr std::uint8_t frame_detect_interval = 60;
-constexpr const char *frame_detect_file = "/etc/kvm/frame_detect";
+constexpr const char *frame_detect_file = "/etc/nkos/frame_detect";
 constexpr const char *ive_timeout_parameter = "/sys/module/cv181x_ive/parameters/timeout_ms";
 
 const std::string part_header = "--frame\r\nContent-Type: image/jpeg\r\n\r\n";

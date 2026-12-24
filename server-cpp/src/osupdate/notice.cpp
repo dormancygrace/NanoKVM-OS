@@ -29,7 +29,7 @@ using gostr::trim_space;
 
 namespace {
 
-constexpr const char *notice_disabled_path = "/etc/kvm/update-check.disabled";
+constexpr const char *notice_disabled_path = "/etc/nkos/update-check.disabled";
 constexpr const char *notice_cache_dir = "/run/nanokvm-update-check";
 constexpr const char *repositories_dir = "/etc/apk/repositories.d";
 constexpr std::int64_t notice_memory_kib = 12 * 1024;

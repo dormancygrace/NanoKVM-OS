@@ -21,9 +21,9 @@ namespace nkos::system {
 
 namespace {
 
-constexpr const char *dir = "/etc/kvm/branding";
-constexpr const char *banner_style_file = "/etc/kvm/banner-style";
-constexpr const char *web_title_file = "/etc/kvm/web-title";
+constexpr const char *dir = "/etc/nkos/branding";
+constexpr const char *banner_style_file = "/etc/nkos/banner-style";
+constexpr const char *web_title_file = "/etc/nkos/web-title";
 constexpr const char *default_button_color = "#45E9A0";
 
 struct Config {

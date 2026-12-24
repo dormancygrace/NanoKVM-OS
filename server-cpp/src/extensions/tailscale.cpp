@@ -26,7 +26,7 @@
 namespace nkos::extensions::tailscale {
 
 std::string local_api_socket = "/var/run/tailscale/tailscaled.sock";
-std::string restore_marker = "/etc/kvm/tailscale.restore";
+std::string restore_marker = "/var/lib/nanokvm/device/tailscale.restore";
 
 namespace {
 

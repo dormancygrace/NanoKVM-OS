@@ -72,7 +72,7 @@ void clear_session_cookie(const http::Request &request, http::Response &response
 // The value of a cookie of the request.
 std::optional<std::string> request_cookie(const http::Request &request, const std::string &name);
 
-// Idle sign-out (/etc/kvm/idle-signout).
+// Idle sign-out (/etc/nkos/idle-signout).
 inline const std::vector<int> idle_limits{0, 300, 900, 1800, 3600, 14400};
 int idle_limit_seconds();
 std::optional<std::string> set_idle_limit(int seconds);

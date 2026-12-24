@@ -33,8 +33,8 @@ namespace nkos::system::atx {
 
 namespace {
 
-constexpr const char *setting_file = "/etc/kvm/atx";
-constexpr const char *leds_file = "/etc/kvm/atx-leds";
+constexpr const char *setting_file = "/etc/nkos/atx";
+constexpr const char *leds_file = "/etc/nkos/atx-leds";
 
 bool board_default()
 {
@@ -157,7 +157,7 @@ void start()
 {
 	if (available() && missing(setting_file) && !write_file(setting_file, board_default()))
 		log::error("ATX setting: {}", std::strerror(errno));
-	// Until the two were separate settings, /etc/kvm/atx switched the LEDs too: they start as it is, and from then on
+	// Until the two were separate settings, /etc/nkos/atx switched the LEDs too: they start as it is, and from then on
 	// follow their own file only.
 	if (!ensure_led_setting())
 		log::error("ATX LED setting: {}", std::strerror(errno));

@@ -168,6 +168,8 @@ jobs:
       # a fraction of a second.
       - name: Every upstream input has a monitor (offline)
         run: python3 scripts/check-upstream.py --inventory > /dev/null
+      - name: Every setting is in /etc/nkos
+        run: python3 scripts/check-settings-paths.py
       - name: Shared code names no chip
         run: python3 scripts/check-chip-names.py
       - name: The Pro formats its data partition only on a new installation
@@ -234,7 +236,7 @@ jobs:
           set -e
           # The components are built in user namespaces, which Ubuntu lets AppArmor deny by default.
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-          for t in tests/test-components.py tests/test-component-revisions.py tests/test-apk-resign.py tests/test-release-build-tar.py tests/test-llvm-diagnostics.py firmware/services/test_serial_bridge.py; do
+          for t in tests/test-components.py tests/test-bootloader-optout.py tests/test-component-revisions.py tests/test-apk-resign.py tests/test-release-build-tar.py tests/test-llvm-diagnostics.py firmware/services/test_serial_bridge.py; do
             echo "::group::$t"; python3 "$t"; echo "::endgroup::"
           done
 

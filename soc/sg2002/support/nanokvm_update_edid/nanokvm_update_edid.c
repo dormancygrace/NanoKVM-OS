@@ -752,7 +752,7 @@ static int lt6911d_replug(void)
 // the same profile skips the flash write; with this file present it replugs
 // again instead of reporting success while the source may still hold the old
 // EDID. Kept on flash: a reboot does not reset a Cube's receiver.
-#define LT6911D_REPLUG_PENDING "/etc/kvm/monitor_edid_replug_pending"
+#define LT6911D_REPLUG_PENDING "/var/lib/nanokvm/device/monitor_edid_replug_pending"
 
 static int lt6911d_mark_replug_pending(void) { return write_marker(LT6911D_REPLUG_PENDING, ""); }
 static void lt6911d_clear_replug_pending(void) { clear_marker(LT6911D_REPLUG_PENDING); }
@@ -862,7 +862,7 @@ static int edid_base_valid(const uint8_t *edid_data)
 // usual. Phase "write", set once that check has passed and before HPD goes
 // low: the next run also rewrites the memory and replugs, even though the
 // memory may then not be a valid EDID or may already match.
-#define UXC_REPLUG_PENDING "/etc/kvm/monitor_edid_memory_pending"
+#define UXC_REPLUG_PENDING "/var/lib/nanokvm/device/monitor_edid_memory_pending"
 
 typedef enum { UXC_IDLE, UXC_READING, UXC_WRITING } uxc_phase_t;
 

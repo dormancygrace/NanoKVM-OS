@@ -9,7 +9,7 @@ Scripts run as root: uploading, running and starting them at boot ask for the
 password again ([confirming the password](TWO-FACTOR.md#confirming-the-password-for-actions-that-act-as-root)).
 
 - **Upload** takes a `.sh` or `.py` file. Scripts are stored in
-  `/etc/kvm/scripts`; uploading a file with an existing name replaces it.
+  `/etc/nkos/scripts`; uploading a file with an existing name replaces it.
 - A `.sh` script is executed directly, so it needs a `#!/bin/sh` (or
   `#!/bin/bash`) first line. A `.py` script runs with `/usr/bin/python3`;
   the Scripts window offers to install Python 3 when a `.py` script is
@@ -57,10 +57,10 @@ for its last command so that it does not leave a shell behind.
 
 ### Output and state
 
-The marks are kept in `/etc/kvm/autostart.list`, one script name per line.
+The marks are kept in `/etc/nkos/autostart.list`, one script name per line.
 During a boot each marked script has two files in `/run/nanokvm/autostart`
 (RAM, cleared at the next boot; `<name>` is the SHA-256 hash of the
-script name relative to `/etc/kvm/scripts`):
+script name relative to `/etc/nkos/scripts`):
 
 - `<name>.log`: the first 64 KiB of its output (standard output and errors
   together). Later output is read and dropped, so a talkative script is never

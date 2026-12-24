@@ -428,8 +428,8 @@ rootfs() {
         lldpd lldpd-openrc net-snmp net-snmp-openrc nut nut-openrc openvpn
     # They are installed: the server does not install them again, so one the
     # user removes before its first check stays removed.
-    mkdir -p "$r/etc/kvm"
-    : > "$r/etc/kvm/base-packages"
+    mkdir -p "$r/var/lib/nanokvm/device"
+    : > "$r/var/lib/nanokvm/device/base-packages"
     if [ "$kernel_profile" = debug ]; then
         # The debug tools of soc/sg2002/debug-packages, from main and community.
         # shellcheck disable=SC2046 # one package name per word
@@ -505,15 +505,15 @@ rootfs() {
         "$r/lib/apk/db/installed" | LC_ALL=C sort > "$rel/installed-licenses.txt"
     # The USB flags of a new root (usb-gadget, hid.USBFlagsDir): the fresh-install
     # composition, usb.dev and an empty usb.disk0. The first preset reads them.
-    mkdir -p "$r/etc/kvm/usb"
-    : > "$r/etc/kvm/usb/.layout-v1"
-    : > "$r/etc/kvm/usb/usb.dev"
-    : > "$r/etc/kvm/usb/usb.disk0"
+    mkdir -p "$r/etc/nkos/usb"
+    : > "$r/etc/nkos/usb/.layout-v1"
+    : > "$r/etc/nkos/usb/usb.dev"
+    : > "$r/etc/nkos/usb/usb.disk0"
     # A new root starts with mDNS off: the SD image and a recovery that keeps
     # no settings both unpack this archive. No package owns the marker, so APK
     # install and upgrade hooks never change an existing installation's choice.
-    printf '1\n' > "$r/etc/kvm/mdns_disabled"
-    chmod 0600 "$r/etc/kvm/mdns_disabled"
+    printf '1\n' > "$r/etc/nkos/mdns_disabled"
+    chmod 0600 "$r/etc/nkos/mdns_disabled"
     # With mDNS off its service stays out of the boot; the server adds it back
     # when mDNS is turned on (server-cpp/src/system/device_settings.cpp).
     rm -f "$r/etc/runlevels/default/nanokvm-mdns"

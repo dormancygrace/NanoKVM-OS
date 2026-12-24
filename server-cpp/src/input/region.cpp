@@ -15,7 +15,7 @@ namespace nkos::input {
 
 namespace {
 
-constexpr const char *region_file = "/etc/kvm/input-region.json";
+constexpr const char *region_file = "/etc/nkos/input-region.json";
 
 struct Resolution {
 	int width = 0, height = 0;

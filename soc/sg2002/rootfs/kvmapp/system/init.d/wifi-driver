@@ -6,7 +6,7 @@ set -eu
 [ "${1:-}" = start ] || exit 0
 SDIO_DEVICES_DIR=${NANOKVM_SDIO_DEVICES_DIR:-/sys/bus/sdio/devices}
 MODPROBE=${NANOKVM_MODPROBE:-modprobe}
-WIFI_ETC_DIR=${NANOKVM_WIFI_ETC_DIR:-/etc/kvm}
+WIFI_ETC_DIR=${NANOKVM_WIFI_ETC_DIR:-/etc/nkos}
 MODPROBE_DIR=${NANOKVM_MODPROBE_DIR:-/etc/modprobe.d}
 STANDARDS_CONF=$MODPROBE_DIR/nanokvm-wifi-standards.conf
 
@@ -32,7 +32,7 @@ aic8800_standards() {
     [ "$vht" = N ] || he=$(standard_flag wifi.he "$2")
     mkdir -p "$MODPROBE_DIR"
     temporary=$(mktemp "$MODPROBE_DIR/.nanokvm-wifi-standards.XXXXXX")
-    printf '%s\n' '# Managed by wifi-driver from /etc/kvm/wifi.vht and wifi.he.' \
+    printf '%s\n' '# Managed by wifi-driver from /etc/nkos/wifi.vht and wifi.he.' \
         "options aic8800_fdrv vht_on=$vht he_on=$he" > "$temporary"
     chmod 644 "$temporary"
     mv -f "$temporary" "$STANDARDS_CONF"

@@ -8,12 +8,11 @@ here=$(cd "$(dirname "$0")" && pwd)
 out=$(realpath "${1:?server output directory}")
 sdk=$out/sdk
 source "$here/functions.sh"
-# Link-time optimization and the execution profile recorded on the SG2002 (server-cpp/profile), as there; -Os is
-# for the small caches of the C906. A function that differs from the recorded one is compiled without its counts
-# (server-cpp/profile-fit.py), also in the libraries that have -Werror.
-export NANOKVM_LLVM_SDK=$sdk CROSS=llvm- CFLAGS="-O2 -Wno-error=backend-plugin" LTO=${SERVER_LTO:-full} OPENSSL=$out/openssl ZLIB=$out/zlib
-PROFDATA=$(command -v llvm-profdata)
-export PROFDATA
+# As on the SG2002: link-time optimization, and -O3 for the libraries of WebRTC and JPEG (soc/sg2002/cpu-profile.json);
+# -Os for the rest is for the small caches of the C906. No execution profile: it is recorded on an SG2002
+# (server-cpp/profile), and there is no Pro to record one on yet.
+export WEBRTC_CFLAGS=-O3 JPEG_CFLAGS=-O3
+export NANOKVM_LLVM_SDK=$sdk CROSS=llvm- CFLAGS=-O2 PGO=none LTO=${SERVER_LTO:-full} OPENSSL=$out/openssl ZLIB=$out/zlib
 export CMAKE=$(command -v cmake) JOBS=$(nproc)
 case $2 in
     libs)

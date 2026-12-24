@@ -21,12 +21,15 @@ started() {
 }
 
 # The rescue system cannot read the root partition when it is damaged, so
-# the address and name for its network are kept on /boot.
+# the address and name for its network are kept on /boot, and whether a
+# reinstallation may write the bootloader.
 save_network() {
     local want
     mountpoint -q "${NANOKVM_RESCUE_NET%/*}" || return 0
     want="mac=$(cat /sys/class/net/eth0/address)
 hostname=$(cat /etc/hostname)"
+    [ ! -e /etc/kvm/bootloader-update.disabled ] && [ ! -e /etc/nkos/bootloader-update.disabled ] || want="$want
+bootloader=keep"
     [ "$want" != "$(cat "$NANOKVM_RESCUE_NET" 2> /dev/null)" ] || return 0
     printf '%s\n' "$want" > "$NANOKVM_RESCUE_NET.new" && mv "$NANOKVM_RESCUE_NET.new" "$NANOKVM_RESCUE_NET" &&
         sync -f "$NANOKVM_RESCUE_NET"

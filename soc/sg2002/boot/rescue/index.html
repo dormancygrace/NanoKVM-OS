@@ -25,7 +25,7 @@ pre { overflow: auto; max-height: 16rem; padding: .75rem; border: 1px solid var(
 <pre id="log" hidden></pre>
 <section><h2 data-t="restart"></h2><p data-t="restartText"></p><button class="main" data-do="restart" data-t="restart"></button></section>
 <section><h2 data-t="check"></h2><p data-t="checkText"></p><button data-do="check" data-t="check"></button></section>
-<section id="previous"><h2 data-t="previous"></h2><p data-t="previousText"></p><button data-do="previous" data-t="previous"></button></section>
+<section id="previous"><h2 data-t="previous"></h2><p data-t="previousText"></p><p id="bare" data-t="bare" hidden></p><button data-do="previous" data-t="previous"></button></section>
 <section id="settings"><h2 data-t="reset"></h2><p data-t="resetText"></p><button data-do="reset" data-t="reset"></button></section>
 <section><h2 data-t="reinstall"></h2><p data-t="reinstallText"></p><input id="file" type="file" accept=".zip" hidden><p><button id="pick" data-t="pick"></button><span id="name" class="dim"></span></p><button data-do="reinstall" data-t="reinstall"></button></section>
 <script>
@@ -40,6 +40,7 @@ const text = {
 		restart: 'Start the main system', restartText: 'Happens by itself after 15 minutes without a visitor, if the system partition can be read.',
 		check: 'Check and repair the disk', checkText: 'Checks the system partition. Files that cannot be repaired are removed.',
 		previous: 'Go back to the previous kernel', previousText: 'Swaps the current kernel with the one before the last update. Doing it again swaps them back.',
+		bare: 'The current system no longer has the modules of that kernel. The web interface opens, but video and Wi-Fi do not work.',
 		reset: 'Reset settings', resetText: 'Users, passwords and all other settings return to their defaults. The IP address and your files stay.',
 		reinstall: 'Reinstall NanoKVM OS', reinstallText: 'Choose the SD card image of a release (SD-NanoKVM-OS-*.img.zip). The system, its settings and installed programs are replaced. The data partition stays.',
 		running: 'Working. Keep the power on.', done: 'Done. Start the main system.', failed: 'It did not work. The log below says why.',
@@ -56,6 +57,7 @@ const text = {
 		restart: 'Запустить основную систему', restartText: 'Произойдёт само через 15 минут без посетителей, если системный раздел читается.',
 		check: 'Проверить и исправить диск', checkText: 'Проверяется системный раздел. Файлы, которые нельзя исправить, удаляются.',
 		previous: 'Вернуть предыдущее ядро', previousText: 'Меняет местами текущее ядро и то, что было до последнего обновления. Повторное нажатие вернёт как было.',
+		bare: 'В системе уже нет модулей этого ядра. Веб-страница откроется, но видео и Wi-Fi работать не будут.',
 		reset: 'Сбросить настройки', resetText: 'Пользователи, пароли и остальные настройки станут такими, как после установки. IP-адрес и ваши файлы останутся.',
 		reinstall: 'Переустановить NanoKVM OS', reinstallText: 'Выберите образ SD-карты из релиза (SD-NanoKVM-OS-*.img.zip). Система, её настройки и установленные программы заменятся. Раздел данных останется.',
 		running: 'Выполняется. Не отключайте питание.', done: 'Готово. Запустите основную систему.', failed: 'Не получилось. Причина в журнале ниже.',
@@ -72,6 +74,7 @@ const text = {
 		restart: 'Spustit hlavní systém', restartText: 'Stane se samo po 15 minutách bez návštěvy, pokud lze systémový oddíl přečíst.',
 		check: 'Zkontrolovat a opravit disk', checkText: 'Zkontroluje systémový oddíl. Soubory, které nelze opravit, budou odstraněny.',
 		previous: 'Vrátit předchozí jádro', previousText: 'Prohodí současné jádro s jádrem před poslední aktualizací. Opakováním je prohodíte zpět.',
+		bare: 'Systém už nemá moduly tohoto jádra. Webové rozhraní se otevře, ale video a Wi-Fi nebudou fungovat.',
 		reset: 'Obnovit výchozí nastavení', resetText: 'Uživatelé, hesla a všechna ostatní nastavení se vrátí na výchozí hodnoty. IP adresa a vaše soubory zůstanou.',
 		reinstall: 'Přeinstalovat NanoKVM OS', reinstallText: 'Vyberte obraz SD karty z vydání (SD-NanoKVM-OS-*.img.zip). Systém, jeho nastavení a nainstalované programy budou nahrazeny. Datový oddíl zůstane.',
 		running: 'Probíhá. Neodpojujte napájení.', done: 'Hotovo. Spusťte hlavní systém.', failed: 'Nepodařilo se. Důvod je v protokolu níže.',
@@ -95,7 +98,8 @@ function show(state, log) {
 	const busy = sending || leaving || !!state.job
 	$('reason').textContent = t[state.reason === 'reinstall' ? 'interrupted' : state.reason] || ''
 	$('info').textContent = `${t[state.system]} ${state.board}, Linux ${state.kernel}`
-	$('previous').hidden = state.previous !== '1'
+	$('previous').hidden = state.previous === '0'
+	$('bare').hidden = state.previous !== 'bare'
 	$('settings').hidden = state.settings !== '1'
 	for (const b of document.querySelectorAll('button')) b.disabled = busy
 	if (state.job && !sending) $('message').textContent = t.running
@@ -129,7 +133,7 @@ document.addEventListener('click', (event) => {
 	if (!action) return
 	const file = $('file').files[0]
 	if (action === 'reinstall' && !file) return void ($('message').textContent = t.choose)
-	if (action !== 'restart' && !confirm(`${t[action]}. ${t[`${action}Text`]}\n\n${t.sure}`)) return
+	if (action !== 'restart' && !confirm(`${t[action]}. ${t[`${action}Text`]}${action === 'previous' && !$('bare').hidden ? ` ${t.bare}` : ''}\n\n${t.sure}`)) return
 	for (const b of document.querySelectorAll('button')) b.disabled = true
 	sending = action === 'reinstall'
 	leaving = action === 'restart'

@@ -80,6 +80,17 @@ fstab.write_text('\n'.join(lines)+'\n')
 # The builder VM's resolver is not a runtime network setting.
 (root/'etc/resolv.conf').unlink(missing_ok=True)
 (root/'etc/resolv.conf').write_text('')
+# Keep the metadata keys understood by existing clients. Both versions now
+# derive from the OS release; the debug profile is only a build qualifier.
+# Origin metadata belongs to the SD image, never to an upgradable APK.
+# start_page: a device installed from this image opens the overview after the
+# sign-in; one installed from an earlier image keeps the remote screen.
+image_metadata={'image_version':image_name_version,'bundled_application_version':a.version,'start_page':'overview'}
+# On the boot partition, and on the root for a reinstallation by the rescue
+# system, which replaces only the root (docs/RESCUE.md).
+origin=root/'usr/share/nanokvm/image';origin.mkdir(parents=True,exist_ok=True)
+(origin/'image.json').write_text(json.dumps(image_metadata,indent=2)+'\n')
+(origin/'ver').write_text('NanoKVM OS '+image_name_version+'\n')
 rootimage=out/'rootfs.f2fs'
 with rootimage.open('xb') as stream:stream.truncate(768*1024*1024)
 run(a.f2fs_tools/'mkfs.f2fs','-f','-t','0','-l','rootfs',rootimage)
@@ -92,14 +103,7 @@ files=out/'boot-files';files.mkdir()
 run('sh',bootset/'compose-fit',bootset,'detect',files/'boot.sd');shutil.copy2(a.fip,files/'fip.bin')
 (files/'uEnv.txt').write_text(UENV)
 (files/'hostname.prefix').write_text('kvm')
-# Keep the metadata keys understood by existing clients. Both versions now
-# derive from the OS release; the debug profile is only a build qualifier.
-# Origin metadata belongs to the SD image, never to an upgradable APK.
-# start_page: a device installed from this image opens the overview after the
-# sign-in; one installed from an earlier image keeps the remote screen.
-image_metadata={'image_version':image_name_version,'bundled_application_version':a.version,'start_page':'overview'}
-(files/'image.json').write_text(json.dumps(image_metadata,indent=2)+'\n')
-(files/'ver').write_text('NanoKVM OS '+image_name_version+'\n')
+for file in origin.iterdir():shutil.copy2(file,files/file.name)
 # The fresh-install USB flags come with the rootfs (etc/kvm/usb).
 assert (root/'etc/kvm/usb/.layout-v1').is_file()
 assert (root/'etc/kvm/usb/usb.dev').is_file() and (root/'etc/kvm/usb/usb.disk0').is_file()

@@ -38,9 +38,9 @@ encrypted.
 |---|---|
 | Start the main system | Restarts. Happens by itself after 15 minutes without a visitor if the system partition can be read |
 | Check and repair the disk | `fsck.f2fs` on the system partition |
-| Go back to the previous kernel | Swaps `boot.sd` and `boot.prev`. Again swaps them back |
+| Go back to the previous kernel | Swaps `boot.sd` and `boot.prev`. Again swaps them back. The page says so when the system no longer has the modules of that kernel: video and Wi-Fi then do not work |
 | Reset settings | Renames `/etc/nkos`, so that the next start uses the defaults. The network files on the boot partition stay |
-| Reinstall NanoKVM OS | Replaces the system partition with the one in the `.img.zip` of a release, and writes its kernel and bootloader. The data partition stays |
+| Reinstall NanoKVM OS | Replaces the system partition with the one in the `.img.zip` of a release, and writes its kernel and bootloader. The data partition stays, and so does the bootloader if its updates are switched off ([Boot chain](BOOT.md)) |
 
 A reinstallation that breaks off leaves the device without a main system. The
 rescue system then starts every time until a repeated one is through.
@@ -52,8 +52,9 @@ starts.
 
 - `soc/sg2002/boot/init` counts the starts in `/var/lib/nkos-boot/tries` and
   hands over to `soc/sg2002/boot/rescue/rescue`.
-- `nanokvm-boot-ok` clears the count, and keeps the MAC address and host name
-  in `/boot/rescue.net`.
+- `nanokvm-boot-ok` clears the count, and keeps the MAC address, the host name
+  and whether bootloader updates are switched off in `/boot/rescue.net`.
+- `activate-kernel` writes the release of `boot.prev` to `/boot/boot.prev.release`.
 - BusyBox `httpd` serves `index.html` and the script `api`. Requests that change
   something need the header `X-Rescue: 1`, which other sites cannot send.
 - The hardware watchdog runs in the rescue system too.

@@ -117,6 +117,11 @@ if [ "$current" != "$want" ]; then
         echo 'The current boot.sd could not be kept as boot.prev; boot.sd is unchanged.' >&2
         exit 1
     fi
+    # Which modules boot.prev needs, for the rescue system.
+    if [ -n "$good" ]; then
+        rm -f /boot/boot.prev.release
+        [ ! -f /boot/kernel.release ] || cp /boot/kernel.release /boot/boot.prev.release
+    fi
     mv /boot/boot.new /boot/boot.sd
     # The record names what boot.sd should hold, before it is checked: a
     # damaged image never looks like one this device booted from.

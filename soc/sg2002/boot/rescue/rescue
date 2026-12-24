@@ -18,14 +18,15 @@ board() { tr -d '\000' < /sys/firmware/devicetree/base/sipeed,board-revision; }
 
 # What the page shows about the card.
 probe() {
-	system=bad settings=0
+	system=bad settings=0 previous=0
+	[ ! -s /boot/boot.prev ] || previous=1
 	if mount_root ro,norecovery; then
 		[ ! -L /realroot/sbin/init ] && [ ! -e /realroot/sbin/init ] || [ -s /boot/rescue ] || system=ok
 		[ ! -d /realroot/etc/nkos ] || settings=1
+		release=$(cat /boot/boot.prev.release 2> /dev/null)
+		[ "$previous" = 0 ] || [ -z "$release" ] || [ -d "/realroot/lib/modules/$release" ] || previous=bare
 		umount /realroot
 	fi
-	previous=0
-	[ ! -s /boot/boot.prev ] || previous=1
 	printf 'reason=%s\nboard=%s\nkernel=%s\nsystem=%s\nprevious=%s\nsettings=%s\n' \
 		"$(cat "$run/reason")" "$(board)" "$(uname -r)" "$system" "$previous" "$settings" > "$run/state.new"
 	mv "$run/state.new" "$run/state"
@@ -110,19 +111,23 @@ do_check() {
 	umount /realroot
 }
 
-# Swaps boot.sd and boot.prev. U-Boot starts boot.prev while boot.sd is missing, so a power loss is harmless.
+# Swaps two files on /boot, either of which may be missing.
+swap() {
+	rm -f /boot/boot.swap
+	[ ! -e "/boot/$1" ] || mv "/boot/$1" /boot/boot.swap || return 1
+	sync
+	[ ! -e "/boot/$2" ] || mv "/boot/$2" "/boot/$1" || return 1
+	sync
+	[ ! -e /boot/boot.swap ] || mv /boot/boot.swap "/boot/$2"
+}
+
+# U-Boot starts boot.prev while boot.sd is missing, so a power loss is harmless.
 do_previous() {
 	[ -s /boot/boot.prev ] || { echo 'There is no previous kernel.'; return 1; }
 	boot_rw || return 1
-	rm -f /boot/boot.arm /boot/boot.swap /boot/boot.swap.sha256
-	result=0
-	for suffix in '' .sha256; do
-		[ ! -e "/boot/boot.sd$suffix" ] || mv "/boot/boot.sd$suffix" "/boot/boot.swap$suffix" || result=1
-		sync
-		[ ! -e "/boot/boot.prev$suffix" ] || mv "/boot/boot.prev$suffix" "/boot/boot.sd$suffix" || result=1
-		sync
-		[ ! -e "/boot/boot.swap$suffix" ] || mv "/boot/boot.swap$suffix" "/boot/boot.prev$suffix" || result=1
-	done
+	rm -f /boot/boot.arm
+	swap boot.sd boot.prev && swap boot.sd.sha256 boot.prev.sha256 && swap kernel.release boot.prev.release
+	result=$?
 	boot_ro
 	return "$result"
 }
@@ -145,6 +150,17 @@ do_reset() {
 # not complete never mounts, and /boot/rescue keeps a new one from starting
 # before it is ready.
 do_reinstall() {
+	# The owner may have switched bootloader updates off (docs/BOOT.md). The new root keeps that. nanokvm-boot-ok
+	# and write_root note it on /boot for a root that cannot be read any more.
+	rm -f "$run/keep-bootloader"
+	if mount_root ro,norecovery; then
+		for dir in kvm nkos; do
+			[ ! -e "/realroot/etc/$dir/bootloader-update.disabled" ] || : > "$run/keep-bootloader"
+		done
+		umount /realroot
+	elif grep -qx bootloader=keep /boot/rescue.net 2> /dev/null; then
+		: > "$run/keep-bootloader"
+	fi
 	[ "$(cat "/sys/class/block/${root#/dev/}/size")" -ge 1572864 ] || { echo 'The system partition is too small.'; return 1; }
 	rm -f "$run/unzip"
 	{ unzip -p -; echo "$?" > "$run/unzip"; } | write_root || { cat > /dev/null; return 1; }
@@ -156,6 +172,10 @@ do_reinstall() {
 	if [ -b "${disk}p3" ]; then
 		rm -f /realroot/etc/nanokvm-firstboot-storage && sync || { umount /realroot; return 1; }
 	fi
+	if [ -e "$run/keep-bootloader" ]; then
+		optout=$(sed -n 's/^optout=//p' /realroot/usr/libexec/nanokvm/activate-bootloader)
+		[ -n "$optout" ] && mkdir -p "/realroot${optout%/*}" && : > "/realroot$optout" || { umount /realroot; return 1; }
+	fi
 	boot_rw && mount -o bind /boot /realroot/boot && mount -t proc proc /realroot/proc &&
 		mount -t sysfs sysfs /realroot/sys && mount -t devtmpfs devtmpfs /realroot/dev &&
 		mount -t tmpfs tmpfs /realroot/run
@@ -164,6 +184,11 @@ do_reinstall() {
 	if [ "$result" = 0 ] && [ "$(board)" != detect ]; then
 		chroot /realroot /usr/libexec/nanokvm/activate-bootloader && chroot /realroot /usr/libexec/nanokvm/activate-kernel
 		result=$?
+	fi
+	# Which image the device was installed from.
+	if [ "$result" = 0 ]; then
+		rm -f /boot/image.json /boot/ver
+		for file in /realroot/usr/share/nanokvm/image/*; do [ ! -f "$file" ] || cp "$file" /boot/ || result=1; done
 	fi
 	for dir in run dev sys proc boot; do umount "/realroot/$dir"; done
 	umount /realroot || result=1
@@ -183,7 +208,8 @@ write_root() {
 		dd bs=1M count=1 iflag=fullblock of="$run/first" || return 1
 	dd if="$run/first" bs=4 skip=256 count=1 of="$run/magic"
 	printf '\020\040\365\362' | cmp - "$run/magic" || { echo 'The image has no system partition.'; return 1; }
-	boot_rw && echo reinstall > /boot/rescue && boot_ro && [ -s /boot/rescue ] || return 1
+	boot_rw && echo reinstall > /boot/rescue &&
+		{ [ ! -e "$run/keep-bootloader" ] || echo bootloader=keep >> /boot/rescue.net; } && boot_ro && [ -s /boot/rescue ] || return 1
 	dd if=/dev/zero of="$root" bs=1M count=1 conv=notrunc,fsync || return 1
 	dd bs=1M seek=1 iflag=fullblock of="$root" conv=notrunc,fsync 2> "$run/dd" || { cat "$run/dd"; return 1; }
 	grep -q '^767+0 records out' "$run/dd" || { echo 'The image is incomplete.'; return 1; }

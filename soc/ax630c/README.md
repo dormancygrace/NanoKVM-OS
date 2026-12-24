@@ -4,7 +4,7 @@ The Sipeed NanoKVM Pro is built on the Axera AX630C (two Cortex-A53 cores,
 1 GiB DDR, 32 GB eMMC). This directory holds the mainline kernel for it, a
 mainline U-Boot that replaces the stock one, and the tools to boot both from
 the stock loader chain. It supports HDMI capture and hardware JPEG, H.264 and H.265 encoding. The kernel
-carries a bring-up initramfs, which can switch to an Alpine root file system
+starts with a bring-up initramfs, which can switch to an Alpine root file system
 image kept on the stock root partition. The boot chain below U-Boot builds
 from Sipeed's SDK, and a full eMMC image replaces the stock system.
 
@@ -20,7 +20,9 @@ from Sipeed's SDK, and a full eMMC image replaces the stock system.
 | `sources.lock` | The Arm GNU toolchain and the pinned paths of Sipeed's AX620E SDK |
 | `tools/axpack.py` | Packs a file into a GZIPD payload, signs it into an Axera boot image, and signs the first-stage loader and the download agents |
 | `tools/axp.py` | Packs and checks the AXDL bundle (`.axp`) |
-| `build-kernel.sh` | Builds the kernel, the dtb and both boot images |
+| `build-kernel.sh`, `kernel-make.sh` | Builds the kernel, its modules and the dtb |
+| `build-modules.sh` | Builds the Wi-Fi driver and adds its firmware |
+| `build-fit.sh`, `boot.its` | Packs the kernel with the initramfs, and the dtb, into the images of their partitions |
 | `build-uboot.sh` | Builds U-Boot and its `uboot` partition image |
 | `build-packages.sh` | Builds the APK packages, which also [update](update.md) an installed system |
 | `build-rootfs.sh` | Builds the root file system image from them |
@@ -198,7 +200,7 @@ device controller and gadget, ext4. The rest is set as modules for the
 root file system (the HDMI receiver's management driver
 `CONFIG_LT6911_MANAGE`, video capture and encoder, the panel, the Wi-Fi and
 Bluetooth stacks, netfilter, WireGuard and others). `build-kernel.sh` builds
-them into `OUT/modules`. `build-packages.sh` includes them in the kernel package.
+them, `build-modules.sh` adds the Wi-Fi driver and makes the ID of the set (see [update.md](update.md)), and `build-packages.sh` includes them in the kernel package.
 
 The kernel targets the Cortex-A53 r0p4. With 4 KiB pages, 39-bit virtual
 addresses use three page-table levels. The kernel retains the workaround for
@@ -260,7 +262,7 @@ I also build receive packet steering for the two cores. The queue
 masks stay at zero unless configured through `rx-*/rps_cpus`.
 
 The board's SDIO Wi-Fi is an AIC8801, the chip of the SG2002 boards.
-`build-kernel.sh` builds the SG2002 system's driver for it: the pinned
+`build-modules.sh` builds the SG2002 system's driver for it: the pinned
 radxa-pkg/aic8800 source with `parts/aic8800/*.patch`, the same
 options, against this kernel. It adds the chip's firmware from the same
 source (in `aic8800_sdio/aic8800_and_aic8800D80`, where the driver looks for
@@ -292,8 +294,11 @@ anywhere is reset at the latest about a minute after that.
 The stock chain is SPL, TF-A and U-Boot 2020.04 on two slots (A and B). For
 each slot U-Boot reads the kernel and the dtb raw from their partitions
 (`kernel`/`kernel_b`, `dtb`/`dtb_b`), decompresses them with the GZIPD
-hardware block and boots the Image. A partition holds an image in Axera's
-format:
+hardware block and boots the Image. Our U-Boot and kernel partition differ in one
+point: the partition holds a FIT with the Image and the initramfs (`boot.its`), as
+on the SG2002, so a change of the initramfs needs no new kernel. The dtb keeps its
+partition. The stock U-Boot does not start such a kernel, and our U-Boot starts no
+other. A partition holds an image in Axera's format:
 
 - a 1 KiB header: a word sum over words 2..253 at offset 0, the magic
   0x55543322, the capability word 0x54FAFE, the payload size, a word sum of
@@ -334,10 +339,10 @@ compare the output and the status (see U-Boot below).
 The stock system arms slot B for one boot; its SPL clears the request, so
 the boot after it is slot A again. This makes slot B a safe test slot:
 
-1. Save `kernel_b` and `dtb_b` (partitions 15 and 13; check the names in
+1. Save `kernel_b`, `dtb_b` and `uboot_b` (partitions 15, 13 and 6; check the names in
    `/sys/block/mmcblk0/mmcblk0p*/uevent`).
-2. Write `kernel.img` to `kernel_b` and `dtb.img` to `dtb_b`, then read
-   them back and compare.
+2. Write `kernel.img` to `kernel_b`, `dtb.img` to `dtb_b` and `uboot.img` to
+   `uboot_b`, which starts this kernel, then read them back and compare.
 3. `devmem 0x0239002C 32 0x1FFF000` (clear the bring-up milestone bits),
    `/etc/init.d/S99checkboot systemB`, check that `devmem 0x02390024`
    reads 0x38, then `reboot` in the foreground.
@@ -961,7 +966,7 @@ slot the SPL chose, the stock 4.19 kernel as well as the mainline one.
   the WDT0, WDT2 and thermal resets as the stock U-Boot does. `bootstock`
   reads the slot's dtb and kernel (the 1 KiB header gives the payload size,
   bounded by the partition), decodes them with `axgzip`, adds 4 KiB to the
-  dtb and boots the Image with the stock command line. The environment is
+  dtb and boots the kernel with the stock command line. The environment is
   built in and never read from or written to the eMMC. Autoboot waits 1 s
   for the string `stop` on the console; `reset` follows a failed boot.
 - `0027` enables hardware decoding for the Pro. Decoding the 13.8 MiB kernel
@@ -993,6 +998,12 @@ slot the SPL chose, the stock 4.19 kernel as well as the mainline one.
   To reproduce the artwork, install librsvg (`rsvg-convert`), DejaVu
   Sans Bold and Pillow, then run `python3 display/boot-logo.py > logo.rgb565`
   from this directory and compare with `cmp logo.rgb565 display/boot-logo.rgb565`.
+
+- `0030` takes the kernel and the initramfs from the FIT in the kernel
+  partition. It decodes the partition to 0x4a000000 and starts it with
+  `bootm` and the dtb of the slot. GZIPD has checked the data, so the FIT
+  has no hashes. The patch also accepts a bare initramfs address, which
+  `tools/uart-rescue.py` uses.
 
 Repack older development images that lack the end token before switching
 to this U-Boot. GZIPD reports a size error for them even when the decoded
@@ -1035,7 +1046,7 @@ build directory outside the checkout. The local archive is
 name `5.4.0-pro-beta.3.tar` for this example.
 
 To reuse existing builds, run
-`soc/ax630c/build-slot-b.sh OUT BOOT UBOOT KERNEL ROOTFS` with the
+`soc/ax630c/build-slot-b.sh OUT BOOT UBOOT FIT ROOTFS` with the
 same signed build directories as the full image. See the [installation
 guide](slot-b.md) for requirements and rollback. The package keeps the
 factory SPL and DDR initialization. It carries a BL32 template with
@@ -1178,16 +1189,19 @@ export C906_ROOT="$WORK/c906/tool"
 export LLVM_ROOT="$WORK/compiler/LLVM-$LLVM_VERSION-Linux-X64"
 export PATH="$C906_ROOT/bin:$LLVM_ROOT/bin:$PATH"
 soc/ax630c/build-boot.sh -o BOOT
-soc/ax630c/build-kernel.sh -o KERNEL -s SYSROOT -k BOOT/sdk/tools/imgsign/private.pem
-soc/ax630c/build-uboot.sh -o UBOOT -k BOOT/sdk/tools/imgsign/private.pem
+soc/ax630c/build-kernel.sh -o OUT/kernel
+soc/ax630c/build-uboot.sh -o OUT/uboot -k BOOT/sdk/tools/imgsign/private.pem
+soc/ax630c/bringup/initramfs.sh SYSROOT OUT/initramfs
+soc/ax630c/build-modules.sh OUT
+soc/ax630c/build-fit.sh OUT BOOT/sdk/tools/imgsign/private.pem
 soc/ax630c/build-fdl.sh -o FDL
-soc/ax630c/build-image.sh -o IMAGE -b BOOT -u UBOOT -k KERNEL -r ROOTFS -f FDL
+soc/ax630c/build-image.sh -o IMAGE -b BOOT -u OUT/uboot -k OUT/fit -r ROOTFS -f FDL
 ```
 
 `build-boot.sh` fetches its inputs into `BOOT/downloads` and checks each
 path of the SDK by its Git object id; the SDK's key is then at
 `BOOT/sdk/tools/imgsign/private.pem`. `build-image.sh` takes the outputs of
-the other scripts (`build-kernel.sh` and `build-uboot.sh` with the key) and
+the other scripts and
 writes `nanokvm-pro-emmc.img.xz`. `build-fdl.sh` and `-f FDL` are optional:
 with them it also writes `nanokvm-pro.axp`. `build-fdl.sh` fetches the SDK's
 U-Boot tree (about 150 MB) and needs `bison` and `flex` besides
@@ -1199,9 +1213,8 @@ Install `binutils-aarch64-linux-gnu` on Debian or Ubuntu. U-Boot uses
 the external AArch64 assembler even when compiled with Clang.
 
 nanokvm-llvm and dtc come from PATH. OUT must be new, empty or an earlier output
-of the script: it deletes and rebuilds the kernel tree, the build and the
-initramfs below OUT, and refuses an OUT that overlaps SYSROOT, the key or the
-repository. `OUT/SHA256SUMS` lists the files of this run. The key must be
+of the script: it deletes and rebuilds the kernel tree and the build below OUT,
+and refuses an OUT that overlaps the repository. `OUT/SHA256SUMS` lists the files of this run. The key must be
 RSA-2048 with exponent 65537, as the image header describes it. The dtb is
 written 8-byte aligned (`dtc -a 8`), so the GZIPD output of `dtb.gz` is
 byte-identical to it and `sha256sum` compares them directly;

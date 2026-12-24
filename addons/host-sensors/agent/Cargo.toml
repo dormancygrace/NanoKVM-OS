@@ -15,19 +15,19 @@ too_many_lines = "warn"
 [dependencies]
 # Keep the registry dependency resolvable for Dependabot. prepare.sh uses
 # Cargo's path override for this exact version with our Linux and WinUSB fixes.
-nusb = "=0.2.7"
+nusb = "=0.2.9"
 arboard = { version = "3", default-features = false, features = ["wayland-data-control"] }
 serde_json = "1"
 serde = { version = "1", features = ["derive"] }
 ctrlc = { version = "3", features = ["termination"] }
-dirs = "6"
+dirs = "7"
 # Shells for the terminal: openpty on Linux, ConPTY on Windows.
 portable-pty = "0.9.0"
 # The KVM's identity: session.ready carries an Ed25519 signature, and the
 # user approves the key's SHA-256 fingerprint.
-ed25519-dalek = "2"
-sha2 = "0.10"
-getrandom = { version = "0.3", features = ["std"] }
+ed25519-dalek = "3"
+sha2 = "0.11"
+getrandom = { version = "0.4", features = ["std"] }
 
 [target.'cfg(windows)'.dependencies]
 winapi = { version = "0.3", features = ["accctrl", "aclapi", "errhandlingapi", "fileapi", "handleapi", "jobapi2", "libloaderapi", "namedpipeapi", "processenv", "processthreadsapi", "sddl", "securitybaseapi", "synchapi", "winbase", "winerror", "winuser"] }
@@ -38,7 +38,7 @@ libc = "0.2"
 # The clipboard's concealed-content check lists the offered types, which
 # arboard does not expose. arboard uses the same crates.
 [target.'cfg(target_os = "linux")'.dependencies]
-x11rb = "0.13"
+x11rb = "0.14"
 wl-clipboard-rs = "0.9"
 wayland-client = "0.31"
 

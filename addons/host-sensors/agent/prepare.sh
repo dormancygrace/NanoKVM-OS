@@ -3,8 +3,8 @@
 # dependency tools can read a clean checkout without first running this script.
 set -eu
 cd "$(dirname "$0")"
-version=0.2.7
-sha256=18ef13beb3b3a8fc16fd7aea912ebd3d45dde00a9a5b968d0742297468065845
+version=0.2.9
+sha256=1de8b6d15f559f50760dad6c1b56fde4041f99dc96a08e55c2b41f44c7417ad9
 tr -d '\r' < Cargo.toml | grep -Fxq "nusb = \"=$version\"" || {
 	echo "Check the USB patches and update the nusb pin in prepare.sh" >&2
 	exit 1

@@ -9,6 +9,7 @@ import {
 import { StyleProvider } from '@ant-design/cssinjs';
 import { theme as antdTheme, ConfigProvider } from 'antd';
 import { useAtomValue } from 'jotai';
+import { useTranslation } from 'react-i18next';
 
 import { antdTokenOverrides, appliedThemeTokens, subscribeThemeTokens } from '@/lib/theme-tokens';
 import { applyTheme } from '@/lib/theme.ts';
@@ -24,6 +25,8 @@ import { themeAtom } from '@/jotai/settings.ts';
 // The page behind a dialog is dimmed, never blurred: a blur costs the
 // browser most where the video is.
 const overlay = { mask: { blur: false } };
+// Ant Design writes the buttons of a question itself, in English.
+const okText = 'OK';
 
 export const AppTheme = ({ children }: PropsWithChildren) => {
   const branding = useAtomValue(brandingAtom);
@@ -54,6 +57,17 @@ export const AppTheme = ({ children }: PropsWithChildren) => {
     };
   }, [colorPrimary, theme, tokens]);
 
+  const { t, i18n } = useTranslation();
+  const cancelText = t('auth.cancel');
+  const locale = useMemo(
+    () => ({
+      locale: i18n.language,
+      Modal: { okText, cancelText, justOkText: okText },
+      Popconfirm: { okText, cancelText }
+    }),
+    [cancelText, i18n.language]
+  );
+
   // The Tailwind colours follow the attribute on the root element.
   useLayoutEffect(() => applyTheme(theme), [theme]);
 
@@ -69,16 +83,16 @@ export const AppTheme = ({ children }: PropsWithChildren) => {
     ConfigProvider.config({
       holderRender: (node: ReactNode) => (
         <StyleProvider layer>
-          <ConfigProvider theme={themeConfig} modal={overlay} drawer={overlay}>
+          <ConfigProvider theme={themeConfig} locale={locale} modal={overlay} drawer={overlay}>
             {node}
           </ConfigProvider>
         </StyleProvider>
       )
     });
-  }, [themeConfig]);
+  }, [themeConfig, locale]);
 
   return (
-    <ConfigProvider theme={themeConfig} modal={overlay} drawer={overlay}>
+    <ConfigProvider theme={themeConfig} locale={locale} modal={overlay} drawer={overlay}>
       {children}
     </ConfigProvider>
   );

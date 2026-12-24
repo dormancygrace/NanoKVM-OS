@@ -57,7 +57,7 @@ def check(where, mapping, fields, optional=False):
     if not optional and (missing := [f for f in fields if f not in mapping]):
         raise Invalid(f'{where}: missing field {", ".join(missing)}')
     for field, value in mapping.items():
-        if (value == {}) if field not in ('boards', 'atx') else not isinstance(value, dict):
+        if not isinstance(value, dict if field in ('boards', 'atx') else str):
             raise Invalid(f'{where}: invalid value of {field}')
         if field in CHOICES and value not in CHOICES[field]:
             raise Invalid(f'{where}: {field} is {value}, not one of {", ".join(CHOICES[field])}')

@@ -10,6 +10,7 @@
 #include "common/loop.hpp"
 #include "common/process.hpp"
 #include "config/config.hpp"
+#include "device/soc.hpp"
 
 #include <glaze/glaze.hpp>
 #include <openssl/bn.h>
@@ -543,14 +544,12 @@ Outcome set_keys_only(bool enabled, std::string &error)
 		if (!enabled && !*previous) return Outcome::ok;
 		if (enabled && !has_login_key(existing)) return Outcome::last_key;
 		if (enabled) {
-#if defined(__aarch64__)
-			// Pro mounts the policy and keys from persistent state at boot.
-			// The web UI still runs if this fails, for recovery.
-			if (!process::run({"rc-service", "nkos-ssh-state", "status"}).ok()) {
+			// The web UI still runs without the persistent state, for recovery.
+			if (const auto &state = soc::chip.system.ssh_state_service;
+			    !state.empty() && !process::run({"rc-service", state.c_str(), "status"}).ok()) {
 				error = "persistent SSH state is unavailable";
 				return Outcome::failed;
 			}
-#endif
 			// Match OpenSSH StrictModes for the managed home, directory and keys.
 			struct stat home_stat{}, dir_stat{}, file_stat{};
 			if (::fstat(h, &home_stat) != 0 || ::fstat(d, &dir_stat) != 0 ||

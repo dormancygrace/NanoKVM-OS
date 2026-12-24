@@ -633,7 +633,8 @@
       "downloadPart": "MP4, part {{part}}",
       "deleteSaved": "Delete",
       "deleteSavedConfirm": "Delete this recording?"
-    }
+    },
+    "codecAsVideoHint": "This browser plays H.265 over Direct as ordinary video, which adds a little delay. H.264, or H.265 over WebRTC where the browser has it, responds faster."
   },
   "capture": {
     "downloadStatusFailed": "Could not refresh download status. Reconnecting…",

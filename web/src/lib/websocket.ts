@@ -149,14 +149,18 @@ export class WsClient {
   public close(): void {
     this.shouldReconnect = false;
     this.cleanup();
+    this.detachSocket();
+    this.updateConnectionStatus('idle');
+  }
 
+  private detachSocket(): void {
+    // A late close from this socket is ignored. Drop its control and held
+    // keys now, before the replacement can receive its own grant.
     const previous = this.instance;
     this.instance = null;
     previous?.close();
     this.inputReports.clear();
-    // The server drops ownership with the socket; do not keep claiming it.
     this.setControlEnabled(false);
-    this.updateConnectionStatus('idle');
   }
 
   public on(type: string, handler: MessageHandler): () => void {
@@ -258,9 +262,7 @@ export class WsClient {
   private createConnection(): void {
     this.cleanup();
 
-    const previous = this.instance;
-    this.instance = null;
-    previous?.close();
+    this.detachSocket();
     const url = new URL(this.options.url, window.location.href);
     url.searchParams.set('page', this.page);
     const socket = new WebSocket(url.href);
@@ -367,11 +369,8 @@ export class WsClient {
       if (this.heartbeatAcknowledged && ++this.missedHeartbeats >= 3) {
         this.updateConnectionStatus('reconnecting');
         this.recovery.lost(now);
-        const previous = this.instance;
-        this.instance = null;
-        previous?.close();
         this.stopHeartbeat();
-        this.inputReports.clear();
+        this.detachSocket();
         this.scheduleReconnect();
         return;
       }

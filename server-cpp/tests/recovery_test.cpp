@@ -3,12 +3,29 @@
 #include "common/fs.hpp"
 #include "recovery/recovery.hpp"
 
+#include <cerrno>
 #include <filesystem>
 #include <fstream>
+#include <sys/syscall.h>
 #include <unistd.h>
 
 using namespace nkos::recovery;
 namespace stdfs = std::filesystem;
+
+// A directory whose next syncs fail, and how many of them.
+static std::string unsynced;
+static int sync_errors;
+
+extern "C" int fsync(int fd)
+{
+	std::error_code ec;
+	if (sync_errors > 0 && stdfs::read_symlink("/proc/self/fd/" + std::to_string(fd), ec) == unsynced) {
+		sync_errors--;
+		errno = EIO;
+		return -1;
+	}
+	return static_cast<int>(::syscall(SYS_fsync, fd));
+}
 
 namespace {
 
@@ -209,6 +226,84 @@ void test_reset()
 	CHECK(!stdfs::exists(root + "/var/lib/nanokvm-recovery/push"));
 }
 
+// The disk fails while a restore takes the place of the settings, or while it writes them elsewhere.
+void test_disk_errors()
+{
+	const Engine e = device(root);
+	const auto nothing = [](const auto &) { return Error(); };
+	const auto kept = [](const char *address) {
+		return get("etc/nkos/web-title") == "Current\n" && get("boot/eth.nodhcp") == address && get("etc/nkos/system/boot/eth.nodhcp") == address;
+	};
+	const std::string now = "192.0.2.20/24\n", etc = stdfs::canonical(root + "/etc"), boot = stdfs::canonical(root + "/boot");
+	Error error;
+	const auto backup = e.snapshot(error);
+	CHECK(backup.has_value(), error);
+	if (!backup) return;
+	put("etc/nkos/web-title", "Current\n");
+	put("boot/eth.nodhcp", now);
+	put("boot/hostname", "desk\n");
+	Plan plan;
+	Preview preview;
+	const auto stage = [&] {
+		CHECK(e.sync().empty() && e.prepare(&*backup, {"restore", "device"}, plan, preview, error) && e.stage(plan).empty(), error);
+	};
+
+	// One error, after both renames and at another place.
+	for (const auto &place : {etc, boot}) {
+		stage();
+		unsynced = place, sync_errors = 1;
+		error = e.resume(nothing);
+		CHECK(error.empty() && sync_errors == 0, error);
+		CHECK(e.status().state == "failed" && e.status().message.starts_with("Settings restored") && kept(now.c_str()), place);
+		CHECK(!stdfs::exists(root + "/etc/nkos.old") && !stdfs::exists(root + "/etc/nkos.next"));
+		CHECK(!stdfs::exists(root + "/var/lib/nanokvm-recovery/push") && e.sync().empty() && kept(now.c_str()));
+	}
+
+	// The way back fails too: the plan stays, and the next boot goes on with the way back.
+	for (const auto &place : {etc, boot}) {
+		stage();
+		unsynced = place, sync_errors = 1000;
+		CHECK(!e.resume(nothing).empty() && e.pending(), place);
+		sync_errors = 0;
+		// Something still running saves the settings before the restart.
+		CHECK(e.sync().empty());
+		CHECK(e.start().empty() && e.resume(nothing).empty() && e.status().state == "failed" && !e.pending() && kept(now.c_str()), place);
+	}
+
+	// Power lost on the way back, before and after the previous directory is in place again.
+	for (const bool after : {false, true}) {
+		stage();
+		plan.started = true;
+		plan.undo = "no";
+		stdfs::remove(root + "/" + pending_path);
+		CHECK(e.stage(plan).empty());
+		stdfs::copy(root + "/etc/nkos", root + (after ? "/etc/nkos.next" : "/etc/nkos.old"), stdfs::copy_options::recursive);
+		put(after ? "etc/nkos.next/web-title" : "etc/nkos/web-title", "Rack\n");
+		if (after) put("var/lib/nanokvm-recovery/push", "");
+		put("boot/eth.nodhcp", "192.0.2.5/24\n");
+		CHECK(e.resume(nothing).empty() && e.status().state == "failed" && kept(now.c_str()));
+	}
+
+	// Only the place that failed waits for the directory; a later change of another one counts.
+	put("var/lib/nanokvm-recovery/push", "");
+	put("etc/nkos/system/boot/eth.nodhcp", "192.0.2.21/24\n");
+	unsynced = boot, sync_errors = 1;
+	CHECK(!e.sync().empty() && get("var/lib/nanokvm-recovery/push") == "boot/eth.nodhcp\n");
+	put("boot/eth.nodhcp", "192.0.2.5/24\n");
+	put("etc/hostname", "rack\n");
+	CHECK(e.sync().empty() && kept("192.0.2.21/24\n") && get("etc/nkos/system/etc/hostname") == "rack\n");
+	CHECK(!stdfs::exists(root + "/var/lib/nanokvm-recovery/push"));
+
+	// A reset stands, and the next start finishes what it could not write.
+	stage();
+	stdfs::remove(root + "/" + pending_path);
+	CHECK(e.prepare(nullptr, {"reset", "", false, true}, plan, preview, error) && e.stage(plan).empty());
+	unsynced = boot, sync_errors = 1000;
+	CHECK(e.resume(nothing).empty() && e.status().state == "failed" && get("etc/nkos/web-title") == "-");
+	sync_errors = 0;
+	CHECK(e.sync().empty() && get("boot/eth.nodhcp") == "-" && get("etc/nkos/system/boot/eth.nodhcp") == "-");
+}
+
 } // namespace
 
 int main(int, char **argv)
@@ -217,5 +312,6 @@ int main(int, char **argv)
 	test_layout_and_copies();
 	test_backup_and_restore();
 	test_reset();
+	test_disk_errors();
 	return finish("recovery_test");
 }

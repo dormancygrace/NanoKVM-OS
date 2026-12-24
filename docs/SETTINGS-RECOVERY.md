@@ -151,9 +151,11 @@ APK commit hooks do not restart services while recovery is pending.
 
 The new directory is written completely beside the present one, which then becomes
 `/etc/nkos.old`; the other places follow. A power loss at any point continues at the
-next boot. If a restore cannot write one of the other places, the settings of before
-come back; optional packages already removed are **not reinstalled**. A reset stands
-and reports what it could not clean. The result is shown on the Backup & reset page.
+next boot. If the exchange fails, or a restore cannot write one of the other places,
+the settings of before come back everywhere, also after a restart, and the journal
+stays until they are confirmed there; optional packages already removed are **not
+reinstalled**. A reset stands and reports what it could not clean. The result is shown
+on the Backup & reset page.
 `/etc/nkos.old` is deleted a minute after the server started with the new settings;
 until then an emergency system can bring it back. If the way back itself fails, the
 application remains stopped rather than using partially replaced access settings.

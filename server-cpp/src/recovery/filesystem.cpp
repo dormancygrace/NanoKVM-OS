@@ -202,8 +202,8 @@ Error write(const std::string &root, const std::string &name, const File *value)
 	if (e == 0 && !S_ISREG(st.st_mode) && !(name == "etc/localtime" && S_ISLNK(st.st_mode))) return "unsafe destination: " + name;
 	if (e != 0 && e != ENOENT) return errno_text(e);
 	if (!value) {
-		if (e == ENOENT) return "";
-		if (::unlinkat(dir.fd, base.c_str(), 0) != 0) return errno_text(errno);
+		// Gone already, perhaps by an attempt that could not sync the directory.
+		if (e != ENOENT && ::unlinkat(dir.fd, base.c_str(), 0) != 0) return errno_text(errno);
 		return ::fsync(dir.fd) == 0 ? "" : errno_text(errno);
 	}
 	// A deterministic private scratch name bounds leftovers after power loss.

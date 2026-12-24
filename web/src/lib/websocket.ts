@@ -89,6 +89,12 @@ export class WsClient {
 
   private readonly eventHandlers = new Map<string, Set<MessageHandler>>();
 
+  // The same on every connection of this page. By it a new one takes the
+  // control over from one that broke before the device has noticed.
+  private readonly page = [...crypto.getRandomValues(new Uint8Array(16))]
+    .map((byte) => byte.toString(16).padStart(2, '0'))
+    .join('');
+
   constructor(options: WsClientOptions = {}) {
     this.options = { ...DEFAULT_OPTIONS, ...options };
     // A browser may cut the sockets of a background tab and tell the page
@@ -255,7 +261,7 @@ export class WsClient {
     const previous = this.instance;
     this.instance = null;
     previous?.close();
-    const socket = new WebSocket(this.options.url);
+    const socket = new WebSocket(`${this.options.url}?page=${this.page}`);
     this.instance = socket;
     this.openedAt = null;
     this.createdAt = Date.now();

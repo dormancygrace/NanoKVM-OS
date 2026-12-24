@@ -249,7 +249,12 @@ pub fn decode(message: &Message) -> io::Result<Option<ControlRecord>> {
         (CLIPBOARD_SERVICE, kind) => return clipboard_request(kind, payload),
         (TERMINAL_SERVICE, kind) => return terminal_request(kind, payload),
         (FILE_SERVICE, kind) => return Ok(file_record(kind, payload)?.map(ControlRecord::File)),
-        (AGENT_SERVICE, AGENT_REMOVE) => ControlRecord::RemoveAgent,
+        (AGENT_SERVICE, AGENT_REMOVE) => {
+            if !payload.is_empty() {
+                return Err(invalid("invalid agent.remove payload length"));
+            }
+            ControlRecord::RemoveAgent
+        }
         _ => return Ok(None),
     };
     Ok(Some(record))
@@ -647,6 +652,7 @@ mod tests {
     fn a_removal_is_asked_for_and_answered() {
         let ask = record(AGENT_SERVICE, AGENT_REMOVE, &[]).unwrap();
         assert_eq!(ask, Some(ControlRecord::RemoveAgent));
+        assert!(record(AGENT_SERVICE, AGENT_REMOVE, &[0]).is_err());
         assert_eq!(record(AGENT_SERVICE, 9, &[]).unwrap(), None);
         let declined = service_reply(&ServiceReply::Removal(RemovalStatus::Declined)).unwrap();
         assert_eq!(

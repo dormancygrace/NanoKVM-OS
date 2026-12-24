@@ -330,7 +330,7 @@ void sensors()
 	CHECK(c.give(wire) && c.report.empty());
 }
 
-// The agent removes itself only when it can and is asked to; the session's end then says that it is gone.
+// The agent removes itself only when it can and is asked to. Whatever ends the session then does not say that it is gone.
 void removal()
 {
 	const std::string info = R"({"version":"1.3.0","displays":[],"nanokvm_agent":true,"nanokvm_remove":true})";
@@ -343,7 +343,7 @@ void removal()
 	CHECK(c.give(0x4e02, 2, "\x03") && c.s->removal() == Removal::declined);
 	CHECK(c.give(0x4e02, 2, "\x07") && c.s->removal() == Removal::declined);
 	CHECK(c.s->remove_agent() && c.give(0x4e02, 2, "\x01") && c.s->removal() == Removal::started);
-	CHECK(!c.give(0, 4, std::string(1, '\0')) && c.s->removal() == Removal::removed);
+	CHECK(!c.give(0, 4, std::string(1, '\0')) && c.s->removal() == Removal::unconfirmed);
 	CHECK(!c.s->remove_agent());
 
 	// A cable that is pulled out while the computer asks removes nothing.
@@ -353,6 +353,14 @@ void removal()
 	d.s->remove_agent();
 	d.s->end("gone");
 	CHECK(d.s->removal() == Removal::asked);
+
+	// Nor does one that is pulled out right after it started.
+	Computer e;
+	e.open();
+	e.give(0, 6, info);
+	CHECK(e.s->remove_agent() && e.give(0x4e02, 2, "\x01"));
+	e.s->end("the USB link ended");
+	CHECK(e.s->removal() == Removal::unconfirmed);
 }
 
 } // namespace

@@ -165,7 +165,7 @@ All under `/api/vm/computer-agent`:
 | --- | --- |
 | `GET` | Whether the USB function is on, the fingerprint, whether the computer waits for approval, the version, whether it is NanoKVM OS Agent (`ours`), the switches, and what works now |
 | `PUT` `{"clipboard","files","terminal"}` | The switches (an administrator) |
-| `POST remove` | Asks the agent to remove itself (an administrator). `removable` of the first answer says whether it can, `removal` how far it is: `asked` (it waits for the computer's user), `started`, `declined`, `failed`, `removed` |
+| `POST remove` | Asks the agent to remove itself (an administrator). `removable` of the first answer says whether it can, `removal` how far it is: `asked` (it waits for the computer's user), `started`, `declined`, `failed`, `unconfirmed` (the connection ended after it started) |
 | `POST clipboard/read` | `{"text","truncated"}` |
 | `POST clipboard/write` `{"text"}` | Puts the text into the computer's clipboard |
 | WebSocket `files` | The page sends `{"files":[{"name","size"}]}`, then binary messages: the number of the file (32 bits, little endian) and its next bytes, never more than the `credit` messages allow. A `done` message ends each file with its status and path. |
@@ -197,7 +197,9 @@ its own removal:
 - `"nanokvm_remove": true` in `session.info` says that the agent can remove
   itself. The NanoKVM asks for it with service `0x4e02`, kind 1, without a
   payload. The agent answers with kind 2, one byte: 1 started, 2 waits for the
-  user, 3 declined, 4 failed. After 1 the session ends once it is removed.
+  user, 3 declined, 4 failed. The removal stops the agent before it is done,
+  so nothing confirms it: the page says that the agent disconnected during the
+  removal and how to check.
 
 A program that speaks the protocol without those services, such as JetKVM's own
 on a Mac, gives the clipboard, files and terminal; the page then says that the

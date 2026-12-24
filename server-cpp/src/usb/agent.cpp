@@ -195,8 +195,8 @@ struct Link : std::enable_shared_from_this<Link> {
 std::shared_ptr<Link> link;
 // The computer's user has not let this NanoKVM in: its program said so, and no session came since.
 bool approval = false;
-// The agent removed itself from the computer, and no session came since.
-bool removed = false;
+// The last session ended while the agent removed itself, and none came since.
+bool removal_unconfirmed = false;
 std::string last_end;
 std::string last_version;
 // The connection is in the log.
@@ -217,7 +217,7 @@ void Link::close(std::string_view why)
 	bool was_connected = session->connected();
 	session->end(std::string(why));
 	if (session->refused()) approval = true;
-	if (session->removal() == Removal::removed) removed = true;
+	if (session->removal() == Removal::unconfirmed) removal_unconfirmed = true;
 	if (was_connected) log::info("computer agent: disconnected: {}", session->reason());
 	else if (session->reason() != last_end) log::info("computer agent: no session: {}", session->reason());
 	last_end = session->reason();
@@ -278,7 +278,7 @@ void tick()
 	}
 	if (link) link->tick();
 	if (auto *s = session()) {
-		approval = removed = false;
+		approval = removal_unconfirmed = false;
 		last_end.clear();
 		if (!logged_connection && !s->version().empty()) {
 			logged_connection = true;
@@ -509,7 +509,7 @@ const char *removal_name(Removal r)
 	case Removal::asked: return "asked";
 	case Removal::declined: return "declined";
 	case Removal::failed: return "failed";
-	case Removal::removed: return "removed";
+	case Removal::unconfirmed: return "unconfirmed";
 	case Removal::none: break;
 	}
 	return "";
@@ -535,7 +535,8 @@ std::string state_json()
 	return std::format(R"({{"usb":{},"approval":{},"fingerprint":{},"version":{},"ours":{},"removable":{},"removal":"{}","settings":{{"clipboard":{},"files":{},"terminal":{}}},"status":{}}})",
 	                   in_composition(), approval, api::quote(key ? key->fingerprint() : ""),
 	                   api::quote(s ? s->version() : ""), s && s->ours(), s && s->removable(),
-	                   removal_name(s ? s->removal() : removed ? Removal::removed : Removal::none), settings.clipboard, settings.files, settings.terminal, status_json());
+	                   removal_name(s ? s->removal() : removal_unconfirmed ? Removal::unconfirmed : Removal::none),
+	                   settings.clipboard, settings.files, settings.terminal, status_json());
 }
 
 void change_settings(http::Request &req, http::Response &res)

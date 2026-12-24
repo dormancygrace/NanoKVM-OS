@@ -5,11 +5,11 @@
 #
 #   soc/ax630c/build-rootfs.sh -o OUT -p PACKAGES
 #
-# OUT receives rootfs.img (ext4) and rootfs.img.gz, the lists of the installed
-# packages and their licenses, and the package state. PACKAGES is the output
-# directory of build-packages.sh.
+# OUT receives rootfs.img (F2FS) and rootfs.img.gz, the lists of the installed
+# packages, their licenses and all files, the first /etc/shadow, and the package
+# state. PACKAGES is the output directory of build-packages.sh.
 # Needs qemu-aarch64 (package qemu-user), newuidmap and newgidmap (package
-# uidmap) with subordinate IDs for the build user, mke2fs and Linux 6.7 or
+# uidmap) with subordinate IDs for the build user, f2fs-tools and Linux 6.7 or
 # newer for a binfmt_misc of the user namespace (platform/README.md).
 set -eo pipefail
 
@@ -45,7 +45,7 @@ register_qemu
 # A staging tree of this build alone, removed on exit.
 r=$(mktemp -d "$out/tree.XXXXXX")
 trap 'rm -rf --one-file-system "$r"' EXIT
-rm -f "$out"/rootfs.img{,.gz} "$out"/installed-{packages,licenses}.txt
+rm -f "$out"/rootfs.img{,.gz} "$out"/installed-{packages,licenses}.txt "$out"/{files.sha256,shadow}
 tar --numeric-owner -xzf "$tarball" -C "$r"
 
 # The build key is trusted for this installation only: the packages get the
@@ -102,6 +102,16 @@ awk '/^P:/ { p = substr($0, 3) } /^V:/ { v = substr($0, 3) } /^L:/ { print p "="
 # What an offline update of the next release starts from (scripts/offline_delta.py).
 python3 "$repo/scripts/offline_delta.py" state "$r" > "$out/package-state"
 
-mke2fs -q -t ext4 -L nkos-root -d "$r" -E root_owner=0:0 "$out/rootfs.img" 1G
+# For check-image.sh and build-migration.sh: no tool reads a file from F2FS by
+# its path.
+(cd "$r" && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum) > "$out/files.sha256"
+install -m 0644 "$r/etc/shadow" "$out/shadow"
+
+# The size that fits the smallest system partition (nkos-data) with 512 MiB
+# left: F2FS cannot grow while it is mounted.
+truncate -s 1536M "$out/rootfs.img"
+mkfs.f2fs -q -f -l nkos-root "$out/rootfs.img"
+sload.f2fs -f "$r" -P -t / "$out/rootfs.img" > /dev/null
+fsck.f2fs -f "$out/rootfs.img" > /dev/null
 gzip -k "$out/rootfs.img"
 sha256sum "$out/rootfs.img.gz"

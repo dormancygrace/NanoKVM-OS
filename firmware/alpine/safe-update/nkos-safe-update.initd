@@ -4,7 +4,7 @@ description="NanoKVM OS update on trial: outcome of the last one"
 # After the server: neither needs to delay it.
 depend() {
 	need localmount
-	after nanokvm-storage nanokvm-app
+	after nanokvm-storage nanokvm-app nkos-server
 }
 start() {
 	[ -e /var/lib/nkos-safe-update/pending ] || [ -e /var/lib/nkos-safe-update/activate ] || return 0

@@ -7,7 +7,8 @@ Files stand in for the partitions, and the first stage's choice of a slot is
 played here. After each cut the device must start a whole set of boot images
 with the modules of its kernel, and end with one set in both slots.
 """
-from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor, wait
+import fcntl
 import hashlib
 import importlib.util
 import os
@@ -95,6 +96,7 @@ class Device:
         status = subprocess.run([*BUSYBOX, 'sh', self.t / 'script', *command], capture_output=True, env={
             'NKOS_DEV': f'{self.t}/p', 'NKOS_DIR': str(self.nkos), 'NKOS_LIB': str(HERE / 'bringup'),
             'NKOS_PAYLOAD': f'{self.t}/payload', 'NKOS_MODULES': f'{self.t}/modules', 'NKOS_RUN': f'{self.t}/run',
+            'NKOS_LOCK': f'{self.t}/run/lock',
             'CUT': str(cut)}).returncode
         return status, int((self.t / 'count').read_text())
 
@@ -180,7 +182,31 @@ def again(device):
     assert device.run('stage')[0] == 0
     device.package('old')
     assert device.run('stage')[0] == 0 and device.settle() == 'old'
+    device.reset()
+    # A kept update that was interrupted does this at any time beside "boot".
+    assert device.run('stage')[0] == 0 and device.run('boot')[0] == 0 and device.restart() == 'new'
+    assert device.run('stage')[0] == 0 and device.system('B') == 'new'
+    device.run('confirm')
+    assert device.run('boot')[0] == 0 and device.system('A') == 'new'
     assert device.run('stage')[0] == 0 and not (device.t / 'run/reboot-required').exists()
+
+
+def busy(device, healthy):
+    device.reset()
+    assert device.run('stage')[0] == 0 and device.restart() == 'new' and device.run('confirm')[0] == 0
+    if not healthy:
+        (device.t / 'healthy').unlink()
+    with ThreadPoolExecutor(1) as pool, (device.t / 'run/lock').open('w') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        boot = pool.submit(device.run, 'boot')
+        # Synchronize on the kernel's waiter for this file.
+        st = os.fstat(lock.fileno())
+        key = f' {os.major(st.st_dev):02x}:{os.minor(st.st_dev):02x}:{st.st_ino} '
+        while not boot.done() and not any('-> FLOCK' in row and key in row for row in Path('/proc/locks').read_text().splitlines()):
+            wait([boot], 0.02)
+        assert not boot.done() and device.system('A') == 'old' and not (device.t / 'reboot').exists()
+    assert boot.result()[0] == 0 and device.system('A') == ('new' if healthy else 'old')
+    assert (device.t / 'reboot').exists() != healthy
 
 
 def cut_power(name, carrier, cuts):
@@ -191,7 +217,9 @@ def cut_power(name, carrier, cuts):
 
 def main():
     with tempfile.TemporaryDirectory(prefix='nkos-slots.') as t:
-        again(Device(Path(t)))
+        again(device := Device(Path(t)))
+        for healthy in True, False:
+            busy(device, healthy)
     # A power cut before the restart: the start after it asks for another one.
     allowed = {('stage', True): {'old', 'new'}, ('finish', True): {'old', 'new'}, ('undo', True): {'old'},
                ('stage', False): {'stock'}, ('finish', False): {'stock'}}

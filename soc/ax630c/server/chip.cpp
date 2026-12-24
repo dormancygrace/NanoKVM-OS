@@ -26,7 +26,7 @@ std::string board_id()
 bool standard_root(const std::string &source, const std::string &type)
 {
 	struct stat carrier{}, partition{};
-	return source == "/dev/loop0" && type == "ext4" &&
+	return source == "/dev/loop0" && (type == "f2fs" || type == "ext4") &&
 	       text::trim_space(fs::read_file("/sys/block/loop0/loop/backing_file").value_or("")) == "/media/stock/nkos/rootfs.img" &&
 	       ::stat("/media/stock", &carrier) == 0 && ::stat("/dev/mmcblk0p17", &partition) == 0 &&
 	       S_ISBLK(partition.st_mode) && carrier.st_dev == partition.st_rdev;

@@ -27,6 +27,9 @@ base  file  /etc/init.d/nanokvm-usb-internet            0755  firmware/alpine/op
 base  file  /usr/sbin/nkos-standby                      0755  @server/nkos-standby
 base  file  /usr/sbin/nkos-usb-internet                  0755  @server/nkos-usb-internet
 base  file  /usr/sbin/nkos-torrent                       0755  @server/nkos-torrent
+# Updates on trial (docs/UPDATES.md).
+base  file  /usr/sbin/nkos-safe-update                    0755  firmware/alpine/safe-update/nkos-safe-update
+base  file  /etc/init.d/nkos-safe-update                  0755  firmware/alpine/safe-update/nkos-safe-update.initd
 # IPMI over LAN (docs/BMC.md): in no runlevel until the BMC settings switch
 # it on (server-cpp/src/bmc).
 base  file  /etc/apk/commit_hooks.d/50-nanokvm-apply      0755  firmware/alpine/compat/50-nanokvm-apply

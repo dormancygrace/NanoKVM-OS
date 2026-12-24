@@ -1,12 +1,11 @@
 #!/bin/bash
-# Compare the ext4 contents with this build without mounting the image.
+# Compare the files that build-rootfs.sh put in the image with this build.
 set -euo pipefail
-image=${1:?rootfs.img}
+files=${1:?files.sha256}
 server=${2:?server output}
-read_file() { debugfs -R "cat $1" "$image"; }
 check() {
     test -s "$server/$2"
-    read_file "$1" | cmp - "$server/$2"
+    grep -qxF "$(sha256sum < "$server/$2" | cut -d' ' -f1)  .$1" "$files" || { echo "Not of this build: $1" >&2; exit 1; }
 }
 for helper in nkos-update nkos-standby; do
     check "/usr/sbin/$helper" "server-out/$helper"

@@ -1,6 +1,7 @@
 #!/bin/bash
 # Build the package that replaces the stock system of a Pro (migration.md)
-# from a finished slot B archive (build-slot-b.sh) and its rootfs.img.
+# from a finished slot B archive (build-slot-b.sh) and its rootfs.img, with the
+# shadow file beside it (build-rootfs.sh).
 # Usage: build-migration.sh OUT SLOT_B_TAR ROOTFS_IMG VERSION
 #
 # The stock web interface takes nanokvm_pro_VERSION.tar.gz as a manual
@@ -9,7 +10,7 @@
 # there, before dpkg replaces a file of the stock system. The other two are
 # never reached; dpkg refuses them.
 set -euo pipefail
-[[ $# == 4 ]] || { head -n4 "$0" >&2; exit 2; }
+[[ $# == 4 ]] || { head -n5 "$0" >&2; exit 2; }
 here=$(cd "$(dirname "$0")" && pwd)
 version=${4#v}
 [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+(-beta(\.[1-9][0-9]*)?)?$ ]] || { echo "Invalid version $4" >&2; exit 2; }
@@ -30,7 +31,7 @@ slot=$stage/nanokvm-pro-slot-b
 (cd "$slot" && sha256sum -c --quiet --strict SHA256SUMS)
 cp "$slot"/{atf,uboot,dtb,kernel}.img "$slot"/{optee.template,axpack.py,slot-optee.py,stock-emmc.sh} "$d/"
 cp "$here"/tools/migrate{.sh,-stage.py} "$d/"
-debugfs -R 'cat /etc/shadow' "$rootfs" 2> /dev/null > "$d/shadow"
+cp "${rootfs%/*}/shadow" "$d/shadow"
 grep -q '^root:' "$d/shadow"
 bash "$here/tools/carrier.sh" "$rootfs" "$stage/root.img"
 gzip -n < "$stage/root.img" > "$d/root.img.gz"

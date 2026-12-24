@@ -40,15 +40,22 @@ split() {
     resizepart /dev/mmcblk0 17 $((end - start)) && addpart /dev/mmcblk0 18 "$end" $((total - end))
 }
 
-# The images have small file systems. They grow online on the first boot: the
-# partition's, and the root in it up to 512 MiB less. No-ops after that.
+# The file system of the image is small. It grows online on the first boot. A
+# no-op after that.
 grow() {
-    local loop root="$nkos/rootfs.img"
     ebegin "Growing the system partition"
-    resize2fs /dev/mmcblk0p17 > /dev/null 2>&1 && loop=$(awk '$2 == "/" { print $1 }' /proc/mounts) &&
-        { [ "$(stat -c %s "$root")" -ge "$image" ] || truncate -s "$image" "$root"; } &&
-        losetup -c "$loop" && resize2fs "$loop" > /dev/null 2>&1
+    resize2fs /dev/mmcblk0p17 > /dev/null 2>&1 && grow_root
     eend $? "cannot grow the system partition"
+}
+
+# An ext4 root (images up to 5.4) grows too, up to 512 MiB less. F2FS cannot
+# grow online: the image has its size from the start (build-rootfs.sh).
+grow_root() {
+    local loop root="$nkos/rootfs.img"
+    loop=$(awk '$2 == "/" && $3 == "ext4" { print $1 }' /proc/mounts)
+    [ -n "$loop" ] || return 0
+    { [ "$(stat -c %s "$root")" -ge "$image" ] || truncate -s "$image" "$root"; } &&
+        losetup -c "$loop" && resize2fs "$loop" > /dev/null 2>&1
 }
 
 record() {

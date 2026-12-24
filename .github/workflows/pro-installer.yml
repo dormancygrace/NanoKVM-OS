@@ -57,7 +57,7 @@ jobs:
           for: image
           output: ${{ runner.temp }}/pro
           tools: true
-          packages: binutils-aarch64-linux-gnu python3-cryptography python3-yaml e2fsprogs bubblewrap
+          packages: binutils-aarch64-linux-gnu python3-cryptography python3-yaml e2fsprogs f2fs-tools bubblewrap
           run: |
             source firmware/alpine/release.env
             export NANOKVM_VERSION=${VERSION:-$NANOKVM_VERSION} NANOKVM_APK_VERSION=${APK_VERSION:-$NANOKVM_APK_VERSION}

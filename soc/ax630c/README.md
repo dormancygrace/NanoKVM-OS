@@ -355,7 +355,7 @@ the boot after it is slot A again. This makes slot B a safe test slot:
 
 ## Root file system
 
-`build-rootfs.sh` builds `rootfs.img`, a 1 GiB ext4 image of Alpine 3.25
+`build-rootfs.sh` builds `rootfs.img`, a 1.5 GiB F2FS image of Alpine 3.25
 for aarch64 (the minirootfs pinned in `platform/sources.lock`, with OpenRC,
 chrony, OpenSSH, iproute2 and ethtool, and NanoKVM-Server with the libraries
 it links against), and its gzip copy. It runs as
@@ -364,12 +364,14 @@ for `qemu-aarch64`, so it needs no host root. The image lives on the stock
 root partition as `/nkos/rootfs.img`; the partition table is unchanged.
 
 ```
-soc/ax630c/build-rootfs.sh -o OUT -t TOOLS -m MODULES -v SERVER
+soc/ax630c/build-rootfs.sh -o OUT -p PACKAGES
 ```
 
-TOOLS is the output of `build-tools.sh`, MODULES `OUT/modules` of `build-kernel.sh`
-and SERVER the directory with the results of the server's components (below).
-`build-release.sh` makes them all and runs this.
+PACKAGES is the output directory of `build-packages.sh`. `build-release.sh`
+makes both.
+
+The root is F2FS because an [update on trial](update.md#undo-an-update) needs
+it. Images up to 5.4 are ext4. `/init` mounts both.
 
 The empty file `/nkos/boot-once` on the stock root partition arms one boot
 of the image. The bring-up `/init` then:
@@ -906,7 +908,9 @@ images. Without one (the full image or a migration) it has a partition:
 The command line of the kernel keeps the stock table, where partition 17 runs
 to the end. `nkos-data` splits it in the running kernel on every boot, so one
 image fits every eMMC. The first boot also formats partition 18 and grows the
-system: the root file system gets the size of partition 17 less 512 MiB.
+file system of partition 17. The root file system in it has 1.5 GiB on every
+eMMC, because F2FS cannot grow while it is mounted. An ext4 root of a version
+up to 5.4 has the size of partition 17 less 512 MiB.
 
 `/nkos/data-state` on partition 17 decides about the format. A new image says
 `new` there: the first boot formats partition 18, unless it has an exFAT volume
@@ -1281,7 +1285,7 @@ to Pro or its shared inputs. It uses the same nanokvm-llvm build as the SG2002 a
 runs independently of the SG2002 kernel and its execution profile. It
 verifies the installer checksum and compares the server, web entry point,
 capture and audio components, NPU runtime, helpers, models and dictionaries
-with the files in ext4. The job summary lists the installed APK versions
+with the files that go into the image. The job summary lists the installed APK versions
 from that image. The job neither publishes an installer nor deploys it.
 
 The daily upstream check follows the versions in [sources.lock](sources.lock)

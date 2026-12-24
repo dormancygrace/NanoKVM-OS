@@ -14,7 +14,7 @@ Download **`5.4.0-pro-beta.3.tar`** and **`SHA256SUMS.v5.4.0`** from [NanoKVM OS
 
 For a local build, use `sha256sum -c nanokvm-pro-slot-b.tar.sha256` and extract `nanokvm-pro-slot-b.tar` instead. Both archives extract to the same directory.
 
-The archive checksum detects corruption. Authenticate the release separately before running any code as root. Put the archive and checksum in a private directory on the factory filesystem, outside /nkos. With at least 1.25 GiB free after extraction, run as root on the Pro.
+The archive checksum detects corruption. Authenticate the release separately before running any code as root. Put the archive and checksum in a private directory on the factory filesystem, outside /nkos. With at least 1.75 GiB free after extraction, run as root on the Pro.
 
 ```sh
 archive=5.4.0-pro-beta.3.tar

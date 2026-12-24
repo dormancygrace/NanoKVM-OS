@@ -181,8 +181,11 @@ do_reinstall() {
 		rm -f /realroot/etc/nanokvm-firstboot-storage && sync || { umount /realroot; return 1; }
 	fi
 	if [ -e "$run/keep-bootloader" ]; then
-		optout=$(sed -n 's/^optout=//p' /realroot/usr/libexec/nanokvm/activate-bootloader)
-		[ -n "$optout" ] && mkdir -p "/realroot${optout%/*}" && : > "/realroot$optout" || { umount /realroot; return 1; }
+		# Images before the settings directory have only its former name.
+		dir=/realroot/etc/nkos
+		[ -d "$dir" ] || dir=/realroot/etc/kvm
+		grep -q bootloader-update.disabled /realroot/usr/libexec/nanokvm/activate-bootloader &&
+			mkdir -p "$dir" && : > "$dir/bootloader-update.disabled" || { umount /realroot; return 1; }
 	fi
 	boot_rw && mount -o bind /boot /realroot/boot && mount -t proc proc /realroot/proc &&
 		mount -t sysfs sysfs /realroot/sys && mount -t devtmpfs devtmpfs /realroot/dev &&

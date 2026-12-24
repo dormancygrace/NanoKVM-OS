@@ -22,6 +22,7 @@ unsigned char*HMAC(const EVP_MD*,const void*,int,const unsigned char*,size_t,uns
 const EVP_MD*EVP_get_digestbyname(const char*);int RAND_bytes(unsigned char*,int);
 // the block functions of libcrypto: states and whole blocks, as the device takes them
 typedef struct{unsigned h[5],nl,nh;unsigned char d[64];unsigned n;}SHA;typedef struct{unsigned h[8],nl,nh;unsigned char d[64];unsigned n,l;}SHA2;
+typedef struct{unsigned k[60];int r;}AESK;int AES_set_encrypt_key(const unsigned char*,int,AESK*);void AES_encrypt(const unsigned char*,unsigned char*,const AESK*);int SHA1_Final(unsigned char*,SHA*);
 int SHA1_Init(SHA*);int SHA1_Update(SHA*,const void*,size_t);int SHA256_Init(SHA2*);int SHA256_Update(SHA2*,const void*,size_t);
 typedef uint8_t u8;static int fd,bad,all;
 static u8 a[1<<20]__attribute__((aligned(64))),b[1<<20]__attribute__((aligned(64))),w[1<<20]__attribute__((aligned(64)));
@@ -61,7 +62,8 @@ static void correct(void){u8 k[32],iv[16],st[32],zero[16]={0};
 static volatile unsigned long left;static volatile int stop;
 static void*idler(void*x){struct sched_param p={0};pthread_setschedparam(pthread_self(),SCHED_IDLE,&p);while(!stop)left++;return x;}
 struct job{const char*name;int alg,mode,kl;};static u8 K[32]={1,2,3},V[16]={9,0,0,0,0,0,0,0,0,0,0,0,0,0,0,2},H[16];
-static int one(const struct job*j,int hw,int n){static u8 st[32],xi[16];u8 ctr[16];int l;unsigned u;
+static int small(const struct job*,int,int);
+static int one(const struct job*j,int hw,int n){if(j->alg>12)return small(j,hw,n);static u8 st[32],xi[16];u8 ctr[16];int l;unsigned u;
   if(j->alg==1)return hw?run(1,j->mode,j->kl,K,V,1,a,b,n,0):(soft(j->mode,j->kl,K,V,1,a,b,n),0);
   if(j->alg==5||j->alg==6){if(hw)return run(j->alg,0,0,0,0,0,a,0,n,st);if(j->alg==5){static SHA s;SHA1_Update(&s,a,n);}else{static SHA2 s;SHA256_Update(&s,a,n);}return 0;}
   if(j->alg==10){memcpy(ctr,V,16);if(hw)return gcm(j->kl,K,H,xi,ctr,1,a,b,n);static EVP_CIPHER_CTX*x;if(!x)x=EVP_CIPHER_CTX_new();EVP_CipherInit_ex(x,ciph(3,j->kl),0,K,V,1);EVP_CipherUpdate(x,b,&l,a,n);EVP_CipherFinal_ex(x,b+n,&l);return 0;}
@@ -69,6 +71,14 @@ static int one(const struct job*j,int hw,int n){static u8 st[32],xi[16];u8 ctr[1
     if(hw)return chain(K,K,n);for(int i=0;i<n;i++){soft(2,16,K,V,1,a+2048*i+12,a+2048*i+12,1184);HMAC(EVP_get_digestbyname("SHA1"),K,20,a+2048*i,1200,st,&u);}return 0;}
   for(int i=0;i<n;i++){rec[i]=(struct hwcrypto_gcm_batch_record){.aad_length=13,.length=1200,.data=(uintptr_t)(a+2048*i)};memcpy(rec[i].j0,V,16);rec[i].j0[15]=1;}
   if(hw)return batch(j->kl,K,H,n);static EVP_CIPHER_CTX*x;if(!x)x=EVP_CIPHER_CTX_new();for(int i=0;i<n;i++){EVP_CipherInit_ex(x,ciph(3,j->kl),0,K,V,1);EVP_CipherUpdate(x,0,&l,K,13);EVP_CipherUpdate(x,a+2048*i,&l,a+2048*i,1200);EVP_CipherFinal_ex(x,b,&l);}return 0;}
+// packets and records of j->kl bytes as the server makes them: srtp_frame.cpp software(), dtls_seal.cpp
+static int small(const struct job*j,int hw,int n){int len=j->kl;static AESK k;static SHA in;int l;if(!k.r){AES_set_encrypt_key(K,128,&k);SHA1_Init(&in);SHA1_Update(&in,a+900000,64);}
+  if(j->alg==13){int t=(len+4+9+63)&~63;for(int i=0;i<n;i++){pk[i]=(struct hwcrypto_ctr_sha1_packet){.data=(uintptr_t)(a+2048*i),.length=t,.crypt_offset=12,.crypt_length=(len-12)&~15};memcpy(pk[i].iv,V,16);}
+    if(hw){int e=chain(K,K,n);for(int i=0;i<n;i++){SHA c=in;SHA1_Update(&c,pk[i].state,64);}return e;}
+    for(int i=0;i<n;i++){u8 c[16],s[16],d[20];memcpy(c,V,16);u8*p=a+2048*i+12;for(int o=0;o<len-12;o+=16){AES_encrypt(c,s,&k);for(int q=0;q<16&&o+q<len-12;q++)p[o+q]^=s[q];for(int q=15;q>=0&&++c[q]==0;q--);}
+      SHA h=in;SHA1_Update(&h,a+2048*i,len);SHA1_Update(&h,V,4);SHA1_Final(d,&h);h=in;SHA1_Update(&h,pk[i].state,64);}return 0;}
+  for(int i=0;i<n;i++){rec[i]=(struct hwcrypto_gcm_batch_record){.aad_length=13,.length=len,.data=(uintptr_t)(a+2048*i)};memcpy(rec[i].j0,V,16);rec[i].j0[15]=1;}
+  if(hw)return batch(16,K,H,n);for(int i=0;i<n;i++){EVP_CIPHER_CTX*x=EVP_CIPHER_CTX_new();EVP_CipherInit_ex(x,ciph(3,16),0,K,V,1);EVP_CipherUpdate(x,0,&l,K,13);EVP_CipherUpdate(x,a+2048*i,&l,a+2048*i,len);EVP_CipherFinal_ex(x,b,&l);EVP_CIPHER_CTX_ctrl(x,16,16,b);EVP_CIPHER_CTX_free(x);}return 0;}
 static double free1;// idle thread's counts per us on an empty CPU
 static void measure(const struct job*j,int hw,int n,double*us,double*cpu){one(j,hw,n);unsigned long l0=left;double t=now(),e;int c=0;do{if(one(j,hw,n)){*us=*cpu=-1;return;}c++;}while((e=now())-t<120000);*us=(e-t)/c;*cpu=*us-(left-l0)/free1/c;}
 static void spin(int v){FILE*f=fopen("/sys/module/axera_eip130_user/parameters/spin_ns","w");if(f){fprintf(f,"%d",v);fclose(f);}}
@@ -76,6 +86,9 @@ int main(int c,char**v){fd=open("/dev/nanokvm-hwcrypto",O_RDWR|O_CLOEXEC);if(fd<
   if(c>1&&!strcmp(v[1],"check")){correct();struct hwcrypto_info i;ioctl(fd,HWCRYPTO_INFO,&i);printf("poisoned %u\n",i.poisoned);return bad>0;}
   cpu_set_t s;CPU_ZERO(&s);CPU_SET(0,&s);sched_setaffinity(0,sizeof s,&s);u8 z[16]={0};soft(0,16,K,0,1,z,H,16);memset(a,7,sizeof a);
   pthread_t t;pthread_create(&t,0,idler,0);usleep(200000);unsigned long l0=left;double t0=now();usleep(400000);free1=(left-l0)/(now()-t0);
+  if(c>1&&!strcmp(v[1],"small")){printf("bytes x count, us per request: software | loop | sleeping, whole / CPU\n");static const int L[]={96,160,224,320,480,640,960,1216},N[]={1,2,4,16};
+    for(int g=13;g<15;g++)for(int q=0;q<4;q++)for(int i=0;i<8;i++){struct job j={g==13?"packet":"record",g,0,L[i]};double x[6];measure(&j,0,N[q],x,x+1);spin(100000000);measure(&j,1,N[q],x+2,x+3);spin(0);measure(&j,1,N[q],x+4,x+5);printf("%s %5d x%2d %8.1f /%8.1f | %8.1f /%8.1f | %8.1f /%8.1f\n",j.name,L[i],N[q],x[0],x[1],x[2],x[3],x[4],x[5]);}
+    spin(15000);stop=1;pthread_join(t,0);return 0;}
   static const struct job jobs[]={{"aes128-ctr",1,2,16},{"aes256-ctr",1,2,32},{"aes128-cbc",1,1,16},{"sha1",5,0,0},{"sha256",6,0,0},{"aes128-gcm",10,0,16},{"aes256-gcm",10,0,32},{"packets",11,0,16},{"records",12,0,16}};
   static const int sz[]={64,256,512,1024,2048,4096,8192,16384,65536},cn[]={1,2,4,8,16,32,64};
   printf("us per request: whole time / CPU time. software | device, waiting in a loop | device, sleeping\n");

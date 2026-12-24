@@ -91,6 +91,7 @@ fn host() -> libc::mach_port_t {
 }
 
 /// The ticks that a core has spent in each state since the start.
+#[cfg_attr(test, derive(Default))]
 pub struct Ticks([u32; libc::CPU_STATE_MAX as usize]);
 
 impl Ticks {

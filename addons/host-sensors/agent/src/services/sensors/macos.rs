@@ -363,7 +363,8 @@ mod tests {
     #[test]
     fn a_report_describes_this_mac() {
         let mut computer = Computer::new();
-        thread::sleep(FIRST);
+        // Measure from boot. Back-to-back samples can have identical CPU counters.
+        computer.ticks.fill_with(system::Ticks::default);
         let line = computer.report();
         println!("{line}");
         assert!(line.is_ascii() && line.ends_with("]}"));

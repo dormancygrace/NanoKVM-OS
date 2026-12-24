@@ -274,11 +274,20 @@ although it has not changed.
   agent built from ZeroTier's release archive by
   `scripts/build-zerotier-addon.py`, and released by the ZeroTier add-on
   workflow (`.github/workflows/zerotier.yml`).
+- ZeroClaw: `firmware/alpine/packages/nanokvm-zeroclaw`, built from ZeroClaw's
+  release archive by `scripts/build-zeroclaw-addon.py`, and released by the
+  ZeroClaw add-on workflow (`.github/workflows/zeroclaw.yml`).
 - TPU models and the computer sensors' agents: a recipe `addons/NAME/addon.json`
   (version, minimum OS release, metadata, the models or the .NET program,
   files, lifecycle scripts, licenses), built by `scripts/build-addon.py` and
   released by the add-on release workflow (`.github/workflows/addon.yml`;
   Actions → Add-on release → Run workflow).
+
+ZeroTier and ZeroClaw are built for every chip in `CHIPS`
+(`scripts/addon_llvm.py`), all under one version, and each chip's package goes
+to the add-on repository of that chip. `soc/<chip>/addon_tools.py` has the
+compiler and its flags. The RustDesk add-on and the TPU models are the
+SG2002's: the Pro has RustDesk and its models in the OS packages.
 
 A package in `RETIRED` (`scripts/addon_packages.py`) is no longer built: an
 OS package carries its files, replaces it and provides its name at its own

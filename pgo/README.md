@@ -12,6 +12,9 @@ the same weighting, the same record of how a profile was made, and the same chec
 | `zeroclaw` | LLVM (text) | `firmware/alpine/packages/nanokvm-zeroclaw/zeroclaw.proftext.xz` | `.../nanokvm-zeroclaw/manifest.json` | the ZeroClaw add-on |
 | `zerotier` | LLVM (text) | `firmware/alpine/packages/nanokvm-zerotier/profile/zerotier.proftext.xz` | `manifest.json` next to it | the ZeroTier add-on's agent (zerotier-one) |
 
+The profiles are recorded on an SG2002 and used for it alone. The Pro's programs are built without one until there
+is a Pro to record on: a chip's `addon_tools.py` says so for the add-ons (`pgo`).
+
 `libs` (musl, OpenSSL, zlib-ng) is measured with the same scenarios but has no profile yet (below).
 
 `pgo.py show COMPONENT` lists a component's scenarios, their weights and what each needs.

@@ -64,13 +64,15 @@ On top of them:
   failed watchdog probe cannot stop the counter that resets a hung board.
 - `0023` makes the VC8000E encoder probe fail cleanly (error codes, IRQs
   freed). The encoder is a module and not in the images yet.
-- `0024`-`0027` add the public EIP-130 engine: its clock gates, a binding,
-  a driver and the node. The driver registers AES ECB/CBC/CTR at priority
-  100, below any CPU implementation, so nothing uses them unless it asks for
-  `axera-eip130-*` by name, and the engine's TRNG as the hwrng. The engine
-  costs about 9 us per request (16 bytes: 11 us, 4 KiB: 44 us). It runs
-  firmware the boot chain loads; the driver never resets the engine, since
-  a reset drops that firmware.
+- `0024`-`0027` add the public EIP-130 engine: its clocks, a binding, a
+  driver and the node. The boot chain leaves the engine's bus clock on the
+  24 MHz crystal; the node sets 312 MHz, as the vendor kernel does. The
+  driver registers AES ECB/CBC/CTR at priority 100, below any CPU
+  implementation, so nothing uses them unless it asks for `axera-eip130-*`
+  by name, and the engine's TRNG as the hwrng. An empty request takes the
+  engine 5 us (60 us at 24 MHz), AES-128-CTR of 4 KiB 30 us, without the
+  driver. It runs firmware the boot chain loads; the driver never resets the
+  engine, since a reset drops that firmware.
 - `0028` programs the watchdog hardware for the 10 s heartbeat instead of
   the whole timeout. The watchdog core pings it until the timeout runs out,
   so the board resets at the timeout, not one more timeout later.
@@ -764,7 +766,9 @@ network services beside it. OpenSSL with its command and zlib-ng are built
 here for these cores. `build-rustdesk.sh` builds RustDesk from
 `addons/rustdesk`. The agents for the managed computer come from the SG2002's
 published package. LLDP, SNMP, UPS, OpenVPN and RustDesk stay off until you
-turn them on.
+turn them on. ZeroTier and ZeroClaw are installed from Settings, as on the
+SG2002: their add-on workflows build them for these cores with
+`addon_tools.py` and `rust-flags` and publish them in `addons/ax630c`.
 
 The device's settings outlive an image install: `nkos-state`, first in the
 boot runlevel, keeps them in `/media/stock/nkos/state` (mode 0700) on the

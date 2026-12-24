@@ -21,7 +21,7 @@ serde_json = "1"
 serde = { version = "1", features = ["derive"] }
 ctrlc = { version = "3", features = ["termination"] }
 dirs = "7"
-# Shells for the terminal: openpty on Linux, ConPTY on Windows.
+# Shells for the terminal: openpty on Linux and macOS, ConPTY on Windows.
 portable-pty = "0.9.0"
 # The KVM's identity: session.ready carries an Ed25519 signature, and the
 # user approves the key's SHA-256 fingerprint.
@@ -41,6 +41,12 @@ libc = "0.2"
 x11rb = "0.14"
 wl-clipboard-rs = "0.9"
 wayland-client = "0.31"
+
+# The same check on macOS, with the crates of arboard too.
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSPasteboard"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSString"] }
 
 [profile.release]
 lto = true

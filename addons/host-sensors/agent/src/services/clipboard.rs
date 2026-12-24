@@ -351,10 +351,15 @@ fn truncate(mut text: String) -> (String, bool) {
 /// Password managers flag secrets so clipboard tools leave them alone.
 #[cfg(target_os = "macos")]
 fn concealed() -> Result<Checked, Box<dyn std::error::Error>> {
-    extern "C" {
-        fn PasteboardIsConcealed() -> std::os::raw::c_int;
-    }
-    Ok(if unsafe { PasteboardIsConcealed() != 0 } {
+    use objc2_foundation::NSString;
+    let marked = objc2::rc::autoreleasepool(|_| {
+        objc2_app_kit::NSPasteboard::generalPasteboard()
+            .types()
+            .is_some_and(|types| {
+                types.containsObject(&NSString::from_str("org.nspasteboard.ConcealedType"))
+            })
+    });
+    Ok(if marked {
         Checked::Secret
     } else {
         Checked::Clear
@@ -433,6 +438,31 @@ mod tests {
         // are never shorter than the one before.
         let waits: Vec<_> = probes.windows(2).map(|pair| pair[1] - pair[0]).collect();
         assert!(waits.windows(2).all(|pair| pair[1] >= pair[0]));
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    #[ignore = "changes the clipboard"]
+    fn a_secret_on_the_pasteboard_is_not_read() {
+        use objc2_foundation::NSString;
+        assert!(capabilities(true).read);
+        let set = ControlRecord::ClipboardSet {
+            request_id: 1,
+            text: "Привет, Mac".into(),
+        };
+        answer(&set, true);
+        let get = || match answer(&ControlRecord::ClipboardGet { request_id: 2 }, true) {
+            Some(ClipboardReply::Content { status, text, .. }) => (status, text),
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(get(), (ClipboardStatus::Ok, "Привет, Mac".to_owned()));
+        // As a password manager marks what it copies.
+        let marked = objc2_app_kit::NSPasteboard::generalPasteboard().setString_forType(
+            &NSString::from_str(""),
+            &NSString::from_str("org.nspasteboard.ConcealedType"),
+        );
+        assert!(marked);
+        assert_eq!(get(), (ClipboardStatus::Denied, String::new()));
     }
 
     #[test]

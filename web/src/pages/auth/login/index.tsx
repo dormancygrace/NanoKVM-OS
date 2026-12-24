@@ -1,11 +1,13 @@
 import { ReactElement, useEffect, useState } from 'react';
-import { Button, Form, Input } from 'antd';
+import { Button, Divider, Form, Input } from 'antd';
 import { useAtomValue } from 'jotai';
 import { KeyRoundIcon, LockIcon, UserIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 
 import * as api from '@/api/auth.ts';
+import { getSignInMethods, oidcStartPath } from '@/api/external-sign-in.ts';
+import { signInProblem } from '@/lib/sign-in-problem.ts';
 import { brandingAtom, brandingLogo } from '@/jotai/branding';
 import { themeAtom } from '@/jotai/settings.ts';
 import { Head } from '@/components/head.tsx';
@@ -33,6 +35,18 @@ export const Login = (): ReactElement => {
       .catch(() => {});
   }, [navigate]);
 
+  // The OpenID Connect provider: its button, and why a sign-in there failed.
+  const [searchParams] = useSearchParams();
+  const problem = searchParams.get('sso');
+  const [provider, setProvider] = useState('');
+  useEffect(() => {
+    getSignInMethods()
+      .then((rsp) => {
+        if (rsp.code === 0) setProvider(rsp.data?.oidc ?? '');
+      })
+      .catch(() => {});
+  }, []);
+
   useEffect(() => {
     if (msg) {
       setTimeout(() => setMsg(''), 3000);
@@ -46,6 +60,8 @@ export const Login = (): ReactElement => {
     if (code === -2) return t(secondFactor ? 'auth.totp.invalidCode' : 'auth.invalidUser');
     if (code === -5) return t('auth.locked');
     if (code === -4) return t('auth.globalLocked');
+    if (code === api.LOGIN_DIRECTORY_DOWN) return t('auth.external.directoryDown');
+    if (code === api.LOGIN_NO_ACCESS) return t('auth.external.role');
     if (code === api.TOTP_CLOCK_NOT_SET) return t('auth.totp.clockNotSet');
     return t('auth.error');
   }
@@ -184,13 +200,26 @@ export const Login = (): ReactElement => {
               />
             </Form.Item>
 
-            <div className="text-danger pb-1">{msg}</div>
+            <div role="alert" className="text-danger max-w-[300px] pb-1">
+              {msg || (problem && t(signInProblem(problem)))}
+            </div>
 
             <Form.Item>
               <Button type="primary" htmlType="submit" className="w-full" loading={isLoading}>
                 {t('auth.loginButtonText')}
               </Button>
             </Form.Item>
+
+            {provider && (
+              <>
+                <Divider plain>{t('auth.external.or')}</Divider>
+                <Form.Item>
+                  <Button className="w-full" href={oidcStartPath}>
+                    {t('auth.external.signIn', { name: provider })}
+                  </Button>
+                </Form.Item>
+              </>
+            )}
 
             <div className="flex justify-end pb-4 text-sm">
               <Tips />

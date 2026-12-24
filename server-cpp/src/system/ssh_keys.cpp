@@ -1,8 +1,8 @@
 #include "system/ssh_keys.hpp"
 #include "system/ssh_service.hpp"
 
+#include "auth/external.hpp"
 #include "auth/session.hpp"
-#include "auth/store.hpp"
 #include "common/base64.hpp"
 #include "common/gojson.hpp"
 #include "common/fs.hpp"
@@ -760,8 +760,8 @@ void add_routes(http::Router &router)
 		loop::work([id = req.id, headers = res.headers, username = req.auth->username, remote = req.peer,
 		            input = std::move(input)] {
 			std::string error;
-			auto user = auth::store().authenticate(username, input.password, error);
-			if (!error.empty() || !user || user->role != "admin") {
+			auto user = auth::external::check_password(username, input.password).user;
+			if (!user || user->role != "admin") {
 				log::info("SSH key removal denied: user=\"{}\" remote=\"{}\"", username, remote);
 				return answer(id, headers, -3, "auth.invalidCurrentPassword");
 			}
@@ -804,8 +804,8 @@ void add_routes(http::Router &router)
 		loop::work([id = req.id, headers = res.headers, username = req.auth->username, remote = req.peer,
 		            keys = keys.value_or(""), password = password.value_or("")] {
 			std::string error;
-			auto user = auth::store().authenticate(username, password, error);
-			if (!error.empty() || !user || user->role != "admin") {
+			auto user = auth::external::check_password(username, password).user;
+			if (!user || user->role != "admin") {
 				log::info("SSH key import denied: user=\"{}\" remote=\"{}\"", username, remote);
 				return answer(id, headers, -3, "auth.invalidCurrentPassword");
 			}

@@ -5,6 +5,7 @@
 #include "common/oserr.hpp"
 #include "common/process.hpp"
 #include "config/config.hpp"
+#include "device/board.hpp"
 #include "device/soc.hpp"
 #include "notify/notify.hpp"
 #include "video/screen.hpp"
@@ -789,7 +790,11 @@ void finish_start(bool hdmi_disabled, int fps)
 
 } // namespace
 
-std::string board() { return soc::monitor_board(); }
+std::string board()
+{
+	const auto *b = device::board();
+	return b ? std::string(b->monitor) : "";
+}
 std::string receiver_chip() { return soc::hdmi_receiver(); }
 
 std::string receiver_model()

@@ -9,6 +9,7 @@
 #include "common/loop.hpp"
 #include "http/router.hpp"
 #include "config/config.hpp"
+#include "device/board.hpp"
 #include "system/gpio.hpp"
 #include "system/hardware.hpp"
 
@@ -34,7 +35,11 @@ namespace {
 constexpr const char *setting_file = "/etc/nkos/atx";
 constexpr const char *leds_file = "/etc/nkos/atx-leds";
 
-bool board_default() { return hardware().board == "pcie"; }
+bool board_default()
+{
+	const auto *b = device::board();
+	return b && b->atx_by_default;
+}
 
 bool write_file(const char *path, bool on) { return config::atomic_write(path, on ? "on\n" : "off\n", 0644); }
 

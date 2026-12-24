@@ -1,7 +1,7 @@
 #include "system/panel.hpp"
 
 #include "auth/password.hpp"
-#include "device/soc.hpp"
+#include "device/board.hpp"
 #include "common/log.hpp"
 #include "common/loop.hpp"
 #include "config/config.hpp"
@@ -28,7 +28,11 @@ namespace nkos::system::panel {
 
 namespace {
 
-constexpr bool lcd = soc::chip.system.lcd_panel;
+bool lcd()
+{
+	const auto *b = device::board();
+	return b && b->lcd;
+}
 constexpr const char *socket_path = "/run/nanokvm/panel.sock";
 constexpr const char *code_file = "/etc/nkos/lcd_code";
 constexpr int wrong_codes_allowed = 3;
@@ -187,7 +191,7 @@ std::string set_code(std::string_view code)
 
 void start()
 {
-	if (!lcd) return;
+	if (!lcd()) return;
 	::mkdir("/run/nanokvm", 0755);
 	// A killed server may leave the socket's name.
 	::unlink(socket_path);

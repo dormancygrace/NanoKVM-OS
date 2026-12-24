@@ -43,7 +43,8 @@ encrypted.
 | Reinstall NanoKVM OS | Replaces the system partition, with the settings and logs on it, with the one in the `.img.zip` of a release, and writes its kernel and bootloader. The data partition stays, and so does the bootloader if its updates are switched off ([Boot chain](BOOT.md)) |
 
 A reinstallation that breaks off leaves the device without a main system. The
-rescue system then starts every time until a repeated one is through.
+rescue system then starts every time until a repeated one is through, which still
+leaves the bootloader alone if its updates were switched off.
 
 To export the whole card over USB instead, hold the User Key while the device
 starts.

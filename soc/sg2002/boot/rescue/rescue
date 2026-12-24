@@ -150,17 +150,19 @@ do_reset() {
 # not complete never mounts, and /boot/rescue keeps a new one from starting
 # before it is ready.
 do_reinstall() {
-	# The owner may have switched bootloader updates off (docs/BOOT.md). The new root keeps that. nanokvm-boot-ok
-	# and write_root note it on /boot for a root that cannot be read any more.
+	# The owner may have switched bootloader updates off (docs/BOOT.md). The new root keeps that. The note on /boot
+	# (nanokvm-boot-ok, write_root) counts when the root cannot be read, and when it may be the new one that a
+	# reinstallation left before it had the setting.
 	rm -f "$run/keep-bootloader"
+	noted=1
 	if mount_root ro,norecovery; then
+		[ -s /boot/rescue ] || noted=
 		for dir in kvm nkos; do
 			[ ! -e "/realroot/etc/$dir/bootloader-update.disabled" ] || : > "$run/keep-bootloader"
 		done
 		umount /realroot
-	elif grep -qx bootloader=keep /boot/rescue.net 2> /dev/null; then
-		: > "$run/keep-bootloader"
 	fi
+	[ -z "$noted" ] || ! grep -qsx bootloader=keep /boot/rescue.net || : > "$run/keep-bootloader"
 	[ "$(cat "/sys/class/block/${root#/dev/}/size")" -ge 1572864 ] || { echo 'The system partition is too small.'; return 1; }
 	rm -f "$run/unzip"
 	{ unzip -p -; echo "$?" > "$run/unzip"; } | write_root || { cat > /dev/null; return 1; }
@@ -208,8 +210,9 @@ write_root() {
 		dd bs=1M count=1 iflag=fullblock of="$run/first" || return 1
 	dd if="$run/first" bs=4 skip=256 count=1 of="$run/magic"
 	printf '\020\040\365\362' | cmp - "$run/magic" || { echo 'The image has no system partition.'; return 1; }
-	boot_rw && echo reinstall > /boot/rescue &&
-		{ [ ! -e "$run/keep-bootloader" ] || grep -qsx bootloader=keep /boot/rescue.net || echo bootloader=keep >> /boot/rescue.net; } && boot_ro && [ -s /boot/rescue ] || return 1
+	# The note is on the card before /boot/rescue makes it count.
+	boot_rw && { grep -sv '^bootloader=' /boot/rescue.net; [ ! -e "$run/keep-bootloader" ] || echo bootloader=keep; } > /boot/rescue.new &&
+		sync && mv /boot/rescue.new /boot/rescue.net && sync && echo reinstall > /boot/rescue && boot_ro && [ -s /boot/rescue ] || return 1
 	dd if=/dev/zero of="$root" bs=1M count=1 conv=notrunc,fsync || return 1
 	dd bs=1M seek=1 iflag=fullblock of="$root" conv=notrunc,fsync 2> "$run/dd" || { cat "$run/dd"; return 1; }
 	grep -q '^767+0 records out' "$run/dd" || { echo 'The image is incomplete.'; return 1; }

@@ -290,6 +290,12 @@
       "online": "On mains",
       "onBattery": "On battery",
       "lowBattery": "Battery low",
+      "outputOff": "Output off",
+      "bypass": "On bypass",
+      "overload": "Overloaded",
+      "replaceBattery": "Replace the battery",
+      "shutdown": "Shutting down",
+      "alarm": "Alarm",
       "charge": "Charge",
       "runtime": "Runtime",
       "minutes": "{{count}} min",
@@ -351,7 +357,8 @@
       "notRunning": "Stopped",
       "notLogin": "Not signed in",
       "connecting": "Connecting",
-      "auth": "Authentication required"
+      "auth": "Authentication required",
+      "reconnecting": "Reconnecting"
     }
   },
   "videoSettings": {

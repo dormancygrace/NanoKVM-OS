@@ -1299,7 +1299,8 @@
       "idle": "Inactiu",
       "running": "Connectat",
       "connecting": "En connexió",
-      "auth": "Es requereix autenticació"
+      "auth": "Es requereix autenticació",
+      "reconnecting": "S’està tornant a connectar"
     },
     "device": "Dispositiu",
     "connected": "Connectat"

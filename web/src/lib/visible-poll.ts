@@ -33,3 +33,22 @@ export function pollWhileVisible(fn: () => void, ms: number, env: PollEnv = brow
     stopListening();
   };
 }
+
+// For a page that reads as it opens: now, then every ms and at once when the
+// tab is shown again, one read at a time.
+export function readWhileVisible(
+  read: () => Promise<void>,
+  ms: number,
+  env: PollEnv = browserPollEnv
+) {
+  let pending = false;
+  const run = () => {
+    if (pending) return;
+    pending = true;
+    void read().finally(() => {
+      pending = false;
+    });
+  };
+  if (env.isVisible()) run();
+  return pollWhileVisible(run, ms, env);
+}

@@ -290,6 +290,12 @@
       "online": "От сети",
       "onBattery": "От батареи",
       "lowBattery": "Батарея разряжена",
+      "outputOff": "Выход отключён",
+      "bypass": "Байпас",
+      "overload": "Перегрузка",
+      "replaceBattery": "Замените батарею",
+      "shutdown": "Завершает работу",
+      "alarm": "Авария",
       "charge": "Заряд",
       "runtime": "Время работы",
       "minutes": "{{count}} мин",
@@ -351,7 +357,8 @@
       "notRunning": "Остановлен",
       "notLogin": "Нет авторизации",
       "connecting": "Подключение",
-      "auth": "Нужна авторизация"
+      "auth": "Нужна авторизация",
+      "reconnecting": "Переподключение"
     }
   },
   "videoSettings": {

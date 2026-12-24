@@ -731,7 +731,8 @@
       "stopped": "נעצר",
       "notInstall": "לא מותקן",
       "notRunning": "נעצר",
-      "notLogin": "לא מחובר לחשבון"
+      "notLogin": "לא מחובר לחשבון",
+      "reconnecting": "מתחבר מחדש"
     }
   },
   "videoSettings": {

@@ -1,0 +1,73 @@
+#!/bin/sh
+# The computer agent's USB interface (FunctionFS function ffs.agent):
+# nkos-agent holds it. usb-gadget starts this before it binds the gadget, as
+# the function has no descriptors until then, and stops it after unbinding.
+set -eu
+run=/run/nanokvm-agent
+function=/sys/kernel/config/usb_gadget/g0/functions/ffs.agent
+service=/usr/libexec/nanokvm/nkos-agent
+
+alive() {
+    [ -f "$run/pid" ] || return 1
+    read -r pid < "$run/pid"
+    case "$pid" in ''|*[!0-9]*) return 1 ;; esac
+    [ "$(readlink "/proc/$pid/exe")" = "$service" ] || [ "$(readlink "/proc/$pid/exe")" = "$service (deleted)" ]
+}
+
+ready() {
+    [ "$(cat "$function/ready")" = 1 ]
+}
+
+stop() {
+    if alive; then
+        kill "$pid"
+        tries=0
+        while alive; do
+            [ "$tries" -lt 60 ] || return 1
+            sleep 0.05
+            tries=$((tries + 1))
+        done
+    fi
+    rm -f "$run/pid" "$run/link"
+    [ ! -e "$run/ffs/ep0" ] || umount "$run/ffs"
+}
+
+abort_start() {
+    status=$?
+    trap - 0 HUP INT TERM
+    if [ -n "$starting_pid" ]; then
+        kill -KILL "$starting_pid" 2>/dev/null || :
+        wait "$starting_pid" 2>/dev/null || :
+    fi
+    stop || status=1
+    exit "$status"
+}
+
+case "${1:-}" in
+    stop) stop ;;
+    start)
+        if alive && ready; then exit 0; fi
+        stop
+        starting_pid=
+        trap abort_start 0
+        trap 'exit 1' HUP INT TERM
+        umask 077
+        mkdir -p "$function" "$run/ffs"
+        # Should nkos-agent die, only its interface stops: without the option
+        # the kernel takes the keyboard and the disks off the bus with it.
+        mount -t functionfs -o no_disconnect=1 agent "$run/ffs"
+        "$service" </dev/null >/dev/null 2>&1 &
+        starting_pid=$!
+        echo "$starting_pid" > "$run/pid"
+        tries=0
+        until ready; do
+            if ! kill -0 "$starting_pid" 2>/dev/null || [ "$tries" -ge 100 ]; then
+                echo "The computer agent's USB interface did not start" >&2
+                exit 1
+            fi
+            sleep 0.05
+            tries=$((tries + 1))
+        done
+        trap - 0 HUP INT TERM ;;
+    *) exit 2 ;;
+esac

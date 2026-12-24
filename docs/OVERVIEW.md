@@ -35,7 +35,7 @@ a settings address: they keep the list they were opened from.
 The settings have seven groups:
 
 - **Computer**: Video, Sound, Keyboard and mouse, USB, Power, KVM switch,
-  Computer sensors;
+  Clipboard and files, Computer sensors;
 - **Network**: General, Wi-Fi, Ethernet, Bluetooth, Firewall, VPN;
 - **Remote access**: Redfish and IPMI, RustDesk, RTSP, VNC, WebRTC;
 - **Monitoring and tasks**: UPS, SNMP, LLDP, Notifications, Scheduled tasks;
@@ -130,8 +130,8 @@ one.
   every few seconds, with an **Open** button. A click on the picture or the
   button opens the remote screen with video and control.
 - **Host**: whether the computer is on (with the host's LEDs on): what its
-  power LED says or, where that LED is not connected, that its sensors agent
-  reports. While the agent reports
+  power LED says or, where that LED is not connected, that its
+  [NanoKVM OS Agent](COMPUTER-AGENT.md) reports. While the agent reports
   ([Computer sensors](HOST-SENSORS.md#on-the-overview)), also what the
   computer is: its name and operating system, model, firmware, processor,
   memory, time since start, IP addresses and serial number. Without either

@@ -290,7 +290,9 @@ export const Usb = ({ part, withMode = true }: { part: UsbPart; withMode?: boole
         </span>
       </Panel>
       {usbDevices.map((name) => {
-        if ((name === 'printer' || name === 'webcam') && !status?.costs[name]) return null;
+        // a function this server does not have
+        if ((name === 'printer' || name === 'webcam' || name === 'agent') && !status?.costs[name])
+          return null;
         const blocked = Boolean(draft && status && !canToggleDevice(draft, name, status));
         return (
           <SettingRow

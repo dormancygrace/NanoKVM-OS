@@ -22,6 +22,7 @@ export function attachSerial(
   let socket: WebSocket | null = null;
   let heartbeat: ReturnType<typeof startHeartbeat> | undefined;
   let disposed = false;
+  const left = new AbortController();
   let ready = false;
   let resizeNonce = '';
   let retryTimer = 0;
@@ -56,7 +57,7 @@ export function attachSerial(
       .catch(() => null);
     if (disposed) return;
     if (fresh === null) return retry();
-    if (!fresh && !(await requestRecheck())) {
+    if (!fresh && !(await requestRecheck('device', left.signal))) {
       if (!disposed) {
         notice(text.disconnected);
         onEnter = reconnect;
@@ -159,6 +160,7 @@ export function attachSerial(
     resize,
     dispose() {
       disposed = true;
+      left.abort();
       window.clearTimeout(retryTimer);
       heartbeat?.dispose();
       socket?.close();

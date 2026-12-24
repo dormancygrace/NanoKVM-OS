@@ -32,6 +32,7 @@ import {
   LayoutDashboardIcon,
   MessageSquareIcon,
   MonitorIcon,
+  MonitorUpIcon,
   NetworkIcon,
   PackageIcon,
   PaletteIcon,
@@ -74,7 +75,7 @@ import { menuIconButtonClass } from '@/components/ui/menu.tsx';
 import { PageLoading } from '@/components/ui/page-loading.tsx';
 import { ScrollArea } from '@/components/ui/scroll-area';
 
-import { HostSensorsPage } from './host-sensors/index.tsx';
+import { ComputerAgentPage } from './computer-agent/index.tsx';
 import { builtinMenu, orderMenu, type BuiltinMenuId, type SettingsMenuEntry } from './menu.ts';
 import { SessionActions } from './session-actions.tsx';
 import styles from './sidebar.module.css';
@@ -268,6 +269,7 @@ const menuIcons: Record<string, ReactNode> = {
   'scan-text': <ScanTextIcon size={16} />,
   server: <ServerIcon size={16} />,
   'server-cog': <ServerCogIcon size={16} />,
+  'computer-agent': <MonitorUpIcon size={16} />,
   thermometer: <ThermometerIcon size={16} />,
   settings: <SettingsIcon size={16} />,
   shield: <ShieldIcon size={16} />,
@@ -478,8 +480,8 @@ export const Settings = ({
           <RustDeskControls onOpenLicenses={() => changeTab('about-licenses')} />
         ),
         'services-rtsp': <RtspPage />,
+        'computer-agent': <ComputerAgentPage />,
         'services-vnc': <VncPage />,
-        'services-host-sensors': <HostSensorsPage />,
         'services-notifications': <Notifications />,
         'services-schedule': <ScheduledTasks />,
         'services-lldp': <LldpPage />,

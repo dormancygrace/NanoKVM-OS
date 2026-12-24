@@ -51,6 +51,9 @@ base  file  /usr/libexec/nanokvm/run-task                 0755  firmware/alpine/
 # The webcam for the computer: usb-gadget runs usb-uvc, which runs nkos-uvc.
 base  file  /usr/libexec/nanokvm/usb-uvc                  0755  kvmapp/system/init.d/usb-uvc
 base  file  /usr/libexec/nanokvm/nkos-uvc                 0755  @tools/nkos-uvc
+# The computer agent's USB interface: usb-gadget runs usb-agent, which runs nkos-agent.
+base  file  /usr/libexec/nanokvm/usb-agent                0755  kvmapp/system/init.d/usb-agent
+base  file  /usr/libexec/nanokvm/nkos-agent               0755  @tools/nkos-agent
 base  file  /usr/libexec/nanokvm/wpa-passphrase-compat    0755  firmware/alpine/compat/wpa-passphrase-compat
 # Only OpenRC services belong in /etc/init.d. Programs invoked by them live in libexec.
 base  file  /usr/libexec/nanokvm/import-ssh-config        0755  firmware/alpine/compat/nanokvm-import-ssh-config

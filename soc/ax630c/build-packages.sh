@@ -53,7 +53,7 @@ for tool in nkos-boot-ok nkos-optee nkos-shutdown nanokvm_update_edid; do
         -o "$img/tools/$tool" "$here/rootfs/$tool.c"
     llvm-strip "$img/tools/$tool"
 done
-cp "$server/native/nkos-uvc" "$img/tools/"
+cp "$server"/native/{nkos-uvc,nkos-agent} "$img/tools/"
 sc=$img/tools/serial-console
 mkdir "$sc"
 cp "$repo/firmware/services/nanokvm-serial-console.sh" "$sc/"

@@ -35,6 +35,7 @@ import { ActionOverlay } from './agent/action-overlay.tsx';
 import { BrowserPrinter } from './browser-printer';
 import { CaptureStatusOverlay, useCaptureStatus } from './capture-status';
 import { CapturePaused } from './capture-status/paused';
+import { ComputerFiles } from './computer-files.tsx';
 import { ControlNotice } from './control.tsx';
 import { Keyboard } from './keyboard';
 import { KvmSwitchFrame } from './kvm-switch-frame.tsx';
@@ -452,6 +453,7 @@ export const Desktop = () => {
 
       <UpdateNotification />
       {canOperate && <ControlNotice />}
+      {canOperate && <ComputerFiles />}
       {recovery.active && <VideoRecovery retrying={recovery.retrying} />}
 
       {encoderReady && videoMode && resolution && (

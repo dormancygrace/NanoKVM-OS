@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { Alert, Button, Input, Modal } from 'antd';
 import { useTranslation } from 'react-i18next';
 
@@ -10,7 +10,12 @@ import {
   TOTP_CLOCK_NOT_SET
 } from '@/api/auth.ts';
 import { oidcStartPath } from '@/api/external-sign-in.ts';
-import { RECHECK_EVENT, type RecheckRequest } from '@/lib/recheck.ts';
+import {
+  RECHECK_ABANDONED_EVENT,
+  RECHECK_EVENT,
+  type RecheckRequest,
+  type RecheckTarget
+} from '@/lib/recheck.ts';
 
 /*
  * The password (and second-factor) confirmation that actions acting as root
@@ -29,12 +34,24 @@ export const RecheckDialog = () => {
   const [otp, setOtp] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [target, setTarget] = useState<RecheckTarget>('device');
   const waiting = useRef<((confirmed: boolean) => void)[]>([]);
+
+  const finish = (confirmed: boolean) => {
+    const resolves = waiting.current;
+    waiting.current = [];
+    setOpen(false);
+    setPassword('');
+    setOtp('');
+    resolves.forEach((resolve) => resolve(confirmed));
+  };
+  const abandoned = useEffectEvent(() => finish(false));
 
   useEffect(() => {
     const onRequest = (event: Event) => {
-      const { resolve } = (event as CustomEvent<RecheckRequest>).detail;
+      const { resolve, target } = (event as CustomEvent<RecheckRequest>).detail;
       waiting.current.push(resolve);
+      setTarget(target);
       setPassword('');
       setOtp('');
       setError('');
@@ -48,18 +65,14 @@ export const RecheckDialog = () => {
         })
         .catch(() => undefined);
     };
+    const onAbandoned = () => abandoned();
     window.addEventListener(RECHECK_EVENT, onRequest);
-    return () => window.removeEventListener(RECHECK_EVENT, onRequest);
+    window.addEventListener(RECHECK_ABANDONED_EVENT, onAbandoned);
+    return () => {
+      window.removeEventListener(RECHECK_EVENT, onRequest);
+      window.removeEventListener(RECHECK_ABANDONED_EVENT, onAbandoned);
+    };
   }, []);
-
-  const finish = (confirmed: boolean) => {
-    const resolves = waiting.current;
-    waiting.current = [];
-    setOpen(false);
-    setPassword('');
-    setOtp('');
-    resolves.forEach((resolve) => resolve(confirmed));
-  };
 
   // The window at the provider says nothing to this page: the server knows.
   useEffect(() => {
@@ -125,7 +138,9 @@ export const RecheckDialog = () => {
     >
       {oidc ? (
         <div className="flex flex-col gap-3">
-          <p className="text-fg-muted m-0 text-sm">{t('recheck.providerDescription')}</p>
+          <p className="text-fg-muted m-0 text-sm">
+            {t(target === 'computer' ? 'recheck.providerComputer' : 'recheck.providerDescription')}
+          </p>
           <Button type="primary" onClick={askProvider}>
             {t('recheck.provider')}
           </Button>
@@ -133,7 +148,9 @@ export const RecheckDialog = () => {
         </div>
       ) : (
         <div className="flex flex-col gap-3">
-          <p className="text-fg-muted m-0 text-sm">{t('recheck.description')}</p>
+          <p className="text-fg-muted m-0 text-sm">
+            {t(target === 'computer' ? 'recheck.computer' : 'recheck.description')}
+          </p>
           <Input.Password
             autoFocus
             autoComplete="current-password"

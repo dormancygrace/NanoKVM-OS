@@ -88,7 +88,7 @@ The stock system cannot format the partition it runs from. The migration has two
 2. **In the initramfs of slot B**, `bringup/nkos-migrate` checks everything again and unpacks the new system once without writing it. A mistake up to this point returns to the stock system. Then it records the commit.
 3. It clears the U-Boot header of slot A, copies the other images from slot B, and writes the header last. The first stage refuses a slot without that header and starts the other one, so a mix of both systems never runs.
 4. It writes the root partition, compares it with its checksum and unpacks the settings.
-5. It clears `env`, `logo`, `boot` and `logo_b`, which held the settings, and boots NanoKVM OS. The root file system grows to the whole eMMC.
+5. It clears `env`, `logo`, `boot` and `logo_b`, which held the settings, and boots NanoKVM OS. The first boot leaves the system 2 GiB on a 16 GB eMMC or 4 GiB on a larger one, and makes an [exFAT partition for `/data`](README.md) of the rest.
 
 The migration starts only in the restart that the installer asked for: bit 25 of the slot register, which a power cut clears. A forgotten preparation cannot start on its own later.
 

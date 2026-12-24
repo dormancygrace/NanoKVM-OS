@@ -37,6 +37,7 @@ base  file  /etc/init.d/nkos-watchdog                     0755  soc/ax630c/rootf
 base  file  /etc/conf.d/nanokvm-usb-internet              0644  soc/ax630c/rootfs/etc/conf.d/nanokvm-usb-internet
 base  file  /etc/modprobe.d/nanokvm-wifi.conf             0644  soc/sg2002/rootfs/modprobe.d/nanokvm-wifi.conf
 base  file  /usr/libexec/nanokvm/wifi-driver              0755  soc/sg2002/rootfs/kvmapp/system/init.d/wifi-driver
+base  file  /usr/libexec/nanokvm/check-volume             0755  firmware/alpine/compat/nanokvm-check-volume
 base  file  /usr/libexec/nanokvm/slots.sh                 0644  soc/ax630c/bringup/slots.sh
 base  file  /usr/libexec/nanokvm/usb-role                 0755  soc/ax630c/rootfs/usb-role
 base  file  /usr/sbin/nkos-slots                          0755  soc/ax630c/rootfs/nkos-slots

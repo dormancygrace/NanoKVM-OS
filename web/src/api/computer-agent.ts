@@ -13,6 +13,10 @@ export type ComputerAgentState = {
   version: string;
   // It is NanoKVM OS Agent, not another program that speaks its protocol.
   ours: boolean;
+  // The agent can remove itself from the computer, and how far that is.
+  // unconfirmed: the connection ended after it started.
+  removable: boolean;
+  removal: '' | 'asked' | 'started' | 'declined' | 'failed' | 'unconfirmed';
   settings: ComputerAgentSettings;
   status: ComputerAgent;
 };
@@ -23,6 +27,10 @@ export function getComputerAgent() {
 
 export function setComputerAgent(settings: Partial<ComputerAgentSettings>) {
   return http.request<ComputerAgentState>({ method: 'put', url, data: settings });
+}
+
+export function removeComputerAgent() {
+  return http.post<ComputerAgentState>(`${url}/remove`);
 }
 
 // What is copied is often a password: neither text goes to the console.

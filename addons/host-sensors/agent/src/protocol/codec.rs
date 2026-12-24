@@ -97,12 +97,13 @@ pub fn registration(registration: &Registration) -> io::Result<Message> {
 
 pub fn service_reply(reply: &ServiceReply) -> io::Result<Message> {
     match reply {
-        ServiceReply::SessionInfo => {
+        ServiceReply::SessionInfo { removable } => {
             // The KVM requires `displays`; this program shows none.
             let info = serde_json::json!({
                 "version": SENDER_VERSION,
                 "displays": [],
                 "nanokvm_agent": true,
+                "nanokvm_remove": removable,
             });
             Ok(Message::new(
                 SESSION_SERVICE,
@@ -126,6 +127,11 @@ pub fn service_reply(reply: &ServiceReply) -> io::Result<Message> {
                 report.as_bytes().to_vec(),
             ))
         }
+        ServiceReply::Removal(status) => Ok(Message::new(
+            AGENT_SERVICE,
+            AGENT_REMOVAL_STATUS,
+            vec![*status as u8],
+        )),
     }
 }
 
@@ -243,6 +249,12 @@ pub fn decode(message: &Message) -> io::Result<Option<ControlRecord>> {
         (CLIPBOARD_SERVICE, kind) => return clipboard_request(kind, payload),
         (TERMINAL_SERVICE, kind) => return terminal_request(kind, payload),
         (FILE_SERVICE, kind) => return Ok(file_record(kind, payload)?.map(ControlRecord::File)),
+        (AGENT_SERVICE, AGENT_REMOVE) => {
+            if !payload.is_empty() {
+                return Err(invalid("invalid agent.remove payload length"));
+            }
+            ControlRecord::RemoveAgent
+        }
         _ => return Ok(None),
     };
     Ok(Some(record))
@@ -634,6 +646,19 @@ mod tests {
         );
         let too_long = "x".repeat(MAX_CONTROL_PAYLOAD + 1);
         assert!(service_reply(&ServiceReply::Sensors(too_long)).is_err());
+    }
+
+    #[test]
+    fn a_removal_is_asked_for_and_answered() {
+        let ask = record(AGENT_SERVICE, AGENT_REMOVE, &[]).unwrap();
+        assert_eq!(ask, Some(ControlRecord::RemoveAgent));
+        assert!(record(AGENT_SERVICE, AGENT_REMOVE, &[0]).is_err());
+        assert_eq!(record(AGENT_SERVICE, 9, &[]).unwrap(), None);
+        let declined = service_reply(&ServiceReply::Removal(RemovalStatus::Declined)).unwrap();
+        assert_eq!(
+            (declined.service, declined.kind, declined.payload),
+            (AGENT_SERVICE, AGENT_REMOVAL_STATUS, vec![3])
+        );
     }
 
     #[test]

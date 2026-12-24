@@ -25,6 +25,7 @@
   "action.media-ejected": { "title": "Image ejected", "body": "{actor} took the image out of the virtual drive." },
   "action.computer-terminal": { "title": "Terminal on the computer", "body": "{actor} opened a terminal on the computer." },
   "action.computer-files": { "title": "Files sent to the computer", "body": "{actor} sent {files} to the computer." },
+  "action.computer-agent-remove": { "title": "Agent's removal from the computer", "body": "{actor} asked to remove NanoKVM OS Agent from the computer." },
   "action.kvm-switch-manual": { "title": "KVM switch changed by hand", "body": "The channel was changed at the switch itself: now {channel} {name}, was {previous}." },
   "journal.dropped": { "title": "Events not recorded", "body": "{count} events were left out: more than the journal takes in a minute." },
   "watchdog.agent-silent": { "title": "Sensors agent silent", "body": "The host's sensors agent has sent nothing for {minutes} min, but the host answers on the USB network: the agent stopped. Nothing was done." },

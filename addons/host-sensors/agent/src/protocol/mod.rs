@@ -2,8 +2,9 @@
 //! the services exchange, their wire encoding (`codec`), and the USB link that
 //! carries them (`usb`). It is version 5 of the open IP-KVM OS Services
 //! protocol, so another KVM that speaks it can serve this agent, and the
-//! NanoKVM serves another program that does. A service of the NanoKVM's own,
-//! the sensors, is added to it: see docs/COMPUTER-AGENT.md.
+//! NanoKVM serves another program that does. Services of the NanoKVM's own,
+//! the sensors and the agent's removal, are added to it: see
+//! docs/COMPUTER-AGENT.md.
 
 pub mod codec;
 pub mod identity;
@@ -36,6 +37,9 @@ const FILE_SERVICE: u16 = 4;
 /// assigns: the computer's sensors. The KVM asks for it with
 /// `nanokvm_sensors` in session.config, so another KVM never sees it.
 const SENSORS_SERVICE: u16 = 0x4e01;
+/// Another one: the agent itself as a program on this computer. The KVM
+/// uses it only when session.info says `nanokvm_remove`.
+const AGENT_SERVICE: u16 = 0x4e02;
 
 const SESSION_HELLO: u16 = 1;
 const SESSION_READY: u16 = 2;
@@ -71,6 +75,11 @@ const FILE_CANCEL: u16 = 7;
 
 /// One report of the computer's sensors, as JSON (see docs/HOST-SENSORS.md).
 const SENSORS_REPORT: u16 = 1;
+
+/// Asks the agent to remove itself from the computer; without a payload.
+const AGENT_REMOVE: u16 = 1;
+/// How far the removal is: one byte (see `RemovalStatus`).
+const AGENT_REMOVAL_STATUS: u16 = 2;
 
 /// Every message starts with service, kind and payload length.
 const ENVELOPE_LEN: usize = 8;
@@ -273,15 +282,32 @@ pub enum FileReply {
     },
 }
 
+/// How far the removal is that the KVM asked for. After `Started` the
+/// session ends when the removal succeeds.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum RemovalStatus {
+    Started = 1,
+    /// Somebody at the computer has to agree.
+    #[cfg_attr(unix, allow(dead_code))]
+    Asked = 2,
+    #[cfg_attr(unix, allow(dead_code))]
+    Declined = 3,
+    Failed = 4,
+}
+
 /// One answer from the sender's services.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum ServiceReply {
-    SessionInfo,
+    SessionInfo {
+        /// The agent can remove itself (see `supervisor::removal`).
+        removable: bool,
+    },
     Clipboard(ClipboardReply),
     Terminal(TerminalReply),
     File(FileReply),
     /// A report of the computer's sensors.
     Sensors(String),
+    Removal(RemovalStatus),
 }
 
 /// A service registering itself with the KVM, or withdrawing. A service
@@ -345,6 +371,8 @@ pub enum ControlRecord {
         bytes: u32,
     },
     File(FileRecord),
+    /// An administrator of the KVM removes the agent from this computer.
+    RemoveAgent,
 }
 
 impl ControlRecord {

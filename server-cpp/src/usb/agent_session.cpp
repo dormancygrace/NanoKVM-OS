@@ -56,7 +56,7 @@ Pkey private_key(std::string_view seed)
 struct Info {
 	std::string version;
 	std::vector<std::string> displays;
-	bool nanokvm_agent = false;
+	bool nanokvm_agent = false, nanokvm_remove = false;
 };
 
 } // namespace
@@ -141,6 +141,7 @@ void Session::end(std::string reason)
 	if (over_) return;
 	over_ = true;
 	open_ = connected_ = false;
+	if (removal_ == Removal::started) removal_ = Removal::unconfirmed;
 	reason_ = std::move(reason);
 	input_.clear();
 	drop_clipboard();
@@ -214,7 +215,7 @@ bool Session::receive(std::string_view data, Millis now)
 				break;
 			}
 			// Nothing asked for a picture; and a service or kind of a later version is passed over.
-			if (frame || (service > file && service != sensors)) {
+			if (frame || (service > file && service != sensors && service != program)) {
 				at += envelope_size;
 				auto here = std::min<std::uint64_t>(size, input_.size() - at);
 				at += here;
@@ -286,6 +287,13 @@ bool Session::message(std::uint16_t service, std::uint16_t kind, std::string_vie
 	case sensors:
 		if (kind == 1 && settings_.sensors) hooks_.sensors_report(p);
 		return true;
+	case program:
+		if (kind != 2) return true;
+		if (p.size() != 1 || u8(p, 0) < 1 || u8(p, 0) > 4) return false;
+		if (removal_ == Removal::none) return true;  // nobody asked for it
+		removal_ = static_cast<Removal>(u8(p, 0));
+		hooks_.changed();
+		return true;
 	case video:
 		// The computer waits for the wanted state: off, with a size, which the message needs all the same.
 		if (kind == 1 && p != std::string(16, '\0')) {
@@ -325,9 +333,10 @@ bool Session::session_message(std::uint16_t kind, std::string_view p)
 		    !text::valid_utf8(info.version) || info.displays.size() > 64)
 			return false;
 		registered();
-		if (info.version != version_ || info.nanokvm_agent != ours_) {
+		if (info.version != version_ || info.nanokvm_agent != ours_ || info.nanokvm_remove != removable_) {
 			version_ = info.version;
 			ours_ = info.nanokvm_agent;
+			removable_ = info.nanokvm_remove;
 			hooks_.changed();
 		}
 		return true;
@@ -342,6 +351,15 @@ void Session::send_config()
 	send(session, 5, std::string(R"({"terminal_enabled":)") + b(settings_.terminal) + R"(,"files_enabled":)" +
 	                     b(settings_.files) + R"(,"nanokvm_sensors":)" + b(settings_.sensors) +
 	                     R"(,"capture_display":"","clipboard_primary":true})");
+}
+
+bool Session::remove_agent()
+{
+	if (over_ || !connected_ || !removable_) return false;
+	if (removal_ != Removal::started) removal_ = Removal::asked;
+	send(program, 1, {});
+	hooks_.changed();
+	return true;
 }
 
 void Session::apply(const Settings &settings)

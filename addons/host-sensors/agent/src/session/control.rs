@@ -8,6 +8,7 @@ use crate::protocol::{
     ControlRecord, NotApproved, Registration, ServiceReply, SessionSettings, TerminalReply, UsbRx,
 };
 use crate::services::{clipboard, file_transfer, sensors, terminal};
+use crate::supervisor::removal;
 use std::{
     error::Error,
     sync::{
@@ -166,6 +167,8 @@ pub struct ControlLink<'a> {
     approval: Approval,
     /// A clipboard that did not open at the session's start is probed again.
     clipboard_retry: clipboard::Retry,
+    /// The agent can remove itself from this computer.
+    removable: bool,
 }
 
 impl<'a> ControlLink<'a> {
@@ -188,6 +191,7 @@ impl<'a> ControlLink<'a> {
             shutdown,
             approval,
             clipboard_retry: clipboard::Retry::default(),
+            removable: removal::available(),
         }
     }
 
@@ -271,7 +275,9 @@ impl<'a> ControlLink<'a> {
     fn pass(&mut self, worker: &Worker, mut wait: Duration) -> Result<(), Box<dyn Error>> {
         self.check_approval()?;
         if Instant::now() >= self.next_report {
-            worker.reply(ServiceReply::SessionInfo);
+            worker.reply(ServiceReply::SessionInfo {
+                removable: self.removable,
+            });
             self.next_report = Instant::now() + SESSION_INFO_INTERVAL;
         }
         if self.clipboard_retry.due(Instant::now()) {
@@ -316,6 +322,12 @@ impl<'a> ControlLink<'a> {
                 self.apply_session_config(settings, worker, replies)
             }
             ControlRecord::ClipboardConfig { enabled } => self.clipboard_enabled = enabled,
+            ControlRecord::RemoveAgent => {
+                if self.removable {
+                    let replier = worker.replier();
+                    removal::start(move |status| replier.reply(ServiceReply::Removal(status)));
+                }
+            }
             record if record.is_terminal() => self.terminals.handle(record, replies),
             record => {
                 if let Some(reply) = clipboard::answer(&record, self.clipboard_enabled) {

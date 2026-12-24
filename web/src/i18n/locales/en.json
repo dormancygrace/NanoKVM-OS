@@ -3938,7 +3938,19 @@
       "reconnectConfirm": "The keyboard, mouse, USB network and mounted images disconnect from the computer for a moment.",
       "windowsHint": "Double-click NanoKVM-OS-Agent-Setup-Windows.exe. It offers the PawnIO driver, which processor and board sensors need.",
       "linuxHint": "Run sh NanoKVM-OS-Agent-Setup-Linux.sh in a terminal as the user of the desktop. It can also install the sensors alone, on a computer without a desktop, and a login console on the USB serial port.",
-      "macosHint": "Double-click NanoKVM-OS-Agent-Setup-macOS.command and choose in the terminal. If macOS does not open a downloaded copy, run it in Terminal with sh. There are no temperatures and fan speeds on a Mac."
+      "macosHint": "Double-click NanoKVM-OS-Agent-Setup-macOS.command and choose in the terminal. If macOS does not open a downloaded copy, run it in Terminal with sh. There are no temperatures and fan speeds on a Mac.",
+      "removal": {
+        "button": "Remove the agent",
+        "confirm": "Remove the agent from the computer?",
+        "text": "The clipboard, files, terminal and sensors stop working through it. The picture, keyboard and mouse stay. The setup installs it again at any time.",
+        "windowsText": "A window on the computer's screen asks to confirm it, and Windows asks for administrator rights. The clipboard, files, terminal and sensors stop working, for every user of the computer. The picture, keyboard and mouse stay.",
+        "asked": "Confirm the removal on the computer's screen.",
+        "started": "Removing…",
+        "declined": "The removal was cancelled on the computer.",
+        "failed": "The agent was not removed. Use its setup on the computer.",
+        "unconfirmed": "Disconnected during the removal",
+        "unconfirmedHint": "The agent stopped or lost the connection after its removal had started. Its setup on the computer shows whether it is still installed. If it is, it connects again by itself, after a restart of the NanoKVM in about half a minute."
+      }
     },
     "externalSignIn": {
       "description": "People sign in with the account they have elsewhere. The device's own accounts keep working and are asked first: they let you in when the directory or the provider is down.",

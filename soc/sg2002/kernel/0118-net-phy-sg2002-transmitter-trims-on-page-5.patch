@@ -1,0 +1,43 @@
+Subject: [PATCH] net: phy: set the SG2002 transmitter trims on page 5
+
+The transmit current, echo, termination, rise and fall settings are page 5
+registers, as in Sophgo's driver since 17e4a0826c3a (sophgo/linux_5.10,
+December 2024). The driver wrote them while page 0 was selected, so the
+transmitter ran with its reset values and other page 0 registers changed.
+
+Also take the transmit current from the eFuse only when bit 10 of the word
+at 0x08 marks it as measured with the new test method, and use 0x5a5a
+otherwise (sophgo/linux_5.10 ae7d7584767f).
+
+--- a/drivers/net/phy/cvitek.c
++++ b/drivers/net/phy/cvitek.c
+@@ -17,6 +17,7 @@
+ #define REG_EPHY_TOP_WRAP 0x03009800
+ #define REG_EPHY_BASE 0x03009000
+ #define EPHY_EFUSE_MARSE BIT(8)
++#define EPHY_EFUSE_NEW_TESTMETHOD BIT(10)
+ #define EPHY_EFUSE_TXECHORC_FLAG 0x00000100 // bit 8
+ #define EPHY_EFUSE_TXITUNE_FLAG 0x00000200 // bit 9
+ #define EPHY_EFUSE_TXRXTERM_FLAG 0x00000800 // bit 11
+@@ -64,12 +65,19 @@ static int cv182xa_phy_config_init(struct phy_device *phydev)
+ 
+ 	/* FSBL has already released the analog block and PLL reset. */
+ 
++	/*
++	 * The transmitter trims below are on page 5. On page 0 the same offsets
++	 * are other registers, and the transmitter keeps its reset values.
++	 */
++	writel(0x0500, reg_ephy_base + 0x7c);
++
+ // Efuse register
+ 	// Set Double Bias Current
+ 	//Set rg_eth_txitune1  reg_ephy_base + 0x64 [15:8]
+ 	//Set rg_eth_txitune0  reg_ephy_base + 0x64 [7:0]
+-	if ((efuse20 & EPHY_EFUSE_TXITUNE_FLAG) ==
+-		EPHY_EFUSE_TXITUNE_FLAG) {
++	// The eFuse value is accurate only with the new test method.
++	if ((efuse08 & EPHY_EFUSE_NEW_TESTMETHOD) &&
++	    (efuse20 & EPHY_EFUSE_TXITUNE_FLAG)) {
+ 		val = ((efuse24 >> 24) & 0xFF) |
+ 				(((efuse24 >> 16) & 0xFF) << 8);
+ 		writel((readl(reg_ephy_base + 0x64) & ~0xFFFF) | val, reg_ephy_base + 0x64);

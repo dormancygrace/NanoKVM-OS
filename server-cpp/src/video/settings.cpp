@@ -4,6 +4,7 @@
 #include "auth/session.hpp"
 #include "device/soc.hpp"
 #include "system/failsafe.hpp"
+#include "video/hdmi.hpp"
 #include "video/monitor.hpp"
 #include "video/screen.hpp"
 #include "video/source.hpp"
@@ -179,19 +180,36 @@ std::string screen_json()
 	int hevc_direct = read_line("/etc/nkos/hevc_vi_direct") == "0" ? 0 : 1;
 	bool hevc_supported = file_exists("/sys/module/cv181x_vi/parameters/nk_yuv420") || read_line("/sys/module/cvi_vc_driver/parameters/nk_packed_src") == "1";
 	bool frame_detect = read_line("/etc/nkos/frame_detect") == "1";
+	// The capture writes the sizes and leaves them: the input's is of now only with a signal, a stream's only while
+	// that stream runs.
+	auto size_of = [](bool now, const std::string &name) -> std::pair<int, int> {
+		if (!now) return {0, 0};
+		return {read_video_value("/run/nanokvm/" + name + "width"), read_video_value("/run/nanokvm/" + name + "height")};
+	};
+	bool mjpeg_runs = hdmi::viewers_of("mjpeg") > 0;
+	auto [input_width, input_height] = size_of(!hdmi::disabled() && vision::hdmi_signal_active(), "");
+	auto [output_width, output_height] = size_of(codec || mjpeg_runs, "stream_");
+	auto [mjpeg_width, mjpeg_height] = size_of(mjpeg_runs, "mjpeg_");
+	auto [video_width, video_height] = size_of(codec.has_value(), "video_");
+	// The Pro's capture writes no size of the video alone.
+	if (codec && video_width == 0) video_width = output_width, video_height = output_height;
+	auto selection = effective_selected_codec();
+	auto stream_codec = selection ? selection : codec;
 	return std::format(
-		R"({{"bitRate":{},"bitRateAuto":{},"bitRateCap":{},"effectiveFps":{},"fps":{},"frameDetect":{},"height":{},"hevcDirect":{},"hevcDirectSupported":{},"inputHeight":{},"inputWidth":{},"measuredFps":{},"measuredKbps":{},"mjpegChroma":{},"mjpegChromaActive":{},"mjpegChromaFallback":{},"mjpegMeasuredFps":{},"mjpegOutputHeight":{},"mjpegOutputWidth":{},"monitor":{},"monitorHighRefreshSupported":{},"monitorPowerCyclePending":{},"monitorRequiresPowerCycle":{},"monitorSupported":{},"outputHeight":{},"outputWidth":{},"portrait":{},"portraitMaxSupported":{},"portraitResolution":{},"portraitSupported":{},"qhdSupported":{},"quality":{},"uhdSupported":{},"viDirectH264Supported":{},"videoOutputHeight":{},"videoOutputWidth":{},"videoPath":{},"width":{}}})",
-		s.bitrate, s.bitrate_auto, bitrate_cap(), capture_screen(codec == Codec::h264).fps, s.fps, frame_detect, s.height, hevc_direct, hevc_supported,
-		read_video_value("/run/nanokvm/height"), read_video_value("/run/nanokvm/width"),
+		R"({{"bitRate":{},"bitRateAuto":{},"bitRateCap":{},"codec":{},"effectiveFps":{},"fps":{},"frameDetect":{},"height":{},"hevcDirect":{},"hevcDirectSupported":{},"inputHeight":{},"inputWidth":{},"measuredFps":{},"measuredKbps":{},"mjpegChroma":{},"mjpegChromaActive":{},"mjpegChromaFallback":{},"mjpegMeasuredFps":{},"mjpegOutputHeight":{},"mjpegOutputWidth":{},"monitor":{},"monitorHighRefreshSupported":{},"monitorPowerCyclePending":{},"monitorRequiresPowerCycle":{},"monitorSupported":{},"outputHeight":{},"outputWidth":{},"portrait":{},"portraitMaxSupported":{},"portraitResolution":{},"portraitSupported":{},"qhdSupported":{},"quality":{},"transport":{},"uhdSupported":{},"viDirectH264Supported":{},"videoOutputHeight":{},"videoOutputWidth":{},"videoPath":{},"width":{}}})",
+		s.bitrate, s.bitrate_auto, bitrate_cap(), api::quote(stream_codec ? codec_name(*stream_codec) : ""),
+		capture_screen(codec == Codec::h264).fps, s.fps, frame_detect, s.height, hevc_direct, hevc_supported,
+		input_height, input_width,
 		read_video_value("/run/nanokvm/now_fps"), read_video_value("/run/nanokvm/now_kbps"), s.mjpeg_chroma, chroma,
-		api::quote(fallback), read_video_value("/run/nanokvm/mjpeg_fps"), read_video_value("/run/nanokvm/mjpeg_height"),
-		read_video_value("/run/nanokvm/mjpeg_width"), monitor::selected_resolution(), monitor::high_refresh_supported(),
+		api::quote(fallback), read_video_value("/run/nanokvm/mjpeg_fps"), mjpeg_height,
+		mjpeg_width, monitor::selected_resolution(), monitor::high_refresh_supported(),
 		monitor::power_cycle_pending(), monitor::requires_power_cycle(), monitor::profile_supported(),
-		read_video_value("/run/nanokvm/stream_height"), read_video_value("/run/nanokvm/stream_width"),
+		output_height, output_width,
 		monitor::portrait_enabled(), monitor::portrait_max_supported(), monitor::portrait_resolution(),
-		monitor::portrait_supported(), booted_video_pool().qhd(), s.quality, booted_video_pool().uhd(),
-		file_exists("/sys/module/cv181x_vi/parameters/nk_yuv420"), read_video_value("/run/nanokvm/video_height"),
-		read_video_value("/run/nanokvm/video_width"), video_path, s.width);
+		monitor::portrait_supported(), booted_video_pool().qhd(), s.quality,
+		api::quote(stream_transport()), booted_video_pool().uhd(),
+		file_exists("/sys/module/cv181x_vi/parameters/nk_yuv420"), video_height,
+		video_width, video_path, s.width);
 }
 
 } // namespace

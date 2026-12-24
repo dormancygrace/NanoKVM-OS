@@ -28,7 +28,8 @@ export const ProtectedRoute = ({ children }: { children: ReactNode }) => {
         setAccount({
           username: rsp.data.username,
           role: parseRole(rsp.data.role),
-          mustChangePassword: rsp.data.mustChangePassword === true
+          mustChangePassword: rsp.data.mustChangePassword === true,
+          origin: rsp.data.origin
         });
       })
       .catch(() => {

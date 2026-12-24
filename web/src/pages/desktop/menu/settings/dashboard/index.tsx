@@ -536,7 +536,7 @@ export const Dashboard = ({
                   ? '—'
                   : mjpeg
                     ? 'MJPEG'
-                    : shownEncoderCodec(video.codec) === 'h265'
+                    : shownEncoderCodec(video.codec, true, mode === 'direct') === 'h265'
                       ? 'H.265'
                       : 'H.264'
               )}

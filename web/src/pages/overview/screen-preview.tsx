@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Button } from 'antd';
 import clsx from 'clsx';
 import { useAtomValue } from 'jotai';
@@ -6,6 +6,7 @@ import { MonitorIcon, TriangleAlertIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 
+import type { KvmSwitchStatus } from '@/api/kvm-switch.ts';
 import { getScreenPreview, type ScreenPreview as Preview } from '@/api/vm.ts';
 import { colorOf, manualChangeText, shownChannel, useKvmSwitch } from '@/lib/kvm-switch.ts';
 import { pollWhileVisible } from '@/lib/visible-poll.ts';
@@ -25,6 +26,19 @@ const soon = 1500;
 // while the device has not answered yet and the capture was off the last
 // time: it would show for a second and go.
 export const ScreenPreview = ({ className }: { className?: string }) => {
+  const { status: kvm } = useKvmSwitch();
+  const channel = kvm?.enabled ? shownChannel(kvm) : 0;
+  // A pending reply and the last good picture both belong to the previous channel.
+  return <ChannelPreview key={channel} channel={channel} kvm={kvm} className={className} />;
+};
+
+type ChannelPreviewProps = {
+  channel: number;
+  kvm?: KvmSwitchStatus;
+  className?: string;
+};
+
+const ChannelPreview = ({ channel, kvm, className }: ChannelPreviewProps) => {
   const { t } = useTranslation();
   const tr = (key: string) => t(`overview.screen.${key}`);
   const enabled = useAtomValue(isHdmiEnabledAtom);
@@ -33,12 +47,6 @@ export const ScreenPreview = ({ className }: { className?: string }) => {
   const [preview, setPreview] = useState<Preview>();
   // the last request for a picture failed: the one shown may be out of date
   const [stale, setStale] = useState(false);
-  // With a KVM switch: whose screen this is, and whether the switch's own buttons changed it.
-  const { status: kvm } = useKvmSwitch();
-  const channel = kvm?.enabled ? shownChannel(kvm) : 0;
-  const shown = useRef(channel);
-  shown.current = channel;
-
   useEffect(() => {
     if (!ready || !enabled) {
       setPreview(undefined);
@@ -47,14 +55,15 @@ export const ScreenPreview = ({ className }: { className?: string }) => {
     }
     let active = true;
     let retry: number | undefined;
-    // requests in a row that brought no new picture, and whose screen the last picture is
+    // Requests in a row that brought no new picture.
     let missed = 0;
-    let pictured = 0;
+    let pending = false;
     // Only a visible page asks: a picture wakes the capture. The poll below
     // asks again when the page becomes visible.
     const read = () => {
       window.clearTimeout(retry);
-      if (document.hidden) return;
+      if (document.hidden || pending) return;
+      pending = true;
       getScreenPreview()
         .then((next) => {
           if (!active) return;
@@ -64,14 +73,12 @@ export const ScreenPreview = ({ className }: { className?: string }) => {
           }
           if (next.state === 'unavailable') {
             // No new picture this time (next to a video session the device tries once): the last one stays,
-            // marked when the next try brings none either, unless it is of another computer.
+            // marked when the next try brings none either.
             missed++;
-            const same = pictured === shown.current;
-            setPreview((last) => (last?.state === 'ok' && same ? last : next));
+            setPreview((last) => (last?.state === 'ok' ? last : next));
             setStale(missed > 1);
           } else {
             missed = 0;
-            pictured = shown.current;
             setStale(false);
             setPreview(next);
           }
@@ -82,6 +89,9 @@ export const ScreenPreview = ({ className }: { className?: string }) => {
         })
         .catch(() => {
           if (active) setStale(true);
+        })
+        .finally(() => {
+          pending = false;
         });
     };
     read();

@@ -5,7 +5,7 @@
 // encoder, which pictures H.264 can encode. As the Go server's common/screen.go, video_status.go, video_pool.go
 // and h264_policy.go. Loop thread only.
 
-#include "common/arch.hpp"
+#include "device/soc.hpp"
 
 #include <cstdint>
 #include <string>
@@ -52,32 +52,22 @@ void set_camera_pixel_rate(std::uint64_t pixels_per_second);
 std::pair<int, int> capture_input_size();
 int read_video_value(const std::string &path);
 
-// The ION video memory of this boot (Device Tree), and the stream sizes it lets the codecs take.
+// The video memory of this boot (soc::video_pool), and the stream sizes it lets the codecs take.
 struct VideoPool {
 	int mib = 0;
 	bool reusable = false;
-	// AX630C uses dedicated DMA pools. Only advertise Direct and WebRTC
-	// after the video encoder has registered its V4L2 device.
-	bool ax630c = false;
-	bool mjpeg_only = false;
-	bool qhd() const { return ax630c || mib >= 54; }
-	bool uhd() const { return ax630c ? !mjpeg_only : mib >= 104 && (!reusable || mib >= 144); }
+	bool dedicated = false;   // the codecs have memory of their own: every size fits
+	bool mjpeg_only = false;  // no video encoder: Direct and WebRTC are not offered
+	bool qhd() const { return dedicated || mib >= 54; }
+	bool uhd() const { return dedicated ? !mjpeg_only : mib >= 104 && (!reusable || mib >= 144); }
 };
 VideoPool booted_video_pool();
 
-// Pro has separate JENC and VENC cores. Limit AVC to the UHD picture
-// advertised by our Level 5.1 encoder, including its macroblock budget.
-inline constexpr bool axera_codecs = std::string_view(alpine_arch) == "aarch64";
-inline constexpr int mjpeg_max_long_side = axera_codecs ? 4096 : 2560;
-inline constexpr int h264_max_long_side = axera_codecs ? 3840 : 2560;
-inline constexpr int h264_max_height = axera_codecs ? 2160 : 1920;
-inline constexpr const char *mjpeg_blocked_message = axera_codecs ?
-	"MJPEG on Pro supports an HDMI input up to 4096 pixels on its long side." :
-	"MJPEG is unavailable while the HDMI input is 3840x2160: use H.264 or H.265";
-inline constexpr const char *h264_blocked_message = axera_codecs ?
-	"H.264 on Pro supports up to 3840x2160. Choose a smaller stream resolution." :
-	"H.264 takes at most 2560x1440 (1080x1920 in portrait): use H.265 or a stream resolution of 1440 or lower "
-	"(1080 or lower in portrait)";
+inline constexpr int mjpeg_max_long_side = soc::chip.video.mjpeg_max_long_side;
+inline constexpr int h264_max_long_side = soc::chip.video.h264_max_long_side;
+inline constexpr int h264_max_height = soc::chip.video.h264_max_height;
+inline constexpr const char *mjpeg_blocked_message = soc::chip.video.mjpeg_blocked.c_str();
+inline constexpr const char *h264_blocked_message = soc::chip.video.h264_blocked.c_str();
 bool h264_allowed_for(int input_width, int input_height, std::uint16_t stream_height);
 // Whether native capture streams an input at another size under a stream limit (0 is the input size).
 bool stream_scaled(int input_width, int input_height, std::uint16_t stream_height);

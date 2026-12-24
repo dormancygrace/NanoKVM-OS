@@ -892,6 +892,28 @@
         "activate": "Activate keys",
         "input": "Please press the shortcut…"
       }
+    },
+    "codeInput": {
+      "label": "Characters not on the layout",
+      "off": {
+        "label": "Refuse"
+      },
+      "alt": {
+        "label": "Alt codes",
+        "hint": "Works in Windows without setup, for the characters of the layout's code page: with the Russian layout also Latin letters, with the Western ones also dashes, quotes and accented letters."
+      },
+      "alt-hex": {
+        "label": "Alt codes and Unicode",
+        "hint": "Any character. Windows must have the text value EnableHexNumpad = 1 in HKEY_CURRENT_USER\\Control Panel\\Input Method, and a new sign-in after setting it. Without it other characters appear and menus may open."
+      },
+      "linux": {
+        "label": "Ctrl+Shift+U",
+        "hint": "Works where the computer uses IBus or in GTK applications, not in a text console. Needs a layout with Latin letters."
+      },
+      "mac": {
+        "label": "Unicode Hex Input",
+        "hint": "The Mac must have the input source \"Unicode Hex Input\" switched on for the paste, and English (US) must be chosen here."
+      }
     }
   },
   "mouse": {

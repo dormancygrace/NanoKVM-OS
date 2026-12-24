@@ -14,12 +14,13 @@ import {
 import { useTranslation } from 'react-i18next';
 
 import type { LldpStatus, ServiceStatus, UpsStatus } from '@/api/extensions/netsvc.ts';
-import type { MemoryStatus } from '@/api/vm';
+import type { MemoryStatus, ScreenStatus } from '@/api/vm';
 import { formatDeviceTime, type DateTimeConfig } from '@/lib/date-time';
-import { getEncoderCodec } from '@/lib/encoder';
+import { shownEncoderCodec } from '@/lib/encoder';
 import { http } from '@/lib/http';
 import { upsBadges } from '@/lib/ups';
 import { formatVersion } from '@/lib/version';
+import { consoleVideoMode } from '@/lib/video-mode';
 import { readWhileVisible } from '@/lib/visible-poll';
 import {
   captureOffAtom,
@@ -79,22 +80,6 @@ type Snapshot = {
   };
   memory: MemoryStatus | null;
   application: string;
-};
-type Video = {
-  inputWidth: number;
-  inputHeight: number;
-  outputWidth: number;
-  outputHeight: number;
-  mjpegOutputWidth: number;
-  mjpegOutputHeight: number;
-  videoOutputWidth: number;
-  videoOutputHeight: number;
-  fps: number;
-  measuredFps: number;
-  effectiveFps: number;
-  bitRate: number;
-  bitRateAuto?: boolean;
-  quality: number;
 };
 type Profile = {
   id: string;
@@ -177,7 +162,7 @@ export const Dashboard = ({
   const admin = account.role === 'admin';
   const viewer = account.role === 'viewer';
   const [data, setData] = useState<Snapshot>();
-  const [video, setVideo] = useState<Video>();
+  const [video, setVideo] = useState<ScreenStatus>();
   const [extra, setExtra] = useState<Extras>({});
   const [peers, setPeers] = useState<Peer[]>([]);
   const [cpu, setCpu] = useState<number | null>(null);
@@ -186,10 +171,16 @@ export const Dashboard = ({
   const enabled = useAtomValue(isHdmiEnabledAtom);
   const ready = useAtomValue(captureReadyAtom);
   const off = useAtomValue(captureOffAtom);
-  const mode = useAtomValue(videoModeAtom);
+  // The console's player, or, before it was opened in this tab, the one it would open with.
+  const playerMode = useAtomValue(videoModeAtom);
+  const mode = playerMode || (video && consoleVideoMode(video.transport, admin));
+  // While only one of the two streams runs, the panel describes that one.
+  const videoRuns = !!video?.videoOutputWidth;
+  const mjpegRuns = !!video?.mjpegOutputWidth;
+  const mjpeg = videoRuns === mjpegRuns ? mode === 'mjpeg' : mjpegRuns;
   const sessions = useAtomValue(videoSessionCountAtom);
-  const outputWidth = mode === 'mjpeg' ? video?.mjpegOutputWidth : video?.videoOutputWidth;
-  const outputHeight = mode === 'mjpeg' ? video?.mjpegOutputHeight : video?.videoOutputHeight;
+  const outputWidth = mjpeg ? video?.mjpegOutputWidth : video?.videoOutputWidth;
+  const outputHeight = mjpeg ? video?.mjpegOutputHeight : video?.videoOutputHeight;
 
   useEffect(() => {
     let disposed = false;
@@ -216,7 +207,7 @@ export const Dashboard = ({
     };
     const pollVideo = async () => {
       try {
-        const snapshot = await read<Video>('/api/vm/screen');
+        const snapshot = await read<ScreenStatus>('/api/vm/screen');
         if (disposed) return;
         setVideo(snapshot);
         report('video', false);
@@ -541,24 +532,30 @@ export const Dashboard = ({
               )}
               {line(
                 t('screen.codec'),
-                mode === 'mjpeg' ? 'MJPEG' : getEncoderCodec() === 'h265' ? 'H.265' : 'H.264'
+                !video
+                  ? '—'
+                  : mjpeg
+                    ? 'MJPEG'
+                    : shownEncoderCodec(video.codec) === 'h265'
+                      ? 'H.265'
+                      : 'H.264'
               )}
               {line(
                 t('screen.video'),
-                mode === 'h264' ? 'WebRTC' : mode === 'direct' ? 'Direct' : 'MJPEG'
+                mjpeg ? 'MJPEG' : mode === 'h264' ? 'WebRTC' : mode === 'direct' ? 'Direct' : '—'
               )}
               {line(
                 t('dashboard.fps'),
-                video
+                video && enabled
                   ? t('videoSettings.fpsValue', {
-                      value: `${enabled ? video.measuredFps : 0} / ${video.fps}`
+                      value: `${(mjpeg ? video.mjpegMeasuredFps : undefined) ?? video.measuredFps} / ${video.fps}`
                     })
                   : '—'
               )}
               {line(
-                t(mode === 'mjpeg' ? 'screen.quality' : 'videoSettings.bitrate'),
+                t(mjpeg ? 'screen.quality' : 'videoSettings.bitrate'),
                 video
-                  ? mode === 'mjpeg'
+                  ? mjpeg
                     ? `${video.quality}%`
                     : video.bitRateAuto
                       ? t('videoSettings.bitrateAuto')

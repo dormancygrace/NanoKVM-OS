@@ -196,3 +196,11 @@ export function getPasteSpeed(): 'normal' | 'slow' {
 export function setPasteSpeed(speed: 'normal' | 'slow') {
   localStorage.setItem('nano-kvm-paste-speed', speed);
 }
+
+export function getPasteCodeInput() {
+  return localStorage.getItem('nano-kvm-paste-code-input') ?? 'off';
+}
+
+export function setPasteCodeInput(method: string) {
+  localStorage.setItem('nano-kvm-paste-code-input', method);
+}

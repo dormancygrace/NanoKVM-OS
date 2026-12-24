@@ -7,6 +7,7 @@
 #include "common/loop.hpp"
 #include "common/process.hpp"
 #include "config/config.hpp"
+#include "device/soc.hpp"
 #include "http/websocket.hpp"
 #include "system/failsafe.hpp"
 #include "video/capture_status.hpp"
@@ -340,6 +341,10 @@ void refuse(http::Response &res)
 void check_tiles()
 {
 	if (s.tiles != Tiles::unknown) return;
+	if (!soc::chip.video.mjpeg_changes) {
+		s.tiles = Tiles::unavailable;
+		return;
+	}
 	s.tiles = Tiles::checking;
 	loop::blocking([] {
 		struct stat st;

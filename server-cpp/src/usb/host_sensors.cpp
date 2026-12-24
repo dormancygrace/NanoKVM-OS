@@ -63,6 +63,7 @@ const std::string view_file = "/etc/nkos/host-sensors-view.json";
 const std::string share_dir = "/usr/share/nanokvm/host-sensors";
 const std::string agent_file = share_dir + "/nanokvm-sensors.exe";
 const std::string linux_agent_file = share_dir + "/nanokvm-agent-setup.sh";
+const std::string macos_agent_file = share_dir + "/nanokvm-agent-setup.command";
 const std::string linux_sensors_file = share_dir + "/nanokvm-sensors.sh";
 
 const std::string source_file = "/usr/share/nanokvm-host-sensors/source.json";
@@ -648,6 +649,7 @@ std::string state_json()
 	usb_networks(&in.addresses);
 	in.agent_json = sensors::agent_file_json("/nanokvm-agent-setup.exe", agent_file);
 	in.linux_agent_json = sensors::agent_file_json("/nanokvm-agent-setup.sh", linux_agent_file);
+	in.macos_agent_json = sensors::agent_file_json("/nanokvm-agent-setup.command", macos_agent_file);
 	in.disk_wanted = helper_disk_wanted(in.mode);
 	in.agent_version = sensors::addon_version(source_file);
 	in.status_json = store.status_json(monotonic_now());
@@ -818,6 +820,7 @@ void add_host_sensors_routes(http::Router &router)
 	const std::string program = "application/octet-stream", script = "text/x-shellscript; charset=utf-8";
 	serve("/nanokvm-agent-setup.exe", agent_file, "NanoKVM-OS-Agent-Setup-Windows.exe", program);
 	serve("/nanokvm-agent-setup.sh", linux_agent_file, "NanoKVM-OS-Agent-Setup-Linux.sh", script);
+	serve("/nanokvm-agent-setup.command", macos_agent_file, "NanoKVM-OS-Agent-Setup-macOS.command", script);
 	serve("/nanokvm-sensors.exe", agent_file, "nanokvm-sensors.exe", program);
 	serve("/nanokvm-sensors.sh", linux_sensors_file, "nanokvm-sensors.sh", script);
 }

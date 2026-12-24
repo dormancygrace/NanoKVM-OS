@@ -17,6 +17,9 @@ on:
       - .github/workflows/zeroclaw.yml
       - .github/actions/llvm-sdk/**
       - .github/actions/llvm-fetch/**
+      - .github/actions/components/**
+      - .github/actions/firmware-runner/**
+      - scripts/components.py
       # The compiler's inputs: the job below decides whether they change ZeroClaw's linker and C compiler.
       - soc/*/components.toml
       - soc/*/addon_tools.py
@@ -29,6 +32,8 @@ on:
       - soc/sg2002/musl/**
       - platform/llvm/**
       - platform/musl/**
+      - platform/sources.lock
+      - firmware/alpine/packages/nanokvm-musl/*.symbols
       - scripts/addon_llvm.py
       - firmware/alpine/packages/nanokvm-zeroclaw/**
       - scripts/build-zeroclaw-addon.py
@@ -41,6 +46,7 @@ on:
       - soc/sg2002/cpu-profile.json
       - scripts/addon_packages.py
       - scripts/pages_store.py
+      - scripts/check.sh
       - scripts/next-addon-revision.py
 
 permissions:
@@ -86,12 +92,13 @@ jobs:
           fingerprint() (
             cd "$1"
             chip=$2
+            git ls-files -s .github/actions/llvm-fetch .github/actions/components .github/actions/firmware-runner scripts/components.py
             # The compiler and the target libraries. A base without the table counts as changed.
             NK_OUT=$RUNNER_TEMP/sdk python3 scripts/components.py "soc/$chip/components.toml" keys --relative sdk || echo none
             # RustDesk's release profile, not its package version.
             python3 -c 'import json, tomllib; print(json.dumps(tomllib.load(open("addons/rustdesk/Cargo.toml", "rb"))["profile"]["release"], sort_keys=True))'
             git ls-files -s firmware/alpine/packages/nanokvm-zeroclaw scripts/build-zeroclaw-addon.py scripts/rust_profile_rename.py \
-              addons/rustdesk/rust-toolchain.toml scripts/addon_packages.py scripts/pages_store.py \
+              addons/rustdesk/rust-toolchain.toml scripts/addon_packages.py scripts/pages_store.py scripts/check.sh \
               scripts/next-addon-revision.py .github/workflows/zeroclaw.yml .github/actions/llvm-sdk "soc/$chip/addon_tools.py" \
               scripts/addon_llvm.py
             case $chip in
@@ -215,26 +222,25 @@ jobs:
           esac
           docker run --rm -v "$a:$a" -v "$PWD/scripts:/scripts:ro" -e VERSION -e REVISION -e SOURCE_URL \
             -e ARCH -e MACHINE -e CHIP alpine:3.25 sh -euc '
+            set -o pipefail
+            . /scripts/check.sh
             apk add --no-cache file python3 > /dev/null
             name=nanokvm-zeroclaw-$VERSION-r$REVISION.apk
             apk=$1/$name
             apk adbdump "$apk" > /tmp/dump
             (cd /scripts && python3 -c "import addon_packages, sys; addon_packages.metadata(open(\"/tmp/dump\").read(), *sys.argv[1:])" "$name" "$ARCH")
-            grep -qx "  license: Apache-2.0 OR MIT" /tmp/dump
-            if grep -E "^ +(user|group): " /tmp/dump | grep -vqE ": root$"; then
-              echo "files not owned by root:root" >&2; exit 1
-            fi
+            check_present "another license than Apache-2.0 OR MIT" -x "  license: Apache-2.0 OR MIT" /tmp/dump
+            awk "/^ +(user|group): / && \$2 != \"root\"" /tmp/dump > /tmp/owners
+            check_absent "files not owned by root:root" . /tmp/owners
             d=$(mktemp -d)
             apk extract --allow-untrusted --destination "$d" "$apk"
             # Rust links a static musl binary as static-pie.
-            file "$d/usr/bin/zeroclaw" | grep -qE "$MACHINE.*(statically|static-pie) linked"
-            if grep -qaE "zeroclaw_gateway|/api/pair" "$d/usr/bin/zeroclaw"; then
-              echo "the gateway is built in" >&2; exit 1
-            fi
-            grep -qa "session/prompt" "$d/usr/bin/zeroclaw"
+            file "$d/usr/bin/zeroclaw" | check_present "not a static $MACHINE program" -E "$MACHINE.*(statically|static-pie) linked"
+            check_absent "the gateway is built in" -aE "zeroclaw_gateway|/api/pair" "$d/usr/bin/zeroclaw"
+            check_present "the program does not know session/prompt" -a "session/prompt" "$d/usr/bin/zeroclaw"
             if [ "$CHIP" = ax630c ]; then
               apk add --no-cache qemu-aarch64 > /dev/null
-              qemu-aarch64 -cpu cortex-a53 "$d/usr/bin/zeroclaw" --version | grep -F "$VERSION"
+              qemu-aarch64 -cpu cortex-a53 "$d/usr/bin/zeroclaw" --version | check_present "unexpected ZeroClaw version" -F "$VERSION"
             fi
             python3 - "$d/usr/share/nanokvm-zeroclaw/source.json" <<"PY"
           import json, os, sys

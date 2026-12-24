@@ -1,11 +1,12 @@
 #!/bin/bash
 # Compare the files that build-rootfs.sh put in the image with this build.
 set -euo pipefail
+source "$(dirname "$0")/../../../scripts/check.sh"
 files=${1:?files.sha256}
 server=${2:?server output}
 check() {
     test -s "$server/$2"
-    grep -qxF "$(sha256sum < "$server/$2" | cut -d' ' -f1)  .$1" "$files" || { echo "Not of this build: $1" >&2; exit 1; }
+    check_present "Not of this build: $1" -xF "$(sha256sum < "$server/$2" | cut -d' ' -f1)  .$1" "$files"
 }
 for helper in nkos-update nkos-standby; do
     check "/usr/sbin/$helper" "server-out/$helper"

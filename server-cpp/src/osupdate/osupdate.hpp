@@ -93,6 +93,7 @@ struct TrialStatus {
 	std::string last, last_id;   // the last trial: kept or undone
 	bool boot_files_failed = false;  // kept, but its kernel or bootloader is not on the boot partition
 	std::string failed_kernel;       // the release of a kernel that did not work: the previous one runs
+	bool settings_stay = false;      // undoing an update leaves the settings as they are
 };
 TrialStatus get_trial();
 TrialStatus trial_progress(const std::string &root, const std::string &boot_id, std::int64_t uptime);

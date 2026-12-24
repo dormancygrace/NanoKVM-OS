@@ -1,0 +1,36 @@
+/dts-v1/;
+/ {
+    description = "NanoKVM OS";
+    #address-cells = <1>;
+    // The device tree has a partition of its own in the stock layout, so it is not in here. GZIPD compresses the whole
+    // image and checks it when U-Boot decodes it: nothing is compressed or hashed twice.
+    images {
+        kernel-1 {
+            description = "NanoKVM OS Linux";
+            data = /incbin/("Image");
+            type = "kernel";
+            arch = "arm64";
+            os = "linux";
+            compression = "none";
+            // Where the stock U-Boot puts its kernel.
+            load = <0x40200000>;
+            entry = <0x40200000>;
+        };
+        ramdisk-1 {
+            description = "NanoKVM OS initramfs";
+            data = /incbin/("initramfs.cpio");
+            type = "ramdisk";
+            arch = "arm64";
+            os = "linux";
+            compression = "none";
+        };
+    };
+    configurations {
+        default = "config-1";
+        config-1 {
+            description = "NanoKVM OS";
+            kernel = "kernel-1";
+            ramdisk = "ramdisk-1";
+        };
+    };
+};

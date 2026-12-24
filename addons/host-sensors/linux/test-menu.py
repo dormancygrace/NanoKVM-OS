@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""The Linux setup's menu in a terminal, driven as a user does: it installs
-the sensors, shows them as installed, and removes them. On a computer with
-systemd, as a user who may use sudo without a password.
-  test-menu.py SETUP.SH"""
+"""The setup's menu in a terminal, driven as a user does: it installs a part,
+shows it as installed, and removes it. On Linux the sensors, on a computer with
+systemd, as a user who may use sudo without a password. On macOS the agent, as
+the user of the desktop.
+  test-menu.py SETUP"""
 import os
 import pty
 import re
@@ -41,10 +42,8 @@ class Menu:
         return seen
 
     def press(self, *keys):
-        """One key at a time: the menu draws itself anew after each."""
-        for key in keys:
-            os.write(self.terminal, key.encode())
-            time.sleep(0.5)
+        """Send the whole sequence before the next redraw."""
+        os.write(self.terminal, ''.join(keys).encode())
 
     def end(self):
         while True:
@@ -58,31 +57,40 @@ class Menu:
             raise SystemExit(f'the menu ended with {code}')
 
 
+MACOS = sys.platform == 'darwin'
+# The first part of the menu, and how many parts there are.
+PART, PARTS = ('Clipboard, files, terminal and sensors', 1) if MACOS else ('Sensors as a service', 2)
+
+
 def runs():
+    if MACOS:
+        service = f'gui/{os.getuid()}/io.github.dormancygrace.nanokvm-agent'
+        return 'state = running' in subprocess.run(['launchctl', 'print', service], capture_output=True, text=True).stdout
     return subprocess.run(['systemctl', 'is-active', '--quiet', 'nanokvm-sensors']).returncode == 0
 
 
 setup = sys.argv[1]
 menu = Menu(setup)
 screen = menu.wait('q: close')
-if '[x] Sensors as a service' not in screen or 'Remove' in screen:
+if f'[x] {PART}' not in screen or 'Remove' in screen:
     raise SystemExit(f'the first screen is wrong: {screen}')
-# Off and on again, then past the login console to Install.
+# Off and on again, then past the other parts to Install, with the arrows in
+# one go, as from a key held down.
 menu.press(SPACE)
-menu.wait('[ ] Sensors as a service')
-menu.press(SPACE, DOWN, DOWN, ENTER)
+menu.wait(f'[ ] {PART}')
+menu.press(SPACE, *[DOWN] * PARTS, ENTER)
 menu.wait('Done.', 120)
 menu.end()
 if not runs():
-    raise SystemExit('the sensors do not run')
+    raise SystemExit(f'not running: {PART}')
 
 menu = Menu(setup)
 screen = menu.wait('q: close')
-if not re.search(r'\[x\] Sensors as a service +\([0-9.]+\)', screen):
-    raise SystemExit(f'it does not show the installed sensors: {screen}')
-menu.press(DOWN, DOWN, DOWN, ENTER)
+if not re.search(rf'\[x\] {PART} +\([0-9.]+\)', screen):
+    raise SystemExit(f'it does not show what is installed: {screen}')
+menu.press(*[DOWN] * (PARTS + 1), ENTER)
 menu.wait('Removed.', 120)
 menu.end()
 if runs():
-    raise SystemExit('the sensors stayed')
+    raise SystemExit(f'still running: {PART}')
 print('menu: ok')

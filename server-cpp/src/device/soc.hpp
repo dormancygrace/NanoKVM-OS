@@ -1,8 +1,11 @@
 #pragma once
 
 // What the server asks about the chip it runs on. soc/<chip>/server answers: chip.hpp holds the facts, chip.cpp the
-// functions below. Every question needs an answer, "none" included; a chip that leaves one out does not compile or
-// link. The rest of the server never asks which chip or CPU it is on: a new difference becomes a question here.
+// functions below. The rest of the server never asks which chip or CPU it is on: a new difference becomes a question here.
+//
+// A new question has a default, what the server did before it: a chip that does the same needs no change, so a new
+// chip or device leaves the files of the others alone. The questions without a default need an answer from every
+// chip, "none" included; one that leaves such an answer out does not compile or link.
 //
 // A chip starts as a copy of soc/virtual/server.
 
@@ -61,6 +64,8 @@ struct Video {
 	Answer<bool> watermark_region_driver;  // the watermark needs the region driver loaded
 	Answer<bool> receiver_stock_edid;    // the receiver keeps the stock system's EDID until a monitor is chosen
 	Answer<bool> hdmi_audio;             // the receiver has a sound card
+	Text hdmi_sound_card = "Lt6911UXC";  // its name in ALSA
+	Answer<bool> mjpeg_changes = true;   // the IVE driver finds the changed parts of a picture, for tiled MJPEG
 };
 
 // The recognizer of screen text and pictures.

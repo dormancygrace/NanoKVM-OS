@@ -103,10 +103,15 @@ def prepare(root=ROOT):
     files[name] = replace_once(build, r"^kernel_timestamp='[^']*'$",
                               "kernel_timestamp='" + timestamp + "'")
     # The saved config and qualified output hashes still need a real rebuild.
-    for soc, arch in (('sg2002', 'riscv'), ('ax630c', 'arm64')):
-        name = f'soc/{soc}/kernel/config'
+    for path in sorted(root.glob('soc/*/kernel/config')):
+        config = path.read_text()
+        name = str(path.relative_to(root))
+        headers = re.findall(r'^# Linux/(\w+) ', config, re.MULTILINE)
+        if len(headers) != 1:
+            raise ValueError('Expected a single Linux configuration header in ' + name)
+        arch = headers[0]
         header = f'# Linux/{arch} {kernel_version(current)} Kernel Configuration'
-        files[name] = replace_once((root / name).read_text(), '^' + re.escape(header) + '$',
+        files[name] = replace_once(config, '^' + re.escape(header) + '$',
                                    f'# Linux/{arch} {kernel_version(latest)} Kernel Configuration')
     name = 'soc/sg2002/kernel/config'
     files[name] = replace_once(files[name], r'^CONFIG_LOCALVERSION="-nanokvm-os-r[0-9]+"$',

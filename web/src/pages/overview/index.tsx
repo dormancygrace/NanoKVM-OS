@@ -24,6 +24,7 @@ import {
 
 import { atxLedsFromStatus } from '@/lib/atx.ts';
 import { adoptLiveCapture } from '@/lib/capture-control.ts';
+import { openConsoleWindow, rememberConsoleWindowSize } from '@/lib/console-window.ts';
 import { subscribeLiveStatus } from '@/lib/live-status.ts';
 import { atxEnabledAtom, atxLedsAtom, atxLocalChange } from '@/jotai/atx.ts';
 import { brandingAtom, brandingFavicon } from '@/jotai/branding';
@@ -34,6 +35,7 @@ import { useScenarios, type Scenarios } from '@/hooks/useScenarios.ts';
 import { Head } from '@/components/head.tsx';
 import { KvmChannelBadge } from '@/components/kvm-channel-badge.tsx';
 import { ThemeToggle } from '@/components/theme-toggle.tsx';
+import { dismissConfirmations } from '@/components/ui/confirm.ts';
 import { PageLoading } from '@/components/ui/page-loading.tsx';
 import { toggleFullscreen, useFullscreen } from '@/pages/desktop/menu/fullscreen/state.ts';
 import { BrowserImageGuard } from '@/pages/desktop/menu/image/browser-guard.tsx';
@@ -161,7 +163,7 @@ const Overview = ({
 // The remote screen and the assistant are pages among the others, in the
 // same place. They take the whole window where it has no navigation beside
 // the page (a narrow one), in a window of their own (?popout=1, opened by
-// the button in the title) and, the screen, in full screen. The elements
+// the button in the title and, the screen, from the overview) and, the screen, in full screen. The elements
 // around the page come and go; the page itself stays mounted through it: a
 // video session is not started again for a change of its frame.
 const Layout = ({ frame, tab }: { frame: SettingsFrame; tab?: string }) => {
@@ -214,13 +216,17 @@ const Layout = ({ frame, tab }: { frame: SettingsFrame; tab?: string }) => {
   // The page in a window of its own; this one goes back to the overview, so
   // that the device does not serve the same screen twice.
   const popOut = () => {
-    const opened = window.open(
-      `${window.location.pathname}${window.location.search}#${pathname}?popout=1`,
-      `nanokvm${pathname.replace('/', '-')}`,
-      'popup,width=1280,height=800'
-    );
+    const opened =
+      view === 'screen'
+        ? openConsoleWindow()
+        : window.open(
+            `${window.location.pathname}${window.location.search}#${pathname}?popout=1`,
+            `nanokvm${pathname.replace('/', '-')}`,
+            'popup,width=1280,height=800'
+          );
     if (opened) navigate('/overview');
   };
+  useEffect(() => (view === 'screen' ? rememberConsoleWindowSize() : undefined), [view]);
   const locked = frame.locked;
   const way = wayOf(locked);
   // a settings page is open
@@ -507,6 +513,8 @@ export const Console = () => {
   useDeviceTime();
   const navigate = useNavigate();
   const tab = useMatch('/settings/:tab')?.params.tab;
+  const { pathname } = useLocation();
+  useEffect(() => dismissConfirmations, [pathname]);
   const [request, setRequest] = useAtom(settingsRequestAtom);
   const setAtxEnabled = useSetAtom(atxEnabledAtom);
   const setAtxLeds = useSetAtom(atxLedsAtom);
@@ -542,7 +550,6 @@ export const Console = () => {
   // A link to a settings page from anywhere (a panel, a notice) opens it as a
   // page here; over the remote screen the same request opens the dialog.
   // While the page is locked the request waits, as it does for the dialog.
-  const { pathname } = useLocation();
   const onScreen = pathname === '/screen';
   useEffect(() => {
     if (!request || locked || onScreen) return;

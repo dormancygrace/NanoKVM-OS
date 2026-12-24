@@ -251,6 +251,7 @@ kernel_exports() {
 # The steps only the SG2002 boards have: the media and Wi-Fi modules, the boot
 # chain, the media libraries, the TPU, the board service and the board firmware.
 source "$repo/soc/sg2002/build-steps.sh"
+source "$repo/scripts/check.sh"
 
 # NanoKVM-Server (server-cpp) and its helpers, from the inputs pinned in
 # sources.lock: libwebsockets, glaze, rapidyaml, libdatachannel with its

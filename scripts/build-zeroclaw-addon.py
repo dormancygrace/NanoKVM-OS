@@ -117,12 +117,13 @@ def main():
     parser.add_argument('--archive', type=Path, help='the upstream archive, instead of downloading it')
     parser.add_argument('--package-revision', type=int, help='package revision; defaults to the recipe')
     parser.add_argument('--source-url', help='public URL of the Git tree this package revision is built from')
-    parser.add_argument('--pgo', choices=('use', 'generate'), default='use',
-                        help='use: optimize with the recorded profile (the package); generate: only build the '
-                             'instrumented program that records one (README.md next to the recipe)')
+    parser.add_argument('--pgo', choices=('use', 'generate', 'none'),
+                        help='use: optimize with the recorded profile (the default for a chip that takes it, '
+                             'soc/<chip>/addon_tools.py); generate: only build the instrumented program that '
+                             'records one (README.md next to the recipe); none: without a profile')
     parser.add_argument('--pgo-profile', type=Path,
                         help='with --pgo use: another recording (.proftext.xz), a candidate to measure (pgo/README.md)')
-    parser.add_argument('--opt-level', default='s', choices=('s', 'z', '1', '2', '3'),
+    parser.add_argument('--opt-level', choices=('s', 'z', '1', '2', '3'),
                         help='the opt-level, for measuring another one (pgo/README.md, "The optimization level")')
     args = parser.parse_args()
     if args.source_url and not args.source_url.startswith('https://'):
@@ -146,6 +147,8 @@ def main():
     # LLVM_ROOT, C906_ROOT, NANOKVM_LLVM_SDK in the environment).
     toolchain = addon_llvm.tools(ROOT / f'work/zeroclaw-llvm-{args.chip}', chip=args.chip)
     linker, ar, target = toolchain.cc, toolchain.ar, toolchain.rust_target
+    if args.pgo is None:
+        args.pgo = 'use' if toolchain.pgo else 'none'
 
     output = args.output.resolve()
     output.mkdir(parents=True, exist_ok=True)
@@ -180,9 +183,11 @@ def main():
     # level"), it keeps 0.5-1.3 MB less resident (the code: 12.2 MB against
     # 12.9-13.4) for 2-4 % more CPU in screenshot and text turns; the agent
     # mostly waits for its provider. (Without a profile, "z" took about 30 %
-    # more CPU than 2.) ZeroClaw's other settings (panic = "abort") stay.
-    level = int(args.opt_level) if args.opt_level.isdigit() else args.opt_level
-    rustdesk_profile = dict(tomllib.loads((RUSTDESK / 'Cargo.toml').read_text())['profile']['release'], **{'opt-level': level})
+    # more CPU than 2, so a build without one keeps RustDesk's 2.)
+    # ZeroClaw's other settings (panic = "abort") stay.
+    rustdesk_profile = tomllib.loads((RUSTDESK / 'Cargo.toml').read_text())['profile']['release']
+    level = args.opt_level or (rustdesk_profile['opt-level'] if args.pgo == 'none' else 's')
+    rustdesk_profile['opt-level'] = int(level) if str(level).isdigit() else level
     profile = dict(tomllib.loads((tree / 'Cargo.toml').read_text())['profile']['release'], **rustdesk_profile)
     env = {k: v for k, v in os.environ.items()
            if k not in ('RUSTFLAGS', 'CARGO_ENCODED_RUSTFLAGS', 'CFLAGS', 'CXXFLAGS', 'RUSTUP_TOOLCHAIN')}
@@ -207,8 +212,9 @@ def main():
     # crates with --cap-lints allow, which silences LLVM's warnings of those
     # functions too: a wrapper caps their lints at warn.
     pgo_input = args.pgo_profile.resolve() if args.pgo_profile else PKG / 'zeroclaw.proftext.xz'
-    if args.pgo == 'generate':
-        target_dir = ROOT / 'work/zeroclaw-target-pgo-generate'
+    pgo_record = None
+    if args.pgo != 'use':
+        target_dir = ROOT / f'work/zeroclaw-target-pgo-{args.pgo}'
     else:
         host = re.search(r'^host: (\S+)$', subprocess.check_output(['rustc', '-vV'], env=env, text=True), re.M).group(1)
         llvm_bin = sysroot / 'lib/rustlib' / host / 'bin'
@@ -240,6 +246,8 @@ def main():
         target_dir = ROOT / 'work/zeroclaw-target'
 
     def pgo_flags(name, profile_text=None):
+        if args.pgo == 'none':
+            return []
         if args.pgo == 'generate':
             return ['-C', f'profile-generate={PGO_DIR}']
         (root / f'{name}.proftext').write_text(profile_text)
@@ -291,7 +299,7 @@ def main():
                  for name in json.loads(line).get('filenames') or [] if name.endswith('.rlib')]
         return rlibs + [str(f) for f in (sysroot / 'lib/rustlib' / target / 'lib').glob('*.rlib')]
 
-    if args.pgo == 'generate':
+    if args.pgo != 'use':
         cargo_build(pgo_flags('zeroclaw'))
     else:
         log_text = cargo_build(pgo_flags('zeroclaw', text))
@@ -310,9 +318,8 @@ def main():
                 renamed = work / 'zeroclaw.renamed.proftext.xz'
                 renamed.write_bytes(used_profile)
                 pgo_record['sha256'] = hashlib.sha256(used_profile).hexdigest()
-                # The recording is the C906's, and the names carry the target too.
-                print(f'renamed profile: {renamed}' + (f' (commit it as {PKG.relative_to(ROOT)}/zeroclaw.proftext.xz '
-                                                       'to build once)' if toolchain.cpu == 'c906' else ''))
+                print(f'renamed profile: {renamed} (commit it as {PKG.relative_to(ROOT)}/zeroclaw.proftext.xz '
+                      'to build once)')
                 shutil.copyfile(log_path, work / 'build-before-renaming.log')
                 log_text = cargo_build(pgo_flags('zeroclaw-renamed', renamed_text))
         pgo_record['functions_without_counts'] = len(rust_profile_rename.missing_functions(log_text))
@@ -357,7 +364,7 @@ def main():
         'cargo_profile': profile,
         'rustflags': rust_flags,
         # The profile this build read (a candidate, --pgo-profile, or the committed one), and after a renaming
-        # the renamed one it was built with (sha256).
+        # the renamed one it was built with (sha256). Null: built without one.
         'execution_profile': pgo_record,
         'rustc': subprocess.check_output(['rustc', '-vV'], env=env, text=True),
         'libc': "the linker's musl (link-self-contained=no)",

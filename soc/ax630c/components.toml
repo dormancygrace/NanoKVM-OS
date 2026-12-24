@@ -44,24 +44,53 @@ files = [
     "soc/ax630c/display/boot-logo.rgb565", "soc/ax630c/tools/axpack.py",
 ]
 pins = ["u-boot", "ax620e-sdk"]
-keep = ["uboot/u-boot.bin", "uboot/uboot.*", "uboot/SHA256SUMS"]
+keep = ["uboot/u-boot.bin", "uboot/uboot.*", "uboot/SHA256SUMS", "uboot/mkimage"]
 for = ["image"]
 
-# Linux with the bring-up initramfs, and the modules with the Wi-Fi driver and its firmware.
-[kernel]
-run = "bash soc/ax630c/build-kernel.sh -o {out}/kernel -s {out}/sysroot -k $(bash soc/ax630c/signing-key.sh)"
+# What starts before the root file system: /init, BusyBox and the SSH server.
+[initramfs]
+run = "bash soc/ax630c/bringup/initramfs.sh {out}/sysroot {out}/initramfs"
 needs = ["compiler", "sysroot"]
+files = ["soc/ax630c/bringup", "soc/ax630c/userspace-target.sh", "scripts/check.sh"]
+
+# Linux and its modules. The trees keep what external modules need of them.
+[linux]
+run = "bash soc/ax630c/build-kernel.sh -o {out}/kernel"
+needs = ["compiler"]
 files = [
-    "soc/ax630c/build-kernel.sh", "soc/ax630c/functions.sh", "soc/ax630c/signing-key.sh", "soc/ax630c/npu-source.sh",
-    "soc/ax630c/userspace-target.sh", "soc/ax630c/kernel", "soc/ax630c/bringup",
-    "soc/ax630c/rootfs/ax630c-transform.h", "soc/ax630c/tools/axpack.py", "platform/kernel/*.patch",
+    "soc/ax630c/build-kernel.sh", "soc/ax630c/kernel-make.sh", "soc/ax630c/functions.sh", "soc/ax630c/npu-source.sh",
+    "soc/ax630c/kernel", "soc/ax630c/rootfs/ax630c-transform.h", "platform/kernel/*.patch",
+]
+pins = ["linux", "axera-npu"]
+keep = [
+    "kernel/Image", "kernel/*.dtb", "kernel/kernel.release", "kernel/SHA256SUMS", "kernel/modules/**",
+    "kernel/build/*", "kernel/build/include/**", "kernel/build/scripts/**", "kernel/build/arch/arm64/include/**",
+    "kernel/linux/*", "kernel/linux/include/**", "kernel/linux/scripts/**", "kernel/linux/arch/arm64/include/**",
+    "kernel/linux/arch/arm64/Makefile",
+]
+drop = ["kernel/build/vmlinux*", "kernel/build/*.a", "kernel/build/*.o"]
+
+# The modules with the Wi-Fi driver, and its firmware.
+[modules]
+run = "bash soc/ax630c/build-modules.sh {out}"
+needs = ["compiler", "linux"]
+files = [
+    "soc/ax630c/build-modules.sh", "soc/ax630c/kernel-make.sh", "soc/ax630c/functions.sh",
     "parts/aic8800/*.patch",
 ]
-pins = ["linux", "axera-npu", "aic8800", "regdb", "ax620e-sdk"]
-keep = [
-    "kernel/Image", "kernel/*.dtb", "kernel/*.gz", "kernel/*.img", "kernel/kernel.release", "kernel/SHA256SUMS",
-    "kernel/modules/**",
+pins = ["aic8800", "regdb"]
+keep = ["modules/**"]
+for = ["image"]
+
+# The images of the kernel and dtb partitions.
+[fit]
+run = "bash soc/ax630c/build-fit.sh {out} $(bash soc/ax630c/signing-key.sh)"
+needs = ["initramfs", "linux", "modules", "uboot"]
+files = [
+    "soc/ax630c/build-fit.sh", "soc/ax630c/boot.its", "soc/ax630c/signing-key.sh", "soc/ax630c/tools/axpack.py",
 ]
+pins = ["ax620e-sdk"]
+keep = ["fit/*.img", "fit/board.dtb", "fit/boot.fit", "fit/kernel.release", "fit/SHA256SUMS"]
 for = ["image"]
 
 # The small static programs of nanokvm-base.
@@ -159,7 +188,7 @@ for = ["image"]
 run = "bash soc/ax630c/build-display.sh {out}/server"
 needs = ["compiler", "sdk"]
 files = [
-    "soc/ax630c/build-display.sh", "soc/ax630c/display/*.cpp", "soc/ax630c/display/*.h",
+    "soc/ax630c/build-display.sh", "scripts/check.sh", "soc/ax630c/display/*.cpp", "soc/ax630c/display/*.h",
     "parts/kvm_system", "parts/capture", "parts/aic8800/aic_sdio.hpp",
 ]
 keep = ["server/kvm_system/kvm_system"]
@@ -184,7 +213,7 @@ needs = ["compiler", "sdk", "openssl", "zlib"]
 files = [
     "soc/ax630c/build-server.sh", "soc/ax630c/functions.sh", "server-cpp/build-common.sh", "server-cpp/build-libs.sh",
     "server-cpp/build-libwebsockets.sh", "server-cpp/build-transmission.sh", "server-cpp/build-unpack.sh",
-    "server-cpp/generate-lws-header-table.sh", "server-cpp/profile-fit.py", "server-cpp/patches",
+    "server-cpp/generate-lws-header-table.sh", "scripts/check.sh", "server-cpp/profile-fit.py", "server-cpp/patches",
     ":(exclude)server-cpp/patches/cups",
 ]
 pins = [
@@ -202,7 +231,7 @@ drop = ["**/*.o", "server/server-out/deps/*.build/**/*.a"]
 run = "bash soc/ax630c/build-server.sh {out}/server server"
 needs = ["compiler", "sdk", "openssl", "zlib", "server-libs"]
 files = [
-    "soc/ax630c/build-server.sh", "soc/ax630c/functions.sh", "soc/ax630c/server",
+    "soc/ax630c/build-server.sh", "soc/ax630c/functions.sh", "scripts/check.sh", "soc/ax630c/server",
     "parts/capture/kvm_vision.h",
     "parts/aic8800/aic_sdio.hpp", "devices/*/device.yaml", "scripts/device-boards.py",
     "server-cpp", ":(exclude)server-cpp/tests", ":(exclude)server-cpp/patches", ":(exclude)server-cpp/ipp",
@@ -218,7 +247,7 @@ for = ["image"]
 run = "bash soc/ax630c/build-rustdesk.sh {out}/server"
 needs = ["compiler", "sdk"]
 files = [
-    "soc/ax630c/build-rustdesk.sh", "soc/ax630c/rust-flags", "addons/rustdesk", ":(exclude)addons/rustdesk/pgo", ":(exclude)addons/rustdesk/tests",
+    "soc/ax630c/build-rustdesk.sh", "soc/ax630c/rust-flags", "scripts/check.sh", "addons/rustdesk", ":(exclude)addons/rustdesk/pgo", ":(exclude)addons/rustdesk/tests",
     "firmware/alpine/packages/nanokvm-rustdesk/nanokvm-rustdesk.initd",
 ]
 keep = ["server/rustdesk/**", "server/rustdesk.version"]

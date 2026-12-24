@@ -2472,12 +2472,14 @@
       "trial": {
         "title": "Aktualizace je nainstalována na zkoušku",
         "applying": "Instalace aktualizace…",
-        "waiting": "Zkontrolujte, že vše funguje, a aktualizaci ponechte. Jinak se zařízení za {{time}} restartuje a vrátí se k předchozí verzi. Aktualizaci zruší i každý dřívější restart, a to včetně nastavení změněných od té doby.",
+        "waiting": "Zkontrolujte, že vše funguje, a aktualizaci ponechte. Jinak se zařízení za {{time}} restartuje a vrátí se k předchozí verzi. Aktualizaci zruší i každý dřívější restart.",
         "keeping": "Aktualizace se ponechává. Nevypínejte zařízení…",
         "undoing": "Aktualizace se vrací zpět. Zařízení se restartuje…",
         "keep": "Ponechat aktualizaci",
         "undo": "Vrátit zpět",
-        "undoConfirm": "Restartovat zařízení a vrátit předchozí verzi? Vrátí se i nastavení změněná po aktualizaci.",
+        "undoConfirm": "Restartovat zařízení a vrátit předchozí verzi?",
+        "settingsUndone": "Vrátí se i nastavení změněná po aktualizaci.",
+        "settingsStay": "Nastavení změněná po aktualizaci zůstanou.",
         "undone": "Poslední aktualizace byla vrácena zpět",
         "undoneDescription": "Stane se to na vyžádání, nebo když se nezdaří, nikdo ji včas neponechá nebo se zařízení předtím restartuje. Běží verze z doby před aktualizací.",
         "bootFilesFailed": "Aktualizace je nainstalována, ale její jádro nebo zavaděč se nepodařilo zapsat do spouštěcího oddílu. Zařízení to zkusí znovu při příštím spuštění.",
@@ -3132,7 +3134,8 @@
       "reconnect": "Znovu připojit USB",
       "reconnectConfirm": "Klávesnice, myš, síť USB a připojené obrazy se na okamžik odpojí od počítače.",
       "windowsHint": "Poklepejte na NanoKVM-OS-Agent-Setup-Windows.exe. Nabídne ovladač PawnIO, který potřebují senzory procesoru a desky.",
-      "linuxHint": "V terminálu spusťte sh NanoKVM-OS-Agent-Setup-Linux.sh jako uživatel plochy. Umí nainstalovat i samotné senzory, pro počítač bez plochy, a přihlašovací konzoli na sériovém portu USB."
+      "linuxHint": "V terminálu spusťte sh NanoKVM-OS-Agent-Setup-Linux.sh jako uživatel plochy. Umí nainstalovat i samotné senzory, pro počítač bez plochy, a přihlašovací konzoli na sériovém portu USB.",
+      "macosHint": "Poklepejte na NanoKVM-OS-Agent-Setup-macOS.command a zvolte v terminálu, co udělat. Pokud macOS stažený soubor neotevře, spusťte ho v Terminálu pomocí sh. Teploty a otáčky ventilátorů na Macu nejsou."
     },
     "externalSignIn": {
       "description": "Lidé se přihlašují účtem, který už mají jinde. Účty zařízení fungují dál a ověřují se jako první: s nimi se přihlásíte, i když adresář nebo poskytovatel neodpovídá.",

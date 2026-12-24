@@ -30,6 +30,7 @@ struct Composer {
 	std::string disk_file = "/var/lib/nanokvm/helper-disk.img";
 	std::string agent = "/usr/share/nanokvm/host-sensors/nanokvm-sensors.exe";
 	std::string linux_agent = "/usr/share/nanokvm/host-sensors/nanokvm-agent-setup.sh";
+	std::string macos_agent = "/usr/share/nanokvm/host-sensors/nanokvm-agent-setup.command";
 	std::string console_script = "/kvmapp/system/share/serial-console/nanokvm-serial-console.sh";
 	std::string built_from;
 	void reconcile(bool wanted);

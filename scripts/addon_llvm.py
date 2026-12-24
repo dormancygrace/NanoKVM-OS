@@ -32,6 +32,8 @@ class Tools:
     record: Callable
     # check_static(path, image): refuses a static program with an unsuitable C library.
     check_static: Callable = field(default=lambda path, image: None)
+    # Whether the recorded execution profiles (pgo/README.md) are for this chip.
+    pgo: bool = True
 
 
 def tools(directory, kind='openssl', chip='sg2002'):

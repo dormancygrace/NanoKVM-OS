@@ -10,14 +10,40 @@
 #             computer without a desktop.
 #   console   a login console on the NanoKVM's USB serial port.
 #
-# On the NanoKVM's helper disk this file is NanoKVM-OS-Agent-Setup-Linux.sh.
-# scripts/build-addon.py makes it from addons/host-sensors/linux/setup.sh and
-# puts the programs at its end. POSIX sh, with base64, gzip, awk and od.
+# On macOS it is the setup too, with the first part alone.
+#
+# On the NanoKVM's helper disk this file is NanoKVM-OS-Agent-Setup-Linux.sh and
+# NanoKVM-OS-Agent-Setup-macOS.command, which Terminal runs at a double click.
+# scripts/build-addon.py makes both from addons/host-sensors/linux/setup.sh and
+# puts the programs of each system at the end. POSIX sh, with base64, gzip, awk
+# and od.
 set -u
 VERSION=0.0.0
+# The system this file is for, as uname names it.
+SYSTEM=Linux
 case "$0" in /*) SELF=$0 ;; *) SELF=$PWD/$0 ;; esac
 
+mac() {
+    [ "$SYSTEM" = Darwin ]
+}
+
 usage() {
+    if mac; then
+        cat <<EOF
+NanoKVM OS Agent $VERSION: the setup for macOS.
+
+  sh $0              ask what to install or remove, with a menu
+  sh $0 status       what is installed
+
+  sh $0 install      the agent of this user: clipboard, files, a terminal
+                     and the sensors. Run it as that user, not as root
+  sh $0 uninstall    remove it
+
+What the NanoKVM may use is chosen in its settings: Settings > Computer >
+NanoKVM OS Agent.
+EOF
+        return
+    fi
     cat <<EOF
 NanoKVM OS Agent $VERSION: the setup for Linux.
 
@@ -65,7 +91,9 @@ trap 'exit 1' INT TERM HUP
 
 # part NAME FILE: one of the programs at the end of this file.
 part() {
-    sed -n "/^#BEGIN $1\$/,/^#END $1\$/p" "$0" | sed '1d;$d' | base64 -d | gzip -dc > "$2" && [ -s "$2" ] ||
+    # The base64 of older versions of macOS has only -D.
+    if mac; then _decode=-D; else _decode=-d; fi
+    sed -n "/^#BEGIN $1\$/,/^#END $1\$/p" "$0" | sed '1d;$d' | base64 "$_decode" | gzip -dc > "$2" && [ -s "$2" ] ||
         die "$1 is not in this file, or base64 or gzip is missing"
 }
 
@@ -95,23 +123,29 @@ as_root() {
 
 # ---- desktop --------------------------------------------------------------
 
-DATA=${XDG_DATA_HOME:-${HOME:-/root}/.local/share}/nanokvm-agent
+if mac; then
+    DATA="${HOME:-/var/root}/Library/Application Support/nanokvm-agent"
+else
+    DATA=${XDG_DATA_HOME:-${HOME:-/root}/.local/share}/nanokvm-agent
+fi
 AGENT=$DATA/nanokvm-agent
 
 desktop_user() {
     [ "$(id -u)" != 0 ] || die "$1 the desktop agent as the user of the desktop, not as root"
 }
 
+# usb_access: whether users may open the USB device. macOS needs no rule for it.
 usb_access() {
-    grep -qs 'ff4a01' /etc/udev/rules.d/70-nanokvm-agent.rules
+    mac || grep -qs 'ff4a01' /etc/udev/rules.d/70-nanokvm-agent.rules
 }
 
 # desktop_files: the agent for this user, running.
 desktop_files() {
     desktop_user install
-    case "$(uname -m)" in
-        x86_64 | amd64) _part=agent-x86_64 ;;
-        aarch64 | arm64) _part=agent-aarch64 ;;
+    case "$SYSTEM $(uname -m)" in
+        Darwin*) _part=agent-macos ;;
+        *\ x86_64 | *\ amd64) _part=agent-x86_64 ;;
+        *\ aarch64 | *\ arm64) _part=agent-aarch64 ;;
         *) die "there is no desktop agent for this processor ($(uname -m)); the sensors service runs on any" ;;
     esac
     # Not in the temporary directory, which may refuse to start programs.
@@ -119,7 +153,7 @@ desktop_files() {
     part "$_part" "$DATA/setup.new"
     chmod 0755 "$DATA/setup.new"
     # Its question whether to allow a NanoKVM, where the desktop has GTK 4.
-    part window "$DATA/window.py"
+    mac || part window "$DATA/window.py"
     # The program copies itself to its place and registers the service.
     "$DATA/setup.new" --install
     _status=$?
@@ -182,6 +216,12 @@ status() {
     _d=$(desktop_version)
     _s=$(sensors_version)
     _c=$(console_state)
+    if mac; then
+        echo "NanoKVM OS Agent $VERSION, setup for macOS"
+        echo
+        echo "  Agent of $(id -un): clipboard, files, terminal, sensors   [${_d:-not installed}]"
+        return
+    fi
     echo "NanoKVM OS Agent $VERSION, setup for Linux"
     echo
     echo "  1  Desktop agent of $(id -un): clipboard, files, terminal, sensors   [${_d:-not installed}]"
@@ -213,28 +253,53 @@ choose() {
     esac
     [ -n "$_root" ] || return 0
     # shellcheck disable=SC2086 # the steps are words
-    as_root sh "$SELF" as-root "$AGENT" $_root || die "$T_root"
+    as_root sh "$SELF" as-root "$AGENT" $_root
+    case $? in
+        0) ;;
+        3) echo "$T_failed" >&2; exit 1 ;;
+        *) die "$T_root" ;;
+    esac
 }
 
-# as_root_steps AGENT STEP...: what choose does as root.
+# as_root_steps AGENT STEP...: what choose does as root. A step that fails
+# does not keep the others from being done; its reason comes last, where the
+# window shows it. Exit code 3: a step failed.
 as_root_steps() {
     [ "$(id -u)" = 0 ] || die "$T_root"
     _agent=$1
     shift
+    work
+    _failed=0
+    : > "$WORK/failed"
     for _step; do
-        case "$_step" in
-            access) "$_agent" --install-usb-access ;;
-            sensors-install) sensors install --drivers ;;
-            sensors-remove) sensors uninstall ;;
-            console-install) console apply --yes ;;
-            console-remove) console undo --yes ;;
-            *) die "unknown step $_step" ;;
-        esac || exit 1
+        (
+            case "$_step" in
+                access) "$_agent" --install-usb-access ;;
+                sensors-install) sensors install --drivers ;;
+                sensors-remove) sensors uninstall ;;
+                console-install) console apply --yes ;;
+                console-remove) console undo --yes ;;
+                *) die "unknown step $_step" ;;
+            esac
+        ) > "$WORK/step" 2>&1
+        _status=$?
+        cat "$WORK/step"
+        [ "$_status" = 0 ] || {
+            _failed=1
+            # The console script says why in lines of their own. A step may also fail silently.
+            _reason=$(grep '^refuse:' "$WORK/step" || awk 'NF { last = $0 } END { print last }' "$WORK/step")
+            printf '%s\n' "${_reason:-$_step ($_status)}" >> "$WORK/failed"
+        }
     done
+    [ "$_failed" = 1 ] || return 0
+    echo
+    cat "$WORK/failed"
+    exit 3
 }
 
 # has_desktop: whether somebody can sign in to a desktop here.
 has_desktop() {
+    mac && return 0
     [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ] && return 0
     for _session in /usr/share/xsessions/*.desktop /usr/share/wayland-sessions/*.desktop; do
         [ -e "$_session" ] && return 0
@@ -249,6 +314,7 @@ has_desktop() {
 # shellcheck disable=SC2034 # the menu takes the buttons' names with eval
 texts() {
     T_root='The steps that need root were not done.'
+    T_failed='Not everything was done; the reason is above.'
     T_have=installed
     T_about='Connects this computer with the NanoKVM plugged into it over USB. Choose what to install:'
     T_desktop='Clipboard, files, terminal and sensors'
@@ -267,6 +333,7 @@ texts() {
     case "${LC_ALL:-${LC_MESSAGES:-${LANG:-}}}" in
         ru*)
             T_root='Шаги, которым нужны права root, не выполнены.'
+            T_failed='Выполнено не всё, причина указана выше.'
             T_have=установлено
             T_about='Связывает этот компьютер с NanoKVM, подключённым к нему по USB. Выберите, что установить:'
             T_desktop='Буфер обмена, файлы, терминал и датчики'
@@ -284,6 +351,7 @@ texts() {
             ;;
         cs*)
             T_root='Kroky, které potřebují práva root, nebyly provedeny.'
+            T_failed='Neprovedlo se všechno; důvod je uveden výše.'
             T_have=nainstalováno
             T_about='Propojí tento počítač s NanoKVM, který je k němu připojen přes USB. Zvolte, co nainstalovat:'
             T_desktop='Schránka, soubory, terminál a senzory'
@@ -321,8 +389,9 @@ key() {
     _hex=$(dd bs=1 count=1 2>/dev/null | od -An -tx1 | tr -d ' \n')
     if [ "$_hex" = 1b ]; then
         # The rest of an arrow comes at once; after the key Esc nothing does.
+        # Two bytes and no more: behind them are the keys pressed meanwhile.
         stty min 0 time 1
-        _hex=$_hex$(dd bs=8 count=1 2>/dev/null | od -An -tx1 | tr -d ' \n')
+        _hex=$_hex$(dd bs=1 count=2 2>/dev/null | od -An -tx1 | tr -d ' \n')
         stty min 1 time 0
     fi
     case "$_hex" in
@@ -373,6 +442,10 @@ menu() {
     _c=$(console_state)
     [ -z "$_c" ] || _c=$T_have
     PARTS='sensors console' _note=
+    if mac; then
+        desktop_user install
+        PARTS=
+    fi
     if [ "$(id -u)" != 0 ] && { [ -n "$_d" ] || has_desktop; }; then
         PARTS="desktop $PARTS"
     elif has_desktop; then
@@ -398,6 +471,8 @@ menu() {
     _count=$# _at=1 _entry=
     raw || die 'this terminal has no single keys: see --help for the commands'
     while :; do
+        # (pattern) with both parentheses: macOS's sh, bash 3.2, takes a single one
+        # for the end of the $( ).
         _screen=$(
             line ''
             line "$(printf '  \033[1;32mNanoKVM OS Agent\033[0m  %s' "$VERSION")"
@@ -409,16 +484,16 @@ menu() {
                 _i=$((_i + 1)) _mark='  ' _look=
                 [ "$_i" != "$_at" ] || _mark='> ' _look='\033[7m'
                 case "$_row" in
-                    desktop) _name=$T_desktop _state=$_d _text=$_desktop ;;
-                    sensors) _name=$T_sensors _state=$_s _text=$_sensors ;;
-                    console) _name=$T_console _state=$_c _text=$_console ;;
-                    *)
+                    (desktop) _name=$T_desktop _state=$_d _text=$_desktop ;;
+                    (sensors) _name=$T_sensors _state=$_s _text=$_sensors ;;
+                    (console) _name=$T_console _state=$_c _text=$_console ;;
+                    (*)
                         eval "_name=\$T_$_row"
                         _buttons="$_buttons$(printf '%b[ %s ]\033[0m' "$_look" "$_name")  "
                         continue
                         ;;
                 esac
-                case "$ON " in *" $_row "*) _box='[x]' ;; *) _box='[ ]' ;; esac
+                case "$ON " in (*" $_row "*) _box='[x]' ;; (*) _box='[ ]' ;; esac
                 line "$(printf '%s%s \033[1m%s\033[0m%s' "$_mark" "$_box" "$_name" "${_state:+  ($_state)}")"
                 [ -z "$_short" ] || continue
                 printf '\033[2m'
@@ -474,6 +549,8 @@ menu() {
 # window: the same questions in a window. Returns where there is no desktop,
 # or not what the window needs (python3 with GTK 4, pkexec).
 window() {
+    # Not even a look for python3, for which macOS offers to install tools.
+    mac && return 0
     [ "$(id -u)" != 0 ] && [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ] && [ -x /usr/bin/python3 ] &&
         command -v pkexec > /dev/null 2>&1 || return 0
     work
@@ -487,6 +564,17 @@ window() {
 }
 
 texts
+case "${1:-}" in
+    --version | -h | --help) ;;
+    *)
+        [ "$(uname -s)" = "$SYSTEM" ] || {
+            if mac; then die 'this is the setup for macOS'; else die 'this is the setup for Linux'; fi
+        }
+        ;;
+esac
+case "${1:-}" in
+    sensors | console | set | as-root) mac && die "there is no $1 on macOS" ;;
+esac
 case "${1:-}" in
     '') window; menu ;;
     menu) menu ;;

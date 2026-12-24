@@ -12,6 +12,7 @@
 set -euo pipefail
 [[ $# == 4 ]] || { head -n5 "$0" >&2; exit 2; }
 here=$(cd "$(dirname "$0")" && pwd)
+source "$here/../../scripts/check.sh"
 version=${4#v}
 [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+(-beta(\.[1-9][0-9]*)?)?$ ]] || { echo "Invalid version $4" >&2; exit 2; }
 mkdir -p "$1"
@@ -32,7 +33,7 @@ slot=$stage/nanokvm-pro-slot-b
 cp "$slot"/{atf,uboot,dtb,kernel}.img "$slot"/{optee.template,axpack.py,slot-optee.py,stock-emmc.sh} "$d/"
 cp "$here"/tools/migrate{.sh,-stage.py} "$d/"
 cp "${rootfs%/*}/shadow" "$d/shadow"
-grep -q '^root:' "$d/shadow"
+check_present 'The root file system has no root in shadow' '^root:' "$d/shadow"
 bash "$here/tools/carrier.sh" "$rootfs" "$stage/root.img"
 gzip -n < "$stage/root.img" > "$d/root.img.gz"
 gzip -dc "$d/root.img.gz" | cmp - "$stage/root.img"

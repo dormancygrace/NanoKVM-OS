@@ -15,6 +15,7 @@ set -eo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../.." && pwd)
+source "$repo/scripts/check.sh"
 usage() { sed -n 2,13p "$0"; exit 2; }
 out='' packages=''
 while getopts o:p: opt; do
@@ -73,15 +74,17 @@ install -m 0644 "$here"/rootfs/{inittab,hostname} "$r/etc/"
 # As nkos-slots installs them on a device: apk does not own them, so that an
 # update leaves those of the running kernel.
 boot=$r/usr/lib/nanokvm/boot
-mkdir -p "$r/lib/modules"
-cp -al "$boot/modules/." "$r/lib/modules/"
+release=$(cat "$boot/kernel.release") modules_id=$(cat "$boot/modules.id")
+mkdir -p "$r/lib/modules/.sets"
+cp -al "$boot/modules/$release" "$r/lib/modules/.sets/$modules_id"
+ln -s ".sets/$modules_id" "$r/lib/modules/$release"
 
 # OpenRC and the server must agree on the installed helper paths.
 for path in usr/libexec/nanokvm/{usb-gadget,usb-normal,usb-hid,usb-network,identity,ethernet,ipv6,wifi,wifi-driver} \
     usr/libexec/nanokvm/{ssh-policy,persistent-cron,memory,mss-clamp,usb-role} \
     usr/sbin/{nkos-slots,nkos-apply-updates,nkos-usb-internet,nanokvm_update_edid} \
     usr/bin/nanokvm-rustdesk usr/lib/nanokvm-npu/bin/nanokvm-ocr kvmapp/server/NanoKVM-Server \
-    "lib/modules/$(cat "$boot/kernel.release")/modules.dep" usr/share/nanokvm/host-sensors/nanokvm-sensors.exe \
+    "lib/modules/$release/modules.dep" usr/share/nanokvm/host-sensors/nanokvm-sensors.exe \
     etc/runlevels/{boot/nkos-state,default/nanokvm-app,default/nanokvm-network}; do
     [ -e "$r/$path" ] || [ -L "$r/$path" ] || { echo "rootfs: missing $path" >&2; exit 1; }
 done
@@ -92,9 +95,9 @@ for l in "$r"/etc/runlevels/*/*; do
 done
 # One package owns each of these libraries, ours, built for these cores.
 db=$r/lib/apk/db/installed
-! grep -qxE 'P:(openssl|libcrypto3|libssl3|zlib)' "$db" || { echo "rootfs: Alpine's OpenSSL or zlib is installed" >&2; exit 1; }
+check_absent "rootfs: Alpine's OpenSSL or zlib is installed" -xE 'P:(openssl|libcrypto3|libssl3|zlib)' "$db"
 for pub in "$r"/etc/apk/keys/*; do
-    grep -qx "R:${pub##*/}" "$db" || { echo "rootfs: no package owns ${pub##*/}" >&2; exit 1; }
+    check_present "rootfs: no package owns ${pub##*/}" -x "R:${pub##*/}" "$db"
 done
 awk '/^P:/ { p = substr($0, 3) } /^V:/ { print p "=" substr($0, 3) }' "$db" | LC_ALL=C sort > "$out/installed-packages.txt"
 awk '/^P:/ { p = substr($0, 3) } /^V:/ { v = substr($0, 3) } /^L:/ { print p "=" v "\t" substr($0, 3) }' "$db" |

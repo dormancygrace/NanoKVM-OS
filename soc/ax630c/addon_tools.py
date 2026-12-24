@@ -31,4 +31,7 @@ def tools(directory, kind):
     return {'cc': sdk / 'cc', 'cxx': sdk / 'cxx', 'ar': str(llvm / 'llvm-ar'), 'strip': str(llvm / 'llvm-strip'),
             'profdata': str(llvm / 'llvm-profdata'), 'cflags': ['-O3', '-fstack-clash-protection'],
             'cpu': 'cortex-a53', 'rust_target': 'aarch64-unknown-linux-musl',
-            'rust_flags': (HERE / 'rust-flags').read_text().split(), 'record': record}
+            'rust_flags': (HERE / 'rust-flags').read_text().split(), 'record': record,
+            # The profiles are recorded on an SG2002. There is no Pro to record one on yet, and the SG2002's is not
+            # used in its place: the Pro's programs are built without, as in the firmware (build-server.sh).
+            'pgo': False}

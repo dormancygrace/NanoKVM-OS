@@ -15,7 +15,7 @@ too_many_lines = "warn"
 [dependencies]
 # Keep the registry dependency resolvable for Dependabot. prepare.sh uses
 # Cargo's path override for this exact version with our Linux and WinUSB fixes.
-nusb = "=0.2.7"
+nusb = "=0.2.9"
 arboard = { version = "3", default-features = false, features = ["wayland-data-control"] }
 serde_json = "1"
 serde = { version = "1", features = ["derive"] }

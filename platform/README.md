@@ -195,6 +195,7 @@ The root file system uses official Alpine packages (`BUILD_PROFILE="stock"`), wi
 | `lolcat/` | Byte I/O and terminal-output fixes for lolcat 1.5, the rainbow SSH shell's filter (original 1.4 optimization: 15 times faster on the C906) |
 
 The build also uses these parts of the repository:
+- `firmware/alpine/compat/nanokvm-alpine-setup`: how every device uses Alpine's own services (the system log and `/tmp` in RAM, the boot order, what stops at shutdown); the `post-install` and `post-upgrade` of each chip's `nanokvm-base` run it;
 - `soc/sg2002/`: the SG2002 boot chain, out-of-tree modules, media libraries and the other SoC-only parts ([soc/sg2002/README.md](../soc/sg2002/README.md));
 - `soc/sg2002/llvm/`: the LLVM builder: its steps, the compiler checks and the audit;
 - `platform/llvm/`: the compilers every chip is built with: `fetch` downloads and builds them, `release` pins the LLVM release;

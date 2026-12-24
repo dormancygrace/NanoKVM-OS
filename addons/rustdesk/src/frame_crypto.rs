@@ -3,24 +3,29 @@
 //! in the caller's payload buffer, byte for byte what `crypto_secretbox`
 //! produces.
 //!
-//! Written in plain Rust for the one 64-bit core this runs on: Salsa20 keeps
-//! its 16 state words in registers and XORs whole words, Poly1305 works in
-//! radix 2^64 with 128-bit products. The measurements are in the README.
+//! The plain Rust is written for one 64-bit core: Salsa20 keeps its 16 state
+//! words in registers and XORs whole words, Poly1305 works in radix 2^64 with
+//! 128-bit products. Whole groups of blocks go through the CPU's vectors
+//! first (`vector`). The measurements are in the README.
 use crypto_secretbox::{aead::Error, Key, Nonce, Tag};
 use zeroize::{Zeroize, Zeroizing};
 
 const SIGMA: [u32; 4] = [0x61707865, 0x3320646e, 0x79622d32, 0x6b206574];
 
+#[cfg(target_arch = "aarch64")]
+#[path = "frame_crypto_neon.rs"]
+mod vector;
+
 // The C906 kernels (generated assembly, vector instructions as words): five
 // blocks at a time, four of them in XTheadVector lanes. The plain Rust below
 // does what is left over, and everything on other machines (the host tests).
 #[cfg(target_arch = "riscv64")]
-mod c906 {
+mod vector {
     core::arch::global_asm!(include_str!("salsa20_c906.S"), options(raw));
     core::arch::global_asm!(include_str!("poly1305_c906.S"), options(raw));
     extern "C" {
         // XORs groups * 320 bytes with the key stream from block `counter`.
-        pub fn nanokvm_salsa20_xor_c906(
+        fn nanokvm_salsa20_xor_c906(
             state: *const u32,
             input: *const u8,
             output: *mut u8,
@@ -28,7 +33,7 @@ mod c906 {
             counter: u32,
         );
         // Hashes groups * 80 bytes into h; r and h are 26-bit limbs.
-        pub fn nanokvm_poly1305_blocks_c906(
+        fn nanokvm_poly1305_blocks_c906(
             r: *const u64,
             message: *const u8,
             groups: usize,
@@ -40,6 +45,25 @@ mod c906 {
     // The Poly1305 kernel first computes r^2..r^5: below this many groups
     // the scalar code is as fast.
     pub const POLY_MIN_GROUPS: usize = 4;
+
+    // XORs `data`, whole groups, with the key stream from block `counter`.
+    pub fn salsa20_xor(state: &[u32; 16], data: &mut [u8], counter: u32) {
+        let (at, groups) = (data.as_mut_ptr(), data.len() / SALSA_GROUP);
+        // SAFETY: the kernel reads 16 state words and reads and writes
+        // groups * 320 bytes at `at`, all inside `data`.
+        unsafe { nanokvm_salsa20_xor_c906(state.as_ptr(), at, at, groups, counter) };
+    }
+    // Hashes `message`, whole groups, into a sum that starts at zero.
+    pub fn poly1305_blocks(r: &[u64; 5], message: &[u8]) -> [u64; 5] {
+        let mut h = [0; 5];
+        let groups = message.len() / POLY_GROUP;
+        // SAFETY: the kernel reads five limbs of r and groups * 80 bytes of
+        // the message and writes five limbs of h.
+        unsafe {
+            nanokvm_poly1305_blocks_c906(r.as_ptr(), message.as_ptr(), groups, h.as_mut_ptr())
+        };
+        h
+    }
 }
 
 pub struct FrameCipher([u32; 8]);
@@ -147,16 +171,13 @@ fn xor_stream(state: &mut [u32; 16], first: &[u8; 64], buffer: &mut [u8]) {
     }
     #[allow(unused_mut)]
     let mut rest = &mut buffer[32..];
-    #[cfg(target_arch = "riscv64")]
+    #[cfg(any(target_arch = "riscv64", target_arch = "aarch64"))]
     {
-        let groups = rest.len() / c906::SALSA_GROUP;
-        if groups > 0 {
-            let data = rest.as_mut_ptr();
-            // SAFETY: the kernel reads 16 state words and reads and writes
-            // groups * 320 bytes at `data`, all inside `rest`.
-            unsafe { c906::nanokvm_salsa20_xor_c906(state.as_ptr(), data, data, groups, 1) };
-            state[8] = (5 * groups) as u32;
-            rest = &mut rest[groups * c906::SALSA_GROUP..];
+        let whole = rest.len() / vector::SALSA_GROUP * vector::SALSA_GROUP;
+        if whole > 0 {
+            vector::salsa20_xor(state, &mut rest[..whole], 1);
+            state[8] = (whole / 64) as u32;
+            rest = &mut rest[whole..];
         }
     }
     let (blocks, rest) = rest.as_chunks_mut::<64>();
@@ -187,10 +208,10 @@ fn tag(key: &[u8; 64], message: &[u8]) -> [u8; 16] {
     let (mut h0, mut h1, mut h2) = (0u64, 0u64, 0u64);
     #[allow(unused_mut)]
     let mut message = message;
-    #[cfg(target_arch = "riscv64")]
+    #[cfg(any(target_arch = "riscv64", target_arch = "aarch64"))]
     {
-        let groups = message.len() / c906::POLY_GROUP;
-        if groups >= c906::POLY_MIN_GROUPS {
+        let groups = message.len() / vector::POLY_GROUP;
+        if groups >= vector::POLY_MIN_GROUPS {
             const M26: u64 = (1 << 26) - 1;
             let r = [
                 r0 & M26,
@@ -199,12 +220,8 @@ fn tag(key: &[u8; 64], message: &[u8]) -> [u8; 16] {
                 (r1 >> 14) & M26,
                 r1 >> 40,
             ];
-            let mut h = [0u64; 5];
-            // SAFETY: the kernel reads five limbs of r and groups * 80
-            // bytes of the message and writes five limbs of h.
-            unsafe {
-                c906::nanokvm_poly1305_blocks_c906(r.as_ptr(), message.as_ptr(), groups, h.as_mut_ptr())
-            };
+            let (whole, rest) = message.split_at(groups * vector::POLY_GROUP);
+            let h = vector::poly1305_blocks(&r, whole);
             // From 26-bit limbs (h[4] reaches bit 130) to radix 2^64.
             let low = h[0] as u128
                 + ((h[1] as u128) << 26)
@@ -214,7 +231,7 @@ fn tag(key: &[u8; 64], message: &[u8]) -> [u8; 16] {
             h0 = sum as u64;
             h1 = (sum >> 64) as u64;
             h2 = (h[4] >> 24) + carry as u64;
-            message = &message[groups * c906::POLY_GROUP..];
+            message = rest;
         }
     }
     // h = (h + m + high 2^128) r mod p, partly reduced.

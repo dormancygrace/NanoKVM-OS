@@ -11,6 +11,7 @@ import {
   InfoIcon,
   LayoutDashboardIcon,
   MonitorIcon,
+  MonitorUpIcon,
   PanelLeftCloseIcon,
   PanelLeftOpenIcon,
   ScrollTextIcon,
@@ -27,6 +28,7 @@ import { getVirtualDevice, usbCompositionChangedEvent } from '@/api/virtual-devi
 import { getInfo } from '@/api/vm.ts';
 import { brandingAtom, brandingFavicon } from '@/jotai/branding';
 import { webTitleAtom } from '@/jotai/settings.ts';
+import { useComputerAgent } from '@/hooks/useComputerAgent.ts';
 import type { Scenarios } from '@/hooks/useScenarios.ts';
 import { useVirtualDisk } from '@/hooks/useVirtualDisk.ts';
 import { Robot } from '@/components/icons/robot.tsx';
@@ -106,11 +108,12 @@ export const Sidebar = ({
   // The files of /data: shown only where the device has it.
   const [dataFiles, setDataFiles] = useState(false);
   const disk = useVirtualDisk();
-  // Terminal opens as a group of the tree does: its three terminals under it.
+  // Terminal opens as a group of the tree does: its terminals under it.
   // (open with a terminal on the page until it is folded by hand)
   const [folded, setFolded] = useState<boolean>();
   const terminals = folded === undefined ? view === 'terminal' : !folded;
   const [usbSerial, setUsbSerial] = useState<boolean>();
+  const computer = useComputerAgent();
   useEffect(() => {
     if (!admin) return;
     let live = true;
@@ -401,6 +404,16 @@ export const Sidebar = ({
                         undefined,
                         true
                       )}
+                      {/* While the program on the computer offers it. */}
+                      {computer.terminal &&
+                        link(
+                          '/terminal/computer',
+                          <MonitorUpIcon size={16} />,
+                          t('computer.terminal'),
+                          view === 'terminal' && terminal === 'computer',
+                          undefined,
+                          true
+                        )}
                     </>
                   )}
                 </>

@@ -46,7 +46,7 @@ cp "$server/ocr/models"/{cyr.axmodel,cyr.txt,sure.axmodel,screen.axmodel,latin.m
 cp "$server/npu/LICENSE" "$img/axera-npu-LICENSE"
 
 # nanokvm-base
-cp "$tools"/{nkos-boot-ok,nkos-optee,nkos-shutdown,nanokvm_update_edid} "$server/native/nkos-uvc" "$img/tools/"
+cp "$tools"/{nkos-boot-ok,nkos-optee,nkos-shutdown,nanokvm_update_edid} "$server"/native/{nkos-uvc,nkos-agent} "$img/tools/"
 sc=$img/tools/serial-console
 mkdir "$sc"
 cp "$repo/firmware/services/nanokvm-serial-console.sh" "$sc/"

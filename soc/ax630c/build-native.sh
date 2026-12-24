@@ -1,5 +1,5 @@
 #!/bin/bash
-# build-native.sh OUT: the capture library and nkos-uvc in OUT/native.
+# build-native.sh OUT: the capture library, nkos-uvc and nkos-agent in OUT/native.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 out=$(realpath "${1:?server output directory}")
@@ -12,3 +12,6 @@ mkdir -p "$out/native"
 # The webcam: nkos-uvc holds the UVC function's video node.
 "$sdk/cc" -O2 -static -Wall -Wextra -Werror "$repo/firmware/services/nkos-uvc.c" -o "$out/native/nkos-uvc"
 llvm-strip "$out/native/nkos-uvc"
+# The computer agent: nkos-agent holds its USB interface.
+"$sdk/cc" -O2 -static -Wall -Wextra -Werror "$repo/firmware/services/nkos-agent.c" -o "$out/native/nkos-agent"
+llvm-strip "$out/native/nkos-agent"

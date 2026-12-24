@@ -187,7 +187,7 @@ const std::vector<std::string> skipped = {
 	"/api/network/wifi/verify",
 	"/api/vm/serial-console/test", "/api/vm/schedule/preview", "/api/vm/schedule/run",
 	"/api/vm/script/run", "/api/vm/video/retry", "/api/vm/tls/reload",
-	"/api/vm/oled/preview",
+	"/api/vm/oled/preview", "/api/vm/computer-agent/clipboard/*",
 	"*/preview", "*/check", "*/test", "*/oauth/*", "*/verify",
 	"/api/os/update/notice/check",
 	"/api/vm/system/shutdown",

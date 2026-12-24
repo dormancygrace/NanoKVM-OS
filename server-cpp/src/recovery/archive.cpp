@@ -41,7 +41,7 @@ const char *const format_1_text = R"(
  etc/kvm/monitor_portrait_resolution etc/kvm/monitor_edid_sha256 etc/kvm/monitor_identity
  etc/kvm/shortcuts.json etc/kvm/server.yaml etc/kvm/ssh_stop etc/kvm/ssh-keys-only.conf etc/kvm/mdns_disabled
  etc/kvm/hevc_vi_direct etc/kvm/watermark.json etc/kvm/camera_watermark.json etc/kvm/hdmi_disable etc/kvm/hdmi_idle_timeout etc/kvm/hdmi_audio_disable etc/kvm/atx etc/kvm/atx-leds etc/kvm/screen-text-off
- etc/kvm/rtsp.json etc/kvm/recorder.json etc/kvm/firewall.json etc/kvm/external-sign-in.json
+ etc/kvm/rtsp.json etc/kvm/recorder.json etc/kvm/computer-agent.json etc/kvm/firewall.json etc/kvm/external-sign-in.json
  etc/kvm/mcp.json etc/kvm/ai-control.mode etc/kvm/ai-tools.json etc/kvm/autostart.list etc/kvm/host-sensors
  etc/kvm/wifi.ssid etc/kvm/wifi.pass etc/kvm/wifi.disabled etc/kvm/wifi.band_preference etc/kvm/wifi.country etc/kvm/wifi.vht etc/kvm/wifi.he
  etc/kvm/wifi.ap.enabled etc/kvm/wifi.ap.ssid etc/kvm/wifi.ap.pass etc/kvm/wifi.ap.band etc/kvm/wifi.ap.channel
@@ -80,6 +80,8 @@ const std::vector<SettingsGroup> &groups()
 	static const std::vector<SettingsGroup> list{
 		// The accounts' API tokens (their hashes); a backup from before them leaves the device's as they are.
 		{"api-tokens", {"api-tokens.json"}, {"api-tokens.json"}},
+		// The agent on the computer, including the key approved by that computer.
+		{"computer-agent", {"computer-agent.json"}, {"computer-agent.json"}},
 		// A fixed Ethernet link mode; a backup from before it, or of a device on autonegotiation, leaves the device's
 		// as it is.
 		{"ethernet-link", {"system/boot/eth.link"}, {"system/boot/eth.link"}},
@@ -556,7 +558,7 @@ bool portable(const std::string &p)
 		if (prefix(x)) return false;
 	static const std::set<std::string> local{
 		"atx", "atx-leds", "bmc/config.json", "cron/crontabs/root", "cache/wol", "server.yaml", "server.crt", "server.key", "ssh_stop",
-		"usb-before-rustdesk.json", "mcp.json", "autostart.list", "zeroclaw.json", "rtsp.json", "vnc.json", "recorder.json", "firewall.json",
+		"usb-before-rustdesk.json", "mcp.json", "autostart.list", "zeroclaw.json", "rtsp.json", "vnc.json", "recorder.json", "computer-agent.json", "firewall.json",
 		"kvm-switch.json", "hid-backend.json", "host-os",
 		// The passwords for the directory and the provider.
 		"external-sign-in.json",

@@ -110,7 +110,8 @@ needs = ["compiler", "sdk"]
 files = [
     "soc/ax630c/build-native.sh", "soc/ax630c/rootfs/kvm_pro.c", "soc/ax630c/rootfs/hantro.[ch]",
     "soc/ax630c/rootfs/transform.[ch]", "soc/ax630c/rootfs/ax630c-transform.h",
-    "soc/sg2002/support/additional/kvm/include", "firmware/services/nkos-uvc.c",
+    "soc/sg2002/support/additional/kvm/include", "firmware/services/nkos-agent.c",
+    "firmware/services/nkos-uvc.c",
 ]
 keep = ["server/native/**"]
 for = ["image"]

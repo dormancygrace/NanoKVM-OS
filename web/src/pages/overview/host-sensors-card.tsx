@@ -138,7 +138,7 @@ export const HostSensorsCard = ({
             : t('settings.hostSensors.stale')}
         </StatusBadge>
       }
-      settings={admin ? 'services-host-sensors' : undefined}
+      settings={admin ? 'computer-agent' : undefined}
       locked={locked}
       className={className}
     >

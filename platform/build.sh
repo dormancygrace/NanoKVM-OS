@@ -306,7 +306,7 @@ web() {
 }
 
 # Board tools: nanokvm_update_edid and the EDID profiles, the serial console
-# helper, nkos-board-probe, nkos-uvc and lolcat.
+# helper, nkos-board-probe, nkos-uvc, nkos-agent and lolcat.
 board_tools() {
     local t=$out/tools e py=$host/python3 cpu_flags cc
     cc=$B/bb-clang
@@ -333,6 +333,8 @@ board_tools() {
     "${cross}strip" -o "$img/tools/nkos-board-probe" "$t/nkos-board-probe"
     "$cc" "${cpu_flags[@]}" -static -Wall -Wextra -Werror "$repo/firmware/services/nkos-uvc.c" -o "$t/nkos-uvc"
     "${cross}strip" -o "$img/tools/nkos-uvc" "$t/nkos-uvc"
+    "$cc" "${cpu_flags[@]}" -static -Wall -Wextra -Werror "$repo/firmware/services/nkos-agent.c" -o "$t/nkos-agent"
+    "${cross}strip" -o "$img/tools/nkos-agent" "$t/nkos-agent"
 
     # lolcat for the rainbow SSH style (nanokvm-base's nanokvm-rainbow.sh),
     # static; Alpine has it only in edge/testing.

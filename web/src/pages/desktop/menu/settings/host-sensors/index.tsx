@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Alert, Button, Checkbox, InputNumber, Select } from 'antd';
 import clsx from 'clsx';
-import { DownloadIcon, StarIcon } from 'lucide-react';
+import { StarIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
 import {
@@ -14,94 +14,28 @@ import {
   sensorKey,
   sensorValue,
   viewOverrides,
-  type HostReport,
   type HostSensor
 } from '@/lib/host-sensors.ts';
-import { http } from '@/lib/http';
-import { pollWhileVisible } from '@/lib/visible-poll.ts';
 import { HostSystemLines } from '@/components/host-system.tsx';
 import { Panel, SettingRow, SettingsSection, StatusBadge } from '@/components/ui/settings.tsx';
 
-type Mode = 'off' | 'serial' | 'network';
-type WatchdogAction = 'off' | 'notify' | 'reset' | 'cycle';
-type State = {
-  mode: Mode;
-  serial: { port: string; state: string };
-  network: { interface: string; addresses: string[]; path: string };
-  agent: { path: string; available: boolean; size: number };
-  linuxAgent?: { path: string; available: boolean; size: number };
-  // The host watchdog: what to do after how long a silence of the agent;
-  // armed once a report came; last is its last decision (a message key).
-  watchdog?: { action: WatchdogAction; minutes: number; armed: boolean; last: string };
-  // The agent version the package brings; '' when unknown.
-  agentVersion: string;
-  status: {
-    report: HostReport | null;
-    transport: string;
-    age: number;
-    stale: boolean;
-  };
-  // Which readings are shown: the exceptions to the default (lib/host-sensors),
-  // and the readings of the overview's card (none: the overview's own choice).
-  view: { overrides: Record<string, boolean>; pinned?: string[] };
-  // The helper disk with the agent, as the computer sees it.
-  disk: { attached: boolean; stale: boolean; wanted: boolean };
-};
+import type { HostSensorsMode, HostSensorsSettings, WatchdogAction } from './state.ts';
 
-const url = '/api/vm/host-sensors';
-
-// Computer > Computer sensors, the page of the package nanokvm-host-sensors:
-// how the reports of the computer's nanokvm-sensors agent arrive, the agent
-// itself, and the last report with the readings chosen to be shown.
-export const HostSensorsPage = () => {
+// The part of Computer > NanoKVM OS Agent about the computer's sensors: how the
+// reports arrive, the watchdog, and the last report with the readings chosen
+// to be shown. agentHint says why the agent sends none.
+export const HostSensorsSections = ({
+  settings: { state, saving, failed, lost, save },
+  agentHint
+}: {
+  settings: HostSensorsSettings;
+  agentHint?: string;
+}) => {
   const { t } = useTranslation('translation', { keyPrefix: 'settings.hostSensors' });
-  const [state, setState] = useState<State>();
-  const [saving, setSaving] = useState(false);
-  const [failed, setFailed] = useState(false);
-  // The last poll got no answer: the readings kept on the page are old.
-  const [lost, setLost] = useState(false);
   // While choosing: every reading of the report by key, shown or not, and
   // the keys of the readings starred for the overview, in the order chosen.
   const [draft, setDraft] = useState<Record<string, boolean>>();
   const [stars, setStars] = useState<string[]>([]);
-
-  useEffect(() => {
-    let disposed = false;
-    const poll = async () => {
-      try {
-        const rsp = await http.request<State>({ method: 'get', url, timeout: 8000 });
-        if (disposed) return;
-        if (rsp.code === 0) setState(rsp.data);
-        setLost(rsp.code !== 0);
-      } catch {
-        // The last state stays on the page, marked as not fresh: its age
-        // and freshness are the server's and no longer advance.
-        if (!disposed) setLost(true);
-      }
-    };
-    void poll();
-    const stop = pollWhileVisible(() => void poll(), 3000);
-    return () => {
-      disposed = true;
-      stop();
-    };
-  }, []);
-
-  const save = async (path: string, data: unknown) => {
-    setSaving(true);
-    setFailed(false);
-    try {
-      const rsp = await http.request<State>({ method: 'put', url: url + path, data });
-      if (rsp.code !== 0) throw new Error(rsp.msg);
-      setState(rsp.data);
-      return true;
-    } catch {
-      setFailed(true);
-      return false;
-    } finally {
-      setSaving(false);
-    }
-  };
 
   const report = state?.status.report;
   const agent = report ? agentInfo(report.agent) : undefined;
@@ -139,15 +73,16 @@ export const HostSensorsPage = () => {
           ? t('serialBusy')
           : state.mode === 'serial' && state.serial.state === 'console'
             ? t('serialConsole')
-            : state.mode === 'network' && state.network.addresses.length === 0
-              ? t('networkUnavailable')
-              : t('waiting');
+            : state.mode === 'agent' && agentHint
+              ? agentHint
+              : state.mode === 'network' && state.network.addresses.length === 0
+                ? t('networkUnavailable')
+                : t('waiting');
 
   return (
-    <div className="space-y-6">
-      <p className="text-fg-muted m-0 text-sm">{t('about')}</p>
+    <>
       {failed && <Alert type="error" showIcon message={t('saveFailed')} />}
-      <SettingsSection title={t('connection')}>
+      <SettingsSection title={t('title')} description={t('about')}>
         <SettingRow
           label={t('modeLabel')}
           htmlFor="host-sensors-mode"
@@ -155,7 +90,7 @@ export const HostSensorsPage = () => {
             state?.mode === 'serial' ? t('serialNote', { port: state.serial.port }) : undefined
           }
         >
-          <Select<Mode>
+          <Select<HostSensorsMode>
             id="host-sensors-mode"
             className="min-w-40"
             aria-describedby="host-sensors-mode-description"
@@ -163,48 +98,11 @@ export const HostSensorsPage = () => {
             loading={saving || !state}
             disabled={saving || !state}
             onChange={(mode) => void save('', { mode })}
-            options={(['off', 'serial', 'network'] as const).map((mode) => ({
+            options={(['off', 'agent', 'serial', 'network'] as const).map((mode) => ({
               value: mode,
               label: t(`mode.${mode}`)
             }))}
           />
-        </SettingRow>
-        <SettingRow label={t('agent')} description={t('agentHint')} stacked>
-          {state && (
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-              <StatusBadge
-                tone={state.disk.attached ? (state.disk.stale ? 'warning' : 'success') : 'neutral'}
-              >
-                {t(
-                  state.disk.attached
-                    ? state.disk.stale
-                      ? 'diskStale'
-                      : 'diskAttached'
-                    : 'diskMissing'
-                )}
-              </StatusBadge>
-              {state.agent.available && !(state.disk.attached && !state.disk.stale) && (
-                <a
-                  href={state.agent.path}
-                  download
-                  className="text-info inline-flex items-center gap-1.5 text-sm"
-                >
-                  <DownloadIcon size={16} aria-hidden />
-                  {t('download')} (Windows)
-                </a>
-              )}
-              {state.linuxAgent?.available && !(state.disk.attached && !state.disk.stale) && (
-                <a
-                  href={state.linuxAgent.path}
-                  download
-                  className="text-info inline-flex items-center gap-1.5 text-sm"
-                >
-                  <DownloadIcon size={16} aria-hidden />
-                  {t('download')} (Linux)
-                </a>
-              )}
-            </div>
-          )}
         </SettingRow>
       </SettingsSection>
       {state?.watchdog && (
@@ -295,14 +193,17 @@ export const HostSensorsPage = () => {
                   : t('age', { seconds: Math.round(state.status.age / 1000) })}
               </StatusBadge>
             </div>
-            {agent && state.agentVersion && newerVersion(state.agentVersion, agent.version) && (
-              <Alert
-                className="mb-3"
-                type="warning"
-                showIcon
-                message={t('agentUpdate', { version: state.agentVersion })}
-              />
-            )}
+            {agent &&
+              state.mode !== 'agent' &&
+              state.agentVersion &&
+              newerVersion(state.agentVersion, agent.version) && (
+                <Alert
+                  className="mb-3"
+                  type="warning"
+                  showIcon
+                  message={t('agentUpdate', { version: state.agentVersion })}
+                />
+              )}
             {report.limited && (
               <Alert className="mb-3" type="info" showIcon message={t('limited')} />
             )}
@@ -417,6 +318,6 @@ export const HostSensorsPage = () => {
           </Panel>
         )}
       </SettingsSection>
-    </div>
+    </>
   );
 };

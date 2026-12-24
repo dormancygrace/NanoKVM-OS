@@ -207,7 +207,7 @@ needs = ["compiler", "sdk"]
 files = [
     "soc/sg2002/llvm/base", "soc/sg2002/llvm/busybox.patch", "scripts/build-busybox-devmem.sh",
     "scripts/build-serial-console-disk.py", "firmware/services/nanokvm-serial-console.sh",
-    "firmware/services/nkos-uvc.c", "platform/build-edid.sh", "platform/lolcat",
+    "firmware/services/nkos-agent.c", "firmware/services/nkos-uvc.c", "platform/build-edid.sh", "platform/lolcat",
     "soc/sg2002/support/nanokvm_update_edid", "soc/sg2002/support/usb-audio-capture/capture.c",
     "soc/sg2002/mpi/*.h", "soc/sg2002/modules/c906l/*.h", "soc/sg2002/boards/nkos-board-probe.c",
     "soc/sg2002/scripts/*edid*.py", "firmware/probes/edid120",

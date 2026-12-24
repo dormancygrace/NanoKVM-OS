@@ -52,7 +52,7 @@ def selected_builds(paths, changed_pins=()):
     for path in paths:
         if path in common:
             selected.update(BUILD_ADDONS)
-        elif path.startswith('addons/host-sensors/'):
+        elif path.startswith('addons/host-sensors/') or path == 'firmware/services/nanokvm-serial-console.sh':
             selected.add('nanokvm-host-sensors')
         elif path.startswith('addons/model-'):
             name = 'nanokvm-' + path.split('/')[1]

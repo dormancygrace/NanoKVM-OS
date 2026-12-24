@@ -862,10 +862,11 @@ The developer archive (`dev-archive`) and the headless-Linux console helper
 the virtual drive) are the SG2002 system's too; `build-rootfs.sh` builds the
 helper disk with `scripts/build-serial-console-disk.py`.
 
-The USB printer and the webcam are the SG2002 system's: `build-server.sh`
-builds the IPP helpers (`nkos-ipp`, `nkos-ipp-engine`) with
-`server-cpp/build-ipp.sh` and `nkos-uvc`, and `usb-gadget` runs `usb-ipp` and
-`usb-uvc` for them when the USB settings turn them on.
+The USB printer, the webcam and the computer agent's interface are the SG2002
+system's: `build-server.sh` builds the IPP helpers (`nkos-ipp`,
+`nkos-ipp-engine`) with `server-cpp/build-ipp.sh`, `build-native.sh` builds
+`nkos-uvc` and `nkos-agent`, and `usb-gadget` runs `usb-ipp`, `usb-uvc` and `usb-agent` for
+them when the USB settings turn them on.
 
 The system settings are the SG2002 system's: the `sysctl.d` files of
 `firmware/alpine/etc/sysctl.d` (queueing, TCP, panic after an oops,

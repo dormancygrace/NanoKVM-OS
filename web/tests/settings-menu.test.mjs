@@ -84,14 +84,15 @@ test('addresses of pages that moved or merged still open one', () => {
     'device',
     'security',
     'system-bmc',
-    'network-tailscale'
+    'network-tailscale',
+    'services-host-sensors'
   ]) {
     const page = resolveSettingsTab(old);
     assert.ok(known.has(page), `${old} -> ${page}`);
     assert.ok(!isSettingsGroup(page) && !isSettingsSet(page), `${old} opens a page`);
   }
   // pages that changed group keep their ids
-  assert.equal(settingsGroupOf('services-host-sensors'), 'host');
+  assert.equal(settingsGroupOf('computer-agent'), 'host');
   assert.equal(settingsGroupOf('network-webrtc'), 'access');
   assert.equal(settingsGroupOf('services-ups'), 'monitoring');
   assert.equal(settingsGroupOf('software-packages'), 'system');

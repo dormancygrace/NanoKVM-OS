@@ -10,14 +10,40 @@
 #             computer without a desktop.
 #   console   a login console on the NanoKVM's USB serial port.
 #
-# On the NanoKVM's helper disk this file is NanoKVM-OS-Agent-Setup-Linux.sh.
-# scripts/build-addon.py makes it from addons/host-sensors/linux/setup.sh and
-# puts the programs at its end. POSIX sh, with base64, gzip, awk and od.
+# On macOS it is the setup too, with the first part alone.
+#
+# On the NanoKVM's helper disk this file is NanoKVM-OS-Agent-Setup-Linux.sh and
+# NanoKVM-OS-Agent-Setup-macOS.command, which Terminal runs at a double click.
+# scripts/build-addon.py makes both from addons/host-sensors/linux/setup.sh and
+# puts the programs of each system at the end. POSIX sh, with base64, gzip, awk
+# and od.
 set -u
 VERSION=0.0.0
+# The system this file is for, as uname names it.
+SYSTEM=Linux
 case "$0" in /*) SELF=$0 ;; *) SELF=$PWD/$0 ;; esac
 
+mac() {
+    [ "$SYSTEM" = Darwin ]
+}
+
 usage() {
+    if mac; then
+        cat <<EOF
+NanoKVM OS Agent $VERSION: the setup for macOS.
+
+  sh $0              ask what to install or remove, with a menu
+  sh $0 status       what is installed
+
+  sh $0 install      the agent of this user: clipboard, files, a terminal
+                     and the sensors. Run it as that user, not as root
+  sh $0 uninstall    remove it
+
+What the NanoKVM may use is chosen in its settings: Settings > Computer >
+NanoKVM OS Agent.
+EOF
+        return
+    fi
     cat <<EOF
 NanoKVM OS Agent $VERSION: the setup for Linux.
 
@@ -65,7 +91,9 @@ trap 'exit 1' INT TERM HUP
 
 # part NAME FILE: one of the programs at the end of this file.
 part() {
-    sed -n "/^#BEGIN $1\$/,/^#END $1\$/p" "$0" | sed '1d;$d' | base64 -d | gzip -dc > "$2" && [ -s "$2" ] ||
+    # The base64 of older versions of macOS has only -D.
+    if mac; then _decode=-D; else _decode=-d; fi
+    sed -n "/^#BEGIN $1\$/,/^#END $1\$/p" "$0" | sed '1d;$d' | base64 "$_decode" | gzip -dc > "$2" && [ -s "$2" ] ||
         die "$1 is not in this file, or base64 or gzip is missing"
 }
 
@@ -95,23 +123,29 @@ as_root() {
 
 # ---- desktop --------------------------------------------------------------
 
-DATA=${XDG_DATA_HOME:-${HOME:-/root}/.local/share}/nanokvm-agent
+if mac; then
+    DATA="${HOME:-/var/root}/Library/Application Support/nanokvm-agent"
+else
+    DATA=${XDG_DATA_HOME:-${HOME:-/root}/.local/share}/nanokvm-agent
+fi
 AGENT=$DATA/nanokvm-agent
 
 desktop_user() {
     [ "$(id -u)" != 0 ] || die "$1 the desktop agent as the user of the desktop, not as root"
 }
 
+# usb_access: whether users may open the USB device. macOS needs no rule for it.
 usb_access() {
-    grep -qs 'ff4a01' /etc/udev/rules.d/70-nanokvm-agent.rules
+    mac || grep -qs 'ff4a01' /etc/udev/rules.d/70-nanokvm-agent.rules
 }
 
 # desktop_files: the agent for this user, running.
 desktop_files() {
     desktop_user install
-    case "$(uname -m)" in
-        x86_64 | amd64) _part=agent-x86_64 ;;
-        aarch64 | arm64) _part=agent-aarch64 ;;
+    case "$SYSTEM $(uname -m)" in
+        Darwin*) _part=agent-macos ;;
+        *\ x86_64 | *\ amd64) _part=agent-x86_64 ;;
+        *\ aarch64 | *\ arm64) _part=agent-aarch64 ;;
         *) die "there is no desktop agent for this processor ($(uname -m)); the sensors service runs on any" ;;
     esac
     # Not in the temporary directory, which may refuse to start programs.
@@ -119,7 +153,7 @@ desktop_files() {
     part "$_part" "$DATA/setup.new"
     chmod 0755 "$DATA/setup.new"
     # Its question whether to allow a NanoKVM, where the desktop has GTK 4.
-    part window "$DATA/window.py"
+    mac || part window "$DATA/window.py"
     # The program copies itself to its place and registers the service.
     "$DATA/setup.new" --install
     _status=$?
@@ -182,6 +216,12 @@ status() {
     _d=$(desktop_version)
     _s=$(sensors_version)
     _c=$(console_state)
+    if mac; then
+        echo "NanoKVM OS Agent $VERSION, setup for macOS"
+        echo
+        echo "  Agent of $(id -un): clipboard, files, terminal, sensors   [${_d:-not installed}]"
+        return
+    fi
     echo "NanoKVM OS Agent $VERSION, setup for Linux"
     echo
     echo "  1  Desktop agent of $(id -un): clipboard, files, terminal, sensors   [${_d:-not installed}]"
@@ -259,6 +299,7 @@ as_root_steps() {
 
 # has_desktop: whether somebody can sign in to a desktop here.
 has_desktop() {
+    mac && return 0
     [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ] && return 0
     for _session in /usr/share/xsessions/*.desktop /usr/share/wayland-sessions/*.desktop; do
         [ -e "$_session" ] && return 0
@@ -401,6 +442,10 @@ menu() {
     _c=$(console_state)
     [ -z "$_c" ] || _c=$T_have
     PARTS='sensors console' _note=
+    if mac; then
+        desktop_user install
+        PARTS=
+    fi
     if [ "$(id -u)" != 0 ] && { [ -n "$_d" ] || has_desktop; }; then
         PARTS="desktop $PARTS"
     elif has_desktop; then
@@ -502,6 +547,8 @@ menu() {
 # window: the same questions in a window. Returns where there is no desktop,
 # or not what the window needs (python3 with GTK 4, pkexec).
 window() {
+    # Not even a look for python3, for which macOS offers to install tools.
+    mac && return 0
     [ "$(id -u)" != 0 ] && [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ] && [ -x /usr/bin/python3 ] &&
         command -v pkexec > /dev/null 2>&1 || return 0
     work
@@ -515,6 +562,17 @@ window() {
 }
 
 texts
+case "${1:-}" in
+    --version | -h | --help) ;;
+    *)
+        [ "$(uname -s)" = "$SYSTEM" ] || {
+            if mac; then die 'this is the setup for macOS'; else die 'this is the setup for Linux'; fi
+        }
+        ;;
+esac
+case "${1:-}" in
+    sensors | console | set | as-root) mac && die "there is no $1 on macOS" ;;
+esac
 case "${1:-}" in
     '') window; menu ;;
     menu) menu ;;

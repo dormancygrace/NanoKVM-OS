@@ -13,6 +13,7 @@ type HostSensorsState = {
   // The setups of NanoKVM OS Agent, for a download instead of the helper disk.
   agent: { path: string; available: boolean; size: number };
   linuxAgent?: { path: string; available: boolean; size: number };
+  macosAgent?: { path: string; available: boolean; size: number };
   // The host watchdog: what to do after how long a silence of the agent;
   // armed once a report came; last is its last decision (a message key).
   watchdog?: { action: WatchdogAction; minutes: number; armed: boolean; last: string };

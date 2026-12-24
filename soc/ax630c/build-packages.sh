@@ -3,20 +3,19 @@
 # for the SG2002: packages.list names the files, packages/ has the recipes that
 # differ, and scripts/package-versions.py the versions.
 #
-#   soc/ax630c/build-packages.sh OUT BOOT UBOOT KERNEL SERVER SYSROOT
+#   soc/ax630c/build-packages.sh OUT BOOT UBOOT KERNEL SERVER TOOLS
 #
 # OUT/release/apk/recipes/aarch64 receives the packages, signed with a throwaway
-# key (platform/build.sh -u). The others are the outputs of the build scripts
-# and the sysroot that build-kernel.sh takes. With NANOKVM_PREVIOUS, the
-# address of the published directory, unchanged packages are taken from there.
+# key (platform/build.sh -u). The others are the outputs of the components
+# (components.toml). With NANOKVM_PREVIOUS, the address of the published
+# directory, unchanged packages are taken from there.
 set -euo pipefail
 [ $# = 6 ] || { sed -n 2,12p "$0"; exit 2; }
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../.." && pwd)
-source "$here/userspace-target.sh"
 mkdir -p "$1"
 out=$(realpath "$1") boot=$(realpath -e "$2") uboot=$(realpath -e "$3") kernel=$(realpath -e "$4")
-server=$(realpath -e "$5") sysroot=$(realpath -e "$6")
+server=$(realpath -e "$5") tools=$(realpath -e "$6")
 img=$out/images
 rm -rf "$img" "$out/payloads"
 mkdir -p "$img"/{boot/modules,tools,server,system,native,edid,models} "$out/downloads"
@@ -47,13 +46,7 @@ cp "$server/ocr/models"/{cyr.axmodel,cyr.txt,sure.axmodel,screen.axmodel,latin.m
 cp "$server/npu/LICENSE" "$img/axera-npu-LICENSE"
 
 # nanokvm-base
-for tool in nkos-boot-ok nkos-optee nkos-shutdown nanokvm_update_edid; do
-    clang "${userspace_target[@]}" --sysroot="$sysroot" -static -O2 -Wall -Wextra -Werror \
-        -fuse-ld=lld -rtlib=compiler-rt --unwindlib=none -resource-dir="$sysroot/usr/lib/llvm23/lib/clang/23" \
-        -o "$img/tools/$tool" "$here/rootfs/$tool.c"
-    llvm-strip "$img/tools/$tool"
-done
-cp "$server"/native/{nkos-uvc,nkos-agent} "$img/tools/"
+cp "$tools"/{nkos-boot-ok,nkos-optee,nkos-shutdown,nanokvm_update_edid} "$server"/native/{nkos-uvc,nkos-agent} "$img/tools/"
 sc=$img/tools/serial-console
 mkdir "$sc"
 cp "$repo/firmware/services/nanokvm-serial-console.sh" "$sc/"
@@ -63,7 +56,6 @@ python3 "$repo/scripts/build-serial-console-disk.py" --script "$sc/nanokvm-seria
 # nanokvm-zlib and nanokvm-openssl3
 install -D -t "$img/tools/zlib-ng" "$server/zlib/libz.so.1.3.2.zlib-ng"
 cp "$server/zlib-src/LICENSE.md" "$img/tools/zlib-ng/"
-llvm-strip "$img/tools/zlib-ng/libz.so.1.3.2.zlib-ng"
 ssl=$server/openssl tls=$img/tools/openssl
 mkdir -p "$tls"/{etc/ssl,usr/bin,usr/lib/engines-3,usr/lib/ossl-modules,usr/share/licenses/nanokvm-openssl3}
 cp "$ssl"/apps/{openssl,ct_log_list}.cnf "$tls/etc/ssl/"
@@ -72,15 +64,13 @@ cp "$ssl"/lib{crypto,ssl}.so.3 "$tls/usr/lib/"
 cp "$ssl"/engines/{afalg,capi,loader_attic,padlock}.so "$tls/usr/lib/engines-3/"
 cp "$ssl/providers/legacy.so" "$tls/usr/lib/ossl-modules/"
 cp "$ssl/LICENSE.txt" "$tls/usr/share/licenses/nanokvm-openssl3/"
-llvm-strip --strip-unneeded "$tls"/usr/{bin/openssl,lib/*.so.3,lib/*/*.so}
 # What the shared recipe says it provides.
 ver=$(awk -F= '/^(MAJOR|MINOR|PATCH)=/ {v[$1]=$2} END {print v["MAJOR"] "." v["MINOR"] "." v["PATCH"]}' "$ssl/VERSION.dat")
 grep -q "^provides=.* libcrypto3=$ver-r100 " "$repo/firmware/alpine/packages/nanokvm-openssl3/APKBUILD"
 
 # nanokvm-rustdesk and nanokvm-host-sensors
 cp -r "$server/rustdesk" "$server/host-sensors" "$server/rustdesk.version" "$server/host-sensors.version" "$img/"
+printf '{"url": "https://github.com/dormancygrace/NanoKVM-OS/tree/%s/addons/rustdesk", "publication": "git-tree", "package_version": "%s", "build_profile": "release"}\n' \
+    "$(git -C "$repo" rev-parse HEAD)" "$(cat "$img/rustdesk.version")" > "$img/rustdesk/usr/share/nanokvm-rustdesk/source.json"
 
-read -r _ url sha < <(grep -E '^alpine-aarch64[[:space:]]' "$repo/platform/sources.lock")
-[ -f "$out/downloads/${url##*/}" ] || curl -fL --retry 3 -o "$out/downloads/${url##*/}" "$url"
-echo "$sha  $out/downloads/${url##*/}" | sha256sum -c --quiet
 NKOS_SOC=ax630c "$repo/platform/build.sh" -o "$out" -u payloads packages

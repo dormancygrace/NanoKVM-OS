@@ -1,6 +1,6 @@
 #!/bin/bash
 # Build the RustDesk endpoint (addons/rustdesk) for the Pro as a file tree
-# that build-rootfs.sh packs into the image.
+# for its package (build-packages.sh).
 #
 #   build-rustdesk.sh SERVER    the output directory of build-server.sh
 #
@@ -34,7 +34,4 @@ install -D -m 0755 "$package/nanokvm-rustdesk.initd" "$p/etc/init.d/nanokvm-rust
 install -D -m 0644 -t "$p/usr/share/licenses/nanokvm-rustdesk" LICENSE NOTICE
 install -D -m 0644 -t "$p/usr/share/nanokvm-rustdesk" upstream.json
 version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)-r0
-commit=$(git -C "$repo" rev-parse HEAD)
-printf '{"url": "https://github.com/dormancygrace/NanoKVM-OS/tree/%s/addons/rustdesk", "publication": "git-tree", "package_version": "%s", "build_profile": "release"}\n' \
-    "$commit" "$version" > "$p/usr/share/nanokvm-rustdesk/source.json"
 echo "$version" > "$server/rustdesk.version"

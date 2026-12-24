@@ -55,15 +55,11 @@ mkdir -p "$out"; touch "$out/$marker"
 rm -f "$out"/{Image,ax630c-nanokvm-pro-stock.dtb,kernel.gz,dtb.gz,kernel.img,dtb.img,kernel.release,SHA256SUMS}
 rm -rf "$out/modules"
 
-# Linux, pinned in platform/sources.lock
-read -r _ url sha < <(grep -E '^linux[[:space:]]' "$repo/platform/sources.lock")
-tarball=$out/${url##*/}
-[ -f "$tarball" ] || curl -fL --retry 3 -o "$tarball" "$url"
-echo "$sha  $tarball" | sha256sum -c --quiet
-
+source "$here/functions.sh"
+fetch linux aic8800 regdb
 ksrc=$out/linux
 rm -rf "$ksrc"; mkdir -p "$ksrc"
-tar -xf "$tarball" -C "$ksrc" --strip-components=1
+tar -xf "$(archive linux)" -C "$ksrc" --strip-components=1
 for patch in "$repo"/platform/kernel/*.patch "$here"/kernel/*.patch; do
     GIT_CEILING_DIRECTORIES=$out git -C "$ksrc" apply --whitespace=nowarn "$patch"
 done
@@ -72,9 +68,6 @@ done
 . "$here/npu-source.sh"
 cp "$out/npu/kernel/ax620e-npu.c" "$ksrc/drivers/misc/"
 cp "$here/rootfs/ax630c-transform.h" "$ksrc/drivers/media/platform/axera/"
-
-# The fetch and unpack functions and the kernel timestamp of platform/build.sh.
-eval "$(bash "$repo/platform/build.sh" -o "$out" component-functions)"
 
 # Bring-up initramfs: a gen_init_cpio list, so the device nodes need no root
 "$here/bringup/initramfs.sh" "$sysroot" "$out/initramfs"
@@ -115,13 +108,6 @@ rm -f "$out"/modules/lib/modules/*/build "$out"/modules/lib/modules/*/source
 # The SDIO Wi-Fi of the board, an AIC8801: the SG2002 system's driver with
 # its patches, the chip's firmware and the regulatory database, from the
 # sources the SG2002 build pins (platform/build.sh fetches and checks them).
-dl=$out/downloads
-# The functions find sources.lock through their own $here.
-soc=$here
-here=$repo/platform
-lock_files
-fetch aic8800 regdb
-here=$soc
 wifi=$out/wifi
 rm -rf "$wifi" "$wifi.git"
 unpack_git aic8800 src/SDIO/driver_fw/driver/aic8800 "$wifi"
@@ -134,8 +120,7 @@ wmake=("${kmake[@]}" M="$wifi" CONFIG_PLATFORM_UBUNTU=n CONFIG_SDIO_BT=y CONFIG_
 fw=$out/modules/lib/firmware
 # The driver reads the AIC8801's files from this directory.
 unpack_git aic8800 src/SDIO/driver_fw/fw/aic8800 "$fw/aic8800_sdio/aic8800_and_aic8800D80"
-read -r _ url _ < <(grep -E '^regdb[[:space:]]' "$repo/platform/sources.lock")
-tar -xJf "$dl/${url##*/}" -C "$fw" --strip-components=1 --wildcards '*/regulatory.db' '*/regulatory.db.p7s'
+tar -xJf "$(archive regdb)" -C "$fw" --strip-components=1 --wildcards '*/regulatory.db' '*/regulatory.db.p7s'
 
 cp "$kout/arch/arm64/boot/Image" "$out/Image"
 # U-Boot grows /chosen in place: the blob needs room for it. -a 8 keeps its

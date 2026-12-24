@@ -1,0 +1,10 @@
+# The components every firmware shares; soc/*/components.toml includes them. The fields are described in README.md.
+
+# pnpm and Vite are pinned: the result depends on neither the SoC nor the build directory.
+[web]
+run = "bash platform/component.sh {out} web"
+files = ["platform/component.sh", "web", ":(exclude)web/tests"]
+pins = ["node", "pnpm"]
+keep = ["images/web/**"]
+checked = true
+for = ["payloads", "packaging", "image"]

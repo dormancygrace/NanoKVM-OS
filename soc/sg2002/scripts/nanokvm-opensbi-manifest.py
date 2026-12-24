@@ -3,6 +3,7 @@
 import argparse
 import hashlib
 import json
+import os
 import struct
 import subprocess
 from pathlib import Path
@@ -96,7 +97,7 @@ def main():
         "isa": "rv64imac_zicsr_zifencei", "abi": "lp64", "optimization": "-Os", "lto": False,
         "compiler": subprocess.check_output([a.compiler, "--version"], text=True).splitlines()[0],
         "patches": {f.name: sha(f) for f in sorted((REPO / "soc/sg2002/opensbi").glob("*.patch"))},
-        "builder_sha256": sha(REPO / "soc/sg2002/build-steps.sh"),
+        "builder_sha256": sha(Path(os.environ["NK_FUNCTIONS"])),
         "manifest_builder_sha256": sha(REPO / "soc/sg2002/scripts/nanokvm-opensbi-manifest.py"),
         "effective_config_sha256": sha(a.config),
         "defconfig_sha256": sha(REPO / "soc/sg2002/opensbi/defconfig"),

@@ -18,7 +18,10 @@ on:
       - .github/actions/llvm-sdk/**
       - .github/actions/llvm-fetch/**
       # The compiler's inputs: the job below decides whether they change ZeroTier's compiler.
+      - soc/sg2002/components.toml
       - soc/sg2002/llvm/**
+      - soc/sg2002/musl/**
+      - platform/musl/**
       - scripts/addon_llvm.py
       - firmware/alpine/packages/nanokvm-zerotier/**
       - soc/sg2002/modules/hwcrypto/hwcrypto.h
@@ -41,8 +44,8 @@ concurrency:
 jobs:
   # The paths above start the workflow; this decides whether ZeroTier itself changes. It is built from its recipe
   # with the 'openssl' compiler flags of the CPU profile and the LLVM build's compiler, set up by llvm-sdk: the
-  # build runs only when those flags (with the profile name its record carries), the compiler's inputs
-  # (soc/sg2002/llvm), the setup action, the recipe, the build and staging scripts or this workflow differ from the
+  # build runs only when those flags (with the profile name its record carries), the sdk component
+  # (soc/sg2002/components.toml), the setup action, the recipe, the build and staging scripts or this workflow differ from the
   # base branch. Another field of the CPU profile does not rebuild it.
   changes:
     name: ZeroTier inputs changed
@@ -62,11 +65,13 @@ jobs:
           fingerprint() (
             cd "$1"
             python3 scripts/nanokvm_cpu_profile.py openssl
+            # The compiler and the target libraries. A base without the table counts as changed.
+            NK_OUT=/sdk python3 scripts/components.py soc/sg2002/components.toml keys --relative sdk || echo none
             git ls-files -s firmware/alpine/packages/nanokvm-zerotier scripts/build-zerotier-addon.py \
               scripts/nanokvm_cpu_profile.py scripts/addon_packages.py scripts/pages_store.py \
               scripts/next-addon-revision.py soc/sg2002/modules/hwcrypto/hwcrypto.h \
               soc/sg2002/cpu/go-crypto-c906/gen_ghash_table.py pgo/profile_fit.py .github/workflows/zerotier.yml \
-              .github/actions/llvm-sdk .github/actions/llvm-fetch soc/sg2002/llvm scripts/addon_llvm.py
+              .github/actions/llvm-sdk soc/sg2002/llvm/nanokvm_llvm.py scripts/addon_llvm.py
           )
           git worktree add -q --detach "$RUNNER_TEMP/base" "$BASE"
           fingerprint "$GITHUB_WORKSPACE" head > "$RUNNER_TEMP/head.inputs"

@@ -1,47 +1,21 @@
 #!/bin/bash
-# Build the Pro installers in the unprivileged release build job.
-# Usage: NANOKVM_VERSION=v5.4.0 C906_ROOT=... LLVM_ROOT=... build-release.sh OUT
+# Build the Pro packages and installers in the unprivileged release build job.
+# Usage: NANOKVM_VERSION=v5.4.0 NK_GIT_DOWNLOADS=... C906_ROOT=... LLVM_ROOT=... build-release.sh OUT
+# With COMPONENT_CACHE (scripts/components.py) only components whose inputs changed are built.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../.." && pwd)
-out=$(realpath -m "${1:?provide a Pro build directory}")
+out=$(realpath -m "${1:?provide a new Pro build directory}")
 [[ $out != / && $out/ != "$repo/"* && $repo/ != "$out/"* ]] || exit 2
 [[ ${NANOKVM_VERSION:?missing release tag} =~ ^v5\.[0-9]+\.[0-9]+(-beta(\.[1-9][0-9]*)?)?$ ]] || exit 2
-# nanokvm-llvm compiles and links; the SDK has the tools it does not rebuild.
-export PATH="$out/bin:${C906_ROOT:?missing nanokvm-llvm}/bin:${LLVM_ROOT:?missing LLVM SDK}/bin:$PATH"
-mkdir -p "$out"/{bin,host,keys,downloads}
 
-# Use the pinned Alpine x86_64 tools with their own loader. No host apk
-# installation or signing credentials are needed in this job.
-fetch_root() {
-    local name=$1 url pin file
-    read -r _ url pin < <(awk -v name="$name" '$1 == name' "$repo/platform/sources.lock")
-    file=$out/downloads/${url##*/}
-    [[ -f $file ]] || curl -fsSL --retry 3 "$url" -o "$file"
-    echo "$pin  $file" | sha256sum -c --quiet
-    tar -xzf "$file" "${@:2}"
-}
-fetch_root alpine-signer -C "$out/host" ./lib ./usr/lib ./sbin/apk
-fetch_root alpine-aarch64 -C "$out/keys" --strip-components=4 ./etc/apk/keys
-cat > "$out/bin/apk.static" <<'APK'
-#!/bin/sh
-host=$(dirname "$0")/../host
-exec "$host/lib/ld-musl-x86_64.so.1" --library-path "$host/lib:$host/usr/lib" "$host/sbin/apk" "$@"
-APK
-chmod +x "$out/bin/apk.static"
-source "$here/alpine.sh"
-apk.static --arch aarch64 --root "$out/sysroot" --initdb --usermode --no-scripts --no-cache \
-    --keys-dir "$out/keys" -X "$alpine_repo/main" \
-    -X "$alpine_repo/community" \
-    add "${boot_packages[@]}"
-
-"$here/build-boot.sh" -o "$out/boot"
-key=$out/boot/sdk/tools/imgsign/private.pem
-"$here/build-uboot.sh" -o "$out/uboot" -k "$key"
-"$here/build-kernel.sh" -o "$out/kernel" -s "$out/sysroot" -k "$key"
-"$here/build-server.sh" -o "$out/server"
-"$here/build-rustdesk.sh" "$out/server"
-"$here/build-packages.sh" "$out/packages" "$out/boot" "$out/uboot" "$out/kernel" "$out/server" "$out/sysroot"
+(cd "$repo" && python3 scripts/components.py soc/ax630c/components.toml build --for image "$out")
+python3 "$repo/server-cpp/libkvm.py" check "$repo/soc/sg2002/support/additional/kvm/include/kvm_vision.h" \
+    "$out/server/server-out/NanoKVM-Server" "$out/server/native/libkvm.so"
+# Everything is compiled and stripped by now: the packages need no compiler, which a full cache does not fetch.
+export PATH="$out/bin:$PATH"
+"$here/fetch-host-sensors.sh" "$out/server"
+"$here/build-packages.sh" "$out/packages" "$out/boot" "$out/uboot" "$out/kernel" "$out/server" "$out/tools"
 "$here/build-rootfs.sh" -o "$out/rootfs" -p "$out/packages"
 bash "$here/tools/check-image.sh" "$out/rootfs/files.sha256" "$out/server"
 "$here/build-slot-b.sh" "$out/bundle" "$out/boot" "$out/uboot" "$out/kernel" "$out/rootfs"

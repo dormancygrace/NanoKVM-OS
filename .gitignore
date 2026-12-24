@@ -2,6 +2,7 @@
 pnpm-debug.log*
 
 web/node_modules
+/.github/actions/components/node_modules
 web/dist
 web/dist-demo
 web/web

@@ -1,0 +1,16 @@
+source "$(dirname "$0")/env"
+# The compilers of the later steps, with this sysroot. bb-clang is also what the stock installer uses.
+check_llvm_version
+isa=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["userspace_isa"])' "$W/soc/sg2002/cpu-profile.json")
+cat >"$B/bb-clang" <<SCRIPT
+#!/bin/sh
+exec "$K/bin/clang" --target="$A" --sysroot="$R" -resource-dir="$B/res" -rtlib=compiler-rt -fuse-ld=lld -march="$isa" -mabi=lp64d -mtune=thead-c906 -mno-strict-align -fno-vectorize -fno-slp-vectorize -Qunused-arguments "\$@"
+SCRIPT
+cat >"$B/bb-hostcc" <<SCRIPT
+#!/bin/sh
+exec "$T/bin/clang" -fuse-ld=lld -rtlib=compiler-rt -Qunused-arguments "\$@"
+SCRIPT
+sed 's@bin/clang"@bin/clang++" -stdlib=libc++ -unwindlib=libunwind -nostdinc++ -isystem "'"$R"'/usr/include/c++/v1"@' "$B/bb-clang" >"$B/cxx"
+chmod +x "$B/bb-clang" "$B/bb-hostcc" "$B/cxx"
+# Keep the exact compiler fingerprint with the build, outside the device packages.
+sha256sum "$K/bin/clang" "$K/bin/ld.lld" "$T/bin/llvm-ar" >"$B/toolchain.sha256"

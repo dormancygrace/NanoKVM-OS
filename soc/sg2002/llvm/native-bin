@@ -6,3 +6,6 @@ export NANOKVM_MPI_SOURCE=$B/cvi-mpi NANOKVM_SENSOR_SOURCE=$B/sensors NANOKVM_IN
 export NANOKVM_MPI_THIRDPARTY_OUTPUT=$B/binlibs NANOKVM_JSON_C_SOURCE=$B/json-c NANOKVM_MINIZ_SOURCE=$B/miniz NANOKVM_HDMI_LIGHT_OUTPUT=$B/media
 python3 -B src/soc/sg2002/scripts/build-mpi-bin.py
 python3 -B src/soc/sg2002/scripts/build-hdmi-light.py
+mkdir -p boardbuild/images/{native,native-licenses}
+cp -rL media/dl_lib/. boardbuild/images/native/
+cp -rL media/licenses/. boardbuild/images/native-licenses/

@@ -1,10 +1,13 @@
 #!/usr/bin/env bash
-# Bootstrap a clean runner. Keep the LLVM release files outside boardbuild.
+# The compilers: LLVM's release and the C906 one, built from nanokvm-llvm. Keep them outside boardbuild. The build
+# (soc/sg2002/llvm/build) downloads the sources of the components it has to build.
+#   fetch WORK [c906|ax630c]   with a processor, only the checks its firmware needs
 set -euo pipefail
 work=$(realpath -m "${1:?provide a work directory}")
+chip=${2:-}
 mkdir -p "$work"/{compiler,backend,downloads}
 # Upstream watch updates this commit, the backend archive digest and release together.
-backend=e921399e2f587a6a3575c53543bc8b24684ae479
+backend=7b4854813e96825f7d4bb6fe362f8d853b31bbb8
 get() {
     local path=$work/$1
     mkdir -p "$(dirname "$path")"
@@ -16,38 +19,30 @@ get() {
     echo "$3  $path" | sha256sum -c -
 }
 get "backend-$backend.tar.gz" "https://codeload.github.com/dormancygrace/nanokvm-llvm/tar.gz/$backend" \
-    5db388f3865d7fa6ecba97585a5c7fba2f23574681c0f208ffc0e28154c19a97
+    51e647dd7c0b8edd98cfde5ad79b326f301dd817d21692dd3560f4d353e0ed3b
 tar -xzf "$work/backend-$backend.tar.gz" --strip-components=1 -C "$work/backend"
 # Fail before downloading the SDK if a manual pin missed the matching release.
 D=$(cd "$(dirname "$0")" && pwd)
 python3 "$D/llvm_release.py" "$work/backend/build/fetch" | diff -u "$D/release" -
 source "$D/release"
-for tool in CLANG AS LLD; do
-    grep -Fxq "CONFIG_${tool}_VERSION=$LLVM_VERSION_CODE" "$D/../kernel/config" || {
-        echo "Kernel CONFIG_${tool}_VERSION does not match LLVM $LLVM_VERSION" >&2
-        exit 1
-    }
-done
+if [[ $chip != ax630c ]]; then
+    for tool in CLANG AS LLD; do
+        grep -Fxq "CONFIG_${tool}_VERSION=$LLVM_VERSION_CODE" "$D/../kernel/config" || {
+            echo "Kernel CONFIG_${tool}_VERSION does not match LLVM $LLVM_VERSION" >&2
+            exit 1
+        }
+    done
+fi
 bash "$work/backend/build/fetch" "$work/compiler"
 sdk=$work/compiler/LLVM-$LLVM_VERSION-Linux-X64
 src=llvm-project-$LLVM_VERSION.src.tar.xz
-ln -sf "$work/compiler/$src" "$work/downloads/$src"
+ln -f "$work/compiler/$src" "$work/downloads/$src"
 (
     if [[ ${NANOKVM_C906_CACHE_HIT:-false} == true ]]; then
         ln -sfn "$sdk/lib" "$work/c906/sdk-lib"
     else
         bash "$work/backend/build/build" "$sdk" "$work/compiler/$src" "$work/c906"
     fi
-    bash "$work/backend/build/check" "$work/c906/tool"
+    bash "$work/backend/build/check" "$work/c906/tool" ${chip:+"$chip"}
 ) 2>&1 | tee "$work/compiler.log"
 python3 soc/sg2002/llvm/check-warnings.py "$work" compiler
-bash platform/build.sh -o "$work" fetch
-get downloads/buildroot/musl-compat-headers/queue.h \
-    https://raw.githubusercontent.com/NetBSD/src/03be82a6b173b3c62116b7a186067fed3004dd44/sys/sys/queue.h \
-    c13407edd0e33be73cae72514cb234f8612e1c0e54401c9448daffd3a240158b
-get downloads/buildroot/f2fs-tools/f2fs-tools-1.16.0.tar.gz \
-    https://sources.buildroot.net/f2fs-tools/f2fs-tools-1.16.0.tar.gz \
-    208c7a07e95383fbd7b466b5681590789dcb41f41bf197369c41a95383b57c5e
-get downloads/buildroot/util-linux/util-linux-2.42.3.tar.xz \
-    https://cdn.kernel.org/pub/linux/utils/util-linux/v2.42/util-linux-2.42.3.tar.xz \
-    66ac7c0e725278eb2b039e3104f2c91119341d941b41bac7a285c695f940bd57

@@ -20,33 +20,32 @@ class Diagnostics(unittest.TestCase):
         self.log = self.root / 'boardbuild/server/out/deps/transmission.build.log'
         self.log.parent.mkdir(parents=True)
         self.log.touch()
-        (self.log.parent.parent / 'server.log').touch()
-        (self.root / 'server.log').write_text('Warn about single parameter bb_xx_msg calls (WARN_SIMPLE_MSG) [N/y/?] n\n')
+        (self.root / 'server-libs.log').write_text('Warn about single parameter bb_xx_msg calls (WARN_SIMPLE_MSG) [N/y/?] n\n')
 
     def test_exclude_probe_transcript(self):
         (self.root / 'config.log').write_text('error: configure probe failed\n')
         with contextlib.redirect_stdout(io.StringIO()):
-            check(self.root, ['server'])
+            check(self.root, ['server-libs'])
 
     def test_missing_dependency_logs(self):
         self.log.unlink()
-        with self.assertRaisesRegex(SystemExit, 'Missing server'):
-            check(self.root, ['server'])
+        with self.assertRaisesRegex(SystemExit, 'Missing server-libs'):
+            check(self.root, ['server-libs'])
 
-    def test_slow_download_is_specific_to_webui(self):
+    def test_slow_download_is_specific_to_the_web_build(self):
         notice = ('[WARN] Tarball download average speed 38 KiB/s (size 49 KiB) '
                   'is below 50 KiB/s: https://registry.npmjs.org/json5/-/json5-2.2.3.tgz (GET)\n')
         notice += '[WARN] Request took 10093ms: https://registry.npmjs.org/@typescript-eslint%2Ftypes\n'
-        web = self.root / 'webui.log'
+        web = self.root / 'web.build.log'
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
             web.write_text(notice)
-            check(self.root, ['webui'])
+            check(self.root, ['web.build'])
             self.log.write_text(notice)
             with self.assertRaises(SystemExit):
-                check(self.root, ['server'])
+                check(self.root, ['server-libs'])
             web.write_text(notice + '[WARN] lockfile mismatch\n')
             with self.assertRaises(SystemExit):
-                check(self.root, ['webui'])
+                check(self.root, ['web.build'])
 
     def test_nested_diagnostic(self):
         for message in ('Warning: missing parameter', '\033[32mwarning:\033[0m old profile',
@@ -61,7 +60,7 @@ class Diagnostics(unittest.TestCase):
                 self.log.write_text('building\n' + message + '\n')
                 with contextlib.redirect_stderr(io.StringIO()) as errors:
                     with self.assertRaisesRegex(SystemExit, 'diagnostic'):
-                        check(self.root, ['server'])
+                        check(self.root, ['server-libs'])
                 self.assertIn('deps/transmission.build.log:2: ' + message, errors.getvalue())
 
 

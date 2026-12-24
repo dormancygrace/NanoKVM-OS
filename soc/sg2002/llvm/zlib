@@ -9,3 +9,6 @@ cmake --build zlib-ng/build -j8
 llvm-readelf --dyn-syms -W zlib-ng/build/libz.so |awk '$7 != "UND" && $5 != "LOCAL" && $8 ~ /@/ {print $8}'|sed 's/@@/@/'|sort -u >zsymbols
 comm -23 "$repo/firmware/alpine/packages/nanokvm-zlib/zlib-1.3.2.symbols" zsymbols >zmissing
 test ! -s zmissing
+mkdir -p "$img/tools/zlib-ng"
+llvm-strip --strip-unneeded zlib-ng/build/libz.so.1.3.2.zlib-ng -o "$img/tools/zlib-ng/libz.so.1.3.2.zlib-ng"
+cp zlib-ng/LICENSE.md "$img/tools/zlib-ng"

@@ -17,12 +17,18 @@ export NK_OUT="$WORK/os"
 bash soc/sg2002/llvm/build
 ```
 
+The build makes the components of [`../components.toml`](../components.toml). With
+`COMPONENT_CACHE` set to a directory it keeps the finished ones there, and the
+next build makes only those whose inputs changed
+([Components](../../../platform/README.md#components)).
+
 CI uses `bash soc/sg2002/llvm/build --payloads` to stop after the audit and
-image component hashes. The release job packages those payloads with
+image component hashes. The release job uses `--packaging`, which also makes
+what the image and the stock installer need, packages the payloads with
 `platform/build.sh -o "$NK_OUT/boardbuild" -u packages rootfs image` and
 runs `bash soc/sg2002/llvm/finish`. Only the protected signing job signs for
 publication. The stock installer uses the same sysroot and LLVM utilities.
-Each workflow builds all components; there is no other compiler path.
+There is no other compiler path.
 
 ## Inputs and manual bootstrap
 
@@ -53,8 +59,7 @@ In the example, `LLVM_REPO` names that checkout and
 without spaces. Start from the NanoKVM OS repository.
 
 ```bash
-export NK_DOWNLOADS="$WORK/cache/downloads"
-export NK_GIT_DOWNLOADS="$WORK/downloads"
+export NK_DOWNLOADS="$WORK/downloads" NK_GIT_DOWNLOADS="$WORK/downloads"
 source soc/sg2002/llvm/release
 export LLVM_ROOT="$WORK/compiler/LLVM-$LLVM_VERSION-Linux-X64"
 export C906_ROOT="$WORK/c906/tool"
@@ -66,22 +71,11 @@ mkdir -p "$NK_DOWNLOADS"
 cp -n "$WORK/compiler/llvm-project-$LLVM_VERSION.src.tar.xz" "$NK_DOWNLOADS/"
 bash "$LLVM_REPO/build/build" "$LLVM_ROOT" "$NK_DOWNLOADS/llvm-project-$LLVM_VERSION.src.tar.xz" "$WORK/c906"
 bash "$LLVM_REPO/build/check" "$C906_ROOT"
-bash platform/build.sh -o "$WORK" fetch
 ```
 
-Populate the archive cache before building. The existing platform download
-cache can be used directly. Required paths under `NK_DOWNLOADS` are
-
-```text
-llvm-project-$LLVM_VERSION.src.tar.xz
-buildroot-2026.11.tar.xz
-busybox-1.38.0.tar.bz2
-musl-1.2.6.tar.gz
-opus-1.6.1.tar.gz
-buildroot/musl-compat-headers/queue.h
-buildroot/f2fs-tools/f2fs-tools-1.16.0.tar.gz
-buildroot/util-linux/util-linux-2.42.3.tar.xz
-```
+Each component downloads its own pinned sources into `NK_DOWNLOADS` and
+`NK_GIT_DOWNLOADS` when it is built. To download all of them first, for example
+for a build without a network, run `bash platform/build.sh -o "$WORK" fetch`.
 
 The builder extracts compatibility headers and package patches from Buildroot.
 No Buildroot compiler or target sysroot is required. Web and Alpine package
@@ -139,6 +133,7 @@ This keeps local functions matched when CI uses a different output path.
 The indexed file is build-local. Inspect it after the Linux step with
 
 ```bash
+# After a build with components.py build --whole linux (platform/README.md, "Changing a component").
 "$LLVM_ROOT/bin/llvm-profdata" show "$NK_OUT/boardbuild/kernel/build/kernel.profdata"
 ```
 

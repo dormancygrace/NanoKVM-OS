@@ -1,4 +1,5 @@
 source "$(dirname "$0")/env"
+mkdir -p "$B/src"
 tar -C "$W" -cf - soc/sg2002/cpu-profile.json platform/sources.lock scripts/nanokvm_cpu_profile.py soc/sg2002/scripts/build-c906l-firmware.py soc/sg2002/modules/c906l | tar -xf - -C "$B/src"
 cd "$B/src"
 python3 -B soc/sg2002/scripts/build-c906l-firmware.py --cross "$T/bin/llvm-" --clang "$K/bin/clang" --sysroot "$R" --opus-archive "$DL/opus-1.6.1.tar.gz" --jobs "$jobs" --output "$B/c906l.bin"

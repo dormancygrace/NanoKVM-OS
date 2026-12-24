@@ -5,10 +5,18 @@ import type { HostOs } from '@/jotai/keyboard.ts';
 // paste
 // speed: 'normal', or 'slow' for what drops keys typed fast (a firmware
 // setup); a slow paste may take longer than the usual request.
-export function paste(content: string, langue: string, speed: 'normal' | 'slow' = 'normal') {
+// codeInput: how to type what the layout has no key for.
+export type CodeInput = 'off' | 'alt' | 'alt-hex' | 'linux' | 'mac';
+
+export function paste(
+  content: string,
+  langue: string,
+  speed: 'normal' | 'slow' = 'normal',
+  codeInput: CodeInput = 'off'
+) {
   return http.post(
     '/api/hid/paste',
-    { content, langue, speed },
+    { content, langue, speed, codeInput },
     {
       timeout: 70 * 1000,
       headers: inputLeaseHeaders(),

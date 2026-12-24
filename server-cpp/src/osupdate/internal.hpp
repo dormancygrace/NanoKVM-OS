@@ -45,13 +45,13 @@ inline constexpr int inherited_lock_fd = 3;
 // do nothing.
 class Trial {
 public:
-	static bool possible();
 	// The guard keeps the update lock.
 	Error begin(int lock_fd);
 	// Opens the time to keep the update, or undoes a failed one. Returns the result.
 	Error end(Error result);
 
 private:
+	static bool possible();
 	bool running_ = false;
 };
 

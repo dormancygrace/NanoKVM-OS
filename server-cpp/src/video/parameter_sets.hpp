@@ -42,4 +42,10 @@ struct SpsInfo {
 };
 std::optional<SpsInfo> read_sps(Codec codec, std::string_view sps);
 
+// Whether a key frame is an IDR picture. The encoder's key frames include the SmartP background pictures, which refer
+// to a long-term picture: a viewer starts or resumes only at an IDR.
+bool idr_picture(Codec codec, const Frame &frame);
+// The picture size of an H.264 key frame, from its SPS; false when it has none that can be read.
+bool h264_picture_size(const Frame &frame, int &width, int &height);
+
 } // namespace nkos::video

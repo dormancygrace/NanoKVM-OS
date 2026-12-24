@@ -15,6 +15,7 @@ The installation guides cover NanoKVM Lite, Cube and PCIe (SG2002). [NanoKVM Pro
 ## Video and accelerators
 
 - [Video and HDMI](VIDEO.md): transports, codecs, monitor profiles, MJPEG, limits, API
+- [VNC](VNC.md): the picture, keyboard and mouse in a VNC viewer
 - [Accelerators](ACCELERATORS.md): IVE, TPU, DWA/RGN, random numbers, CryptoDMA, small-core audio
 
 ## USB and virtual media

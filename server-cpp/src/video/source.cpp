@@ -81,7 +81,8 @@ int lag_viewers()
 {
 	for (auto &s : subscribers)
 		if (!s.subscriber->reports_lag()) return 0;
-	return hdmi::viewers_of("direct") + hdmi::viewers_of("rtsp") + hdmi::viewers_of("webrtc");
+	return hdmi::viewers_of("direct") + hdmi::viewers_of("rtsp") + hdmi::viewers_of("webrtc") +
+	       hdmi::viewers_of("vnc");
 }
 
 // The encoder module takes a new bit rate at a requested IDR (osdrv 0030). Until a reboot after an update the old

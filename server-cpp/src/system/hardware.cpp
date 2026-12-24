@@ -1,7 +1,7 @@
 #include "system/hardware.hpp"
 
 #include "common/log.hpp"
-#include "common/arch.hpp"
+#include "device/board.hpp"
 
 #include <fcntl.h>
 #include <glob.h>
@@ -9,36 +9,16 @@
 #include <sys/ioctl.h>
 #include <unistd.h>
 
-#include <fstream>
-#include <sstream>
+#include <map>
 
 namespace nkos::system {
 
 namespace {
 
-std::string read_all(const char *path, bool &ok)
+// The lines with a name in the Device Tree, found without requesting a line or driving a pin.
+std::map<std::string, std::string, std::less<>> named_lines()
 {
-	std::ifstream in(path);
-	ok = static_cast<bool>(in);
-	std::ostringstream s;
-	s << in.rdbuf();
-	return s.str();
-}
-
-std::string trim(const std::string &s)
-{
-	auto a = s.find_first_not_of(" \t\r\n");
-	if (a == std::string::npos) return {};
-	return s.substr(a, s.find_last_not_of(" \t\r\n") - a + 1);
-}
-
-std::string path(const char *label, int offset) { return std::string("gpio-v2:") + label + ":" + std::to_string(offset); }
-
-Hardware pro_hardware()
-{
-	// Resolve the board DT names without requesting the lines or driving a pin.
-	Hardware h;
-	h.version = "Pro";
+	std::map<std::string, std::string, std::less<>> out;
 	glob_t chips{};
 	if (::glob("/dev/gpiochip*", 0, nullptr, &chips) == 0) {
 		for (std::size_t i = 0; i < chips.gl_pathc; ++i) {
@@ -49,59 +29,40 @@ Hardware pro_hardware()
 				for (unsigned n = 0; n < chip.lines; ++n) {
 					gpio_v2_line_info line{};
 					line.offset = n;
-					if (::ioctl(fd, GPIO_V2_GET_LINEINFO_IOCTL, &line) < 0) continue;
-					std::string_view name(line.name);
-					if (name == "atx-power") h.gpio_power = path(chip.label, n);
-					if (name == "atx-reset") h.gpio_reset = path(chip.label, n);
-					if (name == "atx-power-led") h.gpio_power_led = path(chip.label, n);
-					if (name == "atx-hdd-led") h.gpio_hdd_led = path(chip.label, n);
+					if (::ioctl(fd, GPIO_V2_GET_LINEINFO_IOCTL, &line) == 0 && line.name[0])
+						out[line.name] = std::string("gpio-v2:") + chip.label + ":" + std::to_string(n);
 				}
 			}
 			::close(fd);
 		}
 	}
 	::globfree(&chips);
-	if (!h.gpio_power.empty()) h.board = "pro";
-	return h;
+	return out;
 }
 
 Hardware load()
 {
-	if (std::string_view(alpine_arch) == "aarch64") return pro_hardware();
-	bool ok = false;
-	std::string declared = read_all("/etc/kvm/hw", ok);
-	if (!ok) log::error("ATX requires board revision: /etc/kvm/hw is missing");
-	std::string hw = declared;
-	std::erase(hw, '\n');
-	std::string version = hw == "beta" ? "Beta" : hw == "pcie" ? "PCIE" : "Alpha";
-	bool profile_ok = false;
-	std::string profile = read_all("/etc/kvm/board-profile", profile_ok);
-	if (profile_ok) declared = profile;
 	Hardware h;
-	h.version = version;
-	h.board = trim(declared);
-	if (h.board == "lite") {
-		// Base/Lite has no ATX of its own; with the KVM-B board it is wired as the Full (Beta) one.
-		h.version = "Beta";
-		h.gpio_reset = path("3020000.gpio", 25);
-	} else if (h.board == "alpha") {
-		h.version = "Alpha";
-		h.gpio_reset = path("3020000.gpio", 27);
-		h.gpio_hdd_led = path("3020000.gpio", 25);
-	} else if (h.board == "beta") {
-		h.version = "Beta";
-		h.gpio_reset = path("3020000.gpio", 25);
-	} else if (h.board == "pcie") {
-		h.version = "PCIE";
-		h.gpio_reset = path("3020000.gpio", 25);
-		h.gpio_hdd_led = path("5021000.gpio", 3);
-	} else {
+	const device::Board *b = device::board();
+	if (!b) {
 		log::error("ATX disabled: no recognized board revision");
-		h.board.clear();
 		return h;
 	}
-	h.gpio_power = path("3020000.gpio", 23);
-	h.gpio_power_led = path("3020000.gpio", 24);
+	h.board = b->id;
+	h.version = b->version;
+	std::map<std::string, std::string, std::less<>> named;
+	bool scanned = false;
+	auto line = [&](std::string_view name) -> std::string {
+		if (name.empty()) return {};
+		if (name.contains(':')) return "gpio-v2:" + std::string(name);
+		if (!scanned) named = named_lines(), scanned = true;
+		auto it = named.find(name);
+		return it == named.end() ? "" : it->second;
+	};
+	h.gpio_power = line(b->power);
+	h.gpio_reset = line(b->reset);
+	h.gpio_power_led = line(b->power_led);
+	h.gpio_hdd_led = line(b->hdd_led);
 	return h;
 }
 

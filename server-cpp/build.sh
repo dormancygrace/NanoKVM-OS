@@ -4,6 +4,7 @@
 # SOURCES holds: libwebsockets/, glaze/, rapidyaml.hpp, libdatachannel/ (with deps/libjuice, deps/libsrtp,
 # deps/usrsctp, deps/plog filled in), libjpeg-turbo/, libspng/, xz/, zstd/, live555/, curl/, transmission/. The environment gives
 # the rest:
+#   NKOS_SOC  the chip: soc/$NKOS_SOC/server is its part of the server (src/device/soc.hpp)
 #   NANOKVM_LLVM_SDK  the LLVM build's output directory (its toolchain.cmake, sysroot and libraries)
 #   CROSS     the binary utilities' prefix (LLVM's bin/llvm-)
 #   CFLAGS    the server CPU profile (scripts/nanokvm_cpu_profile.py server: -O2)
@@ -22,7 +23,7 @@
 set -euo pipefail
 src=$(realpath "$1") out=$2
 here=$(cd "$(dirname "$0")" && pwd)
-: "${NANOKVM_LLVM_SDK:?}" "${CROSS:?}" "${CFLAGS:?}" "${OPENSSL:?}" "${ZLIB:?}" "${NATIVE:?}" "${CMAKE:=cmake}" "${JOBS:=4}"
+: "${NKOS_SOC:?}" "${NANOKVM_LLVM_SDK:?}" "${CROSS:?}" "${CFLAGS:?}" "${OPENSSL:?}" "${ZLIB:?}" "${NATIVE:?}" "${CMAKE:=cmake}" "${JOBS:=4}"
 mkdir -p "$out/deps"
 out=$(realpath "$out")
 deps=$out/deps
@@ -33,6 +34,7 @@ tree=$out/tree
 mkdir -p "$tree"
 ln -sfn "$src" "$tree/src"
 ln -sfn "$here" "$tree/server-cpp"
+ln -sfn "$(realpath "$here/../soc/$NKOS_SOC/server")" "$tree/chip"
 ln -sfn "$(realpath "$here/../soc/sg2002/support/additional/kvm/include")" "$tree/kvm-include"
 ln -sfn "$(realpath "$OPENSSL")" "$tree/openssl"
 ln -sfn "$(realpath "$ZLIB")" "$tree/zlib"
@@ -155,10 +157,11 @@ log NanoKVM-Server
 # these libraries get object names without the directories of this build.
 mkdir -p "$out/build/ext"
 ln -sfn ../../tree/src/live555 "$out/build/ext/live555"
+ln -sfn ../../tree/chip "$out/build/ext/chip"
 ln -sfn ../../tree/src/libspng/spng "$out/build/ext/spng"
 NANOKVM_WERROR=0 "$CMAKE" -S "$tree/server-cpp" -B "$out/build" -G Ninja -DCMAKE_TOOLCHAIN_FILE="$toolchain" -DCMAKE_BUILD_TYPE=Release \
     "-DCMAKE_C_FLAGS=$CFLAGS" "-DCMAKE_CXX_FLAGS=$CFLAGS" \
-    -DLWS_ROOT="$deps/lws" -DOPENSSL_ROOT="$OPENSSL" -DGLAZE_ROOT="$src/glaze" -DRYML_HEADER="$src/rapidyaml.hpp" \
+    -DNKOS_SOC="$NKOS_SOC" -DREPO_DIR="$(dirname "$here")" -DCHIP_DIR="$out/build/ext/chip" -DLWS_ROOT="$deps/lws" -DOPENSSL_ROOT="$OPENSSL" -DGLAZE_ROOT="$src/glaze" -DRYML_HEADER="$src/rapidyaml.hpp" \
     -DKVM_INCLUDE="$tree/kvm-include" -DKVM_LIB_DIR="$NATIVE" -DTURBOJPEG_ROOT="$deps/turbo" \
     -DSPNG_SRC="$out/build/ext/spng" -DZLIB_ROOT="$ZLIB" -DUNPACK_ROOT="$deps/unpack" -DCURL_INCLUDE="$src/curl/include" -DCURL_LIB="$curl_lib" \
     -DLDC_ROOT="$deps/ldc" -DLIVE555_SRC="$out/build/ext/live555" \

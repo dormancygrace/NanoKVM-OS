@@ -7,7 +7,7 @@
 #include "api/request.hpp"
 #include "api/response.hpp"
 #include "auth/session.hpp"
-#include "common/arch.hpp"
+#include "device/board.hpp"
 #include "common/log.hpp"
 #include "config/config.hpp"
 #include "system/panel.hpp"
@@ -30,7 +30,11 @@ namespace nkos::system {
 
 namespace {
 
-constexpr bool lcd = std::string_view(alpine_arch) == "aarch64";
+bool lcd()
+{
+	const auto *b = device::board();
+	return b && b->lcd;
+}
 constexpr const char *touch_enabled = "/etc/kvm/lcd_touch";
 constexpr const char *knob_disabled = "/etc/kvm/lcd_knob_disabled";
 constexpr const char *exist_file = "/etc/kvm/oled_exist";
@@ -373,7 +377,7 @@ void add_oled_routes(http::Router &router)
 	router.add("GET", "/api/vm/oled", auth::guarded([](http::Request &, http::Response &res) {
 		auto send = [&](bool present, long long sleep) {
 			std::string inputs;
-			if constexpr (lcd)
+			if (lcd())
 				inputs = std::format(R"(,"lcd":{{"touch":{},"knob":{},"code":{}}})",
 				                     ::access(touch_enabled, F_OK) == 0, ::access(knob_disabled, F_OK) != 0, panel::code_set());
 			api::send(res, 0, "success", std::format(R"({{"exist":{},"sleep":{}{}}})", present, sleep, inputs));
@@ -404,7 +408,7 @@ void add_oled_routes(http::Router &router)
 		if (!(out << s)) return api::err(res, -2, "failed to write data");
 		api::ok(res);
 	}, admin));
-	if constexpr (lcd) {
+	if (lcd()) {
 		router.add("POST", "/api/vm/lcd/input", auth::guarded([](http::Request &req, http::Response &res) {
 			auto params = api::Params::bind(req);
 			if (!params) return api::err(res, -1, "invalid arguments");

@@ -890,8 +890,8 @@ std::optional<std::string> end_other_sign_ins(const http::Request &request)
 {
 	if (!request.auth || !request.auth->has_token) return std::nullopt;  // authentication is off: there are none
 	const http::Auth own = *request.auth;
-	if (own.token_id.empty()) return std::string("this sign-in is too old to be kept: sign in again first");
-	bool saved = sign_ins.end_others(Token{own.username, own.token_version, own.token_id, own.issued, own.expires},
+	if (own.sign_in_id.empty()) return std::string("this sign-in is too old to be kept: sign in again first");
+	bool saved = sign_ins.end_others(Token{own.username, own.token_version, own.sign_in_id, own.issued, own.expires},
 	                                 std::time(nullptr));
 	std::vector<std::function<void()>> ended;
 	for (auto &[open_id, open] : open_sessions)

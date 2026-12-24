@@ -201,7 +201,8 @@ run = "bash soc/ax630c/build-server.sh {out}/server server"
 needs = ["compiler", "sdk", "openssl", "zlib", "server-libs"]
 files = [
     "soc/ax630c/build-server.sh", "soc/ax630c/functions.sh", "soc/ax630c/server",
-    "soc/sg2002/support/additional/kvm/include/kvm_vision.h", "devices/*/device.yaml", "scripts/device-boards.py",
+    "soc/sg2002/support/additional/kvm/include/kvm_vision.h",
+    "soc/sg2002/support/additional/kvm/include/aic_sdio.hpp", "devices/*/device.yaml", "scripts/device-boards.py",
     "server-cpp", ":(exclude)server-cpp/tests", ":(exclude)server-cpp/patches", ":(exclude)server-cpp/ipp",
     ":(exclude)server-cpp/profile", ":(exclude)server-cpp/build-ipp.sh", ":(exclude)server-cpp/build-libs.sh",
     ":(exclude)server-cpp/build-libwebsockets.sh", ":(exclude)server-cpp/build-transmission.sh",

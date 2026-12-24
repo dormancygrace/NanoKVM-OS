@@ -267,7 +267,8 @@ steps = ["server"]
 needs = ["compiler", "sdk", "openssl", "zlib", "server-libs"]
 files = [
     "soc/sg2002/llvm/base", "soc/sg2002/llvm/server-env", "soc/sg2002/cpu-profile.json", "soc/sg2002/server",
-    "soc/sg2002/support/additional/kvm/include/kvm_vision.h", "devices/*/device.yaml", "scripts/device-boards.py",
+    "soc/sg2002/support/additional/kvm/include/kvm_vision.h",
+    "soc/sg2002/support/additional/kvm/include/aic_sdio.hpp", "devices/*/device.yaml", "scripts/device-boards.py",
     "server-cpp", ":(exclude)server-cpp/tests",
     ":(exclude)server-cpp/patches", ":(exclude)server-cpp/ipp", ":(exclude)server-cpp/build-ipp.sh",
     ":(exclude)server-cpp/build-libs.sh", ":(exclude)server-cpp/build-libwebsockets.sh",

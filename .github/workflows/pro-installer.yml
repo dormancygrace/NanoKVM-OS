@@ -64,7 +64,7 @@ jobs:
             soc/ax630c/build-release.sh "$NK_OUT"
             cd "$NK_OUT/bundle"
             sha256sum -c ./*.sha256
-            # Two builds of the same sources give the same files, whether they were built or came from the cache.
+            # Two builds of the same sources give the same files, except some of the OCR models that Pulsar2 compiles.
             cd "$NK_OUT"
             find boot uboot kernel tools server -type f ! -name '*.log' ! -path 'server/s[dy]*/*' ! -path 'server/server/*' ! -path 'server/server-out/*/*' ! -path '*/include/*' -print0 | sort -z | xargs -0 sha256sum
       - name: List the image packages

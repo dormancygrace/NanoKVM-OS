@@ -5,7 +5,7 @@
 
 #include "api/response.hpp"
 #include "auth/session.hpp"
-#include "device/soc.hpp"
+#include "device/board.hpp"
 #include "system/atx.hpp"
 #include "system/hardware.hpp"
 
@@ -91,7 +91,7 @@ void add_info_routes(http::Router &router)
 	router.add("GET", "/api/vm/info", auth::guarded([](http::Request &req, http::Response &res) {
 		http::defer(req, res, [](http::Response &out) {
 			InfoJson info{addresses(), mdns(), read_line("/kvmapp/version", "1.0.0"), read_line("/device_key"),
-			              soc::device_model()};
+			              device::model()};
 			std::string json;
 			(void)glz::write<glz::opts{.skip_null_members = false}>(info, json);
 			api::send(out, 0, "success", json);

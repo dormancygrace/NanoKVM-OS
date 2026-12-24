@@ -3,6 +3,8 @@
 
   device-boards.py SOC [OUTPUT]   C++ initializers of nkos::device::Board (server-cpp/src/device/board.hpp)
 
+Without OUTPUT it also checks that the chip of every device has a server part. A build of the server has only its own.
+
 Reads the YAML these files use: nested mappings of plain scalars, and comments. The build machines need no PyYAML.
 """
 import pathlib
@@ -63,13 +65,13 @@ def check(where, mapping, fields, optional=False):
             raise Invalid(f'{where}: {field} is {value}, not one of {", ".join(CHOICES[field])}')
 
 
-def boards(soc):
+def boards(soc, every_chip):
     out, seen, chips = [], {}, {p.parent.name for p in DEVICES.parent.glob('soc/*/server')}
     for path in sorted(DEVICES.glob('*/device.yaml')):
         try:
             device = parse(path.read_text())
             check('the device', device, DEVICE)
-            if device['soc'] not in chips:
+            if device['soc'] not in chips and (every_chip or device['soc'] == soc):
                 raise Invalid(f'there is no soc/{device["soc"]}/server')
             if not device['boards']:
                 raise Invalid('no boards')
@@ -96,7 +98,7 @@ def boards(soc):
 if __name__ == '__main__':
     if len(sys.argv) not in (2, 3):
         sys.exit(__doc__)
-    text = boards(sys.argv[1])
+    text = boards(sys.argv[1], every_chip=len(sys.argv) == 2)
     if len(sys.argv) == 3:
         pathlib.Path(sys.argv[2]).write_text(text)
     else:

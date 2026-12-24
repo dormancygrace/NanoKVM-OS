@@ -81,6 +81,9 @@ cp "$here/kernel/ksyms-keep.txt" "$ksrc/nanokvm-ksyms-keep.txt"
 # Match the SG2002 build. Host Rust and BTF tools would change olddefconfig
 # even though this kernel uses neither Rust nor BTF.
 # KCFLAGS: the kernel sets the instruction set, nanokvm-llvm the schedule.
+# The fixed build identity keeps identical inputs reproducible.
+export KBUILD_BUILD_USER=nanokvm KBUILD_BUILD_HOST=builder KBUILD_BUILD_VERSION=1
+export KBUILD_BUILD_TIMESTAMP=$kernel_timestamp
 kmake=(make -C "$ksrc" O="$kout" ARCH=arm64 LLVM=1 -j"$(nproc)" KCFLAGS=-mtune=ax630c
        PAHOLE=nkos-no-pahole RUSTC=nkos-no-rustc BINDGEN=nkos-no-bindgen)
 "${kmake[@]}" olddefconfig >/dev/null

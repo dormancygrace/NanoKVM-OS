@@ -60,6 +60,8 @@ build=$out/build
 rm -rf "$build"; mkdir -p "$build"
 # U-Boot passes -no-integrated-as to clang and locates the assembler via
 # aarch64-linux-gnu-elfedit, so both tools must be on PATH.
+# The banner holds the build time.
+export SOURCE_DATE_EPOCH=$uboot_epoch
 make="make -C $src O=$build ARCH=arm CROSS_COMPILE=aarch64-linux-gnu- CC=clang
       LD=ld.lld AR=llvm-ar NM=llvm-nm OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump
       STRIP=llvm-strip HOSTCC=clang KCFLAGS=-mtune=ax630c -j$(nproc)"

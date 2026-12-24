@@ -21,8 +21,8 @@ People can also sign in with an account they have elsewhere:
 A route is closed to viewers unless it is marked for them (`auth::viewer_guard()` in
 `server-cpp/src/auth/session.hpp`). The marked routes are the video streams (MJPEG, WebRTC, H.264
 Direct, audio), the reads of the host's state the console and the start page show (video and HDMI
-state, screen preview, keyboard LEDs, input capabilities, power state, device information) and the
-account's own routes (sign-out, password, second factor, idle sign-out). Everything else answers HTTP
+state, screen preview, keyboard LEDs, input capabilities, power state, the KVM switch's channel, device
+information, date and time) and the account's own routes (sign-out, password, second factor, idle sign-out). Everything else answers HTTP
 403 to a viewer. Routes for administrators stay theirs.
 
 The roles are stored in `/etc/kvm/pwd` as `admin`, `user` and `viewer`. A release without the viewer

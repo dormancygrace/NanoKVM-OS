@@ -1330,7 +1330,8 @@
       "idle": "Üresjárat",
       "running": "Csatlakoztatva",
       "connecting": "Csatlakozás",
-      "auth": "Hitelesítés szükséges"
+      "auth": "Hitelesítés szükséges",
+      "reconnecting": "Újracsatlakozás"
     },
     "device": "Eszköz",
     "connected": "Csatlakoztatva"

@@ -270,7 +270,8 @@
       "notRunning": "已停止",
       "notLogin": "未登录",
       "connecting": "连接中",
-      "auth": "需要认证"
+      "auth": "需要认证",
+      "reconnecting": "重新连接中"
     }
   },
   "videoSettings": {

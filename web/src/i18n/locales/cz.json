@@ -3517,7 +3517,8 @@
       "stopped": "Zastaveno",
       "notInstall": "Nenainstalováno",
       "auth": "Je vyžadováno ověření se",
-      "notLogin": "Nepřihlášeni"
+      "notLogin": "Nepřihlášeni",
+      "reconnecting": "Opětovné navazování spojení"
     },
     "capture": "Zachytávání",
     "connected": "Připojeno",
@@ -3540,6 +3541,12 @@
       "online": "Napájení ze sítě",
       "onBattery": "Napájení z baterie",
       "lowBattery": "Slabá baterie",
+      "outputOff": "Výstup vypnutý",
+      "bypass": "Režim bypass",
+      "overload": "Přetížení",
+      "replaceBattery": "Vyměňte baterii",
+      "shutdown": "Vypíná se",
+      "alarm": "Alarm",
       "charge": "Nabití",
       "runtime": "Doba provozu",
       "minutes": "{{count}} min",

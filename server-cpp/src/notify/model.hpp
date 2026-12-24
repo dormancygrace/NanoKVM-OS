@@ -42,6 +42,7 @@ struct Event {
 	std::map<std::string, std::string> vars;
 	std::string details;
 	std::string image;
+	std::string recording;  // the id of the recording saved with it (video/saved_recordings.hpp), for the journal
 	Clock::time_point time{};
 };
 

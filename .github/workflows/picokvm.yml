@@ -29,6 +29,9 @@ jobs:
     name: PicoKVM Lite card image
     runs-on: ubuntu-26.04
     timeout-minutes: 150
+    env:
+      # scripts/components.py asks for an output directory before it gives the compiler's cache key.
+      NK_OUT: /tmp/picokvm-components
     steps:
       - uses: actions/checkout@v7
         with:

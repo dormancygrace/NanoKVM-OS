@@ -40,6 +40,7 @@ locks+=("$here_rv/sources.lock")
 fetch cups libwebsockets glaze rapidyaml libjpeg-turbo libspng xz zstd live555 curl transmission \
     libdatachannel libjuice libsrtp usrsctp plog alpine-armv7 node pnpm zlib-ng tinyalsa opus
 prepare_server
+prepare_cups
 # The web UI, as for the SG2002: OUT/images/web.
 web
 here=$here_rv
@@ -155,7 +156,7 @@ llvm-strip "$out/native/usb-audio-capture"
 # The USB printer: server-cpp/build-ipp.sh with this compiler (it calls the C
 # compiler bb-clang, the name of the SG2002 build's), into OUT/ipp.
 NANOKVM_LLVM_SDK=$sdk CROSS=llvm- CFLAGS=-O2 ZLIB=$zlib JOBS=$(nproc) \
-    bash "$repo/server-cpp/build-ipp.sh" "$out/server/src/cups" "$out/ipp" > "$out/ipp.log" 2>&1 ||
+    bash "$repo/server-cpp/build-ipp.sh" "$out/cups" "$out/ipp" > "$out/ipp.log" 2>&1 ||
     { tail -20 "$out/ipp.log" >&2; exit 1; }
 # The webcam: nkos-uvc holds the UVC function's video node.
 "$sdk/cc" -O2 -static -Wall -Wextra -Werror "$repo/firmware/services/nkos-uvc.c" -o "$out/native/nkos-uvc"
@@ -164,6 +165,11 @@ llvm-strip "$out/native/nkos-uvc"
 "$sdk/cc" -O2 -static -Wall -Wextra -Werror "$repo/firmware/services/nkos-agent.c" -o "$out/native/nkos-agent"
 llvm-strip "$out/native/nkos-agent"
 
-NKOS_SOC=rv1106 NANOKVM_LLVM_SDK=$sdk CROSS=llvm- CFLAGS=-O2 PGO=none LTO=none \
-    OPENSSL=$ssl ZLIB=$zlib NATIVE=$out/native CMAKE=$(command -v cmake) JOBS=$(nproc) \
-    bash "$repo/server-cpp/build.sh" "$out/server/src" "$out/server-out"
+# The libraries of the server, then the server with its helpers.
+export NKOS_SOC=rv1106 NANOKVM_LLVM_SDK=$sdk CROSS=llvm- CFLAGS=-O2 PGO=none LTO=none \
+    OPENSSL=$ssl ZLIB=$zlib CMAKE=$(command -v cmake) JOBS=$(nproc)
+bash "$repo/server-cpp/build-libs.sh" "$out/server/src" "$out/server-out"
+bash "$repo/server-cpp/build.sh" "$out/server/src" "$out/server-out"
+# The server is linked against a stand-in: this libkvm.so has what it calls.
+python3 "$repo/server-cpp/libkvm.py" check "$repo/soc/sg2002/support/additional/kvm/include/kvm_vision.h" \
+    "$out/server-out/NanoKVM-Server" "$out/native/libkvm.so"

@@ -31,6 +31,7 @@ slot=$stage/nanokvm-pro-slot-b
 (cd "$slot" && sha256sum -c --quiet --strict SHA256SUMS)
 cp "$slot"/{atf,uboot,dtb,kernel}.img "$slot"/{optee.template,axpack.py,slot-optee.py,stock-emmc.sh} "$d/"
 cp "$here"/tools/migrate{.sh,-stage.py} "$d/"
+cp "$here/../../firmware/alpine/first-settings" "$d/"
 cp "${rootfs%/*}/shadow" "$d/shadow"
 grep -q '^root:' "$d/shadow"
 bash "$here/tools/carrier.sh" "$rootfs" "$stage/root.img"

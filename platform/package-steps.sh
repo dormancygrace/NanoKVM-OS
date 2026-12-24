@@ -404,6 +404,17 @@ chip_programs=() chip_files=()                   # that the root file system mus
 check_chip_root() { :; }                         # called with the root file system
 sd_image=()                                      # arguments of build-sd-image.py
 
+# A new installation starts with the same settings on every chip (firmware/alpine/first-settings, written by
+# nanokvm-base.post-install), and with mDNS off its service is in no runlevel.
+check_first_settings() {
+    local r=$1 name
+    while read -r name; do
+        [ -f "$r/etc/nkos/$name" ] || { echo "rootfs: /etc/nkos/$name is missing" >&2; return 1; }
+    done < "$repo/firmware/alpine/first-settings"
+    [ -f "$r/etc/nkos/usb/.layout-v1" ] || { echo "rootfs: the USB flags have no layout marker" >&2; return 1; }
+    [ ! -L "$r/etc/runlevels/default/nanokvm-mdns" ] || { echo "rootfs: mDNS starts at boot" >&2; return 1; }
+}
+
 # Alpine 3.25 root file system: the minirootfs with nanokvm-release from the
 # packages step and its dependencies from the Alpine mirror.
 rootfs() {
@@ -508,20 +519,7 @@ rootfs() {
     # The license each Alpine package declares (its SPDX expression).
     awk '/^P:/ { p = substr($0, 3) } /^V:/ { v = substr($0, 3) } /^L:/ { print p "=" v "\t" substr($0, 3) }' \
         "$r/lib/apk/db/installed" | LC_ALL=C sort > "$rel/installed-licenses.txt"
-    # The USB flags of a new root (usb-gadget, hid.USBFlagsDir): the fresh-install
-    # composition, usb.dev and an empty usb.disk0. The first preset reads them.
-    mkdir -p "$r/etc/nkos/usb"
-    : > "$r/etc/nkos/usb/.layout-v1"
-    : > "$r/etc/nkos/usb/usb.dev"
-    : > "$r/etc/nkos/usb/usb.disk0"
-    # A new root starts with mDNS off: the SD image and a recovery that keeps
-    # no settings both unpack this archive. No package owns the marker, so APK
-    # install and upgrade hooks never change an existing installation's choice.
-    printf '1\n' > "$r/etc/nkos/mdns_disabled"
-    chmod 0600 "$r/etc/nkos/mdns_disabled"
-    # With mDNS off its service stays out of the boot; the server adds it back
-    # when mDNS is turned on (server-cpp/src/system/device_settings.cpp).
-    rm -f "$r/etc/runlevels/default/nanokvm-mdns"
+    check_first_settings "$r"
     tar --numeric-owner -czf "$rel/alpine-rootfs.tar.gz" --exclude='./boot/*' --exclude='./data/*' \
         --exclude='./dev/*' --exclude='./proc/*' --exclude='./sys/*' --exclude='./run/*' --exclude='./tmp/*' \
         -C "$r" .

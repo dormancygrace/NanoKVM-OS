@@ -16,9 +16,11 @@ for service in loopback hostname localmount osclock nanokvm-clock sysctl udev ud
     [ ! -x "/etc/init.d/$service" ] || rc-update add "$service" boot
 done
 for service in nanokvm-storage nanokvm-modules nanokvm-board \
-	       nanokvm-network nanokvm-usb-internet nanokvm-usb nanokvm-policy nanokvm-ssh nanokvm-app nkos-safe-update nanokvm-boot-ok nanokvm-policy-late bootmisc nanokvm-rescue nanokvm-watchdog chronyd crond nanokvm-mdns; do
+	       nanokvm-network nanokvm-usb-internet nanokvm-usb nanokvm-policy nanokvm-ssh nanokvm-app nkos-safe-update nanokvm-boot-ok nanokvm-policy-late bootmisc nanokvm-rescue nanokvm-watchdog chronyd crond; do
 	[ ! -x "/etc/init.d/$service" ] || rc-update add "$service" default
 done
+# nanokvm-mdns is in no runlevel while mDNS is off: the server adds it when it
+# is turned on (server-cpp/src/system/device_settings.cpp).
 [ ! -x /etc/init.d/mount-ro ] || rc-update add mount-ro shutdown
 # A clean install already has the 4.2.1 boot order (nanokvm-base.post-upgrade).
 mkdir -p /var/lib/nanokvm && : > /var/lib/nanokvm/boot-order-4.2.1
@@ -27,23 +29,26 @@ mkdir -p /var/lib/nanokvm && : > /var/lib/nanokvm/boot-order-4.2.1
 # when a script or a setting changed since.
 [ ! -x /etc/init.d/savecache ] || rc-update add savecache shutdown
 
-# The settings of Alpine's services, the same on every device.
-/usr/libexec/nanokvm/alpine-setup
-
-# Fresh images are closed to SSH until the user enables it. Recovery restores
-# the complete old /etc/nkos directory, including the absence of this marker.
+# The settings of a new installation (SSH and mDNS off, the first USB
+# composition). A directory that is there holds somebody's choice, also when
+# one of these files is not in it.
+if [ ! -e /etc/nkos ] && [ ! -e /etc/kvm ]; then
+    mkdir -p /etc/nkos/usb
+    while read -r name; do : > "/etc/nkos/$name"; done < /usr/share/nanokvm/first-settings
+    : > /etc/nkos/usb/.layout-v1
+fi
 mkdir -p /etc/nkos /var/lib/nanokvm/device
 # Where releases before the settings directory look (docs/SETTINGS-RECOVERY.md).
 [ -e /etc/kvm ] || ln -s nkos /etc/kvm
-printf '%s\n' 'command_args="-f /etc/chrony.conf"' > /etc/conf.d/chronyd
-touch /etc/nkos/ssh_stop
-
 mkdir -p /etc/nkos/cron/crontabs
 if [ ! -L /etc/crontabs ]; then
     cp -an /etc/crontabs/. /etc/nkos/cron/crontabs/ 2>/dev/null || true
     rm -rf /etc/crontabs
     ln -s /etc/nkos/cron/crontabs /etc/crontabs
 fi
+
+# The settings of Alpine's services, the same on every device.
+/usr/libexec/nanokvm/alpine-setup
 
 # The package owns the complete tested files. These fallbacks also cover an
 # older payload during an in-place package upgrade.

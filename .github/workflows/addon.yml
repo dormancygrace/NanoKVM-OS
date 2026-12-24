@@ -525,8 +525,11 @@ jobs:
 
   publish:
     name: Stage for Pages (${{ matrix.addon }})
-    # The Windows and macOS checks are skipped for the model add-ons.
-    if: ${{ !failure() && !cancelled() && github.event_name == 'workflow_dispatch' && inputs.dry_run != true }}
+    # The Windows and macOS checks are skipped for the model add-ons. A check
+    # without a free Mac ends as cancelled: nothing is published then.
+    if: >-
+      ${{ !failure() && !cancelled() && github.event_name == 'workflow_dispatch' && inputs.dry_run != true &&
+      needs.macos-setup.result != 'cancelled' }}
     needs: [plan, build, windows, macos-setup]
     runs-on: ubuntu-26.04
     strategy:

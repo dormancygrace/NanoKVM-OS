@@ -173,6 +173,9 @@ jobs:
         run: pnpm format:check
       - name: Type-check and build
         run: pnpm build
+      # The documentation site carries the demo; its workflow does not run for changes of src/ in a pull request.
+      - name: Type-check the demo
+        run: pnpm exec tsc -p demo
       - name: Lint
         run: pnpm lint
       - name: Test

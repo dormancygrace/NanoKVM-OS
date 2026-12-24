@@ -62,10 +62,16 @@ export const confirmAction = ({
     dismiss();
   };
   document.addEventListener('keydown', onKeyDown, true);
-  open.add(dismiss);
+  // A failed action can be retried only on the page that asked.
+  let pageGone = false;
+  const leavePage = () => {
+    pageGone = true;
+    dismiss();
+  };
+  open.add(leavePage);
   void flow.result.then(() => {
     document.removeEventListener('keydown', onKeyDown, true);
-    open.delete(dismiss);
+    open.delete(leavePage);
   });
 
   const modal = Modal.confirm({
@@ -77,7 +83,14 @@ export const confirmAction = ({
     cancelButtonProps,
     focusable: { autoFocusButton: safeDefault ? 'cancel' : 'ok' },
     keyboard: false,
-    onOk: () => flow.ok(),
+    onOk: async () => {
+      try {
+        await flow.ok();
+      } catch (error) {
+        if (pageGone) dismiss();
+        throw error;
+      }
+    },
     // Taking the close function keeps Ant Design from closing by itself.
     // eslint-disable-next-line @typescript-eslint/no-unused-vars
     onCancel: (_close: () => void) => dismiss()
@@ -91,7 +104,7 @@ const open = new Set<() => void>();
 // The page that asked is gone (pages/overview): so is its question, unless
 // its action runs. A static dialog does not close with the page.
 export const dismissConfirmations = () => {
-  for (const dismiss of [...open]) dismiss();
+  for (const leavePage of [...open]) leavePage();
 };
 
 // Tab stays among the buttons of the confirmation on top: past the last one

@@ -3,6 +3,7 @@ import { ExternalLinkIcon, XIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
 import { closeTerminalSession, type TerminalSession } from '@/api/terminal.ts';
+import { browserName } from '@/lib/user-agent.ts';
 import { openShellTerminal } from '@/pages/terminal/launch.ts';
 
 type SessionsProps = {
@@ -12,19 +13,6 @@ type SessionsProps = {
   // under other rows of a menu: a line above
   divider?: boolean;
 };
-
-function browserName(userAgent: string) {
-  for (const [token, name] of [
-    ['Edg/', 'Edge'],
-    ['OPR/', 'Opera'],
-    ['Firefox/', 'Firefox'],
-    ['Chrome/', 'Chrome'],
-    ['Safari/', 'Safari']
-  ]) {
-    if (userAgent.includes(token)) return name;
-  }
-  return '';
-}
 
 // The running shells: what each one runs, who started it, and whether a page
 // is attached or how long it waits for one. Own shells can be opened again;

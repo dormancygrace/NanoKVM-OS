@@ -18,6 +18,8 @@
 #include "video/encoder.hpp"
 #include "video/frame.hpp"
 
+#include <array>
+#include <optional>
 #include <string_view>
 
 namespace nkos::video {
@@ -28,6 +30,17 @@ bool h264_clock_change(std::string_view before, std::string_view after);
 // Rewrites the parameter sets of an Annex B key frame in place: sets that shrink move the data start later; sets
 // that grow (the colour description adds bytes) copy the frame into a new buffer with the same headroom.
 void fix_parameter_sets(Codec codec, bool colour, Frame &frame);
+
+// What a file with the stream says about it (recorder.hpp), from an SPS without its start code: the size of the
+// shown picture and, for H.265, the fields its configuration record repeats.
+struct SpsInfo {
+	int width = 0, height = 0;
+	std::array<unsigned char, 12> profile_tier_level{};
+	int sub_layers = 1;
+	bool temporal_id_nested = false;
+	int chroma_format = 1, luma_bits = 8, chroma_bits = 8;
+};
+std::optional<SpsInfo> read_sps(Codec codec, std::string_view sps);
 
 // Whether a key frame is an IDR picture. The encoder's key frames include the SmartP background pictures, which refer
 // to a long-term picture: a viewer starts or resumes only at an IDR.

@@ -1300,7 +1300,8 @@
       "idle": "Nhàn rỗi",
       "running": "Đã kết nối",
       "connecting": "Đang kết nối",
-      "auth": "Yêu cầu xác thực"
+      "auth": "Yêu cầu xác thực",
+      "reconnecting": "Đang kết nối lại"
     },
     "device": "Thiết bị",
     "connected": "Đã kết nối"

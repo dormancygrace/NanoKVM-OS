@@ -480,6 +480,80 @@ bool h264_clock_change(std::string_view before, std::string_view after)
 	return original && original == without_h264_clock(after);
 }
 
+std::optional<SpsInfo> read_sps(Codec codec, std::string_view sps)
+{
+	const std::size_t header = codec == Codec::h264 ? 1 : 2;
+	if (sps.size() <= header + 3) return std::nullopt;
+	Bytes rbsp = unescape(reinterpret_cast<const unsigned char *>(sps.data()) + header, sps.size() - header);
+	BitReader r{rbsp};
+	SpsInfo info;
+	std::uint32_t width = 0, height = 0, left = 0, right = 0, top = 0, bottom = 0, chroma = 1;
+	int field_factor = 1;
+	if (codec == Codec::h264) {
+		std::uint32_t profile = r.bits(8);
+		r.skip(16);
+		r.ue();
+		// The encoders write Baseline, Main and High.
+		if (profile == 100) {
+			chroma = r.ue();
+			r.ue(), r.ue();
+			r.skip(1);
+			if (r.bits(1) == 1) return std::nullopt;
+		} else if (profile != 66 && profile != 77) {
+			return std::nullopt;
+		}
+		r.ue();
+		switch (r.ue()) {
+		case 0:
+			r.ue();
+			break;
+		case 1:
+			r.skip(1);
+			r.se(), r.se();
+			for (std::uint32_t n = r.ue(); n > 0 && !r.failed; n--) r.se();
+			break;
+		default:
+			break;
+		}
+		r.ue();
+		r.skip(1);
+		width = (r.ue() + 1) * 16;
+		height = (r.ue() + 1) * 16;
+		if (r.bits(1) == 0) {
+			field_factor = 2;
+			height *= 2;
+			r.skip(1);
+		}
+		r.skip(1);
+	} else {
+		r.skip(4);
+		std::uint32_t max_sub_layers_minus1 = r.bits(3);
+		info.sub_layers = static_cast<int>(max_sub_layers_minus1) + 1;
+		info.temporal_id_nested = r.bits(1) == 1;
+		if (rbsp.size() < 13) return std::nullopt;
+		std::copy_n(rbsp.begin() + 1, 12, info.profile_tier_level.begin());
+		skip_profile_tier_level(r, max_sub_layers_minus1);
+		r.ue();
+		if (chroma = r.ue(); chroma == 3) r.skip(1);
+		width = r.ue();
+		height = r.ue();
+	}
+	if (r.bits(1) == 1) left = r.ue(), right = r.ue(), top = r.ue(), bottom = r.ue();
+	if (codec == Codec::h265) {
+		info.luma_bits = static_cast<int>(r.ue()) + 8;
+		info.chroma_bits = static_cast<int>(r.ue()) + 8;
+	}
+	const std::uint32_t across = chroma == 1 || chroma == 2 ? 2 : 1;
+	const std::uint32_t down = (chroma == 1 ? 2 : 1) * static_cast<std::uint32_t>(field_factor);
+	if (r.failed || width == 0 || height == 0 || width > 8192 || height > 8192 ||
+	    std::uint64_t(left + right) * across >= width || std::uint64_t(top + bottom) * down >= height)
+		return std::nullopt;
+	info.chroma_format = static_cast<int>(chroma);
+	info.width = static_cast<int>(width - (left + right) * across);
+	info.height = static_cast<int>(height - (top + bottom) * down);
+	return info;
+}
+
 void fix_parameter_sets(Codec codec, bool colour, Frame &frame)
 {
 	if (codec == Codec::h264 && !colour) return;

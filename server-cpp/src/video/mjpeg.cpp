@@ -486,7 +486,7 @@ void tick(std::uint64_t generation)
 	// The video state is checked once a second, not on every frame.
 	if (now > s.next_video_check || (screen.fps != 0 && screen.fps < s.fps)) {
 		s.next_video_check = now + 1s;
-		s.video_active = active_codec().has_value();
+		s.video_active = running_codec().has_value();
 		if (int rate = mjpeg_rate(screen.fps, s.video_active); rate != s.fps && screen.fps != 0) s.fps = rate;
 	}
 	schedule(generation);
@@ -536,7 +536,7 @@ void add_client(std::shared_ptr<Client> client)
 	s.running = true;
 	auto generation = ++s.generation;
 	check_screen();
-	s.video_active = active_codec().has_value();
+	s.video_active = running_codec().has_value();
 	s.fps = mjpeg_rate(capture_screen().fps, s.video_active);
 	s.next_video_check = Clock::now() + 1s;
 	s.last = {};

@@ -43,6 +43,7 @@ The installation guides cover NanoKVM Lite, Cube and PCIe (SG2002). [NanoKVM Pro
 
 - [Overview page](OVERVIEW.md): the start page with the state of the device and a preview of the screen
 - [Redfish and IPMI](BMC.md)
+- [API for programs](API.md): tokens and the OpenAPI description
 - [MCP client setup and configurations](MCP.md)
 - [Computer sensors](HOST-SENSORS.md)
 - [CH9329 keyboard and mouse](CH9329.md)

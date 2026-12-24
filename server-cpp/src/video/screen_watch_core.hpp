@@ -62,6 +62,9 @@ struct ReadOutcome {
 struct Hooks {
 	std::function<bool(std::string_view kind)> wants;
 	std::function<void(notify::Event)> emit;
+	// Saves the recording of the crash on the screen, which last changed at `since` (video/recorder.hpp): its id, ""
+	// when nothing is saved.
+	std::function<std::string(std::string_view message, Clock::time_point since)> save;
 	std::function<bool()> available;
 	// The classifier's picture; nullopt without a signal.
 	std::function<void(std::function<void(std::optional<Planes>)>)> thumb;
@@ -86,6 +89,8 @@ struct State {
 	bool deferred = false;  // a crash was left unread while somebody watched or video held the TPU
 	bool judged = false;    // a verdict was logged since the start
 	Clock::time_point read_at{};
+	Clock::time_point changed_at{};  // the look that found the screen as it is now
+	std::string recording;  // of the crash on the screen, once it is saved
 };
 
 class Watch {
@@ -97,6 +102,7 @@ public:
 
 private:
 	void reset();
+	void save(std::string_view message);
 	void judge(Planes planes, std::function<void()> done);
 	void check(Verdict verdict, Planes judged, std::function<void()> done);
 	void read_done(const Verdict &verdict, Planes judged, Clock::time_point previous, bool cancelled, ReadOutcome got,

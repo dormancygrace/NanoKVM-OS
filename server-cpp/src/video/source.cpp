@@ -9,6 +9,7 @@
 #include "video/videogate.hpp"
 #include "video/vision.hpp"
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cstdio>
@@ -243,6 +244,12 @@ void end_session()
 	for (auto &s : ended) s.subscriber->ended();
 }
 
+// Nobody watches the stream; the subscribers there are only take it along.
+bool only_background()
+{
+	return std::ranges::all_of(subscribers, [](const Subscription &s) { return s.subscriber->background(); });
+}
+
 void publish(Frame frame);
 
 void on_frame(Frame frame)
@@ -392,10 +399,13 @@ std::optional<SubscribeError> subscribe(Subscriber *subscriber, std::optional<Co
 	Codec codec = default_codec;
 	if (requested) codec = *requested;
 	else if (effective) codec = *effective;
-	else if (session && !subscribers.empty()) codec = session->codec;
+	else if (session && !subscribers.empty() && (subscriber->background() || !only_background())) codec = session->codec;
 	if (effective && *effective != codec) return SubscribeError{conflict(*effective, codec)};
-	if (session && session->codec != codec) return SubscribeError{conflict(session->codec, codec)};
+	if (session && session->codec != codec && (subscribers.empty() || !only_background() || subscriber->background()))
+		return SubscribeError{conflict(session->codec, codec)};
 	if (h264_blocked(codec)) return SubscribeError{h264_blocked_message};
+	// Background subscribers join again at the viewer's codec.
+	if (session && session->codec != codec) end_session();
 	if (!session &&
 	    !start_session(codec, codec == Codec::h264 ? subscriber->max_h264_profile() : StreamProfile::main))
 		return SubscribeError{"video capture is unavailable"};
@@ -413,6 +423,12 @@ void unsubscribe(Subscriber *subscriber)
 std::optional<Codec> effective_selected_codec() { return effective_selection(); }
 
 std::optional<Codec> active_codec()
+{
+	if (!session || subscribers.empty() || only_background()) return std::nullopt;
+	return session->codec;
+}
+
+std::optional<Codec> running_codec()
 {
 	if (!session || subscribers.empty()) return std::nullopt;
 	return session->codec;

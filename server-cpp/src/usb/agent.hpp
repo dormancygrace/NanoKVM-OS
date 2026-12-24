@@ -7,10 +7,15 @@
 //
 // GET /api/vm/computer-agent: the state and the settings (any signed-in user but a viewer).
 // PUT /api/vm/computer-agent {"clipboard","files","terminal"}: what is allowed (administrators).
-// POST /api/vm/computer-agent/clipboard/read: {"text","truncated"}; .../clipboard/write {"text"}.
+// POST /api/vm/computer-agent/clipboard/read: {"text","truncated"}; .../clipboard/write {"text","since"}:
+// {"kept"}, true when a later copy at the computer stays.
+// POST /api/vm/computer-agent/clipboard/copy {"wait"}: what the computer copies; GET .../clipboard/content/:offer: a
+// long text or files of it.
 // WS /api/vm/computer-agent/files: the page sends {"files":[{"name","size"}]}, then for each file binary messages of a
 // little-endian u32 (the file's index) and bytes, at most as many as {"type":"credit","file","bytes"} gave it. Each
 // file ends with {"type":"done","file","status":"ok"|"failed"|"cancelled","path"}. Closing cancels the rest.
+// With a "key" it pauses it instead: the next socket with the same key gets {"type":"resume","file","sent"} and goes on.
+// "target":"files"|"text" puts them into the clipboard, which ends with {"type":"placed","status"}.
 // WS /api/vm/computer-agent/terminal (administrators, recent password confirmation): binary messages are the shell's
 // bytes, a text {"rows","cols"} resizes. It closes with 4411 and the reason when the shell ends.
 //

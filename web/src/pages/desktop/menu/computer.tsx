@@ -163,7 +163,7 @@ export const Computer = ({ agent }: { agent: ComputerAgent }) => {
         />
       )}
       {agent.files && (
-        <p className="text-fg-muted mt-2 mb-0 max-w-[260px] px-3 text-xs">
+        <p className="text-fg-muted mt-2 mb-0 max-w-[300px] px-3 text-xs">
           {t('computer.dropHint')}
         </p>
       )}

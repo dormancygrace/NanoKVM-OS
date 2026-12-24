@@ -34,7 +34,7 @@ const FilesCard = ({ files }: { files: CopiedFiles }) => {
         <span role="status" className="min-w-0 font-medium">
           {t('computer.copiedFiles.title')}
           {files.size !== null && (
-            <span className="text-fg-muted font-normal">
+            <span className="text-fg-muted font-normal whitespace-nowrap">
               {' '}
               · {sizeText(files.size, i18n.language)}
             </span>

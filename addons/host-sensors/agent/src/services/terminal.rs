@@ -576,6 +576,15 @@ fn shell_command() -> CommandBuilder {
     let mut command = CommandBuilder::new(shell);
     command.arg("-l");
     command.env("TERM", "xterm-256color");
+    // launchd starts the agent without a locale, and Terminal gives its
+    // shells one. Without it the shell takes only ASCII.
+    #[cfg(target_os = "macos")]
+    if ["LC_ALL", "LC_CTYPE", "LANG"]
+        .iter()
+        .all(|name| std::env::var_os(name).is_none())
+    {
+        command.env("LANG", "en_US.UTF-8");
+    }
     if let Ok(home) = std::env::var("HOME") {
         command.cwd(home);
     }

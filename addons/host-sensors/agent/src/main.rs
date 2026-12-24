@@ -53,7 +53,7 @@ fn main() {
         eprintln!("nanokvm-agent: {error}");
         std::process::exit(1);
     }
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     supervisor::limit_log();
     #[cfg(target_os = "linux")]
     {

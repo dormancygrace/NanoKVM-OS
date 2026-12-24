@@ -19,12 +19,19 @@ if [ -e .cargo/config ] || { [ -e "$config" ] && [ "$(cat "$config")" != "$overr
 	echo "Expected the agent's nusb override in $config" >&2
 	exit 1
 fi
-stamp="$version $sha256 $(cat patches/*.patch | sha256sum | cut -d' ' -f1)"
+# macOS has another program for it.
+sum256() {
+	if command -v sha256sum >/dev/null 2>&1; then sha256sum; else shasum -a 256; fi | cut -d' ' -f1
+}
+stamp="$version $sha256 $(cat patches/*.patch | sum256)"
 if [ "$(cat vendor/nusb/.prepared 2>/dev/null || true)" != "$stamp" ]; then
 	work=$(mktemp -d)
 	trap 'rm -rf "$work"' EXIT
 	curl -fsSL --retry 5 -o "$work/nusb.crate" "https://static.crates.io/crates/nusb/nusb-$version.crate"
-	echo "$sha256  $work/nusb.crate" | sha256sum -c - >/dev/null
+	[ "$(sum256 < "$work/nusb.crate")" = "$sha256" ] || {
+		echo "nusb-$version.crate has another checksum" >&2
+		exit 1
+	}
 	tar xzf "$work/nusb.crate" -C "$work"
 	for change in patches/*.patch; do
 		patch -s -p1 -d "$work/nusb-$version" < "$change"

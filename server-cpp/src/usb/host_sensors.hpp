@@ -15,7 +15,7 @@
 namespace nkos::usb {
 
 // GET /api/vm/host-sensors (signed in), PUT /api/vm/host-sensors, .../view, .../watchdog (administrators), and the
-// public POST /api/host-sensors, GET /nanokvm-agent-setup.exe and .sh, and /nanokvm-sensors.exe and .sh of before.
+// public POST /api/host-sensors, GET /nanokvm-agent-setup.exe, .sh and .command, and /nanokvm-sensors.exe and .sh of before.
 void add_host_sensors_routes(http::Router &router);
 
 // StartHostSensors: the saved mode applied now (on a thread of its own) and looked at again every 10 s (a package

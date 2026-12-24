@@ -112,6 +112,7 @@ needs = ["compiler"]
 files = ["soc/ax630c/build-sdk.sh", "soc/ax630c/build-sysroot.sh", "soc/ax630c/userspace-target.sh"]
 lines = { "soc/ax630c/alpine.sh" = "^(server_packages|    llvm-libunwind-dev|alpine_|\\[\\[ \\$alpine)" }
 locked = ["alpine-aarch64"]
+for = ["sdk"]
 
 [openssl]
 run = "bash soc/ax630c/build-openssl.sh {out}/server"
@@ -247,7 +248,7 @@ for = ["image"]
 run = "bash soc/ax630c/build-rustdesk.sh {out}/server"
 needs = ["compiler", "sdk"]
 files = [
-    "soc/ax630c/build-rustdesk.sh", "scripts/check.sh", "addons/rustdesk", ":(exclude)addons/rustdesk/pgo", ":(exclude)addons/rustdesk/tests",
+    "soc/ax630c/build-rustdesk.sh", "soc/ax630c/rust-flags", "scripts/check.sh", "addons/rustdesk", ":(exclude)addons/rustdesk/pgo", ":(exclude)addons/rustdesk/tests",
     "firmware/alpine/packages/nanokvm-rustdesk/nanokvm-rustdesk.initd",
 ]
 keep = ["server/rustdesk/**", "server/rustdesk.version"]

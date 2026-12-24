@@ -14,7 +14,6 @@
 #include "vnc/viewer.hpp"
 
 #include <glaze/glaze.hpp>
-#include <openssl/crypto.h>
 #include <openssl/err.h>
 #include <openssl/pem.h>
 #include <openssl/rand.h>
@@ -58,7 +57,8 @@ using Clock = std::chrono::steady_clock;
 
 const std::string settings_file = "/etc/kvm/vnc.json";
 constexpr int default_port = 5900;
-constexpr const char *username = "vnc";  // in the login limit and the notifications
+constexpr const char *username = "vnc";  // what a viewer signs in with; also in the login limit and the notifications
+constexpr std::size_t password_size = 16;
 constexpr std::size_t max_connections = 16;
 // From the connection to the right password: the viewer asks the person for it in between.
 constexpr auto login_timeout = 120s;
@@ -72,8 +72,8 @@ constexpr std::size_t backlog_bytes = 64 << 10;
 constexpr std::size_t max_input_bytes = 64 << 10;
 constexpr std::size_t tls_record = 16 << 10;
 
-constexpr std::uint8_t security_vnc = 2, security_vencrypt = 19;
-constexpr std::uint32_t vencrypt_x509_vnc = 261;
+constexpr std::uint8_t security_vencrypt = 19;
+constexpr std::uint32_t vencrypt_x509_plain = 262;
 constexpr std::uint32_t fence_request = 1u << 31, fence_flags = 7;
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -83,13 +83,12 @@ struct Settings {
 	bool enabled = false;
 	int port = default_port;
 	std::string password;
-	bool unencrypted = false;  // sign-in without TLS is allowed
 	std::string layout = "en";
 };
 
 bool valid_password(const std::string &p)
 {
-	return p.size() == rfb::password_size && std::ranges::all_of(p, [](unsigned char c) { return std::isalnum(c) != 0; });
+	return p.size() == password_size && std::ranges::all_of(p, [](unsigned char c) { return std::isalnum(c) != 0; });
 }
 
 Settings load_settings()
@@ -115,17 +114,17 @@ bool save_settings(const Settings &s)
 	return config::atomic_write(settings_file, json, 0600);
 }
 
-// Eight letters and digits, all that VNC's authentication takes: about 46 bits, behind the login limit.
+// Letters and digits that cannot be taken for each other: about 93 bits.
 std::string new_password()
 {
 	static constexpr char alphabet[] = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789";
 	constexpr unsigned n = sizeof alphabet - 1;
 	std::string out;
-	while (out.size() < rfb::password_size) {
+	while (out.size() < password_size) {
 		unsigned char b[32];
 		if (RAND_bytes(b, sizeof b) != 1) return {};
 		for (unsigned char c : b)
-			if (c < 256 / n * n && out.size() < rfb::password_size) out += alphabet[c % n];
+			if (c < 256 / n * n && out.size() < password_size) out += alphabet[c % n];
 	}
 	return out;
 }
@@ -206,7 +205,7 @@ enum class State {
 	vencrypt_version,
 	vencrypt_subtype,
 	tls,               // the handshake
-	password,          // the answer to the challenge
+	login,             // the name and the password, through TLS
 	checking,          // the loop thread decides on the login
 	client_init,
 	normal,
@@ -235,7 +234,6 @@ struct Connection {
 	Clock::time_point progress{};
 	bool shut = false;
 
-	std::string challenge;
 	std::shared_ptr<Link> link;
 	bool viewer = false;  // the loop thread has a viewer for it
 	rfb::Encodings encodings;
@@ -304,8 +302,7 @@ private:
 	bool step(Connection &c);
 	bool normal_message(Connection &c);
 	void handshake(Connection &c);
-	void ask_password(Connection &c);
-	void login(Connection &c);
+	void login(Connection &c, const rfb::Login &typed);
 	void login_decided(Connection &c, bool ok, const std::string &reason);
 	void refuse(Connection &c, const std::string &reason);
 	void close_after(Connection &c);
@@ -587,7 +584,10 @@ void Server::handshake(Connection &c)
 	}
 	ERR_clear_error();
 	int n = SSL_accept(c.ssl);
-	if (n == 1) return ask_password(c);
+	if (n == 1) {
+		c.state = State::login;
+		return read(c);  // the sign-in may have come with the end of the handshake
+	}
 	int e = SSL_get_error(c.ssl, n);
 	if (e != SSL_ERROR_WANT_READ && e != SSL_ERROR_WANT_WRITE) fail(c, "the TLS handshake failed");
 }
@@ -615,26 +615,13 @@ void Server::refuse(Connection &c, const std::string &reason)
 	close_after(c);
 }
 
-void Server::ask_password(Connection &c)
-{
-	unsigned char random[rfb::challenge_size];
-	if (RAND_bytes(random, sizeof random) != 1) return fail(c, "no random challenge");
-	c.challenge.assign(reinterpret_cast<char *>(random), sizeof random);
-	c.send(c.challenge);
-	c.state = State::password;
-}
-
 // The loop thread decides: the login limit counts there, one login after the other, so that many connections at
 // once try no more passwords than one.
-void Server::login(Connection &c)
+void Server::login(Connection &c, const rfb::Login &typed)
 {
-	auto expected = rfb::challenge_response(settings_.password, c.challenge);
-	const bool right = expected && CRYPTO_memcmp(expected->data(), c.in.data(), rfb::challenge_size) == 0;
-	c.in.erase(0, rfb::challenge_size);
-	c.challenge.clear();
+	const bool right = rfb::same_login(typed, {username, settings_.password});
 	c.state = State::checking;
-	loop::post([weak = weak_from_this(), id = c.id, address = c.address, link = c.link, encrypted = c.ssl != nullptr,
-	            right] {
+	loop::post([weak = weak_from_this(), id = c.id, address = c.address, link = c.link, right] {
 		auto self = weak.lock();
 		if (!self) return;
 		const auto key = auth::login_key(address);
@@ -644,11 +631,11 @@ void Server::login(Connection &c)
 		} else if (right) {
 			auth::clear_login_attempt(key, username);
 			notify::login_succeeded(username, address);
-			viewer::open(id, link, address, encrypted);
+			viewer::open(id, link, address);
 		} else {
-			log::info("vnc: wrong password from {}", address);
+			log::info("vnc: wrong user name or password from {}", address);
 			(void)auth::record_login_failure(key, username);
-			reason = "Wrong password";
+			reason = "Wrong user name or password";
 		}
 		self->command([s = self.get(), id, reason, size = viewer::expected_size()] {
 			auto it = s->connections_.find(id);
@@ -704,14 +691,8 @@ bool Server::step(Connection &c)
 		in.erase(0, 12);
 		c.minor = major > 3 || minor >= 8 ? 8 : minor == 7 ? 7 : 3;
 		if (c.minor == 3) {
-			// The server chooses, and it cannot choose TLS here.
+			// The server would choose, and this version has no way to choose TLS.
 			std::string m;
-			if (settings_.unencrypted) {
-				rfb::put32(m, security_vnc);
-				c.send(std::move(m));
-				ask_password(c);
-				return true;
-			}
 			const std::string reason = "This server needs encryption (VeNCrypt), which this viewer does not have";
 			rfb::put32(m, 0);
 			rfb::put32(m, static_cast<std::uint32_t>(reason.size()));
@@ -720,8 +701,7 @@ bool Server::step(Connection &c)
 			close_after(c);
 			return false;
 		}
-		c.send(settings_.unencrypted ? std::string{2, static_cast<char>(security_vencrypt), static_cast<char>(security_vnc)}
-		                             : std::string{1, static_cast<char>(security_vencrypt)});
+		c.send(std::string{1, static_cast<char>(security_vencrypt)});
 		c.state = State::security;
 		return true;
 	}
@@ -732,10 +712,6 @@ bool Server::step(Connection &c)
 		if (type == security_vencrypt) {
 			c.send(std::string{0, 2});
 			c.state = State::vencrypt_version;
-			return true;
-		}
-		if (type == security_vnc && settings_.unencrypted) {
-			ask_password(c);
 			return true;
 		}
 		note("encryption", c);
@@ -753,14 +729,14 @@ bool Server::step(Connection &c)
 			return false;
 		}
 		std::string m{0, 1};
-		rfb::put32(m, vencrypt_x509_vnc);
+		rfb::put32(m, vencrypt_x509_plain);
 		c.send(std::move(m));
 		c.state = State::vencrypt_subtype;
 		return true;
 	}
 	case State::vencrypt_subtype: {
 		if (in.size() < 4) return false;
-		const bool known = rfb::get32(in.data()) == vencrypt_x509_vnc;
+		const bool known = rfb::get32(in.data()) == vencrypt_x509_plain;
 		in.erase(0, 4);
 		if (!known || !in.empty()) {
 			c.send(std::string{0});
@@ -772,10 +748,15 @@ bool Server::step(Connection &c)
 		c.state = State::tls;
 		return false;
 	}
-	case State::password:
-		if (in.size() < rfb::challenge_size) return false;
-		login(c);
+	case State::login: {
+		rfb::Login typed;
+		switch (rfb::take_login(in, typed)) {
+		case rfb::LoginRead::more: return false;
+		case rfb::LoginRead::invalid: fail(c, "the sign-in is not valid"); return false;
+		case rfb::LoginRead::done: login(c, typed); return false;
+		}
 		return false;
+	}
 	case State::client_init: {
 		if (in.empty()) return false;
 		in.erase(0, 1);  // shared: the others stay connected either way
@@ -1055,8 +1036,8 @@ std::string settings_json(const Settings &s)
 	std::string layouts;
 	for (const auto &name : input::layout_names()) layouts += (layouts.empty() ? "" : ",") + api::quote(name);
 	const Problem problem = server ? server->problem() : Problem{};
-	return std::format(R"({{"enabled":{},"port":{},"password":{},"unencrypted":{},"layout":{},"layouts":[{}],"running":{},"error":{},"problem":{},"problemAddress":{},"viewers":{}}})",
-	                   s.enabled, s.port, api::quote(s.password), s.unencrypted, api::quote(s.layout), layouts,
+	return std::format(R"({{"enabled":{},"port":{},"username":{},"password":{},"layout":{},"layouts":[{}],"running":{},"error":{},"problem":{},"problemAddress":{},"viewers":{}}})",
+	                   s.enabled, s.port, api::quote(username), api::quote(s.password), api::quote(s.layout), layouts,
 	                   server != nullptr, api::quote(last_error), api::quote(problem.code), api::quote(problem.address),
 	                   viewer::list_json());
 }
@@ -1065,7 +1046,6 @@ struct SettingsBody {
 	std::optional<bool> enabled;
 	std::optional<int> port;
 	std::optional<bool> newPassword;
-	std::optional<bool> unencrypted;
 	std::optional<std::string> layout;
 };
 
@@ -1085,7 +1065,6 @@ void change_settings(http::Request &req, http::Response &res)
 		s.layout = body.layout->empty() ? "en" : *body.layout;
 	}
 	if (body.enabled) s.enabled = *body.enabled;
-	if (body.unencrypted) s.unencrypted = *body.unencrypted;
 	if (body.newPassword.value_or(false) || (s.enabled && !valid_password(s.password))) {
 		s.password = new_password();
 		if (s.password.empty()) return api::err(res, -2, "no random password");
@@ -1096,7 +1075,7 @@ void change_settings(http::Request &req, http::Response &res)
 	}
 	viewer::set_layout(s.layout);
 	const bool restart = s.enabled != before.enabled || s.port != before.port || s.password != before.password ||
-	                     s.unencrypted != before.unencrypted || (s.enabled && !server);
+	                     (s.enabled && !server);
 	if (restart) apply_settings(s);
 	api::send(res, 0, "success", settings_json(s));
 }

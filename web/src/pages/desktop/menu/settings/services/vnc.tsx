@@ -115,18 +115,6 @@ export const VncPage = () => {
                 )}
               </div>
             </SettingRow>
-            <SettingRow
-              label={tr('unencrypted')}
-              description={tr('unencryptedHint')}
-              htmlFor="vnc-unencrypted"
-            >
-              <Switch
-                id="vnc-unencrypted"
-                checked={settings.unencrypted}
-                loading={saving}
-                onChange={(unencrypted) => save({ unencrypted })}
-              />
-            </SettingRow>
             <SettingRow label={tr('layout')} description={tr('layoutHint')} htmlFor="vnc-layout">
               <Select
                 id="vnc-layout"
@@ -175,9 +163,23 @@ export const VncPage = () => {
             <div className="flex items-center gap-1">
               <Input
                 readOnly
+                addonBefore={tr('username')}
+                aria-label={tr('username')}
+                value={settings.username}
+                className="font-mono"
+              />
+              <IconButton
+                label={tr(copied === 'username' ? 'copied' : 'copyUsername')}
+                icon={<CopyIcon size={16} />}
+                onClick={() => copy('username', settings.username)}
+              />
+            </div>
+            <div className="flex items-center gap-1">
+              <Input
+                readOnly
                 addonBefore={tr('password')}
                 aria-label={tr('password')}
-                value={shown ? settings.password : '••••••••'}
+                value={shown ? settings.password : '••••••••••••••••'}
                 className="font-mono"
               />
               <IconButton
@@ -228,9 +230,6 @@ export const VncPage = () => {
                 <StatusBadge tone={viewer.control ? 'success' : 'neutral'}>
                   {tr(viewer.control ? 'controls' : 'watches')}
                 </StatusBadge>
-                {!viewer.encrypted && (
-                  <StatusBadge tone="warning">{tr('notEncrypted')}</StatusBadge>
-                )}
               </div>
             ))}
             <p className="text-fg-muted m-0 text-xs">{tr('controlHint')}</p>

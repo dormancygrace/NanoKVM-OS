@@ -289,8 +289,8 @@ const settings: Record<string, object> = {
   '/api/vnc': {
     enabled: false,
     port: 5900,
+    username: 'vnc',
     password: '',
-    unencrypted: false,
     layout: 'en',
     layouts: ['en'],
     running: false,

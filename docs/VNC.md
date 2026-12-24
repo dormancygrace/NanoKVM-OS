@@ -2,19 +2,23 @@
 
 **Settings → Remote access → VNC** (administrators) gives the computer's picture, keyboard and mouse to VNC viewers: no browser, one small program. It is off by default.
 
-- **Address.** `<device>::5900`. The port can be changed. The page shows the address and the password with copy buttons.
-- **Password.** Eight letters and digits, generated when the server is first turned on: VNC's authentication takes no more than eight. **New password** replaces it and disconnects everybody. Wrong passwords count toward the same limit as web logins (Security settings), and a login from a new address is reported by the notifications.
-- **Encryption.** Sign-in is `X509Vnc` of VeNCrypt: TLS with the certificate of the web interface (with HTTPS off, the device's generated one), then the password. A viewer shows the device's own certificate once and asks whether to trust it. **Allow viewers without encryption** adds the plain VNC authentication for viewers that know nothing else; the picture and the keys then cross the network readable.
+- **Address.** `<device>::5900`. The port can be changed. The page shows the address, the user name and the password with copy buttons.
+- **User name and password.** The name is `vnc`, the password 16 letters and digits, generated when the server is first turned on. They are not an account of the device. **New password** replaces the password and disconnects everybody. Wrong ones count toward the same limit as web logins (Security settings), and a login from a new address is reported by the notifications.
+- **Encryption.** Always: sign-in is `X509Plain` of VeNCrypt, TLS 1.2 or newer with the certificate of the web interface (with HTTPS off, the device's generated one), then the name and the password inside it. A viewer shows the device's own certificate once and asks whether to trust it. VNC's own password authentication (DES, eight characters) is not offered, nor is anything without TLS.
 
 ## Viewers
 
-| Viewer | Encrypted | Picture | Checked |
-| --- | --- | --- | --- |
-| TigerVNC | yes | H.264 or Tight JPEG | 1.13.1: picture, keys, mouse, wheel, change of the codec while connected |
-| TightVNC | no | Tight JPEG | 1.3.10 for X: picture, keys, mouse |
-| Remmina, other programs on libvncclient | depends on the build | Tight JPEG | libvncclient 0.9.14: works without encryption; Ubuntu's build cannot start TLS with its own GnuTLS |
+A viewer has to know VeNCrypt with `X509Plain`, and the Tight encoding with JPEG or the Open H.264 encoding, in full colour (16 or 32 bits per pixel).
 
-A viewer has to know the Tight encoding with JPEG or the Open H.264 encoding, in full colour (16 or 32 bits per pixel). macOS Screen Sharing knows neither and is disconnected; the page says so.
+| Viewer | Works | Picture | Checked |
+| --- | --- | --- | --- |
+| TigerVNC | yes | H.264 or Tight JPEG | 1.13.1: sign-in, picture, keys, mouse, wheel, change of the codec while connected |
+| gtk-vnc: gvncviewer, virt-viewer | yes | Tight JPEG | gvncviewer 1.3.1: sign-in, picture. It does not ask about a certificate it does not know: save the device's as `~/.pki/CA/cacert.pem` |
+| libvncclient: Remmina and others | depends on the build | Tight JPEG | 0.9.14 of Ubuntu 24.04 does not: it chooses X509Plain, then cannot start TLS with the GnuTLS of the same system |
+| TightVNC | no | | 1.3.10 has only the password authentication without TLS |
+| macOS Screen Sharing, RealVNC Viewer | not expected to | | not tried; neither is known to have VeNCrypt |
+
+The page says when a viewer left because it does not know the sign-in or takes no picture the device has. For those programs the way in is a browser.
 
 ## Picture
 
@@ -37,4 +41,4 @@ A viewer gets the keyboard and the mouse with its first key press or mouse movem
 
 ## Inside
 
-`server-cpp/src/vnc`: `rfb` (the protocol's pieces, tested by `tests/vnc_rfb_test.cpp`), `vnc` (settings, and the connections on a thread of their own), `viewer` (each viewer's picture and input on the loop thread), `link` (the queue between the two). Settings: `/etc/kvm/vnc.json` (on/off, port, password, encryption, layout; mode 0600), part of the settings backup and not of a clone. API: `GET` and `POST /api/vnc` (administrators). At most 16 connections; 120 s to sign in; a connection that takes no data for 20 s is closed.
+`server-cpp/src/vnc`: `rfb` (the protocol's pieces, tested by `tests/vnc_rfb_test.cpp`), `vnc` (settings, and the connections on a thread of their own), `viewer` (each viewer's picture and input on the loop thread), `link` (the queue between the two). Settings: `/etc/kvm/vnc.json` (on/off, port, password, layout; mode 0600), part of the settings backup and not of a clone. API: `GET` and `POST /api/vnc` (administrators). At most 16 connections; 120 s to sign in; a connection that takes no data for 20 s is closed.

@@ -1,10 +1,9 @@
 #pragma once
 
-// The pieces of the RFB protocol (VNC) that need no connection: the password challenge, the encodings of a client,
-// the rectangles of a picture, and key and pointer events as USB HID reports. The protocol as in RFC 6143 and the
+// The pieces of the RFB protocol (VNC) that need no connection: the sign-in, the encodings of a client, the
+// rectangles of a picture, and key and pointer events as USB HID reports. The protocol as in RFC 6143 and the
 // community's rfbproto (https://github.com/rfbproto/rfbproto).
 
-#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -61,10 +60,16 @@ struct Tile {
 };
 bool parse_tiles(std::string_view message, std::uint16_t &width, std::uint16_t &height, std::vector<Tile> &tiles);
 
-// VNC authentication: the 16-byte challenge encrypted with DES under the password's first eight characters, each
-// byte with its bits reversed. nullopt when the cipher is not available.
-inline constexpr std::size_t challenge_size = 16, password_size = 8;
-std::optional<std::string> challenge_response(std::string_view password, std::string_view challenge);
+// The Plain sign-in of VeNCrypt, which goes through TLS: a name and a password, each after its length.
+struct Login {
+	std::string name, password;
+};
+inline constexpr std::size_t max_login_field = 255;
+enum class LoginRead { more, invalid, done };
+// Takes it off the beginning of in once it is complete.
+LoginRead take_login(std::string &in, Login &out);
+// Compares both in a time that does not tell how much of them is right.
+bool same_login(const Login &got, const Login &wanted);
 
 // The HID usage of an XT scan code as the QEMU extended key event carries it (0xe0-prefixed codes with bit 7 set);
 // 0 for a key without one.

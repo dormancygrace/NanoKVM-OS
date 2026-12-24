@@ -661,20 +661,20 @@
         "allValues": "Všechny hodnoty"
       },
       "vnc": {
-        "description": "Obraz, klávesnice a myš počítače v programu VNC, bez prohlížeče: TigerVNC a další, které znají Tight JPEG nebo H.264.",
+        "description": "Obraz, klávesnice a myš počítače v programu VNC, bez prohlížeče: TigerVNC a další, které se přihlašují přes TLS (VeNCrypt X509Plain) a znají Tight JPEG nebo H.264.",
         "enable": "Server VNC",
         "enableHint": "Počítač ovládá každý, kdo má heslo.",
         "port": "Port",
         "portHint": "TCP. Programy VNC používají 5900, pokud jim nezadáte jiný port.",
         "save": "Uložit",
-        "unencrypted": "Povolit programy bez šifrování",
-        "unencryptedHint": "TightVNC, mnoho aplikací pro telefon a Remmina na některých systémech se neumí přihlásit se šifrováním (VeNCrypt X509). Bez něj jdou obraz i vše, co píšete, sítí čitelně: povolte to jen v důvěryhodné síti nebo přes VPN.",
         "layout": "Rozložení klávesnice počítače",
         "layoutHint": "Pro programy, které posílají znaky místo kláves. TigerVNC posílá klávesy a na tomto nastavení u něj nezáleží.",
         "connect": "Připojení",
         "address": "Adresa",
+        "username": "Uživatelské jméno",
         "password": "Heslo",
         "copyAddress": "Kopírovat adresu",
+        "copyUsername": "Kopírovat jméno",
         "copyPassword": "Kopírovat heslo",
         "copied": "Zkopírováno",
         "show": "Zobrazit heslo",
@@ -687,10 +687,9 @@
         "controls": "Ovládá",
         "watches": "Sleduje",
         "noPicture": "Bez obrazu",
-        "notEncrypted": "Bez šifrování",
         "controlHint": "Program VNC dostane klávesnici a myš, dokud počítač neovládá žádná stránka tohoto rozhraní. Tlačítko ovládání na vzdálené obrazovce je vezme zpět.",
         "problem": {
-          "encryption": "{{address}} odešel bez přihlášení: jeho program nezná šifrování (VeNCrypt X509). Použijte jiný program, nebo povolte programy bez šifrování.",
+          "encryption": "{{address}} odešel bez přihlášení: jeho program nezná šifrované přihlášení (VeNCrypt X509Plain). Použijte jiný program, například TigerVNC.",
           "encoding": "{{address}} byl odpojen: jeho program nepřijímá obrázky Tight JPEG ani H.264, nebo ne v plných barvách. Patří k nim Sdílení obrazovky v macOS.",
           "resize": "{{address}} byl odpojen: obraz změnil velikost a program to neumí. Může se připojit znovu."
         }

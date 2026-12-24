@@ -2,10 +2,9 @@
 
 #include "input/keyboard_routes.hpp"
 
-#include <openssl/evp.h>
+#include <openssl/crypto.h>
 
 #include <algorithm>
-#include <memory>
 
 namespace nkos::vnc::rfb {
 
@@ -126,26 +125,23 @@ bool parse_tiles(std::string_view message, std::uint16_t &width, std::uint16_t &
 	return true;
 }
 
-std::optional<std::string> challenge_response(std::string_view password, std::string_view challenge)
+LoginRead take_login(std::string &in, Login &out)
 {
-	if (challenge.size() != challenge_size) return std::nullopt;
-	std::array<unsigned char, password_size> des{};
-	for (std::size_t i = 0; i < std::min(password.size(), password_size); i++)
-		for (int bit = 0; bit < 8; bit++)
-			if (static_cast<unsigned char>(password[i]) >> bit & 1) des[i] |= static_cast<unsigned char>(0x80 >> bit);
-	// Triple DES with one key three times is DES, which OpenSSL has only in its legacy provider.
-	std::array<unsigned char, 3 * password_size> key{};
-	for (std::size_t i = 0; i < key.size(); i++) key[i] = des[i % password_size];
-	std::unique_ptr<EVP_CIPHER_CTX, decltype(&EVP_CIPHER_CTX_free)> cipher(EVP_CIPHER_CTX_new(), EVP_CIPHER_CTX_free);
-	std::string out(challenge_size, '\0');
-	int n = 0;
-	if (!cipher || EVP_EncryptInit_ex(cipher.get(), EVP_des_ede3_ecb(), nullptr, key.data(), nullptr) != 1 ||
-	    EVP_CIPHER_CTX_set_padding(cipher.get(), 0) != 1 ||
-	    EVP_EncryptUpdate(cipher.get(), reinterpret_cast<unsigned char *>(out.data()), &n,
-	                      reinterpret_cast<const unsigned char *>(challenge.data()), static_cast<int>(challenge.size())) != 1 ||
-	    n != static_cast<int>(challenge_size))
-		return std::nullopt;
-	return out;
+	constexpr std::size_t header = 8;
+	if (in.size() < header) return LoginRead::more;
+	const std::size_t name = get32(in.data()), password = get32(in.data() + 4);
+	if (name > max_login_field || password > max_login_field) return LoginRead::invalid;
+	if (in.size() < header + name + password) return LoginRead::more;
+	out = {in.substr(header, name), in.substr(header + name, password)};
+	in.erase(0, header + name + password);
+	return LoginRead::done;
+}
+
+bool same_login(const Login &got, const Login &wanted)
+{
+	auto same = [](const std::string &a, const std::string &b) { return a.size() == b.size() && CRYPTO_memcmp(a.data(), b.data(), b.size()) == 0; };
+	const bool name = same(got.name, wanted.name), password = same(got.password, wanted.password);
+	return name && password;
 }
 
 // ---------------------------------------------------------------------------------------------------------------

@@ -3472,20 +3472,20 @@
         "allValues": "All readings"
       },
       "vnc": {
-        "description": "The computer's picture, keyboard and mouse in a VNC viewer, without a browser: TigerVNC and others that know Tight JPEG or H.264.",
+        "description": "The computer's picture, keyboard and mouse in a VNC viewer, without a browser: TigerVNC and others that sign in through TLS (VeNCrypt X509Plain) and know Tight JPEG or H.264.",
         "enable": "VNC server",
         "enableHint": "Anyone who has the password controls the computer.",
         "port": "Port",
         "portHint": "TCP. VNC viewers use 5900 unless they are told another port.",
         "save": "Save",
-        "unencrypted": "Allow viewers without encryption",
-        "unencryptedHint": "TightVNC, many phone apps and Remmina on some systems cannot sign in with encryption (VeNCrypt X509). Without it the picture and everything typed cross the network readable: allow it only in a trusted network or through a VPN.",
         "layout": "Computer's keyboard layout",
         "layoutHint": "For viewers that send characters instead of keys. TigerVNC sends the keys, and this does not matter to it.",
         "connect": "Connect",
         "address": "Address",
+        "username": "User name",
         "password": "Password",
         "copyAddress": "Copy address",
+        "copyUsername": "Copy user name",
         "copyPassword": "Copy password",
         "copied": "Copied",
         "show": "Show password",
@@ -3498,10 +3498,9 @@
         "controls": "Controls",
         "watches": "Watches",
         "noPicture": "No picture",
-        "notEncrypted": "Not encrypted",
         "controlHint": "A viewer gets the keyboard and the mouse while no page of this interface controls the computer. The control button on the remote screen takes them back.",
         "problem": {
-          "encryption": "{{address}} left without signing in: its viewer does not know encryption (VeNCrypt X509). Use another viewer, or allow viewers without encryption.",
+          "encryption": "{{address}} left without signing in: its viewer does not know the encrypted sign-in (VeNCrypt X509Plain). Use another viewer, such as TigerVNC.",
           "encoding": "{{address}} was disconnected: its viewer takes neither Tight JPEG nor H.264 pictures, or not in full colour. macOS Screen Sharing is one of these.",
           "resize": "{{address}} was disconnected: the picture changed its size, which its viewer cannot follow. It can connect again."
         }

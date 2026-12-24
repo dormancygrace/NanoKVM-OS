@@ -3,7 +3,6 @@ import { http } from '@/lib/http.ts';
 // The VNC server (Settings > Remote access > VNC): off by default; the password is generated.
 export type VncViewer = {
   address: string;
-  encrypted: boolean;
   picture: 'h264' | 'jpeg' | '';
   // It has the keyboard and the mouse.
   control: boolean;
@@ -13,9 +12,8 @@ export type VncViewer = {
 export type VncSettings = {
   enabled: boolean;
   port: number;
+  username: string;
   password: string;
-  // Viewers without TLS may sign in.
-  unencrypted: boolean;
   // The computer's keyboard layout, for viewers that send characters.
   layout: string;
   layouts: string[];
@@ -28,7 +26,7 @@ export type VncSettings = {
 };
 
 export type VncChange = Partial<
-  Pick<VncSettings, 'enabled' | 'port' | 'unencrypted' | 'layout'> & { newPassword: boolean }
+  Pick<VncSettings, 'enabled' | 'port' | 'layout'> & { newPassword: boolean }
 >;
 
 export function getVnc() {

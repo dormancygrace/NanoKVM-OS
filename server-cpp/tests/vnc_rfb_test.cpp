@@ -1,4 +1,4 @@
-// The VNC server's protocol pieces: the password challenge, encodings, picture rectangles, and key and pointer
+// The VNC server's protocol pieces: the sign-in, encodings, picture rectangles, and key and pointer
 // events as HID reports.
 #include "check.hpp"
 #include "vnc/rfb.hpp"
@@ -25,17 +25,37 @@ std::string text(const std::vector<Report> &reports)
 
 constexpr std::uint32_t shift_l = 0xffe1, control_l = 0xffe3, level3 = 0xfe03;
 
-void challenge()
+void logins()
 {
-	// DES with the key's bytes bit-reversed: the values are from `openssl enc -des-ecb -nopad` (legacy provider).
-	const std::string c("\x00\x11\x22\x33\x44\x55\x66\x77\x88\x99\xaa\xbb\xcc\xdd\xee\xff", 16);
-	auto r = challenge_response("Secret12", c);
-	CHECK(r && hex(*r) == "eee981e274196645d710e9d91ff5f5e8", r ? hex(*r) : "no answer");
-	auto longer = challenge_response("Secret12 and more", c);
-	CHECK(longer == r);
-	auto shorter = challenge_response("abc", c);
-	CHECK(shorter && hex(*shorter) == "e1a8537d7c1afaa13f975e73eaec5b88", shorter ? hex(*shorter) : "no answer");
-	CHECK(!challenge_response("Secret12", c.substr(1)));
+	auto message = [](std::string_view name, std::string_view password) {
+		std::string m;
+		put32(m, static_cast<std::uint32_t>(name.size()));
+		put32(m, static_cast<std::uint32_t>(password.size()));
+		return m.append(name).append(password);
+	};
+	const std::string whole = message("vnc", "Secret12");
+	Login got;
+	for (std::size_t n = 0; n < whole.size(); n++) {
+		std::string in = whole.substr(0, n);
+		CHECK(take_login(in, got) == LoginRead::more && in.size() == n, std::to_string(n));
+	}
+	std::string in = whole + "\1";
+	CHECK(take_login(in, got) == LoginRead::done && got.name == "vnc" && got.password == "Secret12" && in == "\1");
+	in = message("", "");
+	CHECK(take_login(in, got) == LoginRead::done && got.name.empty() && got.password.empty());
+	in = message(std::string(max_login_field, 'n'), std::string(max_login_field, 'p'));
+	CHECK(take_login(in, got) == LoginRead::done);
+	// A length beyond the limit is refused before what it announces comes.
+	in = message("vnc", std::string(max_login_field + 1, 'p')).substr(0, 8);
+	CHECK(take_login(in, got) == LoginRead::invalid);
+	in = "\xff\xff\xff\xff\xff\xff\xff\xff";
+	CHECK(take_login(in, got) == LoginRead::invalid);
+
+	const Login right{"vnc", "Secret12"};
+	CHECK(same_login(right, right));
+	for (const Login &wrong : {Login{"vnc", "Secret13"}, Login{"vnc", "Secret1"}, Login{"vnc", "Secret12 "}, Login{"vnc", ""}, Login{"", "Secret12"},
+	                           Login{"admin", "Secret12"}, Login{"", ""}})
+		CHECK(!same_login(wrong, right), wrong.name + "/" + wrong.password);
 }
 
 void encodings()
@@ -219,7 +239,7 @@ void pointer()
 
 int main()
 {
-	challenge();
+	logins();
 	encodings();
 	rectangles();
 	scancodes();

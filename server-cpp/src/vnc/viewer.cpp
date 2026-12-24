@@ -50,7 +50,7 @@ struct Viewer : video::Subscriber, video::mjpeg::Sink, std::enable_shared_from_t
 	std::uint64_t id = 0;
 	std::shared_ptr<Link> link;
 	std::string address;
-	bool encrypted = false, closed = false;
+	bool closed = false;
 	std::time_t since = std::time(nullptr);
 
 	// --- the picture ---
@@ -373,7 +373,7 @@ Viewer *find(std::uint64_t id)
 
 } // namespace
 
-void open(std::uint64_t id, std::shared_ptr<Link> link, std::string address, bool encrypted)
+void open(std::uint64_t id, std::shared_ptr<Link> link, std::string address)
 {
 	static bool subscribed = false;
 	if (!subscribed) {
@@ -389,10 +389,9 @@ void open(std::uint64_t id, std::shared_ptr<Link> link, std::string address, boo
 	v->id = id;
 	v->link = std::move(link);
 	v->address = std::move(address);
-	v->encrypted = encrypted;
 	v->keyboard.layout = keyboard_layout;
 	v->link->leds = leds_of(hid::led_status());
-	log::info("vnc: {} connected{}", v->address, encrypted ? "" : " without encryption");
+	log::info("vnc: {} connected", v->address);
 	viewers[id] = std::move(v);
 	if (!std::exchange(ticking, true)) loop::after(choose_period, tick);
 }
@@ -456,8 +455,8 @@ std::string list_json()
 	for (auto &[id, v] : viewers) {
 		if (out.size() > 1) out += ',';
 		const char *picture = v->mode == Mode::h264 ? "h264" : v->mode == Mode::jpeg ? "jpeg" : "";
-		out += std::format(R"({{"address":{},"encrypted":{},"picture":"{}","control":{},"since":{}}})", api::quote(v->address),
-		                   v->encrypted, picture, !v->lease.empty(), static_cast<long long>(v->since));
+		out += std::format(R"({{"address":{},"picture":"{}","control":{},"since":{}}})", api::quote(v->address),
+		                   picture, !v->lease.empty(), static_cast<long long>(v->since));
 	}
 	return out + "]";
 }

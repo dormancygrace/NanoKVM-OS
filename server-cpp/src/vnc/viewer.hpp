@@ -24,7 +24,7 @@ struct Input {
 };
 
 // A connection signed in; id is its number until close(id).
-void open(std::uint64_t id, std::shared_ptr<Link> link, std::string address, bool encrypted);
+void open(std::uint64_t id, std::shared_ptr<Link> link, std::string address);
 void close(std::uint64_t id);
 void close_all();
 // What its client understands: decides how the picture goes to it.
@@ -37,7 +37,7 @@ void set_layout(const std::string &layout);
 // The size the picture will most likely have.
 std::pair<std::uint16_t, std::uint16_t> expected_size();
 
-// [{"address","encrypted","picture":"h264"|"jpeg"|"","control":bool,"since":<unix seconds>}], in the order they came.
+// [{"address","picture":"h264"|"jpeg"|"","control":bool,"since":<unix seconds>}], in the order they came.
 std::string list_json();
 
 } // namespace nkos::vnc::viewer

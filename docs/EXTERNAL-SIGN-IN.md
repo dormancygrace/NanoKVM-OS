@@ -21,10 +21,12 @@ origin; its name, password and role are not changed there.
 - **To keep someone out**, disable the account. A deleted one is made again at the next sign-in.
 - **A session lasts** as long as one of a device's account. The device does not ask the directory or
   the provider in between: after someone has left, disable or delete the account to end the sessions.
+  The same goes for the person's [API tokens](API.md); they are deleted when a sign-in finds that no
+  group gives a role any more.
 - **Names** are in lower case. Of an e-mail address the part before `@` is taken, and characters an
   account name cannot have become `_`. A name that an account of the device or another person already
   has is refused, never taken over.
-- **Switching LDAP or OpenID Connect off** ends the sessions of its accounts.
+- **Switching LDAP or OpenID Connect off** ends the sessions of its accounts and deletes their API tokens.
 
 ## LDAP
 

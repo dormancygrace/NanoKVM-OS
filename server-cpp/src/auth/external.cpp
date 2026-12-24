@@ -202,7 +202,10 @@ void lost_access(const std::string &username, const std::string &mark)
 		save = ended = true;
 		return std::nullopt;
 	}, error);
-	if (ended) end_sessions(username);
+	if (!ended) return;
+	// An API token asks neither the directory nor the provider, so it would outlive the access it was made with.
+	loop::post([username] { move_api_tokens(username, ""); });
+	end_sessions(username);
 }
 
 void end_sessions(const std::string &username)

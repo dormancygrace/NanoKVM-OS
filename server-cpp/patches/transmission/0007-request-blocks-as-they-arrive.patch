@@ -1,0 +1,46 @@
+From: Claude <noreply@anthropic.com>
+Subject: [PATCH] peer-msgs: ask for more blocks as they arrive
+
+Block requests were topped up only by pulse(), four times a second. A peer
+that answers faster than that sat idle for the rest of the quarter second:
+one or four fast peers gave no more than 33.5 MB/s.
+
+More are asked for when half of the outstanding requests are answered.
+
+diff --git a/libtransmission/peer-msgs.cc b/libtransmission/peer-msgs.cc
+index c20aad8..afe173b 100644
+--- a/libtransmission/peer-msgs.cc
++++ b/libtransmission/peer-msgs.cc
+@@ -721,6 +721,9 @@ private:
+ 
+     size_t desired_request_count_ = 0;
+ 
++    // so few unanswered requests that it is time to ask for more
++    size_t refill_at_ = 0;
++
+     uint8_t ut_pex_id_ = 0;
+     uint8_t ut_metadata_id_ = 0;
+ 
+@@ -1793,6 +1796,13 @@ int tr_peerMsgsImpl::client_got_block(std::unique_ptr<Cache::BlockData> block_da
+     active_requests.unset(block);
+     publish(tr_peer_event::GotBlock(tor_.block_info(), block));
+ 
++    // Ask for more when half of the requests are answered: pulse() alone, four times a second, leaves a fast peer
++    // idle for most of the time between.
++    if (active_req_count(TR_CLIENT_TO_PEER) <= refill_at_ && client_is_interested() && !client_is_choked())
++    {
++        maybe_send_block_requests();
++    }
++
+     return 0;
+ }
+ 
+@@ -1951,6 +1961,8 @@ void tr_peerMsgsImpl::maybe_send_block_requests()
+     {
+         request_blocks(std::data(requests), std::size(requests));
+     }
++
++    refill_at_ = active_req_count(TR_CLIENT_TO_PEER) / 2U;
+ }
+ 
+ void tr_peerMsgsImpl::check_request_timeout(time_t const now)

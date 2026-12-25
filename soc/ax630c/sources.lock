@@ -22,6 +22,9 @@ optee-os  https://github.com/OP-TEE/optee_os/archive/refs/tags/4.11.0.tar.gz  e3
 # The string functions of musl (soc/ax630c/musl), v26.07, under MIT.
 arm-optimized-routines  https://github.com/ARM-software/optimized-routines.git  4be260a5117480382690c6d8c300bc784e927d76 LICENSE=20a4b7717cf5e46e2def2ecd47756baf3061d2bd string/aarch64=d5f28a61de4a941803dae8e682c01dadf296937d
 
+# X25519 for OpenSSL (openssl-x25519-neon.patch), under Apache-2.0. The repository has no releases.
+s2n-bignum  https://github.com/awslabs/s2n-bignum.git  59d970d6b7a74f285de47c4258327b0d6ce1d380 LICENSE=7a5168f979da29652127a9442074eb54958757c6 include/_internal_s2n_bignum_arm.h=49a1d966d33dca48b40f0f277293e3e6d3e6eabd arm/curve25519/curve25519_x25519_byte.S=fd13d1e77f26c4a77afff2f285559457ec3d281e arm/curve25519/curve25519_x25519base_byte.S=c535fe191676e9ddae4dbea33259ec53a5ed09e8
+
 # GPL-2.0-only kernel driver and Apache-2.0 C runtime.
 axera-npu  https://github.com/cocoa-xu/axera_npu/archive/refs/tags/v0.2.0.tar.gz  c9a84ee758240b7ad7b778536f0dcbf2faec93c38b8c037de07ad9979efa2681
 

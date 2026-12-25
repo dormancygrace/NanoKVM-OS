@@ -4,14 +4,17 @@ set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 out=$(realpath "$1")
 source "$here/functions.sh"
-fetch openssl
+fetch openssl s2n-bignum
 test -x "$out/sdk/bb-clang" && test -d "$out/sysroot/usr/lib" || exit 2
 src=$out/openssl
 rm -rf "$src"
 mkdir "$src"
 tar -xzf "$(archive openssl)" --strip-components=1 -C "$src"
 cd "$src"
-for patch in openssl-musl openssl-ghash-neon; do patch -p1 -F0 <"$here/$patch.patch"; done
+for patch in openssl-musl openssl-ghash-neon openssl-x25519-neon; do patch -p1 -F0 <"$here/$patch.patch"; done
+tar -xf "$dl/s2n-bignum.tar" -C crypto/ec --strip-components=2 arm/curve25519
+tar -xf "$dl/s2n-bignum.tar" -C crypto/ec --strip-components=1 include
+tar -xOf "$dl/s2n-bignum.tar" LICENSE > LICENSE.s2n-bignum
 export PATH="$out/sdk:$PATH" CC=bb-clang CXX=cxx AR=llvm-ar RANLIB=llvm-ranlib
 export NM=llvm-nm STRIP=llvm-strip OBJCOPY=llvm-objcopy
 export CFLAGS="-O3 -fstack-protector-strong -fstack-clash-protection -Wformat -Werror=format-security -D_FORTIFY_SOURCE=2 -ffunction-sections -fdata-sections -Wa,--noexecstack"

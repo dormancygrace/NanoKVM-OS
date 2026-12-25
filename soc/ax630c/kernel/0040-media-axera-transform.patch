@@ -424,7 +424,7 @@ diff --git a/arch/arm64/boot/dts/axera/ax630c-nanokvm-pro.dts b/arch/arm64/boot/
 +			reg = <0 0x04405000 0 0x1000>;
 +			interrupts = <GIC_SPI 99 IRQ_TYPE_LEVEL_HIGH>;
 +			assigned-clocks = <&mm_clk AX630C_CLK_TDP_SRC_SEL>;
-+			assigned-clock-parents = <&common_clk AX630C_EPLL_500M>;
++			assigned-clock-parents = <&common_clk AX630C_NPLL_533M>;
 +			clocks = <&mm_clk AX630C_CLK_TDP_EB>,
 +				 <&mm_clk AX630C_PCLK_TDP_EB>;
 +			clock-names = "core", "bus";
@@ -437,7 +437,7 @@ diff --git a/arch/arm64/boot/dts/axera/ax630c-nanokvm-pro.dts b/arch/arm64/boot/
 +			reg = <0 0x04404000 0 0x1000>;
 +			interrupts = <GIC_SPI 104 IRQ_TYPE_LEVEL_HIGH>;
 +			assigned-clocks = <&mm_clk AX630C_CLK_GDC_SRC_SEL>;
-+			assigned-clock-parents = <&common_clk AX630C_EPLL_500M>;
++			assigned-clock-parents = <&common_clk AX630C_NPLL_533M>;
 +			clocks = <&mm_clk AX630C_CLK_GDC_EB>,
 +				 <&mm_clk AX630C_PCLK_GDC_EB>;
 +			clock-names = "core", "bus";

@@ -61,6 +61,20 @@
       "cadence": "quarterly"
     },
     {
+      "name": "s2n-bignum (Pro)",
+      "path": "soc/ax630c/sources.lock",
+      "pattern": "^s2n-bignum\\s+\\S+\\s+([0-9a-f]{40})",
+      "kind": "github-commit",
+      "repo": "awslabs/s2n-bignum",
+      "branch": null,
+      "lock_entry": "s2n-bignum",
+      "pull_request": {
+        "id": "s2n-bignum",
+        "mode": "git-pin",
+        "note": "X25519 of the Pro's OpenSSL. The build runs soc/ax630c/test-openssl.c; measure a changed function on the device."
+      }
+    },
+    {
       "name": "Axera NPU (Pro)",
       "path": "soc/ax630c/sources.lock",
       "pattern": "^axera-npu\\s+\\S*/v([0-9.]+)\\.tar\\.gz",

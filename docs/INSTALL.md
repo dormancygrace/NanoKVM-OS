@@ -12,6 +12,9 @@ The [stock migration package and GitHub SSH installer](STOCK-INSTALL.md)
 replace stock firmware on the same card. A clean
 installation uses the full SD image below.
 
+> [!WARNING]
+> The migration **erases all files in `/data`**. Copy them off first.
+
 ## Fresh SD card
 
 1. Download the SD image ZIP (`SD-NanoKVM-OS-*.img.zip` in new releases) and `SHA256SUMS.<tag>` for the same release

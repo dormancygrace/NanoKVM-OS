@@ -264,7 +264,7 @@ The driver never issues these. The engine has no SM3, MD5, SHA-224, SHA-384/512,
 
 The AX630C's crypto engine: AES (ECB, CBC, CTR, GCM; 128-, 192- and 256-bit keys), SHA-1, SHA-256, SHA-384, SHA-512 and random numbers. The CPU of the Pro has no AES or SHA instructions, so the engine is the only hardware for them. Its driver, `axera-eip130`, is built into the kernel. It offers [`/dev/nanokvm-hwcrypto`](#the-device-devnanokvm-hwcrypto) with the same ioctls as the SG2002, the kernel's random numbers (`/dev/hwrng`), and `axera-eip130-*` skciphers with a priority below the CPU's.
 
-**Waiting.** A request that the engine needs less than 30 µs for is waited for in a loop; a longer one sleeps until the interrupt, whose handler hands the engine the next piece. Sleeping costs 6 µs more from start to end on an idle device and leaves the CPU to others, but a program that sleeps twice for every packet waits for the CPU each time: a ZeroTier tunnel, 2800 bytes and 28 µs a packet, ran at 6.8 MB/s so and at 10.5 with the loop. `/sys/module/axera_eip130_user/parameters/spin_ns` sets the limit.
+**Waiting.** A request that the engine needs less than 30 µs for is waited for in a loop; a longer one sleeps until the interrupt, whose handler hands the engine the next piece. Sleeping costs 6 µs more from start to end on an idle device and leaves the CPU to others, but a program that sleeps for every packet waits for the CPU each time: a ZeroTier tunnel, 2800 bytes and 28 µs a packet, ran at 6.8 MB/s so and at 10.5 with the loop. `/sys/module/axera_eip130_user/parameters/spin_ns` sets the limit.
 
 **From which size it pays.** Time per request in µs on a Desk-B at the highest CPU clock, against OpenSSL on the CPU, which is busy for all of its time:
 

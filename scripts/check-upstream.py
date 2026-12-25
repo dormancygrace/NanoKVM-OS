@@ -176,8 +176,9 @@ def chip_alpine_inputs(root, chip):
         rf'alpine-minirootfs-\1\.[0-9]+-{arch}\.tar\.gz\s')))
     text = (root / 'soc' / chip.name / 'alpine.sh').read_text()
     groups = re.findall(r'^(\w+)_packages=\(([^()]*)\)$', text, re.M)
-    if not groups:
-        raise ValueError('Expected the package lists of the build')
+    names = [group for group, _ in groups]
+    if not names or len(set(names)) != len(names) or not set(chip.alpine_groups).issubset(names):
+        raise ValueError(f'{chip.name}: check the package lists in alpine.sh, expected {chip.alpine_groups}')
     packages = {'busybox', 'apk-tools'}
     # What only this chip's nanokvm-release requires; a variable names one of our own packages.
     packages |= {re.split(r'[<>=~]', item)[0] for item in chip.release_depends.split()
@@ -195,7 +196,7 @@ def check_chip_alpine_inventories(root=ROOT):
     rows = []
     for chip in chips.chips(root).values():
         path = f'soc/{chip.name}/alpine.sh'
-        if not (root / path).is_file():
+        if not chip.alpine_groups and not (root / path).is_file():
             continue
         try:
             branch, packages = chip_alpine_inputs(root, chip)
@@ -409,7 +410,7 @@ def main():
     if args.inventory:
         for chip in chips.chips(ROOT).values():
             path = f'soc/{chip.name}/alpine.sh'
-            if (ROOT / path).is_file():
+            if chip.alpine_groups or (ROOT / path).is_file():
                 branch, packages = chip_alpine_inputs(ROOT, chip)
                 for package in sorted(packages):
                     print(f'Alpine {chip.name}:', package, branch, path)

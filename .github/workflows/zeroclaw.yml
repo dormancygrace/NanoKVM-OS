@@ -63,7 +63,7 @@ jobs:
   # recipe with RustDesk's Rust toolchain and release profile, the chip's code generation, and the Clang and libraries
   # of its firmware (the sdk component of soc/*/components.toml) to link with and for its C code: the build runs only
   # when those, the setup action, the recipe, the build and staging scripts or this workflow differ from the base
-  # branch. Another field of the SG2002's CPU profile does not rebuild it.
+  # branch. The chip inputs include its CPU profile.
   plan:
     name: ZeroClaw inputs changed
     runs-on: ubuntu-26.04
@@ -88,8 +88,10 @@ jobs:
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
         run: |
+          set -o pipefail
+          targets=$(python3 scripts/chips.py addon zeroclaw)
           if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
-            echo "chips=$(python3 scripts/chips.py addon zeroclaw)" >> "$GITHUB_OUTPUT"
+            echo "chips=$targets" >> "$GITHUB_OUTPUT"
             exit
           fi
           fingerprint() (
@@ -105,13 +107,18 @@ jobs:
               scripts/next-addon-revision.py .github/workflows/zeroclaw.yml .github/actions/llvm-sdk "soc/$chip/addon_tools.py" \
               scripts/addon_llvm.py
             # Its own files (soc/*/chip.toml, addon_inputs).
-            python3 scripts/chips.py inputs "$chip" zeroclaw | xargs -r git ls-files -s --
+            git ls-files -s scripts/chips.py "soc/$chip/chip.toml"
+            if [ -f "soc/$chip/chip.toml" ]; then
+              python3 scripts/chips.py inputs "$chip" zeroclaw | xargs -r git ls-files -s --
+            fi
           )
           git worktree add -q --detach "$RUNNER_TEMP/base" "$BASE"
           chips=
-          for chip in $(python3 scripts/chips.py addon zeroclaw | jq -r ".[]"); do
-            read -r head _ < <(fingerprint "$GITHUB_WORKSPACE" "$chip" | sha256sum)
-            read -r base _ < <(fingerprint "$RUNNER_TEMP/base" "$chip" | sha256sum)
+          names=$(jq -r '.[]' <<< "$targets")
+          for chip in $names; do
+            head=$(fingerprint "$GITHUB_WORKSPACE" "$chip" | sha256sum)
+            base=$(fingerprint "$RUNNER_TEMP/base" "$chip" | sha256sum) || base=none
+            head=${head%% *} base=${base%% *}
             [ "$head" = "$base" ] || chips+=${chips:+,}\"$chip\"
             echo "$chip: base $base, pull request $head" | tee -a "$GITHUB_STEP_SUMMARY"
           done
@@ -128,11 +135,12 @@ jobs:
           gh api --paginate "repos/$GITHUB_REPOSITORY/tags?per_page=100" --jq '.[].name' > "$RUNNER_TEMP/tags"
           revision=$(python3 scripts/next-addon-revision.py nanokvm-zeroclaw "$version" < "$RUNNER_TEMP/tags")
           tag=nanokvm-zeroclaw-$version-r$revision
+          publish=$(python3 scripts/chips.py publish zeroclaw)
           {
             echo "version=$version"
             echo "revision=$revision"
             echo "tag=$tag"
-            echo "publish=$(python3 scripts/chips.py publish zeroclaw)"
+            echo "publish=$publish"
             echo "url=https://github.com/$GITHUB_REPOSITORY/tree/$tag/firmware/alpine/packages/nanokvm-zeroclaw"
           } >> "$GITHUB_OUTPUT"
           echo "$tag"

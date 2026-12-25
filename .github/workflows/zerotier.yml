@@ -24,6 +24,7 @@ on:
       - soc/*/components.toml
       - soc/*/chip.toml
       - soc/*/addon_tools.py
+      - soc/*/check-addon.sh
       - soc/*/build-sdk.sh
       - soc/*/build-sysroot.sh
       - soc/*/userspace-target.sh
@@ -60,7 +61,7 @@ jobs:
   # recipe with the chip's compiler flags and its firmware's compiler, set up by llvm-sdk: the build runs only when
   # those flags (on the SG2002 with the profile name its record carries), the chip's sdk component
   # (soc/*/components.toml), the setup action, the recipe, the build and staging scripts or this workflow differ from
-  # the base branch. Another field of the CPU profile does not rebuild it.
+  # the base branch. The chip inputs include its CPU profile.
   plan:
     name: ZeroTier inputs changed
     runs-on: ubuntu-26.04
@@ -85,8 +86,10 @@ jobs:
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
         run: |
+          set -o pipefail
+          targets=$(python3 scripts/chips.py addon zerotier)
           if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
-            echo "chips=$(python3 scripts/chips.py addon zerotier)" >> "$GITHUB_OUTPUT"
+            echo "chips=$targets" >> "$GITHUB_OUTPUT"
             exit
           fi
           fingerprint() (
@@ -100,13 +103,18 @@ jobs:
               scripts/next-addon-revision.py pgo/profile_fit.py .github/workflows/zerotier.yml \
               .github/actions/llvm-sdk "soc/$chip/addon_tools.py" scripts/addon_llvm.py
             # Its own files (soc/*/chip.toml, addon_inputs).
-            python3 scripts/chips.py inputs "$chip" zerotier | xargs -r git ls-files -s --
+            git ls-files -s scripts/chips.py "soc/$chip/chip.toml" "soc/$chip/check-addon.sh"
+            if [ -f "soc/$chip/chip.toml" ]; then
+              python3 scripts/chips.py inputs "$chip" zerotier | xargs -r git ls-files -s --
+            fi
           )
           git worktree add -q --detach "$RUNNER_TEMP/base" "$BASE"
           chips=
-          for chip in $(python3 scripts/chips.py addon zerotier | jq -r ".[]"); do
-            read -r head _ < <(fingerprint "$GITHUB_WORKSPACE" "$chip" | sha256sum)
-            read -r base _ < <(fingerprint "$RUNNER_TEMP/base" "$chip" | sha256sum)
+          names=$(jq -r '.[]' <<< "$targets")
+          for chip in $names; do
+            head=$(fingerprint "$GITHUB_WORKSPACE" "$chip" | sha256sum)
+            base=$(fingerprint "$RUNNER_TEMP/base" "$chip" | sha256sum) || base=none
+            head=${head%% *} base=${base%% *}
             [ "$head" = "$base" ] || chips+=${chips:+,}\"$chip\"
             echo "$chip: base $base, pull request $head" | tee -a "$GITHUB_STEP_SUMMARY"
           done
@@ -123,11 +131,12 @@ jobs:
           gh api --paginate "repos/$GITHUB_REPOSITORY/tags?per_page=100" --jq '.[].name' > "$RUNNER_TEMP/tags"
           revision=$(python3 scripts/next-addon-revision.py nanokvm-zerotier "$version" < "$RUNNER_TEMP/tags")
           tag=nanokvm-zerotier-$version-r$revision
+          publish=$(python3 scripts/chips.py publish zerotier)
           {
             echo "version=$version"
             echo "revision=$revision"
             echo "tag=$tag"
-            echo "publish=$(python3 scripts/chips.py publish zerotier)"
+            echo "publish=$publish"
             echo "url=https://github.com/$GITHUB_REPOSITORY/tree/$tag/firmware/alpine/packages/nanokvm-zerotier"
           } >> "$GITHUB_OUTPUT"
           echo "$tag"
@@ -207,7 +216,7 @@ jobs:
           patches=$(python3 scripts/build-zerotier-addon.py --chip "$CHIP" --list-patches)
           test -n "$patches"
           # What only its chip can tell about the code.
-          [ ! -x "soc/$CHIP/check-addon.sh" ] || "soc/$CHIP/check-addon.sh" "$t/zerotier-selftest"
+          [ ! -e "soc/$CHIP/check-addon.sh" ] || "soc/$CHIP/check-addon.sh" "$t/zerotier-selftest"
           # shellcheck disable=SC2086 # one argument per patch
           PATCH_SHA512=$(cd "$recipe" && sha512sum -- $patches)
           export PATCH_SHA512
@@ -242,8 +251,10 @@ jobs:
           digests = dict(reversed(line.split()) for line in os.environ["PATCH_SHA512"].splitlines())
           assert record["patch_sha512"] == digests, record
           assert set(record["modifications"]) == set(digests), record
-          assert bool(record["extra_sources"]) == any("hwcrypto" in name for name in digests), record
-          assert all(name.startswith("soc/" + os.environ["CHIP"] + "/") for name in record["extra_sources"]), record
+          directory = "soc/" + os.environ["CHIP"] + "/"
+          assert record["extra_sources"] == ([
+              directory + "modules/hwcrypto/hwcrypto.h", directory + "cpu/go-crypto-c906/gen_ghash_table.py"
+          ] if any("hwcrypto" in name for name in digests) else []), record
           assert "ZT_NONFREE=0" in record["build"], record
           PY
             rv=$(mktemp -d)

@@ -69,6 +69,9 @@ def recipe():
     sums = dict(reversed(line.split()) for line in
                 re.search(r'^sha512sums="(.*?)"', text, re.M | re.S).group(1).split('\n') if line.strip())
     depends = re.search(r'^depends="([^"]*)"', text, re.M).group(1)
+    files = {p.name for p in PKG.glob('*.patch')}
+    if files != {name for name in sums if name.endswith('.patch')}:
+        raise ValueError('ZeroTier patch files do not match the checksums in APKBUILD')
     # The patches for one CPU only.
     own = {cpu: names.split() for cpu, names in re.findall(r'^_(\w+)_patches="([^"]*)"', text, re.M)}
     return own, version, value('pkgrel'), ztver, archive, sums, depends

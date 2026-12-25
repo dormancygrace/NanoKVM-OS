@@ -17,6 +17,7 @@ runs:
       run: |
         chip_facts=$(python3 scripts/chips.py shell "$CHIP")
         eval "$chip_facts"
+        echo "sdk_executables=$chip_sdk_executables" >> "$GITHUB_OUTPUT"
         echo "sdk_output=${chip_sdk_output:?}" >> "$GITHUB_OUTPUT"
         echo "sdk_files=${chip_sdk_files:?}" >> "$GITHUB_OUTPUT"
     - uses: ./.github/actions/components
@@ -34,6 +35,8 @@ runs:
       shell: bash
       env:
         FILES: ${{ steps.chip.outputs.sdk_files }}
+        EXECUTABLES: ${{ steps.chip.outputs.sdk_executables }}
       run: |
-        for file in $FILES; do test -s "$NK_OUT/$file"; done
+        for file in $FILES; do test -f "$NK_OUT/$file"; test -s "$NK_OUT/$file"; done
+        for file in $EXECUTABLES; do test -f "$NK_OUT/$file"; test -x "$NK_OUT/$file"; done
         echo "NANOKVM_LLVM_SDK=$NK_OUT" >> "$GITHUB_ENV"

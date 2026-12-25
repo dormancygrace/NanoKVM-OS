@@ -65,6 +65,8 @@ class Chip:
     cpu: str = 'max'       # qemu's model of its processor, to run what was built for it
     compiler_check: str = ''       # the code generation that nanokvm-llvm's build/check verifies; empty for all
     sdk_output: str = ''           # the output directory of its build in CI, below RUNNER_TEMP
+    sdk_executables: tuple = ()    # SDK tools that the build must be able to run
+    alpine_groups: tuple = ()      # required package lists in the chip's alpine.sh
     sdk_files: tuple = ()          # what the sdk component must have there
     addon_inputs: dict = field(default_factory=dict)  # add-on: the files of this chip it is built from besides the SDK
     addon_feeds: tuple = ()        # where its add-ons are served, the current directory first
@@ -123,6 +125,7 @@ def shell(chip):
         'elf_machine': chip.facts.elf_machine, 'elf_class': chip.facts.elf_class, 'file': chip.facts.file,
         'qemu': chip.facts.qemu, 'qemu_cpu': chip.qemu_cpu, 'cpu': chip.cpu, 'compiler_check': chip.compiler_check,
         'sdk_output': chip.sdk_output, 'sdk_files': ' '.join(chip.sdk_files),
+        'sdk_executables': ' '.join(chip.sdk_executables),
         'addons_list': chip.addons_list, 'release_depends': chip.release_depends,
         'packages': ' '.join(f'{name}:{payload}' for name, payload in chip.all_packages.items()),
     }

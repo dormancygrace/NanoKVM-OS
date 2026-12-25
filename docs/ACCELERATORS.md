@@ -6,6 +6,9 @@ Both chips have engines beside the CPU: [SG2002](#sg2002) (Cube, Lite, PCIe) and
 
 | Engine | Purpose | Used by NanoKVM OS |
 |---|---|---|
+| VI, MIPI RX | HDMI capture | every picture |
+| VENC, JPEG | H.265, H.264; JPEG encoding and decoding | every viewer; the USB camera's MJPEG |
+| VPSS | scaling, color conversion | sizes below the input's, the watermark, tiled MJPEG |
 | [IVE](#ive) | image comparisons, filters, DMA copies | MJPEG changed-tiles detection |
 | [TPU](#tpu) | neural networks | on-screen text reading, screen-crash classifier |
 | [DWA, RGN](#dwa-and-rgn) | dewarp and rotation; overlays | DWA not used; RGN draws the watermark |
@@ -13,6 +16,7 @@ Both chips have engines beside the CPU: [SG2002](#sg2002) (Cube, Lite, PCIe) and
 | [TRNG](#random-numbers) | random numbers | U-Boot, to seed Linux |
 | [Small core](#small-core) | Opus audio encoding | USB speaker audio |
 | [CryptoDMA](#cryptodma) | AES, SHA-1, SHA-256 | kernel crypto API, WebRTC SRTP and DTLS, OpenSSL |
+| System DMA | memory copies for the slow peripherals | not used: none of them moves enough data |
 
 Performance figures of the SG2002 on this page are for a 1920 × 1080 input at 90 Hz.
 

@@ -690,6 +690,18 @@
       "arch": "aarch64"
     },
     {
+      "name": "Alpine armv7 minirootfs",
+      "lock_entry": "alpine-armv7",
+      "path": "platform/sources.lock",
+      "pattern": "(?m)^alpine-armv7\\s+\\S*/alpine-minirootfs-([0-9.]+)-armv7",
+      "kind": "alpine-rootfs",
+      "pull_request": {
+        "id": "alpine-armv7-minirootfs",
+        "mode": "archive-pin"
+      },
+      "arch": "armv7"
+    },
+    {
       "name": "RustDesk protocol reference",
       "path": "addons/rustdesk/upstream.json",
       "pattern": "\"rustdesk_version\":\\s*\"([0-9.]+)\"",

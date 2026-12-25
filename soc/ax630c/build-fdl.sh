@@ -46,7 +46,8 @@ mkdir -p "$out"; touch "$out/$marker"
 outputs=(fdl1.img fdl2.img eip.bin)
 rm -f "${outputs[@]/#/$out/}" "$out/SHA256SUMS"
 
-source "$here/functions.sh"
+chip=ax630c
+source "$here/../../platform/chip/functions.sh"
 # The agents come from the SDK revision of the first-stage loader.
 read -r _ _ sdk_pin _ <<< "$(lock ax620e-sdk)"
 read -r _ _ fdl_pin _ <<< "$(lock ax620e-fdl)"

@@ -10,6 +10,7 @@ sdk_files = ["sysroot/usr/lib/libclang_rt.builtins.a", "sysroot/usr/include/c++/
 feed = "riscv64"
 addon_feeds = ["addons/riscv64", "addons/v3.24/riscv64"]
 addons_list = "firmware/alpine/etc/apk/repositories.d/nanokvm-addons.list"
+base_depends = "nanokvm-exfatprogs1"
 # Historic C906 packages provide an artificial i2c-tools revision at priority 100: migrate explicit i2c-tools world
 # entries to the Alpine package on upgrade. The screen model comes from the add-on repository, by name only.
 release_depends = "!nanokvm-exfatprogs !nanokvm-openssl !nanokvm-i2c-tools !i2c-tools=4.4-r100 nanokvm-exfatprogs1=${F_nanokvm_exfatprogs1:?} nanokvm-kmod=${F_nanokvm_kmod:?} nanokvm-bootloader>=${V_nanokvm_bootloader:-$pkgver}-r0 nanokvm-musl>=${F_nanokvm_musl:?} nanokvm-tpu>=${V_nanokvm_tpu:-$pkgver}-r0 nanokvm-model-screen"

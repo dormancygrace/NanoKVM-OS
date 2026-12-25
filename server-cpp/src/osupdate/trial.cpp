@@ -29,7 +29,7 @@ constexpr const char *tool = "/usr/sbin/nkos-safe-update";
 // The tool's copy that started the trial also ends it, whichever version the update installed.
 constexpr const char *running_tool = "/run/nkos-safe-update/tool";
 constexpr const char *disabled_path = "/etc/nkos/update-trial.disabled";
-constexpr std::string_view root_devices[] = {"/dev/mmcblk0p2", "/dev/loop0"};  // SG2002, Pro
+constexpr std::string_view root_devices[] = {"/dev/mmcblk0p2", "/dev/loop0", "/dev/root"};  // as nkos-safe-update's ROOTDEV
 constexpr unsigned min_free_percent = 30;  // the tool's preflight: SPARE + 10
 constexpr int tool_lock_fd = 9;
 

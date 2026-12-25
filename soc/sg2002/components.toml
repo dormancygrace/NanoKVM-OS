@@ -113,7 +113,7 @@ for = ["payloads", "packaging"]
 steps = ["bootloaders"]
 needs = ["compiler"]
 files = [
-    "soc/sg2002/uboot", "soc/sg2002/opensbi", "soc/sg2002/fsbl", "soc/sg2002/llvm/base",
+    "platform/uboot", "soc/sg2002/uboot", "soc/sg2002/opensbi", "soc/sg2002/fsbl", "soc/sg2002/llvm/base",
     "soc/sg2002/llvm/uboot.patch", "soc/sg2002/llvm/opensbi.patch", "soc/sg2002/llvm/fsbl.patch",
     "soc/sg2002/llvm/check_uboot.py", "soc/sg2002/scripts/nanokvm-opensbi-manifest.py",
     "soc/sg2002/scripts/nanokvm-fip.py", "soc/sg2002/scripts/gen-oled-boot-logo.py",
@@ -130,7 +130,7 @@ for = ["payloads", "packaging"]
 steps = ["fit"]
 needs = ["compiler", "initramfs", "linux", "bootloaders"]
 files = [
-    "soc/sg2002/boot", "soc/sg2002/boards/*.dts", "soc/sg2002/boards/*.dtsi", "soc/sg2002/llvm/base",
+    "platform/boot", "soc/sg2002/boot", "soc/sg2002/boards/*.dts", "soc/sg2002/boards/*.dtsi", "soc/sg2002/llvm/base",
 ]
 locked = ["linux"]
 env = ["NANOKVM_KERNEL_PROFILE"]
@@ -270,13 +270,14 @@ needs = ["compiler", "sdk", "openssl", "zlib", "server-libs"]
 files = [
     "soc/sg2002/llvm/base", "soc/sg2002/llvm/server-env", "soc/sg2002/cpu-profile.json", "soc/sg2002/server",
     "parts/capture/kvm_vision.h",
-    "parts/aic8800/aic_sdio.hpp", "devices/*/device.yaml", "scripts/device-boards.py",
+    "parts/aic8800/aic_sdio.hpp", "scripts/device-boards.py",
     "server-cpp", ":(exclude)server-cpp/tests",
     ":(exclude)server-cpp/patches", ":(exclude)server-cpp/ipp", ":(exclude)server-cpp/build-ipp.sh",
     ":(exclude)server-cpp/build-libs.sh", ":(exclude)server-cpp/build-libwebsockets.sh",
     ":(exclude)server-cpp/build-transmission.sh", ":(exclude)server-cpp/build-unpack.sh",
     ":(exclude)server-cpp/generate-lws-header-table.sh",
 ]
+where = { "devices/*/device.yaml" = '^soc: +sg2002(?: +#.*)?[ \t]*$' }
 locked = ["linux"]
 env = ["PGO", "SERVER_OPT", "SERVER_LTO", "TORRENT_OPT", "WEBRTC_OPT", "JPEG_OPT"]
 env_files = ["PGO_PROFILE"]

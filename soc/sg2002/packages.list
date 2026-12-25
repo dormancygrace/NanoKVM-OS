@@ -46,10 +46,10 @@ base  link  /etc/rc.conf.d/nanokvm-module-lists/etc-modules-load.d -     /etc/mo
 base  link  /etc/rc.conf.d/nanokvm-module-lists/lib-modules-load.d -     /lib/modules-load.d
 base  link  /etc/rc.conf.d/nanokvm-module-lists/usr-lib-modules-load.d -     /usr/lib/modules-load.d
 base  link  /etc/rc.conf.d/nanokvm-module-lists/run-modules-load.d -     /run/modules-load.d
-base  file  /etc/conf.d/nanokvm-policy                    0644  soc/sg2002/rootfs/etc/conf.d/nanokvm-board-first
-base  file  /etc/conf.d/nanokvm-policy-late               0644  soc/sg2002/rootfs/etc/conf.d/nanokvm-board-first
-base  file  /etc/conf.d/nanokvm-usb                       0644  soc/sg2002/rootfs/etc/conf.d/nanokvm-board-first
-base  file  /etc/conf.d/nanokvm-app                       0644  soc/sg2002/rootfs/etc/conf.d/nanokvm-board-first
+base  file  /etc/conf.d/nanokvm-policy                    0644  firmware/alpine/etc/conf.d/nanokvm-board-first
+base  file  /etc/conf.d/nanokvm-policy-late               0644  firmware/alpine/etc/conf.d/nanokvm-board-first
+base  file  /etc/conf.d/nanokvm-usb                       0644  firmware/alpine/etc/conf.d/nanokvm-board-first
+base  file  /etc/conf.d/nanokvm-app                       0644  firmware/alpine/etc/conf.d/nanokvm-board-first
 base  file  /etc/init.d/nanokvm-board                     0755  firmware/alpine/openrc/nanokvm-board
 base  file  /etc/init.d/nanokvm-storage                   0755  firmware/alpine/openrc/nanokvm-storage
 base  file  /etc/init.d/nanokvm-watchdog                  0755  firmware/alpine/openrc/nanokvm-watchdog
@@ -67,8 +67,8 @@ base  file  /etc/init.d/nanokvm-modules                   0755  soc/sg2002/rootf
 base  file  /etc/modprobe.d/nanokvm-media.conf            0644  soc/sg2002/rootfs/modprobe.d/nanokvm-media.conf
 base  file  /etc/modprobe.d/nanokvm-accelerators.conf     0644  soc/sg2002/rootfs/modprobe.d/nanokvm-accelerators.conf
 base  file  /etc/modprobe.d/nanokvm-wifi.conf             0644  parts/aic8800/nanokvm-wifi.conf
-base  file  /usr/libexec/nanokvm/activate-kernel          0755  soc/sg2002/rootfs/compat/nanokvm-activate-kernel
-base  file  /usr/libexec/nanokvm/firstboot-storage        0755  soc/sg2002/rootfs/compat/nanokvm-firstboot-storage
+base  file  /usr/libexec/nanokvm/activate-kernel          0755  firmware/alpine/compat/nanokvm-activate-kernel
+base  file  /usr/libexec/nanokvm/firstboot-storage        0755  firmware/alpine/compat/nanokvm-firstboot-storage
 base  file  /usr/libexec/nanokvm/hardware                 0755  soc/sg2002/rootfs/compat/hardware
 base  file  /usr/libexec/nanokvm/wifi-driver              0755  parts/aic8800/wifi-driver
 base  file  /usr/libexec/nanokvm/hwcrypto                 0755  soc/sg2002/rootfs/kvmapp/system/init.d/hwcrypto

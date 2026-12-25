@@ -44,7 +44,8 @@ mkdir -p "$out"; touch "$out/$marker"
 outputs=(spl.img ddrinit.img atf.img optee.img)
 rm -f "${outputs[@]/#/$out/}" "$out/SHA256SUMS"
 
-source "$here/functions.sh"
+chip=ax630c
+source "$here/../../platform/chip/functions.sh"
 # OP-TEE writes its build time into the version string.
 export SOURCE_DATE_EPOCH=${uboot_epoch:?}
 fetch ax620e-sdk tf-a optee-os

@@ -32,7 +32,9 @@ start() {
     # receiver must not skip the device identity used by the network. Nor do
     # they stop the board: its consumers start without video then, and only a
     # failed settings recovery above keeps them stopped (docs/BOOT.md).
+    # board-config and hardware are for the receivers of the SG2002 boards.
     for script in board-config identity hardware; do
+        [ "$script" = identity ] || [ -e "$NANOKVM_BOARD_HELPER_DIR/$script" ] || continue
         run_helper "$script" || failed="$failed $script"
     done
     if [ -n "$failed" ]; then

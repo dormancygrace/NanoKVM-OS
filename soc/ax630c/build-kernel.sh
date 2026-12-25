@@ -43,7 +43,8 @@ mkdir -p "$out"; touch "$out/$marker"
 rm -f "$out"/{Image,ax630c-nanokvm-pro-stock.dtb,kernel.release,SHA256SUMS}
 rm -rf "$out/modules"
 
-source "$here/functions.sh"
+chip=ax630c
+source "$here/../../platform/chip/functions.sh"
 fetch linux
 ksrc=$out/linux kout=$out/build
 rm -rf "$ksrc"; mkdir -p "$ksrc"

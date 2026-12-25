@@ -72,6 +72,7 @@ class Chip:
     addon_feeds: tuple = ()        # where its add-ons are served, the current directory first
     addons_list: str = ''          # the file of its image that names the add-on repository
     packages: dict = field(default_factory=dict)  # besides COMMON
+    base_depends: str = ''         # what nanokvm-base requires besides, where the chip has its shared recipe
     release_depends: str = ''      # what nanokvm-release requires besides; ${V_name} is a version (build-alpine-packages.sh)
 
     @property
@@ -126,7 +127,7 @@ def shell(chip):
         'qemu': chip.facts.qemu, 'qemu_cpu': chip.qemu_cpu, 'cpu': chip.cpu, 'compiler_check': chip.compiler_check,
         'sdk_output': chip.sdk_output, 'sdk_files': ' '.join(chip.sdk_files),
         'sdk_executables': ' '.join(chip.sdk_executables),
-        'addons_list': chip.addons_list, 'release_depends': chip.release_depends,
+        'addons_list': chip.addons_list, 'base_depends': chip.base_depends, 'release_depends': chip.release_depends,
         'packages': ' '.join(f'{name}:{payload}' for name, payload in chip.all_packages.items()),
     }
     return ''.join(f'chip_{key}={shlex.quote(str(value))}\n' for key, value in values.items())

@@ -28,7 +28,8 @@ RUN=${NKOS_SU_RUN:-/run/nkos-safe-update}          # tmpfs: this boot only
 LOCK=${NKOS_SU_LOCK:-/kvmapp/.os-update/lock}      # the update lock NanoKVM-Server uses
 TOOL=${NKOS_SU_TOOL:-/usr/sbin/nkos-safe-update}
 WDT=${NKOS_SU_WDT:-/dev/watchdog0}
-ROOTDEV=${NKOS_SU_ROOTDEV:-/dev/mmcblk0p2 /dev/loop0}  # SG2002, Pro
+# SG2002, Pro, and the name of a root that the kernel mounts itself, without an initramfs (RV1106).
+ROOTDEV=${NKOS_SU_ROOTDEV:-/dev/mmcblk0p2 /dev/loop0 /dev/root}
 WATCHDOG=nanokvm-watchdog
 DEFER=${NKOS_SU_DEFER:-/run/nanokvm/defer-kernel-activation}
 DEFERRED=${DEFER%/*}                   # the activators record what they left out here
@@ -199,12 +200,14 @@ restore_modules() {
 }
 
 # Whether the next boot can try the installed kernel once. 0: yes. 1: no, it is installed at once: it has the release
-# of the running one (the boot after that tells them apart by it), or the bootloader on the card is not the packaged
-# one, which knows boot.once. More: that could not be read.
+# of the running one (the boot after that tells them apart by it), or the bootloader on the card may not know boot.once:
+# the packaged one does, and with "boot.once" in the payload every one of this chip. More: that could not be read.
 can_try_kernel() {
 	new=$(cat "$PAYLOAD/kernel.release" 2> /dev/null)
 	[ -n "$new" ] || return 2
-	[ "$new" != "$(uname -r)" ] && [ -e "$BOOTLOADER" ] || return 1
+	[ "$new" != "$(uname -r)" ] || return 1
+	[ ! -e "$PAYLOAD/boot.once" ] || return 0
+	[ -e "$BOOTLOADER" ] || return 1
 	cmp -s "$BOOTLOADER" "$BOOT/fip.bin"
 }
 

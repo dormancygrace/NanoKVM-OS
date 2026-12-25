@@ -4,7 +4,8 @@ set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 out=$(realpath "${1:?server output directory}")
 sdk=$out/sdk
-source "$here/functions.sh"
+chip=ax630c
+source "$here/../../platform/chip/functions.sh"
 mkdir -p "$out/native"
 # The native C runtime submits compiled models directly to /dev/npu.
 . "$here/npu-source.sh"

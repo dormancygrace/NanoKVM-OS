@@ -1,14 +1,14 @@
 #!/bin/bash
-# build-audio.sh OUT: usb-audio-capture in OUT/native.
+# build-audio.sh CHIP OUT: usb-audio-capture in OUT/native.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
-out=$(realpath "${1:?server output directory}")
+chip=$1 out=$(realpath "${2:?server output directory}")
 sdk=$out/sdk
 source "$here/functions.sh"
 mkdir -p "$out/native"
-# The USB audio helper (/kvmapp/system/bin/usb-audio-capture): the SG2002
-# encodes Opus on its small core, the AX630C has none, so the helper is built
-# with NANOKVM_OPUS_CPU against libopus with its NEON code.
+# The USB and HDMI audio helper (/kvmapp/system/bin/usb-audio-capture): the
+# SG2002 encodes Opus on its small core. A chip without one encodes on the CPU:
+# the helper is built with NANOKVM_OPUS_CPU against libopus with its NEON code.
 fetch opus tinyalsa
 opus=$out/opus
 rm -rf "$opus"

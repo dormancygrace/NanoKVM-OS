@@ -1,5 +1,5 @@
 # shellcheck shell=bash
-# Sourced after functions.sh, with the kernel tree in ksrc and its build in kout: kmake, for the kernel and other modules.
+# Sourced after platform/chip/functions.sh, with the kernel tree in ksrc and its build in kout: kmake, for the kernel and other modules.
 export KBUILD_BUILD_USER=nanokvm KBUILD_BUILD_HOST=builder KBUILD_BUILD_VERSION=1 KBUILD_BUILD_TIMESTAMP=$kernel_timestamp
 # Match the SG2002 build. Host Rust and BTF tools would change olddefconfig
 # even though this kernel uses neither Rust nor BTF.

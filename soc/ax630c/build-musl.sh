@@ -4,7 +4,8 @@
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 out=$(realpath "${1:?server output directory}")
-source "$here/functions.sh"
+chip=ax630c
+source "$here/../../platform/chip/functions.sh"
 fetch musl arm-optimized-routines
 src=$out/musl-src
 rm -rf "$src" "$out/musl"

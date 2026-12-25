@@ -36,6 +36,12 @@ for service in nkos-server:nanokvm-app nkos-usb:nanokvm-usb nkos-policy:nanokvm-
     ln -s "/etc/init.d/$new" "$run/started/$new" && rm "$run/started/$old"
     [ ! -d /run/nanokvm-apk ] || echo "$old $new" >> /run/nanokvm-apk/renamed
 done
+# An update on trial holds the watchdog itself. Its tool, still the earlier
+# release's, starts the daemon by its old name when the update is kept, and
+# rc-service looks among the started services first.
+if [ ! -e "$run/started/nkos-watchdog" ] && grep -qs nkos-watchdog /run/nkos-safe-update/tool; then
+    ln -sfn /etc/init.d/nanokvm-watchdog "$run/started/nkos-watchdog"
+fi
 # Services of the SG2002 system that the Pro did not have (after 5.4.0).
 rc-update add nanokvm-rescue default > /dev/null
 rc-update add nanokvm-policy-late default > /dev/null

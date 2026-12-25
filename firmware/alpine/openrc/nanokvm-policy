@@ -2,8 +2,9 @@
 # shellcheck shell=sh disable=SC2034
 description="NanoKVM memory, network and CryptoDMA policy"
 depend() {
-    need nanokvm-storage nanokvm-board
-    after nanokvm-network nanokvm-usb
+    need localmount
+    # A chip adds in conf.d what has to work before (nanokvm-board on the SG2002).
+    after nanokvm-board nanokvm-network nanokvm-usb
     before nanokvm-app
 }
 start() {
@@ -11,13 +12,14 @@ start() {
     local script
     # Before the application: the MSS clamp (it acts on SYN only, so it must
     # precede the first connections), swap for the server's start, and the
-    # CryptoDMA modules the server probes. The cron spool is set up here only
-    # while it does not reach /etc/nkos/cron/crontabs (old jobs to move, or no
-    # spool yet); nanokvm-policy-late keeps that directory's owner and mode
-    # once the server listens.
+    # CryptoDMA modules the server probes (the SG2002 has them). The cron spool
+    # is set up here only while it does not reach /etc/nkos/cron/crontabs (old
+    # jobs to move, or no spool yet); nanokvm-policy-late keeps that
+    # directory's owner and mode once the server listens.
     # Queueing is the kernel's default qdisc (sysctl.d/10-nanokvm-qdisc.conf).
     for script in mss-clamp memory hwcrypto; do
-        /usr/libexec/nanokvm/"$script" start || ewarn "Could not apply $script"
+        [ ! -x "/usr/libexec/nanokvm/$script" ] ||
+            /usr/libexec/nanokvm/"$script" start || ewarn "Could not apply $script"
     done
     [ /var/spool/cron/crontabs -ef /etc/nkos/cron/crontabs ] ||
         /usr/libexec/nanokvm/persistent-cron start || ewarn "Could not apply persistent-cron"

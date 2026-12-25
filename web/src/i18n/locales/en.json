@@ -1979,11 +1979,11 @@
         "title": "Device screen",
         "enabled": "Screen",
         "oled": "The OLED screen on the device.",
-        "lcd": "The LCD on the device. It shows the status and a menu that the knob drives.",
+        "lcd": "The LCD on the device. It shows the status and a menu that the knob and a finger drive.",
         "missing": "This device has no screen.",
         "sleep": "Turn off after",
-        "touch": "Wake by touch",
-        "touchHelp": "A touch switches the screen on again.",
+        "touch": "Touch",
+        "touchHelp": "A touch switches the screen on again and drives its menu: tap, drag and swipe.",
         "knob": "Knob",
         "knobHelp": "Turning or pressing the knob switches the screen on again and drives its menu.",
         "code": "Code for the power buttons",
@@ -1991,6 +1991,55 @@
         "codeIsSet": "A code is set",
         "codeSave": "Save",
         "codeRemove": "Remove the code"
+      },
+      "saver": {
+        "title": "Screensaver",
+        "help": "What the screen shows after a while without the knob or a touch. Using either one brings the usual screen back.",
+        "picture": {
+          "off": "Off",
+          "status": "Main screen",
+          "clock": "Clock",
+          "logo": "Logo",
+          "stars": "Stars",
+          "clock-stars": "Clock and stars"
+        },
+        "delay": "Start the screensaver after",
+        "late": "The screen turns off before the screensaver starts. Choose a shorter time here or a longer one before the screen turns off.",
+        "own": "{{picture}}: settings",
+        "ownHelp": "Every screensaver keeps its own.",
+        "shows": "Show with the time",
+        "show": {
+          "date": "Date",
+          "address": "Address",
+          "viewers": "Viewers",
+          "hdmi": "HDMI",
+          "usb": "USB",
+          "atx": "ATX",
+          "wifi": "Wi-Fi",
+          "bluetooth": "Bluetooth"
+        },
+        "shift": "Move the clock",
+        "shiftHelp": "The clock moves by a pixel now and then, so no part of the screen shows the same thing for hours.",
+        "amount": "Number of stars",
+        "amounts": {
+          "0": "Few",
+          "1": "Usual",
+          "2": "Many"
+        },
+        "speed": "Speed",
+        "speeds": {
+          "0": "Slow",
+          "1": "Usual",
+          "2": "Fast"
+        },
+        "colour": "Colour",
+        "colourStars": "Some of the stars are slightly tinted. Without it they are all white.",
+        "colourLogo": "The logo changes colour when it touches an edge.",
+        "dim": "Dim the screen",
+        "brightness": "Brightness",
+        "brightnessHelp": "Never brighter than the screen’s usual brightness.",
+        "choose": "Choose…",
+        "screenOff": "The screen is turned off, so the screensaver will not show. Turn it on under System > Device."
       },
       "power": {
         "title": "NanoKVM power",

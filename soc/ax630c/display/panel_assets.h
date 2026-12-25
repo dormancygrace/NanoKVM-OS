@@ -25,11 +25,13 @@ struct PanelFont {
 extern const PanelFont panel_font_small, panel_font_text, panel_font_title;
 // 34 pixels semi-bold: digits and ".:%-x" only.
 extern const PanelFont panel_font_value;
+// 76 pixels semi-bold: digits and ":" only, for the screensaver.
+extern const PanelFont panel_font_clock;
 
 // In the order of panel-assets.py.
 enum PanelIcon {
 	ICON_POWER, ICON_RESET, ICON_SWITCH, ICON_NETWORK, ICON_SCREEN, ICON_SYSTEM, ICON_EYE, ICON_BACK,
-	ICON_CHECK, ICON_MOON, ICON_LANGUAGE, ICON_INFO, ICON_KNOB, ICON_LOGO, ICON_COUNT
+	ICON_CHECK, ICON_MOON, ICON_LANGUAGE, ICON_INFO, ICON_KNOB, ICON_LOGO, ICON_SAVER, ICON_COUNT
 };
 enum PanelIconSize { ICON_SMALL, ICON_MEDIUM, ICON_LARGE, ICON_HUGE, ICON_SIZES };
 

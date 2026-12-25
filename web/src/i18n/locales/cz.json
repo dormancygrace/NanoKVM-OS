@@ -1152,11 +1152,11 @@
         "title": "Displej zařízení",
         "enabled": "Displej",
         "oled": "OLED displej na těle zařízení.",
-        "lcd": "LCD displej na těle zařízení. Zobrazuje stav a nabídku, kterou ovládá ovladač.",
+        "lcd": "LCD displej na těle zařízení. Zobrazuje stav a nabídku, kterou ovládá ovladač a dotyk.",
         "missing": "Toto zařízení nemá displej.",
         "sleep": "Vypnout po uplynutí",
-        "touch": "Probudit dotykem",
-        "touchHelp": "Dotyk znovu zapne zhasnutý displej.",
+        "touch": "Dotyk",
+        "touchHelp": "Dotyk znovu zapne zhasnutý displej a ovládá jeho nabídku: klepnutí, tažení a přejetí.",
         "knob": "Ovladač",
         "knobHelp": "Otočení nebo stisk ovladače znovu zapne zhasnutý displej a ovládá jeho nabídku.",
         "code": "Kód pro tlačítka napájení",
@@ -1164,6 +1164,55 @@
         "codeIsSet": "Kód je nastaven",
         "codeSave": "Uložit",
         "codeRemove": "Odebrat kód"
+      },
+      "saver": {
+        "title": "Spořič displeje",
+        "help": "Co displej zobrazí, když se chvíli nepoužije ovladač ani dotyk. Otočení, stisk nebo dotyk vrátí běžnou obrazovku.",
+        "picture": {
+          "off": "Vypnuto",
+          "status": "Hlavní obrazovka",
+          "clock": "Hodiny",
+          "logo": "Logo",
+          "stars": "Hvězdy",
+          "clock-stars": "Hodiny a hvězdy"
+        },
+        "delay": "Spustit spořič po uplynutí",
+        "late": "Displej zhasne dříve, než se spořič spustí. Zvolte zde kratší dobu nebo delší dobu do vypnutí displeje.",
+        "own": "{{picture}}: nastavení",
+        "ownHelp": "Každý spořič má vlastní.",
+        "shows": "Zobrazit spolu s časem",
+        "show": {
+          "date": "Datum",
+          "address": "Adresa",
+          "viewers": "Diváci",
+          "hdmi": "HDMI",
+          "usb": "USB",
+          "atx": "ATX",
+          "wifi": "Wi-Fi",
+          "bluetooth": "Bluetooth"
+        },
+        "shift": "Posouvat hodiny",
+        "shiftHelp": "Hodiny se občas posunou o pixel, aby obraz nestál celé hodiny na jednom místě.",
+        "amount": "Počet hvězd",
+        "amounts": {
+          "0": "Málo",
+          "1": "Obvykle",
+          "2": "Hodně"
+        },
+        "speed": "Rychlost",
+        "speeds": {
+          "0": "Pomalu",
+          "1": "Obvykle",
+          "2": "Rychle"
+        },
+        "colour": "Barva",
+        "colourStars": "Některé hvězdy jsou lehce barevné. Bez toho jsou všechny bílé.",
+        "colourLogo": "Logo změní barvu, když se dotkne okraje.",
+        "dim": "Ztlumit displej",
+        "brightness": "Jas",
+        "brightnessHelp": "Nikdy ne vyšší než běžný jas displeje.",
+        "choose": "Vybrat…",
+        "screenOff": "Displej je vypnutý, spořič se tedy nezobrazí. Zapněte jej v části Systém → Zařízení."
       },
       "power": {
         "title": "Napájení NanoKVM",

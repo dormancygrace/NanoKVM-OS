@@ -62,7 +62,7 @@ jobs:
             changed openssl '^soc/sg2002/crypto/|^platform/(openssl/|hwcrypto[.]h$)|^platform/sources[.]lock$|^tests/test-openssl-source[.]py$'
             changed signing '^firmware/alpine/(packages/(?!nanokvm-(?:rustdesk|zeroclaw|zerotier)/)|release[.]env$)|^platform/chip/packages/|^scripts/(build-alpine-packages|check|check-ec-key|build-offline-repository)[.]sh$|^scripts/(package-versions|offline_delta|chips)[.]py$|^soc/[^/]+/chip[.]toml$|^platform/sources[.]lock$|^tests/test-(ecdsa-packages|offline-delta)[.]py$'
             changed safe_update '^firmware/alpine/safe-update/'
-            changed server '^server-cpp/|^devices/|^scripts/device-boards[.]py$|^soc/[^/]+/server/|^parts/(capture/kvm_vision[.]h|aic8800/aic_sdio[.]hpp)$|^platform/sources[.]lock$'
+            changed server '^server-cpp/|^devices/|^scripts/device-boards[.]py$|^soc/[^/]+/server/|^parts/(capture/kvm_vision[.]h|aic8800/aic_sdio[.]hpp|panel/lcd_saver[.]hpp)$|^platform/sources[.]lock$'
             changed docs '^docs/|^docs-site/|^web/public/nanokvm-os-connection[.]svg$|^\.nvmrc$'
           } | tee -a "$GITHUB_OUTPUT"
 

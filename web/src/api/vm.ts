@@ -251,7 +251,42 @@ export function setManualRegions(
 
 export type LCDInputs = { touch: boolean; knob: boolean };
 // The LCD's switches and whether the code for the power buttons is set.
-export type LCDSettings = LCDInputs & { code: boolean };
+export type LCDSettings = LCDInputs & { code: boolean; saver?: LCDSaver };
+// The settings of one screensaver; the device sends those the picture has.
+// `dim` lowers the backlight to `brightness` per cent, never above the usual
+// brightness; `amount` and `speed` go from 0 to 2.
+export type LCDSaverSettings = Partial<
+  Record<
+    | 'dim'
+    | 'date'
+    | 'address'
+    | 'viewers'
+    | 'hdmi'
+    | 'usb'
+    | 'atx'
+    | 'wifi'
+    | 'bluetooth'
+    | 'shift'
+    | 'colour',
+    boolean
+  > &
+    Record<'brightness' | 'amount' | 'speed', number>
+>;
+export type LCDSaverPicture = 'status' | 'clock' | 'clock-stars' | 'logo' | 'stars';
+// The LCD's screensaver: `delay` is the seconds without the knob or a finger
+// until it starts.
+export type LCDSaver = {
+  picture: 'off' | LCDSaverPicture;
+  delay: number;
+  pictures: Record<LCDSaverPicture, LCDSaverSettings>;
+};
+
+// The settings of `pictures` that are left out stay as they are.
+export function setLCDSaver(
+  saver: Omit<LCDSaver, 'pictures'> & { pictures?: Partial<LCDSaver['pictures']> }
+) {
+  return http.post('/api/vm/lcd/saver', saver);
+}
 
 export function setLCDInput(input: keyof LCDInputs, enabled: boolean) {
   return http.post('/api/vm/lcd/input', { input, enabled });

@@ -16,11 +16,15 @@ void panel_start(bool (*held)(void));
 // decides what a press does.
 void panel_knob(int steps, uint64_t at);
 void panel_button(bool down, uint64_t at);
+// A finger on the panel, in the touch controller's coordinates (172 across,
+// 320 along): down while it rests or moves, then up where it last was. `at`
+// as for the knob: how long a finger rested tells a tap from a touch.
+void panel_touch(bool down, int x, int y, uint64_t at);
 // What is passed between panel_batch(true) and panel_batch(false) reaches
 // the display together, or not at all if the queue has no room for it.
 void panel_batch(bool open);
-// The input was lost: the knob was switched off, went away or dropped
-// events. What was held is let go without acting.
+// The input was lost: the knob or the touchscreen was switched off, went
+// away or dropped events. What was held is let go without acting.
 void panel_cancel(void);
 // The display thread: one frame of the status or the menu. Returns in how
 // many ms the next one is due.

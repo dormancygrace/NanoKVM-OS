@@ -57,7 +57,9 @@ mouse jiggler, with how long it waits after the last input and the days and
 hours it works in. **Power** has the ATX connection to the computer. **System >
 Device** has the device's own screen (an OLED with its layout, or an LCD with
 its touch panel and knob, whichever the device reports), its performance and
-memory, and its own restart and shutdown.
+memory, and its own restart and shutdown. **System > Screensaver**, on a device
+with an LCD, is the gallery of its screensavers, each with settings of its
+own.
 
 An entry is there whenever the device can do it and the account may. One that
 is not set up yet is dimmed and marked "not set up", and its page leads to the

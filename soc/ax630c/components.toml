@@ -208,7 +208,7 @@ run = "bash soc/ax630c/build-display.sh {out}/server"
 needs = ["compiler", "sdk"]
 files = [
     "soc/ax630c/build-display.sh", "scripts/check.sh", "soc/ax630c/display/*.cpp", "soc/ax630c/display/*.h",
-    "parts/kvm_system", "parts/capture", "parts/aic8800/aic_sdio.hpp",
+    "parts/kvm_system", "parts/capture", "parts/aic8800/aic_sdio.hpp", "parts/panel",
 ]
 keep = ["server/kvm_system/kvm_system"]
 for = ["image"]
@@ -252,7 +252,7 @@ needs = ["compiler", "sdk", "openssl", "zlib", "server-libs"]
 files = [
     "platform/chip/build-server.sh", "platform/chip/functions.sh", "scripts/check.sh", "soc/ax630c/server",
     "parts/capture/kvm_vision.h",
-    "parts/aic8800/aic_sdio.hpp", "scripts/device-boards.py",
+    "parts/aic8800/aic_sdio.hpp", "parts/panel", "scripts/device-boards.py",
     "server-cpp", ":(exclude)server-cpp/tests", ":(exclude)server-cpp/patches", ":(exclude)server-cpp/ipp",
     ":(exclude)server-cpp/profile", ":(exclude)server-cpp/build-ipp.sh", ":(exclude)server-cpp/build-libs.sh",
     ":(exclude)server-cpp/build-libwebsockets.sh", ":(exclude)server-cpp/build-transmission.sh",

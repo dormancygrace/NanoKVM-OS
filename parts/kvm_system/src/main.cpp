@@ -158,9 +158,9 @@ void* thread_key_handle(void *)
     return nullptr;
 }
 #else
-// The knob drives the display's menu (panel_ui.cpp) and, as a touch does,
-// wakes the display: the turn or press that wakes it does nothing else. The
-// host receives no events.
+// The knob and a finger on the panel drive the display's menu (panel_ui.cpp)
+// and wake the display: the turn, press or touch that wakes it does nothing
+// else. The host receives no events.
 // REL_X counts of the knob for one detent, as measured on the Desk: the two
 // arrive 20 to 100 ms apart.
 #define KNOB_COUNTS_PER_DETENT 2
@@ -234,6 +234,8 @@ void* thread_key_handle(void *)
 	int knob_counts = 0;
 	uint64_t knob_at = 0;
 	bool button_passed = false;
+	int touch_x = 0, touch_y = 0;
+	bool touching = false, touch_passed = false, touch_changed = false;
 	// What was read and is not passed on yet. The devices are read one after
 	// another, but the menu gets their events in the order they happened.
 	struct Timed {
@@ -247,7 +249,7 @@ void* thread_key_handle(void *)
 	// what the menu was told is held is let go without acting, and nothing
 	// that was read before counts.
 	const auto lost = [&]() {
-		button_passed = false;
+		button_passed = touching = touch_passed = touch_changed = false;
 		knob_counts = 0;
 		pending_count = 0;
 		panel_cancel();
@@ -259,7 +261,7 @@ void* thread_key_handle(void *)
 	};
 	while (kvm_sys_state.key_thread_running) {
 		const bool knob = access("/etc/nkos/lcd_knob_disabled", F_OK) != 0;
-		const bool wanted[] = {knob, knob, access("/etc/nkos/lcd_touch", F_OK) == 0};
+		const bool wanted[] = {knob, knob, access("/etc/nkos/lcd_touch_disabled", F_OK) != 0};
 		const uint64_t now = kvms::ticks_ms();
 		pthread_mutex_lock(&button_lock);
 		for (int i = 0; i < COUNT; ++i) {
@@ -301,8 +303,7 @@ void* thread_key_handle(void *)
 			}
 			if (!(inputs[i].revents & POLLIN)) continue;
 			// A switch can change while poll waits for a sleeping panel.
-			if (i == TOUCH ? access("/etc/nkos/lcd_touch", F_OK) != 0
-			               : access("/etc/nkos/lcd_knob_disabled", F_OK) == 0)
+			if (access(i == TOUCH ? "/etc/nkos/lcd_touch_disabled" : "/etc/nkos/lcd_knob_disabled", F_OK) == 0)
 				continue;
 			struct input_event events[32];
 			const ssize_t bytes = read(inputs[i].fd, events, sizeof(events));
@@ -319,7 +320,9 @@ void* thread_key_handle(void *)
 				// A key's repeats and the ends of reports say nothing here.
 				const bool meant = (i == KNOB && e.type == EV_REL && e.code == REL_X && e.value) ||
 					(i == BUTTON && e.type == EV_KEY && e.code == KEY_ENTER && e.value <= 1) ||
-					(i == TOUCH && e.type == EV_KEY && e.code == BTN_TOUCH && e.value == 1);
+					(i == TOUCH && e.type == EV_KEY && e.code == BTN_TOUCH && e.value <= 1) ||
+					(i == TOUCH && e.type == EV_ABS && (e.code == ABS_X || e.code == ABS_Y)) ||
+					(i == TOUCH && e.type == EV_SYN && e.code == SYN_REPORT);
 				if (dropped || (meant && pending_count == int(sizeof(pending) / sizeof(*pending)))) broken = true;
 				else if (meant) pending[pending_count++] = {0, i, e};
 			}
@@ -365,8 +368,22 @@ void* thread_key_handle(void *)
 				if (button_passed) panel_button(false, at);
 				button_passed = false;
 				used = true;
-			} else {
-				used = true;
+			} else if (e.type == EV_KEY) {
+				// Only a touch that lands on a lit display is the menu's, to its end.
+				touching = e.value;
+				if (touching) touch_passed = awake;
+				touch_changed = true;
+				used = touching;
+			} else if (e.type == EV_ABS) {
+				(e.code == ABS_X ? touch_x : touch_y) = e.value;
+				touch_changed = true;
+			} else if (touch_changed) {
+				touch_changed = false;
+				if (touch_passed) {
+					panel_touch(touching, touch_x, touch_y, at);
+					used = true;
+				}
+				if (!touching) touch_passed = false;
 			}
 			if (used) {
 				oled_auto_sleep_time_update();

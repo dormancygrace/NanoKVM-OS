@@ -866,7 +866,23 @@ The mini-display belongs to the board service `kvm_system`
 (`parts/kvm_system`), built with `NKOS_PANEL_FB`. In place of the 128x64 one-bit pages
 it shows colour pictures of the panel's 320x172 face (`/dev/fb0` is 172x320
 portrait, mounted turned: face pixel (x, y) is framebuffer row 319 - x,
-column y), and writes the framebuffer only where a picture changed. Display
+column y), and writes the framebuffer only where a picture changed: the
+changed rows in one `pwrite`, then `fsync`, which returns when the driver has
+sent them. So that a picture does not tear, the service starts it clear of
+the panel's own pass over its memory. The panel's tearing-effect line (pad
+CDTX_L1P, line 13 of `6000000.gpio`, claimed by no driver) is high between
+two passes and falls as one begins; on a Desk it rises every 16.56 ms and
+stays high 1.01 ms. The service takes the falling edges from the GPIO
+character device and holds a picture back until its first row reaches the
+panel after the pass has gone far enough ahead not to be caught up, and its
+last before the next pass comes round, for a bus between 52 and 80 MHz (a
+whole picture was measured at 12 to 15 ms). While something moves, each
+picture is meant for one pass, the one after the last picture's: the service
+starts to draw as late as that pass allows, while a thread of its own still
+sends the last picture, and draws what moves where it will be when the pass
+shows it. A whole picture keeps up with every pass at 78 MHz
+but not at 52. Without the line, or when it goes
+quiet, pictures go out at once. Display
 off and on switch the backlight. The Pro build has none of the board
 service's I2C, factory reset or Wi-Fi setup code. After boot confirmation,
 `nkos-display` takes over the panel and runs the service.
@@ -884,7 +900,24 @@ The status shows the device's name, its address, the HDMI mode and what is
 connected. The knob drives a menu: a turn selects a line or changes a value,
 a press opens or applies, a hold of the button goes back, and an action that
 cannot be taken back asks for a hold of two seconds on a screen of its own.
-After 30 seconds without the knob the status returns. The sections:
+After 30 seconds without the knob the status returns. What is drawn follows
+what is selected in a short motion (the sections and the highlight of a list
+glide, a screen slides over the one it leaves), so frames follow one another
+closely only while something moves.
+
+A finger does the same: a tap opens what it
+lands on, and a drag moves the sections, a long list or a digit of the code.
+The screens themselves go with the finger. The status and the menu lie one
+above the other: a finger that moves down or up takes one away and brings the
+other, and so does a press of the knob, the menu coming down from above. On
+every screen past the sections a finger that moves to the right takes the
+screen back to the one it came from, which shows underneath; a tap on the
+title does the same. Let go early, the screen returns. The brightness bar
+moves with a finger that lands on it and ends 40 pixels short of the panel's
+ends, because the controller reported fingers only from 17 to 292 of the 320
+along. A line that acts on the computer or the device takes one tap to point
+at it and one to press it, and an action that asks for a hold is confirmed
+with the knob alone. The sections:
 
 - **Power**: the connected computer's power button, a forced power-off and
   reset. A code of four digits opens it, entered with the knob; it is set
@@ -893,10 +926,30 @@ After 30 seconds without the knob the status returns. The sections:
 - **KVM channel**: the channels of an XH-HK4401 switch, when one is set up.
 - **Network**: the addresses, the name, the MAC address and the web
   interface's address as a QR code.
-- **Display**: brightness (`/etc/nkos/lcd_brightness`) and the time until
-  sleep (`/etc/nkos/oled_sleep`, the web interface's setting).
+- **Display**: brightness (`/etc/nkos/lcd_brightness`), the screensaver and
+  the time until sleep (`/etc/nkos/oled_sleep`, the web interface's setting).
 - **System**: version, temperature, uptime, the menu's language (English or
   Russian, `/etc/nkos/lcd_language`) and a restart of the NanoKVM.
+
+The screensaver is off by default. Without the knob or a finger for the time
+set, from 30 seconds to an hour, the status only gets darker, or one of the
+pictures takes its place: a clock, a clock in front of stars, the project's
+mark or a flight through stars. Each picture keeps settings of its own:
+whether the backlight goes down and to which brightness (never above the usual
+one), what the clock shows with the time (date, address, viewers, HDMI, USB,
+ATX, Wi-Fi, Bluetooth), whether it moves by a pixel now and then (off by
+default), how many stars there are, their speed and colour, and the mark's.
+The web interface has all of them, the display's menu the picture, the time
+until it starts and the picture's brightness.
+
+The turn, press or touch that ends the screensaver does nothing else, and the
+menu, with an open power section, is closed when it starts. The time until
+sleep counts from the same moment, so a display that sleeps sooner never shows
+it; the menu and the web interface say so. The settings are in
+`/etc/nkos/lcd_saver`, one a line: `picture clock`, `delay 300` and, for each
+picture, `clock.brightness 30`. What is missing or invalid has its default.
+[lcd_saver.hpp](../../parts/panel/lcd_saver.hpp), which
+the board service and the server share, lists the names and the values.
 
 The menu itself changes only the display's own settings. For the computer's
 buttons and the KVM switch it asks the server over
@@ -905,27 +958,34 @@ buttons and the KVM switch it asks the server over
 server checks the code (`/etc/nkos/lcd_code` holds its Argon2id hash) with
 every press and records the press in the journal.
 
-Under **Settings → Device**, the Pro shows LCD power, sleep time, the code
-for the power buttons and two switches. The layout editor is hidden on Pro.
+Under **Settings → Device**, the Pro shows LCD power, sleep time, the
+code for the power buttons and two switches. The screensavers have a page of
+their own, **System → Screensaver**, with a gallery that draws each one as it
+is set. The layout editor is hidden on Pro.
 The rotary knob is on by default: it wakes the LCD and drives the menu, and
-the turn or press that wakes the LCD does nothing else. The touchscreen is
-off by default. When enabled, the first contact wakes the display. Neither
+the turn or press that wakes the LCD does nothing else. The touchscreen is on
+by default too: a touch wakes the display, and a touch that lands on a lit
+display drives the menu. Each is switched off by a file,
+`/etc/nkos/lcd_knob_disabled` and `/etc/nkos/lcd_touch_disabled`. Neither
 input sends anything to the attached computer or overrides an explicitly
 switched-off display.
 
 The board service reads the knob as `REL_X` and `KEY_ENTER`. It times a
-press by the input device's own timestamps, set to `CLOCK_MONOTONIC`, and
-not by when it reads them. The knob and its button are two devices: what
-is read from them is put in the order it happened before the menu gets it,
-a round at a time, so a press never overtakes the turn before it. A hold
-counts only while the device reports the button down and nothing of it is
-unread or waiting, so a release that arrives late cannot complete a hold.
-An event that is lost, or whose time cannot be told, lets go of what is
-held and nothing read with it counts. For the
+press, and a touch, by the input device's own timestamps, set to
+`CLOCK_MONOTONIC`, and not by when it reads them. The knob, its button and
+the touchscreen are three devices: what is read from them is put in the
+order it happened before the menu gets it, a round at a time, so a press
+never overtakes the turn before it. A hold counts only while the device
+reports the button down and nothing of it is unread or waiting, so a release
+that arrives late cannot complete a hold. An event that is lost, or whose
+time cannot be told, lets go of what is held and nothing read with it
+counts. For the
 Desk Hynitron CST8xxT at I²C7 address 0x15, the driver uses GPIO 79 for
 interrupts and GPIO 78 for reset. Opening the input device activates
-the interrupt and closing it holds the controller in reset. There is
-no touch navigation or controller firmware update.
+the interrupt and closing it holds the controller in reset. The driver
+reports the first contact; the board service reads it (`BTN_TOUCH`,
+`ABS_X`, `ABS_Y`) and takes the controller's coordinates for the
+framebuffer's. There is no controller firmware update.
 
 The developer archive (`dev-archive`) and the headless-Linux console helper
 (its script and the read-only disk `usb-gadget` attaches with USB serial and

@@ -62,6 +62,7 @@ const groupRows: Record<SettingsGroup, readonly string[]> = {
   ],
   system: [
     'system-general',
+    'system-screensaver',
     'system-access',
     'system-date-time',
     'system-upkeep',

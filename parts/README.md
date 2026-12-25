@@ -9,4 +9,5 @@ What devices with different chips share. A directory of [`soc/`](../soc) takes f
 | `edid/` | The monitor profiles: the stock EDID and the scripts that make the others from it. `platform/build-edid.sh` runs them |
 | `kvm_system/` | The board service: the screen, the buttons and the state of the device. A colour panel comes from the chip (`soc/ax630c/display`) |
 | `models/` | What the OCR and Screen Watch models of every chip are made from, and the choice of the reading language (`ocr-script.hpp`) |
+| `panel/` | The screensavers of a colour panel: their settings and the file that holds them, for the server and `kvm_system` |
 | `usb-audio-capture/` | The helper that records and plays sound over USB |

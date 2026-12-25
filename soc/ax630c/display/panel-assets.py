@@ -28,6 +28,7 @@ FONTS = [
     ("text", "Inter-Medium.otf", 13, TEXT),
     ("title", "Inter-SemiBold.otf", 15, TEXT),
     ("value", "Inter-SemiBold.otf", 34, "0123456789.:%-× "),
+    ("clock", "Inter-SemiBold.otf", 76, "0123456789:"),
 ]
 
 ICON_SIZES = (14, 18, 24, 32)
@@ -58,6 +59,10 @@ ICONS = {
     "knob": '<circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="1"/>',
     # The project's mark, from boot-logo.svg, in a 64-unit box.
     "logo": None,
+    "saver": '<path d="M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0'
+             ' 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0'
+             '-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594z"/>'
+             '<path d="M20 2v4"/><path d="M22 4h-4"/><circle cx="4" cy="20" r="2"/>',
 }
 LOGO = ('<svg xmlns="http://www.w3.org/2000/svg" width="{0}" height="{0}" viewBox="0 0 64 64">'
         '<path d="M25 8 5 28 25 48M39 16 59 36 39 56" fill="none" stroke="#fff" stroke-width="10"'

@@ -8,6 +8,7 @@
 #include <condition_variable>
 #include <chrono>
 #include <string>
+#include <thread>
 #include <sys/socket.h>
 #include <sys/sysinfo.h>
 #include <sys/un.h>
@@ -28,19 +29,25 @@ const char sleep_file[] = "/etc/nkos/oled_sleep";
 // (server-cpp/src/system/panel.hpp describes the requests).
 const char server_socket[] = "/run/nanokvm/panel.sock";
 
-// The knob's events, from the input thread to the display thread.
+// The knob's and the finger's events, from the input thread to the display
+// thread.
 struct Event {
-	int steps;   // a turn, or 0 for the button
-	bool down;
+	enum Kind { TURN, BUTTON, TOUCH } kind;
+	int steps;   // TURN
+	bool down;   // BUTTON, TOUCH
+	int x, y;    // TOUCH, on the face
 	uint64_t at;
 };
 std::mutex lock;
 std::condition_variable woken;
 Event events[32];
 int event_count;
-// An event was dropped, or the input thread lost its place: what is queued
-// may lack a release, so none of it is acted on.
+// An event was dropped: what is queued may lack a release, so none of it is
+// acted on.
 bool events_lost;
+// The input thread lost its place and forgot what was held: what is queued
+// came after that.
+bool input_lost;
 // Between panel_batch(true) and (false) events gather here and join the queue
 // together: no frame sees a turn without the press that came with it.
 Event staged[32];
@@ -48,6 +55,11 @@ int staged_count;
 bool staging, staged_lost;
 bool (*button_held)(void);
 bool wake_asked;
+
+// The brightness while none is saved, as the system started with: later the
+// backlight may be the screensaver's, also when this service starts again.
+const char started_file[] = "/run/nanokvm/lcd_brightness";
+int unsaved_brightness = 100;
 
 panel::Menu *menu;
 panel::Canvas canvas;
@@ -77,24 +89,43 @@ int read_number(const char *path, int fallback)
 }
 
 // Settings survive a power cut whole or not at all.
-void save_number(const char *path, int value)
+void save_text(const char *path, const char *text)
 {
 	char temporary[64];
 	snprintf(temporary, sizeof(temporary), "%s.tmp", path);
 	FILE *fp = fopen(temporary, "w");
 	if (!fp) return;
-	const bool written = fprintf(fp, "%d\n", value) > 0;
+	const bool written = fputs(text, fp) >= 0;
 	if (fclose(fp) == 0 && written) rename(temporary, path);
 	else unlink(temporary);
+}
+
+void save_number(const char *path, int value)
+{
+	char line[16];
+	snprintf(line, sizeof(line), "%d\n", value);
+	save_text(path, line);
+}
+
+std::string read_all(const char *path)
+{
+	std::string text;
+	FILE *fp = fopen(path, "r");
+	if (!fp) return text;
+	char part[1024];
+	for (size_t length; text.size() < 8192 && (length = fread(part, 1, sizeof(part), fp)) > 0;) text.append(part, length);
+	fclose(fp);
+	return text;
 }
 
 panel::Settings settings(void)
 {
 	panel::Settings s = {};
-	s.brightness = read_number(brightness_file, panel_brightness_now());
+	s.brightness = read_number(brightness_file, unsaved_brightness);
 	const int sleep = read_number(sleep_file, 0);
 	s.sleep = sleep >= OLED_SLEEP_DELAY_MIN ? sleep : 0;
 	s.language = read_number(language_file, panel::ENGLISH);
+	s.saver = lcd_saver::read_saver(read_all(lcd_saver::saver_file));
 	return s;
 }
 
@@ -106,6 +137,8 @@ void host_brightness(int percent, bool save)
 
 void host_sleep(int seconds) { save_number(sleep_file, seconds); }
 void host_language(int language) { save_number(language_file, language); }
+
+void host_saver(const lcd_saver::Saver &saver) { save_text(lcd_saver::saver_file, lcd_saver::write_saver(saver).c_str()); }
 
 bool host_reboot(void)
 {
@@ -121,7 +154,7 @@ bool host_knob_held(void)
 	// In this order: what the input thread reads after it answered is newer.
 	if (!button_held || !button_held()) return false;
 	std::lock_guard<std::mutex> guard(lock);
-	return !event_count && !events_lost;
+	return !event_count && !events_lost && !input_lost;
 }
 
 int host_qr(const char *text, uint8_t *modules)
@@ -241,6 +274,7 @@ void status(panel::Status *s)
 	s->eth_link = kvm_sys_state.eth_state >= 1;
 	s->wifi_module = kvm_sys_state.wifi_state >= 0;
 	s->wifi_link = kvm_sys_state.wifi_state == 1;
+	s->bluetooth = access("/sys/class/bluetooth/hci0", F_OK) == 0;
 	if (s->eth_link) address(s->eth_ip, sizeof(s->eth_ip), kvm_sys_state.eth_addr);
 	if (s->wifi_link) address(s->wifi_ip, sizeof(s->wifi_ip), kvm_sys_state.wifi_addr);
 	read_line("/sys/class/net/eth0/address", s->mac, sizeof(s->mac));
@@ -262,39 +296,68 @@ void status(panel::Status *s)
 	struct tm local = {};
 	localtime_r(&now, &local);
 	strftime(s->clock, sizeof(s->clock), "%H:%M", &local);
+	s->weekday = local.tm_wday;
+	s->day = local.tm_mday;
+	s->month = local.tm_mon;
 	computer(&s->computer);
+}
+
+// Adds an event to a list as long as the queue; false when it has no room.
+// Of a finger that moves, where it landed and where it is now are kept.
+bool add(Event *list, int *count, const Event &event)
+{
+	const auto moved = [&](int back) {
+		return *count >= back && list[*count - back].kind == Event::TOUCH && list[*count - back].down;
+	};
+	if (event.kind == Event::TOUCH && event.down && moved(1) && moved(2)) list[*count - 1] = event;
+	else if (*count < int(sizeof(events) / sizeof(*events))) list[(*count)++] = event;
+	else return false;
+	return true;
 }
 
 void push(const Event &event)
 {
 	std::lock_guard<std::mutex> guard(lock);
-	const int most = int(sizeof(events) / sizeof(*events));
 	if (staging) {
 		// With its batch, or not at all.
-		if (staged_count < most) staged[staged_count++] = event;
-		else staged_lost = true;
+		if (!add(staged, &staged_count, event)) staged_lost = true;
 		return;
 	}
-	if (event_count < most) events[event_count++] = event;
-	else events_lost = true;
+	if (!add(events, &event_count, event)) events_lost = true;
 	woken.notify_one();
 }
+
+// What panel_frame() last read of the device, and when: frames follow one
+// another closely while something moves.
+panel::Status known_status;
+uint64_t status_at, frame_at;
+bool in_motion; // the last frame asked for the next at once
+bool paced;     // it was drawn for a pass of the panel
 
 } // namespace
 
 void panel_start(bool (*held)(void))
 {
 	button_held = held;
-	static const panel::Host host = {host_brightness, host_sleep, host_language, host_reboot, host_knob_held, host_qr,
-					 host_unlock, host_press, host_channel};
+	unsaved_brightness = read_number(started_file, 0);
+	if (unsaved_brightness < 1) save_number(started_file, unsaved_brightness = panel_brightness_now());
+	static const panel::Host host = {host_brightness, host_sleep, host_language, host_saver, host_reboot, host_knob_held,
+					 host_qr, host_unlock, host_press, host_channel};
 	const panel::Settings saved = settings();
-	if (access(brightness_file, F_OK) == 0) panel_brightness(saved.brightness);
+	panel_brightness(saved.brightness);
 	static panel::Menu the_menu(host, saved);
 	menu = &the_menu;
 }
 
-void panel_knob(int steps, uint64_t at) { push({steps, false, at}); }
-void panel_button(bool down, uint64_t at) { push({0, down, at}); }
+void panel_knob(int steps, uint64_t at) { push({Event::TURN, steps, false, 0, 0, at}); }
+void panel_button(bool down, uint64_t at) { push({Event::BUTTON, 0, down, 0, 0, at}); }
+
+void panel_touch(bool down, int x, int y, uint64_t at)
+{
+	// The controller's coordinates are the framebuffer's: face pixel (x, y)
+	// is its row 319 - x, column y (oled_panel.cpp).
+	push({Event::TOUCH, 0, down, panel::face_width - 1 - y, x, at});
+}
 
 void panel_batch(bool open)
 {
@@ -306,13 +369,8 @@ void panel_batch(bool open)
 		return;
 	}
 	staging = false;
-	const int most = int(sizeof(events) / sizeof(*events));
-	if (staged_lost || event_count + staged_count > most) {
-		events_lost = true;
-	} else {
-		memcpy(events + event_count, staged, sizeof(*staged) * staged_count);
-		event_count += staged_count;
-	}
+	for (int i = 0; i < staged_count && !staged_lost; ++i) staged_lost = !add(events, &event_count, staged[i]);
+	if (staged_lost) events_lost = true;
 	staged_count = 0;
 	woken.notify_one();
 }
@@ -320,9 +378,10 @@ void panel_batch(bool open)
 void panel_cancel(void)
 {
 	std::lock_guard<std::mutex> guard(lock);
-	events_lost = true;
-	// What the batch held came before the loss.
-	staged_count = 0;
+	input_lost = true;
+	// What the queue and the batch held came before the loss.
+	event_count = staged_count = 0;
+	events_lost = staged_lost = false;
 	woken.notify_one();
 }
 
@@ -331,12 +390,18 @@ int panel_frame(void)
 	if (!menu) return 1000;
 	// Before the events are taken: reading the status can take its time (the
 	// server is asked), and what the knob does meanwhile belongs to this frame.
-	menu->settings(settings());
-	panel::Status s;
-	status(&s);
+	const uint64_t now = now_ms();
+	// While something moves it waits: it could cost the motion a frame.
+	const bool moves = in_motion || menu->saver_shown();
+	if (!status_at || computer_stale || now - status_at >= (moves ? 1000 : 250)) {
+		status_at = now;
+		menu->settings(settings());
+		status(&known_status);
+	}
+	const uint64_t pass = panel_aim();
 	Event pending[sizeof(events) / sizeof(*events)];
 	int count;
-	bool lost;
+	bool lost, forgotten;
 	uint64_t taken;
 	{
 		std::lock_guard<std::mutex> guard(lock);
@@ -344,29 +409,45 @@ int panel_frame(void)
 		memcpy(pending, events, sizeof(*events) * count);
 		event_count = 0;
 		lost = events_lost;
-		events_lost = false;
+		forgotten = input_lost;
+		events_lost = input_lost = false;
 		// The frame's time, taken with the events: a hold is measured up to
 		// it, not up to when the frame gets drawn.
 		taken = now_ms();
 	}
+	// A press without its release must not become a hold: the next press
+	// starts afresh.
+	if (forgotten) menu->cancel();
 	if (lost) {
-		// A press without its release must not become a hold: nothing that
-		// was queued counts, and the next press starts afresh.
+		// Nothing that was queued counts. A finger may still be down.
 		count = 0;
-		menu->cancel();
+		menu->cancel(true);
 	}
 	for (int i = 0; i < count; ++i) {
-		if (pending[i].steps) menu->turn(pending[i].steps, pending[i].at);
-		else menu->button(pending[i].down, pending[i].at);
+		const Event &event = pending[i];
+		if (event.kind == Event::TURN) menu->turn(event.steps, event.at);
+		else if (event.kind == Event::BUTTON) menu->button(event.down, event.at);
+		else menu->touch(event.down, event.x, event.y, event.at);
 	}
-	const int next = menu->draw(canvas, s, taken);
+	frame_at = taken;
+	paced = pass != 0;
+	// What moves is drawn where it will be when the panel shows it.
+	const int next = menu->draw(canvas, known_status, taken, paced ? pass : taken * 1000);
 	panel_show(canvas.pixels);
-	return next;
+	in_motion = next == panel::frame_ms;
+	if (!in_motion) return next;
+	// The next one follows at once: panel_aim() finds its time. Without the
+	// panel's passes the pause counts from this frame's start.
+	if (paced) return 0;
+	const uint64_t since = now_ms() - taken;
+	return since < uint64_t(next) ? next - int(since) : 0;
 }
 
 void panel_addresses(const char *eth, const char *wifi)
 {
 	using namespace panel;
+	// In full light, whatever showed before.
+	if (menu) menu->rouse();
 	clear(canvas, 0);
 	const bool both = eth[0] && wifi[0];
 	const Colour label = rgb(0xa5a2a5), white = 0xffff;
@@ -388,9 +469,15 @@ void panel_addresses(const char *eth, const char *wifi)
 
 void panel_wait(int ms)
 {
-	std::unique_lock<std::mutex> guard(lock);
-	woken.wait_for(guard, std::chrono::milliseconds(ms), [] { return event_count > 0 || events_lost || wake_asked; });
-	wake_asked = false;
+	{
+		std::unique_lock<std::mutex> guard(lock);
+		woken.wait_for(guard, std::chrono::milliseconds(ms), [] { return event_count > 0 || events_lost || input_lost || wake_asked; });
+		wake_asked = false;
+	}
+	// A finger reports faster than the panel takes frames.
+	if (paced) return;
+	const uint64_t since = now_ms() - frame_at;
+	if (since < 10) std::this_thread::sleep_for(std::chrono::milliseconds(10 - since));
 }
 
 void panel_wake(void)
@@ -402,8 +489,18 @@ void panel_wake(void)
 
 void panel_asleep(void)
 {
-	std::lock_guard<std::mutex> guard(lock);
-	event_count = 0;
-	events_lost = false;
-	if (menu) menu->reset();
+	bool forgotten;
+	{
+		std::lock_guard<std::mutex> guard(lock);
+		event_count = 0;
+		forgotten = input_lost;
+		events_lost = input_lost = false;
+	}
+	if (!menu) return;
+	if (forgotten) menu->cancel();
+	menu->rouse();
+	menu->reset();
+	// The backlight comes on before the next frame: not over an old picture.
+	panel::clear(canvas, 0);
+	panel_show(canvas.pixels);
 }

@@ -108,7 +108,7 @@ function LCDCode({ initial }: { initial: boolean }) {
 // The device's own screen: an OLED with a layout that can be edited, or (Pro)
 // an LCD with a knob that drives its menu and a touch panel that wakes it.
 // Which one is there is what the device says, not its model.
-export const Oled = () => {
+export const Oled = ({ open }: { open: (page: string) => void }) => {
   const { t } = useTranslation();
   const [isOLEDExist, setIsOLEDExist] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
@@ -221,6 +221,16 @@ export const Oled = () => {
         )}
         {lcd && isOLEDExist && (
           <>
+            {lcd.saver && (
+              <SettingRow
+                label={t('settings.device.saver.title')}
+                description={t(`settings.device.saver.picture.${lcd.saver.picture}`)}
+              >
+                <Button onClick={() => open('system-screensaver')}>
+                  {t('settings.device.saver.choose')}
+                </Button>
+              </SettingRow>
+            )}
             <LCDInput input="touch" initial={lcd.touch} />
             <LCDInput input="knob" initial={lcd.knob} />
             <LCDCode initial={lcd.code} />

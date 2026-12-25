@@ -11,7 +11,7 @@ source "$repo/scripts/check.sh"
 # and without its I2C, button and Wi-Fi setup parts (NKOS_PANEL_FB).
 ks=$repo/parts/kvm_system kb=$out/kvm_system
 rm -rf "$kb" && mkdir -p "$kb"
-inc=(-I"$ks/include" -I"$repo/parts/capture" -I"$repo/parts/aic8800" -I"$here/display")
+inc=(-I"$ks/include" -I"$repo/parts/capture" -I"$repo/parts/aic8800" -I"$repo/parts/panel" -I"$here/display")
 for d in "$ks"/lib/*/; do inc+=(-I"$d"); done
 objs=()
 for s in $(find "$ks" -name '*.c' -o -name '*.cpp' | grep -v /oled_detect.cpp | sort) \

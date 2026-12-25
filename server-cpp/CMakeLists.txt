@@ -31,7 +31,7 @@ set(LWS_ROOT "" CACHE PATH "libwebsockets install prefix")
 set(OPENSSL_ROOT "" CACHE PATH "OpenSSL build or install prefix")
 set(GLAZE_ROOT "" CACHE PATH "glaze source tree")
 set(RYML_HEADER "" CACHE FILEPATH "rapidyaml single header")
-set(PARTS_DIR "" CACHE PATH "parts/ of the repository: kvm_vision.h and aic_sdio.hpp")
+set(PARTS_DIR "" CACHE PATH "parts/ of the repository: kvm_vision.h, aic_sdio.hpp and lcd_saver.hpp")
 set(KVM_LIB_DIR "" CACHE PATH "libkvm.so directory")
 set(TURBOJPEG_ROOT "" CACHE PATH "libjpeg-turbo install (include/turbojpeg.h, lib/libturbojpeg.a)")
 set(SPNG_SRC "" CACHE PATH "libspng source directory (spng.c, spng.h)")
@@ -431,6 +431,7 @@ target_include_directories(NanoKVM-Server PRIVATE
   ${GLAZE_ROOT}/include
   ${PARTS_DIR}/capture
   ${PARTS_DIR}/aic8800
+  ${PARTS_DIR}/panel
   ${TURBOJPEG_ROOT}/include
   ${SPNG_SRC}
   ${ZLIB_ROOT}

@@ -1,0 +1,34 @@
+From: Claude <noreply@anthropic.com>
+Subject: [PATCH] tr-arc4: keep the state out of memory in the loop
+
+The output is uint8_t and may alias the members, so the compiler stored and
+loaded both indices for every byte.
+
+diff --git a/libtransmission/tr-arc4.h b/libtransmission/tr-arc4.h
+index 4f69ca7..f33289f 100644
+--- a/libtransmission/tr-arc4.h
++++ b/libtransmission/tr-arc4.h
+@@ -49,10 +49,21 @@ public:
+ 
+     constexpr void process(uint8_t const* const src, size_t n_bytes, uint8_t* const tgt)
+     {
+-        for (size_t i = 0; i != n_bytes; ++i)
++        // Copies of the indices: `tgt` may alias the members, which would be stored and loaded again for each byte.
++        auto* const s = std::data(s_);
++        auto i = i_;
++        auto j = j_;
++        for (size_t n = 0; n != n_bytes; ++n)
+         {
+-            tgt[i] = src[i] ^ arc4_next();
++            auto const a = s[++i];
++            j += a;
++            auto const b = s[j];
++            s[i] = b;
++            s[j] = a;
++            tgt[n] = src[n] ^ s[static_cast<uint8_t>(a + b)];
+         }
++        i_ = i;
++        j_ = j;
+     }
+ 
+     constexpr void discard(size_t length)

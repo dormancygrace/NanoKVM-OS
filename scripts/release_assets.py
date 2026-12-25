@@ -6,6 +6,9 @@ from pathlib import Path
 import chips
 
 OS_TAG = re.compile(r'v(\d+)\.(\d+)\.(\d+)(-beta(?:\.([1-9]\d*))?)?')
+# 4.x has a branch and a feed of its own. Every later major is released from
+# main and reaches the devices of the one before through stable and beta.
+LEGACY_MAJOR = 4
 STORAGE_PREFIX = 'os-packages-'
 STORAGE_MARKER = re.compile(r'<!-- nanokvm-package-storage: ([^\s]+) -->')
 TECHNICAL = {'APKINDEX.tar.gz', 'Packages.adb', 'packages.json', 'addons.json',
@@ -16,6 +19,12 @@ REQUIRED = TECHNICAL - {'build-manifest.json', 'addons.json'}
 FEEDS = [chip.feed for chip in chips.chips().values() if chip.infix]
 OFFLINE_BUNDLE = re.compile(r'NanoKVM-OS-(' + OS_TAG.pattern + r')(-(?:' + '|'.join(FEEDS) + r'))?-offline\.tar')
 STOCK_INSTALLER = re.compile(r'nanokvm_\d+\.\d+\.\d+\.tar\.gz')
+
+
+def is_current(tag):
+    """Whether a tag belongs to the line of main: any major after 4.x."""
+    match = OS_TAG.fullmatch(tag)
+    return bool(match and int(match[1]) > LEGACY_MAJOR)
 
 
 def newer_public_os(releases, tag, include_beta=False):
@@ -67,8 +76,8 @@ def public_checksum_name(tag):
 
 def pro_installer_name(tag):
     match = OS_TAG.fullmatch(tag)
-    if not match or match[1] != '5':
-        raise ValueError(f'Pro installer requires a 5.x release: {tag}')
+    if not is_current(tag):
+        raise ValueError(f'Pro installer requires a release after 4.x: {tag}')
     number = f'.{match[5]}' if match[5] else ''
     return f'{tag[1:].split("-", 1)[0]}-pro-beta{number}.tar'
 
@@ -99,7 +108,7 @@ def split(directory, version):
             raise ValueError(f'Not a regular release file: {file}')
         if (image_versions(file.name) or STOCK_INSTALLER.fullmatch(file.name)
                 or OFFLINE_BUNDLE.fullmatch(file.name)
-                or (version.startswith('v5.') and file.name in pro_names(version))):
+                or (is_current(version) and file.name in pro_names(version))):
             public.append(file)
         elif file.name in TECHNICAL or file.name.endswith('.apk'):
             packages.append(file)

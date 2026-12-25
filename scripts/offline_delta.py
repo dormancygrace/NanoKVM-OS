@@ -53,7 +53,8 @@ def supported_bases(releases, target, minimum=None):
                        and (m := OS_TAG.fullmatch(r['tag_name'])) and int(m[1]) >= 5
                        and not a.is_beta(r) and a.order(r) < a.order({'tag_name': target})), key=a.order)
     if minimum is None:
-        return [r for r in eligible if OS_TAG.fullmatch(r['tag_name'])[1] == match[1]][-1:]
+        # The first release of a major follows the last one of the major before.
+        return eligible[-1:]
     for i, release in enumerate(eligible):
         if release['tag_name'] == minimum:
             return eligible[i:]

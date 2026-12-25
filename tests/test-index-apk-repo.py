@@ -5,6 +5,7 @@ import io
 import json
 import tarfile
 from pathlib import Path
+import runpy
 import subprocess
 import sys
 import tempfile
@@ -151,6 +152,14 @@ class TrustTests(unittest.TestCase):
 
 
 class ChannelRepositoryTests(unittest.TestCase):
+    def test_next_release_across_majors(self):
+        select = runpy.run_path(str(ROOT / 'scripts/next-release.py'))['next_release']
+        tags = [{'tag_name': t, 'draft': False} for t in ('v4.6.0', 'v5.4.0', 'v6.0.0')]
+        for kind, ref, expected in (('patch', 'main', 'v6.0.1'), ('major', 'main', 'v7.0.0'), ('minor', 'v4', 'v4.7.0')):
+            self.assertEqual(select(tags, kind, ref)['version'], expected)
+        for kind, ref in (('major', 'v4'), ('patch', 'release/5.4')):
+            self.assertRaises(ValueError, select, tags, kind, ref)
+
     def test_bridge_and_isolated_feeds_across_release_history(self):
         import pages_store as store
         with tempfile.TemporaryDirectory() as tmp:
@@ -251,6 +260,13 @@ class ChannelRepositoryTests(unittest.TestCase):
                 add('v5.4.0', alpine_branch='3.25', arch='ax630c')
                 catalog.render(site, published)
                 self.assertFalse((site / 'beta').exists())
+                for tag, feed in (('v6.0.0-beta', 'beta'), ('v6.0.0', 'stable'), ('v29.1.3', 'stable')):
+                    for arch in ('riscv64', 'ax630c'):
+                        add(tag, alpine_branch='3.25', arch=arch)
+                    catalog.render(site, published)
+                    for arch in ('riscv64', 'ax630c'):
+                        repo = site / feed / 'alpine/v3.25' / arch
+                        self.assertEqual(json.loads((repo / 'packages.json').read_text())['release'], tag[1:].replace('-', '_'))
 
 
 if __name__ == '__main__': unittest.main()

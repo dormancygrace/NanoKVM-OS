@@ -1,7 +1,7 @@
 name: Release images
 
-# Build everything a release publishes: the packages, root file system and SD image of the SG2002 devices and, for
-# 5.x, the packages and installers of NanoKVM Pro. The Release workflow signs the result; a dry run, and a pull request that changes the
+# Build everything a release publishes: the packages, root file system and SD image of the SG2002 devices and, from
+# 5.x on, the packages and installers of NanoKVM Pro. The Release workflow signs the result; a dry run, and a pull request that changes the
 # release process (release-build.yml), assemble it with local test keys and keep the assets as an artifact.
 # These jobs have no secrets.
 on:
@@ -20,7 +20,7 @@ on:
         type: boolean
         default: false
       pro:
-        description: build the packages of NanoKVM Pro in a 5.x release
+        description: build the packages of NanoKVM Pro in a release after 4.x
         type: boolean
         default: true
       pro_installer:
@@ -69,7 +69,7 @@ jobs:
       version: ${{ steps.version.outputs.version }}
       apk_version: ${{ steps.version.outputs.apk_version }}
       image: ${{ steps.version.outputs.image }}
-      pro: ${{ inputs.pro && startsWith(steps.version.outputs.version, 'v5.') }}
+      pro: ${{ inputs.pro && steps.version.outputs.version != '' && !startsWith(steps.version.outputs.version, 'v4.') }}
       pro_installer: ${{ env.BUILD_PRO_INSTALLER }}
       draft: ${{ steps.version.outputs.draft }}
       publish: ${{ steps.version.outputs.publish }}
@@ -87,8 +87,8 @@ jobs:
           STOCK_INSTALLER: ${{ inputs.stock_installer }}
         run: |
           if [ "$BUILD_PRO_INSTALLER" = true ]; then
-            [[ "$PACKAGES_ONLY" != true && ( "$GITHUB_REF" == refs/heads/main || "$GITHUB_REF" == refs/heads/release/5.* ) ]] || {
-              echo 'The Pro installer requires a 5.x GitHub Release' >&2
+            [[ "$PACKAGES_ONLY" != true && "$GITHUB_REF" != refs/heads/v4 && "$GITHUB_REF" != refs/heads/release/4.* ]] || {
+              echo 'The Pro installer requires a GitHub Release after 4.x' >&2
               exit 1
             }
           fi
@@ -136,7 +136,7 @@ jobs:
                 python3 scripts/next-release.py --pages --baseline "$NANOKVM_VERSION" --channel "${CHANNEL:-stable}" --kind "$KIND" --ref "$REF" "${args[@]}" > "$RUNNER_TEMP/next"
               cat "$RUNNER_TEMP/next" >> "$GITHUB_OUTPUT"
               echo "image=$IMAGE" >> "$GITHUB_OUTPUT"
-              [ "$KIND" = minor ] && echo draft=true >> "$GITHUB_OUTPUT" || echo draft=false >> "$GITHUB_OUTPUT"
+              [ "$KIND" != patch ] && echo draft=true >> "$GITHUB_OUTPUT" || echo draft=false >> "$GITHUB_OUTPUT"
               [ "$DRY_RUN" = true ] && echo publish=false >> "$GITHUB_OUTPUT" || echo publish=true >> "$GITHUB_OUTPUT"
               cat "$RUNNER_TEMP/next" ;;
             push)
@@ -149,8 +149,8 @@ jobs:
               case "$GITHUB_REF_NAME" in
                 v4.*-beta*) echo 'v4 publishes stable updates to the legacy channel only' >&2; exit 1 ;;
                 v4.*) branch=v4 ;;
-                v5.*) branch=main ;;
-                *) echo "Expected a 4.x or 5.x OS tag" >&2; exit 1 ;;
+                v[5-9].*|v[1-9][0-9]*.*) branch=main ;;
+                *) echo "Expected an OS tag of 4.x or later" >&2; exit 1 ;;
               esac
               git merge-base --is-ancestor HEAD "refs/remotes/origin/$branch" || {
                 echo "Tag $GITHUB_REF_NAME must point to a commit on $branch" >&2

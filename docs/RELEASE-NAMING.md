@@ -15,10 +15,10 @@ uses it for the filename and original-installation metadata.
 | [Pro factory installer](../soc/ax630c/slot-b.md) | `5.4.0-pro-beta.tar` | `5.4.0-pro-beta.2.tar` (for `v5.4.0-beta.2`) |
 | [Pro stock migration package](../soc/ax630c/migration.md) | `nanokvm_pro_5.4.0.tar.gz` | `nanokvm_pro_5.4.0-beta.2.tar.gz` |
 
-One release has one version for all devices. Every 5.x release, `packages_only` included, also publishes the
+One release has one version for all devices. Every release after 4.x, `packages_only` included, also publishes the
 [packages of the Pro](../soc/ax630c/update.md), in `alpine/v3.25/ax630c`.
 
-To include the installers of the Pro in a 5.x GitHub Release, select `pro_installer` in the Release workflow.
+To include the installers of the Pro in a GitHub Release after 4.x, select `pro_installer` in the Release workflow.
 This option is independent of the SG2002 image and stock installer. Leave
 `packages_only` off. For example, when the next stable minor version on
 `main` is v5.4.0, select `stable` and `minor`. Use `dry_run` to inspect
@@ -42,7 +42,8 @@ full tag so you can keep several release manifests in one directory. Historical 
 Public stable releases with offline-update support include `NanoKVM-OS-<tag>-offline.tar`.
 It carries changed NanoKVM components and required dependencies for the signed
 range `minimum-version <= installed nanokvm-release < target`. By default the
-minimum is the previous public stable release on the same major. To support a
+minimum is the previous public stable release, also when it has an earlier
+major: the first 6.x release updates the last 5.x one. To support a
 wider range, add an entry such as `"v6.0.0": "v5.3.0"` to
 `firmware/alpine/offline-minimums.json` before building the target. The minimum
 must be a published stable release from 5.x or later. With no eligible baseline
@@ -71,7 +72,7 @@ qualifier, not an independent release version.
 A patch such as `v4.0.1` may publish only packages.
 Select **packages_only** in the Release workflow for an OTA patch without a
 GitHub Release, SD image or stock installer. The signed package snapshot is published through Pages; a Git tag reserves the version.
-Pages keeps the latest stable snapshot per OS major and Alpine branch, including these patches.
+Pages keeps the latest stable snapshot of 4.x and of the later majors per Alpine branch, including these patches.
 Devices discover them through the signed APK indexes. The source commit, source request link and checksums are available under
 updates/vX.Y.Z/ on Pages. Subsequent version selection includes Pages updates
 and reserved tags.

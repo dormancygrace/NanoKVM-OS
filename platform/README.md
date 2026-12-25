@@ -41,14 +41,16 @@ The platform archives in `sources.lock` are checked when downloaded. The LLVM bo
 ## Release and installation versions
 
 Use the Release workflow on `v4` for Go-based 4.x releases and on `main` for
-5.x. Both branches support patch and minor releases. The first release on
-the 5.x line is 5.0.0 (or 5.0.0-beta on the beta channel). For a tag build,
+every later major. Both branches support patch and minor releases, which follow
+the newest release of the branch. The `major` kind, only on `main`, starts the
+next X.0.0 (or X.0.0-beta on the beta channel). A major can also be skipped with
+a tag. For a tag build,
 set the matching version in `firmware/alpine/release.env` and tag a commit on
 the corresponding branch. Keep the release workflow and version selector in
 sync when backporting release tooling to `v4`.
 
-Stable and beta are shared across majors. Once stable offers 5.x, publishing
-publish subsequent 4.x fixes as regular GitHub releases. A Pages-only update
+Stable and beta are shared across majors. Once stable offers a new major,
+publish subsequent fixes of the earlier one as regular GitHub releases. A Pages-only update
 below the public channel head is rejected before the build. Older maintenance
 releases also keep the newer public stable OS release marked Latest on GitHub.
 

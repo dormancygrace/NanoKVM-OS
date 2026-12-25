@@ -11,7 +11,7 @@ import tempfile
 
 import addon_packages
 import pages_store as store
-from release_assets import TECHNICAL, STORAGE_PREFIX
+from release_assets import LEGACY_MAJOR, TECHNICAL, STORAGE_PREFIX
 
 
 def plan(releases):
@@ -58,7 +58,7 @@ def main():
         # Require all legacy snapshots that migration promises to preserve.
         required = {}
         for r in releases:
-            if (not r['draft'] and (m := store.a.VERSION.fullmatch(r['tag_name'])) and m[1] in ('4', '5') and
+            if (not r['draft'] and (m := store.a.VERSION.fullmatch(r['tag_name'])) and int(m[1]) >= LEGACY_MAJOR and
                     any(x['name'] in {store.source_name(r['tag_name']), store.a.public_checksum_name(r['tag_name'])} for x in r['assets'])):
                 key = store.identity('os', r['tag_name'])
                 if key not in s.snapshots:

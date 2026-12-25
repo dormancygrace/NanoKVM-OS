@@ -24,7 +24,7 @@ import uuid
 
 import addon_packages
 import chips
-from release_assets import REQUIRED, TECHNICAL
+from release_assets import LEGACY_MAJOR, REQUIRED, TECHNICAL, is_current
 
 _spec = importlib.util.spec_from_file_location('assembler', Path(__file__).with_name('assemble-apk-repo.py'))
 a = importlib.util.module_from_spec(_spec)
@@ -39,7 +39,7 @@ LEGACY_ALPINE = '3.24'
 # Where the add-ons of a chip are served. The later entries are copies for
 # installed versions that read an older address, whatever their Alpine branch.
 ADDON_FEEDS = {chip.feed: chip.addon_feeds for chip in chips.chips().values()}
-# The original stable URL stops at the bridge. Only its updater can opt in to v5.
+# The original stable URL stops at the bridge. Only its updater can opt in to v5 and later.
 OS_FEEDS = ('', 'legacy', 'stable', 'beta')
 SAFE = re.compile(r'[A-Za-z0-9][A-Za-z0-9+_.-]*')
 
@@ -92,11 +92,11 @@ def feed_releases(published, feed):
                 and a.order(r) <= a.order({'tag_name': BRIDGE})]
     if feed == 'beta':
         # Never mirror Stable. Drop the prerelease once its final version ships.
-        current = next((r for r in releases if r['tag_name'].startswith('v5.')), None)
+        current = next((r for r in releases if is_current(r['tag_name'])), None)
         return [current] if current and a.is_beta(current) else []
-    major = 'v4.' if feed == 'legacy' else 'v5.'
-    return [r for r in releases if r['tag_name'].startswith(major)
-            and not a.is_beta(r)]
+    if feed == 'legacy':
+        return [r for r in releases if r['tag_name'].startswith('v4.') and not a.is_beta(r)]
+    return [r for r in releases if is_current(r['tag_name']) and not a.is_beta(r)]
 
 
 def release_branch(metadata):
@@ -107,7 +107,7 @@ def release_branch(metadata):
 
 
 def retained(snapshots, published):
-    """Keep stable heads per major and Alpine branch, the bridge and current add-ons."""
+    """Keep the stable heads of 4.x and of the later line per Alpine branch, the bridge and current add-ons."""
     groups, result = {}, {}
     # Companion builds can arrive later. Only a snapshot for the same
     # architecture can supersede its beta and the APKs needed for the next delta.
@@ -123,9 +123,10 @@ def retained(snapshots, published):
         else:
             tag = item['tag']
             m = a.VERSION.fullmatch(tag)
-            if tag not in published or m[1] not in ('4', '5') or m[4]:
+            if tag not in published or int(m[1]) < LEGACY_MAJOR or m[4]:
                 continue
-            group = (arch_of(item), m[1], release_branch(item))
+            # Stable serves one head per Alpine branch, whatever its major.
+            group = (arch_of(item), is_current(tag), release_branch(item))
             if tag == BRIDGE:
                 result[identity('os', tag, arch_of(item))] = item
         if group not in groups or version(item) > version(groups[group]):
@@ -207,8 +208,8 @@ class Store:
         commit_sha(commit)
         item = {'kind': kind, 'tag': tag, 'files': files, 'commit': commit}
         if arch != 'riscv64':
-            if kind == 'os' and (not tag.startswith('v5.') or alpine_branch != '3.25'):
-                raise ValueError('Pro requires a 5.x release on Alpine 3.25')
+            if kind == 'os' and (not is_current(tag) or alpine_branch != '3.25'):
+                raise ValueError('Pro requires a release after 4.x on Alpine 3.25')
             item['arch'] = arch
         if alpine_branch != LEGACY_ALPINE:
             item['alpine_branch'] = alpine_branch
@@ -351,7 +352,7 @@ class Store:
             return a.checked(release, name, sums[tag])
 
         for r in releases:
-            if (match := a.VERSION.fullmatch(r['tag_name'])) and match[1] in ('4', '5'):
+            if (match := a.VERSION.fullmatch(r['tag_name'])) and int(match[1]) >= LEGACY_MAJOR:
                 branch = LEGACY_ALPINE
                 if 'packages.json' in {x['name'] for x in r['assets']}:
                     branch = release_branch(json.loads(old_file(r, 'packages.json')))

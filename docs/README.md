@@ -6,6 +6,7 @@ The installation guides cover NanoKVM Lite, Cube and PCIe (SG2002). [NanoKVM Pro
 
 - [Installing NanoKVM OS](INSTALL.md): SD image, card layout, write policy
 - [Migrating stock Sipeed firmware](STOCK-INSTALL.md): replace the stock system on the same card
+- [How the stock migration works](STOCK-INSTALL-DETAILS.md): requirements, recovery with a card reader, build
 - [Package updates](UPDATES.md): system and application updates
 - [Software packages](SOFTWARE-PACKAGE-UPDATES.md): package indexes and packages released on their own
 - [Settings backup, migration and factory reset](SETTINGS-RECOVERY.md)

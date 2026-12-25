@@ -1,235 +1,114 @@
 # Migrating stock Sipeed firmware to NanoKVM OS
 
-> **NanoKVM Pro owners** — This guide applies only to Lite, Cube and PCIe (SG2002). Do not use these files on a Pro. See the [Pro migration guide](../soc/ax630c/migration.md).
+Replaces the stock system with NanoKVM OS. The card stays in the device.
+For Lite, Cube and PCIe (SG2002). A NanoKVM Pro has its
+[own guide](../soc/ax630c/migration.md).
 
 > [!WARNING]
-> **Migration packages from 4.3.0 onward erase all files in `/data`**, including
-> disk images. Copy your files off the card before uploading the package or
-> running the SSH installer with `--yes`. The stock updater runs the installer
-> without a separate prompt to erase `/data`. After 5.4.0, the
-> [manual migration](#manual-migration) over SSH can keep them.
+> **The standard migration erases all files in `/data`**, including disk images.
+> This applies to every package from 4.3.0 onward. The stock web page does not
+> ask before it starts.
+>
+> To keep `/data`, use the [manual migration](#manual-migration). It needs a
+> release after 5.4.0.
 
-An offline package for the stock updater, or
-an installer script run over SSH, replaces stock Sipeed firmware with NanoKVM OS
-on the same card. Releases with a full SD image include the migration package.
-For a clean installation, use the [full SD image](INSTALL.md).
+## Which file does what
 
-Both methods install the same `nanokvm_X.Y.Z.tar.gz` release asset. This is a
-stock **offline application update package**, not an APK. It replaces the stock
-operating system and applications with NanoKVM OS. Existing NanoKVM OS devices
-must use [package updates](UPDATES.md). The stock updater accepts only numeric
-`X.Y.Z` filenames. A beta release therefore uses the same numeric wrapper name
-(e.g. `nanokvm_3.7.0.tar.gz` inside release `v3.7.0-beta.2`); the checked
-`migration/target-version` and installed OS retain the complete beta version.
+| File in a release | Use it for | What it erases |
+| --- | --- | --- |
+| `nanokvm_X.Y.Z.tar.gz` | Migration from stock firmware | The stock system and **`/data`** |
+| `NanoKVM-OS-vX.Y.Z-offline.tar` | [Update](UPDATES.md) of a device that already runs NanoKVM OS | Nothing: partitions and `/data` stay |
+| `SD-NanoKVM-OS-vX.Y.Z.img.zip` | [New installation](INSTALL.md) with a card reader | The whole card |
 
-## Requirements and retained settings
+## What is kept and what is lost
 
-The migration supports SG2002 NanoKVM Cube/Full, Lite and PCIe with
-an MBR card, FAT partition 1, the running stock ext4 root on partition 2, and an
-existing exFAT partition 3 mounted at `/data`. It refuses other
-layouts, a fourth partition, an unexpected boot device, an existing `dbg.sd`,
-insufficient space, or a mounted USB virtual disk/image. Stock shares
-partition 3 itself as a USB disk by default and can mount `/data` read-only
-while it is exported, including read-only shares created from the stock UI.
-The installer detaches that disk, unmounts
-`/data` and mounts it writable with a fresh view of the filesystem before
-staging files. It refuses when the USB host keeps the disk locked (eject the
-NanoKVM disk on the host and try again), `/data` is busy or cannot be mounted
-writable, or it is read-only without a raw USB disk explaining that
-state. If unmounting fails because `/data` is busy, the USB disk has already
-been detached: close files there, then reboot stock before retrying. No
-filesystem repair or formatting is attempted during this step.
-Detach any other virtual media in the stock UI first; the installer does not
-disconnect USB networking for you. `--check` leaves mounts and USB media unchanged.
+| Kept | Lost |
+| --- | --- |
+| Wi-Fi, IP address, DNS, MAC address and host name | All files in `/data`, unless you keep them with the manual migration |
+| Root password, SSH keys, SSH on or off | Changes to `sshd_config`, such as another port |
+| USB settings | Web users and web interface settings |
+| Tailscale login | Installed programs and other files of the stock system |
 
-**Migration package version matters.** The v4.2.0 migration package kept partition
-3 in place and used the remaining space in the old stock root for the new
-F2FS root. For example, a stock root of 7792 MiB starting on a 4 MiB boundary
-produces a 7728 MiB root.
-Updating the installed system to 4.2.1 with APK keeps this layout.
+The new web login is **admin / admin**. It asks for a new password, which also
+becomes root's password for SSH.
 
-**The standard migration erases the files on partition 3 (`/data`).** The installer stages its
-payload there; once the new system boots, partition 3 is recreated right after
-the new 768 MiB root over the rest of the card, to its last 4 MiB boundary, and formatted, so the card has
-the partition sizes of a full SD image. Copy wanted files off first. Wi-Fi credentials,
-boot network configuration, hostname, the root password, SSH host keys and
-`root/.ssh/authorized_keys` are carried over. The existing SSH enabled/disabled
-choice is retained. Stock web users, application settings and installed tools
-are not migrated. The new web login is **admin / admin** and requires a password
-change; that change also updates the root password used by SSH.
+## Before you start
 
-**Tailscale is carried over.** The node's state
-(`/var/lib/tailscale/tailscaled.state`: its keys, login and preferences) moves
-to the new system. If the node is connected to its tailnet when the migration
-starts, NanoKVM OS installs Tailscale from the Alpine repository on its first
-boot and starts it, retrying until the network and the repository answer. The
-device then rejoins its tailnet as the same node, with the same address and
-without a new login, as long as its node key has not expired. If the node is not
-connected, only the state moves: installing and starting Tailscale on its page
-later brings the same node back. If present, `tailscaled.state` must be a
-regular file of at most 1 MiB. The installer checks this before detaching the
-USB disk. Other files in `/var/lib/tailscale` are not copied.
+- Copy the files you need from `/data` to another drive.
+- Update the stock application to 2.5.1 or newer.
+- Detach disk images in the stock web interface.
+- If the computer shows the NanoKVM as a USB disk, eject it there.
+- Make sure the power stays on.
+- There is no way back to stock without a card reader.
 
-**Custom SSH server policy is not migrated.** Neither `/boot/sshd_config` nor
-changes to `/etc/ssh/sshd_config` are copied. SSH uses the new image's
-configuration, so a custom port or keys-only restriction must be reapplied.
-Save those options off the card before migrating and adapt them to NanoKVM OS.
-Do not copy the old file wholesale: it can remove Alpine's configuration
-includes and root-login policy, or reference an unavailable SFTP server.
+The installer checks the device first. If something does not fit, it stops and
+stock keeps working.
 
-USB gadget and networking settings (including RNDIS/NCM, DHCP/prefix, HID and
-USB identity/storage choices), the Ethernet MAC override, Ethernet disabled
-state and static DNS configuration are retained. Without an override the
-installer records the Ethernet MAC address the device runs with as
-`/boot/eth.mac`, so DHCP reservations keep working; delete the file to get the
-address NanoKVM OS derives from the chip (`02:` and 40 bits of its UID hash).
-A stock device with no USB
-flags keeps its stock composition (HID only); the fresh-image defaults, including
-an enabled virtual disk, are not added.
+## In the stock web interface
 
-The preflight calculates the actual space requirement: the complete payload,
-saved stock boot image and 8 MiB of headroom on `/data`, the recovery FIT plus 1 MiB free on the old boot volume,
-and at least 128 MiB of root filesystem headroom. The stock updater also needs
-its own download/extraction space on the old root. For a card without a usable
-partition 3, install the full SD image instead.
+1. Download `nanokvm_X.Y.Z.tar.gz` from a
+   [release](https://github.com/dormancygrace/NanoKVM-OS/releases) that has it.
+   Do not rename it.
+2. Compare its checksum with `SHA256SUMS.<tag>` from the same release.
+3. Open the offline update in the stock web interface and upload the file.
+   **The migration starts, and `/data` will be erased.**
+4. Wait. The device restarts more than once.
+5. Open `https://DEVICE-IP/` and sign in.
 
-If the preflight reports that partition 3 is not mounted as exFAT at
-`/data`, check the mount first. If a USB host installed Ventoy on the
-exported virtual disk, partition 3 may contain a nested partition table.
-If exFAT is intact, mount it at `/data` and retry. If it was replaced,
-back up any files you want to keep, eject the virtual disk on the USB host
-and detach it in the stock UI. Unmount any filesystems on partition 3 before
-restoring a single exFAT filesystem on **partition 3 only**. Mount it at
-`/data` on stock and retry.
+If stock is still there, the reason is in
+`/var/log/nanokvm-stock-install.log`.
 
-## Recovery progress
+## Over SSH
 
-While stock prepares the migration, before its restart, the OLED (Cube/Full
-and PCIe) shows "Preparing", then "Restarting". Stock's own screen program is
-paused meanwhile. If preparation stops, the stock services restart (the web UI
-reconnects) so that their screen is drawn again in full.
+1. Enable SSH in the stock settings and sign in as root.
+2. Download the script. Replace `vX.Y.Z` with the release you want:
 
-During the recovery boot there is no network, web UI or SSH. On a board with
-an OLED the screen shows the step:
-- checking the files;
-- steps 1 to 3 (boot partition, system files, partitions);
-- "Installed" before the restart;
-- "Back to stock" when the migration stopped before formatting and stock was
-  restored;
-- "Power cycle resumes" or "Use a card reader" when it stopped later.
+   ```sh
+   TAG=vX.Y.Z
+   curl --fail --location --proto '=https' --proto-redir '=https' \
+     "https://raw.githubusercontent.com/dormancygrace/NanoKVM-OS/${TAG}/scripts/install-stock.py" \
+     -o /tmp/nanokvm-install.py
+   ```
 
-The LEDs show nothing. Diagnostic output is on the UART console; the last step
-or error is also saved in partition 3 as `.nanokvm-stock-install/status`.
-Board selection can require another reboot.
+3. Check the device. This changes nothing:
 
-Allow the migration to finish with power connected. If the device remains
-unreachable after a generous wait, power it off and use the
-[card-reader procedure](#recover-with-a-card-reader), even without UART. The
-saved state on the card determines whether to restore stock or resume migration;
-you do not need to identify the interrupted stage before powering off. A power
-cut is normally recoverable, subject to the
-[storage failure limits](#card-transition-and-interruption-behavior) below.
+   ```sh
+   python3 /tmp/nanokvm-install.py --version "$TAG" --check
+   ```
 
-Elapsed time or an unchanged display alone does not show that rollback to stock
-is possible; the saved state on the card decides.
+4. Start the migration. **This erases `/data`**:
 
-## Offline package
+   ```sh
+   python3 /tmp/nanokvm-install.py --version "$TAG" --yes
+   ```
 
-Use a release that includes the migration package:
-
-1. Download `nanokvm_X.Y.Z.tar.gz` and `SHA256SUMS.<tag>` from that NanoKVM OS
-   release. Older releases use `SHA256SUMS`. Verify the package against the
-   published checksum and keep the package's original filename.
-2. Copy any files you want to keep from `/data` to another drive.
-3. In stock Sipeed **2.5.1 or newer**, open the offline application update,
-   upload the package, and start the update. This authorizes installation and
-   the required reboots.
-4. Wait for NanoKVM OS to start and finish board selection. Open
-   `https://DEVICE-IP/`, sign in, and change the initial web password.
-
-Stock 2.5.1 and newer start the package's `system/init.d/S95nanokvm` after the
-update. Older stock restarts its own `/etc/init.d/S95nanokvm` copy instead; the
-package then puts the stock application back a few seconds later and the
-migration does not start. The same happens if the device restarts before the
-handover. Update the stock application first. The SSH installer
-also refuses stock older than 2.5.1.
-
-The package restores the stock updater's own `/root/old` application before
-preflight. If preflight refuses the migration, the stock UI remains available.
-Read `/var/log/nanokvm-stock-install.log` over SSH for the reason. The offline
-controller removes its temporary package when it finishes, including after a
-refused preflight. Handoff names include the kernel boot ID. Under its package
-lock, a later run removes handoffs from previous boots after an interrupted
-installation; current-boot handoffs are retained because another controller may
-still use them. Unclassified handoffs or an unavailable kernel boot ID do not
-trigger automatic deletion. Uploading again restores the stock UI before checking for an
-active installer or replacing a stale package. An existing transaction in
-`/data/.nanokvm-stock-install` is kept for inspection and never silently replaced;
-do not remove it after recovery has started formatting.
-
-The package shape follows the stock
-[offline updater](https://github.com/sipeed/NanoKVM/blob/509a22f6bd94af85bca264d37f2fab70763b60e3/server/service/application/update_offline.go)
-and [archive validator](https://github.com/sipeed/NanoKVM/blob/509a22f6bd94af85bca264d37f2fab70763b60e3/server/service/application/archive.go).
-
-## GitHub script over SSH
-
-Enable SSH in stock settings and connect as root. The stock image needs
-Python 3.8 or newer. Set `TAG` to an actual release that contains the migration
-package; `vX.Y.Z` below is a placeholder. Download the script from the same tag:
-
-```sh
-TAG=vX.Y.Z
-curl --fail --location --proto '=https' --proto-redir '=https' \
-  "https://raw.githubusercontent.com/dormancygrace/NanoKVM-OS/${TAG}/scripts/install-stock.py" \
-  -o /tmp/nanokvm-install.py
-python3 /tmp/nanokvm-install.py --version "$TAG" --check
-```
-
-If a saved script reports HTTP 404 while fetching `SHA256SUMS`, download the
-script from the target release tag as shown above and repeat the check. New
-releases use `SHA256SUMS.<tag>`.
-
-After the compatibility check succeeds, start the standard migration. It
-**erases `/data`**:
-
-```sh
-python3 /tmp/nanokvm-install.py --version "$TAG" --yes
-```
-
-Use `--check` to stop after verification in any mode. The standard migration
-requires `--yes`. The [manual wizard](#manual-migration) can start a migration
-when you type the confirmation. Without `--version`, the script selects the
-latest stable GitHub release and fails if that
-release has no migration package. HTTPS certificate verification stays on;
-HTTP redirects, missing/duplicate checksums, truncated downloads and unsafe
-archive entries are rejected before the package code runs. Release checksums
-are fetched over HTTPS; this is not a separate digital-signature format.
-
-Installation runs independently of the SSH connection. Before reboot, its log
-is `/var/log/nanokvm-stock-install.log`. During recovery, the last step or error
-is `/data/.nanokvm-stock-install/status`. An interrupted migration normally
-resumes on power-on. If it appears stalled, follow the
-[card-reader procedure](#recover-with-a-card-reader). Board selection can require
-an additional reboot.
+5. Wait. The device restarts more than once, and the SSH connection closes.
+6. Open `https://DEVICE-IP/` and sign in.
 
 ## Manual migration
 
-Choose the partition sizes and settings yourself, and keep `/data` if you want.
-This needs a release after 5.4.0.
+Keep `/data`, or choose the partition sizes and settings yourself. This needs a
+release after 5.4.0.
 
-1. Copy anything irreplaceable off the card.
-2. Download the script [as above](#github-script-over-ssh).
-3. Start the wizard:
+1. Do steps 1 to 3 [above](#over-ssh).
+2. Start the wizard:
 
    ```sh
    python3 /tmp/nanokvm-install.py --version "$TAG" --manual
    ```
 
-4. Answer its questions. Nothing is written yet.
-5. Check the plan and type the confirmation. The migration starts.
+3. Answer its questions. Nothing is written yet.
+4. Check the plan and type the confirmation. The migration starts.
 
-With `--manual --check` the wizard verifies the plan and stops. It prints the
-options for installing the same release with the same choices.
+With `--manual --check` the wizard stops after the plan. It prints the options
+for the same migration without questions.
+
+- Copy irreplaceable files off the card even if you keep `/data`.
+- A kept `/data` cannot move or grow. The system can use only the space of the
+  old system partition.
+- A kept `/data` needs free space for the installer's files. The first boot
+  removes them.
+- New partitions are aligned to 4 MiB. Other sizes are rounded down.
 
 ### Options without the wizard
 
@@ -240,170 +119,29 @@ options for installing the same release with the same choices.
 | `--data-size` | `max`, or a size from 96 MiB; only with `--data erase` | `max` |
 | `--without` | `network`, `ssh`, `usb` or `tailscale`; can be repeated | Everything is carried over |
 
+- Without `network`, the IP address can change and Wi-Fi is off.
+- Without `ssh`, SSH is off until you turn it on in the web interface, and its
+  host keys are new.
+
 `--yes` starts at once and does not ask again, **even if it erases `/data`**:
 
 ```sh
 python3 /tmp/nanokvm-install.py --version "$TAG" --data keep --yes
 ```
 
-### Good to know
+## If the device does not come back
 
-- A kept `/data` stays where it is. It cannot move or grow.
-- The system can use only the space of the old system partition.
-- New partitions are aligned to 4 MiB. Other sizes are rounded down.
-- A kept `/data` needs free space for the installer's files. The first boot
-  removes them.
-- Without `network`, the IP address can change and Wi-Fi is off.
-- Without `ssh`, SSH is off until you turn it on in the web interface.
-- The [rescue system](RESCUE.md) can reinstall NanoKVM OS and keeps `/data`. The
-  system then uses 768 MiB of its partition.
+1. Give it time. There is no network while the card is rewritten. A Cube or PCIe
+   shows the step on its screen.
+2. Switch the power off and on. An interrupted migration normally continues.
+3. Still nothing: [recover with a card reader](STOCK-INSTALL-DETAILS.md#recover-with-a-card-reader).
+   Do not format the card or restore stock before you read it.
 
-## Card transition and interruption behavior
+After the migration, the [rescue system](RESCUE.md) can reinstall NanoKVM OS and
+keeps `/data`. If you chose a larger system partition, the system then uses only
+768 MiB of it.
 
-Stock cards can have only a 16 MiB boot volume, too small for normal NanoKVM OS
-kernel updates. The migration therefore prepares a **new 64 MiB FAT boot
-volume inside the old root partition**, aligned to 4 MiB, and a new F2FS root
-right after it, of 768 MiB or the size chosen in a manual migration. Partition 3
-stays in place until the new system's first boot recreates it right after the
-root (see above). With `--data keep` it stays for good. For example, with stock p1 at sector 1, size 32768 and p2 at sector 32769,
-new p1 begins at 20 MiB and new p2 begins at 84 MiB.
+## More details
 
-The stock-side installer stores verified payloads, one small settings archive,
-the chosen options, the original MBR and the stock boot image on partition 3. It replaces `boot.sd`
-with a recovery FIT only after staging and readback succeed. A stock Cube's
-16 MiB boot volume cannot hold both images: there the stock `boot.sd` is
-compared with its saved copy and removed first, so a power cut in the few
-seconds until recovery is written leaves no `boot.sd` (restore it with the
-[card-reader procedure](#recover-with-a-card-reader)). A rollback from recovery
-likewise removes the recovery image before it writes the stock one back. Stock `fip.bin`
-stays in place for that boot. Recovery runs from RAM, checks its embedded
-payload hashes, and maps only the planned new filesystem ranges with loop
-devices whose kernel-enforced size limits are checked. It formats those ranges,
-extracts the new root, restores access settings, flushes and unmounts both
-filesystems, and finally changes the two MBR entries. The new boot contains
-NanoKVM OS's normal `fip.bin` and automatic-detection `boot.sd`.
-
-The new boot FAT uses the SD image's 512-byte sectors, four sectors per cluster,
-four reserved sectors, `boot` label and MBR type `0x0c`. The builder leaves the
-hidden-sector field at zero in its hashed template. After verifying that template,
-recovery updates only `BPB_HiddSec` to the planned p1 start through the bounded
-loop and verifies the resulting header. `uEnv.txt`, the default hostname prefix
-and `image.json` are provided; the latter reports `stock-migration` as the image
-origin together with the bundled application version. This matches the image's
-boot filesystem format.
-
-Before formatting, a payload validation failure can restore the stock boot.
-After formatting begins, the stock root is no longer usable: a reboot resumes
-recovery with the original saved settings. It never snapshots a partially
-written root. The MBR commit is idempotent and rejects an unexpected partition
-table. Once the new OS boots, its storage service removes the bounded staging
-files. A power cut during exFAT metadata writes on partition 3 can damage the
-saved transaction, and a torn final MBR sector can prevent either boot path.
-Those cases, or faulty storage, can still require external recovery.
-
-## Recover with a card reader
-
-This procedure requires a **Linux computer**; a Linux live USB also works.
-UART is optional. If nothing has come back after a generous wait, power off
-before removing the card, then inspect it to choose the appropriate path below.
-The original stock `boot.sd` and the migration transaction are on partition 3.
-
-Open partition 3 (exFAT) and its hidden `.nanokvm-stock-install` directory. Do
-not accept a prompt to format an unrecognized partition. First verify the saved
-transaction, replacing `/path/to/partition3` with the mounted data volume:
-
-```sh
-cd /path/to/partition3/.nanokvm-stock-install &&
-  sha256sum -c transaction.sha256
-```
-
-If every saved file verifies, check whether `formatting` exists in that same
-directory. The installer writes and syncs this marker **before** changing any
-old-root sectors. The `status` text alone does not determine which path applies.
-
-### Formatting has started: resume migration
-
-If `formatting` exists, **do not restore the stock boot image**. Leave all files
-and partitions unchanged, safely eject the card, reinsert it in the NanoKVM and
-power on:
-
-- Before the MBR commit, partition 1 still contains the recovery FIT. It restarts
-  migration using the original saved transaction, replacing partially written
-  boot/root filesystems.
-- If the MBR commit completed, the new OS boots and removes the staging files
-  during its normal startup.
-
-No new installer upload or staging-directory deletion is needed to resume.
-
-### Formatting has not started: restore stock
-
-If `formatting` is absent, also verify that the card still has its original
-partition table. Run the following from the same staging directory after the
-checksum check above succeeds. Replace `/dev/sdX` with the **whole card device**:
-a USB reader commonly uses `/dev/sdX`, while a built-in SD slot may use
-`/dev/mmcblk0`. Do not use a partition such as `/dev/sdX1` or `/dev/mmcblk0p1`.
-Both checks must succeed:
-
-```sh
-test ! -e formatting &&
-  sudo cmp -n 512 mbr.old /dev/sdX
-```
-
-Copy `.nanokvm-stock-install/stock-boot.sd` from partition 3 onto partition 1
-(the original FAT boot volume), replacing its `boot.sd` (or as `boot.sd`
-where the card has none). Leave `fip.bin` and
-the partition table unchanged. Flush writes, safely eject the card, reinsert it
-in the NanoKVM and power on. This restores the original boot path to the untouched
-stock root, even if the interrupted stage was unknown when power was cut.
-
-Keep the transaction for inspection after returning to stock. A new installer
-attempt refuses an existing `.nanokvm-stock-install` directory; clear it only
-after confirming stock works and the pre-format checks above still pass.
-
-### Missing or damaged state
-
-If a saved file is missing/corrupt or the pre-format table check fails, **do not
-restore the stock boot image**. An absent staging directory is not evidence of
-a pre-format failure: successful migration also removes it. Leave the card
-unchanged and try booting it normally. If it cannot boot or resume because the
-transaction or partition table is damaged, copy wanted data off the card and
-install a full SD image externally. Restoring the old boot image cannot recover
-a formatted stock root. See the
-[storage failure limits](#card-transition-and-interruption-behavior) above.
-
-## Build
-
-Build ordinary platform outputs first, then explicitly request the installer:
-
-```sh
-platform/build.sh -o /path/to/build stock-installer
-```
-
-Outputs are `release/stock-installer/nanokvm_X.Y.Z.tar.gz` and `SHA256SUMS`.
-The builder checks the root archive version, cross-compiles the small layout
-helper for SG2002, creates the new FAT filesystem, and builds
-a recovery FIT with a gzip kernel for stock U-Boot and an LZ4 initramfs. The
-root archive stays on `/data`, not in RAM or the small old boot volume.
-Host tools are resolved from the selected Buildroot output, including `mcopy`
-and `mkfs.fat`, without requiring a previously exported build PATH.
-
-The recovery-only DTB explicitly reserves 512 KiB at `0x80000000` with `no-map`
-for the stock OpenSBI, following the pinned
-[stock memory map](https://github.com/sipeed/LicheeRV-Nano-Build/blob/d4003f15b35d43ad4842f427050ab2bba0114fa5/build/boards/sg200x/sg2002_licheervnano_sd/memmap.py).
-It does not depend on the vendor-only `riscv.fwsz` kernel parameter. The FIT
-provides both `config-sg2002_licheervnano_sd` (the
-[stock loader selection](https://github.com/sipeed/LicheeRV-Nano-Build/blob/d4003f15b35d43ad4842f427050ab2bba0114fa5/u-boot-2021.10/include/configs/mars-asic.h))
-and `config-sg2002_licheervnano_sd_minimal` (the NanoKVM OS loader selection).
-
-The Release workflow builds the installer in pull-request dry runs and whenever
-an SD image is included, including releases triggered by a tag. For a release
-without an image, `stock_installer` can include the migration package separately.
-Public release checksums cover it, and publication retries retain the original
-asset bytes.
-
-Lint the scripts with:
-
-```sh
-shellcheck soc/sg2002/stock-install/install.sh soc/sg2002/stock-install/init \
-  soc/sg2002/stock-install/S95nanokvm soc/sg2002/stock-install/offline-run.sh
-```
+[How the stock migration works](STOCK-INSTALL-DETAILS.md): exact requirements,
+carried-over settings, what happens on the card, and the build.

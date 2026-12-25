@@ -54,7 +54,7 @@ TAP tunnel is encrypted by OpenVPN itself and is several times slower.
 Open the Tailscale submenu to use its existing installation/login controls.
 
 A migration from stock firmware keeps the Tailscale node: see
-[Migrating stock Sipeed firmware](STOCK-INSTALL.md#requirements-and-retained-settings).
+[How the stock migration works](STOCK-INSTALL-DETAILS.md#carried-over-settings).
 
 ## ZeroTier
 

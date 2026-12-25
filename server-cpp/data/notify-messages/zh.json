@@ -24,6 +24,8 @@
   "action.media-ejected": { "title": "镜像已弹出", "body": "{actor} 从虚拟驱动器取出了镜像。" },
   "action.computer-terminal": { "title": "计算机终端", "body": "{actor} 打开了计算机上的终端。" },
   "action.computer-files": { "title": "文件已发送到计算机", "body": "{actor} 将 {files} 发送到计算机。" },
+  "action.computer-files-taken": { "title": "已从计算机获取文件", "body": "{actor} 从计算机获取了 {files}。" },
+  "action.computer-agent-remove": { "title": "从计算机中移除代理", "body": "{actor} 请求从计算机中移除 NanoKVM OS Agent。" },
   "journal.dropped": { "title": "事件未记录", "body": "有 {count} 个事件被略过：超出日志每分钟的记录上限。" },
   "watchdog.agent-silent": { "title": "传感器代理无响应", "body": "主机的传感器代理已 {minutes} 分钟没有发送数据，但主机在 USB 网络上仍有应答：代理已停止。未执行任何操作。" },
   "watchdog.host-silent": { "title": "主机无响应", "body": "主机的传感器代理已 {minutes} 分钟没有发送数据，主机在 USB 网络上也没有应答。未按任何按钮：看门狗设置为仅通知。" },

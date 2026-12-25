@@ -48,6 +48,11 @@ pub fn log_path() -> Result<PathBuf, Box<dyn Error>> {
         .join("Library/Logs/NanoKVM OS Agent/service.log"))
 }
 
+/// The program that the service runs, when it is installed.
+pub fn installed() -> Result<PathBuf, Box<dyn Error>> {
+    Ok(Registration::of_user()?.program)
+}
+
 /// What the program does when a user opens it.
 pub fn open() -> Result<(), Box<dyn Error>> {
     install(true)

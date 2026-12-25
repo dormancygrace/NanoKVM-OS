@@ -15,6 +15,7 @@
 #include <openssl/crypto.h>
 #include <openssl/rand.h>
 
+#include <algorithm>
 #include <array>
 #include <set>
 
@@ -48,6 +49,7 @@ struct Client : http::WsHandler, std::enable_shared_from_this<Client> {
 	std::string lease;
 	bool control_enabled = false, manual_view_only = false, page_visible = true;
 	bool viewer = false;  // a viewer account: watches, never controls (auth/session.hpp)
+	std::string page;     // the page's own random name and its user: the same on every connection of the page
 	Clock::time_point last_message = Clock::now();
 	Hold hold;
 
@@ -94,11 +96,25 @@ Clock::time_point manual_input_at{};
 
 bool can_control(const Client *c) { return controller == c; }
 
+void remove_client(Client *c);
+
 void add_client(Client *c)
 {
+	auto same = std::ranges::find_if(clients, [&](const Client *other) { return !c->page.empty() && other->page == c->page; });
+	Client *before = same == clients.end() ? nullptr : *same;
 	clients.insert(c);
 	if (c->viewer) c->manual_view_only = true;
-	if (!controller && external_lease.empty() && !c->viewer) controller = c;
+	if (before) {
+		// The page lost its connection, and this end has not noticed yet: it goes on as it was.
+		if (before->manual_view_only) c->manual_view_only = true;
+		if (controller == before && !c->manual_view_only) {
+			before->revoke_input();
+			controller = c;
+		}
+		remove_client(before);
+		if (before->ws) before->ws->abort();
+	}
+	if (!controller && external_lease.empty() && !c->manual_view_only) controller = c;
 	c->set_control_enabled(controller == c);
 }
 
@@ -370,6 +386,8 @@ void add_routes(http::Router &router)
 	router.ws("/api/ws", auth::guarded_ws([](http::Request &req, http::Response &) -> std::shared_ptr<http::WsHandler> {
 		auto client = std::make_shared<Client>();
 		client->viewer = req.auth && req.auth->role == "viewer";
+		if (auto page = req.query_value("page"); !page.empty() && page.size() <= 64)
+			client->page = page + " " + (req.auth ? req.auth->username : "");
 		return client;
 	}, auth::viewer_guard()));
 }

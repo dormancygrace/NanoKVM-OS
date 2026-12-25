@@ -24,6 +24,8 @@
   "action.media-ejected": { "title": "Image éjectée", "body": "{actor} a retiré l'image du lecteur virtuel." },
   "action.computer-terminal": { "title": "Terminal sur l'ordinateur", "body": "{actor} a ouvert un terminal sur l'ordinateur." },
   "action.computer-files": { "title": "Fichiers envoyés à l'ordinateur", "body": "{actor} a envoyé {files} à l'ordinateur." },
+  "action.computer-files-taken": { "title": "Fichiers récupérés depuis l'ordinateur", "body": "{actor} a récupéré {files} depuis l'ordinateur." },
+  "action.computer-agent-remove": { "title": "Suppression de l'agent de l'ordinateur", "body": "{actor} a demandé la suppression de NanoKVM OS Agent de l'ordinateur." },
   "journal.dropped": { "title": "Événements non enregistrés", "body": "{count} événements ont été omis : plus que le journal n'en accepte par minute." },
   "watchdog.agent-silent": { "title": "L'agent des capteurs ne répond plus", "body": "L'agent des capteurs de l'hôte n'a rien envoyé depuis {minutes} min, mais l'hôte répond sur le réseau USB : l'agent est arrêté. Rien n'a été fait." },
   "watchdog.host-silent": { "title": "L'hôte ne répond pas", "body": "L'agent des capteurs n'a rien envoyé depuis {minutes} min et l'hôte ne répond pas sur le réseau USB. Aucun bouton n'a été pressé : le chien de garde est réglé sur notifier." },

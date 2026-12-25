@@ -82,6 +82,7 @@ fn serve(shutdown: &AtomicBool) {
     #[cfg(target_os = "linux")]
     let mut usb_access = usb_access::UsbAccess::default();
     let mut log = ErrorLog::default();
+    services::received::discard();
     while !shutdown.load(Ordering::Relaxed) {
         let Err(mut error) = session::run(shutdown) else {
             continue;
@@ -103,6 +104,7 @@ fn serve(shutdown: &AtomicBool) {
         log.write(&error.to_string(), Instant::now());
         sleep_unless_stopped(shutdown, RECONNECT_DELAY);
     }
+    services::received::discard();
 }
 
 /// The errors that end an attempt to serve a KVM. Without a KVM the same

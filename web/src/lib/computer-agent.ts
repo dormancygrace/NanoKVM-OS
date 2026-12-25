@@ -10,6 +10,8 @@ export type ComputerAgent = {
   paste: '' | 'meta+v' | 'shift+insert' | 'ctrl+v';
   files: boolean;
   terminal: boolean;
+  // Copied files and long texts go both ways, and a broken transfer goes on.
+  exchange: boolean;
 };
 
 export const noComputerAgent: ComputerAgent = {
@@ -18,11 +20,16 @@ export const noComputerAgent: ComputerAgent = {
   read: false,
   paste: '',
   files: false,
-  terminal: false
+  terminal: false,
+  exchange: false
 };
 
-// The most text one clipboard message carries, in bytes of UTF-8.
+// The most text one clipboard message carries, in bytes of UTF-8, and the
+// most that goes to the clipboard as a file does.
 export const maxClipboardBytes = 65528;
+export const maxLongTextBytes = 16 * 1024 * 1024;
+export const textLimit = (agent: ComputerAgent) =>
+  agent.exchange ? maxLongTextBytes : maxClipboardBytes;
 export const clipboardBytes = (text: string) => new TextEncoder().encode(text).length;
 
 // The keys of a paste shortcut, as KeyboardEvent.code names them.

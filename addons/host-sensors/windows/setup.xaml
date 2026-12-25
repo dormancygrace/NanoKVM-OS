@@ -202,7 +202,7 @@
           <TextBlock x:Name="AnotherText" TextWrapping="Wrap" FontWeight="SemiBold" Foreground="{DynamicResource Warning}"/>
         </Border>
         <TextBlock x:Name="AllowText" Style="{StaticResource Body}" Margin="0,0,0,14"/>
-        <Border Style="{StaticResource Card}">
+        <Border x:Name="FingerprintCard" Style="{StaticResource Card}">
           <StackPanel>
             <TextBlock x:Name="FingerprintName" FontSize="13" Foreground="{DynamicResource Muted}"/>
             <TextBlock x:Name="Fingerprint" Margin="0,4,0,0" FontFamily="Cascadia Mono, Consolas" FontSize="20"/>

@@ -49,14 +49,13 @@ base  link  /etc/rc.conf.d/nanokvm-module-lists/run-modules-load.d -     /run/mo
 base  file  /etc/conf.d/nanokvm-policy                    0644  soc/sg2002/rootfs/etc/conf.d/nanokvm-board-first
 base  file  /etc/conf.d/nanokvm-policy-late               0644  soc/sg2002/rootfs/etc/conf.d/nanokvm-board-first
 base  file  /etc/conf.d/nanokvm-usb                       0644  soc/sg2002/rootfs/etc/conf.d/nanokvm-board-first
-base  file  /etc/init.d/nanokvm-app                       0755  firmware/alpine/openrc/nanokvm-app
+base  file  /etc/conf.d/nanokvm-app                       0644  soc/sg2002/rootfs/etc/conf.d/nanokvm-board-first
 base  file  /etc/init.d/nanokvm-board                     0755  firmware/alpine/openrc/nanokvm-board
 base  file  /etc/init.d/nanokvm-storage                   0755  firmware/alpine/openrc/nanokvm-storage
 base  file  /etc/init.d/nanokvm-watchdog                  0755  firmware/alpine/openrc/nanokvm-watchdog
 # Applies the per-interface IPv6 setting to Ethernet or Wi-Fi added after boot.
 base  file  /usr/lib/udev/rules.d/90-nanokvm-ipv6.rules    0644  server-cpp/data/network-scripts/90-nanokvm-ipv6.rules
 base  file  /usr/libexec/nanokvm/console-policy           0755  firmware/alpine/compat/nanokvm-console-policy
-base  file  /usr/libexec/nanokvm/check-volume             0755  firmware/alpine/compat/nanokvm-check-volume
 base  file  /usr/libexec/nanokvm/board-config             0755  firmware/alpine/compat/board-config
 base  file  /usr/libexec/nanokvm/watchdog                 0755  kvmapp/system/init.d/watchdog
 base  file  /usr/sbin/devmem                              0755  @tools/devmem
@@ -81,8 +80,6 @@ base  file  /usr/sbin/nkos-board-select                   0755  soc/sg2002/rootf
 base  file  /etc/init.d/nanokvm-boot-ok                   0755  firmware/alpine/openrc/nanokvm-boot-ok
 
 # nanokvm-app: the SG2002 files (the rest is in platform/packages.list)
-app   file  /usr/libexec/nanokvm/application              0755  kvmapp/system/init.d/application
-app   file  /kvmapp/system/init.d/nanokvm-server-supervisor 0755 kvmapp/system/init.d/nanokvm-server-supervisor
 app   file  /kvmapp/kvm_system/kvm_system                 0755  @system/kvm_system
 app   tree  /kvmapp/server/dl_lib                         0644  @native
 app   tree  /usr/share/licenses/nanokvm/native           0644  @native-licenses

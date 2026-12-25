@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Stock SD migration: stage new filesystems wholly inside the old root, then
 // change one MBR sector. The old boot and the data partition are never written
-// here. The root is 768 MiB as on a full SD image; the new system's first boot
-// recreates the data partition right after it (nanokvm-firstboot-storage).
+// here. The root is 768 MiB as on a full SD image, or takes more of the old
+// root when the owner asks for it. The new system's first boot recreates the
+// data partition right after it, or keeps it (nanokvm-firstboot-storage).
 #define _GNU_SOURCE
 #include <errno.h>
 #include <fcntl.h>
@@ -22,7 +23,8 @@
 #define ALIGN 8192U
 #define BOOT_SECTORS 131072U
 #define MIN_ROOT 1572864U
-struct layout { uint32_t start[3], size[3], boot, root, rootsize; };
+#define MIN_DATA 196608U // as nanokvm-firstboot-storage asks for a fresh image
+struct layout { uint32_t start[3], size[3], boot, root, rootsize, data, datasize; };
 static void die(const char *s) { fprintf(stderr, "stock-layout: %s\n", s); exit(1); }
 static uint32_t get32(const unsigned char *p) {
     return (uint32_t)p[0] | (uint32_t)p[1]<<8 | (uint32_t)p[2]<<16 | (uint32_t)p[3]<<24;
@@ -33,7 +35,23 @@ static void put32(unsigned char *p, uint32_t v) {
 static void read_sector(int fd, unsigned char *m) {
     if (pread(fd,m,SECTOR,0)!=SECTOR) die("cannot read MBR");
 }
-static struct layout plan(const unsigned char *m, uint64_t sectors) {
+// A size in sectors, or "max". Every new partition starts and ends on a 4 MiB
+// boundary, as on an SD image.
+static uint64_t amount(const char *want, uint64_t least, uint64_t most) {
+    uint64_t size=0;
+    if (!strcmp(want,"max")) return most;
+    for (const char *c=want; *c; c++) {
+        if (*c<'0' || *c>'9' || size>UINT32_MAX) die("invalid partition size");
+        size=size*10+(uint64_t)(*c-'0');
+    }
+    if (size%ALIGN) die("partition sizes must be multiples of 4 MiB");
+    if (size<least) die("the partition size is too small");
+    if (size>most) die("the partition size is larger than the space for it");
+    return size;
+}
+// ROOT-SECTORS defaults to 768 MiB. DATA-SECTORS is for a new partition 3 right
+// after the root and defaults to the rest of the card; "keep" leaves the old one.
+static struct layout plan(const unsigned char *m, uint64_t sectors, const char *want, const char *data) {
     struct layout l={0};
     if (m[510]!=0x55 || m[511]!=0xaa) die("not an MBR card");
     for (int i=0; i<3; i++) {
@@ -54,7 +72,15 @@ static struct layout plan(const unsigned char *m, uint64_t sectors) {
     uint64_t root=boot+BOOT_SECTORS;
     uint64_t end=(uint64_t)l.start[1]+l.size[1];
     if (root>UINT32_MAX || end<root+MIN_ROOT) die("old root lacks room for a 64 MiB boot and 768 MiB root");
-    l.boot=(uint32_t)boot; l.root=(uint32_t)root; l.rootsize=MIN_ROOT;
+    uint64_t size=want?amount(want,MIN_ROOT,(end-root)/ALIGN*ALIGN):MIN_ROOT;
+    l.boot=(uint32_t)boot; l.root=(uint32_t)root; l.rootsize=(uint32_t)size;
+    l.data=l.start[2]; l.datasize=l.size[2];
+    if (!data || strcmp(data,"keep")) {
+        uint64_t start=root+size, most=sectors>start?(sectors-start)/ALIGN*ALIGN:0;
+        if (most<MIN_DATA) die("the card lacks room for a 96 MiB data partition");
+        if (start+most>UINT32_MAX) die("the card is too large for an MBR data partition");
+        l.data=(uint32_t)start; l.datasize=(uint32_t)amount(data?data:"max",MIN_DATA,most);
+    }
     return l;
 }
 static void entry(unsigned char *p, unsigned char active, unsigned char type,
@@ -118,7 +144,7 @@ static void map_partition(int fd, uint64_t start, uint64_t size) {
     close(loop); puts(path);
 }
 int main(int argc, char **argv) {
-    if (argc<3) die("usage: stock-layout plan|save|state|map-boot|map-root|boot-sector|commit CARD [SAVED-MBR]");
+    if (argc<3) die("usage: stock-layout plan|save|state|map-boot|map-root|boot-sector|commit CARD [SAVED-MBR] [ROOT-SECTORS] [DATA-SECTORS]");
     const char *op=argv[1];
     int fixture=0;
 #ifdef STOCK_LAYOUT_TEST
@@ -133,22 +159,24 @@ int main(int argc, char **argv) {
     unsigned char current[SECTOR],saved[SECTOR],next[SECTOR];
     read_sector(fd,current);
     if (!strcmp(op,"plan") || !strcmp(op,"save")) {
-        if (argc!=3) die("unexpected argument");
-        struct layout l=plan(current,sectors);
+        if (argc>5) die("unexpected argument");
+        struct layout l=plan(current,sectors,argc>3?argv[3]:NULL,argc>4?argv[4]:NULL);
         if (!strcmp(op,"save")) {
             if (fwrite(current,1,SECTOR,stdout)!=SECTOR) die("cannot save MBR");
         } else {
-            printf("%u %u %u %u %u %u %u %u %u\n",l.start[0],l.size[0],
-                   l.start[1],l.size[1],l.start[2],l.size[2],l.boot,l.root,l.rootsize);
+            printf("%u %u %u %u %u %u %u %u %u %u %u\n",l.start[0],l.size[0],
+                   l.start[1],l.size[1],l.start[2],l.size[2],l.boot,l.root,l.rootsize,
+                   l.data,l.datasize);
         }
     } else {
-        if (argc!=4) die("saved MBR required");
+        if (argc!=4 && argc!=5) die("saved MBR required");
+        // Partition 3 is the first boot's; no command here writes its entry.
         int s=open(argv[3],O_RDONLY|O_CLOEXEC|O_NOFOLLOW);
         struct stat st;
         if (s<0 || fstat(s,&st) || !S_ISREG(st.st_mode) || st.st_size!=SECTOR)
             die("saved MBR must be a 512-byte regular file");
         read_sector(s,saved); close(s);
-        struct layout l=plan(saved,sectors);
+        struct layout l=plan(saved,sectors,argc==5?argv[4]:NULL,"keep");
         memcpy(next,saved,SECTOR); replacement(next,l);
         int old=!memcmp(current,saved,SECTOR), done=!memcmp(current,next,SECTOR);
         if (!old && !done) die("partition table changed since staging");

@@ -6,11 +6,13 @@
 
 namespace nkos::soc {
 
+std::string boot_reason();
+
 inline constexpr RateTier rate_tiers[] = {{0, 0, 120}};
 inline constexpr int frequencies[] = {208, 500, 800, 1200};
 inline constexpr std::string_view cpufreq_drivers[] = {"cpufreq-dt"};
 inline constexpr std::string_view thermal_zones[] = {"soc-thermal"};
-inline constexpr std::string_view packages[] = {"nanokvm-npu", "nanokvm-rustdesk", "nanokvm-host-sensors"};
+inline constexpr std::string_view packages[] = {"nanokvm-musl", "nanokvm-npu", "nanokvm-rustdesk", "nanokvm-host-sensors"};
 inline constexpr std::string_view services[] = {"nkos-state", "nkos-ssh-state", "nkos-data", "nkos-video"};
 
 inline constexpr Chip chip{
@@ -68,6 +70,7 @@ inline constexpr Chip chip{
 		.shutdown_action = "::shutdown:/usr/sbin/nkos-shutdown",
 		// Both models run with one device tree.
 		.unidentified_board = "pro-desk",
+		.boot_reason = boot_reason,
 	},
 	// A lone audio packet is sooner done on the CPU. The engine does a whole AES-GCM packet; HMAC-SHA1 leaves a hash
 	// to the CPU (docs/ACCELERATORS.md, EIP-130).

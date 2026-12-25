@@ -75,13 +75,22 @@ case "$board" in alpha|beta) panel=wide ;; pcie) panel=narrow ;; *) board= ;; es
 oled check
 # A missing/corrupt record must never allow formatting or an unverified rollback.
 formatting=1
-for name in mbr.old stock-boot.sd root.shadow ssh-state settings.tar; do
+check_transaction() {
     expected=$(awk -v wanted="$name" '$2==wanted && NF==2 {n++; hash=$1} END {if(n==1) print hash; else exit 1}' "$stage/transaction.sha256") ||
         fail "settings transaction is incomplete"
     actual=$(sha256sum "$stage/$name") || fail "settings transaction is incomplete"
     [ "${actual%% *}" = "$expected" ] || fail "settings transaction is incomplete"
-done
-state=$(/sbin/stock-layout state /dev/mmcblk0 "$stage/mbr.old") || fail "SD layout changed"
+}
+for name in mbr.old stock-boot.sd settings.tar options; do check_transaction; done
+# What install.sh was asked for: the root size in sectors, erase or keep for
+# partition 3, its size, and the settings groups as ",network,ssh,".
+read -r root_sectors data data_sectors carry <"$stage/options" || fail "invalid options"
+case "$data" in erase|keep) ;; *) fail "invalid options" ;; esac
+carries() { case "$carry" in *",$1,"*) return 0 ;; esac; return 1; }
+if carries ssh; then
+    for name in root.shadow ssh-state; do check_transaction; done
+fi
+state=$(/sbin/stock-layout state /dev/mmcblk0 "$stage/mbr.old" "$root_sectors") || fail "SD layout changed"
 if [ "$state" = installed ]; then
     # Commit completed before power failed. The new boot is already on p1.
     oled installed
@@ -118,10 +127,12 @@ while IFS= read -r path; do
         *) fail "unexpected settings path: $path" ;;
     esac
 done </settings.paths
-awk -F: 'NR==1 && $1=="root" && NF==9 {ok=1} END {exit !(ok && NR==1)}' "$stage/root.shadow" || fail "invalid root password entry"
-case "$(cat "$stage/ssh-state")" in on|off) ;; *) fail "invalid SSH state" ;; esac
-boot_loop=$(/sbin/stock-layout map-boot /dev/mmcblk0 "$stage/mbr.old")
-root_loop=$(/sbin/stock-layout map-root /dev/mmcblk0 "$stage/mbr.old")
+if carries ssh; then
+    awk -F: 'NR==1 && $1=="root" && NF==9 {ok=1} END {exit !(ok && NR==1)}' "$stage/root.shadow" || fail "invalid root password entry"
+    case "$(cat "$stage/ssh-state")" in on|off) ;; *) fail "invalid SSH state" ;; esac
+fi
+boot_loop=$(/sbin/stock-layout map-boot /dev/mmcblk0 "$stage/mbr.old" "$root_sectors")
+root_loop=$(/sbin/stock-layout map-root /dev/mmcblk0 "$stage/mbr.old" "$root_sectors")
 # Persist the no-return boundary BEFORE touching the old root. All settings and
 # payloads remain on p3 and an interrupted run reuses exactly this transaction.
 printf 'formatting\n' >"$stage/formatting"
@@ -134,7 +145,7 @@ sync
 verify "$BOOT_RAW_HASH" "$boot_loop"
 # Only the actual card knows p1's start. After verifying the complete template,
 # set BPB_HiddSec to that LBA through the bounded loop and read back the header.
-/sbin/stock-layout boot-sector /dev/mmcblk0 "$stage/mbr.old" >/realroot/.boot-sector
+/sbin/stock-layout boot-sector /dev/mmcblk0 "$stage/mbr.old" "$root_sectors" >/realroot/.boot-sector
 dd if=/realroot/.boot-sector of="$boot_loop" bs=512 count=1 conv=notrunc 2>/dev/null
 sync
 dd if="$boot_loop" of=/realroot/.boot-sector.readback bs=512 count=1 2>/dev/null
@@ -153,7 +164,7 @@ tar --numeric-owner -xpzf "$stage/alpine-rootfs.tar.gz" -C /realroot
 rm -f /realroot/etc/nanokvm-firstboot-storage
 # The root bundle seeds USB defaults for a new SD image. Stock's
 # complete flag set (including an empty, HID-only set) must replace them.
-rm -rf /realroot/etc/kvm/usb
+if carries usb; then rm -rf /realroot/etc/kvm/usb; fi
 mkdir -p /realroot/etc/kvm/usb
 # The normal importer still consumes any carried /boot flags with this marker.
 touch /realroot/etc/kvm/usb/.layout-v1
@@ -165,20 +176,22 @@ if [ -f /realroot/var/lib/tailscale/tailscaled.state ]; then
     chmod 700 /realroot/var/lib/tailscale
     chmod 600 /realroot/var/lib/tailscale/tailscaled.state
 fi
-awk -F: 'NR==FNR {saved=$0; next} $1=="root" {print saved; next} {print}' \
-    "$stage/root.shadow" /realroot/etc/shadow >/realroot/etc/shadow.new
-chmod 600 /realroot/etc/shadow.new
-mv -f /realroot/etc/shadow.new /realroot/etc/shadow
+if carries ssh; then
+    awk -F: 'NR==FNR {saved=$0; next} $1=="root" {print saved; next} {print}' \
+        "$stage/root.shadow" /realroot/etc/shadow >/realroot/etc/shadow.new
+    chmod 600 /realroot/etc/shadow.new
+    mv -f /realroot/etc/shadow.new /realroot/etc/shadow
+fi
 chmod 700 /realroot/root/.ssh
 [ ! -f /realroot/root/.ssh/authorized_keys ] || chmod 600 /realroot/root/.ssh/authorized_keys
-if [ "$(cat "$stage/ssh-state")" = on ]; then
+if carries ssh && [ "$(cat "$stage/ssh-state")" = on ]; then
     rm -f /realroot/etc/kvm/ssh_stop
 else
     touch /realroot/etc/kvm/ssh_stop
 fi
-# The first boot of the new layout recreates partition 3 right after the root
-# (this transaction with it), also when power fails just after the MBR commit.
-touch /realroot/etc/nanokvm-stock-migration
+# The first boot recreates partition 3 right after the root (this transaction
+# with it) or keeps it, also when power fails just after the MBR commit.
+printf 'data=%s\nsize=%s\n' "$data" "$data_sectors" >/realroot/etc/nanokvm-stock-migration
 sync
 umount /realroot/boot
 umount /realroot
@@ -187,7 +200,7 @@ losetup -d "$root_loop"
 printf 'committing partition table\n' >"$stage/status"
 oled table
 sync
-/sbin/stock-layout commit /dev/mmcblk0 "$stage/mbr.old"
+/sbin/stock-layout commit /dev/mmcblk0 "$stage/mbr.old" "$root_sectors"
 printf 'installed\n' >"$stage/status"
 oled installed
 sync

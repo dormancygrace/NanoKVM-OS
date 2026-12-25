@@ -127,13 +127,11 @@ diff --git a/lib/lz4/Makefile b/lib/lz4/Makefile
 index 78a32ef5a81b..57b5916814cb 100644
 --- a/lib/lz4/Makefile
 +++ b/lib/lz4/Makefile
-@@ -2,5 +2,6 @@
- ccflags-y += $(if $(filter -O%,$(KCFLAGS)),$(lastword $(filter -O%,$(KCFLAGS))),-O2)
- 
+@@ -4,3 +4,4 @@
  obj-$(CONFIG_LZ4_COMPRESS) += lz4_compress.o
-+lz4_compress-y := lz4_compress_110.o lz4_compress_4k.o
  obj-$(CONFIG_LZ4HC_COMPRESS) += lz4hc_compress.o
  obj-$(CONFIG_LZ4_DECOMPRESS) += lz4_decompress.o
++lz4_compress-y := lz4_compress_110.o lz4_compress_4k.o
 diff --git a/lib/lz4/lz4_110.h b/lib/lz4/lz4_110.h
 new file mode 100644
 index 000000000000..3e0f26c0cc43

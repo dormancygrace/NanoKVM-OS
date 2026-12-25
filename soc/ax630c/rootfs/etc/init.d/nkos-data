@@ -24,13 +24,16 @@ depend() {
 }
 
 # Why the chip came on: U-Boot passes COMM_ABORT_STATUS. The records that ask
-# for it survived in memory, so without a bit it was a restart too.
+# for it survived in memory, so without a bit it was a restart too. So was a
+# restart of the stock system, which looks like the watchdog (bringup/init.c).
 boot_reason() {
     local line value
     read -r line < /proc/cmdline
     value=${line#*boot_reason=}
     value=${value%%[, ]*}
     case $value in 0x | 0x*[!0-9a-fA-F]* | [!0]* | '') value=0 ;; esac
+    # Only WDT0 is the stock restart. Preserve WDT2 and the thermal bit.
+    if [ -e /dev/nkos-from-stock ]; then value=$((value & ~0x04)); fi
     if [ $((value & 0x14)) -ne 0 ]; then echo watchdog # WDT2, WDT0
     elif [ $((value & 0x02)) -ne 0 ]; then echo overheat
     else echo restart

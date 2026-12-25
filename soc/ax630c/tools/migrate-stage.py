@@ -186,6 +186,12 @@ def tailscale(state):
             state.add('etc/nkos/tailscale.restore', b'')
 
 
+def wireguard():
+    """Whether the stock system has a tunnel, by its interface or its configuration."""
+    return (any('DEVTYPE=wireguard' in text(path.relative_to(ROOT)) for path in ROOT.glob('sys/class/net/*/uevent'))
+            or any(ROOT.glob('etc/wireguard/*.conf')))
+
+
 def collect():
     state = Settings()
     kept = ROOT / 'nkos/state'
@@ -215,6 +221,9 @@ def collect():
             state.notes.append('SSH is off, as in the stock system.')
         wifi(state)
         tailscale(state)
+        if wireguard():
+            state.notes.append('WireGuard is not carried over. Do not rely on that tunnel to reach the device '
+                               'after the migration; import its configuration again in the new system.')
     if 'boot/eth.mac' not in state.entries:
         state.add('boot/eth.mac', mac_address().encode() + b'\n')
     if 'root-ssh/authorized_keys' not in state.entries:

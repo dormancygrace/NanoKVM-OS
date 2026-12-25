@@ -13,8 +13,13 @@ depend() {
     before nanokvm-app
 }
 
+# Without a supervisor, supervise-daemon itself logs an error.
+watching() {
+    [ -e "$pidfile" ] && supervise-daemon "$RC_SVCNAME" --signal 0 --pidfile "$pidfile" >/dev/null 2>&1
+}
+
 stop() {
-    if supervise-daemon "$RC_SVCNAME" --signal 0 --pidfile "$pidfile" >/dev/null 2>&1; then
+    if watching; then
         # Upgrading replaces the binary on disk, but the old watcher is still
         # running. It may exit before reaping ip/nft. Capture only its verified
         # private process group so that first stop also cleans those children.
@@ -45,7 +50,7 @@ reload() {
         stop
         return
     fi
-    if ! supervise-daemon "$RC_SVCNAME" --signal 0 --pidfile "$pidfile" >/dev/null 2>&1; then
+    if ! watching; then
         supervise-daemon "$RC_SVCNAME" --start --pidfile "$pidfile" \
             --respawn-delay 5 --respawn-max 0 --respawn-period 1800 \
             "$command" -- watch

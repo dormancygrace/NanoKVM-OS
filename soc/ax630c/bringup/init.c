@@ -114,6 +114,12 @@
  * follows. A power cut clears the register, and the request with it.
  */
 #define NKOS_MIGRATE		(1u << 25)
+/*
+ * The stock system restarts through WDT0, so U-Boot reads a watchdog reset.
+ * This file tells the new system that the restart was asked for: /dev moves
+ * there, and the next restart clears it.
+ */
+#define NKOS_FROM_STOCK		"/dev/nkos-from-stock"
 
 /*
  * Storage probe (#76). Read-only throughout: the eMMC carries the running
@@ -137,6 +143,8 @@
  * mounted in the new system at NKOS_STOCK.
  */
 #define NKOS_ONCE		PROBE_MNT "/nkos/boot-once"
+/* tools/{install,start}-slot-b.sh link NKOS_ONCE to this before their restart. */
+#define NKOS_ATTEMPTED		PROBE_MNT "/nkos/attempted"
 /*
  * A partition the full eMMC image made: it carries the NanoKVM OS image and
  * no stock system, so the image boots whether or not a boot is armed, keeps
@@ -1630,6 +1638,14 @@ static void nkos_link_modules(void)
 	}
 }
 
+static void nkos_from_stock(void)
+{
+	int fd = open(NKOS_FROM_STOCK, O_WRONLY | O_CREAT | O_CLOEXEC, 0444);
+
+	if (fd >= 0)
+		close(fd);
+}
+
 /*
  * NanoKVM OS: boot the root file system image once.
  *
@@ -1655,6 +1671,7 @@ static void boot_nkos_root(int memfd)
 	char loopdev[32];
 	unsigned maj = 0, min = 0;
 	int ctl, n, ifd = -1, lfd = -1, carrier;
+	struct stat once, attempted;
 
 	(void)wait_partition(&maj, &min);
 	if (find_partition(ROOT_PART_NAME, &maj, &min) != 0)
@@ -1668,6 +1685,9 @@ static void boot_nkos_root(int memfd)
 		return;
 	}
 	carrier = access(NKOS_CARRIER, F_OK) == 0;
+	if (stat(NKOS_ONCE, &once) == 0 && stat(NKOS_ATTEMPTED, &attempted) == 0 &&
+	    once.st_ino == attempted.st_ino)
+		nkos_from_stock();
 	if (unlink(NKOS_ONCE) != 0 && !(carrier && errno == ENOENT)) {
 		if (errno != ENOENT)
 			kmsg_hex("openkvm: nkos: cannot remove the boot marker, "
@@ -1770,6 +1790,7 @@ static int nkos_migrate(volatile uint8_t *chipmode)
 	if (chipmode && (rd32(chipmode + BACKUP0_OFF) & NKOS_MIGRATE)) {
 		wr32(chipmode + BACKUP0_CLR_OFF, NKOS_MIGRATE);
 		argv[1] = "requested";
+		nkos_from_stock();
 	}
 	(void)wait_partition(&maj, &min);
 	rc = run("/bin/nkos-migrate", argv);

@@ -120,6 +120,11 @@ accesses, as the kernel's copies do (`soc/sg2002/kernel` 0045, 0052).
 | `memset`, 31 / 1024 bytes | 77 / 273 ns | 44 / 240 ns |
 | `memcmp`, 200 bytes, equal | 1446 ns | 215 ns |
 
+This is the library of the SG2002. The NanoKVM Pro has the same musl with
+Alpine's patches as `/lib/ld-musl-aarch64.so.1`, with string functions of its
+own ([soc/ax630c/musl](../../../soc/ax630c/musl/README.md)); its version follows
+the OS release.
+
 curl spends 9% less CPU time on an HTTPS download (1120 ms against 1020 ms for
 32 MB over loopback). musl's libc-test gives the same 13 known failures with
 either library, and a test of every alignment, length up to 300 bytes and

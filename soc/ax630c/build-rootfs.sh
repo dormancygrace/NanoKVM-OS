@@ -96,7 +96,7 @@ done
 check_first_settings "$r"
 # One package owns each of these libraries, ours, built for these cores.
 db=$r/lib/apk/db/installed
-check_absent "rootfs: Alpine's OpenSSL or zlib is installed" -xE 'P:(openssl|libcrypto3|libssl3|zlib)' "$db"
+check_absent "rootfs: Alpine's OpenSSL, zlib or musl is installed" -xE 'P:(openssl|libcrypto3|libssl3|zlib|musl)' "$db"
 for pub in "$r"/etc/apk/keys/*; do
     check_present "rootfs: no package owns ${pub##*/}" -x "R:${pub##*/}" "$db"
 done

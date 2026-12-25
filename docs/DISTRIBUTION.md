@@ -5,7 +5,7 @@ NanoKVM OS retains component-specific upstream licenses. The root GPL-3.0 licens
 ## What this repository contains
 
 - The application, web UI, board service, packaging, OpenRC services and build recipes.
-- Patches to upstream components (`platform/kernel`, `soc/sg2002/kernel`, `soc/ax630c/kernel`, `soc/ax630c/openssl-*.patch`, `platform/musl`, `soc/sg2002/musl`, `soc/sg2002/uboot`, `soc/sg2002/fsbl`, `soc/sg2002/modules`, `soc/sg2002/native`).
+- Patches to upstream components (`platform/kernel`, `soc/sg2002/kernel`, `soc/ax630c/kernel`, `soc/ax630c/openssl-*.patch`, `platform/musl`, `soc/sg2002/musl`, `soc/ax630c/musl`, `soc/sg2002/uboot`, `soc/sg2002/fsbl`, `soc/sg2002/modules`, `soc/sg2002/native`).
 - Pins of every upstream input in `platform/sources.lock` and `soc/sg2002/sources.lock`, with their hashes.
 - The public APK signing key of NanoKVM OS releases (`firmware/alpine/keys`).
 

@@ -12,7 +12,7 @@ inline constexpr RateTier rate_tiers[] = {{0, 0, 120}};
 inline constexpr int frequencies[] = {208, 500, 800, 1200};
 inline constexpr std::string_view cpufreq_drivers[] = {"cpufreq-dt"};
 inline constexpr std::string_view thermal_zones[] = {"soc-thermal"};
-inline constexpr std::string_view packages[] = {"nanokvm-npu", "nanokvm-rustdesk", "nanokvm-host-sensors"};
+inline constexpr std::string_view packages[] = {"nanokvm-musl", "nanokvm-npu", "nanokvm-rustdesk", "nanokvm-host-sensors"};
 inline constexpr std::string_view services[] = {"nkos-state", "nkos-ssh-state", "nkos-data", "nkos-video"};
 
 inline constexpr Chip chip{

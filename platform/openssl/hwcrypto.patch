@@ -1,4 +1,4 @@
-# AES, SHA-1 and SHA-256 of OpenSSL on the chip's crypto engine through
+# AES and SHA of OpenSSL on the chip's crypto engine through
 # /dev/nanokvm-hwcrypto. The build adds include/crypto/hwcrypto.h
 # (platform/hwcrypto.h) and include/crypto/hwcrypto_limits.h: from which size
 # the engine of this chip is worth it.
@@ -15,7 +15,7 @@
 +ENDIF
 --- /dev/null
 +++ b/crypto/hwcrypto.c
-@@ -0,0 +1,133 @@
+@@ -0,0 +1,142 @@
 +/* SPDX-License-Identifier: Apache-2.0 */
 +#define _GNU_SOURCE
 +#include <errno.h>
@@ -39,6 +39,7 @@
 + */
 +static _Atomic int failed;
 +static _Atomic int no_gcm;                 /* the driver has no HWCRYPTO_GCM */
++static _Atomic int no_sha512;              /* nor HWCRYPTO_ALG_SHA512 */
 +static _Atomic uint64_t shared;            /* pid << 32 | (fd + 1); 0: none */
 +
 +static void fault(int error)
@@ -56,8 +57,9 @@
 +    uint64_t pid, current, mine;
 +    int fd;
 +
-+    (void)algorithm;
-+    if (atomic_load_explicit(&failed, memory_order_relaxed))
++    if (atomic_load_explicit(&failed, memory_order_relaxed)
++        || (algorithm == HWCRYPTO_ALG_SHA512
++            && atomic_load_explicit(&no_sha512, memory_order_relaxed)))
 +        return -1;
 +    pid = (uint32_t)getpid();
 +    current = atomic_load_explicit(&shared, memory_order_acquire);
@@ -93,6 +95,12 @@
 +        /* The module of the running kernel is from before HWCRYPTO_GCM: after
 +         * an update, until the reboot. The callers keep the AES-CTR path. */
 +        atomic_store_explicit(&no_gcm, 1, memory_order_relaxed);
++        return 0;
++    }
++    if (error == EINVAL && command == HWCRYPTO_RUN
++        && ((struct hwcrypto_request *)request)->algorithm == HWCRYPTO_ALG_SHA512) {
++        /* The same for a kernel from before SHA-512: the rest stays. */
++        atomic_store_explicit(&no_sha512, 1, memory_order_relaxed);
 +        return 0;
 +    }
 +    if (error == EBADF || error == ENOTTY) {
@@ -131,6 +139,7 @@
 +{
 +    if (request->algorithm == HWCRYPTO_ALG_SHA1
 +        || request->algorithm == HWCRYPTO_ALG_SHA256
++        || request->algorithm == HWCRYPTO_ALG_SHA512
 +        || request->input != request->output
 +        || request->length > HWCRYPTO_MAX)
 +        return run(fd, HWCRYPTO_RUN, request);
@@ -296,7 +305,7 @@
  GENERATE[sha1-thumb.S]=asm/sha1-thumb.pl
 +
 +IF[{- $target{asm_arch} =~ /^(riscv64|aarch64)$/ -}]
-+  SOURCE[../../libcrypto]=sha256_hwcrypto.c sha1_hwcrypto.c
++  SOURCE[../../libcrypto]=sha256_hwcrypto.c sha1_hwcrypto.c sha512_hwcrypto.c
 +ENDIF
 --- /dev/null
 +++ b/crypto/sha/sha1_hwcrypto.c
@@ -448,6 +457,97 @@
 +    OPENSSL_cleanse(&r, sizeof(r));
 +    return completed;
 +}
+--- a/crypto/sha/sha512.c
++++ b/crypto/sha/sha512.c
+@@ -11,6 +11,7 @@
+  * SHA512 low level APIs are deprecated for public use, but still ok for
+  * internal use.
+  */
++#include "crypto/hwcrypto_limits.h"
+ #include "internal/deprecated.h"
+ 
+ #include <stdio.h>
+@@ -152,6 +153,19 @@
+ #endif
+     void sha512_block_data_order(SHA512_CTX *ctx, const void *in, size_t num);
+ 
++#if defined(OSSL_HWCRYPTO) && defined(HWCRYPTO_SHA512_START_BLOCKS) && defined(SHA512_ASM)
++/* Whole blocks go to the crypto engine first (sha512_hwcrypto.c). */
++size_t ossl_sha512_hwcrypto(SHA512_CTX *ctx, const unsigned char *in, size_t blocks);
++static void sha512_block_data_order_hwcrypto(SHA512_CTX *ctx, const void *in, size_t num)
++{
++    size_t done = num >= HWCRYPTO_SHA512_START_BLOCKS ? ossl_sha512_hwcrypto(ctx, in, num) : 0;
++
++    if (done != num)
++        sha512_block_data_order(ctx, (const unsigned char *)in + done * SHA512_CBLOCK, num - done);
++}
++# define sha512_block_data_order sha512_block_data_order_hwcrypto
++#endif
++
+ int SHA512_Final(unsigned char *md, SHA512_CTX *c)
+ {
+     unsigned char *p = (unsigned char *)c->u.p;
+--- /dev/null
++++ b/crypto/sha/sha512_hwcrypto.c
+@@ -0,0 +1,58 @@
++/* SPDX-License-Identifier: Apache-2.0 */
++/* SHA-512 and SHA-384 compression only. OpenSSL owns buffering, padding and
++ * length. Chips whose engine has none give no size in hwcrypto_limits.h. */
++#include <stdint.h>
++#include <string.h>
++#include <openssl/crypto.h>
++#include <openssl/sha.h>
++#include "crypto/hwcrypto_transport.h"
++
++#ifdef HWCRYPTO_SHA512_START_BLOCKS
++/* Requests of at most 64 KiB, as for SHA-256 (sha256_hwcrypto.c). */
++# define DMA_BLOCKS (65536 / SHA512_CBLOCK)
++# define START_BLOCKS HWCRYPTO_SHA512_START_BLOCKS
++# define CONTINUE_BLOCKS HWCRYPTO_SHA_CONTINUE_BLOCKS
++
++size_t ossl_sha512_hwcrypto(SHA512_CTX *ctx, const unsigned char *in, size_t blocks);
++
++size_t ossl_sha512_hwcrypto(SHA512_CTX *ctx, const unsigned char *in, size_t blocks)
++{
++    struct hwcrypto_request r = {
++        .version = HWCRYPTO_ABI, .algorithm = HWCRYPTO_ALG_SHA512
++    };
++    unsigned char state[64];
++    size_t completed = 0;
++    int fd;
++
++    if (blocks < START_BLOCKS)
++        return 0;
++    fd = ossl_hwcrypto_begin(HWCRYPTO_ALG_SHA512);
++    if (fd < 0)
++        return 0;
++    for (unsigned int i = 0; i < 64; ++i)
++        state[i] = (unsigned char)(ctx->h[i / 8] >> (56 - 8 * (i % 8)));
++    memcpy(r.state, state, 32);
++    memcpy(r.key, state + 32, 32);
++    while (blocks - completed >= (completed ? CONTINUE_BLOCKS : START_BLOCKS)) {
++        size_t n = blocks - completed < DMA_BLOCKS ? blocks - completed : DMA_BLOCKS;
++        r.length = (uint32_t)(n * SHA512_CBLOCK);
++        r.input = (uintptr_t)(in + completed * SHA512_CBLOCK);
++        if (!ossl_hwcrypto_run(fd, &r))
++            break;
++        completed += n;
++    }
++    ossl_hwcrypto_end(fd);
++    /* Commit only completed chunks: the caller hashes the rest in software
++     * from this exact chaining state. */
++    if (completed != 0) {
++        memcpy(state, r.state, 32);
++        memcpy(state + 32, r.key, 32);
++        memset(ctx->h, 0, sizeof(ctx->h));
++        for (unsigned int i = 0; i < 64; ++i)
++            ctx->h[i / 8] = ctx->h[i / 8] << 8 | state[i];
++    }
++    OPENSSL_cleanse(state, sizeof(state));
++    OPENSSL_cleanse(&r, sizeof(r));
++    return completed;
++}
++#endif
 --- a/crypto/sha/sha_local.h
 +++ b/crypto/sha/sha_local.h
 @@ -7,6 +7,7 @@

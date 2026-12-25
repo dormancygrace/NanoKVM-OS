@@ -83,6 +83,8 @@ struct Stream {
 	// Bytes written so far (progress of a slow client).
 	std::uint64_t written() const { return written_; }
 	std::function<void()> on_close;
+	// Everything queued was written: the producer goes on.
+	std::function<void()> on_drained;
 
 	// Internals for the server.
 	lws *wsi_ = nullptr;

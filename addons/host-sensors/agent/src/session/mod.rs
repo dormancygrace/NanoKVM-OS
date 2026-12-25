@@ -35,10 +35,12 @@ impl<'a> Session<'a> {
         let approval = Approval::of(store, negotiated.kvm);
         let worker = Worker::spawn(negotiated.tx);
         let settings = negotiated.settings;
-        let replier = worker.replier();
-        let files = file_transfer::Files::new(settings.files_enabled, move |reply| {
-            replier.reply(protocol::ServiceReply::File(reply))
-        });
+        let (replier, notifier) = (worker.replier(), worker.replier());
+        let files = file_transfer::Files::new(
+            settings.files_enabled,
+            move |reply| replier.reply(protocol::ServiceReply::File(reply)),
+            move |notice| notifier.reply(protocol::ServiceReply::Exchange(notice)),
+        );
         let reader = ControlReader::spawn(negotiated.rx, files);
         let mut link = ControlLink::new(reader, &settings, shutdown, approval);
         link.register_services(&worker);

@@ -1,8 +1,11 @@
 //! The services: the shared clipboard, the shells for the KVM's terminal
-//! panel, file reception and the computer's sensors.
+//! panel, file reception, what the KVM takes from the clipboard, and the
+//! computer's sensors.
 
 pub mod clipboard;
 mod credit;
+pub mod exchange;
 pub mod file_transfer;
+pub mod received;
 pub mod sensors;
 pub mod terminal;

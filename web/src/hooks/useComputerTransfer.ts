@@ -4,6 +4,7 @@ import {
   maxComputerFiles,
   sendFiles,
   type FileTransfer,
+  type TransferOptions,
   type TransferSocket
 } from '@/lib/computer-files.ts';
 import { getBaseUrl } from '@/lib/service.ts';
@@ -19,17 +20,39 @@ const publish = (next: FileTransfer | undefined) => {
   for (const listener of listeners) listener();
 };
 
+export const computerTransferRuns = () => Boolean(transfer && !transfer.ended);
+
+// Names a batch of files for the computer: letters, digits and hyphens. Not
+// crypto.randomUUID, which plain HTTP does not have.
+export const transferKey = () =>
+  [...crypto.getRandomValues(new Uint8Array(12))]
+    .map((byte) => byte.toString(16).padStart(2, '0'))
+    .join('');
+
 // false: a transfer still runs, or there is nothing to send or too much.
-export function startComputerTransfer(files: readonly File[]) {
-  if ((transfer && !transfer.ended) || files.length === 0 || files.length > maxComputerFiles)
-    return false;
+// ended gets the last state.
+export function startComputerTransfer(
+  files: readonly File[],
+  options?: TransferOptions,
+  ended?: (transfer: FileTransfer) => void
+) {
+  if (computerTransferRuns() || files.length === 0 || files.length > maxComputerFiles) return false;
   cancel = sendFiles(
     files,
     () => new WebSocket(`${getBaseUrl('ws')}/api/vm/computer-agent/files`) as TransferSocket,
-    publish
+    (next) => {
+      publish(next);
+      if (next.ended) ended?.(next);
+    },
+    options
   );
   return true;
 }
+
+// To the Downloads folder. The files go on after a break where the program
+// on the computer can do that.
+export const sendToDownloads = (files: readonly File[], exchange: boolean) =>
+  startComputerTransfer(files, exchange ? { key: transferKey(), target: 'downloads' } : undefined);
 
 export const cancelComputerTransfer = () => cancel?.();
 

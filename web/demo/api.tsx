@@ -122,6 +122,8 @@ const computerAgent = {
   approval: false,
   version: '1.3.0',
   ours: true,
+  removable: true,
+  removal: '',
   settings: { clipboard: true, files: true, terminal: false }
 };
 const host = {
@@ -305,6 +307,8 @@ function handle(path: string, body: Body) {
         if (typeof body[name] === 'boolean') computerAgent.settings[name] = body[name];
       return computerAgent;
     }
+    case '/api/vm/computer-agent/remove':
+      return Object.assign(computerAgent, { removal: 'asked' });
     case '/api/vm/host-sensors':
     case '/api/vm/host-sensors/view':
     case '/api/vm/host-sensors/watchdog': {

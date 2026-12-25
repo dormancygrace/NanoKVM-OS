@@ -18,12 +18,13 @@
 #
 # Both slots get the same images. The root partition becomes a carrier file
 # system with the root file system image, as on the stock partition; it grows
-# to the end of the eMMC on the first boot. Needs e2fsprogs and xz, and
-# dosfstools and mtools with -c. Outputs in OUT: nanokvm-pro-emmc.img.xz or
+# to the end of the eMMC on the first boot. For a card both are smaller, so
+# that one of 1 GB holds them. Needs e2fsprogs and xz, and dosfstools,
+# f2fs-tools and mtools with -c. Outputs in OUT: nanokvm-pro-emmc.img.xz or
 # nanokvm-pro-sd.img.xz, nanokvm-pro.axp (with -f), SHA256SUMS.
 set -eo pipefail
 
-usage() { sed -n 2,23p "$0"; exit 2; }
+usage() { sed -n 2,24p "$0"; exit 2; }
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../.." && pwd)
 out= boot= uboot= kernel= rootfs= fdl= card=
@@ -61,7 +62,7 @@ img=$out/nanokvm-pro-${card:+sd}
 img+=.img
 axp=$out/nanokvm-pro.axp
 rm -f "$img" "$img.xz" "$axp" "$out/SHA256SUMS"
-rm -f "$out"/{carrier,boot}.img
+rm -f "$out"/{carrier,boot,rootfs}.img
 
 # The stock layout (the blkdevparts= of U-Boot and the kernel): name, size in
 # KiB, image. The partitions without an image stay zero; the last one, the
@@ -113,7 +114,19 @@ for p in "${layout[@]}"; do
 done
 [ "$offset" -eq 284416 ] || { echo "the layout ends at ${offset}K, the root partition starts at 284416K" >&2; exit 1; }
 fs=$out/carrier.img
-bash "$here/tools/carrier.sh" "$rootfs/rootfs.img" "$fs"
+if [ -n "$card" ]; then
+    # A card sold as 1 GB can have 950 million bytes. The system ends at 852 MiB,
+    # and /data gets the rest.
+    small=$out/rootfs.img
+    cp --sparse=always "$rootfs/rootfs.img" "$small"
+    resize.f2fs -s -t $((480 * 2048)) "$small" > /dev/null
+    truncate -s 480M "$small"
+    fsck.f2fs -f "$small" > /dev/null
+    bash "$here/tools/carrier.sh" "$small" "$fs" 576
+    rm -f "$small"
+else
+    bash "$here/tools/carrier.sh" "$rootfs/rootfs.img" "$fs"
+fi
 dd if="$fs" of="$img" bs=64K oflag=seek_bytes seek=$((offset * 1024)) conv=notrunc,sparse status=none
 # The bundle names the same partitions and files: FDL2 takes the table from
 # it and writes each file to its partition.

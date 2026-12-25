@@ -6,7 +6,7 @@ This has not run on a board yet. I checked the image without one, and in an emul
 
 ## Make the card
 
-The card needs 4 GB or more, and everything on it is erased. Write `SD-NanoKVM-Pro-<version>.img.xz` with Etcher, Rufus or, on Linux:
+The card needs 1 GB or more, and everything on it is erased. The image takes 892 MB. The system has about 180 MB free on every card, and `/data` gets what is left of the card, only about 50 MB on one of 1 GB. Write `SD-NanoKVM-Pro-<version>.img.xz` with Etcher, Rufus or, on Linux:
 
 ```sh
 xz -dc SD-NanoKVM-Pro-v5.4.1.img.xz | sudo dd of=/dev/sdX bs=4M conv=fsync status=progress
@@ -16,7 +16,9 @@ A computer then shows one small volume, `NANOKVM`, with the file `boot.bin`. Lea
 
 ## Start from the card
 
-1. Disconnect the power and put the card in. The first Desk boards do not notice a card that is inserted while they run.
+The User button is marked `USR`. It sits between the USB-C ports `ATX` and `PWR`, on the back of the Desk and on the slot bracket of the ATX model. The other one, `RST` between `PWR` and `HID`, is the reset button. Sipeed has pictures of the [Desk](https://wiki.sipeed.com/hardware/en/kvm/NanoKVM_Pro/desk_start.html) and the [ATX model](https://en.wiki.sipeed.com/hardware/en/kvm/NanoKVM_Pro/atx_start.html).
+
+1. Disconnect all USB-C cables, because the Pro can get its power from more than one, and put the card in. On the Desk the slot `TF CARD` is on the back, below `HDMI IN`. The first Desk boards do not notice a card that is inserted while they run.
 2. Hold the User button, connect the power and release the button after a second or two.
 
 The system on the card is a new installation with its own settings. The web interface starts with `admin` / `admin` and asks for a new password. The first start takes longer, because it makes the data partition. The Ethernet address comes from the chip, as after a full eMMC image, so the router may give another IP address than to the system on the eMMC.

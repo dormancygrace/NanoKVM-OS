@@ -3,7 +3,7 @@ import { atom } from 'jotai';
 import type { ScreenTextSettings } from '@/api/vm.ts';
 import { ControlRegionMode, InputRegion, Resolution } from '@/types';
 import { captureOff, readCaptureOff } from '@/lib/capture-memory.ts';
-import { getVideoDelayShown } from '@/lib/localstorage.ts';
+import { getVideoDelayShown, getVideoScale } from '@/lib/localstorage.ts';
 import type { ScreenshotSource } from '@/lib/screenshot.ts';
 import type { ViewerDelay } from '@/pages/desktop/screen/delay-meter.ts';
 
@@ -30,7 +30,7 @@ export const videoSessionCountAtom = atom<number | null>(null);
 // mjpeg: stream JPEG over HTTP
 export const videoModeAtom = atom('');
 
-export const videoScaleAtom = atom<number>(1.0);
+export const videoScaleAtom = atom<number>(getVideoScale() ?? 1);
 
 // browser screen resolution
 export const resolutionAtom = atom<Resolution | null>(null);

@@ -16,8 +16,8 @@ The platform archives in `sources.lock` are checked when downloaded. The LLVM bo
 
 | Output | Shipped in |
 |---|---|
-| `images/Image` (Linux `7.4.0-nanokvm-os-r1`) | every `boot.sd` |
-| `images/lib/modules/7.4.0-nanokvm-os-r1/` (84 modules under `kernel/` and 20 under `extra/`, `modules.*`) | `nanokvm-kmod` |
+| `images/Image` (Linux `7.4.0-nanokvm-os-r2`) | every `boot.sd` |
+| `images/lib/modules/7.4.0-nanokvm-os-r2/` (84 modules under `kernel/` and 20 under `extra/`, `modules.*`) | `nanokvm-kmod` |
 | `images/boot/*.sd`, `*.sha256`, `kernel.release` (one per board, `NAME.dtb`, each with the 144 MiB CMA video region) | `nanokvm-kernel`, `/usr/lib/nanokvm/boot` |
 | `images/dtb/*.dtb`, `images/initramfs.cpio.lz4` | inside the `boot.sd` images |
 | `images/u-boot.bin`, `images/fip.bin` | boot partition of the SD image |

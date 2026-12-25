@@ -60,7 +60,7 @@ jobs:
             changed rustdesk '^addons/rustdesk/'
             changed assembly '^soc/sg2002/(cpu/go-crypto-c906|crypto/openssl-c906)/|^addons/rustdesk/src/(poly1305|salsa20)_c906[.]S$|^soc/sg2002/kernel/[0-9]+-crypto-'
             changed openssl '^soc/sg2002/crypto/openssl-c906/|^platform/sources[.]lock$|^tests/test-openssl-source[.]py$'
-            changed signing '^firmware/alpine/(packages/(?!nanokvm-(?:rustdesk|zeroclaw|zerotier)/)|release[.]env$)|^scripts/(build-alpine-packages|check|check-ec-key|build-offline-repository)[.]sh$|^scripts/(package-versions|offline_delta)[.]py$|^platform/sources[.]lock$|^tests/test-(ecdsa-packages|offline-delta)[.]py$'
+            changed signing '^firmware/alpine/(packages/(?!nanokvm-(?:rustdesk|zeroclaw|zerotier)/)|release[.]env$)|^scripts/(build-alpine-packages|check|check-ec-key|build-offline-repository)[.]sh$|^scripts/(package-versions|offline_delta|chips)[.]py$|^soc/[^/]+/chip[.]toml$|^platform/sources[.]lock$|^tests/test-(ecdsa-packages|offline-delta)[.]py$'
             changed safe_update '^firmware/alpine/safe-update/'
             changed server '^server-cpp/|^devices/|^scripts/device-boards[.]py$|^soc/[^/]+/server/|^parts/(capture/kvm_vision[.]h|aic8800/aic_sdio[.]hpp)$|^platform/sources[.]lock$'
             changed docs '^docs/|^docs-site/|^web/public/nanokvm-os-connection[.]svg$|^\.nvmrc$'

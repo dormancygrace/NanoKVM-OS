@@ -23,6 +23,7 @@ import zipfile
 import uuid
 
 import addon_packages
+import chips
 from release_assets import REQUIRED, TECHNICAL
 
 _spec = importlib.util.spec_from_file_location('assembler', Path(__file__).with_name('assemble-apk-repo.py'))
@@ -37,7 +38,7 @@ BRIDGE = 'v4.3.2'
 LEGACY_ALPINE = '3.24'
 # Where the add-ons of a chip are served. The later entries are copies for
 # installed versions that read an older address, whatever their Alpine branch.
-ADDON_FEEDS = {'riscv64': ('addons/riscv64', 'addons/v3.24/riscv64'), 'ax630c': ('addons/ax630c',)}
+ADDON_FEEDS = {chip.feed: chip.addon_feeds for chip in chips.chips().values()}
 # The original stable URL stops at the bridge. Only its updater can opt in to v5.
 OS_FEEDS = ('', 'legacy', 'stable', 'beta')
 SAFE = re.compile(r'[A-Za-z0-9][A-Za-z0-9+_.-]*')
@@ -61,12 +62,12 @@ def os_artifact(tag, arch):
 
 def check_addon_artifact(name, meta):
     # SG2002 producers use both matrix names and full version tags.
-    prefix = 'pages-candidate-ax630c-'
-    if arch_of(meta) == 'ax630c':
-        if name != prefix + meta['tag']:
-            raise ValueError('Candidate name differs from Pro add-on version')
-    elif name.startswith(prefix):
-        raise ValueError('Pro add-on candidate requires ax630c metadata')
+    feed = arch_of(meta)
+    if feed != 'riscv64':
+        if name != f'pages-candidate-{feed}-' + meta['tag']:
+            raise ValueError('Candidate name differs from the add-on version of its chip')
+    elif other := next((f for f in ADDON_FEEDS if f != feed and name.startswith(f'pages-candidate-{f}-')), None):
+        raise ValueError(f'Add-on candidate requires {other} metadata')
 
 
 def identity(kind, tag, arch='riscv64'):
@@ -173,7 +174,7 @@ class Store:
         url = BASE + '/' + path
         if path in self.served:
             feed = self.served[path]
-            if (not re.fullmatch(r'(?:(?:(?:beta|legacy|stable|testing)/)?alpine/v[0-9.]+|addons(?:/v[0-9.]+)?)/(?:riscv64|ax630c)/[A-Za-z0-9][A-Za-z0-9+_.-]*[.]apk', feed)
+            if (not re.fullmatch(r'(?:(?:(?:beta|legacy|stable|testing)/)?alpine/v[0-9.]+|addons(?:/v[0-9.]+)?)/(?:' + '|'.join(ADDON_FEEDS) + r')/[A-Za-z0-9][A-Za-z0-9+_.-]*[.]apk', feed)
                     or feed.rsplit('/', 1)[1] != path.rsplit('/', 1)[1]):
                 raise ValueError('Invalid catalog feed path')
             # Feed names are not content addresses: key the cached copy by hash.
@@ -299,7 +300,9 @@ class Store:
                 name = artifact['name']
                 if artifact['expired'] or not name.startswith('pages-candidate-'):
                     continue
-                tag = name.removeprefix('pages-candidate-os-').removeprefix('ax630c-')
+                tag = name.removeprefix('pages-candidate-os-')
+                for feed in ADDON_FEEDS:
+                    tag = tag.removeprefix(feed + '-')
                 if tag != name and tag not in tagged:
                     continue
                 if artifact['id'] not in self.seen or tag in missing:

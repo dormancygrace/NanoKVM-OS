@@ -12,7 +12,7 @@ Both chips have engines beside the CPU: [SG2002](#sg2002) (Cube, Lite, PCIe) and
 | [IVE](#ive) | image comparisons, filters, DMA copies | MJPEG changed-tiles detection |
 | [TPU](#tpu) | neural networks | on-screen text reading, screen-crash classifier |
 | [DWA, RGN](#dwa-and-rgn) | dewarp and rotation; overlays | DWA not used; RGN draws the watermark |
-| [AXI monitors](#ddr-bandwidth) | DDR traffic per port | on demand (`/proc/ddr_bandwidth`) |
+| [AXI monitors](#ddr-bandwidth) | DDR traffic and latency per port | on demand (`/proc/ddr_bandwidth`, `/proc/ddr_latency`) |
 | [TRNG](#random-numbers) | random numbers | U-Boot, to seed Linux |
 | [Small core](#small-core) | Opus audio encoding | USB speaker audio |
 | [CryptoDMA](#cryptodma) | AES, SHA-1, SHA-256 | kernel crypto API, WebRTC SRTP and DTLS, OpenSSL |
@@ -53,7 +53,7 @@ The device tree describes every engine, so udev would load their drivers at boot
 | `cv181x_tpu` | `/dev/cvi-tpu0` |
 | `cv181x_dwa` | `/dev/cvi-dwa` |
 | `cv181x_rgn` | `/dev/cvi-rgn` |
-| `cv181x_aximon` | `/proc/ddr_bandwidth` |
+| `cv181x_aximon` | `/proc/ddr_bandwidth`, `/proc/ddr_latency` |
 
 For example, `modprobe cv181x_tpu`. The media modules load first at boot (`nanokvm-modules`), so the dependencies are already present. The server loads `cv181x_ive` for the first tiled MJPEG viewer ([Video](VIDEO.md#mjpeg-changed-tiles-only)) and `cv181x_tpu` on first use of the TPU.
 
@@ -132,6 +132,16 @@ Two reads a few seconds apart give the rate. The register layout is that of Soph
 | `tpu` | the TPU |
 | `vc` | the H.264/H.265 and JPEG encoders |
 | `hsperi` | high-speed peripherals |
+
+`/proc/ddr_latency` shows how long the requests of each port waited for the DDR:
+
+- `elapsed_ns` and `cycles`: the time since sampling started, in nanoseconds and in clock cycles of the monitors;
+- then one line per port: read requests, cycles the reads waited, write requests, cycles the writes waited.
+
+Use the differences between two readings for the same port and direction. The average latency in nanoseconds is
+`(Δwait_cycles / Δrequests) × (Δelapsed_ns / Δcycles)`. Skip intervals with no requests or no clock ticks.
+
+The module is not loaded at boot, and the monitors are sampled only after the first read of one of the files.
 
 Typical traffic at 1920 × 1080, 90 Hz:
 

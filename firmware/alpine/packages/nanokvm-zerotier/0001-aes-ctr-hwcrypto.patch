@@ -84,7 +84,7 @@
 +		if (fd < 0)
 +			break;
 +
-+		alignas(16) uint8_t output[2048];
++		alignas(16) uint8_t output[4096];
 +		const uint64_t blocksBeforeWrap = (UINT64_C(1) << 32) - ctr;
 +		const auto blocks = std::min<uint64_t>(std::min<uint64_t>(len / 16, sizeof(output) / 16), blocksBeforeWrap);
 +		const auto bytes = static_cast<unsigned int>(blocks * 16);

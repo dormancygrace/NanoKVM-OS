@@ -284,17 +284,18 @@ The AX630C's crypto engine: AES (ECB, CBC, CTR, GCM; 128-, 192- and 256-bit keys
 | 16 video packets of 1216 bytes, one call | 603.2 | 295.0 | 295.0 | 129.1 |
 | 16 DTLS records of 1200 bytes, one call | 650.6 | 219.4 | 225.6 | 89.1 |
 
-So AES pays from 512 bytes, SHA-256 from 1 KiB and SHA-1 from 4 KiB. One WebRTC packet pays from 640 bytes, 16 packets in one call from 160 bytes each and DTLS records at any size: one of 96 bytes takes 8.6 µs against 8.7. The server gives the engine the packets it sends at once when they are 640 bytes or more in all (`crypto.srtp_bytes` in `soc/ax630c/server/chip.hpp`), so a lone audio packet stays on the CPU. OpenSSL (`soc/ax630c/crypto/hwcrypto_limits.h`) has its own work around each request, so its sizes are larger: AES-GCM from 640 bytes, CBC and ECB from 768, CTR and SHA-256 from 1 KiB, SHA-1 from 8 KiB.
+So AES pays from 512 bytes, SHA-256 from 1 KiB and SHA-1 from 4 KiB. One WebRTC packet with AES-CTR and HMAC-SHA1 pays from about 1000 bytes, 16 packets in one call from 160 bytes each and DTLS records at any size: one of 96 bytes takes 8.6 µs against 8.7. The server gives the engine the packets it sends at once when they are 960 bytes or more in all (`crypto.srtp_bytes` in `soc/ax630c/server/chip.hpp`), so a lone audio packet stays on the CPU. OpenSSL (`soc/ax630c/crypto/hwcrypto_limits.h`) has its own work around each request, so its sizes are larger: AES-GCM from 640 bytes, CBC and ECB from 768, CTR and SHA-256 from 1 KiB, SHA-1 from 8 KiB.
 
 **WebRTC.** The Pro offers browsers AES-GCM before AES-CTR with HMAC-SHA1 (`crypto.srtp_gcm`), the SG2002 offers only the second. A browser without AES-GCM gets the second on both. The EIP-130 does a whole GCM packet; the SG2002's engine has no GHASH, and one on its CPU makes GCM the dearer of the two. Time per packet in µs, whole and with the CPU busy, for packets sent together:
 
 | Packets | AES-CTR and HMAC-SHA1, CPU | the same, engine | AES-GCM, CPU | AES-GCM, engine |
 |---|---:|---:|---:|---:|
-| 16 of 1216 bytes | 27.4 | 18.4, CPU 8.1 | 23.4 | 14.3, CPU 5.3 |
-| 1 of 1216 bytes | 27.4 | 25.8 | 24.3 | 17.3 |
-| 1 of 172 bytes (audio) | 6.9 | 12.4 | 8.5 | 9.1 |
+| 16 of 1216 bytes | 28.0 | 18.5, CPU 8.0 | 23.3 | 14.3, CPU 5.2 |
+| 1 of 1216 bytes | 28.1 | 25.9 | 23.5 | 17.6 |
+| 1 of 320 bytes | 10.4 | 15.0 | 11.1 | 10.6 |
+| 1 of 172 bytes (audio) | 6.9 | 12.8 | 7.4 | 9.2 |
 
-The engine gets packets sent together of 240 bytes or more in all with AES-GCM (`crypto.srtp_gcm_bytes`) and of 640 with AES-CTR and HMAC-SHA1.
+The engine gets packets sent together of 320 bytes or more in all with AES-GCM (`crypto.srtp_gcm_bytes`) and of 960 with AES-CTR and HMAC-SHA1.
 
 With H.264 encoding of 2560 × 1440 at 60 fps beside it a request takes 3 to 7 % longer, and the video loses no picture.
 

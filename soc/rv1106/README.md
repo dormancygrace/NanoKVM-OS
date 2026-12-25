@@ -489,7 +489,7 @@ published as binaries and assembly only. NanoKVM OS uses neither.
 - [x] VEPU540C driver compiles: on-screen display, and the watermark in
       libkvm on top of it
 - [ ] A watermark in a picture from the encoder on hardware
-- [x] Decompression engine in U-Boot: built, with a boot entry that uses it
+- [x] Decompression engine in U-Boot: built; the boot image does not use it
 - [ ] A kernel unpacked by the decompression engine on hardware
 - [x] VEPU540C driver compiles: regions of interest, mirroring, rotation
       and RGB input, registers equal to MPP's

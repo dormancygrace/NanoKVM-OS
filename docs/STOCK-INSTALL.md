@@ -2,6 +2,11 @@
 
 > **NanoKVM Pro owners** — This guide applies only to Lite, Cube and PCIe (SG2002). Do not use these files on a Pro. See the [Pro migration guide](../soc/ax630c/migration.md).
 
+> [!WARNING]
+> **Since 4.3.0, the migration erases all files in `/data`**, the third partition of the
+> card, disk images included. The stock web updater shows no warning and asks
+> nothing: uploading the package starts the migration. Copy your files off first.
+
 An offline package for the stock updater, or
 an installer script run over SSH, replaces stock Sipeed firmware with NanoKVM OS
 on the same card. Releases with a full SD image include the migration package.
@@ -41,7 +46,7 @@ F2FS root. For example, a stock root of 7792 MiB starting on a 4 MiB boundary
 produces a 7728 MiB root.
 Updating the installed system to 4.2.1 with APK keeps this layout.
 
-**With the 768 MiB layout described below, files on partition 3 (`/data`) are erased.** The installer stages its
+**The migration erases the files on partition 3 (`/data`).** The installer stages its
 payload there; once the new system boots, partition 3 is recreated right after
 the new 768 MiB root over the rest of the card and formatted, so the card has
 the partition sizes of a full SD image. Copy wanted files off first. Wi-Fi credentials,
@@ -133,10 +138,11 @@ Use a release that includes the migration package:
 1. Download `nanokvm_X.Y.Z.tar.gz` and `SHA256SUMS.<tag>` from that NanoKVM OS
    release. Older releases use `SHA256SUMS`. Verify the package against the
    published checksum and keep the package's original filename.
-2. In stock Sipeed **2.5.1 or newer**, open the offline application update,
+2. Copy the files you want to keep out of `/data`: the migration erases them.
+3. In stock Sipeed **2.5.1 or newer**, open the offline application update,
    upload the package, and start the update. This authorizes installation and
    the required reboots.
-3. Wait for NanoKVM OS to start and finish board selection. Open
+4. Wait for NanoKVM OS to start and finish board selection. Open
    `https://DEVICE-IP/`, sign in, and change the initial web password.
 
 Stock 2.5.1 and newer start the package's `system/init.d/S95nanokvm` after the
@@ -181,7 +187,8 @@ If a saved script reports HTTP 404 while fetching `SHA256SUMS`, download the
 script from the target release tag as shown above and repeat the check. New
 releases use `SHA256SUMS.<tag>`.
 
-After the compatibility check succeeds:
+After the compatibility check succeeds, start the migration. It **erases
+`/data`**:
 
 ```sh
 python3 /tmp/nanokvm-install.py --version "$TAG" --yes

@@ -29,10 +29,13 @@ static DEFINE_RAW_SPINLOCK(irq_line);
 static irq_handler_t handler;
 static void *handler_data;
 static bool clocks;
+static int skip; module_param(skip, int, 0444);
 static int drop, fw_delay = 300, misc_delay, misc_fails, alg_fails_at = -1, algs, alg_fake, recoveries, dead_reads;
 module_param(drop, int, 0644);
 module_param(recoveries, int, 0444);
-static struct { dma_addr_t a; size_t n; int dir; u8 dev[2048]; } maps[16];
+static struct { dma_addr_t a; size_t n; int dir, id; u8 dev[2048]; } maps[16];
+static int this_device, peer_boxes, peer_count; /* the other user poisons the engine right after that many answers were taken from the boxes */
+static bool peer_met;
 
 void fk_owner(dma_addr_t a, size_t n, int dir, int what)
 {
@@ -42,7 +45,7 @@ void fk_owner(dma_addr_t a, size_t n, int dir, int what)
 		if (what ? maps[i].n && a >= maps[i].a && a + n <= maps[i].a + maps[i].n : !maps[i].n)
 			break;
 	if (i == 16) BAD("no mapping for %pad", &a);
-	else if (what == 0) { maps[i].a = a; maps[i].n = n; maps[i].dir = dir; memset(maps[i].dev, 1, sizeof(maps[i].dev)); }
+	else if (what == 0) { maps[i].id = this_device; maps[i].a = a; maps[i].n = n; maps[i].dir = dir; memset(maps[i].dev, 1, sizeof(maps[i].dev)); }
 	else if (what == 3) maps[i].n = 0;
 	else {
 		if (dir != maps[i].dir) BAD("sync with direction %d of a mapping with %d", dir, maps[i].dir);
@@ -169,6 +172,7 @@ void fk_write(u32 v, volatile void __iomem *p)
 	default: regs[o / 4] = v;
 	}
 	raw_spin_unlock_irqrestore(&state, f);
+	if (o == MBOX_CTRL && peer_count && v & peer_boxes && !--peer_count) { peer_met = true; ax_poison(handler_data); }
 	if ((o == MBOX_CTRL && v & 0x1110) || o == AIC_ENABLE_SET) schedule_work(&answering);
 }
 void __iomem *fk_regs(void) { return (void __iomem *)regs; }
@@ -252,10 +256,43 @@ static void aeads(void)
 	kfree(a); kfree(b); kfree(c); kfree(p);
 }
 
+/* A request returned: whatever it read has to be the CPU's. */
+static void owned(const char *what, int e, bool same)
+{
+	int i, b, dev = 0; unsigned long f;
+	raw_spin_lock_irqsave(&state, f);
+	for (i = 0; i < 16; i++) if (maps[i].n && maps[i].id == this_device && maps[i].dir != DMA_FROM_DEVICE) for (b = 0; b < DIV_ROUND_UP(maps[i].n, 64); b++) dev += maps[i].dev[b];
+	raw_spin_unlock_irqrestore(&state, f);
+	if (!peer_met || e || !same || dev) BAD("%s, the peer's failure %s: %d, right %d, lines still the engine's %d", what, peer_met ? "met" : "not met", e, same, dev);
+	else SAY("%s, the peer fails after the answer: 0, right, all buffers the CPU's", what);
+	peer_met = false; msleep(800); ((struct ax_dev *)handler_data)->recoveries = 0;
+}
+static void peers(void)
+{
+	static const char *const n[] = { "gcm(aes)", "ccm(aes)" }; u8 *a = kzalloc(8192, GFP_KERNEL), *b = kzalloc(8192, GFP_KERNEL), iv[16] = { 3 }, key[16] = { 1 }; int k, e; struct crypto_skcipher *t; struct skcipher_request *r; struct scatterlist sg; DECLARE_CRYPTO_WAIT(w); struct aes_enckey ek; bool same;
+	((struct ax_dev *)handler_data)->recoveries = 0;
+	for (k = 0; k < 2; k++) {
+		struct crypto_aead *hw = crypto_alloc_aead(n[k], 0, 0), *sw = crypto_alloc_aead(n[k], 0, CRYPTO_ALG_ASYNC);
+		crypto_aead_setkey(hw, key, 16); crypto_aead_setkey(sw, key, 16); crypto_aead_setauthsize(hw, 16); crypto_aead_setauthsize(sw, 16);
+		memset(a, 5, 8192); memset(b, 5, 8192); go(sw, true, a, a, 32, 4096, iv);
+		peer_boxes = MBOX_OUT(3) | MBOX_OUT(4); peer_count = k ? 2 : 1; e = go(hw, true, b, b, 32, 4096, iv); owned(k ? "programs' mailboxes, CCM seal" : "programs' mailboxes, GCM seal", e, !memcmp(a, b, 4144));
+		memcpy(b, a, 8192); memset(a, 5, 8192); peer_count = 2; e = go(hw, false, b, b, 32, 4112, iv); owned(k ? "programs' mailboxes, CCM open" : "programs' mailboxes, GCM open", e, !memcmp(a, b, 4128));
+		crypto_free_aead(hw); crypto_free_aead(sw);
+	}
+	t = crypto_alloc_skcipher("axera-eip130-ecb", 0, 0); r = skcipher_request_alloc(t, GFP_KERNEL); memset(b, 5, 4096); sg_init_one(&sg, b, 4096); crypto_skcipher_setkey(t, key, 16);
+	skcipher_request_set_callback(r, CRYPTO_TFM_REQ_MAY_BACKLOG, crypto_req_done, &w); skcipher_request_set_crypt(r, &sg, &sg, 4096, NULL);
+	aes_prepareenckey(&ek, key, 16); memset(a, 5, 16); aes_encrypt(&ek, a, a); peer_boxes = MBOX_OUT(2); peer_count = 1; e = crypto_wait_req(crypto_skcipher_encrypt(r), &w);
+	same = !memcmp(a, b, 16) && !memcmp(a, b + 4080, 16); owned("the kernel's mailbox, ECB", e, same);
+	/* one of two pieces: the first is right, the second finds the engine out of use */
+	{ struct crypto_aead *hw = crypto_alloc_aead("ccm(aes)", 0, 0); struct crypto_aead *sw = crypto_alloc_aead("ccm(aes)", 0, CRYPTO_ALG_ASYNC); u8 *c = kzalloc(20000, GFP_KERNEL), *d = kzalloc(20000, GFP_KERNEL); crypto_aead_setkey(hw, key, 16); crypto_aead_setauthsize(hw, 16); crypto_aead_setkey(sw, key, 16); crypto_aead_setauthsize(sw, 16); go(sw, true, d, d, 32, 16384 + 1030, iv);
+	  peer_boxes = MBOX_OUT(3) | MBOX_OUT(4); peer_count = 2; e = go(hw, true, c, c, 32, 16384 + 1030, iv); SAY("a message whose second piece meets it: %d, right %d", e, !memcmp(c, d, 32 + 16384 + 1030 + 16)); kfree(d); crypto_free_aead(sw); peer_met = false; msleep(800); crypto_free_aead(hw); kfree(c); }
+	skcipher_request_free(r); crypto_free_skcipher(t); kfree(a); kfree(b);
+}
+
 static struct platform_device *device(int id)
 {
 	struct platform_device_info i = { .name = "axera-eip130", .id = id, .dma_mask = DMA_BIT_MASK(32) };
-	algs = 0; module_status = BIT(9) | BIT(22) | BIT(23); mbox = raw = enabled = 0;
+	this_device = id; algs = 0; module_status = BIT(9) | BIT(22) | BIT(23); mbox = raw = enabled = 0;
 	return platform_device_register_full(&i);
 }
 static int __init run(void)
@@ -267,7 +304,8 @@ static int __init run(void)
 	alg_fails_at = -1; alg_fake = 1; drop = 1; misc_fails = 1; misc_delay = 100; p = device(2); SAY("bound: %d", !!p->dev.driver); msleep(1500);
 	SAY("== 3 the TRNG times out, the device is registered");
 	alg_fake = 0; drop = 1; misc_fails = 0; p = device(3); SAY("bound: %d", !!p->dev.driver); msleep(1500);
-	SAY("== 4 the AEADs"); aeads();
+	SAY("== 5 the peer fails between an answer and the hand-over"); peers();
+	SAY("== 4 the AEADs"); if (!skip) aeads();
 	SAY("== resets %d", recoveries);
 	return 0;
 }

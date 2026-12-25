@@ -74,7 +74,7 @@ def pro_installer_name(tag):
 
 
 def pro_names(tag):
-    """The slot B installer, the stock migration package and the SD card image of a 5.x release.
+    """Names of the slot B installer, stock migration package and SD card image for the Pro.
     The stock updater of the Pro reads the version from the package itself."""
     return pro_installer_name(tag), f'nanokvm_pro_{tag[1:]}.tar.gz', f'SD-NanoKVM-Pro-{tag}.img.xz'
 

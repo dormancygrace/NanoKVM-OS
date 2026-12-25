@@ -44,11 +44,13 @@ It holds until the power is cut. `nkos-boot-from card` refuses a card without Na
 
 The system always runs from `mmcblk0`. Started from the card, that is the card, and the eMMC is `mmcblk1` with the same partition numbers. Updates, settings and `/data` stay on the card.
 
-To look at the eMMC of a NanoKVM OS or stock system:
+To inspect the eMMC of a NanoKVM OS or stock system without replaying the ext4 journal, mount it read-only. If the system did not shut down cleanly, the files may be inconsistent.
 
 ```sh
-mount -o ro /dev/mmcblk1p17 /mnt
+mount -t ext4 -o ro,noload /dev/mmcblk1p17 /mnt
 ```
+
+Unmount it with `umount /mnt` before writing an image.
 
 To replace everything on it with the full image that [`build-image.sh`](README.md#full-emmc-image) makes, stock system and settings included:
 

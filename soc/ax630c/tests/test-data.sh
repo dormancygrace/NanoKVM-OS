@@ -76,10 +76,10 @@ split_at() {
     # shellcheck disable=SC1091,SC2034
     got=$(. "$here/rootfs/etc/init.d/nkos-data"
         nkos=$NKOS data=$NKOS/p18
-        cat() { case $1 in */start) echo 568832 ;; */size) echo "$total" ;; *) command cat "$@" ;; esac; }
+        cat() { case $1 in */start) echo 568832 ;; */size) echo "$sectors" ;; *) command cat "$@" ;; esac; }
         resizepart() { echo "$3"; }
         addpart() { echo "$3 $4"; }
-        total=$1 && split | tr '\n' ' ')
+        sectors=$1 && split | tr '\n' ' ')
     [ "$got" = "$(($3 - 568832)) $3 $(($1 - $3)) " ] || { echo "split $1 $2: $got" >&2; exit 1; }
 }
 split_at 30535680 - 4759552  # 16 GB eMMC

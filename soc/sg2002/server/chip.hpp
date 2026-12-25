@@ -6,6 +6,8 @@
 
 namespace nkos::soc {
 
+std::string boot_reason();
+
 inline constexpr RateTier rate_tiers[] = {{1280, 720, 120}, {1920, 1088, 100}, {2560, 1440, 60},
                                           {2560, 1600, 50}, {3440, 1440, 40}, {0, 0, 30}};
 inline constexpr int frequencies[] = {850, 1000, 1050, 1075, 1100, 1125, 1150};
@@ -73,6 +75,7 @@ inline constexpr Chip chip{
 		.shutdown_action = "",
 		// ATX pins are never guessed.
 		.unidentified_board = "",
+		.boot_reason = boot_reason,
 	},
 };
 

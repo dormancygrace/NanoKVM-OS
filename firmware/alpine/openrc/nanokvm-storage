@@ -67,75 +67,11 @@ boot_reason() {
     fi
 }
 
-# The records of a reboot or power-off that Linux finished: only the console
-# output (every message level, kernel patch 0092), ending with the kernel's
-# own restart, power-off or halt line. They are no crash.
-clean_shutdown() {
-    # Ramoops has one console record. Keep any separate dump or unknown record.
-    [ "$#" -eq 1 ] || return 1
-    case ${1##*/} in console-ramoops-*) ;; *) return 1 ;; esac
-    awk '
-        /^ECC: No errors detected$/ || /^ECC: [0-9]+ Corrected bytes, 0 unrecoverable blocks$/ { next }
-        /^ECC:/ { damaged = 1; next }
-        /[^[:space:]]/ { last = $0 }
-        END {
-            sub(/^(<[0-9]+>)?(\[[[:space:]]*[0-9]+\.[0-9]+\][[:space:]]*)?/, "", last)
-            if (damaged) exit 1
-            exit !(last ~ /^reboot: (Restarting system( with command .*)?|Power down|System halted|Power off not available: System halted instead)$/)
-        }
-    ' "$1"
-}
-
-# A kernel oops panics and reboots; ramoops (the board DT) keeps the dump and
-# the console output (every level) across that reboot, also across a reset by
-# the hardware watchdog after a hang. Keep the newest five crashes in
-# /var/log/nanokvm-crash, with why the chip came on, and free the region for
-# the next one. The records of a finished reboot or power-off are freed
-# without being kept: they must not push real crashes out.
-# Each crash gets the next sequence number: the clock at boot may be wrong
-# or step back, so it only labels the directory. Removing a pstore file
-# erases its record, so the copy is synced to the card first.
-collect_crash() {
-    local reason
-    pstore=/sys/fs/pstore
-    crashes=/var/log/nanokvm-crash
-    [ -d "$pstore" ] || return 0
-    mountpoint -q "$pstore" || mount -t pstore pstore "$pstore" || return 1
-    set -- "$pstore"/*
-    [ -e "$1" ] || return 0
-    reason=$(boot_reason)
-    case $reason in
-        restart|power)
-            if clean_shutdown "$@"; then
-                rm -f "$@"
-                return $?
-            fi
-            ;;
-    esac
-    mkdir -p "$crashes" || return 1
-    last=$(find "$crashes" -mindepth 1 -maxdepth 1 -type d -name '[0-9]*-*' |
-        sed 's|.*/||; s|-.*||' | awk '$1 + 0 > n { n = $1 + 0 } END { print n + 0 }')
-    crash=$crashes/$(printf '%06d' $((last + 1)))-$(date -u +%Y%m%dT%H%M%SZ)
-    mkdir "$crash" || return 1
-    if ! cp "$@" "$crash"/ || ! { [ -z "$reason" ] || echo "$reason" > "$crash/reason"; } ||
-        ! sync "$crash"/* "$crash" "$crashes" "${crashes%/*}"; then
-        # An incomplete attempt must not count as another retained crash.
-        # mkdir above succeeded, so this directory belongs to this attempt.
-        rm -rf "$crash"
-        return 1
-    fi
-    rm -f "$@"
-    case $reason in
-        watchdog) ewarn "The watchdog reset the device before this boot; the kernel log is in $crash" ;;
-        *) ewarn "The kernel crashed before this boot; its log is in $crash" ;;
-    esac
-    find "$crashes" -mindepth 1 -maxdepth 1 -type d -name '[0-9]*-*' | sed 's|.*/||' |
-        sort -rn | tail -n +6 | while read -r old; do rm -rf "${crashes:?}/$old"; done
-}
-
 start() {
     ebegin "Preparing NanoKVM storage"
     mkdir -p /boot /data /mnt /sys/kernel/config
+    # shellcheck source=firmware/alpine/compat/nanokvm-storage-common
+    . /usr/libexec/nanokvm/storage-common
     collect_crash || ewarn "Could not keep the kernel crash log"
     # First: the board identity lives on /boot, the USB flags an older release
     # left there move from it (nanokvm-usb), and the data
@@ -198,13 +134,7 @@ start() {
     # not enabled, so an /etc/fstab entry would not apply.
     apply_mount_policy
 
-    # APK index cache in RAM: every index refresh rewrote about 4.5 MB of the
-    # SD card. apk fetches missing indexes again on first use after a boot.
-    if ! mountpoint -q /var/cache/apk; then
-        mkdir -p /var/cache/apk
-        mount -t tmpfs -o nosuid,nodev,noexec,size=16m,mode=0755 apk-cache /var/cache/apk ||
-            ewarn "APK indexes stay on the SD card"
-    fi
+    apk_indexes_in_ram
 
     # The media library reads /mnt/data/sensor_cfg.ini (board-config seeds it).
     ln -sfn "$compatibility_data" /mnt/data

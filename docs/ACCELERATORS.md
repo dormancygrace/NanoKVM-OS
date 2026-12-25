@@ -299,6 +299,15 @@ With H.264 encoding of 2560 × 1440 at 60 fps beside it a request takes 3 to 7 %
 
 Opened and sealed in turn, messages of 1 MiB pass at 78 MB/s with AES-GCM and 63 MB/s with AES-CCM, and one of the two cores is busy for a fifth of the time; the CPU alone does 44 and 28 MB/s and is busy for all of it.
 
+Reading a file of 256 MiB from an encrypted share on the same board, from a small SMB 3.1.1 server on the local network that no other client used (both cores busy, in per cent):
+
+| | AES-GCM, engine | AES-GCM, CPU | AES-CCM, engine | AES-CCM, CPU |
+|---|---:|---:|---:|---:|
+| Several requests at once | 43 MB/s, 31 % | 35 MB/s, 54 % | 42 MB/s, 28 % | 23 MB/s, 51 % |
+| 1 MiB at a time, as the server reads an image | 29 MB/s | 26 MB/s | 28 MB/s | 19 MB/s |
+
+Without encryption the share gives 108 MB/s. The wait for the engine counts as I/O; otherwise the CPU's clock falls to 208 MHz between requests, and one request at a time reads at 22 to 25 MB/s.
+
 **Failures.** Results are written only after the engine has finished, so a request that fails with `EIO` leaves the caller's data unchanged. `EFAULT` can come after part of the results, and `HWCRYPTO_GCM` and `HWCRYPTO_CTR_SHA1` succeed with a shorter `length` or `count` when a later part fails (`platform/hwcrypto.h`).
 
 An engine that stops answering is taken out of use; the driver then resets it and loads its firmware again from `/lib/firmware/axera/ax630c-eip130.bin`, which is in the image (at boot the engine already has it from the boot chain). In the failures provoked on a Desk-B this took about 26 ms. If the file is missing, the reload fails or it is the ninth failure since the boot, the engine stays out of use until the next boot: the kernel log says `engine out of use until the next boot`, and `poisoned` in `HWCRYPTO_INFO` stays 1.

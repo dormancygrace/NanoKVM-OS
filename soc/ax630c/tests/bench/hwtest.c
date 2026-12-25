@@ -92,14 +92,15 @@ static double free1;// idle thread's counts per us on an empty CPU
 static void measure(const struct job*j,int hw,int n,double*us,double*cpu){one(j,hw,n);unsigned long l0=left;double t=now(),e;int c=0;do{if(one(j,hw,n)){*us=*cpu=-1;return;}c++;}while((e=now())-t<120000);*us=(e-t)/c;*cpu=*us-(left-l0)/free1/c;}
 static void spin(int v){FILE*f=fopen("/sys/module/axera_eip130_user/parameters/spin_ns","w");if(f){fprintf(f,"%d",v);fclose(f);}}
 int main(int c,char**v){fd=open("/dev/nanokvm-hwcrypto",O_RDWR|O_CLOEXEC);if(fd<0){perror("device");return 1;}
-  if(c>1&&!strcmp(v[1],"check")){correct();struct hwcrypto_info i;ioctl(fd,HWCRYPTO_INFO,&i);printf("poisoned %u\n",i.poisoned);return bad>0;}
+  // Without root libcrypto cannot open the device: the reference is the CPU alone.
+  if(c>1&&!strcmp(v[1],"check")){if(setgid(65534)||setuid(65534)){perror("setuid");return 1;}correct();struct hwcrypto_info i;ioctl(fd,HWCRYPTO_INFO,&i);printf("poisoned %u\n",i.poisoned);return bad>0;}
   cpu_set_t s;CPU_ZERO(&s);CPU_SET(0,&s);sched_setaffinity(0,sizeof s,&s);u8 z[16]={0};soft(0,16,K,0,1,z,H,16);memset(a,7,sizeof a);
   pthread_t t;pthread_create(&t,0,idler,0);usleep(200000);unsigned long l0=left;double t0=now();usleep(400000);free1=(left-l0)/(now()-t0);
   if(c>1&&!strcmp(v[1],"small")){printf("bytes x count, us per request: software | loop | sleeping, whole / CPU\n");static const int L[]={96,160,224,320,480,640,960,1216},N[]={1,2,4,16};
     for(int g=13;g<15;g++)for(int q=0;q<4;q++)for(int i=0;i<8;i++){struct job j={g==13?"packet":"record",g,0,L[i]};double x[6];measure(&j,0,N[q],x,x+1);spin(100000000);measure(&j,1,N[q],x+2,x+3);spin(0);measure(&j,1,N[q],x+4,x+5);printf("%s %5d x%2d %8.1f /%8.1f | %8.1f /%8.1f | %8.1f /%8.1f\n",j.name,L[i],N[q],x[0],x[1],x[2],x[3],x[4],x[5]);}
     spin(15000);stop=1;pthread_join(t,0);return 0;}
-  if(c>1&&!strcmp(v[1],"srtp")){printf("us per packet, whole / CPU: %-17s | %-15s | %-15s | %-15s | %s\n","ctr+sha1 before","ctr+sha1 cpu","ctr+sha1 engine","gcm cpu","gcm engine");static const int L[]={172,600,1216},N[]={1,2,4,8,16};
-    for(int i=0;i<3;i++)for(int q=0;q<5;q++){printf("%5d x%2d ",L[i],N[q]);for(int m=0;m<5;m++){struct job j={"srtp",15,m,L[i]};double x,y;measure(&j,0,N[q],&x,&y);printf(" | %6.2f / %6.2f",x/N[q],y/N[q]);}puts("");}
+  if(c>1&&!strcmp(v[1],"srtp")){printf("us per packet, whole / CPU: %-17s | %-15s | %-15s | %-15s | %s\n","ctr+sha1 before","ctr+sha1 cpu","ctr+sha1 engine","gcm cpu","gcm engine");static const int L[]={96,172,240,320,400,480,600,1216},N[]={1,2,4,8,16};
+    for(int i=0;i<8;i++)for(int q=0;q<5;q++){printf("%5d x%2d ",L[i],N[q]);for(int m=0;m<5;m++){struct job j={"srtp",15,m,L[i]};double x,y;measure(&j,0,N[q],&x,&y);printf(" | %6.2f / %6.2f",x/N[q],y/N[q]);}puts("");}
     stop=1;pthread_join(t,0);return 0;}
   static const struct job jobs[]={{"aes128-ctr",1,2,16},{"aes256-ctr",1,2,32},{"aes128-cbc",1,1,16},{"sha1",5,0,0},{"sha256",6,0,0},{"aes128-gcm",10,0,16},{"aes256-gcm",10,0,32},{"packets",11,0,16},{"records",12,0,16}};
   static const int sz[]={64,256,512,1024,2048,4096,8192,16384,65536},cn[]={1,2,4,8,16,32,64};

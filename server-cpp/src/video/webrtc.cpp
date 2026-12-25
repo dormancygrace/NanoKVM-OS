@@ -5,6 +5,7 @@
 #include "common/log.hpp"
 #include "common/loop.hpp"
 #include "config/config.hpp"
+#include "device/soc.hpp"
 #include "http/server.hpp"
 #include "http/websocket.hpp"
 #include "system/failsafe.hpp"
@@ -817,6 +818,31 @@ void Manager::ended()
 	for (auto *p : targets) p->ended();
 }
 
+class SrtpProtector final : public rtc::SrtpProtector {
+public:
+	explicit SrtpProtector(std::unique_ptr<srtp_frame::Protector> p) : p_(std::move(p)) {}
+	bool protect(std::byte **packets, std::size_t *sizes, std::size_t count) override
+	{
+		return p_->protect(packets, sizes, count);
+	}
+
+private:
+	static_assert(srtp_frame::room <= rtc::SrtpProtectorRoom);
+	std::unique_ptr<srtp_frame::Protector> p_;
+};
+
+// The SRTP profiles of every connection, the cheapest on this chip first, and their protector.
+void install_srtp()
+{
+	const std::string gcm = "SRTP_AEAD_AES_128_GCM", ctr = "SRTP_AES128_CM_SHA1_80";
+	rtc::SetSrtpProfiles(soc::chip.crypto.srtp_gcm ? gcm + ":" + ctr : ctr);
+	rtc::SetSrtpProtectorFactory([](const std::string &profile, const unsigned char *key, std::size_t key_size,
+	                                const unsigned char *salt, std::size_t salt_size) -> std::unique_ptr<rtc::SrtpProtector> {
+		auto protector = srtp_frame::Protector::make(profile, {key, key_size}, {salt, salt_size}, true);
+		return protector ? std::make_unique<SrtpProtector>(std::move(protector)) : nullptr;
+	});
+}
+
 } // namespace
 
 void stop()
@@ -838,9 +864,9 @@ void cleanup()
 
 void add_routes(http::Router &router)
 {
-	// Outbound SRTP of every connection on the CryptoDMA engine, a frame per request; AES-128-GCM DTLS records of a
+	// Outbound SRTP of every connection on the crypto engine, a frame's packets together; AES-128-GCM DTLS records of a
 	// data channel's burst likewise (the RustDesk bridge's connections use the same library).
-	srtp_frame::install();
+	install_srtp();
 	dtls_seal::install();
 	rtc::InitLogger(rtc::LogLevel::Warning, [](rtc::LogLevel level, std::string message) {
 		if (level <= rtc::LogLevel::Error) log::error("webrtc: {}", message);

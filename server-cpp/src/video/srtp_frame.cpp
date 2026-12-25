@@ -6,7 +6,6 @@
 #include <openssl/aes.h>
 #include <openssl/evp.h>
 #include <openssl/sha.h>
-#include <rtc/rtc.hpp>
 
 #if defined(__riscv_xtheadvector)
 #include <bit>
@@ -23,6 +22,7 @@
 #include <mutex>
 #include <sys/ioctl.h>
 #include <unistd.h>
+#include <vector>
 
 // The OpenSSL low-level AES and SHA-1 calls take one block at a time with no context set-up: what a per-packet tail
 // and outer HMAC block need (the EVP interface costs more than the block here). A whole payload goes through EVP, which
@@ -54,7 +54,25 @@ static_assert(sizeof(ChainPacket) == 64);
 static_assert(sizeof(ChainRequest) == 72);
 constexpr unsigned long chain_ioctl = (3ul << 30) | (sizeof(ChainRequest) << 16) | ('K' << 8) | 0xc5;
 
+constexpr std::size_t batch_max = 16;
+constexpr std::size_t batch_bytes = 65536;
+struct GcmPacket {
+	std::uint8_t j0[16], aad[16];
+	std::uint32_t aad_length, length;
+	std::uint64_t data;
+};
+struct GcmRequest {
+	std::uint32_t version, count, key_length, reserved;
+	std::uint8_t key[32], h[16];
+	std::uint64_t packets;
+	std::uint32_t reserved2[4];
+};
+static_assert(sizeof(GcmPacket) == 48);
+static_assert(sizeof(GcmRequest) == 88);
+constexpr unsigned long gcm_ioctl = (3ul << 30) | (sizeof(GcmRequest) << 16) | ('K' << 8) | 0xc6;
+
 constexpr std::size_t tag_length = 10;
+constexpr std::size_t gcm_tag_length = 16;
 
 // The engine, shared by every connection; given up (software from then on) after the first failure.
 std::mutex device_mutex;
@@ -66,10 +84,15 @@ int engine()
 	std::lock_guard lock(device_mutex);
 	if (device == -2) {
 		device = ::open("/dev/nanokvm-hwcrypto", O_RDWR | O_CLOEXEC);
-		if (device < 0) log::info("SRTP AES-CTR: device unavailable ({}); using software", std::strerror(errno));
-		else log::info("SRTP AES-CTR: packet accelerator enabled");
+		if (device < 0) log::info("SRTP: device unavailable ({}); using software", std::strerror(errno));
+		else log::info("SRTP: packet accelerator enabled");
 	}
 	return device_failed ? -1 : device;
+}
+
+void engine_failed()
+{
+	if (!device_failed.exchange(true)) log::warn("SRTP: hardware disabled ({}); using software", std::strerror(errno));
 }
 
 void put32(std::byte *p, std::uint32_t v)
@@ -97,15 +120,177 @@ void derive(const AES_KEY &master, const unsigned char *salt, unsigned char labe
 	}
 }
 
-struct Roc {
-	std::uint32_t roc = 0;
-	std::uint16_t highest = 0;
-	bool seen = false;
+struct Item {
+	std::byte *data;
+	std::size_t size, header;
+	std::uint32_t ssrc, roc;
+	std::uint16_t seq;
+	unsigned char iv[16];
 };
 
-class Impl final : public Protector {
+// The packets of a connection as both profiles need them: header length, SSRC and rollover counter.
+class Reader {
 public:
-	Impl(const unsigned char *master_key, const unsigned char *master_salt, bool use_engine) : use_engine_(use_engine)
+	bool read(std::byte *data, std::size_t size, Item &it)
+	{
+		if (size < 12) return false;
+		auto u8 = [&](std::size_t i) { return std::to_integer<unsigned>(data[i]); };
+		std::size_t header = 12 + 4 * (u8(0) & 0x0f);
+		if (u8(0) & 0x10) {
+			if (size < header + 4) return false;
+			header += 4 + 4 * ((u8(header + 2) << 8) | u8(header + 3));
+		}
+		// EVP_EncryptUpdate takes the payload length as an int.
+		if (size < header || size - header > INT_MAX) return false;
+		it.data = data;
+		it.size = size;
+		it.header = header;
+		it.seq = static_cast<std::uint16_t>((u8(2) << 8) | u8(3));
+		it.ssrc = (u8(8) << 24) | (u8(9) << 16) | (u8(10) << 8) | u8(11);
+		it.roc = rollover(it.ssrc, it.seq);
+		return true;
+	}
+
+private:
+	struct Roc {
+		std::uint32_t roc = 0;
+		std::uint16_t highest = 0;
+		bool seen = false;
+	};
+
+	// The sender's rollover counter for seq (RFC 3711 3.3.1): the highest sequence number sent so far decides
+	// whether seq wrapped forward or is an older (retransmitted) one.
+	std::uint32_t rollover(std::uint32_t ssrc, std::uint16_t seq)
+	{
+		Roc &r = rocs_[ssrc];
+		if (!r.seen) {
+			r = Roc{0, seq, true};
+			return 0;
+		}
+		std::uint32_t v = r.roc;
+		if (r.highest < 32768) {
+			if (seq > r.highest && seq - r.highest > 32768) v = r.roc - 1;
+		} else if (seq < r.highest - 32768) {
+			v = r.roc + 1;
+		}
+		if (v == r.roc + 1 || (v == r.roc && seq > r.highest)) {
+			r.roc = v;
+			r.highest = seq;
+		}
+		return v;
+	}
+
+	std::map<std::uint32_t, Roc> rocs_;
+};
+
+struct FreeCipher {
+	void operator()(EVP_CIPHER_CTX *c) const { EVP_CIPHER_CTX_free(c); }
+};
+using Cipher = std::unique_ptr<EVP_CIPHER_CTX, FreeCipher>;
+
+// AEAD_AES_128_GCM (RFC 7714).
+class Gcm final : public Protector {
+public:
+	Gcm(const unsigned char *master_key, const unsigned char *master_salt, bool use_engine) : use_engine_(use_engine)
+	{
+		AES_KEY master, session;
+		AES_set_encrypt_key(master_key, 128, &master);
+		// The 96-bit salt takes the place of the 112-bit one's first 12 bytes.
+		unsigned char salt[14] = {};
+		std::memcpy(salt, master_salt, sizeof salt_);
+		derive(master, salt, 0, key_, sizeof key_);
+		derive(master, salt, 2, salt_, sizeof salt_);
+		AES_set_encrypt_key(key_, 128, &session);
+		AES_encrypt(hash_key_, hash_key_, &session);
+		if (!ctx_ || EVP_EncryptInit_ex(ctx_.get(), EVP_aes_128_gcm(), nullptr, key_, nullptr) != 1) ctx_.reset();
+	}
+
+	bool protect(std::byte **packets, std::size_t *sizes, std::size_t count) override
+	{
+		std::vector<Item> items(count);
+		for (std::size_t i = 0; i < count; i++) {
+			if (!reader_.read(packets[i], sizes[i], items[i])) return false;
+			nonce(items[i]);
+		}
+		std::size_t done = 0;
+		int fd = use_engine_ ? engine() : -1;
+		while (fd >= 0 && done < count) {
+			std::size_t n = batch(fd, items.data() + done, count - done);
+			if (n == 0) break;
+			done += n;
+		}
+		for (std::size_t i = done; i < count; i++)
+			if (!software(items[i])) return false;
+		for (std::size_t i = 0; i < count; i++) sizes[i] = items[i].size + gcm_tag_length;
+		return true;
+	}
+
+private:
+	// IV = salt XOR (00 00 | SSRC | ROC | SEQ), and behind it GCM's first counter.
+	void nonce(Item &it) const
+	{
+		std::memset(it.iv, 0, sizeof it.iv);
+		put32(reinterpret_cast<std::byte *>(it.iv + 2), it.ssrc);
+		put32(reinterpret_cast<std::byte *>(it.iv + 6), it.roc);
+		it.iv[10] = static_cast<unsigned char>(it.seq >> 8);
+		it.iv[11] = static_cast<unsigned char>(it.seq);
+		for (std::size_t b = 0; b < sizeof salt_; b++) it.iv[b] ^= salt_[b];
+		it.iv[15] = 1;
+	}
+
+	// Protects the first of the items on the engine; how many: 0 leaves them all to software.
+	std::size_t batch(int fd, Item *items, std::size_t count)
+	{
+		GcmPacket packets[batch_max] = {};
+		std::size_t n = 0, size = 0, room = 0;
+		for (; n < count && n < batch_max; n++) {
+			const Item &it = items[n];
+			std::size_t length = it.size - it.header, takes = ((length + 15) & ~std::size_t(15)) + 16;
+			if (length == 0 || length > engine_max || it.header > sizeof packets[n].aad || room + takes > batch_bytes) break;
+			room += takes;
+			size += it.size;
+			std::memcpy(packets[n].j0, it.iv, 16);
+			std::memcpy(packets[n].aad, it.data, it.header);
+			packets[n].aad_length = static_cast<std::uint32_t>(it.header);
+			packets[n].length = static_cast<std::uint32_t>(length);
+			packets[n].data = reinterpret_cast<std::uintptr_t>(it.data + it.header);
+		}
+		if (n == 0 || size < soc::chip.crypto.srtp_gcm_bytes) return 0;
+		GcmRequest r{};
+		r.version = abi;
+		r.count = static_cast<std::uint32_t>(n);
+		r.key_length = sizeof key_;
+		std::memcpy(r.key, key_, sizeof key_);
+		std::memcpy(r.h, hash_key_, sizeof hash_key_);
+		r.packets = reinterpret_cast<std::uintptr_t>(packets);
+		if (::ioctl(fd, gcm_ioctl, &r) == 0) return n;
+		// A request writes all of its packets or none.
+		engine_failed();
+		return 0;
+	}
+
+	bool software(Item &it)
+	{
+		auto *p = reinterpret_cast<unsigned char *>(it.data);
+		const int header = static_cast<int>(it.header), payload = static_cast<int>(it.size - it.header);
+		int n = 0;
+		return ctx_ && EVP_EncryptInit_ex(ctx_.get(), nullptr, nullptr, nullptr, it.iv) == 1 &&
+		       EVP_EncryptUpdate(ctx_.get(), nullptr, &n, p, header) == 1 &&
+		       (payload == 0 || EVP_EncryptUpdate(ctx_.get(), p + header, &n, p + header, payload) == 1) &&
+		       EVP_EncryptFinal_ex(ctx_.get(), p + it.size, &n) == 1 &&
+		       EVP_CIPHER_CTX_ctrl(ctx_.get(), EVP_CTRL_GCM_GET_TAG, gcm_tag_length, p + it.size) == 1;
+	}
+
+	bool use_engine_;
+	unsigned char key_[16], salt_[12], hash_key_[16] = {};
+	Cipher ctx_{EVP_CIPHER_CTX_new()};
+	Reader reader_;
+};
+
+// AES128_CM_HMAC_SHA1_80 (RFC 3711).
+class CtrSha1 final : public Protector {
+public:
+	CtrSha1(const unsigned char *master_key, const unsigned char *master_salt, bool use_engine) : use_engine_(use_engine)
 	{
 		AES_KEY master;
 		AES_set_encrypt_key(master_key, 128, &master);
@@ -150,7 +335,7 @@ public:
 					std::size_t crypt = (it.size - it.header) & ~std::size_t(15);
 					std::size_t end = it.size + 4;
 					std::size_t total = (end + 9 + 63) & ~std::size_t(63);
-					if (crypt == 0 || it.header % 4 != 0 || total > engine_max || total - it.size > rtc::SrtpProtectorRoom) break;
+					if (crypt == 0 || it.header % 4 != 0 || total > engine_max || total - it.size > room) break;
 					tail(it);
 					put32(it.data + it.size, it.roc);
 					it.data[end] = std::byte(0x80);
@@ -176,8 +361,8 @@ public:
 				std::size_t completed = 0;
 				if (::ioctl(fd, chain_ioctl, &r) == 0) {
 					completed = r.count;
-				} else if (!device_failed.exchange(true)) {
-					log::warn("SRTP AES-CTR: hardware disabled ({}); using software", std::strerror(errno));
+				} else {
+					engine_failed();
 				}
 				std::size_t k = 0;
 #if defined(NKOS_SRTP_VECTOR)
@@ -199,60 +384,17 @@ public:
 	}
 
 private:
-	struct Item {
-		std::byte *data;
-		std::size_t size, header;
-		std::uint32_t roc;
-		unsigned char iv[16];
-	};
-
-	// Header length, rollover counter and IV of an RTP packet.
+	// The packet with its IV.
 	bool prepare(std::byte *data, std::size_t size, Item &it)
 	{
-		if (size < 12) return false;
-		auto u8 = [&](std::size_t i) { return std::to_integer<unsigned>(data[i]); };
-		std::size_t header = 12 + 4 * (u8(0) & 0x0f);
-		if (u8(0) & 0x10) {
-			if (size < header + 4) return false;
-			header += 4 + 4 * ((u8(header + 2) << 8) | u8(header + 3));
-		}
-		// EVP_EncryptUpdate takes the payload length as an int.
-		if (size < header || size - header > INT_MAX) return false;
-		std::uint16_t seq = static_cast<std::uint16_t>((u8(2) << 8) | u8(3));
-		std::uint32_t ssrc = (u8(8) << 24) | (u8(9) << 16) | (u8(10) << 8) | u8(11);
-		it.data = data;
-		it.size = size;
-		it.header = header;
-		it.roc = rollover(ssrc, seq);
+		if (!reader_.read(data, size, it)) return false;
 		// IV = (k_s * 2^16) XOR (SSRC * 2^64) XOR (index * 2^16), index = ROC * 2^16 + SEQ.
 		std::memset(it.iv, 0, 16);
 		std::memcpy(it.iv, salt_, 14);
-		for (int b = 0; b < 4; b++) it.iv[4 + b] ^= static_cast<unsigned char>(ssrc >> (24 - 8 * b));
-		std::uint64_t index = (std::uint64_t(it.roc) << 16) | seq;
+		for (int b = 0; b < 4; b++) it.iv[4 + b] ^= static_cast<unsigned char>(it.ssrc >> (24 - 8 * b));
+		std::uint64_t index = (std::uint64_t(it.roc) << 16) | it.seq;
 		for (int b = 0; b < 6; b++) it.iv[8 + b] ^= static_cast<unsigned char>(index >> (40 - 8 * b));
 		return true;
-	}
-
-	// The sender's rollover counter for seq (RFC 3711 3.3.1): the highest sequence number sent so far decides
-	// whether seq wrapped forward or is an older (retransmitted) one.
-	std::uint32_t rollover(std::uint32_t ssrc, std::uint16_t seq)
-	{
-		Roc &r = rocs_[ssrc];
-		if (!r.seen) {
-			r = Roc{0, seq, true};
-			return 0;
-		}
-		std::uint32_t v = r.roc;
-		if (r.highest < 32768) {
-			if (seq > r.highest && seq - r.highest > 32768) v = r.roc - 1;
-		} else if (seq < r.highest - 32768) {
-			v = r.roc + 1;
-		}
-		if (v == r.roc + 1 || (v == r.roc && seq > r.highest)) {
-			r.roc = v;
-			r.highest = seq;
-		}
-		return v;
 	}
 
 	// XORs the payload's last partial block with its key stream (the engine takes whole blocks).
@@ -547,37 +689,21 @@ private:
 	bool use_engine_;
 	unsigned char key_[16], salt_[14], inner_state_[20];
 	AES_KEY aes_;
-	struct FreeCtr {
-		void operator()(EVP_CIPHER_CTX *c) const { EVP_CIPHER_CTX_free(c); }
-	};
-	std::unique_ptr<EVP_CIPHER_CTX, FreeCtr> ctr_{EVP_CIPHER_CTX_new()};
+	Cipher ctr_{EVP_CIPHER_CTX_new()};
 	SHA_CTX inner_, outer_;
-	std::map<std::uint32_t, Roc> rocs_;
-};
-
-class Adapter final : public rtc::SrtpProtector {
-public:
-	explicit Adapter(std::unique_ptr<Protector> p) : p_(std::move(p)) {}
-	bool protect(std::byte **packets, std::size_t *sizes, std::size_t count) override { return p_->protect(packets, sizes, count); }
-
-private:
-	std::unique_ptr<Protector> p_;
+	Reader reader_;
 };
 
 } // namespace
 
-std::unique_ptr<Protector> Protector::make(const unsigned char *master_key, const unsigned char *master_salt, bool use_engine)
+std::unique_ptr<Protector> Protector::make(std::string_view profile, std::span<const unsigned char> key,
+                                           std::span<const unsigned char> salt, bool use_engine)
 {
-	return std::make_unique<Impl>(master_key, master_salt, use_engine);
-}
-
-void install()
-{
-	rtc::SetSrtpProtectorFactory([](const std::string &profile, const unsigned char *key, std::size_t key_len,
-	                                const unsigned char *salt, std::size_t salt_len) -> std::unique_ptr<rtc::SrtpProtector> {
-		if (profile != "SRTP_AES128_CM_SHA1_80" || key_len != 16 || salt_len != 14) return nullptr;
-		return std::make_unique<Adapter>(Protector::make(key, salt, true));
-	});
+	if (profile == "SRTP_AEAD_AES_128_GCM" && key.size() == 16 && salt.size() == 12)
+		return std::make_unique<Gcm>(key.data(), salt.data(), use_engine);
+	if (profile == "SRTP_AES128_CM_SHA1_80" && key.size() == 16 && salt.size() == 14)
+		return std::make_unique<CtrSha1>(key.data(), salt.data(), use_engine);
+	return nullptr;
 }
 
 } // namespace nkos::video::srtp_frame

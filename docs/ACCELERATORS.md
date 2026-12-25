@@ -286,6 +286,14 @@ The AX630C's crypto engine: AES (ECB, CBC, CTR, GCM; 128-, 192- and 256-bit keys
 
 So AES pays from 512 bytes, SHA-256 from 1 KiB and SHA-1 from 4 KiB. One WebRTC packet pays from 640 bytes, 16 packets in one call from 160 bytes each and DTLS records at any size: one of 96 bytes takes 8.6 µs against 8.7. The server gives the engine the packets it sends at once when they are 640 bytes or more in all (`crypto.srtp_bytes` in `soc/ax630c/server/chip.hpp`), so a lone audio packet stays on the CPU.
 
+**WebRTC.** The Pro offers browsers AES-GCM before AES-CTR with HMAC-SHA1 (`crypto.srtp_gcm`), the SG2002 offers only the second. A browser without AES-GCM gets the second on both. The EIP-130 does a whole GCM packet; the SG2002's engine has no GHASH, and one on its CPU makes GCM the dearer of the two. Time per packet in µs, whole and with the CPU busy, for packets sent together:
+
+| Packets | AES-CTR and HMAC-SHA1, CPU | the same, engine | AES-GCM, CPU | AES-GCM, engine |
+|---|---:|---:|---:|---:|
+| 16 of 1216 bytes | 27.4 | 18.4, CPU 8.1 | 23.4 | 14.3, CPU 5.3 |
+| 1 of 1216 bytes | 27.4 | 25.8 | 24.3 | 17.3 |
+| 1 of 172 bytes (audio) | | 12.8, CPU 6.9 | | 9.1, CPU 8.7 |
+
 With H.264 encoding of 2560 × 1440 at 60 fps beside it a request takes 3 to 7 % longer, and the video loses no picture.
 
 **Failures.** The output is written only after the engine has finished, so a failed request leaves the caller's data unchanged. An engine that stops answering is taken out of use, reset and given its firmware again, about 26 ms; until then callers work on the CPU. The firmware for that, `/lib/firmware/axera/ax630c-eip130.bin`, is in the image; at boot the engine already has it from the boot chain. The file `/etc/nkos/disable_hardware_aes` takes the device away from the programs, as on the SG2002.

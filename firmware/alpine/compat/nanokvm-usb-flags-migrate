@@ -1,10 +1,10 @@
 #!/bin/sh
-# Move the USB gadget flags from the FAT boot partition to /etc/kvm/usb on the
+# Move the USB gadget flags from the FAT boot partition to /etc/nkos/usb on the
 # F2FS root, where a rename survives a power cut.
 #
 # Releases before this one kept them on /boot, and an older release that a
 # channel rollback installs writes them there again: whenever /boot holds any
-# of them, they are the newest complete set and replace /etc/kvm/usb.
+# of them, they are the newest complete set and replace /etc/nkos/usb.
 #
 # A power cut at any point leaves a state the next run finishes:
 # 1. the set is copied to usb.new; usb.new/.complete, written last and
@@ -17,7 +17,7 @@
 set -u
 
 boot=${NANOKVM_USB_FLAGS_BOOT:-/boot}
-dir=${NANOKVM_USB_FLAGS_DIR:-/etc/kvm/usb}
+dir=${NANOKVM_USB_FLAGS_DIR:-/etc/nkos/usb}
 layout=${NANOKVM_USB_FLAGS_LAYOUT:-/usr/share/nanokvm/usb-flags-layout}
 # A base-only upgrade must leave the old application's flags on /boot.
 [ -f "$layout" ] || exit 0

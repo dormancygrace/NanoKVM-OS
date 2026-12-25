@@ -1,7 +1,7 @@
 #include "system/panel.hpp"
 
 #include "auth/password.hpp"
-#include "common/arch.hpp"
+#include "device/board.hpp"
 #include "common/log.hpp"
 #include "common/loop.hpp"
 #include "config/config.hpp"
@@ -28,9 +28,13 @@ namespace nkos::system::panel {
 
 namespace {
 
-constexpr bool lcd = std::string_view(alpine_arch) == "aarch64";
+bool lcd()
+{
+	const auto *b = device::board();
+	return b && b->lcd;
+}
 constexpr const char *socket_path = "/run/nanokvm/panel.sock";
-constexpr const char *code_file = "/etc/kvm/lcd_code";
+constexpr const char *code_file = "/etc/nkos/lcd_code";
 constexpr int wrong_codes_allowed = 3;
 constexpr auto lock_time = std::chrono::seconds(60);
 constexpr std::chrono::milliseconds short_press{800}, long_press{5000};
@@ -85,7 +89,8 @@ std::string status()
 	if (atx::leds_enabled())
 		if (auto leds = gpio::current_leds()) led = leds->power ? 1 : 0;
 	kvmswitch::Config sw = kvmswitch::current();
-	int channels = sw.enabled ? sw.device.channels : 0;
+	// The panel has room for eight.
+	int channels = sw.enabled ? std::min(sw.device.channels, 8) : 0;
 	std::string out = std::format("ok {} {} {} {} {}\n", lines.gpio_power.empty() ? 0 : 1, code_set() ? 1 : 0, led, channels,
 	                              channels ? kvmswitch::channel_now() : 0);
 	for (int i = 0; i < channels; i++) {
@@ -187,7 +192,7 @@ std::string set_code(std::string_view code)
 
 void start()
 {
-	if (!lcd) return;
+	if (!lcd()) return;
 	::mkdir("/run/nanokvm", 0755);
 	// A killed server may leave the socket's name.
 	::unlink(socket_path);

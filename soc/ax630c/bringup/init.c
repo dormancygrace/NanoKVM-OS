@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: GPL-2.0
 /*
  * Taken from open-nanokvm-pro (initramfs/bringup-init.c, commit
- * 6de5a562c048) with three changes: the probed root filesystem is set
+ * 6de5a562c048) with four changes: the probed root filesystem is set
  * read-only (BLKROSET) before it is mounted, root's authorized_keys from it
- * are installed for dropbear next to the password hash, and an armed boot of
- * the NanoKVM OS root file system image switches to it (boot_nkos_root()).
- * That step mounts the vendor rootfs read-write first, which replays its
- * journal, whether or not a boot is armed.
+ * are installed for dropbear next to the password hash, an armed boot of
+ * the NanoKVM OS root file system image switches to it (boot_nkos_root()),
+ * and it finishes a migration from the stock system first (nkos_migrate()).
+ * boot_nkos_root() mounts the vendor rootfs read-write first, which replays
+ * its journal, whether or not a boot is armed.
  *
  * NanoKVM-Pro mainline bring-up init (#75, #76, #77, #82; epic #26).
  *
@@ -67,6 +68,7 @@
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/sysmacros.h>
+#include <sys/utsname.h>
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
@@ -108,6 +110,18 @@
 #define MS_USB_ATTACHED		(1u << 24)	/* #82: a host enumerated and configured it */
 
 /*
+ * NanoKVM OS: tools/migrate.sh asks for the migration in the restart that
+ * follows. A power cut clears the register, and the request with it.
+ */
+#define NKOS_MIGRATE		(1u << 25)
+/*
+ * The stock system restarts through WDT0, so U-Boot reads a watchdog reset.
+ * This file tells the new system that the restart was asked for: /dev moves
+ * there, and the next restart clears it.
+ */
+#define NKOS_FROM_STOCK		"/dev/nkos-from-stock"
+
+/*
  * Storage probe (#76). Read-only throughout: the eMMC carries the running
  * vendor system, and this excursion must leave it exactly as it found it.
  *
@@ -129,12 +143,16 @@
  * mounted in the new system at NKOS_STOCK.
  */
 #define NKOS_ONCE		PROBE_MNT "/nkos/boot-once"
+/* tools/{install,start}-slot-b.sh link NKOS_ONCE to this before their restart. */
+#define NKOS_ATTEMPTED		PROBE_MNT "/nkos/attempted"
 /*
  * A partition the full eMMC image made: it carries the NanoKVM OS image and
  * no stock system, so the image boots whether or not a boot is armed, keeps
- * its own login, and eth0 gets an address derived from the chip's UID.
+ * its own login, and eth0 gets the address in NKOS_MAC, which a migration
+ * keeps from the stock system, or one derived from the chip's UID.
  */
 #define NKOS_CARRIER		PROBE_MNT "/nkos/carrier"
+#define NKOS_MAC		PROBE_MNT "/nkos/state/boot/eth.mac"
 #define NKOS_IMAGE		PROBE_MNT "/nkos/rootfs.img"
 #define NKOS_NEWROOT		"/newroot"
 #define NKOS_STOCK		"/media/stock"
@@ -1528,8 +1546,30 @@ static int nkos_move_mounts(void)
 }
 
 /*
- * NanoKVM OS: eth0's address on a carrier partition, where no stock system
- * holds one: a locally administered unicast address from an FNV-1a hash of
+ * NanoKVM OS: eth0's address on a carrier partition from the device's
+ * settings (/boot/eth.mac in the running system). Returns 0 if there is a
+ * valid one.
+ */
+static int nkos_saved_mac(void)
+{
+	char line[64], extra;
+	unsigned int m[6];
+
+	if (read_line(NKOS_MAC, line, sizeof(line)) != 0 ||
+	    sscanf(line, "%2x:%2x:%2x:%2x:%2x:%2x%c", &m[0], &m[1], &m[2],
+		   &m[3], &m[4], &m[5], &extra) != 6 || (m[0] & 1) ||
+	    !(m[0] | m[1] | m[2] | m[3] | m[4] | m[5]))
+		return -1;
+	snprintf(harvest_mac, sizeof(harvest_mac),
+		 "%02x:%02x:%02x:%02x:%02x:%02x", m[0], m[1], m[2], m[3],
+		 m[4], m[5]);
+	kmsg("openkvm: nkos: MAC from the settings\n");
+	return 0;
+}
+
+/*
+ * NanoKVM OS: eth0's address on a carrier partition whose settings have
+ * none: a locally administered unicast address from an FNV-1a hash of
  * the chip's UID, so it is the same on every boot of the board. Leaves
  * harvest_mac empty (the driver's random address) if the UID is not there.
  */
@@ -1563,6 +1603,50 @@ static void nkos_uid_mac(int memfd)
 }
 
 /*
+ * NanoKVM OS: point /lib/modules/RELEASE to the modules this kernel partition
+ * was built with (rootfs/nkos-slots). The two slots can hold the same kernel
+ * with other modules, and each start uses those of its slot. If this fails,
+ * nkos-slots sees the link and does not keep a slot that is on trial.
+ */
+static void nkos_link_modules(void)
+{
+	static const char dir[] = NKOS_NEWROOT "/lib/modules/";
+	char id[32], target[48], now[48], path[256], tmp[64];
+	struct utsname u;
+	ssize_t n;
+
+	if (read_line("/modules.id", id, sizeof(id)) != 0 || uname(&u) != 0) {
+		kmsg("openkvm: nkos: WARNING no module set in the initramfs\n");
+		return;
+	}
+	snprintf(target, sizeof(target), ".sets/%s", id);
+	snprintf(path, sizeof(path), "%s%s", dir, target);
+	if (access(path, F_OK) != 0) {
+		kmsg("openkvm: nkos: WARNING the root has no modules of this slot\n");
+		return;
+	}
+	snprintf(path, sizeof(path), "%s%s", dir, u.release);
+	n = readlink(path, now, sizeof(now));
+	if (n == (ssize_t)strlen(target) && memcmp(now, target, (size_t)n) == 0)
+		return;
+	snprintf(tmp, sizeof(tmp), "%s.link", dir);
+	(void)unlink(tmp);
+	if (symlink(target, tmp) != 0 || rename(tmp, path) != 0) {
+		kmsg_hex("openkvm: nkos: WARNING cannot link the modules, errno: ",
+			 (uint32_t)errno);
+		(void)unlink(tmp);
+	}
+}
+
+static void nkos_from_stock(void)
+{
+	int fd = open(NKOS_FROM_STOCK, O_WRONLY | O_CREAT | O_CLOEXEC, 0444);
+
+	if (fd >= 0)
+		close(fd);
+}
+
+/*
  * NanoKVM OS: boot the root file system image once.
  *
  * NKOS_ONCE on the vendor rootfs arms one boot of NKOS_IMAGE. This removes
@@ -1587,6 +1671,7 @@ static void boot_nkos_root(int memfd)
 	char loopdev[32];
 	unsigned maj = 0, min = 0;
 	int ctl, n, ifd = -1, lfd = -1, carrier;
+	struct stat once, attempted;
 
 	(void)wait_partition(&maj, &min);
 	if (find_partition(ROOT_PART_NAME, &maj, &min) != 0)
@@ -1600,6 +1685,9 @@ static void boot_nkos_root(int memfd)
 		return;
 	}
 	carrier = access(NKOS_CARRIER, F_OK) == 0;
+	if (stat(NKOS_ONCE, &once) == 0 && stat(NKOS_ATTEMPTED, &attempted) == 0 &&
+	    once.st_ino == attempted.st_ino)
+		nkos_from_stock();
 	if (unlink(NKOS_ONCE) != 0 && !(carrier && errno == ENOENT)) {
 		if (errno != ENOENT)
 			kmsg_hex("openkvm: nkos: cannot remove the boot marker, "
@@ -1609,10 +1697,10 @@ static void boot_nkos_root(int memfd)
 	}
 	sync();
 	kmsg("openkvm: nkos: booting " NKOS_IMAGE "\n");
-	if (carrier)
-		nkos_uid_mac(memfd);
-	else
+	if (!carrier)
 		harvest_identity();
+	else if (nkos_saved_mac() != 0)
+		nkos_uid_mac(memfd);
 
 	ctl = open("/dev/loop-control", O_RDWR | O_CLOEXEC);
 	n = ctl < 0 ? -1 : ioctl(ctl, LOOP_CTL_GET_FREE);
@@ -1634,7 +1722,12 @@ static void boot_nkos_root(int memfd)
 	close(ifd);
 	ifd = -1;
 	(void)mkdir(NKOS_NEWROOT, 0755);
-	if (mount(loopdev, NKOS_NEWROOT, "ext4", MS_NOATIME, NULL) != 0) {
+	/*
+	 * F2FS, or ext4 in images up to 5.4. As on the SG2002, no background
+	 * collection. Discards would only punch holes in the image file.
+	 */
+	if (mount(loopdev, NKOS_NEWROOT, "f2fs", MS_NOATIME, "background_gc=off,nodiscard") != 0 &&
+	    mount(loopdev, NKOS_NEWROOT, "ext4", MS_NOATIME, NULL) != 0) {
 		kmsg_hex("openkvm: nkos: image mount failed, errno: ",
 			 (uint32_t)errno);
 		goto fail;
@@ -1646,6 +1739,7 @@ static void boot_nkos_root(int memfd)
 		     "not booting it\n");
 		goto unmount;
 	}
+	nkos_link_modules();
 	/*
 	 * The MAC only: the image brings eth0 up after its sysctl settings,
 	 * so the interface gets their default qdisc.
@@ -1679,6 +1773,39 @@ fail:
 			nkos_give_up();
 		nap(0, 100000000);
 	}
+}
+
+/*
+ * NanoKVM OS: finish a migration that tools/migrate.sh prepared in the stock
+ * system. Returns 0 if the boot can go on. One that stops before it changes
+ * anything restarts into the stock system in slot A; one that stops later
+ * leaves nothing to boot, and the restart after the bring-up resumes it.
+ */
+static int nkos_migrate(volatile uint8_t *chipmode)
+{
+	char *argv[] = { "nkos-migrate", NULL, NULL };
+	unsigned maj, min;
+	int rc;
+
+	if (chipmode && (rd32(chipmode + BACKUP0_OFF) & NKOS_MIGRATE)) {
+		wr32(chipmode + BACKUP0_CLR_OFF, NKOS_MIGRATE);
+		argv[1] = "requested";
+		nkos_from_stock();
+	}
+	(void)wait_partition(&maj, &min);
+	rc = run("/bin/nkos-migrate", argv);
+	if (rc == 10) {
+		kmsg("openkvm: nkos: no migration, back to the stock system\n");
+		sync();
+		nap(1, 0);
+		reboot(RB_AUTOBOOT);
+		for (;;)
+			nap(60, 0);
+	}
+	if (rc != 0)
+		kmsg_hex("openkvm: nkos: migration stopped, status: ",
+			 (uint32_t)rc);
+	return rc;
 }
 
 int main(void)
@@ -1812,7 +1939,8 @@ int main(void)
 	 * NanoKVM OS: an armed boot of the root file system image does not
 	 * come back from here.
 	 */
-	boot_nkos_root(memfd);
+	if (nkos_migrate(chipmode) == 0)
+		boot_nkos_root(memfd);
 
 	/*
 	 * Milestone 2b (#76): storage. Deliberately AFTER the first stash --

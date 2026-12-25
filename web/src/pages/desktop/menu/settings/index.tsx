@@ -32,6 +32,7 @@ import {
   LayoutDashboardIcon,
   MessageSquareIcon,
   MonitorIcon,
+  MonitorUpIcon,
   MoonStarIcon,
   NetworkIcon,
   PackageIcon,
@@ -75,7 +76,7 @@ import { menuIconButtonClass } from '@/components/ui/menu.tsx';
 import { PageLoading } from '@/components/ui/page-loading.tsx';
 import { ScrollArea } from '@/components/ui/scroll-area';
 
-import { HostSensorsPage } from './host-sensors/index.tsx';
+import { ComputerAgentPage } from './computer-agent/index.tsx';
 import { builtinMenu, orderMenu, type BuiltinMenuId, type SettingsMenuEntry } from './menu.ts';
 import { SessionActions } from './session-actions.tsx';
 import styles from './sidebar.module.css';
@@ -101,6 +102,11 @@ function lazyPage<T extends ComponentType<any>>(load: () => Promise<{ default: T
 const About = lazyPage(() => import('./about').then((module) => ({ default: module.About })));
 const Licenses = lazyPage(() =>
   import('./about/licenses').then((module) => ({ default: module.Licenses }))
+);
+const ExternalSignInPage = lazyPage(() =>
+  import('./account/external-sign-in.tsx').then((module) => ({
+    default: module.ExternalSignInPage
+  }))
 );
 const Account = lazyPage(() => import('./account').then((module) => ({ default: module.Account })));
 const Appearance = lazyPage(() =>
@@ -162,8 +168,14 @@ const VideoSettings = lazyPage(() =>
 const WatermarkPage = lazyPage(() =>
   import('./video/watermark.tsx').then((module) => ({ default: module.WatermarkPage }))
 );
+const RecorderPage = lazyPage(() =>
+  import('./video/recorder.tsx').then((module) => ({ default: module.RecorderPage }))
+);
 const RtspPage = lazyPage(() =>
   import('./services/rtsp.tsx').then((module) => ({ default: module.RtspPage }))
+);
+const VncPage = lazyPage(() =>
+  import('./services/vnc.tsx').then((module) => ({ default: module.VncPage }))
 );
 const VPNList = lazyPage(() =>
   import('./vpn/list').then((module) => ({ default: module.VPNList }))
@@ -262,6 +274,7 @@ const menuIcons: Record<string, ReactNode> = {
   screensaver: <MoonStarIcon size={16} />,
   server: <ServerIcon size={16} />,
   'server-cog': <ServerCogIcon size={16} />,
+  'computer-agent': <MonitorUpIcon size={16} />,
   thermometer: <ThermometerIcon size={16} />,
   settings: <SettingsIcon size={16} />,
   shield: <ShieldIcon size={16} />,
@@ -453,6 +466,7 @@ export const Settings = ({
   const adminPages: Partial<Record<BuiltinMenuId, ReactNode>> = isAdmin
     ? {
         'video-watermark': <WatermarkPage />,
+        'video-recorder': <RecorderPage navigate={changeTab} />,
         'host-sound': <SoundPage />,
         'host-input': <InputPage />,
         usb: null,
@@ -482,7 +496,8 @@ export const Settings = ({
           <RustDeskControls onOpenLicenses={() => changeTab('about-licenses')} />
         ),
         'services-rtsp': <RtspPage />,
-        'services-host-sensors': <HostSensorsPage />,
+        'computer-agent': <ComputerAgentPage />,
+        'services-vnc': <VncPage />,
         'services-notifications': <Notifications />,
         'services-schedule': <ScheduledTasks />,
         'services-lldp': <LldpPage />,
@@ -493,13 +508,14 @@ export const Settings = ({
         'system-screensaver': hasSaver ? <Screensaver /> : undefined,
         'system-access': null,
         'system-users': <Account />,
+        'system-sign-in': <ExternalSignInPage />,
         'system-security': <Security />,
         'system-date-time': <DateTimeSettings />,
         'system-recovery': <Recovery />,
         'system-upkeep': null,
         'system-updates': <Updates />,
         'system-health': null,
-        'system-events': <Events />,
+        'system-events': <Events navigate={changeTab} />,
         files: <Files />,
         'system-diagnostics': <Diagnostics />,
         ai: null,

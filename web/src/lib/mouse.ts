@@ -79,6 +79,12 @@ export class MouseReportRelative {
   }
 }
 
+// A position from 0 to 1 on the absolute mouse's scale. Its descriptor ends at
+// 0x7fff: a computer may ignore a report beyond that.
+export function absoluteCoordinate(position: number): number {
+  return Math.min(0x7fff, Math.floor(0x7fff * Math.max(0, position)) + 1);
+}
+
 /**
  * Absolute Mouse Report (7 bytes)
  * Used with /dev/hidg2 (absolute mouse/tablet)
@@ -91,6 +97,10 @@ export class MouseReportRelative {
  */
 export class MouseReportAbsolute {
   private buttons: number = 0;
+
+  get pressed(): boolean {
+    return this.buttons !== 0;
+  }
 
   buttonDown(button: number): void {
     this.buttons |= getMouseButtonBit(button);
@@ -118,13 +128,6 @@ export class MouseReportAbsolute {
 
     report[6] = this.clamp(Math.round(pan), -127, 127) & 0xff;
     return report;
-  }
-
-  /**
-   * Build button-only report (keeps last position)
-   */
-  buildButtonReport(lastX: number, lastY: number): Uint8Array {
-    return this.buildReport(lastX, lastY, 0);
   }
 
   reset(x: number = 0, y: number = 0): Uint8Array {

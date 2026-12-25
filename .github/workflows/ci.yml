@@ -1,7 +1,7 @@
 name: CI
 
 # Hardware-independent checks only. The server (server-cpp) links the native
-# SG2002 libraries and is built by platform/build.sh in the release build.
+# SG2002 libraries; release-build.yml builds it and the rest of the firmware.
 on:
   push:
     branches: [main]
@@ -26,7 +26,6 @@ jobs:
     permissions:
       contents: read
     outputs:
-      pro: ${{ steps.areas.outputs.pro }}
       web: ${{ steps.areas.outputs.web }}
       rustdesk: ${{ steps.areas.outputs.rustdesk }}
       assembly: ${{ steps.areas.outputs.assembly }}
@@ -44,6 +43,8 @@ jobs:
         env:
           BEFORE: ${{ github.event.before }}
         run: |
+          set -o pipefail
+          . scripts/check.sh
           files=$RUNNER_TEMP/changed-files
           base=$BEFORE
           if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then base=$(git rev-parse HEAD^1); fi
@@ -53,57 +54,17 @@ jobs:
             printf '.github/workflows/ci.yml\0' > "$files"
           fi
           all='^\.github/workflows/ci[.]yml$'
-          changed() { grep -zqP "$all|$1" "$files" && echo true || echo false; }
+          changed() { if check_found -zP "$all|$2" "$files"; then echo "$1=true"; else echo "$1=false"; fi; }
           {
-            echo "pro=$(changed '^soc/ax630c/|^soc/sg2002/(llvm/(release|fetch$)|support/|modules/aic8800/|rootfs/|scripts/|tpu/models/|tpu/helpers/ocr-script[.]hpp$|sources[.]lock)|^platform/|^server-cpp/|^web/|^firmware/(alpine|services|probes/edid120)/|^kvmapp/(system/|zeroclaw/instructions[.]md$)|^[.]github/actions/(firmware-runner|llvm-fetch)/|^scripts/(check-upstream|build-serial-console-disk)[.]py$')"
-            echo "web=$(changed '^web/|^\.nvmrc$')"
-            echo "rustdesk=$(changed '^addons/rustdesk/')"
-            echo "assembly=$(changed '^soc/sg2002/(cpu/go-crypto-c906|crypto/openssl-c906)/|^addons/rustdesk/src/(poly1305|salsa20)_c906[.]S$|^soc/sg2002/kernel/[0-9]+-crypto-')"
-            echo "openssl=$(changed '^soc/sg2002/crypto/openssl-c906/|^platform/sources[.]lock$|^tests/test-openssl-source[.]py$')"
-            echo "signing=$(changed '^firmware/alpine/(packages/(?!nanokvm-(?:rustdesk|zeroclaw|zerotier)/)|release[.]env$)|^scripts/(build-alpine-packages|check-ec-key|build-offline-repository)[.]sh$|^scripts/(package-versions|offline_delta)[.]py$|^platform/sources[.]lock$|^tests/test-(ecdsa-packages|offline-delta)[.]py$')"
-            echo "safe_update=$(changed '^firmware/alpine/safe-update/')"
-            echo "server=$(changed '^server-cpp/|^platform/sources[.]lock$')"
-            echo "docs=$(changed '^docs/|^docs-site/|^web/public/nanokvm-os-connection[.]svg$|^\.nvmrc$')"
+            changed web '^web/|^\.nvmrc$'
+            changed rustdesk '^addons/rustdesk/'
+            changed assembly '^soc/sg2002/(cpu/go-crypto-c906|crypto/openssl-c906)/|^addons/rustdesk/src/(poly1305|salsa20)_c906[.]S$|^soc/sg2002/kernel/[0-9]+-crypto-'
+            changed openssl '^soc/sg2002/crypto/|^platform/(openssl/|hwcrypto[.]h$)|^platform/sources[.]lock$|^tests/test-openssl-source[.]py$'
+            changed signing '^firmware/alpine/(packages/(?!nanokvm-(?:rustdesk|zeroclaw|zerotier)/)|release[.]env$)|^platform/chip/packages/|^scripts/(build-alpine-packages|check|check-ec-key|build-offline-repository)[.]sh$|^scripts/(package-versions|offline_delta|chips)[.]py$|^soc/[^/]+/chip[.]toml$|^platform/sources[.]lock$|^tests/test-(ecdsa-packages|offline-delta)[.]py$'
+            changed safe_update '^firmware/alpine/safe-update/'
+            changed server '^server-cpp/|^devices/|^scripts/device-boards[.]py$|^soc/[^/]+/server/|^parts/(capture/kvm_vision[.]h|aic8800/aic_sdio[.]hpp|panel/lcd_saver[.]hpp)$|^platform/sources[.]lock$'
+            changed docs '^docs/|^docs-site/|^web/public/nanokvm-os-connection[.]svg$|^\.nvmrc$'
           } | tee -a "$GITHUB_OUTPUT"
-
-  pro:
-    name: Pro installer and image contents
-    needs: changes
-    if: needs.changes.outputs.pro == 'true' && !startsWith(github.base_ref || github.ref_name, 'release/4.')
-    runs-on: ubuntu-26.04
-    timeout-minutes: 180
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/firmware-runner
-      - name: Install AX630C tools
-        run: |
-          sudo apt-get install -y --no-install-recommends binutils-aarch64-linux-gnu python3-cryptography python3-yaml e2fsprogs bubblewrap
-          for file in /etc/subuid /etc/subgid; do
-            grep -q "^$(id -un):" "$file" || echo "$(id -un):100000:65536" | sudo tee -a "$file"
-          done
-          ! sysctl -n kernel.apparmor_restrict_unprivileged_userns >/dev/null 2>&1 ||
-            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-      - name: Configure the compiler paths
-        run: |
-          {
-            echo "JOBS=$(nproc)"
-            echo "C906_ROOT=$RUNNER_TEMP/llvm/c906/tool"
-          } >> "$GITHUB_ENV"
-      - uses: ./.github/actions/llvm-fetch
-      - name: Build and verify the Pro installer
-        run: |
-          source firmware/alpine/release.env
-          export NANOKVM_VERSION NANOKVM_APK_VERSION
-          soc/ax630c/build-release.sh "$RUNNER_TEMP/pro"
-          cd "$RUNNER_TEMP/pro"
-          (cd bundle && sha256sum -c nanokvm-pro-slot-b.tar.sha256)
-          {
-            echo '### NanoKVM Pro image packages'
-            echo
-            sed 's/^/    /' image-packages.txt
-          } >> "$GITHUB_STEP_SUMMARY"
 
   test-budget:
     name: Test budget
@@ -129,7 +90,7 @@ jobs:
       - name: Host toolchain
         run: |
           sudo apt-get -o APT::Update::Error-Mode=any -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15 update
-          sudo apt-get install -y --no-install-recommends g++ cmake ninja-build patch libssl-dev libcrypt-dev curl ca-certificates openssl openssh-client python3
+          sudo apt-get install -y --no-install-recommends g++ cmake ninja-build patch libssl-dev libcrypt-dev curl ca-certificates openssl openssh-client python3 zlib1g-dev gzip xz-utils zstd
       - run: bash server-cpp/tests/run.sh "$RUNNER_TEMP/server-tests"
 
   web:
@@ -155,6 +116,9 @@ jobs:
         run: pnpm format:check
       - name: Type-check and build
         run: pnpm build
+      # The documentation site carries the demo; its workflow does not run for changes of src/ in a pull request.
+      - name: Type-check the demo
+        run: pnpm exec tsc -p demo
       - name: Lint
         run: pnpm lint
       - name: Test
@@ -190,12 +154,15 @@ jobs:
       - uses: actions/checkout@v7
       - name: Shellcheck (errors only; parses each script per its shebang)
         run: |
+          set -o pipefail
+          . scripts/check.sh
           git ls-files -z | while IFS= read -r -d '' f; do
             case "$f" in *.patch) continue ;; esac
             [ -f "$f" ] || continue
-            if head -n1 "$f" | grep -qE '^#!.*(/|env )(ba|da)?sh( |$)'; then
+            head -n1 "$f" > "$RUNNER_TEMP/first"
+            if check_found -E '^#!.*(/|env )(ba|da)?sh( |$)' "$RUNNER_TEMP/first"; then
               printf '%s\0' "$f" >> "$RUNNER_TEMP/shell-scripts"
-            elif head -n1 "$f" | grep -qE '^#!/sbin/openrc-run( |$)'; then
+            elif check_found -E '^#!/sbin/openrc-run( |$)' "$RUNNER_TEMP/first"; then
               printf '%s\0' "$f" >> "$RUNNER_TEMP/openrc-scripts"
             fi
           done
@@ -206,6 +173,14 @@ jobs:
       # a fraction of a second.
       - name: Every upstream input has a monitor (offline)
         run: python3 scripts/check-upstream.py --inventory > /dev/null
+      - name: Every setting is in /etc/nkos
+        run: python3 scripts/check-settings-paths.py
+      - name: Shared code names no chip
+        run: python3 scripts/check-chip-names.py
+      - name: Every kernel has what the shared system needs
+        run: python3 scripts/check-kernel-configs.py
+      - name: The Pro formats its data partition only on a new installation
+        run: sh soc/ax630c/tests/test-data.sh
       - name: Python syntax
         run: git ls-files -z '*.py' | xargs -0 python3 -m py_compile
       - name: Generated OLED font is up to date
@@ -237,7 +212,7 @@ jobs:
           python3 gen_ghash_table.py --selftest 50 --flavor linux --tables 4 --name ghash_blocks_c906 --check ../../kernel/0041-crypto-riscv-c906-ghash.patch
           python3 gen_ghash_table.py --flavor openssl --tables 2 --name ossl_ghash_blocks_c906 --check ../../crypto/openssl-c906/0010-ghash-c906.patch
           python3 ../../crypto/openssl-c906/generate-chacha.py --binutils riscv64-linux-gnu- --check
-          curl -fsSL "$(python3 ../../crypto/openssl-c906/generate-chacha-scalar.py --print-url)" -o "$RUNNER_TEMP/chacha-riscv.pl"
+          curl -fsSL --retry 5 "$(python3 ../../crypto/openssl-c906/generate-chacha-scalar.py --print-url)" -o "$RUNNER_TEMP/chacha-riscv.pl"
           python3 ../../crypto/openssl-c906/generate-chacha-scalar.py --cryptogams "$RUNNER_TEMP/chacha-riscv.pl" --check
           python3 ../../crypto/openssl-c906/generate-mont.py --binutils riscv64-linux-gnu- --check
           python3 gen_sha2_c906.py --selftest 40 --bits 256 --name ossl_sha256_c906_blocks --check ../../crypto/openssl-c906/0003-sha256-dma.patch crypto/sha/sha256-c906.S
@@ -266,7 +241,10 @@ jobs:
       - name: Script tests
         run: |
           set -e
-          for t in tests/test-component-revisions.py tests/test-apk-resign.py tests/test-release-build-tar.py tests/test-llvm-diagnostics.py firmware/services/test_serial_bridge.py; do
+          bash tests/test-check.sh
+          # The components are built in user namespaces, which Ubuntu lets AppArmor deny by default.
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          for t in tests/test-components.py tests/test-bootloader-optout.py tests/test-component-revisions.py tests/test-apk-resign.py tests/test-release-build-tar.py tests/test-llvm-diagnostics.py firmware/services/test_serial_bridge.py; do
             echo "::group::$t"; python3 "$t"; echo "::endgroup::"
           done
 

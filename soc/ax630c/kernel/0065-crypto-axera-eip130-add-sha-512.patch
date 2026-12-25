@@ -1,0 +1,168 @@
+From: Claude <noreply@anthropic.com>
+Subject: [PATCH] crypto: axera: eip130: add SHA-512 to the device for programs
+
+HWCRYPTO_RUN takes SHA-512 over whole blocks from a chaining state, as it does
+SHA-1 and SHA-256. SHA-384 differs in the initial state only. The engine has
+the low half of each 64-bit word of the state first.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ drivers/crypto/axera/axera-eip130-user.c | 65 +++++++++++++++++++++-----------
+ 1 file changed, 44 insertions(+), 21 deletions(-)
+
+diff --git a/drivers/crypto/axera/axera-eip130-user.c b/drivers/crypto/axera/axera-eip130-user.c
+index c600c7d..3c975e0 100644
+--- a/drivers/crypto/axera/axera-eip130-user.c
++++ b/drivers/crypto/axera/axera-eip130-user.c
+@@ -44,7 +44,7 @@
+ #define AAD(i)		(ROOM + 16 * (i))
+ #define BUFFER_SIZE	(ROOM + SZ_4K)
+ #define TOKEN_WORDS	26	/* the longest form used: GCM */
+-#define RESULT_WORDS	10	/* status, and a digest or a tag in words 2 to 9 */
++#define RESULT_WORDS	18	/* status, and a digest or a tag from word 2 */
+ #define TOKENS_MAX	(1 + HWCRYPTO_CTR_SHA1_MAX)
+ #define TIMEOUT_MS	200
+ 
+@@ -301,24 +301,45 @@ static struct ax_token *ax_gcm_token(struct ax_user *u, unsigned int i, const u8
+ 	return t;
+ }
+ 
++/* Words of the chaining state; 0: not a hash. */
++static unsigned int ax_hash_words(u32 algorithm)
++{
++	switch (algorithm) {
++	case HWCRYPTO_ALG_SHA1:
++		return 5;
++	case HWCRYPTO_ALG_SHA256:
++		return 8;
++	case HWCRYPTO_ALG_SHA512:
++		return 16;
++	default:
++		return 0;
++	}
++}
++
++/* Where word w of a state of n is in a token: SHA-512's have the low half first. */
++static unsigned int ax_hash_word(unsigned int n, unsigned int w)
++{
++	return n == 16 ? w ^ 1 : w;
++}
++
+ /* SHA over whole blocks from a chaining state to the next one. */
+-static void ax_hash_token(struct ax_user *u, unsigned int i, bool sha256,
++static void ax_hash_token(struct ax_user *u, unsigned int i, u32 algorithm,
+ 			  const u8 *state, u32 offset, u32 length)
+ {
+-	unsigned int w, n = sha256 ? 8 : 5;
++	unsigned int w, n = ax_hash_words(algorithm);
+ 	struct ax_token *t = ax_token(u, i, HASH_OPCODE, offset, length, 2 + n);
+ 
+-	t->words[6] = (sha256 ? 3 : 1) | HASH_CONTINUE;
++	t->words[6] = (n == 5 ? 1 : n == 8 ? 3 : 5) | HASH_CONTINUE;
+ 	for (w = 0; w < n; w++)
+-		t->words[8 + w] = get_unaligned_le32(state + 4 * w);
++		t->words[8 + ax_hash_word(n, w)] = get_unaligned_le32(state + 4 * w);
+ }
+ 
+ static void ax_hash_result(const struct ax_token *t, u8 *state)
+ {
+-	unsigned int w;
++	unsigned int w, n = t->results - 2;
+ 
+-	for (w = 0; w < t->results - 2; w++)
+-		put_unaligned_le32(t->result[2 + w], state + 4 * w);
++	for (w = 0; w < n; w++)
++		put_unaligned_le32(t->result[2 + ax_hash_word(n, w)], state + 4 * w);
+ }
+ 
+ /* The engine's time, for the choice between a loop and a sleep. */
+@@ -387,20 +408,15 @@ static bool ax_key_length_ok(u32 n)
+ 
+ /* ---- HWCRYPTO_RUN ---- */
+ 
+-static bool ax_is_hash(u32 algorithm)
+-{
+-	return algorithm == HWCRYPTO_ALG_SHA1 || algorithm == HWCRYPTO_ALG_SHA256;
+-}
+-
+ static bool ax_run_valid(const struct hwcrypto_request *r)
+ {
+ 	if (r->version != HWCRYPTO_ABI || r->encrypt > 1 || !r->input ||
+ 	    !r->length || r->length > ROOM || r->output_length > ROOM ||
+ 	    memchr_inv(r->reserved, 0, sizeof(r->reserved)))
+ 		return false;
+-	if (ax_is_hash(r->algorithm))
+-		return !(r->length % 64 || r->key_length || r->mode ||
+-			 r->encrypt || r->output_length);
++	if (ax_hash_words(r->algorithm))
++		return !(r->length % (r->algorithm == HWCRYPTO_ALG_SHA512 ? 128 : 64) ||
++			 r->key_length || r->mode || r->encrypt || r->output_length);
+ 	return r->algorithm == HWCRYPTO_ALG_AES && r->mode <= HWCRYPTO_MODE_CTR &&
+ 	       r->output && r->output_length >= r->length &&
+ 	       ax_key_length_ok(r->key_length) &&
+@@ -421,6 +437,7 @@ static long ax_ioctl_run(struct ax_user *u, void __user *arg)
+ 	struct hwcrypto_request r;
+ 	u32 size, first;
+ 	unsigned int count = 1;
++	u8 state[64];
+ 	bool hash;
+ 	int err;
+ 
+@@ -432,7 +449,7 @@ static long ax_ioctl_run(struct ax_user *u, void __user *arg)
+ 	err = ax_own(u);
+ 	if (err)
+ 		goto clear;
+-	hash = ax_is_hash(r.algorithm);
++	hash = ax_hash_words(r.algorithm);
+ 	size = ALIGN(r.length, 16);
+ 	if (copy_from_user(u->in, u64_to_user_ptr(r.input), r.length)) {
+ 		err = -EFAULT;
+@@ -440,7 +457,9 @@ static long ax_ioctl_run(struct ax_user *u, void __user *arg)
+ 	}
+ 	memset(u->in + r.length, 0, size - r.length);
+ 	if (hash) {
+-		ax_hash_token(u, 0, r.algorithm == HWCRYPTO_ALG_SHA256, r.state, 0, size);
++		memcpy(state, r.state, 32);
++		memcpy(state + 32, r.key, 32);	/* SHA-512 */
++		ax_hash_token(u, 0, r.algorithm, state, 0, size);
+ 	} else {
+ 		static const u8 modes[] = { AES_ECB, AES_CBC, AES_CTR };
+ 		bool ctr = r.mode == HWCRYPTO_MODE_CTR;
+@@ -470,7 +489,9 @@ static long ax_ioctl_run(struct ax_user *u, void __user *arg)
+ 		goto clean;
+ 	u->stat_completed[r.algorithm]++;
+ 	if (hash) {
+-		ax_hash_result(&u->tokens[0], r.state);
++		ax_hash_result(&u->tokens[0], state);
++		memcpy(r.state, state, 32);
++		memcpy(r.key, state + 32, 32);
+ 	} else {
+ 		r.output_length = r.length;
+ 		if (copy_to_user(u64_to_user_ptr(r.output), u->out, r.length))
+@@ -484,6 +505,7 @@ clean:
+ unlock:
+ 	mutex_unlock(&u->lock);
+ clear:
++	memzero_explicit(state, sizeof(state));
+ 	memzero_explicit(&r, sizeof(r));
+ 	return err;
+ }
+@@ -945,7 +967,8 @@ static int ax_ctr_sha1(struct ax_user *u, const struct hwcrypto_ctr_sha1_request
+ 		crypto_xor(u->in + at + p->crypt_offset, u->out + stream, p->crypt_length);
+ 		dma_sync_single_for_device(u->ce->dev, u->in_dma + at, p->length,
+ 					   DMA_TO_DEVICE);
+-		ax_hash_token(u, i - first, false, q->state, at, p->length);
++		ax_hash_token(u, i - first, HWCRYPTO_ALG_SHA1, q->state, at,
++			      p->length);
+ 		ax_more(u, i - first + 1);
+ 		ns += ax_hash_ns(p->length);
+ 		stream += p->crypt_length;
+@@ -1026,7 +1049,7 @@ static long ax_ioctl_info(struct ax_user *u, void __user *arg)
+ 	struct hwcrypto_info info = {
+ 		.version = HWCRYPTO_ABI,
+ 		.algorithms = BIT(HWCRYPTO_ALG_AES) | BIT(HWCRYPTO_ALG_SHA1) |
+-			      BIT(HWCRYPTO_ALG_SHA256),
++			      BIT(HWCRYPTO_ALG_SHA256) | BIT(HWCRYPTO_ALG_SHA512),
+ 		.max_input = ROOM,
+ 		.max_output = ROOM,
+ 	};

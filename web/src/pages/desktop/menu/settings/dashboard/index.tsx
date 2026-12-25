@@ -14,11 +14,14 @@ import {
 import { useTranslation } from 'react-i18next';
 
 import type { LldpStatus, ServiceStatus, UpsStatus } from '@/api/extensions/netsvc.ts';
-import type { MemoryStatus } from '@/api/vm';
+import type { MemoryStatus, ScreenStatus } from '@/api/vm';
 import { formatDeviceTime, type DateTimeConfig } from '@/lib/date-time';
-import { getEncoderCodec } from '@/lib/encoder';
+import { shownEncoderCodec } from '@/lib/encoder';
 import { http } from '@/lib/http';
+import { upsBadges } from '@/lib/ups';
 import { formatVersion } from '@/lib/version';
+import { consoleVideoMode } from '@/lib/video-mode';
+import { readWhileVisible } from '@/lib/visible-poll';
 import {
   captureOffAtom,
   captureReadyAtom,
@@ -34,6 +37,7 @@ import { WireGuardIcon } from '@/components/icons/wireguard';
 import { Zerotier as ZerotierIcon } from '@/components/icons/zerotier';
 import { Panel, PanelTitle, StatusBadge } from '@/components/ui/settings.tsx';
 
+import { profileTone } from '../vpn/profile-tone.ts';
 import { summarizeVPN, vpnProviders } from '../vpn/providers.ts';
 
 type CPU = { total: number; idle: number };
@@ -76,22 +80,6 @@ type Snapshot = {
   };
   memory: MemoryStatus | null;
   application: string;
-};
-type Video = {
-  inputWidth: number;
-  inputHeight: number;
-  outputWidth: number;
-  outputHeight: number;
-  mjpegOutputWidth: number;
-  mjpegOutputHeight: number;
-  videoOutputWidth: number;
-  videoOutputHeight: number;
-  fps: number;
-  measuredFps: number;
-  effectiveFps: number;
-  bitRate: number;
-  bitRateAuto?: boolean;
-  quality: number;
 };
 type Profile = {
   id: string;
@@ -138,13 +126,10 @@ const journalTones = { info: 'neutral', warning: 'warning', critical: 'danger' }
 const recentEvents = 5;
 // The services of Settings > Services that are installed on request.
 const netServices = ['lldp', 'snmp', 'ups'] as const;
-// What a UPS says about itself (ups.status of Network UPS Tools): the first
-// of these flags it reports names its state.
-const upsStates = [
-  ['LB', 'lowBattery', 'danger'],
-  ['OB', 'onBattery', 'warning'],
-  ['OL', 'online', 'success']
-] as const;
+// The tunnels of the VPNs (openvpn's is a tun, or an ovpn where the kernel carries its data): an
+// administrator has them on the VPN panel.
+const isTunnel = (iface: Interface) =>
+  ['wireguard', 'tun', 'ovpn', 'ovpn-dco'].includes(iface.kind) || iface.name === 'tailscale0';
 const bytes = (value?: number | null) => {
   if (value == null) return '—';
   const unit = value >= 1073741824 ? 'GiB' : 'MiB';
@@ -175,8 +160,9 @@ export const Dashboard = ({
   const { t, i18n } = useTranslation();
   const { account } = useAuth();
   const admin = account.role === 'admin';
+  const viewer = account.role === 'viewer';
   const [data, setData] = useState<Snapshot>();
-  const [video, setVideo] = useState<Video>();
+  const [video, setVideo] = useState<ScreenStatus>();
   const [extra, setExtra] = useState<Extras>({});
   const [peers, setPeers] = useState<Peer[]>([]);
   const [cpu, setCpu] = useState<number | null>(null);
@@ -185,14 +171,19 @@ export const Dashboard = ({
   const enabled = useAtomValue(isHdmiEnabledAtom);
   const ready = useAtomValue(captureReadyAtom);
   const off = useAtomValue(captureOffAtom);
-  const mode = useAtomValue(videoModeAtom);
+  // The console's player, or, before it was opened in this tab, the one it would open with.
+  const playerMode = useAtomValue(videoModeAtom);
+  const mode = playerMode || (video && consoleVideoMode(video.transport, admin));
+  // While only one of the two streams runs, the panel describes that one.
+  const videoRuns = !!video?.videoOutputWidth;
+  const mjpegRuns = !!video?.mjpegOutputWidth;
+  const mjpeg = videoRuns === mjpegRuns ? mode === 'mjpeg' : mjpegRuns;
   const sessions = useAtomValue(videoSessionCountAtom);
-  const outputWidth = mode === 'mjpeg' ? video?.mjpegOutputWidth : video?.videoOutputWidth;
-  const outputHeight = mode === 'mjpeg' ? video?.mjpegOutputHeight : video?.videoOutputHeight;
+  const outputWidth = mjpeg ? video?.mjpegOutputWidth : video?.videoOutputWidth;
+  const outputHeight = mjpeg ? video?.mjpegOutputHeight : video?.videoOutputHeight;
 
   useEffect(() => {
     let disposed = false;
-    const timers: number[] = [];
     const report = (section: string, failed: boolean) => {
       if (disposed) return;
       setErrors((current) => {
@@ -202,107 +193,94 @@ export const Dashboard = ({
     };
     // Poll independently: a stalled video request must not delay CPU and memory.
     const pollSystem = async () => {
-      if (!document.hidden) {
-        try {
-          const snapshot = await read<Snapshot>('/api/vm/dashboard');
-          if (disposed) return;
-          setData(snapshot);
-          setCpu(snapshot.system.cpuUsage ?? null);
-          report('system', false);
-        } catch {
-          if (disposed) return;
-          setCpu(null);
-          report('system', true);
-        }
+      try {
+        const snapshot = await read<Snapshot>('/api/vm/dashboard');
+        if (disposed) return;
+        setData(snapshot);
+        setCpu(snapshot.system.cpuUsage ?? null);
+        report('system', false);
+      } catch {
+        if (disposed) return;
+        setCpu(null);
+        report('system', true);
       }
-      if (!disposed) timers[0] = window.setTimeout(() => void pollSystem(), 3000);
     };
     const pollVideo = async () => {
-      if (!document.hidden) {
-        try {
-          const snapshot = await read<Video>('/api/vm/screen');
-          if (disposed) return;
-          setVideo(snapshot);
-          report('video', false);
-        } catch {
-          report('video', true);
-        }
+      try {
+        const snapshot = await read<ScreenStatus>('/api/vm/screen');
+        if (disposed) return;
+        setVideo(snapshot);
+        report('video', false);
+      } catch {
+        report('video', true);
       }
-      if (!disposed) timers[1] = window.setTimeout(() => void pollVideo(), 3000);
     };
-    void pollSystem();
-    void pollVideo();
+    const stops = [readWhileVisible(pollSystem, 3000), readWhileVisible(pollVideo, 3000)];
     return () => {
       disposed = true;
-      timers.forEach((timer) => window.clearTimeout(timer));
+      stops.forEach((stop) => stop());
     };
   }, []);
   useEffect(() => {
     let disposed = false;
-    let timer: number | undefined;
     const poll = async () => {
-      if (!document.hidden) {
-        const paths: [keyof Extras, string][] = [['time', '/api/vm/date-time']];
-        if (admin)
-          paths.push(
-            ['wifi', '/api/network/wifi'],
-            ['openvpn', '/api/extensions/openvpn/status'],
-            ['tailscale', '/api/extensions/tailscale/status'],
-            ['netbird', '/api/extensions/netbird/status'],
-            ['zerotier', '/api/extensions/zerotier/status'],
-            ['wireguard', '/api/extensions/wireguard/status'],
-            ['lldp', '/api/extensions/lldp/status?light=1'],
-            ['snmp', '/api/extensions/snmp/status?light=1'],
-            [
-              'journal',
-              `/api/vm/journal?limit=${recentEvents}&lang=${encodeURIComponent(i18n.language)}`
-            ]
-          );
-        if (admin && ups) paths.push(['ups', '/api/extensions/ups/status?light=1']);
-        const results = await Promise.allSettled(
-          paths.map(async ([key, url]) => [key, await read(url)] as const)
+      const paths: [keyof Extras, string][] = [['time', '/api/vm/date-time']];
+      if (admin)
+        paths.push(
+          ['wifi', '/api/network/wifi'],
+          ['openvpn', '/api/extensions/openvpn/status'],
+          ['tailscale', '/api/extensions/tailscale/status'],
+          ['netbird', '/api/extensions/netbird/status'],
+          ['zerotier', '/api/extensions/zerotier/status'],
+          ['wireguard', '/api/extensions/wireguard/status'],
+          ['lldp', '/api/extensions/lldp/status?light=1'],
+          ['snmp', '/api/extensions/snmp/status?light=1'],
+          [
+            'journal',
+            `/api/vm/journal?limit=${recentEvents}&lang=${encodeURIComponent(i18n.language)}`
+          ]
         );
-        if (disposed) return;
-        setExtra((current) => {
-          const next = { ...current };
-          for (const result of results)
-            if (result.status === 'fulfilled')
-              Object.assign(next, { [result.value[0]]: result.value[1] });
-          return next;
-        });
-        setExtraFailed(results.some((result) => result.status === 'rejected'));
-      }
-      if (!disposed) timer = window.setTimeout(() => void poll(), 30000);
+      if (admin && ups) paths.push(['ups', '/api/extensions/ups/status?light=1']);
+      const results = await Promise.allSettled(
+        paths.map(async ([key, url]) => [key, await read(url)] as const)
+      );
+      if (disposed) return;
+      setExtra((current) => {
+        const next = { ...current };
+        for (const result of results)
+          if (result.status === 'fulfilled')
+            Object.assign(next, { [result.value[0]]: result.value[1] });
+        return next;
+      });
+      setExtraFailed(results.some((result) => result.status === 'rejected'));
     };
-    void poll();
+    const stop = readWhileVisible(poll, 30000);
     return () => {
       disposed = true;
-      window.clearTimeout(timer);
+      stop();
     };
   }, [admin, i18n.language, ups]);
 
   // The other NanoKVMs on the network. Asking takes the device a second or
-  // two of waiting for answers, so it has its own, slower turn.
+  // two of waiting for answers, so it has its own, slower turn. A viewer is
+  // not given them.
   useEffect(() => {
+    if (viewer) return;
     let disposed = false;
-    let timer: number | undefined;
     const poll = async () => {
-      if (!document.hidden) {
-        try {
-          const found = await read<{ peers: Peer[] }>('/api/network/peers');
-          if (!disposed) setPeers(found.peers.filter((peer) => !peer.self));
-        } catch {
-          // the last list stays
-        }
+      try {
+        const found = await read<{ peers: Peer[] }>('/api/network/peers');
+        if (!disposed) setPeers(found.peers.filter((peer) => !peer.self));
+      } catch {
+        // the last list stays
       }
-      if (!disposed) timer = window.setTimeout(() => void poll(), 60000);
     };
-    void poll();
+    const stop = readWhileVisible(poll, 60000);
     return () => {
       disposed = true;
-      window.clearTimeout(timer);
+      stop();
     };
-  }, []);
+  }, [viewer]);
 
   const wireguardNames = new Map(
     extra.wireguard?.profiles.map((profile) => [profile.id, profile.name])
@@ -323,11 +301,13 @@ export const Dashboard = ({
   // that are switched on, events once there are any.
   const upsValues =
     extra.ups?.running && Object.keys(extra.ups.values).length > 0 ? extra.ups.values : undefined;
-  const upsFlags = upsValues?.['ups.status']?.split(' ') ?? [];
-  const upsState = upsStates.find(([flag]) => upsFlags.includes(flag));
+  const upsStates = upsBadges(upsValues?.['ups.status']);
   const serviceStatus = (name: (typeof netServices)[number]) =>
     name === 'ups' && !ups ? overviewUps : extra[name];
-  const enabledServices = netServices.filter((name) => serviceStatus(name)?.enabled);
+  const usedServices = netServices.filter((name) => {
+    const status = serviceStatus(name);
+    return status?.enabled || status?.running;
+  });
   // The VPNs that are installed; OpenVPN, installed with the system, once it
   // has a profile.
   const listedVPNs = vpnProviders.filter((provider) => {
@@ -419,17 +399,19 @@ export const Dashboard = ({
         </button>
         {profiles?.length ? (
           profiles.map((profile) => {
+            // OpenVPN's tunnel has a name of its own: it is found by its address, which the profile
+            // has without the prefix length.
             const iface = sys?.interfaces.find(
               (item) =>
                 item.name === profile.id ||
-                ((item.kind === 'tun' || item.kind === 'tap') &&
-                  item.addresses.some((addr) => profile.address.split(/[,\s]+/).includes(addr)))
+                (isTunnel(item) &&
+                  item.addresses.some((addr) => addr.split('/')[0] === profile.address))
             );
             return (
               <div key={profile.id} className="mt-2 text-xs">
                 <div className="flex justify-between gap-2">
                   <span className="break-all">{profile.name}</span>
-                  <StatusBadge tone={profile.state === 'connected' ? 'success' : 'neutral'}>
+                  <StatusBadge tone={profileTone(profile.state)}>
                     {state(profile.state)}
                   </StatusBadge>
                 </div>
@@ -439,7 +421,7 @@ export const Dashboard = ({
                 {!!(profile.mtu || iface?.mtu) && (
                   <div className="text-fg-muted mt-1">MTU {profile.mtu || iface?.mtu}</div>
                 )}
-                {kind === 'wireguard' && profile.state !== 'off' && (
+                {profile.state !== 'off' && (
                   <div className="text-fg-muted mt-1">
                     RX {bytes(profile.received)} · TX {bytes(profile.sent)}
                   </div>
@@ -550,24 +532,30 @@ export const Dashboard = ({
               )}
               {line(
                 t('screen.codec'),
-                mode === 'mjpeg' ? 'MJPEG' : getEncoderCodec() === 'h265' ? 'H.265' : 'H.264'
+                !video
+                  ? '—'
+                  : mjpeg
+                    ? 'MJPEG'
+                    : shownEncoderCodec(video.codec, true, mode === 'direct') === 'h265'
+                      ? 'H.265'
+                      : 'H.264'
               )}
               {line(
                 t('screen.video'),
-                mode === 'h264' ? 'WebRTC' : mode === 'direct' ? 'Direct' : 'MJPEG'
+                mjpeg ? 'MJPEG' : mode === 'h264' ? 'WebRTC' : mode === 'direct' ? 'Direct' : '—'
               )}
               {line(
                 t('dashboard.fps'),
-                video
+                video && enabled
                   ? t('videoSettings.fpsValue', {
-                      value: `${enabled ? video.measuredFps : 0} / ${video.fps}`
+                      value: `${(mjpeg ? video.mjpegMeasuredFps : undefined) ?? video.measuredFps} / ${video.fps}`
                     })
                   : '—'
               )}
               {line(
-                t(mode === 'mjpeg' ? 'screen.quality' : 'videoSettings.bitrate'),
+                t(mjpeg ? 'screen.quality' : 'videoSettings.bitrate'),
                 video
-                  ? mode === 'mjpeg'
+                  ? mjpeg
                     ? `${video.quality}%`
                     : video.bitRateAuto
                       ? t('videoSettings.bitrateAuto')
@@ -653,16 +641,7 @@ export const Dashboard = ({
           </div>
         )}
         {sys?.interfaces
-          .filter(
-            (iface) =>
-              iface.enabled !== false &&
-              (!admin ||
-                !(
-                  iface.kind === 'wireguard' ||
-                  iface.name === 'tailscale0' ||
-                  iface.kind === 'tun'
-                ))
-          )
+          .filter((iface) => iface.enabled !== false && !(admin && isTunnel(iface)))
           .map((iface) => (
             <div key={iface.name} className="grid min-w-0">
               {section(
@@ -763,7 +742,8 @@ export const Dashboard = ({
                     </button>
                     <div className="text-fg-muted mt-1 text-xs">
                       {state(daemon.state)}
-                      {daemon.ip ? ` · ${daemon.ip}` : ''}
+                      {/* the address holds while it is connected */}
+                      {daemon.state === 'running' && daemon.ip ? ` · ${daemon.ip}` : ''}
                     </div>
                   </div>
                 );
@@ -779,8 +759,14 @@ export const Dashboard = ({
             <dl className="text-sm">
               {line(
                 t('dashboard.ups.state'),
-                upsState ? (
-                  <StatusBadge tone={upsState[2]}>{t(`dashboard.ups.${upsState[1]}`)}</StatusBadge>
+                upsStates.length > 0 ? (
+                  <span className="inline-flex flex-wrap justify-end gap-x-3 gap-y-1">
+                    {upsStates.map(({ key, tone }) => (
+                      <StatusBadge key={key} tone={tone}>
+                        {t(`dashboard.ups.${key}`)}
+                      </StatusBadge>
+                    ))}
+                  </span>
                 ) : (
                   upsValues['ups.status']
                 )
@@ -800,12 +786,12 @@ export const Dashboard = ({
             </dl>,
             'services-ups'
           )}
-        {/* The services that are switched on, each a way to its page. */}
-        {enabledServices.length > 0 &&
+        {/* The services that are switched on or run, each a way to its page. */}
+        {usedServices.length > 0 &&
           section(
             t('settings.services.title'),
             <div className="space-y-2 text-sm">
-              {enabledServices.map((name) => {
+              {usedServices.map((name) => {
                 const status = serviceStatus(name)!;
                 const neighbor = name === 'lldp' ? extra.lldp?.neighbors[0] : undefined;
                 return (

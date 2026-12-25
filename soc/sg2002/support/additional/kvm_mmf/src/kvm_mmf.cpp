@@ -557,7 +557,7 @@ int mmf_camera_watermark_set(const uint32_t *argb, const int *geometry, int coun
 static bool _vi_direct_setting_on(void)
 {
 	if (wm_on) return false;
-	FILE *setting = fopen("/etc/kvm/hevc_vi_direct", "r");
+	FILE *setting = fopen("/etc/nkos/hevc_vi_direct", "r");
 	if (!setting) return true;
 	const bool off = fgetc(setting) == '0';
 	fclose(setting);
@@ -2107,6 +2107,18 @@ int mmf_vi_drop_pending(int ch) {
     priv.vi_frame_mapped[ch] = false;
     priv.vi_frame_deferred[ch] = false;
     return _mmf_release_vi_frame(ch);
+}
+
+int mmf_vi_frame_age_us(int ch)
+{
+	if (ch < 0 || ch >= MMF_VI_MAX_CHN || !priv.vi_frame_valid[ch]) return -1;
+	// The driver stamps a frame with the monotonic clock when it is complete.
+	const uint64_t pts = priv.vi_frame[ch].stVFrame.u64PTS;
+	struct timespec time;
+	clock_gettime(CLOCK_MONOTONIC, &time);
+	const uint64_t now = (uint64_t)time.tv_sec * 1000000 + time.tv_nsec / 1000;
+	// Anything else than a recent moment is not that clock.
+	return pts != 0 && pts <= now && now - pts < 1000000 ? (int)(now - pts) : -1;
 }
 
 int mmf_vi_frame_pop_native(int ch, int *len, int *width, int *height, int *format) {

@@ -29,21 +29,22 @@ class UnpackTests(unittest.TestCase):
 
     def pack(self, build):
         # Execute the actual workflow, skipping only the expensive build.
-        workflow = (ROOT / '.github/workflows/release.yml').read_text()
+        workflow = (ROOT / '.github/workflows/release-images.yml').read_text()
         step = re.search(r'^      - name: Packages, root file system and image\n'
                          r'(.*?)(?=^      - |\Z)', workflow, re.M | re.S)[1]
         run = textwrap.dedent(step.split('        run: |\n', 1)[1])
-        build_command, packing = run.split('\n', 1)
-        self.assertEqual(build_command, 'platform/build.sh -o "$OUT" -u packages rootfs image')
+        out, build_command, packing = run.split('\n', 2)
+        self.assertEqual(out, 'out=$NK_OUT/boardbuild')
+        self.assertEqual(build_command, 'platform/build.sh -o "$out" -u packages rootfs image')
         verify_command, packing = packing.split('\n', 1)
         self.assertEqual(verify_command, 'bash soc/sg2002/llvm/finish')
         # The optional builder is also expensive; exercise its handoff with a
         # prepared output just as the ordinary image builder above.
-        command = '  platform/build.sh -o "$OUT" stock-installer'
+        command = '  platform/build.sh -o "$out" stock-installer'
         self.assertIn(command, packing)
         packing = packing.replace(command, '  :')
         result = subprocess.run(['bash', '-e', '-o', 'pipefail', '-c', packing], cwd=ROOT,
-                              env={**os.environ, 'OUT': str(build), 'RUNNER_TEMP': str(self.root),
+                              env={**os.environ, 'out': str(build), 'RUNNER_TEMP': str(self.root),
                                    'NANOKVM_VERSION': 'v3.5.0', 'LC_ALL': 'C',
                                    'BUILD_STOCK_INSTALLER': 'false'},
                               capture_output=True, text=True)
@@ -51,7 +52,7 @@ class UnpackTests(unittest.TestCase):
         return result
 
     def build_tar(self):
-        """What the build job packs (release.yml)."""
+        """What the build job packs (release-images.yml)."""
         build = Path(tempfile.mkdtemp(prefix="build outputs ", dir=self.root))
         (build / 'release/apk/recipes/riscv64').mkdir(parents=True)
         (build / 'release/image').mkdir()
@@ -103,7 +104,7 @@ class UnpackTests(unittest.TestCase):
 
     def test_anything_but_the_release_outputs_is_refused(self):
         for name in ('buildroot-output/host/bin/python3', 'images/Image', 'release/alpine-rootfs.tar.gz',
-                     'release/keys/nanokvm-build-ec.key', 'release/apkevil'):
+                     'release/keys/nanokvm-build-ec.key', 'release/apkevil', 'pro/release/image/evil'):
             info = tarfile.TarInfo(name)
             info.size, info.mode = 4, 0o755
             self.refused(info, 'Unexpected member', b'evil')

@@ -1,0 +1,29 @@
+pkgname=nanokvm-base
+pkgver=${PKGVER:-0.1.0}
+pkgrel=0
+pkgdesc="NanoKVM OS services of the Pro"
+url="https://github.com/dormancygrace/NanoKVM-OS"
+arch="aarch64"
+license="GPL-3.0-only"
+# alpine-base to openresolv: what the services and the server run. Keep the
+# application and the helpers in step, as on the SG2002 (the shared recipe
+# explains what this package provides).
+depends="nanokvm-app-helpers=2 nanokvm-ipmi-server=1 nanokvm-keys alpine-base busybox-openrc openrc bash kmod util-linux avahi-openrc chrony-openrc dbus-openrc dnsmasq dosfstools e2fsprogs e2fsprogs-extra ethtool exfatprogs hostapd iproute2 iproute2-tc iw nftables openresolv openssh-server openssh-server-common tzdata wpa_supplicant"
+provides="nanokvm-base-helpers=2 nanokvm-usb-flags-layout=1 nanokvm-standby=1 nanokvm-ipmi-handover=1 nanokvm-ipv6-extra=1"
+install="$pkgname.post-install $pkgname.pre-upgrade $pkgname.post-upgrade"
+source="$pkgname-$pkgver.tar.gz
+	nanokvm-banner.sh
+	nanokvm-rainbow.sh"
+options="!check !strip !tracedeps"
+
+build() {
+	:
+}
+
+package() {
+	mkdir -p "$pkgdir"
+	cp -a "$srcdir/$pkgname-$pkgver/." "$pkgdir/"
+	install -Dm0755 -t "$pkgdir/etc/profile.d" "$srcdir/nanokvm-banner.sh" "$srcdir/nanokvm-rainbow.sh"
+}
+
+sha256sums=""

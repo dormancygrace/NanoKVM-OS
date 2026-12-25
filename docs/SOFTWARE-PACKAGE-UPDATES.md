@@ -4,7 +4,7 @@ System > Updates and packages > Packages can refresh APK indexes automatically o
 
 This operation runs only `apk update`. It never installs, removes, or upgrades packages. The device must be running at the scheduled time. A missed run is not replayed after boot; users can refresh manually at any time.
 
-The schedule is owned by the `# nanokvm-apk-index-refresh` marker in the root crontab. NanoKVM preserves unrelated cron jobs and keeps the selected time when the checkbox is disabled. The existing `/etc/crontabs` persistence under `/etc/kvm/cron/crontabs` preserves the setting across application updates and reboots. Enabling the setting enables/starts OpenRC's `crond` service; disabling it removes only this job.
+The schedule is owned by the `# nanokvm-apk-index-refresh` marker in the root crontab. NanoKVM preserves unrelated cron jobs and keeps the selected time when the checkbox is disabled. The existing `/etc/crontabs` persistence under `/etc/nkos/cron/crontabs` preserves the setting across application updates and reboots. Enabling the setting enables/starts OpenRC's `crond` service; disabling it removes only this job.
 
 The root-only `nkos-update refresh-indexes` helper checks the setting, takes the OS update lock, and uses the shared, memory-aware APK runner. An overlapping OS update can skip that day's refresh. Operation results and APK output use the Software page's existing status/log files. APK errors do not turn into package installations.
 
@@ -12,7 +12,7 @@ The root-only `nkos-update refresh-indexes` helper checks the setting, takes the
 
 ## Packages released on their own
 
-RustDesk (`nanokvm-rustdesk`), the computer sensors (`nanokvm-host-sensors`)
+RustDesk (`nanokvm-rustdesk`), NanoKVM OS Agent (`nanokvm-host-sensors`)
 and the screen model (`nanokvm-model-screen`) are part of every NanoKVM OS:
 `nanokvm-release` depends on them, so the image and every update install
 them. Each stays off until switched on on its page. They are built and
@@ -30,7 +30,7 @@ update the whole OS as a side effect.
 ZeroTier (`nanokvm-zerotier`) is an optional add-on too, installed on request
 from Settings > Network > VPN > ZeroTier and not part of `nanokvm-release`. Its own
 workflow (`zerotier.yml`) builds it from ZeroTier's release archive pinned in
-its recipe; once installed, its new versions arrive with package updates.
+its recipe, with the same version for the SG2002 and the Pro; once installed, its new versions arrive with package updates.
 
 Before the add-on repository index is signed, every package in it is checked:
 it may declare only its own files, dependencies and lifecycle scripts. A

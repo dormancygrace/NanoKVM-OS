@@ -14,6 +14,7 @@
 #include "notify/json.hpp"
 #include "osupdate/osupdate.hpp"
 #include "storage/go.hpp"
+#include "system/hardware.hpp"
 #include "usb/gadget.hpp"
 #include "video/hdmi.hpp"
 #include "video/monitor.hpp"
@@ -156,7 +157,7 @@ const std::vector<std::string> &package_names()
 	static const std::vector<std::string> names = {
 		"nanokvm",        "nanokvm-web",      "nanokvm-app",        "nanokvm-base",  "nanokvm-release", "nanokvm-kernel",
 		"nanokvm-kmod",   "nanokvm-firmware", "nanokvm-bootloader", "nanokvm-zlib",  "nanokvm-musl",     "nanokvm-openssl3",
-		"nanokvm-openssl", "nanokvm-tpu"};
+		"nanokvm-openssl", "nanokvm-tpu",      "nanokvm-npu"};
 	return names;
 }
 
@@ -246,18 +247,20 @@ Item kernel_modules(const std::string &kernel, const std::string &target, bool p
 
 Item boot_status(const std::string &kernel, bool pending_reboot)
 {
-	if (int e = stat_error(paths().boot_dir)) {
-		if (e == ENOENT) return {"error", "boot partition unavailable"};
-		return {"unavailable", "cannot inspect boot partition"};
+	const std::string &image = paths().boot_image;
+	if (image.empty()) return {"absent", "this device has no boot image of its own"};
+	if (int e = stat_error(go::dir(image))) {
+		if (e == ENOENT) return {"error", "boot directory unavailable"};
+		return {"unavailable", "cannot inspect boot directory"};
 	}
-	if (stat_error(go::join(paths().boot_dir, "boot.sd"))) return {"error", "boot FIT is unavailable"};
-	std::string boot_kernel = text(go::join(paths().boot_dir, "kernel.release"));
+	if (stat_error(image)) return {"error", "boot image is unavailable"};
+	std::string boot_kernel = text(go::join(go::dir(image), "kernel.release"));
 	if (boot_kernel.empty()) return {"unavailable", "boot release marker is unavailable"};
 	if (!kernel.empty() && boot_kernel != kernel) {
 		if (pending_reboot) return {"pending-reboot", "boot marker differs; reboot is pending"};
 		return {"error", "boot kernel does not match running kernel"};
 	}
-	return {"ok", "boot marker matches running kernel; FIT ABI not verified"};
+	return {"ok", "boot marker matches running kernel; image ABI not verified"};
 }
 
 // ---- services ----
@@ -329,18 +332,20 @@ Item openvpn_status()
 std::vector<Service> service_statuses(Clock::time_point budget)
 {
 	struct Spec {
-		const char *name, *desired, *disabled_marker;
+		std::string name;
+		const char *desired, *disabled_marker;
 		bool optional;
 	};
-	static const Spec specs[] = {
-		{"nanokvm-storage", "enabled", "", false}, {"nanokvm-modules", "enabled", "", false},
-		{"nanokvm-board", "enabled", "", false},   {"nanokvm-network", "enabled", "", false},
+	std::vector<Spec> specs;
+	for (const auto &name : *soc::chip.system.services) specs.push_back({std::string(name), "enabled", "", false});
+	specs.insert(specs.end(), {
+		{"nanokvm-network", "enabled", "", false},
 		{"nanokvm-app", "enabled", "", false},     {"nanokvm-usb", "enabled", "", false},
-		{"nanokvm-ssh", "enabled", "/etc/kvm/ssh_stop", false}, {"chronyd", "enabled", "", false},
+		{"nanokvm-ssh", "enabled", "/etc/nkos/ssh_stop", false}, {"chronyd", "enabled", "", false},
 		{"dnsmasq", "on-demand", "", true},        {"tailscaled", "optional", "", true},
 		{"netbird", "optional", "", true},         {"zerotier-one", "optional", "", true},
-	};
-	constexpr std::size_t count = std::size(specs);
+	});
+	const std::size_t count = specs.size();
 	std::vector<Service> results(count + 1);
 	std::vector<std::size_t> probes;
 	for (std::size_t i = 0; i < count; i++) {
@@ -374,7 +379,7 @@ std::vector<Service> service_statuses(Clock::time_point budget)
 
 std::string monitor_profile()
 {
-	std::string value = text("/etc/kvm/monitor_resolution");
+	std::string value = text("/etc/nkos/monitor_resolution");
 	if (value == "0") return "automatic";
 	if (value == "720" || value == "1080" || value == "1440" || value == "2160") return value;
 	// 16:10 and 21:9 profiles by their size; an id is 16 bits.
@@ -404,7 +409,7 @@ void usb_status(Snapshot &s)
 	                                           {"absolute mouse", c.absolute}, {"network", c.network},
 	                                           {"disk", c.disk},          {"serial", c.serial},
 	                                           {"audio", c.audio}, {"printer", c.printer},
-	                                           {"webcam", c.webcam}};
+	                                           {"webcam", c.webcam}, {"computer agent", c.agent}};
 	for (auto [name, on] : devices)
 		if (on) s.usb_selected.emplace_back(name);
 	if (s.usb_role != "gadget" || usb::empty(c)) {
@@ -543,8 +548,7 @@ Out chain_json(const HookChain &c)
 Out report_hardware()
 {
 	Out o = Out::object();
-	std::string board = text("/etc/kvm/board-profile");
-	if (board == "alpha" || board == "beta" || board == "lite" || board == "pcie") o.set("boardProfile", Out::str(board));
+	if (const auto &board = hardware().board; !board.empty()) o.set("boardProfile", Out::str(board));
 	std::string receiver = video::monitor::receiver_model();
 	if (!receiver.empty()) o.set("hdmiReceiver", Out::str(receiver));
 	o.set("ethernetPresent", Out::boolean(stat_error("/sys/class/net/eth0") == 0));
@@ -570,10 +574,12 @@ Out report_hardware()
 Out report(const Snapshot &s)
 {
 	static const std::set<std::string_view> service_names = {
-		"nanokvm-storage", "nanokvm-modules", "nanokvm-board", "nanokvm-network", "nanokvm-app", "nanokvm-usb",
-		"nanokvm-ssh",     "chronyd",         "dnsmasq",       "tailscaled",      "netbird",     "zerotier-one",  "openvpn client"};
+		"nanokvm-network", "nanokvm-app", "nanokvm-usb",  "nanokvm-ssh",   "chronyd", "dnsmasq",
+		"tailscaled",      "netbird",     "zerotier-one", "openvpn client"};
+	const std::span<const std::string_view> chip_services = soc::chip.system.services;
 	static const std::set<std::string_view> usb_names = {"keyboard", "relative mouse", "absolute mouse", "network",
-	                                                     "disk",     "serial",         "audio", "printer", "webcam"};
+	                                                     "disk",     "serial",         "audio", "printer", "webcam",
+	                                                     "computer agent"};
 	Out versions = Out::object();
 	versions.set("Application", Out::str(safe_scalar(s.application)));
 	versions.set("Image", Out::str(safe_scalar(s.image)));
@@ -589,7 +595,7 @@ Out report(const Snapshot &s)
 
 	Out services = Out::array();
 	for (const auto &svc : s.services) {
-		if (!service_names.contains(svc.name)) continue;
+		if (!service_names.contains(svc.name) && std::ranges::find(chip_services, svc.name) == chip_services.end()) continue;
 		Out o = Out::object();
 		o.set("name", Out::str(svc.name));
 		o.set("state", Out::str(safe_state(svc.item.state)));
@@ -884,7 +890,7 @@ Snapshot collect(const VideoInputs &video)
 	s.image = safe_scalar(image_version());
 	s.alpine = safe_scalar(text("/etc/alpine-release"));
 	s.kernel = safe_scalar(text("/proc/sys/kernel/osrelease"));
-	std::string boot_target = text(go::join(paths().boot_dir, "kernel.release"));
+	std::string boot_target = text(go::join(go::dir(paths().boot_image), "kernel.release"));
 	bool pending = stat_error("/run/reboot-required") == 0;
 	s.modules = kernel_modules(s.kernel, boot_target, pending);
 	s.boot = boot_status(s.kernel, pending);

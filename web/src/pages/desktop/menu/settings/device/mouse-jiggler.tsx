@@ -3,15 +3,18 @@ import { Select, Switch } from 'antd';
 import { useTranslation } from 'react-i18next';
 
 import * as api from '@/api/vm.ts';
-import { setMouseJiggler } from '@/api/vm.ts';
+import { setMouseJiggler, type JigglerSchedule } from '@/api/vm.ts';
 import { showRequestError } from '@/lib/show-request-error.ts';
 import { SettingRow } from '@/components/ui/settings.tsx';
+
+import { MouseJigglerSchedule } from './mouse-jiggler-schedule.tsx';
 
 export const MouseJiggler = () => {
   const { t } = useTranslation();
 
   const [enabled, setEnabled] = useState(false);
   const [mode, setMode] = useState('relative');
+  const [schedule, setSchedule] = useState<JigglerSchedule>();
   const [isLoading, setIsLoading] = useState(false);
 
   useEffect(() => {
@@ -37,6 +40,7 @@ export const MouseJiggler = () => {
 
         setEnabled(rsp.data.enabled);
         setMode(rsp.data.mode);
+        setSchedule(rsp.data.schedule);
       })
       .catch((err) => showRequestError(err))
       .finally(() => {
@@ -88,30 +92,33 @@ export const MouseJiggler = () => {
   }
 
   return (
-    <SettingRow
-      label={t('settings.device.mouseJiggler.title')}
-      description={t('settings.device.mouseJiggler.description')}
-      htmlFor="device-mouse-jiggler"
-    >
-      {enabled ? (
-        <Select
-          id="device-mouse-jiggler"
-          aria-describedby="device-mouse-jiggler-description"
-          style={{ width: 180 }}
-          value={mode}
-          options={options}
-          loading={isLoading}
-          onChange={updateMode}
-        />
-      ) : (
-        <Switch
-          id="device-mouse-jiggler"
-          aria-describedby="device-mouse-jiggler-description"
-          checked={enabled}
-          loading={isLoading}
-          onChange={enable}
-        />
-      )}
-    </SettingRow>
+    <>
+      <SettingRow
+        label={t('settings.device.mouseJiggler.title')}
+        description={t('settings.device.mouseJiggler.description')}
+        htmlFor="device-mouse-jiggler"
+      >
+        {enabled ? (
+          <Select
+            id="device-mouse-jiggler"
+            aria-describedby="device-mouse-jiggler-description"
+            style={{ width: 180 }}
+            value={mode}
+            options={options}
+            loading={isLoading}
+            onChange={updateMode}
+          />
+        ) : (
+          <Switch
+            id="device-mouse-jiggler"
+            aria-describedby="device-mouse-jiggler-description"
+            checked={enabled}
+            loading={isLoading}
+            onChange={enable}
+          />
+        )}
+      </SettingRow>
+      {enabled && schedule && <MouseJigglerSchedule schedule={schedule} onSaved={setSchedule} />}
+    </>
   );
 };

@@ -41,7 +41,7 @@ the server's WebRTC stack (libdatachannel) without decode/re-encode. SDP and ICE
 encrypted hbbs TCP; the signed RustDesk identity binds the local DTLS fingerprint.
 Relay remains available when the ID server cannot route signaling. ICE uses
 the STUN and TURN servers of the NanoKVM configuration (stun and turn in
-/etc/kvm/server.yaml; by default Google's and Cloudflare's STUN), as the
+/etc/nkos/server.yaml; by default Google's and Cloudflare's STUN), as the
 browser video stream does. Relay-only ICE
 requests still use the TCP relay: the add-on does not accept them yet, even
 with a TURN server configured. The first data channel must be ordered and fully reliable. Configure the same custom
@@ -375,7 +375,7 @@ encodes.
 Production uses the XSalsa20-Poly1305 of `src/frame_crypto.rs`. Its plain
 Rust part (Salsa20 with the 16 state words in registers and whole-word XOR,
 Poly1305 in radix 2^64 with 128-bit products) does short frames, what is left
-over of long ones, and everything in the host tests. On the device, whole
+over of long ones, and everything on x86-64 test hosts. On the SG2002, whole
 groups of five blocks go to two generated C906 kernels, the designs of the
 OS's ChaCha20 and Poly1305: four blocks in XTheadVector lanes and a fifth in
 scalar registers, their instructions interleaved.
@@ -417,6 +417,18 @@ One frame in place, encrypt (decrypt is the same):
 In plain Rust, Poly1305 takes 86 us of the 370 (149 us in RustCrypto's) and
 Salsa20 the rest: 1.1 us per 64-byte block, about one instruction per cycle
 on its 960 round instructions.
+
+On 64-bit Arm (the NanoKVM Pro) whole groups go through
+`src/frame_crypto_neon.rs`, the same kernels in NEON intrinsics: Salsa20 in
+groups of five blocks, Poly1305 in groups of 64 bytes from four groups on. The
+following measurements are from a NanoKVM Pro at 1.2 GHz, in MB/s:
+
+| bytes | Salsa20, plain Rust | Salsa20, NEON | Poly1305, plain Rust | Poly1305, NEON |
+| --- | ---: | ---: | ---: | ---: |
+| 1280 | 195 | 222 | 424 | 572 |
+| 16384 | 198 | 227 | 430 | 620 |
+
+Together that is about 135 MB/s and 165 MB/s for a frame of 16 KiB.
 
 For a new package revision, the packaging builder also accepts
 `--package-revision N`. Run its ownership stage under `fakeroot`, keep each

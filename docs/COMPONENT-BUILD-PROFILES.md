@@ -1,14 +1,14 @@
 # Component build profiles for SG2002/C906
 
 NanoKVM-owned source builds use a component profile rather than one global
-optimization level. The build uses the [pinned LLVM release](../soc/sg2002/llvm/release)
+optimization level. The build uses the [pinned LLVM release](../platform/llvm/release)
 with upstream Clang and the C906 compiler of nanokvm-llvm where marked.
 
 | Component | Compiler and optimization | Vectorization / LTO |
 | --- | --- | --- |
 | Linux and matching modules, including UAC | Clang, -O2, thead-c906, lp64, IR execution profile A (soc/sg2002/llvm/README.md) | Compiler vectorization off; ThinLTO |
 | Media libraries, MMF/capture, JSON/miniz and kvm_system | Clang, -O2, thead-c906, lp64d | Compiler vectorization off |
-| NanoKVM-Server and its helpers (server-cpp), with libdatachannel, libwebsockets, libjpeg-turbo, libspng and live555 | Clang (nanokvm-llvm), -Os, thead-c906, lp64d | Compiler vectorization off; full LTO across the server and these static libraries, optimized with the recorded execution profile server-cpp/profile/llvm (added by server-cpp/build.sh). The build uses the same profile for its link-time copy of libcurl. The device loads Alpine’s libcurl.so.4. libdatachannel with libjuice, libsrtp and usrsctp, and libjpeg-turbo, at -O3 (webrtc_optimization, jpeg_optimization); the BitTorrent helper nkos-torrent and its libtransmission at -O3 (torrent_optimization). |
+| NanoKVM-Server and its helpers (server-cpp), with libdatachannel, libwebsockets, libjpeg-turbo, libspng, liblzma, libzstd and live555 | Clang (nanokvm-llvm), -Os, thead-c906, lp64d | Compiler vectorization off; full LTO across the server and these static libraries, optimized with the recorded execution profile server-cpp/profile/llvm (added by server-cpp/build.sh). The build uses the same profile for its link-time copy of libcurl. The device loads Alpine’s libcurl.so.4. libdatachannel with libjuice, libsrtp and usrsctp, and libjpeg-turbo, at -O3 (webrtc_optimization, jpeg_optimization); the BitTorrent helper nkos-torrent and its libtransmission at -O3 (torrent_optimization). |
 | Source-owned network tools | Clang -O2 source profile | Compiler vectorization off |
 | BusyBox of the initramfs | Clang -Oz (BusyBox's own Makefile.flags comes after the profile) | Compiler vectorization off |
 | tinyalsa and usb-audio-capture | Clang -O2 audio profile | Compiler vectorization off |

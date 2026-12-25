@@ -5,6 +5,7 @@ import io
 import json
 import tarfile
 from pathlib import Path
+import runpy
 import subprocess
 import sys
 import tempfile
@@ -107,16 +108,16 @@ class TrustTests(unittest.TestCase):
     def test_pro_addon_requires_matching_name_and_architecture(self):
         import pages_store as s
         tag = 'nanokvm-rustdesk-1.1.0-r1'
-        pro = 'pages-candidate-aarch64-' + tag
+        pro = 'pages-candidate-ax630c-' + tag
         for arch in ({}, {'arch': 'riscv64'}):
             with self.assertRaises(ValueError):
                 s.check_addon_artifact(pro, dict(tag=tag, **arch))
             for suffix in ('nanokvm-rustdesk', tag):
                 s.check_addon_artifact('pages-candidate-' + suffix, dict(tag=tag, **arch))
-        s.check_addon_artifact(pro, dict(tag=tag, arch='aarch64'))
+        s.check_addon_artifact(pro, dict(tag=tag, arch='ax630c'))
         for name in ('pages-candidate-' + tag, pro + '0'):
             with self.assertRaises(ValueError):
-                s.check_addon_artifact(name, dict(tag=tag, arch='aarch64'))
+                s.check_addon_artifact(name, dict(tag=tag, arch='ax630c'))
 
     def test_addon_candidates_come_only_from_production_runs(self):
         import pages_store as s
@@ -130,8 +131,35 @@ class TrustTests(unittest.TestCase):
                 self.assertFalse(s.trusted_run(run(workflow, **change)), (workflow, change))
         self.assertFalse(s.trusted_run(run('ci.yml')))
 
+    def test_documentation_keeps_a_site_from_before_the_new_addon_address(self):
+        import pages_store as s
+        with tempfile.TemporaryDirectory() as tmp:
+            site = Path(tmp)
+            old = 'addons/v3.24/riscv64/Packages.adb'
+            for name in ('index.html', s.CATALOG, 'docs/index.html', 'alpine/v3.24/riscv64/Packages.adb', old):
+                (site / name).parent.mkdir(parents=True, exist_ok=True)
+                (site / name).touch()
+            s.check_pages(site, True, carried=True)
+            with self.assertRaisesRegex(ValueError, 'lacks addons/riscv64/Packages.adb'):
+                s.check_pages(site, True)
+            (site / 'addons/riscv64').mkdir()
+            with self.assertRaisesRegex(ValueError, 'lacks addons/riscv64/Packages.adb'):
+                s.check_pages(site, True, carried=True)
+            (site / 'addons/riscv64').rmdir()
+            (site / old).unlink()
+            with self.assertRaisesRegex(ValueError, 'lacks ' + old):
+                s.check_pages(site, True, carried=True)
+
 
 class ChannelRepositoryTests(unittest.TestCase):
+    def test_next_release_across_majors(self):
+        select = runpy.run_path(str(ROOT / 'scripts/next-release.py'))['next_release']
+        tags = [{'tag_name': t, 'draft': False} for t in ('v4.6.0', 'v5.4.0', 'v6.0.0')]
+        for kind, ref, expected in (('patch', 'main', 'v6.0.1'), ('major', 'main', 'v7.0.0'), ('minor', 'v4', 'v4.7.0')):
+            self.assertEqual(select(tags, kind, ref)['version'], expected)
+        for kind, ref in (('major', 'v4'), ('patch', 'release/5.4')):
+            self.assertRaises(ValueError, select, tags, kind, ref)
+
     def test_bridge_and_isolated_feeds_across_release_history(self):
         import pages_store as store
         with tempfile.TemporaryDirectory() as tmp:
@@ -202,35 +230,43 @@ class ChannelRepositoryTests(unittest.TestCase):
                         self.assertIn(f'nanokvm-release-{head}-r0.apk', files)
                         other = next(v for b, v in heads.items() if b != branch)
                         self.assertNotIn(f'nanokvm-release-{other}-r0.apk', files)
-                self.assertTrue((site / 'addons/v3.24/riscv64').is_dir())
+                self.assertTrue((site / 'addons/riscv64').is_dir())
                 self.assertFalse((site / 'legacy/alpine/v3.25').exists())
-                self.assertFalse(list(site.rglob('aarch64')))
-                add('v5.2.0', alpine_branch='3.25', arch='aarch64')
-                for arch in ('riscv64', 'aarch64'):
+                self.assertFalse(list(site.rglob('ax630c')))
+                add('v5.2.0', alpine_branch='3.25', arch='ax630c')
+                for arch in ('riscv64', 'ax630c'):
                     tag = 'nanokvm-rustdesk-1.1.0-r1'
                     name = tag + '.apk'
                     catalog.add('addon', tag, {name: catalog.put(name, arch.encode())}, sha, arch=arch)
                 catalog.render(site, published)
-                for arch, branch in (('riscv64', '3.24'), ('aarch64', '3.25')):
+                for arch, old in (('riscv64', 'v3.24'), ('ax630c', '')):
                     repo = site / 'stable/alpine/v3.25' / arch
                     self.assertEqual((repo / 'nanokvm-release-5.2.0-r0.apk').read_text(), 'v5.2.0' + arch)
                     self.assertEqual((repo / name).read_text(), arch)
-                    self.assertEqual((site / 'addons' / ('v' + branch) / arch / name).read_text(), arch)
+                    for feed in {'', old}:
+                        self.assertEqual((site / 'addons' / feed / arch / name).read_text(), arch)
                 add('v5.3.0', alpine_branch='3.25')
                 catalog.render(site, published)
-                self.assertIn('os/aarch64/v5.2.0', catalog.snapshots)
+                self.assertIn('os/ax630c/v5.2.0', catalog.snapshots)
                 self.assertNotIn('os/v5.2.0', catalog.snapshots)
-                self.assertFalse(list((site / 'legacy').rglob('aarch64')))
-                for arch in ('riscv64', 'aarch64'):
+                self.assertFalse(list((site / 'legacy').rglob('ax630c')))
+                for arch in ('riscv64', 'ax630c'):
                     add('v5.4.0-beta.1', alpine_branch='3.25', arch=arch)
                 for tag in ('v5.4.0-beta.2', 'v5.4.0'):
                     add(tag, alpine_branch='3.25')
                     catalog.render(site, published)
-                    self.assertIn('os/aarch64/v5.4.0-beta.1', catalog.snapshots)
-                    self.assertTrue((site / 'beta/alpine/v3.25/aarch64/nanokvm-release-5.4.0_beta.1-r0.apk').exists())
-                add('v5.4.0', alpine_branch='3.25', arch='aarch64')
+                    self.assertIn('os/ax630c/v5.4.0-beta.1', catalog.snapshots)
+                    self.assertTrue((site / 'beta/alpine/v3.25/ax630c/nanokvm-release-5.4.0_beta.1-r0.apk').exists())
+                add('v5.4.0', alpine_branch='3.25', arch='ax630c')
                 catalog.render(site, published)
                 self.assertFalse((site / 'beta').exists())
+                for tag, feed in (('v6.0.0-beta', 'beta'), ('v6.0.0', 'stable'), ('v29.1.3', 'stable')):
+                    for arch in ('riscv64', 'ax630c'):
+                        add(tag, alpine_branch='3.25', arch=arch)
+                    catalog.render(site, published)
+                    for arch in ('riscv64', 'ax630c'):
+                        repo = site / feed / 'alpine/v3.25' / arch
+                        self.assertEqual(json.loads((repo / 'packages.json').read_text())['release'], tag[1:].replace('-', '_'))
 
 
 if __name__ == '__main__': unittest.main()

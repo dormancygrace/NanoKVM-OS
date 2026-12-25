@@ -42,7 +42,7 @@ std::string read_trimmed(const char *path)
 	return s;
 }
 
-bool frame_detect_enabled() { return read_trimmed("/etc/kvm/frame_detect") == "1"; }
+bool frame_detect_enabled() { return read_trimmed("/etc/nkos/frame_detect") == "1"; }
 
 int load(std::int32_t *p) { return __atomic_load_n(p, __ATOMIC_SEQ_CST); }
 void store(std::int32_t *p, int v) { __atomic_store_n(p, v, __ATOMIC_SEQ_CST); }
@@ -56,6 +56,8 @@ Frame take()
 	nk_capture_slot &slot = shared->slot[next_slot];
 	Frame frame;
 	frame.result = slot.result;
+	frame.capture_us = slot.capture_us;
+	frame.encode_us = slot.encode_us;
 	if (frame.result >= 0) {
 		if (slot.size == 0 || slot.size != slot.total) {
 			frame.result = -2;

@@ -39,6 +39,7 @@ export default defineConfig({
   resolve: {
     alias: [
       { find: /^@\/lib\/http(\.ts)?$/, replacement: path('api.tsx') },
+      { find: '@/hooks/useOpenConsole.ts', replacement: path('open-console.ts') },
       { find: '@', replacement: path('../src') }
     ]
   },

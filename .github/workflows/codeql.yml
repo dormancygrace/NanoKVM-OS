@@ -20,8 +20,45 @@ permissions:
   contents: read
 
 jobs:
+  languages:
+    name: Changed languages
+    runs-on: ubuntu-26.04
+    outputs:
+      languages: ${{ steps.languages.outputs.languages }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      # The weekly run analyses every language: new queries can find something in unchanged code.
+      - id: languages
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          set -o pipefail
+          . scripts/check.sh
+          files=$RUNNER_TEMP/changed-files
+          base=$BEFORE
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then base=$(git rev-parse HEAD^1); fi
+          if [[ -n "$base" ]] && git cat-file -e "$base^{commit}" 2>/dev/null; then
+            git diff --no-renames --name-only -z "$base" HEAD > "$files"
+          else
+            printf '.github/workflows/codeql.yml\0' > "$files"
+          fi
+          languages=()
+          changed() {
+            if check_found -zP "^[.]github/workflows/codeql[.]yml$|$2" "$files"; then languages+=("$1"); fi
+          }
+          changed javascript-typescript '[.]([cm]?[jt]sx?|vue|html?)$|(^|/)(package|tsconfig)[^/]*[.]json$'
+          changed python '[.]py$'
+          changed c-cpp '[.]([ch]|cc|cpp|cxx|hh|hpp|hxx|inc|ipp)$'
+          changed actions '^[.]github/.*[.]ya?ml$'
+          jq -cn '"languages=\($ARGS.positional | tojson)"' -r --args "${languages[@]}" | tee -a "$GITHUB_OUTPUT"
+
   analyze:
     name: Analyze (${{ matrix.language }})
+    needs: languages
+    if: needs.languages.outputs.languages != '[]'
     runs-on: ubuntu-26.04
     permissions:
       contents: read
@@ -29,21 +66,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - language: javascript-typescript
-            build-mode: none
-          - language: python
-            build-mode: none
-          - language: c-cpp
-            build-mode: none
-          - language: actions
-            build-mode: none
+        language: ${{ fromJSON(needs.languages.outputs.languages) }}
     steps:
       - uses: actions/checkout@v7
       - uses: github/codeql-action/init@v4
         with:
           languages: ${{ matrix.language }}
-          build-mode: ${{ matrix.build-mode }}
+          build-mode: none
       - uses: github/codeql-action/analyze@v4
         with:
           category: /language:${{ matrix.language }}

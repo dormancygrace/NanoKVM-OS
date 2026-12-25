@@ -1,0 +1,4 @@
+source "$(dirname "$0")/base"
+mkdir -p "$img/tools/musl"
+llvm-strip --strip-unneeded "$R/usr/lib/libc.so" -o "$img/tools/musl/ld-musl-riscv64.so.1"
+cp "$B/musl-1.2.6/COPYRIGHT" "$img/tools/musl"

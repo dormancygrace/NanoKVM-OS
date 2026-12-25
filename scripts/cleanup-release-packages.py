@@ -11,7 +11,7 @@ import tempfile
 
 import addon_packages
 import pages_store as store
-from release_assets import TECHNICAL, STORAGE_PREFIX
+from release_assets import LEGACY_MAJOR, TECHNICAL, STORAGE_PREFIX
 
 
 def plan(releases):
@@ -58,7 +58,7 @@ def main():
         # Require all legacy snapshots that migration promises to preserve.
         required = {}
         for r in releases:
-            if (not r['draft'] and (m := store.a.VERSION.fullmatch(r['tag_name'])) and m[1] in ('4', '5') and
+            if (not r['draft'] and (m := store.a.VERSION.fullmatch(r['tag_name'])) and int(m[1]) >= LEGACY_MAJOR and
                     any(x['name'] in {store.source_name(r['tag_name']), store.a.public_checksum_name(r['tag_name'])} for x in r['assets'])):
                 key = store.identity('os', r['tag_name'])
                 if key not in s.snapshots:
@@ -88,7 +88,7 @@ def main():
             available = [dict(tag_name=i['tag'], alpine_branch=store.release_branch(i))
                          for i in items if i['kind'] == 'os' and i['tag'] in public]
             if any(i['kind'] == 'addon' for i in items):
-                feeds.add(Path(store.a.ADDON_DIR) / ('v' + store.ADDON_BRANCHES[arch]) / arch)
+                feeds.update(map(Path, store.ADDON_FEEDS[arch]))
             for feed in store.OS_FEEDS:
                 for release in store.feed_releases(available, feed):
                     feeds.add(Path(feed) / 'alpine' / ('v' + release['alpine_branch']) / arch)

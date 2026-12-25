@@ -1,3 +1,4 @@
+import type { ComputerAgent } from '@/lib/computer-agent.ts';
 import { browserPollEnv, pollWhileVisible, type PollEnv } from '@/lib/visible-poll.ts';
 
 // GET /api/vm/live-status: hdmi, gpio and usb have the payload of their own
@@ -20,6 +21,9 @@ export type LiveStatus = {
   // The host's LEDs are read through ATX. A server from before the two
   // switches omits it: atx switched both there.
   atxLeds?: boolean;
+  // NanoKVM OS Agent on the computer, over USB. Older servers
+  // omit it.
+  agent?: ComputerAgent;
   // Unknown until a connected power LED can be read. Older servers omit it.
   powerOn?: boolean | null;
 };

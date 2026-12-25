@@ -1,16 +1,20 @@
 #include "recovery/routes.hpp"
 
 #include "api/multipart.hpp"
+#include "auth/external.hpp"
 #include "auth/session.hpp"
-#include "auth/store.hpp"
 #include "common/base64.hpp"
 #include "common/gojson.hpp"
+#include "common/log.hpp"
+#include "common/process.hpp"
 #include "http/accept.hpp"
+#include "network/util.hpp"
 #include "osupdate/osupdate.hpp"
 #include "osupdate/reply.hpp"
-#include "recovery/recovery.hpp"
+#include "recovery/internal.hpp"
 
 #include <atomic>
+#include <chrono>
 #include <thread>
 
 namespace nkos::recovery {
@@ -46,8 +50,8 @@ void handle(const std::string &action, const std::string &username, const Form &
 	Request req;
 	if (body.size() > body_limit || !read_request(form, body, req)) return reply(out, "", "invalid or excessive recovery request");
 	std::string error;
-	auto user = auth::store().authenticate(username, req.password, error);
-	if (!error.empty() || !user || user->role != "admin") return reply(out, "", "current administrator password is required");
+	auto user = auth::external::check_password(username, req.password).user;
+	if (!user || user->role != "admin") return reply(out, "", "current administrator password is required");
 	if (action == "reboot" && live().pending()) return reply(out, "", reboot());
 	auto lock = osupdate::lock(error);
 	if (!lock) return reply(out, "", error);
@@ -88,10 +92,29 @@ void handle(const std::string &action, const std::string &username, const Form &
 	out.body.clear();
 }
 
+// Once the system runs: starts and stops the services a restore or reset changed at boot, and deletes the settings from
+// before it.
+void settle()
+{
+	Engine e = live();
+	process::Options options;
+	options.timeout = std::chrono::minutes(1);
+	options.capture = false;
+	for (const auto &[service, on] : e.changed_services())
+		if (auto r = process::run(network::unprotected("rc-service", {service, on ? "start" : "stop"}), options); !r.ok())
+			log::warn("settings: could not {} {}", on ? "start" : "stop", service);
+	if (e.pending()) return;
+	if (auto err = remove_tree(e.root + e.store + ".old"); !err.empty()) log::warn("the settings from before the reset: {}", err);
+}
+
 } // namespace
 
 void add_routes(http::Router &router)
 {
+	std::thread([] {
+		std::this_thread::sleep_for(std::chrono::minutes(1));
+		settle();
+	}).detach();
 	auth::Guard admin{{"admin"}};
 	router.add("GET", "/api/system/recovery", auth::guarded([](http::Request &req, http::Response &res) {
 		http::defer(req, res, [](http::Response &out) {

@@ -15,7 +15,7 @@ owned_pid() {
 }
 
 start_watchdog() {
-    [ ! -e /etc/kvm/disable_watchdog ] || return 0
+    [ ! -e /etc/nkos/disable_watchdog ] || return 0
     [ -c /dev/watchdog0 ] || return 0
     [ -x "$daemon" ] || return 1
     if owned_pid; then return 0; fi

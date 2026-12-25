@@ -6,7 +6,7 @@
 # post-renew/ without arguments: the event is the directory name then.
 ACTION="${1:-$(basename "$(dirname "$0")")}"
 ACTION="${ACTION#post-}"
-PREFERENCE_FILE=/etc/kvm/network/gateway.preferred
+PREFERENCE_FILE=/etc/nkos/network/gateway.preferred
 UDHCPC_CONF=/etc/udhcpc/udhcpc.conf
 
 [ "$ACTION" = bound ] || [ "$ACTION" = renew ] || exit 0

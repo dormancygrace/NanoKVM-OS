@@ -45,6 +45,7 @@
 #include "extensions/netsvc.hpp"
 #include "system/serial_console.hpp"
 #include "system/serial_ports.hpp"
+#include "usb/agent.hpp"
 #include "usb/host_sensors.hpp"
 #include "system/startpriority.hpp"
 #include "system/ssh_keys.hpp"
@@ -61,6 +62,7 @@
 #include "video/hdmi.hpp"
 #include "video/monitor.hpp"
 #include "video/routes.hpp"
+#include "video/recorder.hpp"
 #include "video/rtsp.hpp"
 #include "video/vision.hpp"
 #include "video/preview.hpp"
@@ -70,6 +72,7 @@
 #include "video/audio.hpp"
 #include "video/camera.hpp"
 #include "video/webrtc.hpp"
+#include "vnc/vnc.hpp"
 
 #include "common/loop.hpp"
 #include "common/process.hpp"
@@ -180,8 +183,8 @@ int main(int argc, char **argv)
 		    (req.method == "GET" && req.path == "/nanokvm-serial-console.sh"))
 			return;
 		struct stat st{};
-		bool layout = ::stat("/usr/share/nanokvm/usb-flags-layout", &st) == 0 && ::stat("/etc/kvm/usb/.layout-v1", &st) == 0;
-		if (::stat(layout ? "/etc/kvm/usb/usb.host_access" : "/boot/usb.host_access", &st) == 0) return;
+		bool layout = ::stat("/usr/share/nanokvm/usb-flags-layout", &st) == 0 && ::stat("/etc/nkos/usb/.layout-v1", &st) == 0;
+		if (::stat(layout ? "/etc/nkos/usb/usb.host_access" : "/boot/usb.host_access", &st) == 0) return;
 		res.status = 403;
 		res.done = true;
 	});
@@ -224,7 +227,9 @@ int main(int argc, char **argv)
 
 	system::journal::watch_changes(router);
 	auth::add_routes(router);
+	auth::add_external_routes(router);
 	video::add_routes(router);
+	vnc::add_routes(router);
 	input::ws::add_routes(router);
 	input::hid_setup::add_routes(router);
 	kvmswitch::add_routes(router);
@@ -241,6 +246,7 @@ int main(int argc, char **argv)
 	usb::add_routes(router);
 	usb::printer::add_routes(router);
 	usb::webcam::add_routes(router);
+	usb::agent::add_routes(router);
 	usb::microphone::add_routes(router);
 	usb::add_host_sensors_routes(router);
 	storage::add_routes(router);
@@ -274,6 +280,8 @@ int main(int argc, char **argv)
 	network::add_routes(router);
 	// After every router.use: BMC adds the /redfish middleware; it also starts IPMI.
 	bmc::link_host_sensors();
+	bmc::link_serial_console();
+	bmc::announce_redfish = [](const std::string &uuid) { network::publish_discovery(uuid); };
 	bmc::notify_login_locked_out = notify::login_locked_out;
 	bmc::notify_login_attempts_limited = notify::login_attempts_limited;
 	bmc::notify_login_succeeded = notify::login_succeeded;
@@ -331,6 +339,8 @@ int main(int argc, char **argv)
 		// StartScreenWatch: crashes on the host's screen, once the capture runs.
 		video::screen_watch::start();
 		video::rtsp::start();
+		video::recorder::start();
+		vnc::start();
 		if (!system::failsafe::video_disabled()) system::failsafe::video_phase("ready");
 		// The monitor profile is kept in the HDMI receiver across restarts and reinstalls: it must not exceed the
 		// video memory of this boot, and it must be the saved one after an installation or a write by anything but
@@ -347,12 +357,28 @@ int main(int argc, char **argv)
 			system::journal::action("action.kvm-switch-manual",
 			                        {{"channel", std::to_string(channel)}, {"previous", previous ? std::to_string(previous) : "?"}, {"name", name}}, "");
 		};
+		if (system::atx::available()) {
+			kvmswitch::hooks.output_refused = [](const std::string &output) -> std::string {
+				const auto &board = system::hardware();
+				if ((output == "power" ? board.gpio_power : board.gpio_reset).empty()) return "this board does not have that output";
+				if (system::atx::enabled()) return "the ATX outputs press the computer's buttons: turn those off in Settings > Computer > Power first";
+				return "";
+			};
+			kvmswitch::hooks.press_output = [](const std::string &output, std::chrono::milliseconds duration) {
+				kvmswitch::button::Pressed out;
+				if (out.error = kvmswitch::hooks.output_refused(output); !out.error.empty()) return out;
+				const auto &board = system::hardware();
+				out.error = system::atx::pulse_line(output == "power" ? board.gpio_power : board.gpio_reset, duration, out.reached);
+				return out;
+			};
+		}
 		kvmswitch::start();
 		ai::start();
 		input::jiggler::start();
 		system::atx::start();
 		system::panel::start();
 		usb::start_host_sensors();
+		usb::agent::start();
 		system::start_dashboard();
 		system::start_device_settings();
 		system::logs::start();
@@ -362,7 +388,10 @@ int main(int argc, char **argv)
 	}, [] {
 		// Still on the loop: peers close before the capture they read is released.
 		ai::stop();
+		usb::agent::stop();
+		vnc::stop();
 		video::rtsp::stop();
+		video::recorder::stop();
 		video::webrtc::stop();
 		video::audio::stop();
 		video::camera::stop();

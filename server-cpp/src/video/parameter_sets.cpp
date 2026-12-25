@@ -265,8 +265,12 @@ std::optional<Bytes> with_colour(const Bytes &rbsp, BitReader &r, const std::fun
 	return w.data;
 }
 
-// Stop immediately before vui_parameters_present_flag.
-bool skip_h264_sps(BitReader &r)
+struct PictureSize {
+	std::uint32_t width = 0, height = 0;
+};
+
+// Stop immediately before vui_parameters_present_flag. size gets the cropped picture size (4:2:0 pictures).
+bool skip_h264_sps(BitReader &r, PictureSize *size = nullptr)
 {
 	std::uint32_t profile = r.bits(8);
 	r.skip(16);  // constraint flags, level_idc
@@ -274,7 +278,8 @@ bool skip_h264_sps(BitReader &r)
 	switch (profile) {
 	case 100: case 110: case 122: case 244: case 44: case 83: case 86: case 118: case 128: case 138: case 139:
 	case 134: case 135:
-		if (r.ue() == 3) r.skip(1);  // chroma_format_idc, separate_colour_plane_flag
+		if (std::uint32_t chroma = r.ue(); chroma == 3) r.skip(1);  // chroma_format_idc, separate_colour_plane_flag
+		else if (chroma != 1) size = nullptr;
 		r.ue();                      // bit_depth_luma_minus8
 		r.ue();                      // bit_depth_chroma_minus8
 		r.skip(1);                   // qpprime_y_zero_transform_bypass_flag
@@ -299,12 +304,29 @@ bool skip_h264_sps(BitReader &r)
 	}
 	r.ue();                         // max_num_ref_frames
 	r.skip(1);                      // gaps_in_frame_num_value_allowed_flag
-	r.ue();                         // pic_width_in_mbs_minus1
-	r.ue();                         // pic_height_in_map_units_minus1
-	if (r.bits(1) == 0) r.skip(1);  // frame_mbs_only_flag, mb_adaptive_frame_field_flag
-	r.skip(1);                      // direct_8x8_inference_flag
-	if (r.bits(1) == 1) r.ue(), r.ue(), r.ue(), r.ue();  // frame cropping
-	return !r.failed;
+	std::uint32_t width = r.ue();   // pic_width_in_mbs_minus1
+	std::uint32_t height = r.ue();  // pic_height_in_map_units_minus1
+	std::uint32_t fields = 1;
+	if (r.bits(1) == 0) {  // frame_mbs_only_flag
+		fields = 2;
+		r.skip(1);  // mb_adaptive_frame_field_flag
+	}
+	r.skip(1);  // direct_8x8_inference_flag
+	std::uint32_t left = 0, right = 0, top = 0, bottom = 0;
+	if (r.bits(1) == 1) {  // frame cropping
+		left = r.ue();
+		right = r.ue();
+		top = r.ue();
+		bottom = r.ue();
+	}
+	if (r.failed) return false;
+	if (size && width < 1024 && height < 1024 && left < 8192 && right < 8192 && top < 8192 && bottom < 8192) {
+		width = (width + 1) * 16;
+		height = (height + 1) * 16 * fields;
+		if (2 * (left + right) < width && 2 * fields * (top + bottom) < height)
+			*size = {width - 2 * (left + right), height - 2 * fields * (top + bottom)};
+	}
+	return true;
 }
 
 std::optional<Bytes> h264_sps_with_colour(const unsigned char *nal, std::size_t size)
@@ -458,6 +480,80 @@ bool h264_clock_change(std::string_view before, std::string_view after)
 	return original && original == without_h264_clock(after);
 }
 
+std::optional<SpsInfo> read_sps(Codec codec, std::string_view sps)
+{
+	const std::size_t header = codec == Codec::h264 ? 1 : 2;
+	if (sps.size() <= header + 3) return std::nullopt;
+	Bytes rbsp = unescape(reinterpret_cast<const unsigned char *>(sps.data()) + header, sps.size() - header);
+	BitReader r{rbsp};
+	SpsInfo info;
+	std::uint32_t width = 0, height = 0, left = 0, right = 0, top = 0, bottom = 0, chroma = 1;
+	int field_factor = 1;
+	if (codec == Codec::h264) {
+		std::uint32_t profile = r.bits(8);
+		r.skip(16);
+		r.ue();
+		// The encoders write Baseline, Main and High.
+		if (profile == 100) {
+			chroma = r.ue();
+			r.ue(), r.ue();
+			r.skip(1);
+			if (r.bits(1) == 1) return std::nullopt;
+		} else if (profile != 66 && profile != 77) {
+			return std::nullopt;
+		}
+		r.ue();
+		switch (r.ue()) {
+		case 0:
+			r.ue();
+			break;
+		case 1:
+			r.skip(1);
+			r.se(), r.se();
+			for (std::uint32_t n = r.ue(); n > 0 && !r.failed; n--) r.se();
+			break;
+		default:
+			break;
+		}
+		r.ue();
+		r.skip(1);
+		width = (r.ue() + 1) * 16;
+		height = (r.ue() + 1) * 16;
+		if (r.bits(1) == 0) {
+			field_factor = 2;
+			height *= 2;
+			r.skip(1);
+		}
+		r.skip(1);
+	} else {
+		r.skip(4);
+		std::uint32_t max_sub_layers_minus1 = r.bits(3);
+		info.sub_layers = static_cast<int>(max_sub_layers_minus1) + 1;
+		info.temporal_id_nested = r.bits(1) == 1;
+		if (rbsp.size() < 13) return std::nullopt;
+		std::copy_n(rbsp.begin() + 1, 12, info.profile_tier_level.begin());
+		skip_profile_tier_level(r, max_sub_layers_minus1);
+		r.ue();
+		if (chroma = r.ue(); chroma == 3) r.skip(1);
+		width = r.ue();
+		height = r.ue();
+	}
+	if (r.bits(1) == 1) left = r.ue(), right = r.ue(), top = r.ue(), bottom = r.ue();
+	if (codec == Codec::h265) {
+		info.luma_bits = static_cast<int>(r.ue()) + 8;
+		info.chroma_bits = static_cast<int>(r.ue()) + 8;
+	}
+	const std::uint32_t across = chroma == 1 || chroma == 2 ? 2 : 1;
+	const std::uint32_t down = (chroma == 1 ? 2 : 1) * static_cast<std::uint32_t>(field_factor);
+	if (r.failed || width == 0 || height == 0 || width > 8192 || height > 8192 ||
+	    std::uint64_t(left + right) * across >= width || std::uint64_t(top + bottom) * down >= height)
+		return std::nullopt;
+	info.chroma_format = static_cast<int>(chroma);
+	info.width = static_cast<int>(width - (left + right) * across);
+	info.height = static_cast<int>(height - (top + bottom) * down);
+	return info;
+}
+
 void fix_parameter_sets(Codec codec, bool colour, Frame &frame)
 {
 	if (codec == Codec::h264 && !colour) return;
@@ -525,6 +621,42 @@ void fix_parameter_sets(Codec codec, bool colour, Frame &frame)
 	std::memmove(data + shift, prefix.data(), prefix.size());
 	frame.offset += shift;
 	frame.size -= shift;
+}
+
+bool idr_picture(Codec codec, const Frame &frame)
+{
+	if (!frame.key()) return false;
+	const bool h264 = codec == Codec::h264;
+	const unsigned char *p = frame.data(), *end = p + frame.size;
+	for (; p + 3 < end; p++) {
+		if (p[0] || p[1] || p[2] != 1) continue;
+		unsigned type = h264 ? p[3] & 0x1f : (p[3] >> 1) & 0x3f;
+		if (h264 ? type == 5 : type == 19 || type == 20) return true;
+		if (h264 ? type >= 1 && type <= 4 : type <= 31) return false;  // another picture's slice
+	}
+	return false;
+}
+
+bool h264_picture_size(const Frame &frame, int &width, int &height)
+{
+	const unsigned char *data = frame.data();
+	for (std::size_t at = start_code(data, frame.size, 0); at != std::string_view::npos;) {
+		std::size_t nal = at + 3, next = start_code(data, frame.size, nal);
+		if (nal >= frame.size) return false;
+		unsigned type = data[nal] & 0x1f;
+		if (type == h264_sps) {
+			Bytes rbsp = unescape(data + nal + 1, std::min(next, frame.size) - nal - 1);
+			BitReader r{rbsp};
+			PictureSize size;
+			if (!skip_h264_sps(r, &size) || size.width == 0) return false;
+			width = static_cast<int>(size.width);
+			height = static_cast<int>(size.height);
+			return true;
+		}
+		if (type >= 1 && type <= 5) return false;  // the slices come after the parameter sets
+		at = next;
+	}
+	return false;
 }
 
 } // namespace nkos::video

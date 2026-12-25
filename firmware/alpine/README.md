@@ -133,8 +133,9 @@ release.
 
 ### The add-on repository
 
-Add-ons are in a repository of their own, one for both channels:
-`https://dormancygrace.github.io/NanoKVM-OS/addons/v3.24/riscv64/Packages.adb`.
+Add-ons are in a repository of their own, one for both channels and every
+Alpine branch: `https://dormancygrace.github.io/NanoKVM-OS/addons/riscv64/Packages.adb`.
+Installed versions read its copy at the earlier address, `addons/v3.24/riscv64/`.
 Devices read it from `/etc/apk/repositories.d/nanokvm-addons.list`, a file of
 `nanokvm-base` (from 3.5.0), so the update channel, which rewrites the OS line
 of `/etc/apk/repositories`, leaves it alone. It holds the newest three releases
@@ -172,30 +173,32 @@ changes before publication:
   It also needs a tag that contains this release workflow (from the first
   release made with it on), since older trees ignore the computed version.
 
-#### Architecture-specific repositories
+#### Repositories per chip
 
-The last directory before `Packages.adb` selects the APK architecture. SG2002
-uses `riscv64`. Pro (AX630C) reserves `aarch64` on Alpine 3.25, for example
-`stable/alpine/v3.25/aarch64/` and `addons/v3.25/aarch64/`. These directories
-appear only after a matching candidate is published. The original bridge,
-Legacy and the Alpine 3.24 add-on path remain specific to SG2002.
+The last directory before `Packages.adb` selects the chip: `riscv64` for the
+SG2002, which had it first, and `ax630c` for the Pro, for example
+`stable/alpine/v3.25/ax630c/` and `addons/ax630c/`. A second chip of the
+same architecture gets its own, because the packages have the same names and
+other contents: each chip has its own compiler flags, and code for one CPU may
+use instructions that another aarch64 CPU lacks. Their APK architecture stays that of Alpine (`ARCHES` in
+`scripts/addon_packages.py`). A directory appears once a candidate for it is
+published. The original bridge, Legacy and the Alpine 3.24 add-on path are
+specific to the SG2002.
 
-Existing catalog keys and artifacts default to `riscv64`. A future Pro
-producer must stage with `scripts/pages_store.py --stage DIR --arch aarch64`
-and the normal kind, tag and commit arguments. Use
-`pages-candidate-os-aarch64-<tag>` for a companion OS build at the same
-release tag and commit, or `pages-candidate-aarch64-<addon-tag>` for an add-on.
-The first OS candidate must include every APK in its index. Later candidates
-may reuse unchanged APKs from the same architecture. Separate catalogs of
-installed packages, add-on pins and signed indexes prevent identically named
-packages from crossing architectures. The existing release workflows still
-build SG2002 only.
+Catalog keys and artifacts default to `riscv64`. Stage a Pro candidate with
+`scripts/pages_store.py --stage DIR --arch ax630c` and the normal kind, tag and
+commit arguments, as `pages-candidate-os-ax630c-<tag>` for the OS packages of
+the same release tag and commit, or `pages-candidate-ax630c-<addon-tag>` for an
+add-on. The first OS candidate must include every APK in its index. Later ones
+may reuse unchanged APKs from the same directory.
 
 #### Update channels
 
-Release 4.x from `v4` and 5.x from `main`. Select `stable` for a
+Release 4.x from `v4` and every later major from `main`. Select `stable` for a
 production release. On `v4` it updates Legacy. On `main` it updates
-Stable. Select `beta` on `main` for a 5.x prerelease.
+Stable. Select `beta` on `main` for a prerelease. Stable and Beta have no major
+version in their address, so a device on 5.x is offered 6.0.0 like any other
+update. Start a new major with the `major` kind, or push its tag.
 
 The OS indexes on Pages have the following prefixes. Append
 `v3.24/riscv64/Packages.adb` for existing Alpine 3.24 installations or
@@ -205,8 +208,8 @@ The OS indexes on Pages have the following prefixes. Append
 | --- | --- | --- |
 | `alpine/` | Devices using the original Stable URL | Up to and including the 4.3.2 bridge |
 | `legacy/alpine/` | Devices staying on 4.x | Latest stable 4.x |
-| `stable/alpine/` | Devices on stable 5.x | Latest stable 5.x |
-| `beta/alpine/` | Opt-in Beta | Latest 5.x prerelease only while newer than Stable |
+| `stable/alpine/` | Devices on 5.x or later | Latest stable release after 4.x |
+| `beta/alpine/` | Opt-in Beta | Latest prerelease after 4.x, only while newer than Stable |
 
 Installing 4.3.2 moves the official repository to Legacy. To upgrade to
 5.x, choose **Stable** in **Settings → System → Updates** and confirm the
@@ -216,10 +219,10 @@ When there is no active beta, the Beta repository is absent.
 See [Moving from Alpine 3.24 to 3.25](../../docs/UPDATES.md#moving-from-alpine-324-to-325)
 for the userspace upgrade. To return to 4.x from 5.x, flash a 4.x SD image.
 
-Pages retains the latest stable release per NanoKVM major
-and Alpine branch, and the 4.3.2 bridge. Both major lines use the add-on
-repository. The 5.x build compares component manifests within its own
-major line. A missing manifest can bootstrap a new feed. Other HTTP errors
+Pages retains the latest stable release of 4.x and of the later majors per
+Alpine branch, and the 4.3.2 bridge. Both lines use the add-on
+repository. A build compares component manifests within its own
+line. A missing manifest can bootstrap a new feed. Other HTTP errors
 stop the build.
 
 The UI changes only the official NanoKVM line in `/etc/apk/repositories`, keeps

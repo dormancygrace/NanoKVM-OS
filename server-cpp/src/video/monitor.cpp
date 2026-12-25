@@ -5,6 +5,8 @@
 #include "common/oserr.hpp"
 #include "common/process.hpp"
 #include "config/config.hpp"
+#include "device/board.hpp"
+#include "device/soc.hpp"
 #include "notify/notify.hpp"
 #include "video/screen.hpp"
 #include "video/vision.hpp"
@@ -35,37 +37,37 @@ namespace nkos::video::monitor {
 namespace {
 
 constexpr const char *edid_dir = "/usr/share/nanokvm/edid";
-constexpr const char *resolution_file = "/etc/kvm/monitor_resolution";
-constexpr const char *portrait_file = "/etc/kvm/monitor_portrait";
-constexpr const char *portrait_resolution_file = "/etc/kvm/monitor_portrait_resolution";
-constexpr const char *identity_file = "/etc/kvm/monitor_identity";
-constexpr const char *hash_file = "/etc/kvm/monitor_edid_sha256";
-constexpr const char *power_cycle_file = "/etc/kvm/monitor_power_cycle_pending";
-constexpr const char *verified_file = "/etc/kvm/monitor_edid_verified";
+constexpr const char *resolution_file = "/etc/nkos/monitor_resolution";
+constexpr const char *portrait_file = "/etc/nkos/monitor_portrait";
+constexpr const char *portrait_resolution_file = "/etc/nkos/monitor_portrait_resolution";
+constexpr const char *identity_file = "/etc/nkos/monitor_identity";
+constexpr const char *hash_file = "/etc/nkos/monitor_edid_sha256";
+constexpr const char *power_cycle_file = "/var/lib/nanokvm/device/monitor_power_cycle_pending";
+constexpr const char *verified_file = "/var/lib/nanokvm/device/monitor_edid_verified";
 constexpr const char *system_version_file = "/kvmapp/version";
 // The written profile when an identity is set: nanokvm_update_edid takes a file.
 constexpr const char *identity_profile_file = "/run/nanokvm-monitor-edid.bin";
 constexpr const char *update_tool = "/usr/sbin/nanokvm_update_edid";
 constexpr const char *write_skipped = "Requested EDID already installed; flash write skipped";
 // First install before the board or receiver was identified. Only a Cube/Lite UXC needs this write.
-constexpr const char *initial_file = "/etc/kvm/monitor_edid_initial";
+constexpr const char *initial_file = "/var/lib/nanokvm/device/monitor_edid_initial";
 // A profile queued for first start by setup, a video memory switch or the retired portrait migration.
-constexpr const char *deferred_file = "/etc/kvm/monitor_edid_deferred";
+constexpr const char *deferred_file = "/var/lib/nanokvm/device/monitor_edid_deferred";
 // Set once a start found the receiver holding the recorded profile, or could not read it: later starts of the same
 // boot do not reset the receiver again.
 constexpr const char *receiver_checked_file = "/run/nanokvm-monitor-edid-checked";
 // nanokvm_update_edid keeps it from before an LT6911D write on a Cube or Lite until the software replug after it.
-constexpr const char *replug_pending_file = "/etc/kvm/monitor_edid_replug_pending";
+constexpr const char *replug_pending_file = "/var/lib/nanokvm/device/monitor_edid_replug_pending";
 // The EDID tool's record of an LT6911UXC EDID memory update it has not completed.
-constexpr const char *memory_pending_file = "/etc/kvm/monitor_edid_memory_pending";
+constexpr const char *memory_pending_file = "/var/lib/nanokvm/device/monitor_edid_memory_pending";
 // Set once the first start found a Cube receiver EDID within 720p/1080p at 60 Hz.
-constexpr const char *edid_checked_file = "/etc/kvm/monitor_edid_checked";
+constexpr const char *edid_checked_file = "/var/lib/nanokvm/device/monitor_edid_checked";
 // Set once the first start found a Cube or Lite receiver EDID declaring the RGB range selectable, or programmed a
 // profile that does.
-constexpr const char *rgb_range_checked_file = "/etc/kvm/monitor_rgb_range_checked";
+constexpr const char *rgb_range_checked_file = "/var/lib/nanokvm/device/monitor_rgb_range_checked";
 // The retired Windows absolute-pointer profile: its marker and USB ContainerID.
 constexpr const char *retired_pointer_marker = "/boot/usb.pointer_windows";
-constexpr const char *retired_container_id_file = "/etc/kvm/usb_container_id";
+constexpr const char *retired_container_id_file = "/etc/nkos/usb_container_id";
 // Set in the environment of the process that replaced itself after lowering the profile: it does not again.
 constexpr const char *fit_restart_marker = "NKOS_MONITOR_FIT_RESTARTED";
 // 1920x1080 and 1080x1920 at 100 Hz, which earlier releases programmed (now 90 Hz).
@@ -116,19 +118,6 @@ bool exists(const std::string &path)
 	return ::stat(path.c_str(), &st) == 0;
 }
 
-// Read once per value the scripts publish before the server starts; anything unknown is read again.
-std::string identity_value(const char *path, std::initializer_list<const char *> known)
-{
-	static std::map<std::string, std::string> cache;
-	static std::mutex mutex;  // the device thread reads it too
-	std::lock_guard lock(mutex);
-	if (auto it = cache.find(path); it != cache.end()) return it->second;
-	std::string v = trim(read(path).value_or(""));
-	for (auto *k : known)
-		if (v == k) cache[path] = v;
-	return v;
-}
-
 edid::Hardware hardware() { return {board(), receiver_chip()}; }
 
 std::optional<edid::Identity> saved_identity()
@@ -173,8 +162,8 @@ bool programmed(const std::string &path, std::uint16_t height)
 	if (!want) return false;
 	auto recorded = read(hash_file);
 	if (!recorded) {
-		// A Cube, Lite or Pro without a recorded write has an unknown EDID: its rate is not inferred.
-		if (hardware().checked_once() || booted_video_pool().ax630c) return false;
+		// A receiver without a recorded write has an unknown EDID: its rate is not inferred.
+		if (hardware().checked_once() || soc::chip.video.receiver_stock_edid) return false;
 		auto legacy = profile_sha256(edid::profile_path(hardware(), edid_dir, height), id);
 		return legacy && *legacy == *want;
 	}
@@ -432,7 +421,7 @@ bool unreadable(const char *path)
 std::uint16_t retired_portrait_replacement()
 {
 	std::string codec;
-	for (const char *path : {"/etc/kvm/encoder_codec", "/kvmapp/kvm/type"}) {
+	for (const char *path : {"/etc/nkos/encoder_codec", "/kvmapp/kvm/type"}) {
 		auto data = read(path);
 		if (!data) continue;
 		codec = trim(*data);
@@ -630,7 +619,7 @@ std::string saved_profile_path(int fps)
 // The old default stream rate of 100 fps becomes 90, with the retired 100 Hz profiles.
 std::string retire_stream_rate(int &fps)
 {
-	if (axera_codecs || fps != 100) return "";
+	if (soc::chip.video.receiver_stock_edid || fps != 100) return "";
 	if (!config::atomic_write("/kvmapp/kvm/fps", "90", 0600)) return "saving the stream rate failed: " + oserr::errno_text(errno);
 	fps = 90;
 	loop::post([] { set_screen("fps", 90); });
@@ -803,19 +792,10 @@ void finish_start(bool hdmi_disabled, int fps)
 
 std::string board()
 {
-	if (booted_video_pool().ax630c) return "pro";
-	return identity_value("/etc/kvm/hw", {"alpha", "beta", "pcie"});
+	const auto *b = device::board();
+	return b ? std::string(b->monitor) : "";
 }
-std::string receiver_chip()
-{
-	if (booted_video_pool().ax630c) {
-		auto chip = identity_value("/proc/lt6911_info/chip_id", {"lt6911uxc", "lt6911d"});
-		if (chip == "lt6911uxc") return "ux";
-		if (chip == "lt6911d") return "d";
-		return "";
-	}
-	return identity_value("/etc/kvm/hdmi_version", {"c", "ux", "d", "ue"});
-}
+std::string receiver_chip() { return soc::hdmi_receiver(); }
 
 std::string receiver_model()
 {
@@ -828,7 +808,7 @@ bool high_refresh_supported() { return hardware().high_refresh(); }
 bool requires_power_cycle() { return hardware().power_cycle(); }
 bool refresh_kept() { return hardware().checked_once(); }
 bool power_cycle_pending() { return exists(power_cycle_file) && hardware().checked_once(); }
-bool refresh_follows_stream() { return hardware().follows_refresh() && (!booted_video_pool().ax630c || exists(hash_file)); }
+bool refresh_follows_stream() { return hardware().follows_refresh() && (!soc::chip.video.receiver_stock_edid || exists(hash_file)); }
 
 std::pair<std::uint16_t, std::uint16_t> size(std::uint16_t id) { return edid::size(id); }
 
@@ -921,7 +901,7 @@ int refresh_hz()
 	return 0;
 }
 
-bool stock_profile() { return (hardware().checked_once() || booted_video_pool().ax630c) && !exists(hash_file); }
+bool stock_profile() { return (hardware().checked_once() || soc::chip.video.receiver_stock_edid) && !exists(hash_file); }
 
 std::string identity_json()
 {
@@ -983,9 +963,8 @@ std::string clear_power_cycle_pending()
 
 void start(bool hdmi_disabled, std::function<void()> restart)
 {
-	// Pro keeps the receiver EDID until an explicit selection. The startup
-	// migrations and video pool adjustments below are for SG2002 images.
-	if (booted_video_pool().ax630c) return;
+	// The receiver keeps its EDID until an explicit selection: nothing below applies to it.
+	if (soc::chip.video.receiver_stock_edid) return;
 	int fps = screen().fps;
 	vision::run_paused([hdmi_disabled, fps, restart = std::move(restart)] {
 		std::string error;

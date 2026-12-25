@@ -32,6 +32,15 @@ interactive SSO/MFA are not. Server DNS applies to the whole device while
 connected and is restored on disconnect. Arbitrary providers are not guaranteed
 compatible.
 
+The data channel uses ChaCha20-Poly1305 when the server has it. The server picks
+from what the client offers in an order of its own, usually AES-256-GCM first,
+so the client offers ChaCha20 alone and connects again with OpenVPN's own list
+when the server refuses it; that takes about a second. On a Pro, both ends on the
+device, one TCP stream runs at 16 MB/s with it, 20 MB/s with a tunnel MTU of
+1420, against 9 and 10 MB/s with AES-256-GCM: packets of a VPN are too small for
+the crypto engine. A profile with `data-ciphers` or `data-ciphers-fallback` is
+used as it is.
+
 A TAP profile puts the NanoKVM on the server's Ethernet segment without a
 bridge: it takes the address and routes the server pushes (`server` or
 `server-bridge` with an address pool); router advertisements and IPv6
@@ -45,7 +54,7 @@ TAP tunnel is encrypted by OpenVPN itself and is several times slower.
 Open the Tailscale submenu to use its existing installation/login controls.
 
 A migration from stock firmware keeps the Tailscale node: see
-[Migrating stock Sipeed firmware](STOCK-INSTALL.md#requirements-and-retained-settings).
+[How the stock migration works](STOCK-INSTALL-DETAILS.md#carried-over-settings).
 
 ## ZeroTier
 
@@ -60,7 +69,7 @@ network shows **Not authorized**. Leave removes the network from this device
 only. ZeroTier can run alongside the other VPNs; avoid overlapping routes.
 
 The add-on is ZeroTier One's agent (MPL-2.0), built from ZeroTier's release
-for musl and the C906, without ZeroTier's network controller, which is
+for each chip NanoKVM OS runs on, without ZeroTier's network controller, which is
 source-available and not part of the package. A controller is not needed
 to join networks. The identity and joined networks live in
 `/var/lib/zerotier-one`, the same place as other ZeroTier installations, so

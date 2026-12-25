@@ -290,6 +290,12 @@
       "online": "On mains",
       "onBattery": "On battery",
       "lowBattery": "Battery low",
+      "outputOff": "Output off",
+      "bypass": "On bypass",
+      "overload": "Overloaded",
+      "replaceBattery": "Replace the battery",
+      "shutdown": "Shutting down",
+      "alarm": "Alarm",
       "charge": "Charge",
       "runtime": "Runtime",
       "minutes": "{{count}} min",
@@ -351,7 +357,8 @@
       "notRunning": "Stopped",
       "notLogin": "Not signed in",
       "connecting": "Connecting",
-      "auth": "Authentication required"
+      "auth": "Authentication required",
+      "reconnecting": "Reconnecting"
     }
   },
   "videoSettings": {
@@ -587,7 +594,47 @@
       "places": "Places",
       "placesHint": "Tap a place to edit its block, or to add a block there. Drag blocks in the preview to move them.",
       "refreshStill": "New picture"
-    }
+    },
+    "recorder": {
+      "title": "Recorder",
+      "description": "Keeps the last minutes of the computer's screen in the device's memory, so that you can see afterwards what happened. New video replaces the oldest.",
+      "enable": "Record all the time",
+      "enableHint": "Everything on the screen is recorded, passwords included. Only administrators can download it. What is not saved to the card is lost when NanoKVM restarts or loses power.",
+      "memory": "Memory",
+      "memoryValue": "{{used}} of {{limit}} MiB",
+      "memoryHint": "How long a recording fits depends on the picture: a still screen takes little, full-screen motion takes the most. When the device runs short of memory, the recorder gives up a part of its own.",
+      "recording": "Recording",
+      "waiting": "No picture",
+      "held": "Stopped",
+      "hold": "Keep the recording",
+      "holdHint": "Recording stops, and what is stored is not replaced until you resume.",
+      "stop": "Stop recording",
+      "resume": "Resume recording",
+      "clips": "Recorded",
+      "clipsHint": "A new part begins when the resolution, the codec or the signal changes.",
+      "empty": "Nothing is recorded yet.",
+      "range": "How much to download",
+      "all": "The whole part",
+      "lastMinutes": "Last {{minutes}} min",
+      "download": "Download MP4",
+      "clear": "Delete the recording",
+      "clearConfirm": "Delete everything that is recorded?",
+      "failed": "The change was not applied. Try again.",
+      "saveCrashes": "Save crashes to the card",
+      "saveCrashesHint": "When a blue screen or a kernel panic appears, up to 3 minutes before it and the crash itself are saved. The 5 latest recordings are kept.",
+      "cannotDetect": "Crashes are not recognised yet: install text recognition and turn it on.",
+      "openScreenText": "Open",
+      "saved": "Saved crashes",
+      "savedHint": "These recordings are on the card and stay after a restart.",
+      "savingCrash": "Saving",
+      "notSaved": "The last crash was not saved: {{reason}}",
+      "bsod": "Blue screen",
+      "panic": "Kernel panic",
+      "downloadPart": "MP4, part {{part}}",
+      "deleteSaved": "Delete",
+      "deleteSavedConfirm": "Delete this recording?"
+    },
+    "codecAsVideoHint": "This browser plays H.265 over Direct as ordinary video, which adds a little delay. H.264, or H.265 over WebRTC where the browser has it, responds faster."
   },
   "capture": {
     "downloadStatusFailed": "Could not refresh download status. Reconnecting…",
@@ -651,6 +698,23 @@
       "invalidCode": "Invalid authentication code",
       "clockNotSet": "The NanoKVM clock is not set, so app codes cannot be checked. Use a recovery code, or set the device's date and time.",
       "expired": "The sign-in expired. Sign in again."
+    },
+    "external": {
+      "or": "or",
+      "signIn": "Sign in with {{name}}",
+      "directoryDown": "The LDAP directory does not answer. Try again, or sign in with an account of the device.",
+      "off": "Sign-in through the provider is switched off.",
+      "busy": "Too many sign-ins at once. Try again.",
+      "provider": "The sign-in provider did not answer as it should. The device's log says why.",
+      "expired": "The sign-in took too long or began in another browser. Try again.",
+      "cancelled": "The sign-in was cancelled at the provider.",
+      "clock": "The device's clock is wrong, so the provider's answer cannot be checked. Sign in with an account of the device and set the date and time.",
+      "name": "The provider gave no name that an account here can have.",
+      "role": "Your account has no access to this device. Ask its administrator.",
+      "taken": "The device has another account with your name. Ask its administrator.",
+      "disabled": "Your account is disabled on this device.",
+      "person": "Another person signed in at the provider than here.",
+      "again": "The provider did not ask you to sign in again, so this is no confirmation. Use an account of the device for this action."
     }
   },
   "wifi": {
@@ -736,6 +800,23 @@
       "needsVideoMemory": "The HDMI input {{size}} needs more video memory. Restart the device to use the updated system.",
       "restart": "Restart device",
       "restartConfirm": "Restart the device now? Video and remote input stop for about a minute."
+    },
+    "delay": {
+      "title": "Delay by stage",
+      "on": "Shown",
+      "off": "Hidden",
+      "capture": "Capture",
+      "encode": "Encoding",
+      "network": "Network",
+      "decode": "Decoding",
+      "display": "Buffer, display",
+      "total": "Total",
+      "totalPartial": "Total, measured part",
+      "ms": "{{value}} ms",
+      "sent": "sent {{value}} fps",
+      "shown": "shown {{value}} fps",
+      "rtt": "round trip {{value}}",
+      "loss": "loss {{value}} %"
     }
   },
   "keyboard": {
@@ -884,6 +965,28 @@
         "rec": "REC",
         "activate": "Activate keys",
         "input": "Please press the shortcut…"
+      }
+    },
+    "codeInput": {
+      "label": "Characters not on the layout",
+      "off": {
+        "label": "Refuse"
+      },
+      "alt": {
+        "label": "Alt codes",
+        "hint": "Works in Windows without setup, for the characters of the layout's code page: with the Russian layout also Latin letters, with the Western ones also dashes, quotes and accented letters."
+      },
+      "alt-hex": {
+        "label": "Alt codes and Unicode",
+        "hint": "Any character. Windows must have the text value EnableHexNumpad = 1 in HKEY_CURRENT_USER\\Control Panel\\Input Method, and a new sign-in after setting it. Without it other characters appear and menus may open."
+      },
+      "linux": {
+        "label": "Ctrl+Shift+U",
+        "hint": "Works where the computer uses IBus or in GTK applications, not in a text console. Needs a layout with Latin letters."
+      },
+      "mac": {
+        "label": "Unicode Hex Input",
+        "hint": "The Mac must have the input source \"Unicode Hex Input\" switched on for the paste, and English (US) must be chosen here."
       }
     }
   },
@@ -1109,7 +1212,16 @@
     "save": "Save name",
     "cancel": "Cancel",
     "send": "Send Wake-on-LAN",
-    "remove": "Remove from history"
+    "remove": "Remove from history",
+    "scan": {
+      "start": "Find computers on the network",
+      "running": "Searching…",
+      "found": "Answered in {{network}}. Add a computer now to wake it later: one that is off does not answer.",
+      "none": "No computer answered in {{network}}.",
+      "add": "Add {{name}} to the list",
+      "listed": "In the list",
+      "failed": "The search failed."
+    }
   },
   "download": {
     "progress": "Transfer progress",
@@ -1123,8 +1235,8 @@
     "uploadbox": "Drop file here or click to select",
     "inputfile": "Please enter the image file",
     "NoISO": "No ISO",
-    "imageFileRequired": "Select an ISO or IMG image file",
-    "imageOrTorrentRequired": "Select an ISO or IMG image or a .torrent file",
+    "imageFileRequired": "Select an ISO or IMG image file, also packed as .gz, .xz or .zst",
+    "imageOrTorrentRequired": "Select an ISO or IMG image, also packed as .gz, .xz or .zst, or a .torrent file",
     "torrentTooLarge": "The .torrent file is too large",
     "torrentChoose": "The torrent has several images. Choose which to download:",
     "torrentVerifying": "Checking saved pieces…",
@@ -1282,7 +1394,29 @@
         "installing": "Installing updates…",
         "available": "Updates available"
       },
-      "advanced": "Advanced"
+      "advanced": "Advanced",
+      "trial": {
+        "title": "Update installed on trial",
+        "applying": "Installing the update…",
+        "waiting": "Check that everything works and keep the update. Otherwise the device restarts in {{time}} and returns to the previous version. Any restart before that undoes the update too.",
+        "keeping": "Keeping the update. Do not turn off the device…",
+        "undoing": "Undoing the update. The device restarts…",
+        "keep": "Keep update",
+        "undo": "Undo update",
+        "undoConfirm": "Restart the device and return to the previous version?",
+        "settingsUndone": "Settings changed since the update are undone with it.",
+        "settingsStay": "Settings changed since the update stay.",
+        "undone": "The last update was undone",
+        "undoneDescription": "That happens on request, or when it fails, nobody keeps it in time or the device restarts before that. The device runs the version from before the update.",
+        "bootFilesFailed": "The update is installed, but its kernel or bootloader could not be written to the boot partition. The device tries again at the next start.",
+        "before": "Keep the update within 15 minutes after the installation. Otherwise the device restarts and returns to the current version.",
+        "space": "This update cannot be undone: that takes at least 30% of free space on the system partition.",
+        "watchdog": "This update cannot be undone: the hardware watchdog is not available.",
+        "setting": "Install updates on trial",
+        "settingDescription": "An installed update has to be kept within 15 minutes. Otherwise the device restarts and returns to the previous version, also when the update made it unreachable.",
+        "kernelFailed": "Kernel {{version}} did not work",
+        "kernelFailedDescription": "The device runs the previous kernel: the new one did not start, or the web interface or the network did not come up on it. The next kernel update is tried again."
+      }
     },
     "memory": {
       "zramAuto": "Auto ({{size}} MiB)",
@@ -1313,7 +1447,6 @@
       "general": "General",
       "logs": {
         "title": "Logs",
-        "description": "Up to 1 MiB per source. Archives from the last two device boots are saved once a minute and on normal server shutdown.",
         "source": "Log source",
         "sources": {
           "system": "System and services",
@@ -1322,9 +1455,7 @@
         },
         "boot": "Device boot",
         "boots": {
-          "current": "Current boot",
-          "previous": "Previous boot",
-          "older": "Two boots ago"
+          "current": "Current boot"
         },
         "search": "Search this log",
         "onlyMatches": "Only matching lines",
@@ -1335,12 +1466,28 @@
         "loading": "Loading logs…",
         "empty": "No log entries to display.",
         "unavailable": "This log source is unavailable for the selected boot.",
-        "archiveUnavailable": "Persistent log archives are unavailable. Current logs can still be viewed.",
-        "noHistory": "Earlier boots will become available after the next device reboot.",
         "loadError": "Could not read logs.",
         "collected": "Read at {{time}} · {{count}} lines",
         "truncated": "Earlier or oversized entries were omitted.",
-        "privacy": "Entries with recognized credentials are hidden. Logs may still contain device and network details."
+        "privacy": "Entries with recognized credentials are hidden. Logs may still contain device and network details.",
+        "about": "The logs of this boot are kept in memory, at most 2 MiB in all. A restart of the device clears them.",
+        "notSaved": "The logs could not be saved to storage. Current logs can still be viewed.",
+        "savedBoots": {
+          "previous": "Last saved boot",
+          "older": "Saved boot before it"
+        },
+        "saving": {
+          "title": "Save logs to storage",
+          "hint": "Off by default to spare the storage. When on, the logs of the last three boots are kept, and they are also saved at a normal shutdown.",
+          "when": "When to save",
+          "whenHint": "Only new lines are written, and earlier if they would no longer fit in memory. A power cut loses the lines that were not saved yet.",
+          "by": {
+            "minutes": "At an interval",
+            "size": "By amount of new lines"
+          },
+          "minutes": "min",
+          "error": "Could not read or change this setting."
+        }
       },
       "diagnostics": {
         "overview": "Status",
@@ -1789,7 +1936,17 @@
         "description": "Prevent the remote host from sleeping",
         "disable": "Disable",
         "absolute": "Absolute mode",
-        "relative": "Relative mode"
+        "relative": "Relative mode",
+        "interval": "Move the mouse after",
+        "intervalDescription": "Time without input through the NanoKVM. Your own work in the console puts the next move off.",
+        "seconds": "{{count}} s",
+        "minutes": "{{count}} min",
+        "limited": "Only at set times",
+        "limitedDescription": "Outside these hours the computer may go to sleep. The times are those of the NanoKVM's clock.",
+        "days": "Days",
+        "from": "From",
+        "to": "To",
+        "nextDay": "The period ends on the next day."
       },
       "mdns": {
         "description": "Enable mDNS discovery service",
@@ -2161,6 +2318,10 @@
         "webcam": {
           "title": "Webcam",
           "description": "Present this browser's camera and microphone to the connected computer as a USB camera (MJPEG or H.264, up to 1920x1080) and a microphone (48 kHz mono)"
+        },
+        "agent": {
+          "title": "NanoKVM OS Agent",
+          "description": "The connection of NanoKVM OS Agent, the program on the computer that shares the clipboard, takes files, opens a terminal and sends the sensors"
         }
       },
       "storageIdentity": {
@@ -2841,7 +3002,8 @@
         "totpOn": "2FA",
         "resetTotp": "Reset 2FA",
         "resetTotpConfirm": "Turn off two-factor authentication for this user? They sign in with the password only until they set it up again.",
-        "totpReset": "Two-factor authentication turned off"
+        "totpReset": "Two-factor authentication turned off",
+        "deleteExternalConfirm": "Delete the account and end its sessions? It is made again if this person signs in. To keep them out, disable it."
       },
       "totp": {
         "title": "Two-factor authentication",
@@ -2868,6 +3030,48 @@
         "codesSaved": "I have saved them",
         "turnOffHint": "Enter your password and a code from the app or a recovery code.",
         "newCodesHint": "Your current recovery codes stop working. Enter your password and a code from the app or a recovery code."
+      },
+      "signIns": {
+        "title": "Sign-ins",
+        "description": "Browsers and programs signed in to the web interface.",
+        "current": "This browser",
+        "inUse": "in use now",
+        "lastUse": "last used {{time}}",
+        "since": "signed in {{time}}",
+        "unknownClient": "Unknown program",
+        "end": "Sign out",
+        "endConfirm": "End this sign-in? Its video and connections close at once.",
+        "endOthers": "Sign out others",
+        "endOthersConfirm": "End all your other sign-ins, also those not listed here?",
+        "failed": "The sign-in was not ended."
+      },
+      "apiTokens": {
+        "title": "API tokens",
+        "description": "For programs that use the API without a password, such as a monitoring panel.",
+        "openapi": "Description of the API (OpenAPI)",
+        "create": "Create a token",
+        "name": "Name",
+        "namePlaceholder": "Where the token is used",
+        "nameRequired": "Enter a name",
+        "lifetime": "Valid for",
+        "days": "{{days}} days",
+        "noExpiry": "no expiry",
+        "expires": "until {{date}}",
+        "expired": "expired {{date}}",
+        "unused": "not used yet",
+        "used": "last used {{date}} from {{address}}",
+        "deleteConfirm": "Delete the token? Programs that use it lose access at once.",
+        "createdTitle": "The token is ready",
+        "once": "Copy the token now: it is not shown again.",
+        "saved": "Done",
+        "createFailed": "The token was not created",
+        "deleteFailed": "The token was not deleted",
+        "copyFailed": "The token was not copied: select and copy it by hand"
+      },
+      "origin": {
+        "label": "Signs in through",
+        "ldapHint": "The password and the role come from the LDAP directory.",
+        "oidcHint": "The password, the second factor and the role come from the provider."
       }
     },
     "security": {
@@ -2886,7 +3090,7 @@
     },
     "bmc": {
       "title": "Redfish and IPMI",
-      "description": "Power control of the host for data centre tools, through the ATX connection: Redfish (fence_redfish, Ansible) and IPMI over LAN (ipmitool, fence_ipmilan). Both are off until switched on here.",
+      "description": "Power control of the host for data centre tools, through the ATX connection: Redfish (fence_redfish, Ansible) and IPMI over LAN (ipmitool, fence_ipmilan). IPMI also opens the host's serial console (Serial over LAN). Both are off until switched on here.",
       "running": "Running",
       "stopped": "Stopped",
       "redfish": "Redfish",
@@ -2900,6 +3104,18 @@
       "ipmiLockedOut": "Clients locked out for too many logins",
       "ipmiLastCommand": "Last power command",
       "ipmiNoCommand": "None yet",
+      "discovery": "Answer searches of the network",
+      "discoveryHint": "Tools find this Redfish service by SSDP (UDP 1900) and mDNS (_redfish._tcp). The answers hold the address and an identifier, no account.",
+      "sol": "Serial console (Serial over LAN)",
+      "solHint": "ipmitool -I lanplus … sol activate opens the serial port below, together with the web terminal when that has it open. One IPMI client at a time.",
+      "solPort": "Serial port",
+      "solPortHint": "The port that the host's console is on. {{usb}} is the USB serial port, which needs USB serial in the USB composition.",
+      "solBaud": "Speed (baud)",
+      "solBaudHint": "The same as in the host's console settings; 8 data bits, no parity, 1 stop bit.",
+      "solStatus": "Serial console",
+      "solIdle": "Not open",
+      "solOpen": "Open from {{client}}",
+      "solLastError": "Last failed opening of the serial console",
       "account": "BMC account",
       "accountHint": "Separate from the web accounts; used by both protocols.",
       "sharedOff": "The BMC account and the power options appear when Redfish or IPMI is on.",
@@ -3329,7 +3545,8 @@
         "settings": "Settings",
         "system": "NanoKVM",
         "journal": "Journal"
-      }
+      },
+      "recording": "Recording"
     },
     "files": {
       "menu": "Files",
@@ -3353,7 +3570,7 @@
       "watchdog": "Watchdog",
       "watchdogAction": "When the computer hangs",
       "watchdogHint": "The watchdog acts when the agent has been silent for this long and the computer no longer answers on the USB network. It starts watching with the agent's first report, and stops when the computer is switched off, asleep, restarted or plugged in again, until the next report. Stopping the agent does not trigger it: the computer still answers.",
-      "watchdogNetworkOnly": "The watchdog needs the USB network mode: over USB serial the NanoKVM cannot ask the computer whether it is alive.",
+      "watchdogNetworkOnly": "The watchdog needs the USB network mode: only over the network can the NanoKVM ask the computer whether it is alive.",
       "watchdogMinutes": "min of silence",
       "watchdogArmed": "Watching",
       "watchdogWaiting": "Waiting for the agent's report",
@@ -3364,8 +3581,7 @@
         "cycle": "Power off and on"
       },
       "title": "Computer sensors",
-      "about": "The nanokvm-sensors agent on the computer sends the NanoKVM what the computer is (model, firmware, processor, addresses) and its readings: temperatures, voltages, fan speeds, load, memory, disks and network. The overview shows them.",
-      "download": "Download instead",
+      "about": "What the computer is (model, firmware, processor, addresses) and its readings: temperatures, voltages, fan speeds, load, memory, disks and network. The overview shows them.",
       "waiting": "Waiting for the agent: no report yet.",
       "serialUnavailable": "USB serial is not part of the USB composition.",
       "serialBusy": "The serial port is held by another session.",
@@ -3375,26 +3591,21 @@
       "stale": "No fresh data",
       "limited": "The agent runs without administrator rights or without the PawnIO driver: processor and board sensors may be missing.",
       "saveFailed": "The setting could not be saved.",
-      "connection": "Connection",
       "modeLabel": "How the readings arrive",
-      "agent": "Agent",
-      "agentHint": "On the computer, open the NANOKVM helper disk, which it sees next to the virtual drive. Windows: double-click NanoKVM-Sensors-Setup-Windows.exe. Linux: as root, run sh NanoKVM-Sensors-Setup-Linux.sh. Either installs the agent, updates an older one or removes it. On Windows it offers to install the PawnIO driver, which processor and board sensors need.",
       "readings": "Readings",
       "offHint": "Choose how the readings arrive to see them here.",
       "mode": {
         "off": "Off",
         "serial": "USB serial",
-        "network": "USB network"
+        "network": "USB network",
+        "agent": "NanoKVM OS Agent"
       },
       "choose": "Choose readings",
       "save": "Save",
       "cancel": "Cancel",
       "noneShown": "No reading is chosen to be shown.",
-      "diskAttached": "The computer has the helper disk",
-      "diskStale": "The agent appears on the helper disk after the USB devices reconnect",
-      "diskMissing": "No helper disk: it needs the virtual disk in the USB composition and the USB devices reconnected",
       "agentVersion": "agent {{version}}",
-      "agentUpdate": "NanoKVM OS brings agent {{version}}: run the sensors setup from the helper disk on the computer again to update.",
+      "agentUpdate": "NanoKVM OS brings agent {{version}}: run the setup from the NANOKVM disk on the computer again to update.",
       "serialConsole": "The computer has its login console on this port (the serial console helper sets one up), so the sensors cannot use it. Choose USB network.",
       "star": "Show {{name}} on the overview",
       "starred": "On the overview",
@@ -3485,6 +3696,40 @@
         "state": "State",
         "noValues": "The UPS does not answer yet.",
         "allValues": "All readings"
+      },
+      "vnc": {
+        "description": "The computer's picture, keyboard and mouse in a VNC viewer, without a browser: TigerVNC and others that sign in through TLS (VeNCrypt X509Plain) and know Tight JPEG or H.264.",
+        "enable": "VNC server",
+        "enableHint": "Anyone who has the password controls the computer.",
+        "port": "Port",
+        "portHint": "TCP. VNC viewers use 5900 unless they are told another port.",
+        "save": "Save",
+        "layout": "Computer's keyboard layout",
+        "layoutHint": "For viewers that send characters instead of keys. TigerVNC sends the keys, and this does not matter to it.",
+        "connect": "Connect",
+        "address": "Address",
+        "username": "User name",
+        "password": "Password",
+        "copyAddress": "Copy address",
+        "copyUsername": "Copy user name",
+        "copyPassword": "Copy password",
+        "copied": "Copied",
+        "show": "Show password",
+        "hide": "Hide password",
+        "connectHint": "With the device's own certificate the viewer asks once whether to trust it. With H.264 chosen in Settings > Video, a viewer that knows H.264 gets the stream itself; the others get JPEG pictures.",
+        "newPassword": "New password",
+        "newPasswordConfirm": "Everyone connected over VNC is disconnected.",
+        "viewers": "Connected viewers",
+        "noViewers": "Nobody is connected.",
+        "controls": "Controls",
+        "watches": "Watches",
+        "noPicture": "No picture",
+        "controlHint": "A viewer gets the keyboard and the mouse while no page of this interface controls the computer. The control button on the remote screen takes them back.",
+        "problem": {
+          "encryption": "{{address}} left without signing in: its viewer does not know the encrypted sign-in (VeNCrypt X509Plain). Use another viewer, such as TigerVNC.",
+          "encoding": "{{address}} was disconnected: its viewer takes neither Tight JPEG nor H.264 pictures, or not in full colour. macOS Screen Sharing is one of these.",
+          "resize": "{{address}} was disconnected: the picture changed its size, which its viewer cannot follow. It can connect again."
+        }
       }
     },
     "hidBackend": {
@@ -3542,6 +3787,7 @@
         "kvmSwitch": "KVM switch",
         "ups": "UPS (NUT)",
         "terminal": "serial terminal",
+        "sol": "IPMI Serial over LAN",
         "other": "another program"
       },
       "profileBusy": "Port {{device}} is in use ({{owner}}) and cannot be connected to. Free it in \"{{where}}\".",
@@ -3568,7 +3814,8 @@
         "online": "Connected",
         "silent": "No reports",
         "offline": "Not connected",
-        "stopped": "Stopped"
+        "stopped": "Stopped",
+        "ready": "Ready; this switch does not report its channel"
       },
       "phases": {
         "releasing": "Releasing keys and buttons…",
@@ -3627,7 +3874,63 @@
       "color": "Colour of channel {{n}}",
       "colorDefault": "Default colour",
       "choose": "KVM switch channel",
-      "inputNote": "Behind a switch a CH9329 usually carries it. That is set on the Keyboard and mouse page."
+      "inputNote": "Behind a switch a CH9329 usually carries it. That is set on the Keyboard and mouse page.",
+      "kind": "Switch",
+      "kindName": {
+        "xh-hk4401": "XH-HK4401 (serial port)",
+        "tesmart": "TESmart (network)",
+        "hotkey": "Switched by keys",
+        "button": "Switched by its button"
+      },
+      "kindDescription": {
+        "xh-hk4401": "Told and heard over a serial port",
+        "tesmart": "A model with a LAN port; it is told a channel and asked for it over the network",
+        "hotkey": "Any switch that listens for keys on its keyboard port, such as Scroll Lock twice and a digit",
+        "button": "The board's ATX outputs press the switch's own button"
+      },
+      "address": "Address of the switch",
+      "addressDescription": "Its IPv4 address and TCP port; 192.168.1.10 and 5000 from the factory",
+      "addressPort": "TCP port",
+      "keyHold": "Hold each key for",
+      "keyPause": "Pause between the keys",
+      "buttonPress": "Hold the button for",
+      "buttonPause": "Pause between two presses",
+      "trusted": "Do not ask which computer is on the screen",
+      "trustedDescription": "This switch cannot say that it followed, so the input waits for your answer after each change. Without the question, input goes to the wrong computer if the switch did not follow.",
+      "connectedNow": "Connected now",
+      "connectedNowDescription": "Choose the computer that is on the screen if the switch's own button was used",
+      "notKnown": "Not known",
+      "keys": {
+        "title": "Key sequence",
+        "press": "Press the keys…",
+        "none": "Not set",
+        "record": "Record",
+        "stop": "Done",
+        "clear": "Clear the key sequence",
+        "preset": "Fill in for all channels",
+        "presetDescription": "Common sequences, shown for channel 1; the manual of the switch says which one is right",
+        "presetChoose": "Choose a sequence",
+        "missing": "Not set for channels: {{channels}}",
+        "set": "Set for every channel that is on",
+        "open": "Channels",
+        "wiring": "The NanoKVM's USB must be in the keyboard port of the switch. Many switches only take a plain keyboard there: if the keys have no effect, choose the USB composition \"Keyboard and mouse only\"."
+      },
+      "button": {
+        "mode": "Buttons",
+        "next": "One button, next channel",
+        "each": "A button for each channel",
+        "nextDescription": "The button is pressed as many times as it takes; which computer is connected must be known for that",
+        "eachDescription": "There are two outputs, so two channels can have a button",
+        "output": "Output",
+        "outputDescription": "The pins of the board's ATX connector that are wired to the button's contacts",
+        "outputs": {
+          "power": "ATX power button",
+          "reset": "ATX reset button",
+          "none": "None"
+        },
+        "noOutputs": "This board has no ATX outputs.",
+        "outputsBusy": "The ATX outputs press the computer's power buttons now. Turn those off in Computer > Power first."
+      }
     },
     "groups": {
       "host": "Computer",
@@ -3655,6 +3958,126 @@
       "usbOn": "On",
       "usbOff": "Off",
       "usbOpen": "USB mode"
+    },
+    "computerAgent": {
+      "title": "NanoKVM OS Agent",
+      "about": "NanoKVM OS Agent is a small program on the computer. It shares the clipboard with this page, takes files, opens a terminal and sends the computer's sensors. Everything goes over the USB cable: the computer needs no network.",
+      "usbOff": "The USB connection for the agent is off",
+      "usbOffHint": "Turn on \"NanoKVM OS Agent\" in the USB mode. The sensors also work without it, over USB serial or the USB network.",
+      "usbOpen": "Open the USB mode",
+      "connection": "Connection",
+      "connected": "Connected",
+      "waiting": "Waiting for the agent",
+      "waitingHint": "Install the agent on the computer, see below. After a restart of the NanoKVM it takes about half a minute to come back.",
+      "approval": "Waiting for approval on the computer",
+      "approvalHint": "The agent asks on the computer's screen whether to trust this NanoKVM. Compare the fingerprint below with the one it shows and approve it. This is needed once.",
+      "version": "version {{version}}",
+      "fingerprint": "Fingerprint of this NanoKVM",
+      "program": "Installation on the computer",
+      "programHint": "The setup is on the NANOKVM disk, which the computer sees next to the virtual drive. It installs the agent, updates an older one or removes it.",
+      "download": "Download instead",
+      "allowed": "What this page may use",
+      "clipboard": {
+        "title": "Clipboard",
+        "description": "Text up to 16 MB and files, both ways. The computer's clipboard is read only when you copy in the remote console."
+      },
+      "files": {
+        "title": "Files to the computer",
+        "description": "Files chosen here or dropped on the remote screen land in the computer's downloads folder."
+      },
+      "terminal": {
+        "title": "Terminal of the computer",
+        "description": "For administrators, after their password. It works with the rights of the signed-in user even while the computer's screen is locked, so it is off until you turn it on."
+      },
+      "diskAttached": "The computer has the NANOKVM disk",
+      "diskStale": "The setup appears on the NANOKVM disk after the USB devices reconnect",
+      "diskMissing": "The computer has no NANOKVM disk. Reconnect USB; the virtual disk must be on in the USB mode.",
+      "update": "This NanoKVM brings NanoKVM OS Agent {{version}}: run the setup from the NANOKVM disk again to update.",
+      "otherProgram": "Another program answers on the computer, not NanoKVM OS Agent. It does not send the sensors.",
+      "sensorsUsbOff": "The USB connection for the agent is off: turn it on in the USB mode, or choose another way.",
+      "sensorsWaiting": "Waiting for NanoKVM OS Agent to connect. It connects while a user is signed in on the computer.",
+      "reconnect": "Reconnect USB",
+      "reconnectConfirm": "The keyboard, mouse, USB network and mounted images disconnect from the computer for a moment.",
+      "windowsHint": "Double-click NanoKVM-OS-Agent-Setup-Windows.exe. It offers the PawnIO driver, which processor and board sensors need.",
+      "linuxHint": "Run sh NanoKVM-OS-Agent-Setup-Linux.sh in a terminal as the user of the desktop. It can also install the sensors alone, on a computer without a desktop, and a login console on the USB serial port.",
+      "macosHint": "Double-click NanoKVM-OS-Agent-Setup-macOS.command and choose in the terminal. If macOS does not open a downloaded copy, run it in Terminal with sh. There are no temperatures and fan speeds on a Mac.",
+      "removal": {
+        "button": "Remove the agent",
+        "confirm": "Remove the agent from the computer?",
+        "text": "The clipboard, files, terminal and sensors stop working through it. The picture, keyboard and mouse stay. The setup installs it again at any time.",
+        "windowsText": "A window on the computer's screen asks to confirm it, and Windows asks for administrator rights. The clipboard, files, terminal and sensors stop working, for every user of the computer. The picture, keyboard and mouse stay.",
+        "asked": "Confirm the removal on the computer's screen.",
+        "started": "Removing…",
+        "declined": "The removal was cancelled on the computer.",
+        "failed": "The agent was not removed. Use its setup on the computer.",
+        "unconfirmed": "Disconnected during the removal",
+        "unconfirmedHint": "The agent stopped or lost the connection after its removal had started. Its setup on the computer shows whether it is still installed. If it is, it connects again by itself, after a restart of the NanoKVM in about half a minute."
+      }
+    },
+    "externalSignIn": {
+      "description": "People sign in with the account they have elsewhere. The device's own accounts keep working and are asked first: they let you in when the directory or the provider is down.",
+      "ldapHint": "The password typed on the sign-in page is checked in the directory: OpenLDAP, Active Directory, FreeIPA and others.",
+      "ldapEnable": "Sign in through LDAP",
+      "server": "Server",
+      "port": "Port",
+      "security": "Encryption",
+      "securityNone": "LDAP, no encryption",
+      "securityNoneHint": "Passwords cross the network readable. Use this only where nobody else can listen.",
+      "baseDn": "Where to look for people (base DN)",
+      "bindDn": "Account for the search (bind DN)",
+      "bindDnHint": "With {username} in it, for example {username}@corp.example.com, people are looked up with their own name and password and no separate account is needed. Empty: an anonymous search.",
+      "bindPassword": "Its password",
+      "kept": "Saved; type to replace it",
+      "userFilter": "Filter for the person",
+      "userFilterHint": "{username} is the name typed on the sign-in page. The filter must find exactly one person.",
+      "more": "More settings",
+      "groupAttribute": "Attribute with the person's groups",
+      "groupAttributeHint": "memberOf in most directories.",
+      "groupFilter": "Filter for groups",
+      "groupFilterHint": "For a directory without such an attribute, or for nested groups. {dn} is the person's entry, {username} the name.",
+      "groupBase": "Where to look for groups",
+      "ca": "Certificate to trust",
+      "caHint": "PEM, of your own certificate authority or of the server. Empty: the public authorities.",
+      "skipVerify": "Do not check the certificate (anyone in between could read the passwords)",
+      "ldapRolesHint": "Which groups give which role; the highest one counts. A group's name is enough; write the whole DN if the name occurs twice. The role is read again at each sign-in.",
+      "oidcRolesHint": "Which groups give which role; the highest one counts. Write them as the provider sends them. The role is read again at each sign-in.",
+      "groupsPlaceholder": "Groups, Enter after each",
+      "otherwise": "Everyone else",
+      "noAccess": "No access",
+      "rolesMissing": "Nobody could sign in: name at least one group or give everyone else a role.",
+      "testHint": "Try the settings above with someone's name and password before saving. Nothing is stored.",
+      "check": "Check",
+      "testGroups": "Groups:",
+      "testNoGroups": "The directory gave no groups.",
+      "test": {
+        "ok": "This person may sign in. Role: {{role}}",
+        "noRole": "The password is right, but no group gives a role: this person may not sign in.",
+        "wrong": "Wrong name or password.",
+        "failed": "The directory cannot be used with these settings."
+      },
+      "save": "Save",
+      "saved": "Saved",
+      "oidcHint": "The sign-in page gets a button that leads to the provider: Keycloak, Authentik, Authelia, Microsoft Entra ID, Google and others.",
+      "oidcEnable": "Sign in through a provider",
+      "redirectUri": "Redirect address",
+      "redirectUriHint": "Register it at the provider. It is for the address this page is open at: people must open the device at the same one.",
+      "copy": "Copy",
+      "copied": "Copied",
+      "issuer": "Provider address (issuer)",
+      "issuerHint": "Without /.well-known/openid-configuration.",
+      "clientId": "Client ID",
+      "clientSecret": "Client secret",
+      "clientSecretHint": "Empty for a public client.",
+      "name": "Name on the button",
+      "nameHint": "“Sign in with …”",
+      "scopes": "Scopes",
+      "scopesHint": "Authelia and Dex send groups only with the scope groups.",
+      "usernameClaim": "Claim with the name",
+      "groupsClaim": "Claim with the groups",
+      "groupsClaimHint": "A path is allowed: realm_access.roles are the realm roles of Keycloak.",
+      "checkProvider": "Check the provider",
+      "providerFound": "The provider answers. Whether the client ID and the secret are right shows at the first sign-in.",
+      "providerNotFound": "The provider cannot be used with these settings."
     }
   },
   "picoclaw": {
@@ -3911,9 +4334,11 @@
       "ssh": "SSH",
       "rtsp": "RTSP streaming",
       "ipmi": "IPMI",
+      "ssdp": "Redfish discovery (SSDP)",
       "mdns": "mDNS discovery",
       "snmp": "SNMP",
-      "openvpn": "OpenVPN"
+      "openvpn": "OpenVPN",
+      "vnc": "VNC"
     },
     "activeRules": "Active rules",
     "activeEmpty": "The NanoKVM firewall table is currently absent.",
@@ -3983,7 +4408,15 @@
     "password": "Password",
     "code": "Authenticator or recovery code",
     "confirm": "Confirm",
-    "failed": "The password could not be confirmed."
+    "failed": "The password could not be confirmed.",
+    "computer": "The terminal works with the rights of the user who is signed in to the computer. Confirm your NanoKVM password to continue; it is not asked again for a few minutes.",
+    "providerComputer": "The terminal works with the rights of the user who is signed in to the computer. Sign in at your provider once more to continue; it is not asked again for a few minutes.",
+    "providerDescription": "This acts as root on the NanoKVM. Sign in at your provider once more to continue; it is not asked again for a few minutes.",
+    "provider": "Sign in at the provider",
+    "providerWaiting": "Waiting for the other window…",
+    "confirmed": "Confirmed. You can close this window.",
+    "close": "Close",
+    "providerTitle": "Confirm that it is you"
   },
   "media": {
     "title": "Virtual media",
@@ -4004,5 +4437,73 @@
     "unreachable": "Could not reach the new web port. The current ports are still active.",
     "distinct": "Choose different HTTP and HTTPS ports.",
     "checking": "Checking access and applying ports…"
+  },
+  "computer": {
+    "title": "Clipboard and files",
+    "toComputer": "Copy my clipboard to the computer",
+    "fromComputer": "Copy the computer's clipboard here",
+    "sendFiles": "Send files to the computer",
+    "terminal": "Computer terminal",
+    "dropHint": "Files can also be dropped on the computer's screen.",
+    "dropHere": "Drop to send to the computer",
+    "copiedThere": "Your clipboard is on the computer",
+    "copiedHere": "The computer's clipboard is copied",
+    "ownClipboardEmpty": "There is no text in your clipboard.",
+    "truncated": "The text was longer than {{limit}}: only its beginning is copied.",
+    "copy": "Copy",
+    "close": "Close",
+    "pasteTips": "The text goes through the computer's clipboard and replaces what is in it. Any language and symbols, up to {{limit}}.",
+    "pasteTyping": "Type it with the keyboard",
+    "pasteFailed": "The computer did not take the text. Type it with the keyboard instead.",
+    "terminalBusy": "Too many terminals of the computer are open. Close one, then press Enter.",
+    "terminalUnavailable": "The program on the computer is not connected, or its terminal is off in Settings. Press Enter to try again.",
+    "terminalFailed": "The computer could not open a terminal. Press Enter to try again.",
+    "clipboardErrors": {
+      "empty": "There is nothing in the computer's clipboard that can be copied.",
+      "denied": "The computer refused access to its clipboard.",
+      "failed": "The clipboard could not be copied.",
+      "unavailable": "The program on the computer is not connected.",
+      "toolong": "The text is longer than {{limit}}.",
+      "busy": "Another transfer is still going. Try again when it is done."
+    },
+    "transfer": {
+      "sending": "Sending files: {{done}} of {{count}}",
+      "sent": "The files are on the computer",
+      "failed": "Not all files were sent",
+      "cancelled": "Sending cancelled",
+      "cancel": "Cancel",
+      "noFolders": "Folders are not sent. Pack them into an archive.",
+      "tooMany": "At most {{count}} files at once.",
+      "errors": {
+        "unavailable": "The program on the computer is not connected.",
+        "invalid": "The computer does not take a file with such a name.",
+        "lost": "The connection was lost. Send the files again.",
+        "unreadable": "A file could not be read in this browser.",
+        "space": "The computer's disk does not have enough room.",
+        "clipboard": "The computer could not put this into its clipboard."
+      },
+      "sendingText": "Sending the text",
+      "placed": "In the computer's clipboard",
+      "kept": "Not sent: something was copied on the computer later",
+      "waiting": "The connection was lost. Waiting to go on."
+    },
+    "limitShort": "64 KB",
+    "limitLong": "16 MB",
+    "pressPaste": "Ready. Press {{keys}} to paste.",
+    "keys": {
+      "shared": "{{copy}} and {{paste}} share the clipboard",
+      "sharedHint": "What you copy here can be pasted on the computer, and the other way round. Files too.",
+      "converted": "Press {{to}} for {{from}}",
+      "convertedHintMac": "Copy, cut and paste as on this computer. Turn it off if you need Ctrl+C in the Mac's Terminal.",
+      "convertedHintPc": "Copy, cut and paste as on this Mac. Turn it off to send Cmd as the Windows key."
+    },
+    "copiedFiles": {
+      "title": "Files copied on the computer",
+      "more_one": "and {{count}} more",
+      "more_other": "and {{count}} more",
+      "download": "Download",
+      "asked": "If the Mac asks whether the agent may open these files, allow it on its screen. The download goes on after that.",
+      "refused": "macOS does not let the agent open these files. Allow it on the Mac in System Settings > Privacy & Security > Files and Folders."
+    }
   }
 }

@@ -14,6 +14,7 @@ typedef struct {
     uint32_t size, total;    /* size < total: incomplete access unit */
     uint8_t *data;           /* producer-owned while FREE */
     uint32_t capacity;
+    int32_t capture_us, encode_us; /* kvmv_video_times of the picture */
 } nk_capture_slot;
 typedef struct {
     nk_capture_slot slot[2];

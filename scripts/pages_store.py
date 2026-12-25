@@ -23,7 +23,8 @@ import zipfile
 import uuid
 
 import addon_packages
-from release_assets import REQUIRED, TECHNICAL
+import chips
+from release_assets import LEGACY_MAJOR, REQUIRED, TECHNICAL, is_current
 
 _spec = importlib.util.spec_from_file_location('assembler', Path(__file__).with_name('assemble-apk-repo.py'))
 a = importlib.util.module_from_spec(_spec)
@@ -35,10 +36,10 @@ WORKFLOWS = {'release.yml': 'os', 'rustdesk.yml': 'addon', 'addon.yml': 'addon',
 BRIDGE = 'v4.3.2'
 # Existing catalogs and releases predate the Alpine branch field.
 LEGACY_ALPINE = '3.24'
-# Installed NanoKVM versions on both Alpine branches use this add-on feed.
-ADDON_ALPINE = LEGACY_ALPINE
-ADDON_BRANCHES = {'riscv64': ADDON_ALPINE, 'aarch64': '3.25'}
-# The original stable URL stops at the bridge. Only its updater can opt in to v5.
+# Where the add-ons of a chip are served. The later entries are copies for
+# installed versions that read an older address, whatever their Alpine branch.
+ADDON_FEEDS = {chip.feed: chip.addon_feeds for chip in chips.chips().values()}
+# The original stable URL stops at the bridge. Only its updater can opt in to v5 and later.
 OS_FEEDS = ('', 'legacy', 'stable', 'beta')
 SAFE = re.compile(r'[A-Za-z0-9][A-Za-z0-9+_.-]*')
 
@@ -61,12 +62,12 @@ def os_artifact(tag, arch):
 
 def check_addon_artifact(name, meta):
     # SG2002 producers use both matrix names and full version tags.
-    prefix = 'pages-candidate-aarch64-'
-    if arch_of(meta) == 'aarch64':
-        if name != prefix + meta['tag']:
-            raise ValueError('Candidate name differs from Pro add-on version')
-    elif name.startswith(prefix):
-        raise ValueError('Pro add-on candidate requires aarch64 metadata')
+    feed = arch_of(meta)
+    if feed != 'riscv64':
+        if name != f'pages-candidate-{feed}-' + meta['tag']:
+            raise ValueError('Candidate name differs from the add-on version of its chip')
+    elif other := next((f for f in ADDON_FEEDS if f != feed and name.startswith(f'pages-candidate-{f}-')), None):
+        raise ValueError(f'Add-on candidate requires {other} metadata')
 
 
 def identity(kind, tag, arch='riscv64'):
@@ -91,11 +92,11 @@ def feed_releases(published, feed):
                 and a.order(r) <= a.order({'tag_name': BRIDGE})]
     if feed == 'beta':
         # Never mirror Stable. Drop the prerelease once its final version ships.
-        current = next((r for r in releases if r['tag_name'].startswith('v5.')), None)
+        current = next((r for r in releases if is_current(r['tag_name'])), None)
         return [current] if current and a.is_beta(current) else []
-    major = 'v4.' if feed == 'legacy' else 'v5.'
-    return [r for r in releases if r['tag_name'].startswith(major)
-            and not a.is_beta(r)]
+    if feed == 'legacy':
+        return [r for r in releases if r['tag_name'].startswith('v4.') and not a.is_beta(r)]
+    return [r for r in releases if is_current(r['tag_name']) and not a.is_beta(r)]
 
 
 def release_branch(metadata):
@@ -106,7 +107,7 @@ def release_branch(metadata):
 
 
 def retained(snapshots, published):
-    """Keep stable heads per major and Alpine branch, the bridge and current add-ons."""
+    """Keep the stable heads of 4.x and of the later line per Alpine branch, the bridge and current add-ons."""
     groups, result = {}, {}
     # Companion builds can arrive later. Only a snapshot for the same
     # architecture can supersede its beta and the APKs needed for the next delta.
@@ -122,9 +123,10 @@ def retained(snapshots, published):
         else:
             tag = item['tag']
             m = a.VERSION.fullmatch(tag)
-            if tag not in published or m[1] not in ('4', '5') or m[4]:
+            if tag not in published or int(m[1]) < LEGACY_MAJOR or m[4]:
                 continue
-            group = (arch_of(item), m[1], release_branch(item))
+            # Stable serves one head per Alpine branch, whatever its major.
+            group = (arch_of(item), is_current(tag), release_branch(item))
             if tag == BRIDGE:
                 result[identity('os', tag, arch_of(item))] = item
         if group not in groups or version(item) > version(groups[group]):
@@ -173,7 +175,7 @@ class Store:
         url = BASE + '/' + path
         if path in self.served:
             feed = self.served[path]
-            if (not re.fullmatch(r'(?:(?:(?:beta|legacy|stable|testing)/)?alpine|' + a.ADDON_DIR + r')/v[0-9.]+/(?:riscv64|aarch64)/[A-Za-z0-9][A-Za-z0-9+_.-]*[.]apk', feed)
+            if (not re.fullmatch(r'(?:(?:(?:beta|legacy|stable|testing)/)?alpine/v[0-9.]+|addons(?:/v[0-9.]+)?)/(?:' + '|'.join(ADDON_FEEDS) + r')/[A-Za-z0-9][A-Za-z0-9+_.-]*[.]apk', feed)
                     or feed.rsplit('/', 1)[1] != path.rsplit('/', 1)[1]):
                 raise ValueError('Invalid catalog feed path')
             # Feed names are not content addresses: key the cached copy by hash.
@@ -206,8 +208,8 @@ class Store:
         commit_sha(commit)
         item = {'kind': kind, 'tag': tag, 'files': files, 'commit': commit}
         if arch != 'riscv64':
-            if kind == 'os' and (not tag.startswith('v5.') or alpine_branch != '3.25'):
-                raise ValueError('Pro requires a 5.x release on Alpine 3.25')
+            if kind == 'os' and (not is_current(tag) or alpine_branch != '3.25'):
+                raise ValueError('Pro requires a release after 4.x on Alpine 3.25')
             item['arch'] = arch
         if alpine_branch != LEGACY_ALPINE:
             item['alpine_branch'] = alpine_branch
@@ -299,7 +301,9 @@ class Store:
                 name = artifact['name']
                 if artifact['expired'] or not name.startswith('pages-candidate-'):
                     continue
-                tag = name.removeprefix('pages-candidate-os-').removeprefix('aarch64-')
+                tag = name.removeprefix('pages-candidate-os-')
+                for feed in ADDON_FEEDS:
+                    tag = tag.removeprefix(feed + '-')
                 if tag != name and tag not in tagged:
                     continue
                 if artifact['id'] not in self.seen or tag in missing:
@@ -348,7 +352,7 @@ class Store:
             return a.checked(release, name, sums[tag])
 
         for r in releases:
-            if (match := a.VERSION.fullmatch(r['tag_name'])) and match[1] in ('4', '5'):
+            if (match := a.VERSION.fullmatch(r['tag_name'])) and int(match[1]) >= LEGACY_MAJOR:
                 branch = LEGACY_ALPINE
                 if 'packages.json' in {x['name'] for x in r['assets']}:
                     branch = release_branch(json.loads(old_file(r, 'packages.json')))
@@ -426,7 +430,7 @@ class Store:
 
     def render_arch(self, output, public, arch, items):
         releases, pins, payloads = [], {}, {}
-        addon_branch = ADDON_BRANCHES[arch]
+        addon_feeds = ADDON_FEEDS[arch]
         for item in items:
             files = item['files']
             if item.get('packages_only'):
@@ -447,7 +451,7 @@ class Store:
                 name = item['tag'] + '.apk'
                 f = files[name]
                 # addons.json names where the add-on is served: its feed.
-                url = f'{BASE}/{a.ADDON_DIR}/v{addon_branch}/{arch}/{name}'
+                url = f'{BASE}/{addon_feeds[0]}/{name}'
                 payloads[url] = payloads[BASE + '/' + f['path']]
                 pins[name] = {'url': url, 'sha256': f['sha256'], 'size': f['size']}
         releases.sort(key=a.order, reverse=True)
@@ -468,7 +472,7 @@ class Store:
                     dest = directory if arch == 'riscv64' and branch == release_branch(head) else Path(temp)
                     a.assemble(dest, matching, 1, branch, a.ROOT / 'firmware/alpine/keys',
                                fetch=lambda url: payloads[url], channel='beta' if feed == 'beta' else 'stable',
-                               base=pins, prefix=feed, addon_branch=addon_branch, arch=arch)
+                               base=pins, prefix=feed, addon_feed=addon_feeds[0], arch=arch)
                     relative = Path('alpine') / ('v' + branch) / arch
                     if dest != directory:
                         (directory / relative.parent).mkdir(parents=True, exist_ok=True)
@@ -479,9 +483,10 @@ class Store:
                 index = directory / 'index.html'
                 index.write_text(index.read_text() + '<p><a href="' + BASE +
                                  '/updates/' + tag + '/">Source and checksums</a></p>\n')
-        if pins or arch == 'riscv64':
-            a.assemble_addons(output, addon_branch, pins, fetch=lambda url: payloads[url], arch=arch)
-            feeds.append(output / a.ADDON_DIR / ('v' + addon_branch) / arch)
+        # Also without add-ons: the devices of this directory read its index.
+        for feed in addon_feeds:
+            a.assemble_addons(output, feed, pins, fetch=lambda url: payloads[url])
+            feeds.append(output / feed)
         for item in items:
             if not item.get('packages_only'):
                 continue
@@ -541,8 +546,8 @@ def site_size(site):
 def repositories(site):
     """The APK repositories of a Pages tree: the directories the sign job signs."""
     site = Path(site)
-    repos = {site / f'{a.ADDON_DIR}/v{ADDON_ALPINE}/riscv64'}
-    for pattern in ('alpine/v*/*', '*/alpine/v*/*', 'addons/v*/*'):
+    repos = {site / feed for feed in ADDON_FEEDS['riscv64']}
+    for pattern in ('alpine/v*/*', '*/alpine/v*/*', 'addons/[!v]*', 'addons/v*/*'):
         for path in site.glob(pattern):
             if path.is_dir():
                 addon_packages.architecture(path.name)
@@ -550,15 +555,21 @@ def repositories(site):
     return sorted(repos)
 
 
-def check_pages(site, signed):
+def check_pages(site, signed, carried=False):
     """The tree Pages receives: package store, repositories and documentation, within LIMIT.
 
     Before signing, every repository has its pending index; after, its signed
-    index and no pending one.
+    index and no pending one. A documentation run carries over the deployed
+    repositories, so a site from before an add-on address was introduced passes
+    with the older one.
     """
     site = Path(site)
+    addon_feeds = [site / feed for feed in ADDON_FEEDS['riscv64']]
+    absent = {d for d in addon_feeds if not d.exists()} if carried and any(d.is_dir() for d in addon_feeds) else set()
     missing = [p for p in ('index.html', CATALOG, 'docs/index.html') if not (site / p).is_file()]
     for repo in repositories(site):
+        if repo in absent:
+            continue
         if not (repo / ('Packages.adb' if signed else 'Packages.pending.adb')).is_file():
             missing.append(repo.relative_to(site).as_posix() + '/Packages' + ('' if signed else '.pending') + '.adb')
         if signed and (repo / 'Packages.pending.adb').exists():
@@ -729,14 +740,15 @@ def main():
     parser.add_argument('--stage', type=Path)
     parser.add_argument('--kind', choices=['os', 'addon'])
     parser.add_argument('--tag')
-    parser.add_argument('--arch', choices=addon_packages.ARCHES, default='riscv64')
+    parser.add_argument('--arch', choices=tuple(addon_packages.ARCHES), default='riscv64')
     parser.add_argument('--packages-only', action='store_true', help='publish an OS update only in Pages')
     parser.add_argument('--commit', default=os.environ.get('GITHUB_SHA'))
     parser.add_argument('--check-pages', type=Path, metavar='SITE', help='check the complete tree Pages receives')
     parser.add_argument('--signed', action='store_true', help='with --check-pages: the indexes are signed')
+    parser.add_argument('--carried', action='store_true', help='with --check-pages: the repositories come from the deployed site')
     args = parser.parse_args()
     if args.check_pages:
-        check_pages(args.check_pages, args.signed)
+        check_pages(args.check_pages, args.signed, args.carried)
         return
     if args.stage:
         stage(args.stage, args.kind, args.tag, args.commit, args.packages_only, args.arch)

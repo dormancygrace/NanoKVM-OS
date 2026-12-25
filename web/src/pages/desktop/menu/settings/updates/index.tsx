@@ -1,15 +1,22 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Alert, Button, Popconfirm, Select } from 'antd';
+import { Alert, Button, Popconfirm, Select, Switch } from 'antd';
 import { useSetAtom } from 'jotai';
 import { useTranslation } from 'react-i18next';
 
-import type { Components, UpdateNotice } from '@/api/updates.ts';
+import {
+  setUpdateTrialEnabled,
+  type Components,
+  type UpdateNotice,
+  type UpdateTrial
+} from '@/api/updates.ts';
 import { http } from '@/lib/http';
 import { interfaceUpdated } from '@/lib/retryable-lazy';
 import { showRequestError } from '@/lib/show-request-error.ts';
+import { trialActive } from '@/lib/update-trial.ts';
 import { pollWhileVisible } from '@/lib/visible-poll.ts';
-import { updateNoticeAtom } from '@/jotai/updates.ts';
+import { updateNoticeAtom, updateTrialAtom } from '@/jotai/updates.ts';
 import { SettingRow } from '@/components/ui/settings.tsx';
+import { UpdateTrialActions, UpdateTrialText } from '@/components/update-trial.tsx';
 
 import { UpdateCard, type APKState } from './card';
 import { ComponentList, Fold } from './components';
@@ -20,6 +27,7 @@ type State = {
   installed: { version: string };
   components?: Components;
   notice?: UpdateNotice;
+  trial?: UpdateTrial;
   channel?: {
     channel: string;
     available: boolean;
@@ -39,6 +47,7 @@ export const Updates = () => {
   const generation = useRef(0);
   const pending = useRef(0);
   const setNotice = useSetAtom(updateNoticeAtom);
+  const setTrial = useSetAtom(updateTrialAtom);
 
   const refresh = useCallback(async () => {
     if (!mounted.current) return;
@@ -51,6 +60,7 @@ export const Updates = () => {
         setState(rsp.data);
         // Keep the settings badge in step with what this page shows.
         if (rsp.data.notice) setNotice(rsp.data.notice);
+        if (rsp.data.trial) setTrial({ ...rsp.data.trial, receivedAt: Date.now() });
         setReconnecting(false);
       }
     } catch {
@@ -58,7 +68,7 @@ export const Updates = () => {
     } finally {
       pending.current--;
     }
-  }, [setNotice]);
+  }, [setNotice, setTrial]);
   useEffect(() => {
     const requests = generation;
     mounted.current = true;
@@ -86,6 +96,19 @@ export const Updates = () => {
     }
   }
 
+  async function setTrialEnabled(enabled: boolean) {
+    setBusy(true);
+    try {
+      const rsp = await setUpdateTrialEnabled(enabled);
+      if (rsp.code !== 0) showRequestError(rsp);
+      await refresh();
+    } catch (error) {
+      showRequestError(error, 'settings.updates.requestFailed');
+    } finally {
+      setBusy(false);
+    }
+  }
+
   const apkState = state?.apk?.state;
   const installedVersion = state?.installed.version;
 
@@ -101,15 +124,50 @@ export const Updates = () => {
     };
   }, [apkState, busy, installedVersion]);
 
-  const working = busy || ['checking', 'installing', 'rebooting'].includes(apkState || '');
+  const trial = state?.trial;
+  const onTrial = trialActive(trial);
+  const working =
+    busy || onTrial || ['checking', 'installing', 'rebooting'].includes(apkState || '');
   return (
     <div className="space-y-4">
       <p className="text-fg-muted mt-0 text-sm">{t('settings.updates.description')}</p>
       {reconnecting && <Alert type="info" title={t('settings.updates.reconnecting')} />}
+      {onTrial && (
+        <Alert
+          type="warning"
+          showIcon
+          title={t('settings.updates.trial.title')}
+          description={
+            <div className="space-y-3">
+              <UpdateTrialText />
+              <UpdateTrialActions />
+            </div>
+          }
+        />
+      )}
+      {!onTrial && trial?.last === 'undone' && (
+        <Alert
+          type="info"
+          showIcon
+          title={t('settings.updates.trial.undone')}
+          description={t('settings.updates.trial.undoneDescription')}
+        />
+      )}
+      {trial?.bootFilesFailed && (
+        <Alert type="error" showIcon title={t('settings.updates.trial.bootFilesFailed')} />
+      )}
+      {trial?.failedKernel && (
+        <Alert
+          type="warning"
+          showIcon
+          title={t('settings.updates.trial.kernelFailed', { version: trial.failedKernel })}
+          description={t('settings.updates.trial.kernelFailedDescription')}
+        />
+      )}
       {state?.channel?.channel === 'beta' && (
         <Alert type="warning" title={t('settings.updates.channel.warning')} />
       )}
-      {state?.channel?.rollbackAvailable && (
+      {state?.channel?.rollbackAvailable && !onTrial && (
         <Alert
           type="warning"
           title={t('settings.updates.channel.rollbackDescription')}
@@ -130,7 +188,8 @@ export const Updates = () => {
           apk={state.apk}
           notice={state.notice}
           components={state.components}
-          busy={busy}
+          trial={trial}
+          busy={busy || onTrial}
           action={action}
           onChange={refresh}
         >
@@ -166,6 +225,21 @@ export const Updates = () => {
               className="min-w-36"
             />
           </SettingRow>
+          {trial && trial.unavailable !== 'unsupported' && (
+            <SettingRow
+              label={t('settings.updates.trial.setting')}
+              description={t('settings.updates.trial.settingDescription')}
+              htmlFor="update-trial"
+            >
+              <Switch
+                id="update-trial"
+                aria-describedby="update-trial-description"
+                checked={trial.enabled}
+                disabled={working}
+                onChange={(enabled) => void setTrialEnabled(enabled)}
+              />
+            </SettingRow>
+          )}
         </Fold>
       )}
     </div>

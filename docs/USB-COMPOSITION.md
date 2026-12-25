@@ -17,7 +17,7 @@ page and **Apply mode**:
 
 | Mode | The port | What shows below the switch |
 | --- | --- | --- |
-| Gadget | A device for the computer: keyboard, mouse, disk, network, serial, audio, printer, webcam | The composition |
+| Gadget | A device for the computer: keyboard, mouse, disk, network, serial, audio, printer, webcam, NanoKVM OS Agent | The composition |
 | Host | A host: devices attach to the NanoKVM | The attached devices |
 | Disabled | Unused | Nothing; the composition is kept |
 
@@ -60,7 +60,7 @@ in the list, and a program that talks to it through usbfs (Network UPS
 Tools' `usbhid-ups`, for one) can use it; a flash drive or a keyboard
 attached to the NanoKVM does nothing by itself.
 
-The mode is two flags next to the composition's in `/etc/kvm/usb`:
+The mode is two flags next to the composition's in `/etc/nkos/usb`:
 `usb.host` (host) and `usb.off` (disabled); neither is the gadget mode.
 `usb-gadget` reads them at boot and at every change.
 
@@ -81,7 +81,7 @@ All drives share one USB mass-storage function and its endpoints. Image
 slots 1–4 use LUNs 0, 3, 4 and 5; LUNs 1 and 2 remain the helper and user
 disks. Their removable LUNs remain present with no medium when disabled.
 The number of image drives is `usb.image_drives` (2–4; absent means one)
-next to the composition flags in `/etc/kvm/usb`; `usb-gadget` creates the
+next to the composition flags in `/etc/nkos/usb`; `usb-gadget` creates the
 LUNs up to it and removes empty ones above it before it links the function,
 because a LUN cannot be added to or removed from a linked function. Linux
 stops its scan at the first absent LUN, so drives go from the end only: a
@@ -168,7 +168,7 @@ preset.
 
 Turning RustDesk's remote access on switches USB to the RustDesk preset
 (audio only when RustDesk sends sound) and keeps the composition it replaced
-in `/etc/kvm/usb-before-rustdesk.json`, with the one it applied. Turning
+in `/etc/nkos/usb-before-rustdesk.json`, with the one it applied. Turning
 remote access off puts the replaced composition back, a composition without
 any function included, unless the composition was changed in the meantime:
 then it stays and the file goes. Turning RustDesk's sound on while it runs
@@ -176,10 +176,11 @@ adds audio and still counts as RustDesk's own change. The identity is not
 part of this: it stays what it is.
 
 The expandable manual section controls keyboard, relative mouse, absolute
-pointer, network, storage, ACM, audio, printer and webcam individually, and the
+pointer, network, storage, ACM, audio, printer, webcam and NanoKVM OS Agent
+individually, and the
 **HID-only compatibility profile (USB 1.1)** switch: older descriptors for
 firmware and hosts that reject the composite device, without network, storage,
-audio, printer or webcam
+audio, printer, webcam or NanoKVM OS Agent
 (turning one of those on leaves the profile again). Budget usage follows the
 draft. Only additions that exceed either limit are disabled; already-selected
 functions can always be removed. Over-budget drafts cannot be applied.
@@ -304,6 +305,13 @@ the computer's clock by dropping or repeating single samples. Recording
 applications on the computer may apply their own voice processing: a steady
 test tone can be removed as noise, speech is not.
 
+### NanoKVM OS Agent
+
+**NanoKVM OS Agent** adds the interface that the program of that name on the
+computer connects to: one bulk IN and one bulk OUT endpoint, so the default
+KVM preset with it uses 5 IN / 3 OUT. What it gives and how the computer
+allows it: [NanoKVM OS Agent](COMPUTER-AGENT.md).
+
 ### USB identity
 
 The **Settings > USB > Identity (VID/PID)** page holds what the
@@ -329,7 +337,7 @@ reconnects USB, and it is in the `revision`. It can be changed while USB is
 off too: Apply then only writes the files, and USB presents the identity when
 it is turned on. `usb-gadget` and `usb-hid` read
 `usb.vid`, `usb.pid`, `usb.manufacturer`, `usb.product` and `usb.serialnumber`
-in `/etc/kvm/usb` at every start (a missing file is the factory value; see
+in `/etc/nkos/usb` at every start (a missing file is the factory value; see
 [Where the flags live](#where-the-flags-live)). The recovery init (inside the
 initramfs, which cannot rely on the root file system) reads only files on
 `/boot`: `usb.manufacturer`, `usb.product`, `usb.serialnumber` and its own
@@ -560,6 +568,9 @@ button. The host gets the script in one of two ways:
   `NanoKVM-Serial-Console-Setup-Linux.sh` and a `README.txt`.
   `mount -o ro /dev/disk/by-label/NANOKVM /mnt` then
   `sh /mnt/NanoKVM-Serial-Console-Setup-Linux.sh`. No network is needed.
+  With [NanoKVM OS Agent](COMPUTER-AGENT.md#the-nanokvm-disk) or the sensors on,
+  a larger disk with the same name takes its place, which also has the agent's
+  setups; `NanoKVM-OS-Agent-Setup-Linux.sh console` there is this script too.
 
 The script, in POSIX sh (dash, busybox ash):
 
@@ -635,7 +646,10 @@ ENODEV.
 
 `bcdDevice` is a profile hint. If it says HID-only while configured RNDIS, NCM or
 mass-storage links exist, the server treats the profile as normal so those
-functions remain visible to composition and endpoint-budget checks.
+functions remain visible to composition and endpoint-budget checks. A
+composition with NanoKVM OS Agent has revisions of its own (`0x0512`,
+`0x0513` with the serial console), because Windows asks for the Microsoft OS
+descriptors that bind WinUSB once per vendor ID, product ID and revision.
 
 ## Touch gestures with the absolute pointer
 
@@ -660,16 +674,16 @@ When the controlling browser disconnects and exactly one viewer remains, that vi
 
 ## Where the flags live
 
-The USB flags are files in `/etc/kvm/usb` on the F2FS root partition:
+The USB flags are files in `/etc/nkos/usb` on the F2FS root partition:
 
 - the composition: `usb.disk0`, `usb.ncm`, `usb.acm`, `usb.audio`, `usb.printer`, `disable_hid`, `usb.disable_*`, and others;
 - the identity, the user disk marker and the USB network settings (`usb.internet`, `usb.host_access`, `rndis.*`).
 
-`usb-gadget`, `usb-hid`, `usb-network` and the server read them there. Each write is a rename followed by a sync of the directory, so a power cut leaves either the old file or the new one. Recovery with preserved settings keeps them with the rest of `/etc/kvm`.
+`usb-gadget`, `usb-hid`, `usb-network` and the server read them there. Each write is a rename followed by a sync of the directory, so a power cut leaves either the old file or the new one. Recovery with preserved settings keeps them with the rest of `/etc/nkos`.
 
-USB flags found on the FAT `/boot` partition are moved to `/etc/kvm/usb` by `/usr/libexec/nanokvm/usb-flags-migrate`:
+USB flags found on the FAT `/boot` partition are moved to `/etc/nkos/usb` by `/usr/libexec/nanokvm/usb-flags-migrate`:
 - **When:** before USB startup and before the application starts. During a live package update, migration waits until the running server stops writing `/boot`. The application requires a base package that supports migration. A migration error prevents startup instead of selecting default USB settings.
-- **Which set wins:** whenever `/boot` holds any of them, that set replaces `/etc/kvm/usb`.
+- **Which set wins:** whenever `/boot` holds any of them, that set replaces `/etc/nkos/usb`.
 - **Power cuts:** the new set and its atomically published manifest are complete before `/boot` is cleaned, and `/boot` is clean before the new set takes the old one's place. A run interrupted at any point is finished by the next one.
 
 **Rollback.** A release that reads the flags from `/boot` finds none there after migration: its gadget comes up with keyboard and mice only, and the composition can be set again in its USB settings. Flags it writes on `/boot` move over again on the next upgrade.

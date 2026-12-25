@@ -47,7 +47,7 @@ fi
 mkdir -p "$out"
 cp "$here/sources.txt" "$out/"
 # Cache pip downloads locally in a Docker volume, or in the CI cache directory.
-docker run --rm -v "$out:/work" -v "$here:/models:ro" -v "$pip_cache:/root/.cache/pip" -w /work \
+docker run --rm -v "$out:/work" -v "$here:/models:ro" -v "$here/../../../../parts/models:/shared:ro" -v "$pip_cache:/root/.cache/pip" -w /work \
     -e OMP_NUM_THREADS="$jobs" -e OPENBLAS_NUM_THREADS="$jobs" -e MKL_NUM_THREADS="$jobs" \
     -e PIP_CACHE_OWNER="$cache_owner" -e PARTS="$parts" "$(cat "$here/converter-image")" bash -euo pipefail -c '
 # Root pip requires a root-owned cache. Return a host bind mount to its
@@ -91,8 +91,8 @@ open(sys.argv[1] + \".dict.txt\", \"w\", encoding=\"utf-8\").write(\"\n\".join(c
 " "$1"
 }
 if want latin; then
-    python3 /models/latin_head.py small.src small.onnx latin.head.onnx latin.dict.txt
-    python3 /models/latin_head.py medium.src medium.onnx latin-sure.head.onnx latin-sure.dict.txt
+    python3 /shared/latin_head.py small.src small.onnx latin.head.onnx latin.dict.txt
+    python3 /shared/latin_head.py medium.src medium.onnx latin-sure.head.onnx latin-sure.dict.txt
     # The sure model reads with the dictionary of the small one.
     cmp latin.dict.txt latin-sure.dict.txt
 fi
@@ -153,7 +153,7 @@ done
 # The screen-state classifier, ours (screen/): trained on synthetic screens
 # by screen/train.sh; it takes the B, G and R planes scaled to 0..1.
 if want screen; then
-    model_transform.py --model_name screen --model_def /models/screen/screen.onnx --input_shapes "[[1,3,128,224]]" \
+    model_transform.py --model_name screen --model_def /shared/screen/screen.onnx --input_shapes "[[1,3,128,224]]" \
         --mean 0,0,0 --scale 0.0039216,0.0039216,0.0039216 --pixel_format bgr --mlir screen.mlir >/dev/null
     model_deploy.py --mlir screen.mlir --quantize INT8 --calibration_table /models/calibration/screen.cali --chip cv181x \
         --fuse_preprocess --customization_format BGR_PLANAR --model screen.cvimodel >/dev/null

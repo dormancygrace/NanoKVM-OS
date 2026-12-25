@@ -131,7 +131,10 @@ run system/sd-card sh -c 'd=/sys/block/mmcblk0; grep . $d/device/name $d/device/
 run system/clocks cat /sys/kernel/debug/clk/clk_summary
 copy system /boot/eth.nodhcp
 
-# Logs: the boot archives of the server's log viewer, apk and the kernel.
+# Logs: this boot's in RAM, the saved ones (docs/LOGS.md), apk and the kernel.
+for log in system kernel application; do
+	run "logs/now/$log.log" sh -c 'ls "$0".* 2>/dev/null | sort -t . -k 2 -n | xargs -r cat' "/run/nanokvm/logs/$log"
+done
 for boot in current previous older; do
 	copy "logs/$boot" /var/log/nanokvm-boots/$boot/boot.json /var/log/nanokvm-boots/$boot/system.log \
 		/var/log/nanokvm-boots/$boot/kernel.log /var/log/nanokvm-boots/$boot/application.log
@@ -159,18 +162,18 @@ for f in state width height input_fps now_fps now_kbps video_path video_width vi
 done
 # The HDMI receiver (LT6911 model, chip id, firmware, timing, raw status) as
 # kvm_system logs it on every signal change; no extra I2C access.
-run hardware/hdmi-receiver sh -c 'cat /etc/kvm/hdmi_version 2>/dev/null; echo; for b in older previous current; do grep -h "\[hdmi\]" /var/log/nanokvm-boots/$b/application.log 2>/dev/null; done | tail -n 200' 
+run hardware/hdmi-receiver sh -c 'cat /var/lib/nanokvm/device/hdmi_version 2>/dev/null; echo; for b in older previous; do grep -h "\[hdmi\]" /var/log/nanokvm-boots/$b/application.log 2>/dev/null; done | tail -n 100; ls /run/nanokvm/logs/application.* 2>/dev/null | sort -t . -k 2 -n | xargs -r grep -h "\[hdmi\]" | tail -n 100'
 for f in state width height fps now_fps res qlty bitrate type transport wifi_state; do
 	copy hardware/kvmapp-kvm "/kvmapp/kvm/$f"
 done
-copy hardware /etc/kvm/hw /etc/kvm/board-profile /etc/kvm/hdmi_version /etc/kvm/hdmi_mode \
-	/etc/kvm/video-memory-mode /etc/kvm/atx /etc/kvm/atx-leds \
-	/etc/kvm/frame_detect /etc/kvm/encoder_codec /etc/kvm/monitor_resolution \
-	/etc/kvm/monitor_portrait /etc/kvm/monitor_portrait_resolution /etc/kvm/oled_exist /etc/kvm/oled_sleep /etc/kvm/oled_layout
+copy hardware /var/lib/nanokvm/device/hw /var/lib/nanokvm/device/board-profile /var/lib/nanokvm/device/hdmi_version /etc/nkos/hdmi_mode \
+	/etc/nkos/atx /etc/nkos/atx-leds \
+	/etc/nkos/frame_detect /etc/nkos/encoder_codec /etc/nkos/monitor_resolution \
+	/etc/nkos/monitor_portrait /etc/nkos/monitor_portrait_resolution /var/lib/nanokvm/device/oled_exist /etc/nkos/oled_sleep /etc/nkos/oled_layout
 # Labelled: a bare 64-character hash line would be hidden as a possible key.
-run hardware/edid-hashes sh -c 'for f in monitor_edid_sha256 monitor_edid_verified; do echo "$f: $(cat /etc/kvm/$f 2>/dev/null)"; done'
+run hardware/edid-hashes sh -c 'for f in /etc/nkos/monitor_edid_sha256 /var/lib/nanokvm/device/monitor_edid_verified; do echo "${f##*/}: $(cat $f 2>/dev/null)"; done'
 # Whether a custom monitor identity is set, not its fields: they can be a real monitor's serial number.
-run hardware/monitor-identity sh -c '[ -f /etc/kvm/monitor_identity ] && echo custom || echo nanokvm'
+run hardware/monitor-identity sh -c '[ -f /etc/nkos/monitor_identity ] && echo custom || echo nanokvm'
 run hardware/usb-gadget sh -c 'cd /sys/kernel/config/usb_gadget 2>/dev/null && find . -type f ! -name serialnumber | sort | while read -r f; do printf "%s: %s\n" "$f" "$(head -c 256 "$f" 2>/dev/null | tr "\n" " ")"; done'
 run hardware/udc sh -c 'for u in /sys/class/udc/*; do echo "$u $(cat "$u/state" 2>/dev/null) $(cat "$u/current_speed" 2>/dev/null)"; done'
 run hardware/lsusb lsusb
@@ -195,17 +198,17 @@ run network/iw-link iw dev wlan0 link
 run network/iw-reg iw reg get
 run network/netstat netstat -tunlp
 run network/links sh -c 'for n in /sys/class/net/*; do echo "${n##*/} $(cat "$n/operstate" 2>/dev/null) carrier=$(cat "$n/carrier" 2>/dev/null) speed=$(cat "$n/speed" 2>/dev/null) mtu=$(cat "$n/mtu" 2>/dev/null)"; done'
-copy network /proc/net/dev /proc/net/snmp /etc/resolv.conf /etc/kvm/wifi.band_preference /etc/kvm/wifi.country /etc/kvm/wifi.vht /etc/kvm/wifi.he /etc/modprobe.d/nanokvm-wifi-standards.conf \
-	/etc/kvm/wifi.freq_list /etc/kvm/wifi.freq_list_2.4 /etc/kvm/wifi.freq_list_5 /etc/kvm/wifi.hidden \
-	/etc/kvm/mdns_disabled /etc/kvm/network/ipv6 /etc/kvm/network/ipv6-extra
+copy network /proc/net/dev /proc/net/snmp /etc/resolv.conf /etc/nkos/wifi.band_preference /etc/nkos/wifi.country /etc/nkos/wifi.vht /etc/nkos/wifi.he /etc/modprobe.d/nanokvm-wifi-standards.conf \
+	/etc/nkos/wifi.freq_list /etc/nkos/wifi.freq_list_2.4 /etc/nkos/wifi.freq_list_5 /etc/nkos/wifi.hidden \
+	/etc/nkos/mdns_disabled /etc/nkos/network/ipv6 /etc/nkos/network/ipv6-extra
 run network/vpn-presence sh -c 'for d in /var/lib/tailscale /etc/wireguard /etc/openvpn /var/lib/netbird /etc/netbird; do [ -e "$d" ] && echo "$d present"; done; true'
 
 # Settings: an allow-list. Not read: .jwt_secret, .agent_internal_token,
 # zeroclaw.json (the AI key), pwd, server.key, server.crt, scripts/, Wi-Fi and VPN configuration.
-copy config /etc/kvm/server.yaml /etc/kvm/date-time.json /etc/kvm/memory.conf \
-	/etc/kvm/ai-control.mode /etc/kvm/screen-text-language \
-	/etc/kvm/mcp.json
-run config/usb-flags ls -la /etc/kvm/usb
+copy config /etc/nkos/server.yaml /etc/nkos/date-time.json /etc/nkos/memory.conf \
+	/etc/nkos/ai-control.mode /etc/nkos/screen-text-language \
+	/etc/nkos/mcp.json
+run config/usb-flags ls -la /etc/nkos/usb
 
 (cd "$out" && rm -f .status $empty)
 echo "nanokvm-dev-archive 5" >"$out/collector"

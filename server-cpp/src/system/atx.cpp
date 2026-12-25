@@ -8,7 +8,9 @@
 #include "common/log.hpp"
 #include "common/loop.hpp"
 #include "http/router.hpp"
+#include "kvmswitch/kvmswitch.hpp"
 #include "config/config.hpp"
+#include "device/board.hpp"
 #include "system/gpio.hpp"
 #include "system/hardware.hpp"
 
@@ -31,10 +33,14 @@ namespace nkos::system::atx {
 
 namespace {
 
-constexpr const char *setting_file = "/etc/kvm/atx";
-constexpr const char *leds_file = "/etc/kvm/atx-leds";
+constexpr const char *setting_file = "/etc/nkos/atx";
+constexpr const char *leds_file = "/etc/nkos/atx-leds";
 
-bool board_default() { return hardware().board == "pcie"; }
+bool board_default()
+{
+	const auto *b = device::board();
+	return b && b->atx_by_default;
+}
 
 bool write_file(const char *path, bool on) { return config::atomic_write(path, on ? "on\n" : "off\n", 0644); }
 
@@ -83,8 +89,9 @@ gpio::Line *held = nullptr;
 bool stopped = false;
 
 // "" or the error. Blocking: the press lasts its full length.
-std::string pulse(const std::string &device, std::chrono::milliseconds duration)
+std::string pulse(const std::string &device, std::chrono::milliseconds duration, bool &reached)
 {
+	reached = false;
 	if (duration.count() <= 0 || duration > std::chrono::minutes(1)) return "ATX duration must be between 1 ns and 60 seconds";
 	if (pressing.exchange(true)) return "another ATX pulse is in progress";
 	struct Done {
@@ -97,6 +104,7 @@ std::string pulse(const std::string &device, std::chrono::milliseconds duration)
 		std::lock_guard lock(held_mutex);
 		if (stopped) return "the server is stopping";
 		held = &*line;
+		reached = true;
 		if (!line->set(true, error)) {
 			std::string release_error;
 			line->set(false, release_error);
@@ -112,9 +120,16 @@ std::string pulse(const std::string &device, std::chrono::milliseconds duration)
 	return "";
 }
 
+std::string pulse(const std::string &device, std::chrono::milliseconds duration)
+{
+	bool reached;
+	return pulse(device, duration, reached);
+}
+
 } // namespace
 
 std::string pulse_line(const std::string &device, std::chrono::milliseconds duration) { return pulse(device, duration); }
+std::string pulse_line(const std::string &device, std::chrono::milliseconds duration, bool &reached) { return pulse(device, duration, reached); }
 
 bool available() { return !hardware().gpio_power.empty(); }
 
@@ -142,7 +157,7 @@ void start()
 {
 	if (available() && missing(setting_file) && !write_file(setting_file, board_default()))
 		log::error("ATX setting: {}", std::strerror(errno));
-	// Until the two were separate settings, /etc/kvm/atx switched the LEDs too: they start as it is, and from then on
+	// Until the two were separate settings, /etc/nkos/atx switched the LEDs too: they start as it is, and from then on
 	// follow their own file only.
 	if (!ensure_led_setting())
 		log::error("ATX LED setting: {}", std::strerror(errno));
@@ -280,6 +295,8 @@ void add_routes(http::Router &router)
 		if (!params || !ok || !buttons == !leds) return api::err(res, -1, "either enabled or leds is required");
 		bool on = buttons ? *buttons : *leds;
 		if (on && !available()) return api::err(res, -2, "this board has no known ATX lines");
+		if (on && buttons && (kvmswitch::uses_output("power") || kvmswitch::uses_output("reset")))
+			return api::err(res, -2, "the ATX outputs press the KVM switch's button (Settings > Computer > KVM switch)");
 		bool saved = (!buttons || ensure_led_setting()) && write_file(buttons ? setting_file : leds_file, on);
 		int saved_errno = errno;
 		// The file can hold the new value also when the save failed (after the rename), so the OLED and the LED

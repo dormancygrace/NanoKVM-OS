@@ -2,29 +2,33 @@
 # Assemble the NanoKVM Pro (AX630C) full eMMC image: every partition of the
 # stock layout, for the recovery methods that write the whole eMMC (USB disk
 # mode, Etcher, dd), and with -f the same partitions as an AXDL bundle for
-# the boot ROM's USB download mode.
+# the boot ROM's USB download mode. With -c the image of a microSD card that
+# the board starts from instead (sd-card.md).
 #
-#   soc/ax630c/build-image.sh -o OUT -b BOOT -u UBOOT -k KERNEL -r ROOTFS [-f FDL]
+#   soc/ax630c/build-image.sh -o OUT -b BOOT -u UBOOT -k KERNEL -r ROOTFS [-f FDL | -c]
 #
 #   -o OUT      output directory: new, empty, or one this script made before
 #               (it holds .ax630c-image)
 #   -b BOOT     output of build-boot.sh (spl.img, ddrinit.img, atf.img, optee.img)
 #   -u UBOOT    output of build-uboot.sh -k (uboot.img)
-#   -k KERNEL   output of build-kernel.sh -k (kernel.img, dtb.img)
+#   -k KERNEL   output of build-fit.sh (kernel.img, dtb.img)
 #   -r ROOTFS   output of build-rootfs.sh (rootfs.img)
 #   -f FDL      output of build-fdl.sh (fdl1.img, fdl2.img, eip.bin)
+#   -c          for a card
 #
 # Both slots get the same images. The root partition becomes a carrier file
 # system with the root file system image, as on the stock partition; it grows
-# to the end of the eMMC on the first boot. Needs e2fsprogs and xz. Outputs in
-# OUT: nanokvm-pro-emmc.img.xz, nanokvm-pro.axp (with -f), SHA256SUMS.
+# to the end of the eMMC on the first boot. For a card both are smaller, so
+# that one of 1 GB holds them. Needs e2fsprogs and xz, and dosfstools,
+# f2fs-tools and mtools with -c. Outputs in OUT: nanokvm-pro-emmc.img.xz or
+# nanokvm-pro-sd.img.xz, nanokvm-pro.axp (with -f), SHA256SUMS.
 set -eo pipefail
 
-usage() { sed -n 2,20p "$0"; exit 2; }
+usage() { sed -n 2,24p "$0"; exit 2; }
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../.." && pwd)
-out= boot= uboot= kernel= rootfs= fdl=
-while getopts o:b:u:k:r:f: opt; do
+out= boot= uboot= kernel= rootfs= fdl= card=
+while getopts o:b:u:k:r:f:c opt; do
     case $opt in
         o) out=$(realpath -m "$OPTARG") ;;
         b) boot=$(realpath -e "$OPTARG") ;;
@@ -32,10 +36,12 @@ while getopts o:b:u:k:r:f: opt; do
         k) kernel=$(realpath -e "$OPTARG") ;;
         r) rootfs=$(realpath -e "$OPTARG") ;;
         f) fdl=$(realpath -e "$OPTARG") ;;
+        c) card=1 ;;
         *) usage ;;
     esac
 done
-[ -n "$out" ] && [ -n "$boot" ] && [ -n "$uboot" ] && [ -n "$kernel" ] && [ -n "$rootfs" ] || usage
+[ -n "$out" ] && [ -n "$boot" ] && [ -n "$uboot" ] && [ -n "$kernel" ] && [ -n "$rootfs" ] &&
+    [ -z "$fdl" -o -z "$card" ] || usage
 
 marker=.ax630c-image
 inside() { [ "$1" = "$2" ] || [[ "$1" == "$2"/* ]]; }
@@ -51,10 +57,12 @@ for input in "$boot" "$uboot" "$kernel" "$rootfs" ${fdl:+"$fdl"} "$repo"; do
     fi
 done
 mkdir -p "$out"; touch "$out/$marker"
-img=$out/nanokvm-pro-emmc.img
+img=$out/nanokvm-pro-${card:+sd}
+[ -n "$card" ] || img+=emmc
+img+=.img
 axp=$out/nanokvm-pro.axp
 rm -f "$img" "$img.xz" "$axp" "$out/SHA256SUMS"
-rm -rf "$out/carrier" "$out/carrier.img"
+rm -f "$out"/{carrier,boot,rootfs}.img
 
 # The stock layout (the blkdevparts= of U-Boot and the kernel): name, size in
 # KiB, image. The partitions without an image stay zero; the last one, the
@@ -78,19 +86,20 @@ layout=(
     kernel_b:65536:$kernel/kernel.img
     boot:131072:
 )
+if [ -n "$card" ]; then
+    # The ROM reads the first stage of a card from the file boot.bin of a FAT
+    # file system, which the partition table names. The loader and Linux know
+    # the partitions without a table, so the rest is as on the eMMC.
+    fat=$out/boot.img
+    truncate -s 128M "$fat"
+    mkfs.fat --invariant -F 32 -S 512 -s 1 -h 306688 -i 4e4b4f53 -n NANOKVM "$fat" > /dev/null
+    mcopy -i "$fat" -m "$boot/spl-sd.img" ::/boot.bin
+    fsck.fat -n "$fat" > /dev/null
+    layout[15]=boot:131072:$fat
+fi
 for f in "$boot"/{atf,optee}.img "$uboot/uboot.img" "$kernel"/{dtb,kernel}.img; do
     python3 "$axpack" hdrcheck "$f" > /dev/null
 done
-
-# The root partition: the image, the marker that this partition carries no
-# stock system (the bring-up /init boots the image on every boot), the boot
-# marker the running system renews, and /data.
-c=$out/carrier
-mkdir -p "$c/nkos" "$c/data"
-cp --sparse=always "$rootfs/rootfs.img" "$c/nkos/rootfs.img"
-: > "$c/nkos/carrier"
-: > "$c/nkos/boot-once"
-rootkib=$(( ($(stat -c %s "$rootfs/rootfs.img") / 1024 + 262144 + 1023) / 1024 * 1024 ))
 
 offset=0
 for p in "${layout[@]}"; do
@@ -104,15 +113,20 @@ for p in "${layout[@]}"; do
     offset=$((offset + kib))
 done
 [ "$offset" -eq 284416 ] || { echo "the layout ends at ${offset}K, the root partition starts at 284416K" >&2; exit 1; }
-# mke2fs -d keeps the builder's owner; every file of the carrier is root's.
 fs=$out/carrier.img
-rm -f "$fs"
-mke2fs -q -t ext4 -L nkos-data -d "$c" -E root_owner=0:0 "$fs" "${rootkib}K"
-rm -rf "$c"
-for f in /nkos /nkos/rootfs.img /nkos/carrier /nkos/boot-once /data; do
-    printf 'sif %s uid 0\nsif %s gid 0\n' "$f" "$f"
-done | debugfs -w -f - "$fs" > /dev/null
-e2fsck -fn "$fs" > /dev/null
+if [ -n "$card" ]; then
+    # A card sold as 1 GB can have 950 million bytes. The system ends at 852 MiB,
+    # and /data gets the rest.
+    small=$out/rootfs.img
+    cp --sparse=always "$rootfs/rootfs.img" "$small"
+    resize.f2fs -s -t $((480 * 2048)) "$small" > /dev/null
+    truncate -s 480M "$small"
+    fsck.f2fs -f "$small" > /dev/null
+    bash "$here/tools/carrier.sh" "$small" "$fs" 576
+    rm -f "$small"
+else
+    bash "$here/tools/carrier.sh" "$rootfs/rootfs.img" "$fs"
+fi
 dd if="$fs" of="$img" bs=64K oflag=seek_bytes seek=$((offset * 1024)) conv=notrunc,sparse status=none
 # The bundle names the same partitions and files: FDL2 takes the table from
 # it and writes each file to its partition.
@@ -120,10 +134,19 @@ if [ -n "$fdl" ]; then
     python3 "$here/tools/axp.py" pack "$axp" --fdl1 "$fdl/fdl1.img" --fdl2 "$fdl/fdl2.img" \
         --eip "$fdl/eip.bin" "${layout[@]}" "rootfs:-:$fs"
 fi
-rm -f "$fs"
+if [ -n "$card" ]; then
+    # The table lies in the header of the first stage's first copy, which
+    # nothing starts from here. nkos-optee reads the firmware behind it.
+    # The disk ID says NKOS (nkos-boot-from).
+    { head -c 440 /dev/zero && printf 'NKOS\0\0' &&
+        printf '\x00\xfe\xff\xff\x0c\xfe\xff\xff\x00\xae\x04\x00\x00\x00\x04\x00' &&
+        head -c 48 /dev/zero && printf '\x55\xaa'; } | dd of="$img" conv=notrunc status=none
+fi
+carrier=$(stat -c %s "$fs")
+rm -f "$fs" "$out/boot.img"
 # conv=sparse skips trailing zeros: the image ends where the partition does.
-truncate -s $(( (offset + rootkib) * 1024 )) "$img"
+truncate -s $((offset * 1024 + carrier)) "$img"
 
 xz -T0 -6 -k "$img"
 rm -f "$img"
-(cd "$out" && sha256sum nanokvm-pro-emmc.img.xz ${fdl:+nanokvm-pro.axp} | tee SHA256SUMS)
+(cd "$out" && sha256sum "${img##*/}.xz" ${fdl:+nanokvm-pro.axp} | tee SHA256SUMS)

@@ -4,14 +4,15 @@
 #   initramfs.sh SYSROOT OUTDIR
 #
 # SYSROOT is an Alpine 3.25 aarch64 root (README.md). OUTDIR receives the
-# staged files and OUTDIR/list, which CONFIG_INITRAMFS_SOURCE points at; the
-# kernel build turns the list into the cpio, device nodes included. OUTDIR
+# staged files and OUTDIR/list with paths below it, which build-fit.sh turns
+# into the cpio, device nodes included, without being root. OUTDIR
 # must be new, empty, or one this script made before (it holds
 # .ax630c-initramfs), and must not overlap SYSROOT: it is emptied first.
 set -eo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
 source "$here/../userspace-target.sh"
+source "$here/../../../scripts/check.sh"
 [ $# -eq 2 ] && [ -d "$1/usr/lib" ] && [ -n "$2" ] || { sed -n 2,10p "$0"; exit 2; }
 R=$(realpath -e "$1") T=$(realpath -m "$2")
 marker=.ax630c-initramfs
@@ -56,6 +57,7 @@ cp -L "$R/lib/ld-musl-aarch64.so.1" "$T/lib/"
 cp -L "$R/bin/busybox.static" "$T/bin/busybox"
 cp -L "$R/usr/sbin/dropbear" "$R/usr/bin/dropbearkey" "$T/bin/"
 cp "$here/udhcpc.script" "$T/udhcpc.script"
+cp "$here/nkos-migrate" "$here/slots.sh" "$T/"
 printf 'root:x:0:0:root:/root:/bin/sh\n' > "$T/passwd"
 printf 'root:x:0:\ntty:x:5:\n' > "$T/group"
 
@@ -66,22 +68,28 @@ printf 'root:x:0:\ntty:x:5:\n' > "$T/group"
     echo "nod /dev/console 0600 0 0 c 5 1"
     echo "nod /dev/null 0666 0 0 c 1 3"
     echo "nod /dev/kmsg 0644 0 0 c 1 11"
-    echo "file /init $T/init 0755 0 0"
-    echo "file /bin/busybox $T/bin/busybox 0755 0 0"
-    echo "file /bin/dropbear $T/bin/dropbear 0755 0 0"
-    echo "file /bin/dropbearkey $T/bin/dropbearkey 0755 0 0"
-    echo "file /lib/ld-musl-aarch64.so.1 $T/lib/ld-musl-aarch64.so.1 0755 0 0"
+    echo "file /init init 0755 0 0"
+    echo "file /bin/busybox bin/busybox 0755 0 0"
+    echo "file /bin/nkos-migrate nkos-migrate 0755 0 0"
+    echo "file /bin/slots.sh slots.sh 0644 0 0"
+    echo "file /bin/dropbear bin/dropbear 0755 0 0"
+    echo "file /bin/dropbearkey bin/dropbearkey 0755 0 0"
+    echo "file /lib/ld-musl-aarch64.so.1 lib/ld-musl-aarch64.so.1 0755 0 0"
     echo "slink /lib/libc.musl-aarch64.so.1 ld-musl-aarch64.so.1 0777 0 0"
     for n in "${libs[@]}"; do
-        echo "file /usr/lib/$n $T/lib/$n 0755 0 0"
+        echo "file /usr/lib/$n lib/$n 0755 0 0"
     done
     echo "slink /sbin bin 0777 0 0"
-    echo "file /etc/udhcpc.script $T/udhcpc.script 0755 0 0"
-    echo "file /etc/passwd $T/passwd 0644 0 0"
-    echo "file /etc/group $T/group 0644 0 0"
+    echo "file /etc/udhcpc.script udhcpc.script 0755 0 0"
+    echo "file /etc/passwd passwd 0644 0 0"
+    echo "file /etc/group group 0644 0 0"
     for a in $(qemu-aarch64 "$T/bin/busybox" --list 2>/dev/null || "$T/bin/busybox" --list); do
         [ "$a" = busybox ] || echo "slink /bin/$a busybox 0777 0 0"
     done
 } > "$T/list"
+# What nkos-migrate runs; the shell has the rest built in.
+for a in sh awk cat cmp cut dd gunzip head mkdir mount sed sha256sum sync tail tar tr umount; do
+    check_present "the static busybox has no $a" "^slink /bin/$a " "$T/list"
+done
 [ "$(grep -c '^slink /bin/' "$T/list")" -gt 50 ] || { echo "busybox --list failed (needs qemu-aarch64 or binfmt)" >&2; exit 1; }
 echo "initramfs list: $(grep -c . "$T/list") entries"

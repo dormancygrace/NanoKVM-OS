@@ -5,11 +5,14 @@
 #include "auth/session.hpp"
 #include "common/log.hpp"
 #include "common/loop.hpp"
+#include "config/config.hpp"
 #include "input/control.hpp"
 #include "input/hid.hpp"
+#include "input/jiggler_schedule.hpp"
 
 #include <glaze/glaze.hpp>
 
+#include <algorithm>
 #include <chrono>
 #include <cstdio>
 #include <format>
@@ -26,13 +29,16 @@ namespace {
 using namespace std::chrono_literals;
 using Clock = std::chrono::steady_clock;
 
-constexpr const char *config_file = "/etc/kvm/mouse-jiggler";
-constexpr auto interval = 15s;
+constexpr const char *config_file = "/etc/nkos/mouse-jiggler";
+constexpr const char *schedule_file = "/etc/nkos/mouse-jiggler.json";
+// Outside the hours of the schedule: how often the clock is looked at.
+constexpr auto closed_check = 30s;
 constexpr auto move_time = 100ms;
 
 struct {
 	bool enabled = false, running = false, stopped = false;
 	std::string mode = "relative";
+	Schedule schedule;
 	Clock::time_point last_updated = Clock::now();
 	std::uint64_t generation = 0;
 	std::unique_ptr<hid::Lane> lane;
@@ -80,6 +86,8 @@ void move()
 	});
 }
 
+// Moves the mouse once there was no input for the interval, then waits for the rest of the next one: input in the
+// meantime puts the move off.
 void tick(std::uint64_t generation)
 {
 	if (generation != state.generation || state.stopped) return;
@@ -87,11 +95,23 @@ void tick(std::uint64_t generation)
 		state.running = false;
 		return;
 	}
-	if (Clock::now() - state.last_updated > interval) {
-		move();
-		update();
-	}
-	loop::after(interval, [generation] { tick(generation); });
+	auto again = [generation](Clock::duration delay) {
+		loop::after(std::chrono::ceil<std::chrono::milliseconds>(delay), [generation] { tick(generation); });
+	};
+	auto interval = std::chrono::seconds(state.schedule.interval);
+	if (auto quiet = Clock::now() - state.last_updated; quiet < interval) return again(interval - quiet);
+	auto now = std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+	if (state.schedule.limited && !allowed(state.schedule, tz::Zone::device().local(now)))
+		return again(std::min<Clock::duration>(interval, closed_check));
+	move();
+	update();
+	again(interval);
+}
+
+void start_ticking()
+{
+	auto generation = ++state.generation;
+	loop::after(std::chrono::seconds(state.schedule.interval), [generation] { tick(generation); });
 }
 
 void run()
@@ -99,13 +119,13 @@ void run()
 	if (!state.enabled || state.running || state.stopped) return;
 	state.running = true;
 	update();
-	auto generation = ++state.generation;
-	loop::after(interval, [generation] { tick(generation); });
+	start_ticking();
 }
 
 struct JigglerJson {
 	bool enabled;
 	std::string mode;
+	Schedule schedule;
 };
 
 } // namespace
@@ -113,6 +133,8 @@ struct JigglerJson {
 void start()
 {
 	state.lane = std::make_unique<hid::Lane>();
+	if (std::ifstream file(schedule_file); file)
+		state.schedule = parse_schedule(std::string((std::istreambuf_iterator<char>(file)), {}));
 	std::ifstream in(config_file);
 	if (!in) return;
 	std::string mode((std::istreambuf_iterator<char>(in)), {});
@@ -136,7 +158,7 @@ void add_routes(http::Router &router)
 	auth::Guard admin{{"admin"}};
 	router.add("GET", "/api/vm/mouse-jiggler", auth::guarded([](http::Request &, http::Response &res) {
 		std::string out;
-		(void)glz::write_json(JigglerJson{state.enabled, state.mode}, out);
+		(void)glz::write_json(JigglerJson{state.enabled, state.mode, state.schedule}, out);
 		api::send(res, 0, "success", out);
 	}, admin));
 	router.add("POST", "/api/vm/mouse-jiggler/", auth::guarded([](http::Request &req, http::Response &res) {
@@ -164,6 +186,15 @@ void add_routes(http::Router &router)
 		}
 		api::ok(res);
 		log::debug("set mouse jiggler: {}", enabled.value_or(false));
+	}, admin));
+	router.add("POST", "/api/vm/mouse-jiggler/schedule", auth::guarded([](http::Request &req, http::Response &res) {
+		Schedule next;
+		if (req.body.size() > 1024 || glz::read_json(next, req.body)) return api::err(res, -1, "invalid arguments");
+		if (auto wrong = check(next); !wrong.empty()) return api::err(res, -1, wrong);
+		if (!config::atomic_write(schedule_file, write_schedule(next), 0644)) return api::err(res, -2, "operation failed");
+		state.schedule = std::move(next);
+		if (state.running) start_ticking();
+		api::ok(res);
 	}, admin));
 }
 

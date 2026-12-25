@@ -1,10 +1,10 @@
 #!/bin/bash
 # run.sh [BUILD_DIR]: builds the security-boundary tests with the host g++ against the real server-cpp sources and
-# runs them. glaze, rapidyaml and libwebsockets are the versions pinned in platform/sources.lock, downloaded once into
-# BUILD_DIR and checked against their sha256; libwebsockets is configured as server-cpp/build-libwebsockets.sh does,
-# for the host. Each test links only the units it reaches (--gc-sections), no device library.
-# Needs g++ with C++23, cmake, ninja, OpenSSL 3.2 or later (headers), libcrypt, curl, patch, openssl, ssh-keygen and
-# python3 (the agent's stand-in).
+# runs them. glaze, rapidyaml, libwebsockets, xz and zstd are the versions pinned in platform/sources.lock, downloaded
+# once into BUILD_DIR and checked against their sha256; libwebsockets is configured as
+# server-cpp/build-libwebsockets.sh does, for the host. Each test links only the units it reaches (--gc-sections), no device library.
+# Needs g++ with C++23, cmake, ninja, OpenSSL 3.2 or later (headers), libcrypt, zlib (headers), curl, patch,
+# openssl, ssh-keygen, gzip, xz, zstd and python3 (the agent's stand-in).
 set -euo pipefail
 tests=$(cd "$(dirname "$0")" && pwd)
 src=$tests/../src
@@ -46,15 +46,39 @@ if [ ! -f "$b/lws.stamp" ] || [ "$(cat "$b/lws.stamp")" != "$lws_stamp" ]; then
 		&& ninja -C "$b/lws-build" install >> "$b/lws.log" 2>&1 || { tail -30 "$b/lws.log" >&2; exit 1; }
 	echo "$lws_stamp" > "$b/lws.stamp"
 fi
+xz=$(fetch xz)
+zstd=$(fetch zstd)
+unpack_stamp="$xz $zstd $(sha256sum < "$tests/../build-unpack.sh")"
+if [ ! -f "$b/unpack.stamp" ] || [ "$(cat "$b/unpack.stamp")" != "$unpack_stamp" ]; then
+	rm -rf "$b/xz-src" "$b/zstd-src" && mkdir "$b/xz-src" "$b/zstd-src"
+	tar -xzf "$xz" -C "$b/xz-src" --strip-components=1
+	tar -xzf "$zstd" -C "$b/zstd-src" --strip-components=1
+	bash "$tests/../build-unpack.sh" "$b/xz-src" "$b/zstd-src" "$b/unpack" "-O2"
+	echo "$unpack_stamp" > "$b/unpack.stamp"
+fi
 
 # The server units the tests reach, as one archive.
-units="ai/agent_acp ai/agent_store ai/files ai/json ai/keys ai/mcp ai/tools api/multipart auth/brute_force auth/jwt auth/password auth/session auth/store auth/totp bmc/config bmc/ipmi
-	bmc/redfish common/fs common/log common/loop common/oserr common/path common/process common/text config/config config/yaml http/multipart http/router input/control input/hid input/keyboard_routes input/media_keys network/util network/wifi osupdate/osupdate osupdate/offline
-	input/ch9329 input/ch9329_proto input/hid_setup kvmswitch/kvmswitch kvmswitch/xh_hk4401 kvmswitch/xh_hk4401_proto storage/download storage/go storage/userdisk system/serial_exchange system/serial_ports system/serial_terminal system/ssh_keys system/tls_x509 usb/gotext usb/host_sensors_core
-	video/edid_profiles"
-# The host runs osupdate_test.cpp against the SG2002 repository fixtures.
-flags=(-std=c++23 -DNKOS_TEST_RISCV64 -O1 -pthread -ffunction-sections -fdata-sections -I"$src" -I"$b/glaze/include" -I"$b/inc"
-	-I"$b/lws/include" -I"$tests" -I"$tests/../../soc/sg2002/support/additional/kvm/include")
+units="ai/agent_acp ai/agent_store ai/files ai/json ai/keys ai/mcp ai/tools api/multipart auth/api_tokens auth/brute_force auth/external auth/jwt auth/ldap auth/oidc auth/password auth/session auth/sign_ins auth/store auth/totp bmc/config bmc/ipmi bmc/ipmi_sensors bmc/ipmi_sol
+	bmc/redfish bmc/redfish_manager bmc/redfish_tasks bmc/ssdp common/fs common/log common/loop common/oserr common/path common/process common/text config/config config/yaml http/multipart http/router input/control input/hid input/code_input input/keyboard_routes input/media_keys network/util network/wifi osupdate/osupdate osupdate/offline osupdate/godecode osupdate/apkrun
+	recovery/archive recovery/engine recovery/filesystem recovery/store recovery/yaml_edit
+	common/tz input/jiggler_schedule
+	input/ch9329 input/ch9329_proto input/hid_setup kvmswitch/button kvmswitch/hotkey kvmswitch/kvmswitch kvmswitch/tesmart kvmswitch/xh_hk4401 kvmswitch/xh_hk4401_proto storage/download storage/go storage/unpack storage/userdisk system/serial_exchange system/serial_ports system/serial_terminal system/ssh_keys system/tls_x509 usb/agent_session usb/gotext usb/host_sensors_core video/clip_store
+	extensions/common extensions/openvpn network/discovery network/lan_scan
+	video/edid_profiles video/frame video/mp4 video/parameter_sets video/saved_recordings video/screen_watch_core video/srtp_frame video/videogate"
+units+=" storage/gadget system/log_archive system/log_sanitize system/log_store vnc/rfb"
+# The chip of the tests has no hardware; the parts of the others only have to answer everything (src/device/soc.hpp).
+soc=$tests/../../soc
+flags=(-std=c++23 -O1 -pthread -ffunction-sections -fdata-sections -I"$src" -I"$b/glaze/include" -I"$b/inc"
+	-I"$b/lws/include" -I"$b/unpack/include" -I"$tests" -I"$soc/../parts/capture" -I"$soc/../parts/aic8800" -I"$soc/../parts/panel")
+python3 "$soc/../scripts/device-boards.py" virtual > /dev/null
+for chip in "$soc"/*/server; do
+	boards=$b/boards/$(basename "${chip%/server}")
+	mkdir -p "$boards"
+	python3 "$soc/../scripts/device-boards.py" "${boards##*/}" "$boards/boards.inc"
+	g++ "${flags[@]}" -I"$chip" -I"$boards" -Wall -Wextra -Werror -fsyntax-only "$chip/chip.cpp" "$src/device/board.cpp"
+done
+flags+=(-I"$soc/virtual/server" -I"$b/boards/virtual")
+units+=" osupdate/trial"
 export b src
 printf '%s\n' $units | xargs -P "$(nproc)" -I{} sh -c 'o="$b/obj/$(echo {} | tr / _).o"; g++ "$@" -c "$src/{}.cpp" -o "$o"' _ "${flags[@]}"
 rm -f "$b/libserver.a" && ar rcs "$b/libserver.a" "$b"/obj/*.o
@@ -77,6 +101,14 @@ for form in explicit named; do
 	openssl req -new -x509 -key "$f/$form.key" -subj "/CN=EC example" -days 1 -out "$f/$form.crt" 2>/dev/null
 done
 
+# Packed images for unpack_test: 3 MiB that pack a little, and one whose window does not fit the memory given to it.
+{ head -c 1M /dev/urandom; head -c 1M /dev/zero; head -c 1M /dev/urandom; } > "$f/image"
+gzip -c "$f/image" > "$f/image.gz"
+xz -T1 -c "$f/image" > "$f/image.xz"
+zstd -q -19 -c "$f/image" > "$f/image.zst"
+xz -T1 --lzma2=dict=256MiB -c "$f/image" > "$f/wide.xz"
+zstd -q --ultra -22 --long=28 -c < "$f/image" > "$f/wide.zst"
+
 # The agent's stand-in for agent_lifecycle_test.
 install -m 0755 "$tests/agent_peer.py" "$f/zeroclaw"
 
@@ -84,7 +116,7 @@ status=0
 for t in "$tests"/*_test.cpp; do
 	t=$(basename "$t" .cpp)
 	g++ "${flags[@]}" "$tests/$t.cpp" -o "$b/$t" -Wl,--gc-sections "$b/libserver.a" "$b/lws/lib/libwebsockets.a" \
-		-lssl -lcrypto -lcrypt -lutil
+		"$b/unpack/lib/liblzma.a" "$b/unpack/lib/libzstd.a" -lssl -lcrypto -lcrypt -lutil -lz
 	"$b/$t" "$f" || status=1
 done
 exit $status

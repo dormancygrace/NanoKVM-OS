@@ -1,5 +1,5 @@
 // The device's OLED, as the Go server's service/vm/oled.go and oled_layout.go: the sleep time, and the main page
-// layout the web editor edits, compiled into the text format kvm_system reads (/etc/kvm/oled_layout, a preview in
+// layout the web editor edits, compiled into the text format kvm_system reads (/etc/nkos/oled_layout, a preview in
 // /run/nanokvm/oled_preview; the built-in one is /run/nanokvm/oled_default).
 
 #include "system/oled.hpp"
@@ -7,7 +7,7 @@
 #include "api/request.hpp"
 #include "api/response.hpp"
 #include "auth/session.hpp"
-#include "common/arch.hpp"
+#include "device/board.hpp"
 #include "common/log.hpp"
 #include "config/config.hpp"
 #include "lcd_saver.hpp"
@@ -33,12 +33,16 @@ namespace nkos::system {
 
 namespace {
 
-constexpr bool lcd = std::string_view(alpine_arch) == "aarch64";
-constexpr const char *touch_enabled = "/etc/kvm/lcd_touch";
-constexpr const char *knob_disabled = "/etc/kvm/lcd_knob_disabled";
-constexpr const char *exist_file = "/etc/kvm/oled_exist";
-constexpr const char *sleep_file = "/etc/kvm/oled_sleep";
-constexpr const char *layout_file = "/etc/kvm/oled_layout";
+bool lcd()
+{
+	const auto *b = device::board();
+	return b && b->lcd;
+}
+constexpr const char *touch_disabled = "/etc/nkos/lcd_touch_disabled";
+constexpr const char *knob_disabled = "/etc/nkos/lcd_knob_disabled";
+constexpr const char *exist_file = "/var/lib/nanokvm/device/oled_exist";
+constexpr const char *sleep_file = "/etc/nkos/oled_sleep";
+constexpr const char *layout_file = "/etc/nkos/oled_layout";
 constexpr const char *preview_file = "/run/nanokvm/oled_preview";
 constexpr const char *default_file = "/run/nanokvm/oled_default";
 constexpr std::size_t max_items = 128, max_text = 128, max_conditions = 4, max_bytes = 65536;
@@ -422,11 +426,10 @@ void add_oled_routes(http::Router &router)
 	router.add("GET", "/api/vm/oled", auth::guarded([](http::Request &, http::Response &res) {
 		auto send = [&](bool present, long long sleep) {
 			std::string inputs;
-			if constexpr (lcd) {
+			if (lcd())
 				inputs = std::format(R"(,"lcd":{{"touch":{},"knob":{},"code":{},"saver":{}}})",
-				                     ::access(touch_enabled, F_OK) == 0, ::access(knob_disabled, F_OK) != 0, panel::code_set(),
+				                     ::access(touch_disabled, F_OK) != 0, ::access(knob_disabled, F_OK) != 0, panel::code_set(),
 				                     saver_json(lcd_saver::read_saver(read(lcd_saver::saver_file).value_or(""))));
-			}
 			api::send(res, 0, "success", std::format(R"({{"exist":{},"sleep":{}{}}})", present, sleep, inputs));
 		};
 		if (::access(exist_file, F_OK) != 0) return send(false, 0);
@@ -455,7 +458,7 @@ void add_oled_routes(http::Router &router)
 		if (!(out << s)) return api::err(res, -2, "failed to write data");
 		api::ok(res);
 	}, admin));
-	if constexpr (lcd) {
+	if (lcd()) {
 		router.add("POST", "/api/vm/lcd/input", auth::guarded([](http::Request &req, http::Response &res) {
 			auto params = api::Params::bind(req);
 			if (!params) return api::err(res, -1, "invalid arguments");
@@ -464,10 +467,9 @@ void add_oled_routes(http::Router &router)
 			auto enabled = params->boolean("enabled", ok);
 			if (!ok || !enabled || (input != "touch" && input != "knob"))
 				return api::err(res, -1, "invalid LCD input");
-			const bool touch = input == "touch";
-			const char *path = touch ? touch_enabled : knob_disabled;
-			// A missing flag preserves the original knob behaviour and leaves touch off.
-			if (*enabled == touch) {
+			const char *path = input == "touch" ? touch_disabled : knob_disabled;
+			// Both are on until they are switched off here.
+			if (!*enabled) {
 				if (!std::ofstream(path)) return api::err(res, -2, "failed to save LCD input");
 			} else if (::unlink(path) && errno != ENOENT) {
 				return api::err(res, -2, "failed to save LCD input");

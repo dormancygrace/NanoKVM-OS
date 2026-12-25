@@ -10,6 +10,8 @@ import json
 import re
 import subprocess
 
+import chips
+
 
 # Add-ons published apart from NanoKVM OS, with NAME-VERSION-rN version tags: RustDesk by the RustDesk add-on
 # workflow, ZeroTier by the ZeroTier add-on workflow (zerotier.yml), ZeroClaw by the ZeroClaw add-on workflow
@@ -45,14 +47,14 @@ def selected_builds(paths, changed_pins=()):
     """Add-on CI targets for repository paths and changed sources.lock entries."""
     selected = set()
     common = {'.github/workflows/addon.yml', 'scripts/build-addon.py',
-              'scripts/addon_packages.py', 'scripts/next-addon-revision.py', 'LICENSE'}
+              'scripts/addon_packages.py', 'scripts/next-addon-revision.py', 'scripts/check.sh', 'LICENSE'}
     calibration = {'det': 'ocr', 'latin': 'ocr-latin', 'latin-sure': 'ocr-latin',
                    'cyrillic': 'ocr-cyrillic', 'chinese': 'ocr-chinese',
                    'chinese-sure': 'ocr-chinese', 'screen': 'screen'}
     for path in paths:
         if path in common:
             selected.update(BUILD_ADDONS)
-        elif path.startswith('addons/host-sensors/'):
+        elif path.startswith('addons/host-sensors/') or path == 'firmware/services/nanokvm-serial-console.sh':
             selected.add('nanokvm-host-sensors')
         elif path.startswith('addons/model-'):
             name = 'nanokvm-' + path.split('/')[1]
@@ -60,12 +62,14 @@ def selected_builds(paths, changed_pins=()):
                 selected.add(name)
         elif path.startswith('soc/sg2002/tpu/models/calibration/') and path.endswith('.cali') and path.rsplit('/', 1)[1][:-5] in calibration:
             selected.add('nanokvm-model-' + calibration[path.rsplit('/', 1)[1][:-5]])
-        elif path.startswith('soc/sg2002/tpu/models/screen/'):
+        elif path.startswith(('soc/sg2002/tpu/models/screen/', 'parts/models/screen/')):
             selected.add('nanokvm-model-screen')
-        elif path == 'soc/sg2002/tpu/models/latin_head.py':
+        elif path == 'parts/models/latin_head.py':
             selected.add('nanokvm-model-ocr-latin')
         elif path == 'soc/sg2002/tpu/models/fold_affine.py':
             selected.add('nanokvm-model-ocr-cyrillic')
+        elif path == 'parts/models/LICENSE.PaddleOCR':
+            selected.update(name for name in MODEL_ADDONS if '-ocr' in name)
         elif path.startswith('soc/sg2002/tpu/models/') or path == 'soc/sg2002/tpu/helpers/cvimodel-dmabuf.c':
             selected.update(MODEL_ADDONS)
     if 'tpu-runtime' in changed_pins:
@@ -79,12 +83,15 @@ def addon(filename):
     return match[1] if match and filename.endswith('.apk') else None
 
 
-ARCHES = ('riscv64', 'aarch64')
+# The package directories, one per chip (soc/*/chip.toml), and the APK architecture of the
+# packages in each. The SG2002 keeps the name it had as the only one. Two chips
+# of one architecture have different packages under the same file names.
+ARCHES = {chip.feed: chip.arch for chip in chips.chips().values()}
 
 
 def architecture(value):
     if value not in ARCHES:
-        raise ValueError(f'Unsupported APK architecture: {value!r}')
+        raise ValueError(f'Unsupported package directory: {value!r}')
     return value
 
 
@@ -95,7 +102,7 @@ def manifest(data, arch='riscv64'):
         if not re.fullmatch(r'[a-z0-9][a-z0-9+_.-]*[.]apk', name):
             raise ValueError(f'Invalid add-on filename: {name}')
         if not (item['url'].startswith(SOURCES) or re.fullmatch(
-                r'https://dormancygrace[.]github[.]io/NanoKVM-OS/(?:package-store/objects/[a-f0-9]{64}|addons/v[0-9.]+/' + arch + r')/'
+                r'https://dormancygrace[.]github[.]io/NanoKVM-OS/(?:package-store/objects/[a-f0-9]{64}|addons/(?:v[0-9.]+/)?' + arch + r')/'
                 + re.escape(name), item['url'])):
             raise ValueError(f'Invalid add-on source: {name}')
         if not re.fullmatch(r'[a-f0-9]{64}', item['sha256']):
@@ -173,7 +180,7 @@ def metadata(dump, filename, arch='riscv64'):
         elif section is None:
             refuse(f'an unexpected line: {line.strip()}')
     fields = {key: info[key] for key in ('name', 'version', 'arch') if key in info}
-    if fields != {'name': match[1], 'version': match[2] + '-r' + match[3], 'arch': architecture(arch)}:
+    if fields != {'name': match[1], 'version': match[2] + '-r' + match[3], 'arch': ARCHES[architecture(arch)]}:
         raise ValueError(f'Add-on metadata mismatch: {filename}: {fields}')
     return info
 

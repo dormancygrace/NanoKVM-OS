@@ -102,7 +102,7 @@ new file mode 100644
 index 0000000..36fa288
 --- /dev/null
 +++ b/drivers/dma/axera-pdma.c
-@@ -0,0 +1,465 @@
+@@ -0,0 +1,503 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/* AX620E peripheral DMA. Each assigned request owns one physical channel. */
 +#include <linux/bitfield.h>
@@ -118,7 +118,7 @@ index 0000000..36fa288
 +#include "virt-dma.h"
 +
 +#define ENABLE		0x00
-+#define PAUSE		0x04
++#define PAUSE		0x04 /* Bits 15:0. Bit 17 prefetches descriptors. */
 +#define START		0x0c
 +#define PAUSED		0x10
 +#define HEAD_HI(n)	(0x20 + 8 * (n))
@@ -128,7 +128,10 @@ index 0000000..36fa288
 +#define PENDING		0xe0
 +#define EVENTS(n)	(0xf4 + 16 * (n))
 +#define ACK(n)		(0xf8 + 16 * (n))
++#define RAW(n)		(0xfc + 16 * (n))
 +#define STATUS(n)	(0x100 + 16 * (n))
++#define SRC_LO(n)	(0x1f8 + 16 * (n))
++#define DST_LO(n)	(0x200 + 16 * (n))
 +#define FINISH		BIT(0)
 +#define PERIOD		BIT(1)
 +#define ERRORS		GENMASK(5, 3)
@@ -155,6 +158,7 @@ index 0000000..36fa288
 +	struct virt_dma_desc vd;
 +	struct dma_pool *pool;
 +	unsigned int count, bytes, period, pos;
++	bool rx;
 +	struct {
 +		struct pdma_link *link;
 +		dma_addr_t address;
@@ -227,6 +231,7 @@ index 0000000..36fa288
 +		return NULL;
 +	tx->pool = controller(c)->pool;
 +	tx->period = period;
++	tx->rx = rx;
 +	for (i = 0; i < count; i++) {
 +		struct pdma_link *link;
 +		size_t len = period;
@@ -270,8 +275,12 @@ index 0000000..36fa288
 +		tx->bytes += len;
 +		addr += len;
 +	}
-+	if (period)
-+		tx->blocks[count - 1].link->next_count |= cpu_to_le64(tx->blocks[0].address);
++	/* The controller sometimes loads the next descriptor too early. After the
++	 * last one that was address 0, and the channel hung on what it read there.
++	 * Let it load the last descriptor again.
++	 */
++	tx->blocks[count - 1].link->next_count |=
++		cpu_to_le64(tx->blocks[period ? 0 : count - 1].address);
 +	return vchan_tx_prep(&c->vc, &tx->vd, flags);
 +fail:
 +	free_tx(&tx->vd);
@@ -351,6 +360,26 @@ index 0000000..36fa288
 +	c->running = NULL;
 +}
 +
++/* A transfer is terminated only when it hangs. Log what the controller holds
++ * and the descriptor that it should have read.
++ */
++static void report(struct pdma_chan *c, struct pdma_tx *tx)
++{
++	struct pdma_link *link = tx->blocks[0].link;
++	struct pdma *p = controller(c);
++	unsigned int n = c->index;
++
++	dev_warn(p->dma.dev,
++		 "channel %u hung: list %pad, head %#x%08x, source %#x, destination %#x, events %#x, state %#x\n",
++		 n, &tx->blocks[0].address, readl(p->regs + HEAD_HI(n)),
++		 readl(p->regs + HEAD_LO(n)), readl(p->regs + SRC_LO(n)),
++		 readl(p->regs + DST_LO(n)), readl(p->regs + RAW(n)),
++		 readl(p->regs + PAUSED));
++	dev_warn(p->dma.dev, "channel %u descriptor: %#llx %#llx %#llx %#llx\n", n,
++		 le64_to_cpu(link->src), le64_to_cpu(link->dst),
++		 le64_to_cpu(link->control), le64_to_cpu(link->next_count));
++}
++
 +static int terminate(struct dma_chan *chan)
 +{
 +	struct pdma_chan *c = channel(chan);
@@ -362,6 +391,8 @@ index 0000000..36fa288
 +	active = c->running;
 +
 +	if (active) {
++		if (!active->period)
++			report(c, active);
 +		stop(c);
 +		list_del(&active->vd.node);
 +	}
@@ -431,11 +462,15 @@ index 0000000..36fa288
 +			vchan_cookie_complete(&tx->vd);
 +			start_next(c);
 +		} else if (tx && (events & PERIOD) && tx->period) {
-+			/* Assumes one IRQ per period. Coalesced PERIOD bits cannot
-+			 * tell us how many links the hardware consumed. */
-+			tx->pos += tx->period;
-+			if (tx->pos == tx->bytes)
-+				tx->pos = 0;
++			struct pdma_link *link = tx->blocks[0].link;
++
++			/* Take the period from the controller. It can skip the
++			 * rest of one, and interrupts can merge.
++			 */
++			tx->pos = tx->rx ?
++				readl(p->regs + DST_LO(n)) - (u32)le64_to_cpu(link->dst) :
++				readl(p->regs + SRC_LO(n)) - (u32)le64_to_cpu(link->src);
++			tx->pos = rounddown(tx->pos, tx->period) % tx->bytes;
 +			vchan_cyclic_callback(&tx->vd);
 +		}
 +		spin_unlock(&c->vc.lock);
@@ -486,7 +521,8 @@ index 0000000..36fa288
 +	ret = dma_set_mask_and_coherent(dev, DMA_BIT_MASK(37));
 +	if (ret)
 +		return ret;
-+	p->pool = dmam_pool_create("axera-pdma", dev, sizeof(struct pdma_link), 32, 0);
++	/* A descriptor list must start at a 64-byte boundary. */
++	p->pool = dmam_pool_create("axera-pdma", dev, sizeof(struct pdma_link), 64, 0);
 +	if (!p->pool)
 +		return -ENOMEM;
 +	ret = devm_clk_bulk_get_all_enabled(dev, &clks);
@@ -524,6 +560,8 @@ index 0000000..36fa288
 +
 +	writel(0, p->regs + IRQ_ENABLE);
 +	writel(0, p->regs + ENABLE);
++	/* The vendor driver never runs with descriptor prefetch. */
++	writel(0, p->regs + PAUSE);
 +	for (i = 0; i < ARRAY_SIZE(requests); i++) {
 +		struct pdma_chan *c = &p->channels[i];
 +

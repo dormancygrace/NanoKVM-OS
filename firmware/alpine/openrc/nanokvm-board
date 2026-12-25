@@ -21,16 +21,20 @@ run_helper() {
 start() {
     local script failed=
     ebegin "Configuring NanoKVM board"
-    # Apply queued settings before identity, networking or the application.
-    # An ordinary failure rolls back; an incomplete rollback fails closed.
-    if [ -e /var/lib/nanokvm-recovery/pending.json ]; then
-        /usr/sbin/nkos-update recovery-resume || { eend 1 "Settings recovery failed"; return 1; }
+    # The settings directory and the files other programs read, and a queued
+    # restore or reset, before identity, networking or the application. An
+    # ordinary failure rolls back; an incomplete rollback fails closed.
+    if ! /usr/sbin/nkos-update settings-boot; then
+        [ ! -e /var/lib/nanokvm-recovery/pending.json ] || { eend 1 "Settings recovery failed"; return 1; }
+        ewarn "The settings directory /etc/nkos is not complete"
     fi
     # Run every step. A missing sensor configuration or an unidentified HDMI
     # receiver must not skip the device identity used by the network. Nor do
     # they stop the board: its consumers start without video then, and only a
     # failed settings recovery above keeps them stopped (docs/BOOT.md).
+    # board-config and hardware are for the receivers of the SG2002 boards.
     for script in board-config identity hardware; do
+        [ "$script" = identity ] || [ -e "$NANOKVM_BOARD_HELPER_DIR/$script" ] || continue
         run_helper "$script" || failed="$failed $script"
     done
     if [ -n "$failed" ]; then

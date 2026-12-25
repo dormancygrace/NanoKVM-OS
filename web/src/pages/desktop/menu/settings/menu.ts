@@ -30,6 +30,7 @@ export const builtinMenu = [
   { id: 'video', order: 10, icon: 'video', title: { key: 'videoSettings.title' } },
   { id: 'video-general', order: 10, title: { key: 'settings.network.general' } },
   { id: 'video-watermark', order: 20, title: { key: 'videoSettings.watermark.title' } },
+  { id: 'video-recorder', order: 30, title: { key: 'videoSettings.recorder.title' } },
   { id: 'host-sound', order: 15, icon: 'volume', title: { key: 'settings.sound.title' } },
   { id: 'host-input', order: 20, icon: 'keyboard', title: { key: 'settings.input.title' } },
   { id: 'usb', order: 30, icon: 'usb', title: { key: 'settings.usb.menu' } },
@@ -41,10 +42,10 @@ export const builtinMenu = [
   { id: 'kvmswitch-connection', order: 10, title: { key: 'settings.kvmSwitch.connectionMenu' } },
   { id: 'kvmswitch-channels', order: 20, title: { key: 'settings.kvmSwitch.channelsMenu' } },
   {
-    id: 'services-host-sensors',
-    order: 60,
-    icon: 'thermometer',
-    title: { key: 'settings.hostSensors.title' }
+    id: 'computer-agent',
+    order: 55,
+    icon: 'computer-agent',
+    title: { key: 'settings.computerAgent.title' }
   },
 
   { id: 'network', order: 30, icon: 'network', title: { key: 'settings.network.title' } },
@@ -77,6 +78,7 @@ export const builtinMenu = [
   { id: 'services-bmc', order: 10, icon: 'server', title: { key: 'settings.bmc.title' } },
   { id: 'services-rustdesk', order: 20, icon: 'rustdesk', title: { text: 'RustDesk' } },
   { id: 'services-rtsp', order: 30, icon: 'cast', title: { text: 'RTSP' } },
+  { id: 'services-vnc', order: 35, icon: 'cast', title: { text: 'VNC' } },
   { id: 'network-webrtc', order: 40, icon: 'radio-tower', title: { text: 'WebRTC' } },
 
   // What watches the device and its surroundings, and what acts by itself.
@@ -118,6 +120,7 @@ export const builtinMenu = [
   },
   { id: 'system-access', order: 20, icon: 'user', title: { key: 'settings.system.access' } },
   { id: 'system-users', order: 10, title: { key: 'settings.account.title' } },
+  { id: 'system-sign-in', order: 15, title: { text: 'LDAP, OpenID Connect' } },
   { id: 'system-security', order: 20, title: { key: 'settings.security.title' } },
   { id: 'system-date-time', order: 30, icon: 'clock', title: { key: 'dateTime.title' } },
   { id: 'system-upkeep', order: 40, icon: 'package', title: { key: 'settings.system.upkeep' } },

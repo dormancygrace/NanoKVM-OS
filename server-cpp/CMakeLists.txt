@@ -13,6 +13,7 @@ project(nanokvm_server CXX C ASM)
 #                (built by the system build; installed next to the server as dl_lib/)
 #   TURBOJPEG_ROOT libjpeg-turbo (static, scalar: its RVV code needs RVV 1.0), SPNG_SRC libspng source,
 #                ZLIB_ROOT the image's zlib-ng (/usr/lib/libz.so.1 on the device)
+#   UNPACK_ROOT  the decoders of compressed images: static liblzma and libzstd (build-unpack.sh)
 #   LDC_ROOT     libdatachannel install with its libjuice, libsrtp2 and usrsctp static libraries (WebRTC)
 #   CURL_INCLUDE, CURL_LIB  libcurl headers and the image's libcurl.so.4 (Alpine's, on nanokvm-openssl)
 #   LIVE555_SRC  live555 source tree (the RTSP server), built here as a static library
@@ -25,15 +26,17 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 # The runtime path is $ORIGIN/dl_lib alone (libkvm), as for the Go server; no build paths.
 set(CMAKE_SKIP_BUILD_RPATH ON)
 
+set(CHIP_DIR "" CACHE PATH "the chip's part of the server: soc/<chip>/server (src/device/soc.hpp)")
 set(LWS_ROOT "" CACHE PATH "libwebsockets install prefix")
 set(OPENSSL_ROOT "" CACHE PATH "OpenSSL build or install prefix")
 set(GLAZE_ROOT "" CACHE PATH "glaze source tree")
 set(RYML_HEADER "" CACHE FILEPATH "rapidyaml single header")
-set(KVM_INCLUDE "" CACHE PATH "kvm_vision.h directory")
+set(PARTS_DIR "" CACHE PATH "parts/ of the repository: kvm_vision.h, aic_sdio.hpp and lcd_saver.hpp")
 set(KVM_LIB_DIR "" CACHE PATH "libkvm.so directory")
 set(TURBOJPEG_ROOT "" CACHE PATH "libjpeg-turbo install (include/turbojpeg.h, lib/libturbojpeg.a)")
 set(SPNG_SRC "" CACHE PATH "libspng source directory (spng.c, spng.h)")
 set(ZLIB_ROOT "" CACHE PATH "zlib-ng build (zlib.h, zconf.h, libz.so)")
+set(UNPACK_ROOT "" CACHE PATH "liblzma and libzstd install (server-cpp/build-unpack.sh)")
 set(CURL_INCLUDE "" CACHE PATH "libcurl headers (curl/curl.h)")
 set(LDC_ROOT "" CACHE PATH "libdatachannel install (include/rtc, lib/*.a)")
 set(CURL_LIB "" CACHE FILEPATH "the image's libcurl.so.4")
@@ -42,7 +45,7 @@ set(TRANSMISSION_SRC "" CACHE PATH "Transmission source tree (libtransmission/)"
 set(TRANSMISSION_ROOT "" CACHE PATH "libtransmission build (lib/*.a, include/)")
 set(TORRENT_OPT "-O3" CACHE STRING "the optimization level of nkos-torrent (soc/sg2002/cpu-profile.json torrent_optimization)")
 
-foreach(v LWS_ROOT OPENSSL_ROOT GLAZE_ROOT RYML_HEADER KVM_INCLUDE KVM_LIB_DIR TURBOJPEG_ROOT SPNG_SRC ZLIB_ROOT CURL_INCLUDE CURL_LIB LDC_ROOT LIVE555_SRC TRANSMISSION_SRC TRANSMISSION_ROOT)
+foreach(v CHIP_DIR LWS_ROOT OPENSSL_ROOT GLAZE_ROOT RYML_HEADER PARTS_DIR KVM_LIB_DIR TURBOJPEG_ROOT SPNG_SRC ZLIB_ROOT UNPACK_ROOT CURL_INCLUDE CURL_LIB LDC_ROOT LIVE555_SRC TRANSMISSION_SRC TRANSMISSION_ROOT)
   if(NOT ${v})
     message(FATAL_ERROR "${v} is not set")
   endif()
@@ -151,6 +154,20 @@ add_custom_command(
           ${CMAKE_SOURCE_DIR}/src/network/embed_scripts.cmake
   VERBATIM)
 
+# The boards of the chip's devices (src/device/board.cpp), from devices/*/device.yaml.
+set(NKOS_SOC "" CACHE STRING "the chip: a directory in soc/")
+set(REPO_DIR "" CACHE PATH "the repository, with devices/ and scripts/")
+if(NOT NKOS_SOC OR NOT REPO_DIR)
+  message(FATAL_ERROR "NKOS_SOC and REPO_DIR are not set")
+endif()
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+file(GLOB DEVICE_DESCRIPTIONS CONFIGURE_DEPENDS ${REPO_DIR}/devices/*/device.yaml)
+add_custom_command(
+  OUTPUT ${CMAKE_BINARY_DIR}/generated/boards.inc
+  COMMAND ${Python3_EXECUTABLE} ${REPO_DIR}/scripts/device-boards.py ${NKOS_SOC} ${CMAKE_BINARY_DIR}/generated/boards.inc
+  DEPENDS ${DEVICE_DESCRIPTIONS} ${REPO_DIR}/scripts/device-boards.py
+  VERBATIM)
+
 add_executable(NanoKVM-Server
   src/main.cpp
   src/ai/json.cpp
@@ -179,15 +196,25 @@ add_executable(NanoKVM-Server
   src/api/multipart.cpp
   src/api/request.cpp
   src/auth/brute_force.cpp
+  src/auth/external.cpp
+  src/auth/external_routes.cpp
   src/auth/jwt.cpp
+  src/auth/ldap.cpp
+  src/auth/oidc.cpp
   src/auth/password.cpp
   src/auth/routes.cpp
   src/auth/session.cpp
+  src/auth/api_tokens.cpp
+  src/auth/sign_ins.cpp
   src/auth/store.cpp
   src/auth/totp.cpp
   src/config/yaml.cpp
   src/config/config.cpp
   src/config/config_tls.cpp
+  src/device/board.cpp
+  src/device/identity.cpp
+  ${CMAKE_BINARY_DIR}/generated/boards.inc
+  ${CHIP_DIR}/chip.cpp
   src/http/server.cpp
   src/http/multipart.cpp
   src/http/upload.cpp
@@ -195,6 +222,9 @@ add_executable(NanoKVM-Server
   src/http/static_files.cpp
   src/kvmswitch/kvmswitch.cpp
   src/kvmswitch/kvmswitch_routes.cpp
+  src/kvmswitch/button.cpp
+  src/kvmswitch/hotkey.cpp
+  src/kvmswitch/tesmart.cpp
   src/kvmswitch/xh_hk4401.cpp
   src/kvmswitch/xh_hk4401_proto.cpp
   src/input/ch9329.cpp
@@ -204,7 +234,9 @@ add_executable(NanoKVM-Server
   src/input/hid_setup.cpp
   src/input/hid_setup_routes.cpp
   src/input/jiggler.cpp
+  src/input/jiggler_schedule.cpp
   src/input/keyboard_routes.cpp
+  src/input/code_input.cpp
   src/input/media_keys.cpp
   src/input/region.cpp
   src/input/ws.cpp
@@ -224,10 +256,12 @@ add_executable(NanoKVM-Server
   src/system/oled_state.cpp
   src/system/panel.cpp
   src/system/journal.cpp
+  src/system/log_archive.cpp
   src/system/log_sanitize.cpp
   src/system/log_mask.cpp
   src/system/diagnostics.cpp
   src/system/dev_archive.cpp
+  src/system/log_store.cpp
   src/system/logs.cpp
   src/system/notify.cpp
   src/notify/gostd.cpp
@@ -259,6 +293,7 @@ add_executable(NanoKVM-Server
   src/osupdate/offline.cpp
   src/osupdate/notice.cpp
   src/osupdate/osupdate.cpp
+  src/osupdate/trial.cpp
   src/osupdate/routes.cpp
   src/osupdate/offline_upload.cpp
   src/extensions/acme.cpp
@@ -276,6 +311,7 @@ add_executable(NanoKVM-Server
   src/recovery/engine.cpp
   src/recovery/filesystem.cpp
   src/recovery/routes.cpp
+  src/recovery/store.cpp
   src/recovery/yaml_edit.cpp
   src/system/cli.cpp
   src/system/tls_x509.cpp
@@ -284,6 +320,8 @@ add_executable(NanoKVM-Server
   src/usb/printer.cpp
   src/usb/print_receiver.cpp
   src/usb/webcam.cpp
+  src/usb/agent.cpp
+  src/usb/agent_session.cpp
   src/usb/microphone.cpp
   src/usb/composition.cpp
   src/usb/gadget.cpp
@@ -304,10 +342,12 @@ add_executable(NanoKVM-Server
   src/storage/remote.cpp
   src/storage/remotemedia.cpp
   src/storage/smb.cpp
+  src/storage/unpack.cpp
   src/storage/userdisk.cpp
   src/storage/data_files.cpp
   src/video/capture_status.cpp
   src/video/capture_worker.c
+  src/video/clip_store.cpp
   src/video/direct.cpp
   src/video/edid_profiles.cpp
   src/video/encoder.cpp
@@ -316,7 +356,10 @@ add_executable(NanoKVM-Server
   src/video/hdmi.cpp
   src/video/mjpeg.cpp
   src/video/monitor.cpp
+  src/video/mp4.cpp
   src/video/parameter_sets.cpp
+  src/video/recorder.cpp
+  src/video/saved_recordings.cpp
   src/video/routes.cpp
   src/video/rtsp.cpp
   src/video/screen.cpp
@@ -337,13 +380,22 @@ add_executable(NanoKVM-Server
   src/video/screen_watch.cpp
   src/video/screen_watch_core.cpp
   src/video/videogate.cpp
+  src/vnc/rfb.cpp
+  src/vnc/viewer.cpp
+  src/vnc/vnc.cpp
   src/standby/core.cpp
   src/standby/standby.cpp
   src/bmc/config.cpp
   src/bmc/ipmi.cpp
+  src/bmc/ipmi_sensors.cpp
+  src/bmc/ipmi_sol.cpp
   src/bmc/redfish.cpp
+  src/bmc/redfish_manager.cpp
+  src/bmc/redfish_tasks.cpp
   src/bmc/service.cpp
+  src/bmc/ssdp.cpp
   src/bmc/host_sensors_link.cpp
+  src/bmc/serial_console_link.cpp
   src/rustdesk/service.cpp
   src/rustdesk/routes.cpp
   src/rustdesk/bridge.cpp
@@ -361,6 +413,7 @@ add_executable(NanoKVM-Server
   src/network/ipv6.cpp
   src/network/gateway.cpp
   src/network/wol.cpp
+  src/network/lan_scan.cpp
   src/network/discovery.cpp
   src/network/webrtc_servers.cpp
   src/network/routes.cpp
@@ -370,15 +423,19 @@ add_executable(NanoKVM-Server
 
 target_include_directories(NanoKVM-Server PRIVATE
   src
+  ${CHIP_DIR}
   ${CMAKE_BINARY_DIR}/generated
   ${CMAKE_BINARY_DIR}/third_party
   ${LWS_ROOT}/include
   ${OPENSSL_ROOT}/include
   ${GLAZE_ROOT}/include
-  ${KVM_INCLUDE}
+  ${PARTS_DIR}/capture
+  ${PARTS_DIR}/aic8800
+  ${PARTS_DIR}/panel
   ${TURBOJPEG_ROOT}/include
   ${SPNG_SRC}
   ${ZLIB_ROOT}
+  ${UNPACK_ROOT}/include
   ${CURL_INCLUDE}
   ${LDC_ROOT}/include
 )
@@ -389,8 +446,6 @@ set_source_files_properties(${SPNG_SRC}/spng.c PROPERTIES COMPILE_OPTIONS "-w;${
 # The C906 string functions (src/common/string_c906.S) on the SG2002; elsewhere the C library's.
 if(CMAKE_SYSTEM_PROCESSOR STREQUAL "riscv64")
   target_sources(NanoKVM-Server PRIVATE src/common/string_c906.S)
-elseif(NKOS_AX630C)
-  set_source_files_properties(src/video/screen_text.cpp src/video/screen_watch.cpp PROPERTIES COMPILE_DEFINITIONS NKOS_AX630C)
 endif()
 target_compile_options(NanoKVM-Server PRIVATE -Wall -Wextra -Wno-missing-field-initializers)
 target_compile_definitions(NanoKVM-Server PRIVATE RTC_STATIC)
@@ -413,6 +468,8 @@ target_link_libraries(NanoKVM-Server PRIVATE
   ${KVM_LIB_DIR}/libkvm.so
   ${TURBOJPEG_ROOT}/lib/libturbojpeg.a
   ${ZLIB_ROOT}/libz.so
+  ${UNPACK_ROOT}/lib/liblzma.a
+  ${UNPACK_ROOT}/lib/libzstd.a
   ${CURL_LIB}
   ${LDC_ROOT}/lib/libdatachannel.a
   ${LDC_ROOT}/lib/libjuice.a
@@ -425,7 +482,7 @@ target_link_libraries(NanoKVM-Server PRIVATE
 # The apk commit hooks' helper: applies a package transaction to the running services. On its own, without the
 # server's libraries (it runs from apk while those may be replaced).
 add_executable(nkos-apply-updates tools/nkos-apply-updates.cpp)
-target_include_directories(nkos-apply-updates PRIVATE src ${GLAZE_ROOT}/include)
+target_include_directories(nkos-apply-updates PRIVATE src ${CHIP_DIR} ${GLAZE_ROOT}/include)
 target_compile_options(nkos-apply-updates PRIVATE -Wall -Wextra -Wno-missing-field-initializers)
 target_link_options(nkos-apply-updates PRIVATE ${nk_runtime_flags})
 
@@ -453,13 +510,15 @@ add_executable(nkos-update
   src/osupdate/offline.cpp
   src/osupdate/notice.cpp
   src/osupdate/osupdate.cpp
+  src/osupdate/trial.cpp
   src/osupdate/software.cpp
   src/recovery/archive.cpp
   src/recovery/engine.cpp
   src/recovery/filesystem.cpp
+  src/recovery/store.cpp
   src/recovery/yaml_edit.cpp
 )
-target_include_directories(nkos-update PRIVATE src ${GLAZE_ROOT}/include ${CMAKE_BINARY_DIR}/third_party ${OPENSSL_ROOT}/include)
+target_include_directories(nkos-update PRIVATE src ${CHIP_DIR} ${GLAZE_ROOT}/include ${CMAKE_BINARY_DIR}/third_party ${OPENSSL_ROOT}/include)
 target_compile_options(nkos-update PRIVATE -Wall -Wextra -Wno-missing-field-initializers)
 target_link_options(nkos-update PRIVATE ${nk_runtime_flags})
 target_link_libraries(nkos-update PRIVATE ${OPENSSL_ROOT}/libcrypto.so pthread)
@@ -507,7 +566,7 @@ foreach(ext IN ITEMS html js)
 endforeach()
 
 add_executable(nkos-standby src/standby/helper.cpp src/standby/core.cpp src/storage/go.cpp src/common/fs.cpp src/common/oserr.cpp src/common/path.cpp src/common/text.cpp)
-target_include_directories(nkos-standby PRIVATE src ${CMAKE_BINARY_DIR}/generated ${OPENSSL_ROOT}/include)
+target_include_directories(nkos-standby PRIVATE src ${CHIP_DIR} ${CMAKE_BINARY_DIR}/generated ${OPENSSL_ROOT}/include)
 target_compile_options(nkos-standby PRIVATE -Wall -Wextra -Wno-missing-field-initializers)
 target_link_options(nkos-standby PRIVATE -static)
 target_link_libraries(nkos-standby PRIVATE ${OPENSSL_ROOT}/libssl.a ${OPENSSL_ROOT}/libcrypto.a pthread)

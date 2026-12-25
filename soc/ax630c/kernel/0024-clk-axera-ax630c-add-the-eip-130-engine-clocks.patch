@@ -1,0 +1,96 @@
+From: Gleb Pesin <dormancygrace@gmail.com>
+Subject: [PATCH] clk: axera: ax630c: add the EIP-130 engine clocks
+
+The public EIP-130 crypto engine has a counter, an AXI and an APB gate in
+the periph controller (EB0 bit 0, EB1 bit 1, EB2 bit 12), with the ids the
+vendor binding gives them. The boot chain leaves them on with the engine's
+firmware loaded into it. They are CLK_IGNORE_UNUSED: the firmware lives
+only while the engine runs, and gating them while no driver holds them
+would leave the engine without it for a driver bound later.
+
+The AXI gate's source mux is registered too, so that the devicetree can
+move the engine off the 24 MHz crystal the boot chain leaves it on.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ drivers/clk/axera/clk-ax630c-tables.c    | 23 +++++++++++++++++++++++
+ include/dt-bindings/clock/ax630c-clock.h |  4 ++++
+ 2 files changed, 27 insertions(+)
+
+diff --git a/drivers/clk/axera/clk-ax630c-tables.c b/drivers/clk/axera/clk-ax630c-tables.c
+index fc53b1e..d12ef4a 100644
+--- a/drivers/clk/axera/clk-ax630c-tables.c
++++ b/drivers/clk/axera/clk-ax630c-tables.c
+@@ -937,6 +937,16 @@ static const char * const ax630c_clk_gpio_sel_parents[] = {
+ 	"rtc_out_32k", "cpll_24m",
+ };
+ 
++/*
++ * The EIP-130 engine's bus clock, MUX0 bits 0..1. The vendor crypto driver
++ * writes 2 for 312 MHz. The boot chain leaves it at 0, the crystal: on an
++ * AX630C an empty request then takes 60 us instead of 5. Input 1 is inferred
++ * from the neighbouring muxes, input 3 is not known and stays out.
++ */
++static const char * const ax630c_clk_ce_bus_sel_parents[] = {
++	"cpll_24m", "cpll_208m", "cpll_312m",
++};
++
+ static const struct ax630c_clk ax630c_periph_clks[] = {
+ 	AX630C_MUX_C(AX630C_SCLK_I2S_TDM_SEL, "sclk_i2s_tdm_sel", ax630c_i2s_sclk_parents, 0x00, 23, 2),
+ 	AX630C_MUX_C(AX630C_SCLK_I2S_M_SEL, "sclk_i2s_m_sel", ax630c_i2s_sclk_parents, 0x00, 21, 2),
+@@ -1006,6 +1016,19 @@ static const struct ax630c_clk ax630c_periph_clks[] = {
+ 	AX630C_GATE_C(AX630C_CLK_WDT0_EB, "clk_wdt0_eb", "clk_wdt0_sel", 0x04, 14, CLK_SET_RATE_PARENT | CLK_IS_CRITICAL),
+ 	/* The class gates (#81), one level above the per-instance ones. */
+ 	AX630C_GATE_C(AX630C_CLK_I2C_EB, "clk_i2c_eb", "clk_i2c_sel", 0x04, 2, CLK_SET_RATE_PARENT),
++	/*
++	 * The public EIP-130 crypto engine's counter, AXI and APB gates, at
++	 * the bits the vendor crypto driver sets (EB0 b0, EB1 b1, EB2 b12).
++	 * The boot chain leaves them on with the engine's firmware loaded,
++	 * and the firmware lives only while the engine runs, so they are not
++	 * gated as unused: with the crypto driver absent the engine must
++	 * still be there for the next one. The AXI gate's source is the bus
++	 * mux; those of the counter and the APB are not registered.
++	 */
++	AX630C_MUX_C(AX630C_CLK_CE_BUS_SEL, "clk_ce_bus_sel", ax630c_clk_ce_bus_sel_parents, 0x00, 0, 2),
++	AX630C_GATE_C(AX630C_CLK_CE_CNT_EB, "clk_ce_cnt_eb", NULL, 0x04, 0, CLK_IGNORE_UNUSED),
++	AX630C_GATE_C(AX630C_ACLK_CE_EB, "aclk_ce_eb", "clk_ce_bus_sel", 0x08, 1, CLK_IGNORE_UNUSED),
++	AX630C_GATE_C(AX630C_PCLK_CE_EB, "pclk_ce_eb", NULL, 0x0c, 12, CLK_IGNORE_UNUSED),
+ 	/*
+ 	 * The SPI masters' functional gates are EB0 bits 6..8 and their APB
+ 	 * gates EB3 bits 2..4, one per instance (V, clk-model §5 and the vendor
+diff --git a/include/dt-bindings/clock/ax630c-clock.h b/include/dt-bindings/clock/ax630c-clock.h
+index c68683e..22fac19 100644
+--- a/include/dt-bindings/clock/ax630c-clock.h
++++ b/include/dt-bindings/clock/ax630c-clock.h
+@@ -317,6 +317,7 @@
+  */
+ #define AX630C_CLK_I2C_SEL			13
+ #define AX630C_CLK_GPIO_SEL			14
++#define AX630C_CLK_CE_BUS_SEL			15
+ #define AX630C_SCLK_I2S_TDM_EB			16
+ #define AX630C_SCLK_I2S_M_EB			17
+ #define AX630C_CLK_WDT2_EB			18
+@@ -327,6 +328,7 @@
+ #define AX630C_CLK_I2S_AUDIO_REF_EB		30
+ #define AX630C_CLK_I2C_EB			31
+ #define AX630C_CLK_GPIO_EB			32
++#define AX630C_CLK_CE_CNT_EB			33
+ #define AX630C_CLK_TIMER0_EB			34
+ /*
+  * The backlight (#84). The PWM block IS the DesignWare APB timer block:
+@@ -342,6 +344,7 @@
+ #define AX630C_CLK_GPIO2_EB			59
+ #define AX630C_CLK_GPIO1_EB			60
+ #define AX630C_CLK_GPIO0_EB			61
++#define AX630C_ACLK_CE_EB			64
+ #define AX630C_ACLK_AX_DMA_PER_EB		65
+ #define AX630C_PCLK_PWM0_EB			66
+ #define AX630C_PCLK_I2S_TDM_S_EB		67
+@@ -353,6 +356,7 @@
+ #define AX630C_PCLK_GPIO2_EB			82
+ #define AX630C_PCLK_GPIO1_EB			83
+ #define AX630C_PCLK_GPIO0_EB			84
++#define AX630C_PCLK_CE_EB			85
+ #define AX630C_PCLK_AX_DMA_PER_EB		86
+ #define AX630C_PCLK_WDT2_EB			98
+ #define AX630C_PCLK_WDT0_EB			99

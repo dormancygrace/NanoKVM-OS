@@ -5,7 +5,7 @@
 
 #include "api/response.hpp"
 #include "auth/session.hpp"
-#include "common/arch.hpp"
+#include "device/board.hpp"
 #include "system/atx.hpp"
 #include "system/hardware.hpp"
 
@@ -45,24 +45,6 @@ std::string read_line(const char *path, const char *fallback = "")
 	std::string v((std::istreambuf_iterator<char>(in)), {});
 	std::erase(v, '\n');
 	return v;
-}
-
-std::string device_model()
-{
-	if constexpr (std::string_view(alpine_arch) == "aarch64") {
-		// Sipeed version_fix recognizes (Desk- and (ATX- in the receiver version.
-		const auto version = read_line("/proc/lt6911_info/version");
-		if (version.contains("(Desk-")) return "NanoKVM Pro Desk";
-		if (version.contains("(ATX-")) return "NanoKVM Pro PCIe";
-		return {};
-	}
-
-	const auto &board = hardware().board;
-	if (board == "alpha" || board == "beta") return "NanoKVM Cube";
-	if (board == "pcie") return "NanoKVM PCIe";
-	// The base profile also covers boards whose OLED did not respond.
-	if (board == "lite") return "NanoKVM Lite";
-	return {};
 }
 
 // The first address of every running wired or wireless interface, in interface order; only IPv4 ones are listed
@@ -109,7 +91,7 @@ void add_info_routes(http::Router &router)
 	router.add("GET", "/api/vm/info", auth::guarded([](http::Request &req, http::Response &res) {
 		http::defer(req, res, [](http::Response &out) {
 			InfoJson info{addresses(), mdns(), read_line("/kvmapp/version", "1.0.0"), read_line("/device_key"),
-			              device_model()};
+			              device::model()};
 			std::string json;
 			(void)glz::write<glz::opts{.skip_null_members = false}>(info, json);
 			api::send(out, 0, "success", json);

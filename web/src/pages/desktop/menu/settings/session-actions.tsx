@@ -12,8 +12,7 @@ import { confirmAction } from '@/components/ui/confirm.ts';
 
 import styles from './sidebar.module.css';
 
-// Sign out and restart, at the foot of the settings navigation above About:
-// actions, not settings, so they are not on a page of their own.
+// Sign out and restart are actions at the foot of the navigation.
 export const SessionActions = ({
   isAdmin,
   disabled,

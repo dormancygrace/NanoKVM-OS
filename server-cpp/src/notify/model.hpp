@@ -2,7 +2,7 @@
 
 // The notification settings and messages, as the Go server's service/notify: channels (a type, the events they
 // take, the settings of their type, a template), templates (the admin's own words for some messages), the standard
-// messages of every language of the web interface, the file /etc/kvm/notify/config.json (root only: it holds
+// messages of every language of the web interface, the file /etc/nkos/notify/config.json (root only: it holds
 // tokens and passwords), the checks of a save from the page, what the page is shown (secrets never leave the
 // device), and an event put into words for a channel. Pure: no files but load/save, no network, any thread.
 
@@ -42,6 +42,7 @@ struct Event {
 	std::map<std::string, std::string> vars;
 	std::string details;
 	std::string image;
+	std::string recording;  // the id of the recording saved with it (video/saved_recordings.hpp), for the journal
 	Clock::time_point time{};
 };
 
@@ -132,7 +133,7 @@ const std::vector<Provider> &providers();
 const Provider &provider_by_id(std::string_view id);
 
 inline constexpr std::size_t max_channels = 16;
-inline constexpr const char *config_path = "/etc/kvm/notify/config.json";
+inline constexpr const char *config_path = "/etc/nkos/notify/config.json";
 
 // ---- JSON ----
 

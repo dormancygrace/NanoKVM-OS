@@ -1,0 +1,6 @@
+source "$(dirname "$0")/base"
+install -Dm644 "$B/util-linux-2.42.3/libblkid/src/blkid.h" "$R/usr/include/blkid/blkid.h"
+export PKG_CONFIG_LIBDIR="$R/usr/lib/pkgconfig" PKG_CONFIG_SYSROOT_DIR="$R"
+export LD=ld.lld AR=llvm-ar NM=llvm-nm RANLIB=llvm-ranlib OBJDUMP=llvm-objdump STRIP=llvm-strip CC_FOR_BUILD=$B/bb-hostcc
+export BLKID_CFLAGS="-I$R/usr/include/blkid"
+exfat_tools

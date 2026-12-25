@@ -33,13 +33,16 @@ plog       https://github.com/SergiusTheBest/plog.git        94899e0b926ac1b0f47
 # Image codecs: libjpeg-turbo for every JPEG, libspng (on the image's zlib-ng) for PNG.
 libjpeg-turbo https://github.com/libjpeg-turbo/libjpeg-turbo/releases/download/3.2.2/libjpeg-turbo-3.2.2.tar.gz 6d47c2b56790451c118a7a5d6a905c7a0f0ca51ba7adeaf5321f576d95ed385a
 libspng    https://github.com/randy408/libspng/archive/refs/tags/v0.7.4.tar.gz 47ec02be6c0a6323044600a9221b049f63e1953faf816903e7383d4dc4234487
+# Decoders of compressed images (.xz, .zst), linked into the server without their encoders; .gz takes the image's zlib-ng.
+xz         https://github.com/tukaani-project/xz/releases/download/v5.8.5/xz-5.8.5.tar.gz 7393bd41ebac79c9817547f27b599a55db5574978f5902453f5a9e6665fec789
+zstd       https://github.com/facebook/zstd/releases/download/v1.6.0/zstd-1.6.0.tar.gz 2ba599ae2a257976278e7e71e998433a387bfd18aa7b78678229fd5d84f5e9b8
 # Build-time curl headers and link library. The image uses Alpine libcurl with nanokvm-openssl.
 curl       https://curl.se/download/curl-8.24.0.tar.xz        fc2186817a3966cc99567da5d7284bcd5ed0538d654a634f666ebeeeebe4b174
 # Image downloads by BitTorrent (nkos-torrent): Transmission's release archive, with its bundled libraries.
 transmission https://github.com/transmission/transmission/releases/download/4.1.5/transmission-4.1.5.tar.xz 187b86e72850fad36d0cc29ec8a7e7983668c497c674c09247be881efe386105
 # RTSP server: live555 (live.com keeps only the latest archive; VideoLAN's contrib mirror keeps each release).
 live555    https://download.videolan.org/pub/contrib/live555/live.2026.06.24.tar.gz b22182db20fe554be886f74c453f6b900e471de9585a401b0b60228aebc27ef7
-# musl 1.2.6 with Alpine runtime patches through r7 and C906 memory routines in soc/sg2002/musl.
+# musl 1.2.6 with Alpine runtime patches through r7, and memory and string routines in soc/sg2002/musl and soc/ax630c/musl.
 musl       https://musl.libc.org/releases/musl-1.2.6.tar.gz d585fd3b613c66151fc3249e8ed44f77020cb5e6c1e635a616d3f9f82460512a
 openssl https://github.com/openssl/openssl/releases/download/openssl-3.5.10/openssl-3.5.10.tar.gz 809c73022dfbda5dc7c6c6908cb838d59cbbace61c02f4e6b5cbf0b3c456ca03
 json-c     https://github.com/json-c/json-c.git              aa716cd8d663c976b99b0f30f102ee1d8ef63146  .=00e916a56cc3170c16771cc1f97d6eaef92fc578
@@ -65,3 +68,5 @@ alpine https://dl-cdn.alpinelinux.org/alpine/v3.25/releases/riscv64/alpine-minir
 alpine-signer https://dl-cdn.alpinelinux.org/alpine/v3.25/releases/x86_64/alpine-minirootfs-3.25.1-x86_64.tar.gz b1382140c8e6c1b83d2aa7a1e2f1ea96d049110e9e75f79ea64af63ec0fa5a53
 # The NanoKVM Pro root file system (soc/ax630c/build-rootfs.sh).
 alpine-aarch64 https://dl-cdn.alpinelinux.org/alpine/v3.25/releases/aarch64/alpine-minirootfs-3.25.1-aarch64.tar.gz ec3045bc27d4fdb0a6f4405f7f8a71058477832225c03f853f062e949d442964
+# Root file systems of ARMv7 chips.
+alpine-armv7  https://dl-cdn.alpinelinux.org/alpine/v3.25/releases/armv7/alpine-minirootfs-3.25.1-armv7.tar.gz  8613f913a130001b88e2477f6c032da5c170eb7854aff9a5f3e25c6225235469

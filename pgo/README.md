@@ -12,6 +12,9 @@ the same weighting, the same record of how a profile was made, and the same chec
 | `zeroclaw` | LLVM (text) | `firmware/alpine/packages/nanokvm-zeroclaw/zeroclaw.proftext.xz` | `.../nanokvm-zeroclaw/manifest.json` | the ZeroClaw add-on |
 | `zerotier` | LLVM (text) | `firmware/alpine/packages/nanokvm-zerotier/profile/zerotier.proftext.xz` | `manifest.json` next to it | the ZeroTier add-on's agent (zerotier-one) |
 
+The profiles are recorded on an SG2002 and used for it alone. The Pro's programs are built without one until there
+is a Pro to record on: a chip's `addon_tools.py` says so for the add-ons (`pgo`).
+
 `libs` (musl, OpenSSL, zlib-ng) is measured with the same scenarios but has no profile yet (below).
 
 `pgo.py show COMPONENT` lists a component's scenarios, their weights and what each needs.
@@ -110,11 +113,11 @@ gives the encoder and the streams almost nothing to do.
 
 ```bash
 # 1. The instrumented build of the component, for example the server (its output directory: --build below):
-#    the LLVM build's server step with PGO=generate (soc/sg2002/llvm/stage server; output boardbuild/server/out).
-PGO=generate NK_OUT=~/build/pgo-gen ... bash soc/sg2002/llvm/stage server
+#    the server component with PGO=generate (platform/README.md, "Components"; output boardbuild/server/out).
+PGO=generate ... python3 scripts/components.py soc/sg2002/components.toml build --for payloads ~/build/pgo-gen
 # 2. The scenarios. One run directory per build.
 pgo/pgo.py record server --ssh "ssh root@192.168.1.20" --address 192.168.1.20 \
-    --build ~/build/pgo-gen/server/out --run ~/build/pgo-run --usb-host ssh:root@192.168.1.30 \
+    --build ~/build/pgo-gen/boardbuild/server/out --run ~/build/pgo-run --usb-host ssh:root@192.168.1.30 \
     --image-on-device /data/alpine.iso --image-local ~/alpine.iso --https-image https://dl-cdn.alpinelinux.org/... \
     --https-sha256 SHA256_OF_THAT_IMAGE
 # 3. The profile and the manifest, from the run (Clang's counters: the llvm-profdata of the compiler's LLVM).

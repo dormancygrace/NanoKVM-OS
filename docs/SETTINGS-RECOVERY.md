@@ -4,6 +4,34 @@
 preview and apply require the current administrator password. Restore/reset also
 require the matching `nanokvm-base` boot integration; update all OS packages first.
 
+## Where the settings are
+
+Every setting is a file in `/etc/nkos`. A backup is an archive of that directory and
+a reset replaces it, so a new setting needs no entry in either.
+
+- `/etc/nkos/*` are the settings NanoKVM OS reads itself.
+- `/etc/nkos/system/<path>` are copies of the settings that other programs, or
+  releases up to 5.4, read at `/<path>`: the network and names in `/boot`, the video
+  settings, SSH host keys and logins, the time zone, VPN identities, LLDP, SNMP and
+  UPS configuration written here, and which optional services start at boot. Of
+  `/etc/shadow` there is only the hash of root's password. The table is in
+  `server-cpp/src/recovery/store.cpp`.
+- Not settings: `/var/lib/nanokvm/device` (what the device found out about its
+  hardware and updates), `/var/lib/nanokvm` (the journal, print jobs, acme.sh).
+
+`nkos-update settings-boot` brings copies and originals together at every start,
+before the network, and a backup does it first. The one that changed since the last
+time wins; when both did, the original. So editing a file on the card's boot
+partition works as before, and so does changing it in `/etc/nkos/system`.
+
+`/etc/kvm`, the name up to 5.4, is a link to `/etc/nkos`. The first start after the
+update moves the settings; a return to an earlier release finds them through the link
+and in `/boot`. `scripts/check-settings-paths.py` refuses a server path outside the
+directory that is not declared.
+
+Deleting or renaming `/etc/nkos`, for example on a card in a computer, resets the
+settings at the next start, without **Keep users**.
+
 ## Export and restore
 
 Download a `.nkos` archive and keep it off the device. By default the archive is
@@ -24,7 +52,8 @@ administrator password. Over the API an export is unencrypted only with
 
 The archive includes managed NanoKVM settings, web accounts, root’s authorized
 SSH keys and password hash, network profiles, supported add-on configuration,
-certificates and an informational list of APK world roots. It does **not** include
+certificates, LLDP, SNMP and UPS settings and an informational list of APK world
+roots. It does **not** include
 OS files, app binaries, APK databases, ISOs, user-disk contents, the AI agent's chats
 files or browser-local preferences. Nonstandard paths configured outside the
 managed locations and arbitrary third-party APK configuration are excluded.
@@ -43,8 +72,11 @@ Choose one restore mode:
   access credentials. The detected board profile must match. This mode can change
   the address, SSH host keys and login; have physical/local access available.
 
-Restore only to the same or a newer application version within the same major
-series. Review the exact file paths, skipped settings and package inventory
+Restore only to the same or a newer application version. Backups made by 5.4
+and earlier restore too, also those of 4.x: their files go to the present places, and settings those backups could
+not hold stay as they are on the device. They do not say whether Tailscale,
+NetBird or ZeroTier starts at boot: if it is off, for example after a reset, the
+preview lists it as skipped, and you turn it on in Settings. Review the exact file paths, skipped settings and package inventory
 before confirming. Binaries are not restored or installed automatically: install
 missing packages from Software. Sessions are invalidated on restore/reset.
 
@@ -61,7 +93,7 @@ reset clears the filter. Restoring a backup from before Firewall was added
 keeps the current filter, as does portable migration.
 
 To reset the saved filter while the bypass is active, remove
-`/etc/kvm/firewall.json` over SSH or UART. Remove `/boot/firewall.disable`
+`/etc/nkos/firewall.json` over SSH or UART. Remove `/boot/firewall.disable`
 once access is restored. If the saved filter is still present, it will take
 effect again on the next service start or boot. See [Firewall](FIREWALL.md).
 
@@ -70,24 +102,25 @@ effect again on the next service start or boot. See [Firewall](FIREWALL.md).
 In **Settings → System → Security**, open **View keys** and turn off **SSH keys
 only** to restore the regular SSH authentication policy. This requires recent
 administrator authentication. When access to the web interface is unavailable,
-remove `/etc/kvm/ssh-keys-only.conf` from a local NanoKVM OS console. On SG2002,
+remove `/etc/nkos/ssh-keys-only.conf` from a local NanoKVM OS console. On SG2002,
 you can also remove that file from the mounted SD card. On Pro, the file is
-`/nkos/state/etc/kvm/ssh-keys-only.conf` on the stock system partition. Restart
+`/nkos/state/etc/nkos/ssh-keys-only.conf` on the stock system partition. Restart
 the device after removing it.
 
 ## Factory reset settings
 
 Reset returns the managed settings to the installed version’s defaults. It does
 not downgrade the OS, rewrite boot/kernel binaries, erase disks or remove personal
-files. Hardware detection and bootloader/recovery overrides are retained.
+files. Hardware detection and bootloader/recovery overrides are retained. The event
+journal, the AI agent's chats and the print jobs are deleted.
 
 | Choice | Kept | Reset |
 | --- | --- | --- |
-| **Keep users** | Web accounts and passwords, root password, authorized SSH keys, SSH host keys and enabled/disabled SSH state | Other managed OS settings |
+| **Keep users** | Web accounts and passwords, API tokens, root password, authorized SSH keys, SSH host keys and enabled/disabled SSH state | Other managed OS settings |
 | **Keep apps** | **All installed software, including APK packages** and acme.sh | Managed settings of RustDesk, ZeroClaw, acme.sh, VPNs and NanoKVM OS |
 
 The choices are independent and checked initially. **Keep apps never means keep
-app settings.** Custom configurations of unrelated APK software remain: deleting
+app settings.** Scheduled tasks and scripts go; other lines of root's crontab stay. Custom configurations of unrelated APK software remain: deleting
 unknown files under `/etc` could break the system or destroy personal files.
 
 Without Keep users, web access returns to `admin` / `admin` and requires a password
@@ -98,7 +131,9 @@ The acme.sh program files are also removed. Package removal is offline;
 if APK cannot resolve it, the operation reports failure instead of forcing it.
 
 Network settings reset regardless of these choices. Reconnect using Ethernet and
-DHCP; configure Wi-Fi/VPN again. USB composition returns to the current defaults.
+DHCP; configure Wi-Fi/VPN again. mDNS, the USB composition and the time servers
+return to those of a new installation, which is the same on every device
+(`firmware/alpine/first-settings`).
 
 ### Without the web interface: the BOOT button
 
@@ -110,29 +145,26 @@ gives nobody the device's configuration.
 
 ## Applying and recovering an interrupted operation
 
-The preview is bound to the selected options, archive and current settings. If
+The preview is bound to the selected options, the archive and what they change. If
 those change, request a new preview. Applying writes a private bounded journal
 under `/var/lib/nanokvm-recovery`, freezes UI configuration/package changes, and
 reboots. The boot worker runs before board identity, networking, USB and apps.
 APK commit hooks do not restart services while recovery is pending.
 
-A power loss leaves the journal for idempotent replay at the next boot. An ordinary
-file error restores the old managed settings; optional packages already removed
-are **not reinstalled**. The result is shown on the Backup & reset page. The journal
-and its temporary copies of credentials are removed after completion/rollback.
-If rollback itself fails, the application remains stopped rather than using
-partially replaced access settings. Repair storage via the physical console or
-recovery image before retrying; `nkos-update recovery-resume` is an early-boot
-operation and refuses to run while NanoKVM-Server is active.
+The new directory is written completely beside the present one, which then becomes
+`/etc/nkos.old`; the other places follow. A power loss at any point continues at the
+next boot. If the exchange fails, or a restore cannot write one of the other places,
+the settings of before come back everywhere, also after a restart, and the journal
+stays until they are confirmed there; optional packages already removed are **not
+reinstalled**. A reset stands and reports what it could not clean. The result is shown
+on the Backup & reset page.
+`/etc/nkos.old` is deleted a minute after the server started with the new settings;
+until then an emergency system can bring it back. If the way back itself fails, the
+application remains stopped rather than using partially replaced access settings.
+Repair storage via the physical console or recovery image before retrying.
 
 This is a settings-recovery feature, not a complete filesystem snapshot or secure
 erasure of a card. Exported archives and a physical recovery path remain important.
 
-An error in a fully decoded, unstarted plan cancels recovery before any settings
-are changed: a failure status and one private `failed.json` replace the pending
-operation, and normal boot continues. Corrupt or already started journals stay
-pending because their state cannot safely be discarded. Networking still starts
-for remote repair; existing SSH enablement and authentication policies are not
-relaxed. SSH access requires working network settings and credentials. A partial
-rollback is durably marked and subsequent boots retry rollback, not the original
-reset/restore. Inspect the journal via SSH where available; otherwise use UART.
+An error before the exchange cancels the recovery without changing a setting: the
+status says so and normal boot continues. So does a plan queued by another release.

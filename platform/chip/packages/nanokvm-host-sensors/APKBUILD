@@ -1,0 +1,22 @@
+pkgname=nanokvm-host-sensors
+pkgver=${PKGVER:-0.1.0}
+pkgrel=0
+pkgdesc="Agents that send the temperatures, voltages and fan speeds of the managed computer"
+url="https://github.com/dormancygrace/NanoKVM-OS"
+arch="riscv64"
+license="GPL-3.0-only AND MPL-2.0 AND LGPL-2.1-only AND GPL-2.0-or-later"
+# The files of the add-on of the SG2002 (addons/host-sensors), which run on the
+# managed computer. The version is that of the add-on.
+source="$pkgname-$pkgver.tar.gz"
+options="!check !strip !tracedeps"
+
+build() {
+	:
+}
+
+package() {
+	mkdir -p "$pkgdir"
+	cp -a "$srcdir/$pkgname-$pkgver/." "$pkgdir/"
+}
+
+sha256sums=""

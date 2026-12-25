@@ -4,10 +4,11 @@ description="Boot this system again after the next reset"
 # The init of the initramfs removed the boot marker before switching here and
 # the loader forgot the slot: a boot that does not get this far returns to the
 # stock system. Require successful SSH startup unless explicitly disabled.
-# nkos-watchdog takes the watchdog over after this.
+# nanokvm-watchdog takes the watchdog over after this. An update that is being
+# tried stays unconfirmed here; nkos-slots confirms it when it works.
 depend() { need nanokvm-ssh; }
 start() {
     ebegin "Arming the next boot"
-    : > /media/stock/nkos/boot-once && sync && /usr/sbin/nkos-boot-ok > /dev/null
+    : > /media/stock/nkos/boot-once && sync && /usr/sbin/nkos-slots confirm > /dev/null
     eend $?
 }

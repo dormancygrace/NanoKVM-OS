@@ -51,6 +51,23 @@
       "invalidCode": "Neplatný ověřovací kód",
       "clockNotSet": "Hodiny NanoKVM nejsou nastavené, proto nelze ověřit kódy z aplikace. Použijte záložní kód nebo nastavte datum a čas zařízení.",
       "expired": "Přihlášení vypršelo. Přihlaste se znovu."
+    },
+    "external": {
+      "or": "nebo",
+      "signIn": "Přihlásit se přes {{name}}",
+      "directoryDown": "Adresář LDAP neodpovídá. Zkuste to znovu, nebo se přihlaste účtem zařízení.",
+      "off": "Přihlášení přes poskytovatele je vypnuté.",
+      "busy": "Příliš mnoho přihlášení najednou. Zkuste to znovu.",
+      "provider": "Poskytovatel přihlášení neodpověděl správně. Důvod je v protokolu zařízení.",
+      "expired": "Přihlášení trvalo příliš dlouho, nebo začalo v jiném prohlížeči. Zkuste to znovu.",
+      "cancelled": "Přihlášení bylo u poskytovatele zrušeno.",
+      "clock": "Hodiny zařízení jdou špatně, takže odpověď poskytovatele nelze ověřit. Přihlaste se účtem zařízení a nastavte datum a čas.",
+      "name": "Poskytovatel nepředal jméno, které by zde účet mohl mít.",
+      "role": "Váš účet nemá k tomuto zařízení přístup. Obraťte se na správce.",
+      "taken": "Zařízení má jiný účet s vaším jménem. Obraťte se na správce.",
+      "disabled": "Váš účet je na tomto zařízení zakázán.",
+      "person": "U poskytovatele se přihlásil někdo jiný než zde.",
+      "again": "Poskytovatel vás nepožádal o nové přihlášení, takže to není potvrzení. Pro tuto akci použijte účet zařízení."
     }
   },
   "wifi": {
@@ -136,7 +153,24 @@
     "encoderUnsupported": "V tomto režimu není zvolený kodek tímto prohlížečem podporován.",
     "activeEncoderUnsupported": "{{codec}} je využíván jiným prohlížečem, což znamená, že tento prohlížeč nemůže přehrávat ve zvoleném režimu. Zkuste jiný videorežim nebo kompatibilní prohlížeč.",
     "encoderStateFailed": "Nebylo možné načíst nastavení aktivního proudu. Zkuste se znovu připojit.",
-    "mjpegFallback": "MJPEG není k dispozici když je HDMI vstup 3840 × 2160, takže je namísto toho zobrazen proud videa."
+    "mjpegFallback": "MJPEG není k dispozici když je HDMI vstup 3840 × 2160, takže je namísto toho zobrazen proud videa.",
+    "delay": {
+      "title": "Zpoždění po krocích",
+      "on": "Zobrazeno",
+      "off": "Skryto",
+      "capture": "Snímání",
+      "encode": "Kódování",
+      "network": "Síť",
+      "decode": "Dekódování",
+      "display": "Buffer a zobrazení",
+      "total": "Celkem",
+      "totalPartial": "Celkem z naměřeného",
+      "ms": "{{value}} ms",
+      "sent": "odesláno {{value}} sn./s",
+      "shown": "zobrazeno {{value}} sn./s",
+      "rtt": "tam a zpět {{value}}",
+      "loss": "ztráty {{value}} %"
+    }
   },
   "keyboard": {
     "ctrlAltDel": {
@@ -285,6 +319,28 @@
       "failed": "Odeslání posloupnosti kláves se nezdařilo",
       "notController": "Ovládání vstupu má v držení jiná relace",
       "ctrlAltDel": "Pozornost ohledně zabezpečení: Uzamčení obrazovky Windows, restart linuxové konzole"
+    },
+    "codeInput": {
+      "label": "Znaky, které v rozložení nejsou",
+      "off": {
+        "label": "Odmítnout"
+      },
+      "alt": {
+        "label": "Kódy Alt",
+        "hint": "Funguje ve Windows bez nastavení pro znaky kódové stránky rozložení: s ruským rozložením i latinka, se západními i pomlčky, uvozovky a písmena s diakritikou."
+      },
+      "alt-hex": {
+        "label": "Kódy Alt a Unicode",
+        "hint": "Libovolné znaky. Windows musí mít řetězcovou hodnotu EnableHexNumpad = 1 v HKEY_CURRENT_USER\\Control Panel\\Input Method a po nastavení nové přihlášení. Bez ní se objeví jiné znaky a mohou se otevřít nabídky."
+      },
+      "linux": {
+        "label": "Ctrl+Shift+U",
+        "hint": "Funguje, kde počítač používá IBus, a v aplikacích GTK, ne v textové konzoli. Vyžaduje rozložení s latinkou."
+      },
+      "mac": {
+        "label": "Unicode Hex Input",
+        "hint": "Na Macu musí být při vkládání zapnutý vstupní zdroj „Unicode Hex Input“ a zde zvolena angličtina (USA)."
+      }
     }
   },
   "mouse": {
@@ -508,7 +564,16 @@
     "save": "Uložit název",
     "name": "Název zařízení",
     "send": "Odeslat probuzení po síti (WoL)",
-    "remove": "Odebrat z historie"
+    "remove": "Odebrat z historie",
+    "scan": {
+      "start": "Najít počítače v síti",
+      "running": "Hledání…",
+      "found": "Odpověděly v síti {{network}}. Přidejte počítač nyní, abyste jej mohli později probudit: vypnutý neodpovídá.",
+      "none": "V síti {{network}} žádný počítač neodpověděl.",
+      "add": "Přidat {{name}} do seznamu",
+      "listed": "V seznamu",
+      "failed": "Hledání selhalo."
+    }
   },
   "download": {
     "title": "Nástroj pro stahování obrazů",
@@ -637,6 +702,40 @@
         "state": "Stav",
         "noValues": "UPS zatím neodpovídá.",
         "allValues": "Všechny hodnoty"
+      },
+      "vnc": {
+        "description": "Obraz, klávesnice a myš počítače v programu VNC, bez prohlížeče: TigerVNC a další, které se přihlašují přes TLS (VeNCrypt X509Plain) a znají Tight JPEG nebo H.264.",
+        "enable": "Server VNC",
+        "enableHint": "Počítač ovládá každý, kdo má heslo.",
+        "port": "Port",
+        "portHint": "TCP. Programy VNC používají 5900, pokud jim nezadáte jiný port.",
+        "save": "Uložit",
+        "layout": "Rozložení klávesnice počítače",
+        "layoutHint": "Pro programy, které posílají znaky místo kláves. TigerVNC posílá klávesy a na tomto nastavení u něj nezáleží.",
+        "connect": "Připojení",
+        "address": "Adresa",
+        "username": "Uživatelské jméno",
+        "password": "Heslo",
+        "copyAddress": "Kopírovat adresu",
+        "copyUsername": "Kopírovat jméno",
+        "copyPassword": "Kopírovat heslo",
+        "copied": "Zkopírováno",
+        "show": "Zobrazit heslo",
+        "hide": "Skrýt heslo",
+        "connectHint": "S vlastním certifikátem zařízení se program jednou zeptá, zda mu důvěřovat. Je-li v Nastavení > Video zvoleno H.264, dostane program, který ho zná, přímo tento proud; ostatní dostávají obrázky JPEG.",
+        "newPassword": "Nové heslo",
+        "newPasswordConfirm": "Všichni připojení přes VNC budou odpojeni.",
+        "viewers": "Připojené programy",
+        "noViewers": "Nikdo není připojen.",
+        "controls": "Ovládá",
+        "watches": "Sleduje",
+        "noPicture": "Bez obrazu",
+        "controlHint": "Program VNC dostane klávesnici a myš, dokud počítač neovládá žádná stránka tohoto rozhraní. Tlačítko ovládání na vzdálené obrazovce je vezme zpět.",
+        "problem": {
+          "encryption": "{{address}} odešel bez přihlášení: jeho program nezná šifrované přihlášení (VeNCrypt X509Plain). Použijte jiný program, například TigerVNC.",
+          "encoding": "{{address}} byl odpojen: jeho program nepřijímá obrázky Tight JPEG ani H.264, nebo ne v plných barvách. Patří k nim Sdílení obrazovky v macOS.",
+          "resize": "{{address}} byl odpojen: obraz změnil velikost a program to neumí. Může se připojit znovu."
+        }
       }
     },
     "shutdown": {
@@ -990,7 +1089,17 @@
         "description": "Zabránit přechodu vzdáleného hostitele do režimu spánku",
         "disable": "Zakázat",
         "absolute": "Absolutní režim",
-        "relative": "Relativní režim"
+        "relative": "Relativní režim",
+        "interval": "Pohnout myší po",
+        "intervalDescription": "Doba bez vstupu přes NanoKVM. Dokud pracujete v konzoli, myš se sama nepohne.",
+        "seconds": "{{count}} s",
+        "minutes": "{{count}} min",
+        "limited": "Jen ve stanovenou dobu",
+        "limitedDescription": "Mimo tuto dobu může počítač usnout. Platí čas hodin NanoKVM.",
+        "days": "Dny",
+        "from": "Od",
+        "to": "Do",
+        "nextDay": "Období končí následující den."
       },
       "mdns": {
         "description": "Povolit službu mDNS objevování",
@@ -1594,7 +1703,8 @@
         "totpOn": "2FA",
         "resetTotp": "Resetovat 2FA",
         "resetTotpConfirm": "Vypnout tomuto uživateli dvoufázové ověření? Bude se přihlašovat jen heslem, dokud ho znovu nenastaví.",
-        "totpReset": "Dvoufázové ověření vypnuto"
+        "totpReset": "Dvoufázové ověření vypnuto",
+        "deleteExternalConfirm": "Smazat účet a ukončit jeho relace? Při dalším přihlášení této osoby vznikne znovu. Chcete-li jí přístup zakázat, účet vypněte."
       },
       "roles": {
         "admin": "Správce",
@@ -1628,6 +1738,48 @@
         "codesSaved": "Mám je uložené",
         "turnOffHint": "Zadejte heslo a kód z aplikace nebo záložní kód.",
         "newCodesHint": "Současné záložní kódy přestanou platit. Zadejte heslo a kód z aplikace nebo záložní kód."
+      },
+      "signIns": {
+        "title": "Aktivní přihlášení",
+        "description": "Prohlížeče a programy přihlášené do webového rozhraní.",
+        "current": "Tento prohlížeč",
+        "inUse": "právě používáno",
+        "lastUse": "naposledy použito {{time}}",
+        "since": "přihlášeno {{time}}",
+        "unknownClient": "Neznámý program",
+        "end": "Odhlásit",
+        "endConfirm": "Ukončit toto přihlášení? Jeho video a připojení se ihned zavřou.",
+        "endOthers": "Odhlásit ostatní",
+        "endOthersConfirm": "Ukončit všechna vaše ostatní přihlášení, i ta, která zde nejsou uvedena?",
+        "failed": "Přihlášení se nepodařilo ukončit."
+      },
+      "apiTokens": {
+        "title": "Tokeny API",
+        "description": "Pro programy, které používají API bez hesla, například monitorovací panel.",
+        "openapi": "Popis API (OpenAPI)",
+        "create": "Vytvořit token",
+        "name": "Název",
+        "namePlaceholder": "Kde se token používá",
+        "nameRequired": "Zadejte název",
+        "lifetime": "Platnost",
+        "days": "{{days}} dní",
+        "noExpiry": "bez omezení",
+        "expires": "do {{date}}",
+        "expired": "vypršel {{date}}",
+        "unused": "zatím nepoužit",
+        "used": "naposledy použit {{date}} z {{address}}",
+        "deleteConfirm": "Smazat token? Programy, které jej používají, ihned ztratí přístup.",
+        "createdTitle": "Token je připraven",
+        "once": "Zkopírujte token nyní: znovu se nezobrazí.",
+        "saved": "Hotovo",
+        "createFailed": "Token se nepodařilo vytvořit",
+        "deleteFailed": "Token se nepodařilo smazat",
+        "copyFailed": "Token se nepodařilo zkopírovat: označte a zkopírujte jej ručně"
+      },
+      "origin": {
+        "label": "Přihlášení přes",
+        "ldapHint": "Heslo a role jsou z adresáře LDAP.",
+        "oidcHint": "Heslo, druhý faktor a role jsou od poskytovatele."
       }
     },
     "security": {
@@ -1718,9 +1870,7 @@
         "refresh": "Znovu načíst",
         "boot": "Zavedení systému zařízení",
         "boots": {
-          "previous": "Předchozí zavedení systému",
-          "current": "Stávající zavedení systému",
-          "older": "Před dvěma zavedeními systému"
+          "current": "Stávající zavedení systému"
         },
         "loading": "Načítání záznamů událostí…",
         "source": "Zdroj záznamu událostí",
@@ -1733,11 +1883,26 @@
         "empty": "Žádné položky záznamu událostí k zobrazení.",
         "truncated": "Dřívější nebo přespříliš velké položky byly vynechány.",
         "privacy": "Položky, ve kterých byly rozpoznány přihlašovací údaje, jsou skryty. Záznamy událostí ale stále ještě mohou obsahovat podrobnosti o zařízení a síti.",
-        "description": "Až 1 MiB pro každý zdroj. Ukládány jsou archivy ze dvou posledních zavedení zařízení (jednou za minutu) a při normálním vypínání serveru.",
         "unavailable": "Zdroj tohoto záznamu událostí není pro zvolené zavedení systému k dispozici.",
-        "archiveUnavailable": "Trvalé archivy záznamu událostí nejsou k dispozici. I tak je ale možné si prohlížet stávající záznam.",
-        "noHistory": "Dřívější zavádění budou k dispozici po příštím restartu zařízení.",
-        "collected": "Načteno v {{time}} · Počet řádků: {{count}}"
+        "collected": "Načteno v {{time}} · Počet řádků: {{count}}",
+        "about": "Záznamy událostí tohoto zavedení systému se uchovávají v paměti, celkem nejvýše 2 MiB. Restart zařízení je vymaže.",
+        "notSaved": "Záznamy událostí se nepodařilo uložit na úložiště. Stávající záznamy si i tak je možné prohlížet.",
+        "savedBoots": {
+          "previous": "Poslední uložené zavedení systému",
+          "older": "Uložené zavedení systému před ním"
+        },
+        "saving": {
+          "title": "Ukládat záznamy událostí na úložiště",
+          "hint": "Ve výchozím stavu vypnuto, aby se šetřilo úložiště. Po zapnutí se uchovávají záznamy ze tří posledních zavedení systému a ukládají se i při normálním vypnutí.",
+          "when": "Kdy ukládat",
+          "whenHint": "Zapisují se pouze nové řádky, a to i dříve, pokud by se už nevešly do paměti. Při výpadku napájení se dosud neuložené řádky ztratí.",
+          "by": {
+            "minutes": "V intervalu",
+            "size": "Podle množství nových řádků"
+          },
+          "minutes": "min",
+          "error": "Toto nastavení se nepodařilo načíst nebo změnit."
+        }
       },
       "general": "Obecné",
       "title": "Systém",
@@ -2027,6 +2192,10 @@
         "webcam": {
           "title": "Webkamera",
           "description": "Připojený počítač uvidí kameru a mikrofon tohoto prohlížeče jako USB kameru (MJPEG nebo H.264, až 1920x1080) a mikrofon (48 kHz, mono)"
+        },
+        "agent": {
+          "title": "NanoKVM OS Agent",
+          "description": "Připojení pro NanoKVM OS Agent, program v počítači, který sdílí schránku, přijímá soubory, otevírá terminál a posílá senzory"
         }
       },
       "internet": {
@@ -2361,7 +2530,29 @@
         "installing": "Instalace aktualizací…",
         "available": "Jsou k dispozici aktualizace"
       },
-      "advanced": "Pokročilé"
+      "advanced": "Pokročilé",
+      "trial": {
+        "title": "Aktualizace je nainstalována na zkoušku",
+        "applying": "Instalace aktualizace…",
+        "waiting": "Zkontrolujte, že vše funguje, a aktualizaci ponechte. Jinak se zařízení za {{time}} restartuje a vrátí se k předchozí verzi. Aktualizaci zruší i každý dřívější restart.",
+        "keeping": "Aktualizace se ponechává. Nevypínejte zařízení…",
+        "undoing": "Aktualizace se vrací zpět. Zařízení se restartuje…",
+        "keep": "Ponechat aktualizaci",
+        "undo": "Vrátit zpět",
+        "undoConfirm": "Restartovat zařízení a vrátit předchozí verzi?",
+        "settingsUndone": "Vrátí se i nastavení změněná po aktualizaci.",
+        "settingsStay": "Nastavení změněná po aktualizaci zůstanou.",
+        "undone": "Poslední aktualizace byla vrácena zpět",
+        "undoneDescription": "Stane se to na vyžádání, nebo když se nezdaří, nikdo ji včas neponechá nebo se zařízení předtím restartuje. Běží verze z doby před aktualizací.",
+        "bootFilesFailed": "Aktualizace je nainstalována, ale její jádro nebo zavaděč se nepodařilo zapsat do spouštěcího oddílu. Zařízení to zkusí znovu při příštím spuštění.",
+        "before": "Po instalaci aktualizaci do 15 minut ponechte. Jinak se zařízení restartuje a vrátí se k současné verzi.",
+        "space": "Tuto aktualizaci nepůjde vrátit zpět: je k tomu potřeba alespoň 30 % volného místa v systémovém oddílu.",
+        "watchdog": "Tuto aktualizaci nepůjde vrátit zpět: hardwarový watchdog není dostupný.",
+        "setting": "Instalovat aktualizace na zkoušku",
+        "settingDescription": "Nainstalovanou aktualizaci je potřeba do 15 minut ponechat. Jinak se zařízení restartuje a vrátí se k předchozí verzi, i když se po aktualizaci stalo nedostupným.",
+        "kernelFailed": "Jádro {{version}} nefungovalo",
+        "kernelFailedDescription": "Zařízení běží na předchozím jádře: nové se nespustilo nebo na něm nenaběhlo webové rozhraní či síť. Příští aktualizace jádra se vyzkouší znovu."
+      }
     },
     "extensions": {
       "title": "Rozšíření"
@@ -2834,7 +3025,7 @@
       "watchdog": "Hlídač",
       "watchdogAction": "Když počítač zamrzne",
       "watchdogHint": "Hlídač zasáhne, když agent tak dlouho mlčí a počítač už v síti USB neodpovídá. Začne hlídat s první zprávou agenta a přestane, když je počítač vypnut, uspán, restartován nebo znovu připojen, až do další zprávy. Zastavení agenta jej nespustí: počítač stále odpovídá.",
-      "watchdogNetworkOnly": "Hlídač potřebuje režim sítě USB: přes USB serial se NanoKVM nemůže počítače zeptat, zda žije.",
+      "watchdogNetworkOnly": "Hlídač potřebuje režim sítě USB: jen přes síť se NanoKVM může počítače zeptat, zda žije.",
       "watchdogMinutes": "min ticha",
       "watchdogArmed": "Hlídá",
       "watchdogWaiting": "Čeká na zprávu agenta",
@@ -2845,8 +3036,7 @@
         "cycle": "Vypnout a zapnout"
       },
       "title": "Senzory počítače",
-      "about": "Agent nanokvm-sensors v počítači posílá do NanoKVM údaje o počítači (model, firmware, procesor, adresy) a jeho hodnoty: teploty, napětí, otáčky ventilátorů, zátěž, paměť, disky a síť. Zobrazuje je Přehled.",
-      "download": "Stáhnout místo toho",
+      "about": "Co je to za počítač (model, firmware, procesor, adresy) a jeho údaje: teploty, napětí, otáčky ventilátorů, zatížení, paměť, disky a síť. Zobrazuje je přehled.",
       "waiting": "Čeká se na agenta: zatím žádné hlášení.",
       "serialUnavailable": "USB sériový port není součástí USB kompozice.",
       "serialBusy": "Sériový port používá jiná relace.",
@@ -2856,26 +3046,21 @@
       "stale": "Žádná čerstvá data",
       "limited": "Agent běží bez práv správce nebo bez ovladače PawnIO: senzory procesoru a desky mohou chybět.",
       "saveFailed": "Nastavení se nepodařilo uložit.",
-      "connection": "Připojení",
       "modeLabel": "Jak hodnoty přicházejí",
-      "agent": "Agent",
-      "agentHint": "V počítači otevřete pomocný disk NANOKVM, který je vidět vedle virtuální jednotky. Windows: poklepejte na NanoKVM-Sensors-Setup-Windows.exe. Linux: jako root spusťte sh NanoKVM-Sensors-Setup-Linux.sh. Instalace nainstaluje agenta, aktualizuje staršího nebo jej odebere. Ve Windows nabídne instalaci ovladače PawnIO, který potřebují senzory procesoru a desky.",
       "readings": "Hodnoty",
       "offHint": "Zvolte, jak hodnoty přicházejí, a uvidíte je zde.",
       "mode": {
         "off": "Vypnuto",
         "serial": "USB sériový port",
-        "network": "USB síť"
+        "network": "USB síť",
+        "agent": "NanoKVM OS Agent"
       },
       "choose": "Vybrat hodnoty",
       "save": "Uložit",
       "cancel": "Zrušit",
       "noneShown": "Není vybrána žádná hodnota k zobrazení.",
-      "diskAttached": "Počítač má pomocný disk",
-      "diskStale": "Agent se na pomocném disku objeví po opětovném připojení USB zařízení",
-      "diskMissing": "Pomocný disk chybí: je potřeba virtuální disk v USB kompozici a opětovné připojení USB zařízení",
       "agentVersion": "agent {{version}}",
-      "agentUpdate": "NanoKVM OS obsahuje agenta verze {{version}}. Pro aktualizaci znovu spusťte instalaci senzorů z pomocného disku v počítači.",
+      "agentUpdate": "NanoKVM OS přináší agenta {{version}}: pro aktualizaci spusťte v počítači instalátor z disku NANOKVM znovu.",
       "serialConsole": "Počítač má na tomto portu přihlašovací konzoli (nastavuje ji pomocník sériové konzole), takže jej senzory nemohou používat. Zvolte USB síť.",
       "star": "Zobrazit {{name}} v Přehledu",
       "starred": "V Přehledu",
@@ -2898,7 +3083,66 @@
       "open": "Otevřít"
     },
     "kvmSwitch": {
-      "inputNote": "Za přepínačem jej obvykle přenáší CH9329. Nastavuje se na stránce Klávesnice a myš."
+      "inputNote": "Za přepínačem jej obvykle přenáší CH9329. Nastavuje se na stránce Klávesnice a myš.",
+      "kind": "Přepínač",
+      "kindName": {
+        "xh-hk4401": "XH-HK4401 (sériový port)",
+        "tesmart": "TESmart (po síti)",
+        "hotkey": "Přepíná se klávesami",
+        "button": "Přepíná se tlačítkem"
+      },
+      "kindDescription": {
+        "xh-hk4401": "Příkazy i hlášení jdou po sériovém portu",
+        "tesmart": "Model se síťovým portem; kanál se nastavuje a zjišťuje po síti",
+        "hotkey": "Jakýkoli přepínač, který poslouchá klávesy na svém portu klávesnice, například dvakrát Scroll Lock a číslici",
+        "button": "Výstupy ATX desky stisknou tlačítko přepínače"
+      },
+      "address": "Adresa přepínače",
+      "addressDescription": "Adresa IPv4 a port TCP; z výroby 192.168.1.10 a 5000",
+      "addressPort": "Port TCP",
+      "keyHold": "Držet každou klávesu",
+      "keyPause": "Pauza mezi klávesami",
+      "buttonPress": "Držet tlačítko",
+      "buttonPause": "Pauza mezi dvěma stisky",
+      "trusted": "Neptat se, který počítač je na obrazovce",
+      "trustedDescription": "Tento přepínač neumí oznámit, že příkaz provedl, proto vstup po každém přepnutí čeká na vaši odpověď. Bez otázky půjde vstup nesprávnému počítači, pokud přepínač nezareagoval.",
+      "connectedNow": "Nyní připojen",
+      "connectedNowDescription": "Vyberte počítač, který je na obrazovce, pokud bylo použito tlačítko na samotném přepínači",
+      "notKnown": "Není známo",
+      "keys": {
+        "title": "Klávesy kanálu",
+        "press": "Tiskněte klávesy…",
+        "none": "Nenastaveno",
+        "record": "Nahrát",
+        "stop": "Hotovo",
+        "clear": "Vymazat klávesy",
+        "preset": "Vyplnit pro všechny kanály",
+        "presetDescription": "Běžné kombinace, zobrazené pro kanál 1; která je správná, uvádí návod k přepínači",
+        "presetChoose": "Vyberte kombinaci",
+        "missing": "Nenastaveno pro kanály: {{channels}}",
+        "set": "Nastaveno pro všechny zapnuté kanály",
+        "open": "Kanály",
+        "wiring": "USB zařízení NanoKVM musí být v portu klávesnice přepínače. Mnoho přepínačů tam přijímá jen prostou klávesnici: pokud klávesy nepůsobí, zvolte složení USB „Pouze klávesnice a myš“."
+      },
+      "button": {
+        "mode": "Tlačítka",
+        "next": "Jedno tlačítko, další kanál",
+        "each": "Tlačítko pro každý kanál",
+        "nextDescription": "Tlačítko se stiskne tolikrát, kolikrát je třeba; k tomu musí být známo, který počítač je připojen",
+        "eachDescription": "Výstupy jsou dva, tlačítko proto mohou mít dva kanály",
+        "output": "Výstup",
+        "outputDescription": "Kontakty konektoru ATX desky připojené ke kontaktům tlačítka",
+        "outputs": {
+          "power": "Tlačítko napájení ATX",
+          "reset": "Tlačítko resetu ATX",
+          "none": "Žádný"
+        },
+        "noOutputs": "Tato deska nemá výstupy ATX.",
+        "outputsBusy": "Výstupy ATX nyní tisknou tlačítka napájení počítače. Nejprve je vypněte v části Počítač > Napájení."
+      },
+      "links": {
+        "ready": "Připraven; tento přepínač svůj kanál nehlásí"
+      }
     },
     "hostPower": {
       "title": "Napájení",
@@ -2911,6 +3155,126 @@
       "usbOn": "Zapnuto",
       "usbOff": "Vypnuto",
       "usbOpen": "Režim USB"
+    },
+    "computerAgent": {
+      "title": "NanoKVM OS Agent",
+      "about": "NanoKVM OS Agent je malý program v počítači. Sdílí schránku s touto stránkou, přijímá soubory, otevírá terminál a posílá údaje ze senzorů počítače. Vše jde přes kabel USB: počítač nepotřebuje síť.",
+      "usbOff": "Připojení USB pro agenta je vypnuté",
+      "usbOffHint": "Zapněte „NanoKVM OS Agent“ v režimu USB. Senzory fungují i bez něj, přes sériový port USB nebo síť USB.",
+      "usbOpen": "Otevřít režim USB",
+      "connection": "Připojení",
+      "connected": "Připojeno",
+      "waiting": "Čeká se na agenta",
+      "waitingHint": "Nainstalujte agenta do počítače, viz níže. Po restartu NanoKVM se vrátí asi za půl minuty.",
+      "approval": "Čeká se na schválení v počítači",
+      "approvalHint": "Agent se na obrazovce počítače ptá, zda tomuto NanoKVM důvěřovat. Porovnejte otisk níže s tím, který ukazuje, a potvrďte. Stačí jednou.",
+      "version": "verze {{version}}",
+      "fingerprint": "Otisk tohoto NanoKVM",
+      "program": "Instalace do počítače",
+      "programHint": "Instalátor je na disku NANOKVM, který počítač vidí vedle virtuální jednotky. Agenta nainstaluje, starší aktualizuje nebo odebere.",
+      "download": "Stáhnout soubor",
+      "allowed": "Co smí tato stránka používat",
+      "clipboard": {
+        "title": "Schránka",
+        "description": "Text do 16 MB a soubory, oběma směry. Schránka počítače se čte, jen když kopírujete ve vzdálené konzoli."
+      },
+      "files": {
+        "title": "Soubory do počítače",
+        "description": "Soubory vybrané zde nebo přetažené na vzdálenou obrazovku skončí ve složce stažených souborů počítače."
+      },
+      "terminal": {
+        "title": "Terminál počítače",
+        "description": "Pro správce, po zadání hesla. Funguje s právy přihlášeného uživatele, i když je obrazovka počítače zamčená, proto je vypnutý, dokud ho nezapnete."
+      },
+      "diskAttached": "Počítač má disk NANOKVM",
+      "diskStale": "Instalátor se na disku NANOKVM objeví po opětovném připojení zařízení USB",
+      "diskMissing": "Počítač nemá disk NANOKVM. Znovu připojte USB; virtuální disk musí být v režimu USB zapnutý.",
+      "update": "Tento NanoKVM přináší NanoKVM OS Agent {{version}}: pro aktualizaci spusťte instalátor z disku NANOKVM znovu.",
+      "otherProgram": "V počítači odpovídá jiný program, ne NanoKVM OS Agent. Senzory neposílá.",
+      "sensorsUsbOff": "Připojení USB pro agenta je vypnuté: zapněte ho v režimu USB, nebo zvolte jiný způsob.",
+      "sensorsWaiting": "Čeká se na připojení NanoKVM OS Agent. Připojí se, když je v počítači přihlášen uživatel.",
+      "reconnect": "Znovu připojit USB",
+      "reconnectConfirm": "Klávesnice, myš, síť USB a připojené obrazy se na okamžik odpojí od počítače.",
+      "windowsHint": "Poklepejte na NanoKVM-OS-Agent-Setup-Windows.exe. Nabídne ovladač PawnIO, který potřebují senzory procesoru a desky.",
+      "linuxHint": "V terminálu spusťte sh NanoKVM-OS-Agent-Setup-Linux.sh jako uživatel plochy. Umí nainstalovat i samotné senzory, pro počítač bez plochy, a přihlašovací konzoli na sériovém portu USB.",
+      "macosHint": "Poklepejte na NanoKVM-OS-Agent-Setup-macOS.command a zvolte v terminálu, co udělat. Pokud macOS stažený soubor neotevře, spusťte ho v Terminálu pomocí sh. Teploty a otáčky ventilátorů na Macu nejsou.",
+      "removal": {
+        "button": "Odebrat agenta",
+        "confirm": "Odebrat agenta z počítače?",
+        "text": "Schránka, soubory, terminál a senzory přes něj přestanou fungovat. Obraz, klávesnice a myš zůstanou. Instalátor ho kdykoli nainstaluje znovu.",
+        "windowsText": "Na obrazovce počítače se objeví okno s potvrzením a Windows si vyžádá práva správce. Schránka, soubory, terminál a senzory přestanou fungovat všem uživatelům počítače. Obraz, klávesnice a myš zůstanou.",
+        "asked": "Potvrďte odebrání na obrazovce počítače.",
+        "started": "Odebírání…",
+        "declined": "Odebrání bylo na počítači zrušeno.",
+        "failed": "Agenta se nepodařilo odebrat. Použijte jeho instalátor na počítači.",
+        "unconfirmed": "Odpojen během odebírání",
+        "unconfirmedHint": "Po zahájení odebírání se agent zastavil nebo ztratil spojení. Zda v počítači zůstal, ukáže jeho instalátor. Pokud ano, připojí se znovu sám, po restartu NanoKVM asi za půl minuty."
+      }
+    },
+    "externalSignIn": {
+      "description": "Lidé se přihlašují účtem, který už mají jinde. Účty zařízení fungují dál a ověřují se jako první: s nimi se přihlásíte, i když adresář nebo poskytovatel neodpovídá.",
+      "ldapHint": "Heslo z přihlašovací stránky se ověřuje v adresáři: OpenLDAP, Active Directory, FreeIPA a další.",
+      "ldapEnable": "Přihlášení přes LDAP",
+      "server": "Server",
+      "port": "Port",
+      "security": "Šifrování",
+      "securityNone": "LDAP bez šifrování",
+      "securityNoneHint": "Hesla jdou sítí čitelně. Použijte jen tam, kde nikdo jiný nemůže poslouchat.",
+      "baseDn": "Kde hledat lidi (base DN)",
+      "bindDn": "Účet pro hledání (bind DN)",
+      "bindDnHint": "Obsahuje-li {username}, například {username}@corp.example.com, hledá se jménem a heslem samotné osoby a zvláštní účet není potřeba. Prázdné: anonymní hledání.",
+      "bindPassword": "Jeho heslo",
+      "kept": "Uloženo; nové heslo ho nahradí",
+      "userFilter": "Filtr pro osobu",
+      "userFilterHint": "{username} je jméno z přihlašovací stránky. Filtr musí najít právě jednu osobu.",
+      "more": "Další nastavení",
+      "groupAttribute": "Atribut se skupinami osoby",
+      "groupAttributeHint": "Ve většině adresářů memberOf.",
+      "groupFilter": "Filtr pro skupiny",
+      "groupFilterHint": "Pro adresář bez takového atributu nebo pro vnořené skupiny. {dn} je záznam osoby, {username} její jméno.",
+      "groupBase": "Kde hledat skupiny",
+      "ca": "Důvěryhodný certifikát",
+      "caHint": "PEM vaší vlastní certifikační autority nebo serveru. Prázdné: veřejné autority.",
+      "skipVerify": "Neověřovat certifikát (kdokoli po cestě by mohl číst hesla)",
+      "ldapRolesHint": "Které skupiny dávají jakou roli; platí nejvyšší. Stačí název skupiny; vyskytuje-li se dvakrát, zadejte celé DN. Role se načítá znovu při každém přihlášení.",
+      "oidcRolesHint": "Které skupiny dávají jakou roli; platí nejvyšší. Pište je tak, jak je posílá poskytovatel. Role se načítá znovu při každém přihlášení.",
+      "groupsPlaceholder": "Skupiny, po každé Enter",
+      "otherwise": "Všichni ostatní",
+      "noAccess": "Bez přístupu",
+      "rolesMissing": "Nikdo by se nepřihlásil: zadejte aspoň jednu skupinu, nebo dejte roli všem ostatním.",
+      "testHint": "Před uložením vyzkoušejte nastavení výše s něčím jménem a heslem. Nic se neukládá.",
+      "check": "Ověřit",
+      "testGroups": "Skupiny:",
+      "testNoGroups": "Adresář nepředal žádné skupiny.",
+      "test": {
+        "ok": "Tato osoba se může přihlásit. Role: {{role}}",
+        "noRole": "Heslo je správné, ale žádná skupina nedává roli: přihlásit se nelze.",
+        "wrong": "Chybné jméno nebo heslo.",
+        "failed": "S tímto nastavením adresář nefunguje."
+      },
+      "save": "Uložit",
+      "saved": "Uloženo",
+      "oidcHint": "Přihlašovací stránka dostane tlačítko, které vede k poskytovateli: Keycloak, Authentik, Authelia, Microsoft Entra ID, Google a další.",
+      "oidcEnable": "Přihlášení přes poskytovatele",
+      "redirectUri": "Adresa pro návrat",
+      "redirectUriHint": "Zaregistrujte ji u poskytovatele. Platí pro adresu, na které je tato stránka otevřená: lidé musí zařízení otevírat na stejné.",
+      "copy": "Kopírovat",
+      "copied": "Zkopírováno",
+      "issuer": "Adresa poskytovatele (issuer)",
+      "issuerHint": "Bez /.well-known/openid-configuration.",
+      "clientId": "ID klienta",
+      "clientSecret": "Tajný klíč klienta",
+      "clientSecretHint": "U veřejného klienta prázdné.",
+      "name": "Název na tlačítku",
+      "nameHint": "„Přihlásit se přes …“",
+      "scopes": "Rozsahy (scopes)",
+      "scopesHint": "Authelia a Dex posílají skupiny jen s rozsahem groups.",
+      "usernameClaim": "Údaj se jménem (claim)",
+      "groupsClaim": "Údaj se skupinami (claim)",
+      "groupsClaimHint": "Lze zadat cestu: realm_access.roles jsou role realmu v Keycloaku.",
+      "checkProvider": "Ověřit poskytovatele",
+      "providerFound": "Poskytovatel odpovídá. Zda jsou ID a tajný klíč klienta správné, ukáže první přihlášení.",
+      "providerNotFound": "S tímto nastavením poskytovatel nefunguje."
     }
   },
   "picoclaw": {
@@ -3380,7 +3744,8 @@
       "places": "Pozice",
       "placesHint": "Klepnutím na pozici můžete blok upravit nebo přidat. V náhledu můžete bloky přesouvat tažením.",
       "refreshStill": "Obnovit snímek"
-    }
+    },
+    "codecAsVideoHint": "Tento prohlížeč přehrává H.265 přes Direct jako běžné video, což přidává malé zpoždění. H.264, nebo H.265 přes WebRTC, pokud ho prohlížeč umí, reaguje rychleji."
   },
   "overview": {
     "title": "Přehled",
@@ -3442,7 +3807,8 @@
       "stopped": "Zastaveno",
       "notInstall": "Nenainstalováno",
       "auth": "Je vyžadováno ověření se",
-      "notLogin": "Nepřihlášeni"
+      "notLogin": "Nepřihlášeni",
+      "reconnecting": "Opětovné navazování spojení"
     },
     "capture": "Zachytávání",
     "connected": "Připojeno",
@@ -3465,6 +3831,12 @@
       "online": "Napájení ze sítě",
       "onBattery": "Napájení z baterie",
       "lowBattery": "Slabá baterie",
+      "outputOff": "Výstup vypnutý",
+      "bypass": "Režim bypass",
+      "overload": "Přetížení",
+      "replaceBattery": "Vyměňte baterii",
+      "shutdown": "Vypíná se",
+      "alarm": "Alarm",
       "charge": "Nabití",
       "runtime": "Doba provozu",
       "minutes": "{{count}} min",
@@ -3763,7 +4135,15 @@
     "password": "Heslo",
     "code": "Kód z ověřovací aplikace nebo záložní kód",
     "confirm": "Potvrdit",
-    "failed": "Heslo se nepodařilo ověřit."
+    "failed": "Heslo se nepodařilo ověřit.",
+    "computer": "Terminál pracuje s právy uživatele přihlášeného k počítači. Pokračujte potvrzením hesla k NanoKVM; několik minut se znovu nepožaduje.",
+    "providerComputer": "Terminál pracuje s právy uživatele přihlášeného k počítači. Chcete-li pokračovat, přihlaste se u svého poskytovatele ještě jednou; několik minut se znovu neptá.",
+    "providerDescription": "Tato akce běží na NanoKVM jako root. Chcete-li pokračovat, přihlaste se u svého poskytovatele ještě jednou; několik minut se znovu neptá.",
+    "provider": "Přihlásit se u poskytovatele",
+    "providerWaiting": "Čekám na druhé okno…",
+    "confirmed": "Potvrzeno. Toto okno můžete zavřít.",
+    "close": "Zavřít",
+    "providerTitle": "Potvrďte, že jste to vy"
   },
   "media": {
     "title": "Virtuální média",
@@ -3773,5 +4153,78 @@
     "offHint": "Jakmile v nastavení USB zapnete virtuální disk, počítač uvidí jednotky z tohoto zařízení.",
     "setup": "Nastavení USB",
     "notSetUp": "nenastaveno"
+  },
+  "computer": {
+    "title": "Schránka a soubory",
+    "toComputer": "Moje schránka do počítače",
+    "fromComputer": "Schránka počítače sem",
+    "sendFiles": "Poslat soubory do počítače",
+    "terminal": "Terminál počítače",
+    "dropHint": "Soubory lze také přetáhnout na obrazovku počítače.",
+    "dropHere": "Pusťte pro odeslání do počítače",
+    "copiedThere": "Vaše schránka je v počítači",
+    "copiedHere": "Schránka počítače je zkopírována",
+    "ownClipboardEmpty": "Ve vaší schránce není žádný text.",
+    "truncated": "Text byl delší než {{limit}}: zkopíroval se jen začátek.",
+    "copy": "Kopírovat",
+    "close": "Zavřít",
+    "pasteTips": "Text projde schránkou počítače a nahradí její obsah. Jakýkoli jazyk a symboly, až {{limit}}.",
+    "pasteTyping": "Napsat klávesnicí",
+    "pasteFailed": "Počítač text nepřijal. Napište ho klávesnicí.",
+    "terminalBusy": "Je otevřeno příliš mnoho terminálů počítače. Jeden zavřete a stiskněte Enter.",
+    "terminalUnavailable": "Program v počítači není připojen, nebo je terminál v nastavení vypnutý. Stisknutím Enter to zkusíte znovu.",
+    "terminalFailed": "Počítač nemohl otevřít terminál. Stisknutím Enter to zkusíte znovu.",
+    "clipboardErrors": {
+      "empty": "Ve schránce počítače není nic, co by šlo zkopírovat.",
+      "denied": "Počítač odmítl přístup ke schránce.",
+      "failed": "Schránku se nepodařilo zkopírovat.",
+      "unavailable": "Program v počítači není připojen.",
+      "toolong": "Text je delší než {{limit}}.",
+      "busy": "Ještě probíhá jiný přenos. Zkuste to, až skončí."
+    },
+    "transfer": {
+      "sending": "Odesílání souborů: {{done}} z {{count}}",
+      "sent": "Soubory jsou v počítači",
+      "failed": "Neodeslaly se všechny soubory",
+      "cancelled": "Odesílání zrušeno",
+      "cancel": "Zrušit",
+      "noFolders": "Složky se neposílají. Zabalte je do archivu.",
+      "tooMany": "Nejvýše {{count}} souborů najednou.",
+      "errors": {
+        "unavailable": "Program v počítači není připojen.",
+        "invalid": "Počítač nepřijme soubor s takovým názvem.",
+        "lost": "Spojení se ztratilo. Pošlete soubory znovu.",
+        "unreadable": "Soubor se v tomto prohlížeči nepodařilo přečíst.",
+        "space": "Na disku počítače není dost místa.",
+        "clipboard": "Počítač to nedokázal vložit do schránky."
+      },
+      "sendingText": "Odesílání textu",
+      "placed": "Ve schránce počítače",
+      "kept": "Neodesláno: v počítači se kopírovalo později",
+      "waiting": "Spojení se ztratilo. Přenos bude pokračovat, až se obnoví."
+    },
+    "limitShort": "64 KB",
+    "limitLong": "16 MB",
+    "pressPaste": "Hotovo. Vložte stisknutím {{keys}}.",
+    "keys": {
+      "shared": "{{copy}} a {{paste}} se společnou schránkou",
+      "sharedHint": "Co zkopírujete zde, lze vložit v počítači, a naopak. Také soubory.",
+      "converted": "Stisknout {{to}} místo {{from}}",
+      "convertedHintMac": "Kopírování, vyjmutí a vložení jako na vašem počítači. Vypněte, pokud potřebujete Ctrl+C v Terminálu na Macu.",
+      "convertedHintPc": "Kopírování, vyjmutí a vložení jako na vašem Macu. Vypněte, aby se Cmd posílal jako klávesa Windows."
+    },
+    "copiedFiles": {
+      "title": "Soubory zkopírované v počítači",
+      "more_one": "a {{count}} další",
+      "more_few": "a {{count}} další",
+      "more_many": "a {{count}} dalších",
+      "more_other": "a {{count}} dalších",
+      "download": "Stáhnout",
+      "asked": "Pokud se Mac zeptá, zda agent smí tyto soubory otevřít, povolte to na jeho obrazovce. Stahování pak bude pokračovat.",
+      "refused": "macOS nedovolí agentovi tyto soubory otevřít. Povolte to na Macu: Nastavení systému > Soukromí a zabezpečení > Soubory a složky."
+    }
+  },
+  "firewall": {
+    "services": {}
   }
 }

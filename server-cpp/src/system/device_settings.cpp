@@ -6,6 +6,7 @@
 #include "api/request.hpp"
 #include "api/response.hpp"
 #include "auth/password.hpp"
+#include "auth/routes.hpp"
 #include "auth/session.hpp"
 #include "auth/store.hpp"
 #include "common/fs.hpp"
@@ -38,10 +39,10 @@ constexpr const char *boot_hostname = "/boot/hostname";
 constexpr const char *etc_hostname = "/etc/hostname";
 constexpr const char *etc_hosts = "/etc/hosts";
 constexpr const char *avahi_pid = "/run/avahi-daemon/pid";
-constexpr const char *mdns_marker = "/etc/kvm/mdns_disabled";
+constexpr const char *mdns_marker = "/etc/nkos/mdns_disabled";
 constexpr const char *mdns_runlevel = "/etc/runlevels/default/nanokvm-mdns";
 constexpr const char *ssh_script = "/usr/libexec/nanokvm/ssh-policy";
-constexpr const char *ssh_stop_flag = "/etc/kvm/ssh_stop";
+constexpr const char *ssh_stop_flag = "/etc/nkos/ssh_stop";
 constexpr const char *ssh_rescue_marker = "/run/nanokvm/ssh-rescue";
 constexpr const char *etc_shadow = "/etc/shadow";
 // Daemons the server starts run at the normal OOM adjustment and nice value (oomscore.ResetPrefix).
@@ -478,6 +479,7 @@ void add_device_settings_routes(http::Router &router)
 				log::error("failed to change root password before enabling SSH");
 				return api::err(out, -1, "could not set root password");
 			}
+			auth::note_root_password();
 			start_ssh(out);
 		});
 	}, admin_recent));

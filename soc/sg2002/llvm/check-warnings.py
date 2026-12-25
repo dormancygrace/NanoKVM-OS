@@ -9,15 +9,17 @@ import sys
 EXTRA = {
     "bootloaders": ("fip/fiptool.log",),
     "modules": ("modules/*.log",),
-    "utils": ("tools/exfatprogs-*.log",),
+    "exfat": ("tools/exfatprogs-*.log",),
     "tpu": ("tpu/build/*.log",),
-    "server": ("server/out/*.log", "server/out/deps/*.log"),
+    "server-libs": ("server/out/deps/*.log",),
+    "server": ("server/out/*.log",),
 }
-# pnpm reports a completed transfer below its speed threshold. Keep the
+# pnpm reports a completed transfer or answer that was slow. Keep the
 # notice in the stage log. Failed requests and package warnings still fail.
-SLOW_TARBALL = re.compile(
-    r"\[WARN\] Tarball download average speed [\d.]+ [KMGT]?i?B/s "
+SLOW_REGISTRY = re.compile(
+    r"\[WARN\] (?:Tarball download average speed [\d.]+ [KMGT]?i?B/s "
     r"\(size [\d.]+ [KMGT]?i?B\) is below [\d.]+ [KMGT]?i?B/s: https?://\S+ \(GET\)"
+    r"|Request took \d+ms: https?://\S+)"
 )
 DIAGNOSTIC = re.compile(
     r"\bError \d+ \(ignored\)|\b\w+Warning:|"
@@ -44,7 +46,7 @@ def check(root, steps):
         with path.open(errors="replace") as log:
             for line_no, line in enumerate(log, 1):
                 message = COLOR.sub("", line).strip()
-                if path == root / "webui.log" and SLOW_TARBALL.fullmatch(message):
+                if path == root / "web.build.log" and SLOW_REGISTRY.fullmatch(message):
                     continue
                 if DIAGNOSTIC.search(message):
                     print(f"{path.relative_to(root)}:{line_no}: {line.rstrip()}", file=sys.stderr)

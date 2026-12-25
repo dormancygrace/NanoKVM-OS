@@ -23,7 +23,7 @@ namespace nkos::video::dtls_seal {
 
 namespace {
 
-// The driver's ABI (soc/sg2002/modules/hwcrypto/hwcrypto.h).
+// The driver's ABI (platform/hwcrypto.h).
 constexpr unsigned abi = 1;
 constexpr std::size_t batch_max = 16, batch_bytes = 65536, record_max = 4096;
 struct BatchRecord {
@@ -103,7 +103,7 @@ private:
 				log::warn("DTLS records: the engine's seal differs from software; sealed in software");
 				failed_ = true;
 			} else {
-				log::info("DTLS records: AES-GCM bursts sealed on the SG2002 engine");
+				log::info("DTLS records: AES-GCM bursts sealed on the crypto engine");
 			}
 		}
 		return failed_ ? -1 : device_;

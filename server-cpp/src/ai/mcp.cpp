@@ -770,7 +770,7 @@ const Report key_up(8, 0);
 std::uint16_t absolute_coordinate(double v)
 {
 	v = std::max(0.0, std::min(1.0, v));
-	return static_cast<std::uint16_t>(static_cast<std::uint16_t>(std::floor(0x7fff * v)) + 1);
+	return static_cast<std::uint16_t>(std::min(0x7fff, static_cast<int>(std::floor(0x7fff * v)) + 1));
 }
 
 Report absolute_report(std::uint16_t x, std::uint16_t y, std::uint8_t buttons, int wheel)

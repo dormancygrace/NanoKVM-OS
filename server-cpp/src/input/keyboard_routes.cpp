@@ -8,6 +8,7 @@
 #include "common/text.hpp"
 #include "common/time.hpp"
 #include "config/config.hpp"
+#include "input/code_input.hpp"
 #include "input/control.hpp"
 #include "input/hid.hpp"
 #include "input/media_keys.hpp"
@@ -36,8 +37,8 @@ using Report = std::vector<std::uint8_t>;
 
 constexpr int input_owner_code = -4;
 constexpr const char *lease_header = "x-nanokvm-input-lease";
-constexpr const char *shortcut_file = "/etc/kvm/shortcuts.json";
-constexpr const char *leader_key_file = "/etc/kvm/leader-key";
+constexpr const char *shortcut_file = "/etc/nkos/shortcuts.json";
+constexpr const char *leader_key_file = "/etc/nkos/leader-key";
 
 struct Layout {
 	std::map<char32_t, KeyChar> keys;
@@ -128,9 +129,10 @@ struct Step {
 // A run of key reports (a paste, a key sequence, a media key) on its own manual session: each report goes to the
 // keyboard writer (a media key's to the mouse writer) gated by the session; a press first checks that the caller still
 // speaks for the tab with input control. A release is written only after a press. The last report is always a
-// release.
+// release. What the first press changed on the computer (a lock key) the closing steps put back, also when the run
+// stops halfway, for whatever reason.
 struct KeyRun : std::enable_shared_from_this<KeyRun> {
-	std::vector<Step> steps;
+	std::vector<Step> steps, closing;
 	std::size_t next = 0;
 	std::shared_ptr<control::ManualSession> manual = control::ManualSession::create();
 	std::shared_ptr<control::Reservation> reservation;
@@ -138,7 +140,7 @@ struct KeyRun : std::enable_shared_from_this<KeyRun> {
 	std::function<bool()> owns = [] { return true; };
 	std::function<bool()> cancelled = [] { return false; };
 	std::function<void(std::string error, bool owner_changed)> finished;
-	bool pressed = false, done = false;
+	bool pressed = false, begun = false, done = false;
 	Report final_release = keyboard_report(0);
 
 	void start() { step(); }
@@ -152,6 +154,7 @@ struct KeyRun : std::enable_shared_from_this<KeyRun> {
 		report.complete_reservation = false;
 		report.complete = [self = shared_from_this(), release = is_release(r), then](bool ok) {
 			if (ok) self->pressed = !release;
+			if (self->pressed) self->begun = true;
 			then(ok);
 		};
 		if (is_keyboard(r)) lane.keyboard(std::move(report));
@@ -162,8 +165,25 @@ struct KeyRun : std::enable_shared_from_this<KeyRun> {
 	{
 		if (done) return;
 		done = true;
-		auto self = shared_from_this();
-		write(final_release, [self, error, owner_changed](bool) {
+		write(final_release, [self = shared_from_this(), error, owner_changed](bool) {
+			if (!self->begun) self->closing.clear();
+			self->next = 0;
+			self->close(error, owner_changed);
+		});
+	}
+
+	void close(const std::string &error, bool owner_changed)
+	{
+		if (next < closing.size()) {
+			Step s = closing[next++];
+			return write(s.report, [self = shared_from_this(), s, error, owner_changed](bool ok) {
+				if (!ok) self->next = self->closing.size();
+				loop::after(s.hold + s.pause, [self, error = !ok && error.empty() ? "write failed" : error, owner_changed] {
+					self->close(error, owner_changed);
+				});
+			});
+		}
+		write(final_release, [self = shared_from_this(), error, owner_changed](bool) {
 			self->reservation->complete(error.empty());
 			self->manual->close();
 			if (self->finished) self->finished(error, owner_changed);
@@ -189,6 +209,7 @@ struct KeyRun : std::enable_shared_from_this<KeyRun> {
 // --- key sequences ----------------------------------------------------------------------------------------------
 
 constexpr auto sequence_hold = 100ms;
+constexpr std::uint8_t num_lock = 0x53;
 constexpr std::uint8_t ctrl_left = 0x01, alt_left = 0x04, print_screen = 0x46, delete_key = 0x4c;
 
 const std::map<std::string, std::uint8_t> sysrq_keys = {
@@ -341,13 +362,15 @@ void add_keyboard_routes(http::Router &router)
 		if (!lease) return;
 		bool ok = true;
 		auto params = api::Params::bind(req);
-		std::optional<std::string> content, langue, speed_name;
+		std::optional<std::string> content, langue, speed_name, code_input_name;
 		if (params) {
 			content = params->string("content", ok);
 			langue = params->string("langue", ok);
 			speed_name = params->string("speed", ok);
+			code_input_name = params->string("codeInput", ok);
 		}
-		if (!params || !ok || !content || content->empty()) return api::err(res, -1, "invalid arguments");
+		auto code_input = parse_code_input(code_input_name.value_or(""));
+		if (!params || !ok || !content || content->empty() || !code_input) return api::err(res, -1, "invalid arguments");
 		static const std::map<std::string, PasteSpeed> speeds = {
 			{"", {0ms, 30ms, 25000ms}}, {"normal", {0ms, 30ms, 25000ms}}, {"slow", {30ms, 100ms, 50000ms}}};
 		auto speed_it = speeds.find(speed_name.value_or(""));
@@ -370,9 +393,18 @@ void add_keyboard_routes(http::Router &router)
 		if (!layout) return api::err(res, -1, "invalid arguments");
 		const auto &map = layout->keys;
 		const auto &follow = layout->follow;
+		// The host drops keys past the keyboard's usage range (0x65 in the legacy firmware compatibility mode).
+		const auto caps = hid::capabilities();
+		// The characters typed by their code: the layout has no key for them, or the keyboard cannot send it.
+		std::map<char32_t, std::vector<KeyChar>> coded;
+		for (char32_t r : runes) {
+			auto key = map.find(r);
+			if (coded.contains(r) || (key != map.end() && (!caps.keyboard || key->second.code <= caps.keyboard_max_usage))) continue;
+			if (auto keys = code_input_keys(*code_input, langue.value_or(""), r)) coded[r] = std::move(*keys);
+		}
 		std::vector<char32_t> missing;
 		for (char32_t r : runes) {
-			if (map.count(r) || std::find(missing.begin(), missing.end(), r) != missing.end()) continue;
+			if (coded.contains(r) || map.count(r) || std::find(missing.begin(), missing.end(), r) != missing.end()) continue;
 			missing.push_back(r);
 			if (missing.size() > 5) break;
 		}
@@ -385,15 +417,14 @@ void add_keyboard_routes(http::Router &router)
 				}
 				list += (i ? ", " : "") + text::quote_rune(missing[i]);
 			}
-			return api::err(res, -2, "the keyboard layout cannot type " + list);
+			const char *what = *code_input == CodeInput::off ? "the keyboard layout cannot type " : "neither the keyboard layout nor the code input can type ";
+			return api::err(res, -2, what + list);
 		}
-		// The host drops keys past the keyboard's usage range (0x65 in the legacy firmware compatibility mode): such
-		// text is refused, not typed with gaps.
-		const auto caps = hid::capabilities();
+		// Text with such keys is refused, not typed with gaps.
 		if (!caps.keyboard) return api::err(res, -2, "the USB keyboard is unavailable (Settings > USB)");
 		std::vector<char32_t> beyond;
 		for (char32_t r : runes) {
-			if (map.at(r).code <= caps.keyboard_max_usage || std::find(beyond.begin(), beyond.end(), r) != beyond.end()) continue;
+			if (coded.contains(r) || map.at(r).code <= caps.keyboard_max_usage || std::find(beyond.begin(), beyond.end(), r) != beyond.end()) continue;
 			beyond.push_back(r);
 			if (beyond.size() > 5) break;
 		}
@@ -403,24 +434,42 @@ void add_keyboard_routes(http::Router &router)
 			if (beyond.size() > 5) list += ", ...";
 			return api::err(res, -2, "the current USB keyboard profile has no key for " + list + " (Settings > USB)");
 		}
-		std::size_t keys = 0;
-		for (char32_t r : runes) keys += 1 + follow.count(r);
-		if (std::chrono::milliseconds(static_cast<long>(keys) * (speed.hold + speed.gap).count()) > speed.limit)
+		std::size_t keys = 0;  // a coded character's states without a key each have the pause of one
+		for (char32_t r : runes) {
+			auto code = coded.find(r);
+			keys += code == coded.end() ? 1 + follow.count(r)
+			                            : static_cast<std::size_t>(std::ranges::count(code->second, 0, &KeyChar::code));
+		}
+		if (std::chrono::milliseconds(static_cast<long>(keys) * (speed.hold + speed.gap).count()) > speed.limit) {
+			if (!coded.empty()) return api::err(res, -2, "the text is too long for this speed: a character typed by its code takes several keys");
 			return api::err(res, -2, std::format("the text is too long for this speed: at most {} characters",
 			                                     speed.limit.count() / (speed.hold + speed.gap).count()));
+		}
 		auto run = std::make_shared<KeyRun>();
 		run->reservation = run->manual->reserve(control::ReportKind::keyboard, false, true, control::allow_manual);
 		if (!run->reservation) {
 			log::error("manual paste failed to acquire HID control");
 			return api::err(res, -3, "HID control is busy");
 		}
-		auto press = [&](KeyChar k) {
-			run->steps.push_back({keyboard_report(k.modifiers, {k.code}), speed.hold, 0ms});
-			run->steps.push_back({keyboard_report(0), 0ms, speed.gap});
+		auto press = [&speed](std::vector<Step> &steps, KeyChar k) {
+			steps.push_back({keyboard_report(k.modifiers, {k.code}), speed.hold, 0ms});
+			steps.push_back({keyboard_report(0), 0ms, speed.gap});
 		};
+		// Alt codes are read from the numeric keypad with Num Lock on; its state is put back at the end.
+		const auto leds = hid::led_status();
+		bool keypad = (*code_input == CodeInput::alt || *code_input == CodeInput::alt_hex) && !coded.empty();
+		if (keypad && leds.known && !leds.num_lock) {
+			press(run->steps, {0, num_lock});
+			press(run->closing, {0, num_lock});
+		}
 		for (char32_t r : runes) {
-			press(map.at(r));
-			if (auto f = follow.find(r); f != follow.end()) press(f->second);
+			if (auto code = coded.find(r); code != coded.end()) {
+				for (auto [modifiers, key] : code->second)
+					run->steps.push_back({keyboard_report(modifiers, {key}), key ? speed.hold : 0ms, key ? 0ms : speed.gap});
+				continue;
+			}
+			press(run->steps, map.at(r));
+			if (auto f = follow.find(r); f != follow.end()) press(run->steps, f->second);
 		}
 		run->owns = [lease = *lease] { return ws::allows_input_lease(lease); };
 		run->cancelled = [id = req.id] { return !http::request_open(id); };

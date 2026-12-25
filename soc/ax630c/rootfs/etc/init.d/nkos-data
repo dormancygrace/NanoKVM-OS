@@ -1,13 +1,44 @@
 #!/sbin/openrc-run
-# /data, where the server keeps disk images, the user disk and files: the
-# stock system's /data directory on its root partition, so both systems see
-# the same images, as on the SG2002, where both use the exFAT partition.
+# shellcheck shell=sh disable=SC2034,SC3043 # OpenRC reads description; its sh has local
+# /data, where the server keeps disk images, the user disk and files.
+#
+# Without a stock system the last partition is split here, on the running
+# device: the system keeps 2 GiB on a 16 GB eMMC and 4 GiB on a larger one, or
+# what the image of an SD card says (tools/carrier.sh), and
+# /data is an exFAT partition over the rest, as on the SG2002. The table on the
+# kernel's command line stays the stock one, so one image fits every eMMC and
+# the split is made again on every boot.
+#
+# Beside a stock system /data is its /data directory on its root partition, so
+# both systems see the same images.
 
 description="NanoKVM data directory"
+stock=/media/stock
+nkos=$stock/nkos
+data=/dev/mmcblk0p18
+data_check=/run/nkos-data-check
 
 depend() {
     need localmount
-    before nkos-usb nkos-server
+    after nanokvm-watchdog # formatting must not run into the watchdog of the boot
+    before nanokvm-usb nanokvm-app
+}
+
+# Why the chip came on: U-Boot passes COMM_ABORT_STATUS. The records that ask
+# for it survived in memory, so without a bit it was a restart too. So was a
+# restart of the stock system, which looks like the watchdog (bringup/init.c).
+boot_reason() {
+    local line value
+    read -r line < /proc/cmdline
+    value=${line#*boot_reason=}
+    value=${value%%[, ]*}
+    case $value in 0x | 0x*[!0-9a-fA-F]* | [!0]* | '') value=0 ;; esac
+    # Only WDT0 is the stock restart. Preserve WDT2 and the thermal bit.
+    if [ -e /dev/nkos-from-stock ]; then value=$((value & ~0x04)); fi
+    if [ $((value & 0x14)) -ne 0 ]; then echo watchdog # WDT2, WDT0
+    elif [ $((value & 0x02)) -ne 0 ]; then echo overheat
+    else echo restart
+    fi
 }
 
 # Whether the last mount on /data has nosuid, nodev and noexec.
@@ -16,23 +47,100 @@ has_options() {
         END { exit !(o ~ /,nosuid,/ && o ~ /,nodev,/ && o ~ /,noexec,/) }' /proc/mounts
 }
 
-# The full eMMC image writes a small file system; the partition runs to the
-# end of the eMMC. It grows online on the first boot, a no-op after that.
+# Units of 512 bytes. The data partition starts at a multiple of 4 MiB.
+split() {
+    local start total end mib
+    start=$(cat /sys/class/block/mmcblk0p17/start) && total=$(cat /sys/class/block/mmcblk0/size) || return 1
+    if [ -e "$nkos/system-mib" ]; then mib=$(cat "$nkos/system-mib") || return 1
+    elif [ "$total" -ge $((24 << 21)) ]; then mib=4096
+    else mib=2048
+    fi
+    end=$(((start + (mib << 11)) >> 13 << 13))
+    image=$(((end - start - (1 << 20)) * 512))
+    [ ! -b "$data" ] || return 0
+    resizepart /dev/mmcblk0 17 $((end - start)) && addpart /dev/mmcblk0 18 "$end" $((total - end))
+}
+
+# The file system of the image is small. It grows online on the first boot. A
+# no-op after that.
 grow() {
-    [ -e /media/stock/nkos/carrier ] || return 0
-    ebegin "Growing the data partition"
-    resize2fs /dev/mmcblk0p17 > /dev/null 2>&1
-    eend $? "cannot grow the data partition"
+    ebegin "Growing the system partition"
+    resize2fs /dev/mmcblk0p17 > /dev/null 2>&1 && grow_root
+    eend $? "cannot grow the system partition"
+}
+
+# An ext4 root (images up to 5.4) grows too, up to 512 MiB less. F2FS cannot
+# grow online: the image has its size from the start (build-rootfs.sh).
+grow_root() {
+    local loop root="$nkos/rootfs.img"
+    loop=$(awk '$2 == "/" && $3 == "ext4" { print $1 }' /proc/mounts)
+    [ -n "$loop" ] || return 0
+    { [ "$(stat -c %s "$root")" -ge "$image" ] || truncate -s "$image" "$root"; } &&
+        losetup -c "$loop" && resize2fs "$loop" > /dev/null 2>&1
+}
+
+record() {
+    echo "$1" > "$nkos/data-state.new" && sync && mv "$nkos/data-state.new" "$nkos/data-state" && sync
+}
+
+# Only a new installation says "new" (tools/carrier.sh), and only without an
+# exFAT volume of the system before it does that lead to "formatting", which a
+# power cut leaves to the next boot. Anything else, no record included, never
+# formats: what is there mounts, or /data stays read-only.
+mount_partition() {
+    local state
+    state=$(cat "$nkos/data-state" 2> /dev/null) || state=unknown
+    if [ "$state" = new ]; then
+        case $(od -An -v -tx1 -N11 "$data" | tr -d ' \n') in
+            ??????4558464154202020) ;; # "EXFAT   "
+            ??????????????????????) state=formatting && record formatting || return 1 ;;
+            *) return 1 ;; # it cannot be read
+        esac
+    fi
+    if [ "$state" = formatting ]; then
+        # Nobody writes to the volume before the record is out of "formatting".
+        mkfs.exfat -L NANOKVM "$data" > /dev/null && sync && record ready || return 1
+        state=ready
+    fi
+    ! /usr/libexec/nanokvm/check-volume --dirty "$data" || : > "$data_check"
+    mount -t exfat -o noatime,nosuid,nodev,noexec "$data" /data || return 1
+    [ "$state" = ready ] || record ready || ewarn "cannot record that the data partition is ready"
+}
+
+start_partition() {
+    local image rc
+    ! grep -q '^nanokvm-data-unavailable ' /proc/mounts || umount /data
+    ! mountpoint -q /data || return 0
+    split && { grow; mount_partition; }
+    rc=$?
+    # Files must not fill the system in its place.
+    [ $rc -eq 0 ] ||
+        mount -t tmpfs -o ro,nosuid,nodev,noexec,size=4k,mode=0555 nanokvm-data-unavailable /data
+    ebegin "Mounting the data partition"
+    eend $rc
+}
+
+# Whether /data has its own partition. In a test version without one the file
+# system fills the eMMC, and /data stays in it.
+partitioned() {
+    [ -e "$nkos/carrier" ] && [ "$(stat -f -c %b "$stock")" -lt $((5 << 18)) ]
 }
 
 start() {
     local rc
-    grow
+    # shellcheck source=firmware/alpine/compat/nanokvm-storage-common
+    . /usr/libexec/nanokvm/storage-common
+    collect_crash || ewarn "Could not keep the kernel crash log"
+    apk_indexes_in_ram
+    if partitioned; then
+        start_partition
+        return
+    fi
     ebegin "Mounting /data"
     if mountpoint -q /data; then
         # Mounted before: it counts only as the stock directory with its options.
-        if [ "$(stat -c %d:%i /data)" != "$(stat -c %d:%i /media/stock/data 2>/dev/null)" ]; then
-            eerror "/data is not /media/stock/data"
+        if [ "$(stat -c %d:%i /data)" != "$(stat -c %d:%i $stock/data 2>/dev/null)" ]; then
+            eerror "/data is not $stock/data"
             eend 1
             return
         fi
@@ -40,7 +148,7 @@ start() {
         eend $?
         return
     fi
-    mkdir -p /media/stock/data && mount --bind /media/stock/data /data
+    mkdir -p $stock/data && mount --bind $stock/data /data
     rc=$?
     if [ $rc -eq 0 ]; then
         mount -o remount,bind,nosuid,nodev,noexec /data
@@ -59,5 +167,8 @@ stop() {
     fi
     ebegin "Unmounting /data"
     ! mountpoint -q /data || umount /data
-    eend $?
+    eend $? || return
+    # Left dirty by a power loss: with many files a check takes too long for the boot.
+    [ ! -e "$data_check" ] || { /usr/libexec/nanokvm/check-volume "$data" && rm -f "$data_check"; }
+    return 0
 }

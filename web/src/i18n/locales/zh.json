@@ -270,7 +270,8 @@
       "notRunning": "已停止",
       "notLogin": "未登录",
       "connecting": "连接中",
-      "auth": "需要认证"
+      "auth": "需要认证",
+      "reconnecting": "重新连接中"
     }
   },
   "videoSettings": {
@@ -1057,7 +1058,6 @@
       "general": "常规",
       "logs": {
         "title": "日志",
-        "description": "每个来源最多 1 MiB。最近两次设备启动的日志归档每分钟保存一次，并在服务正常关闭时保存。",
         "source": "日志来源",
         "sources": {
           "system": "系统和服务",
@@ -1066,9 +1066,7 @@
         },
         "boot": "设备启动",
         "boots": {
-          "current": "本次启动",
-          "previous": "上次启动",
-          "older": "上上次启动"
+          "current": "本次启动"
         },
         "search": "搜索此日志",
         "onlyMatches": "仅显示匹配的行",
@@ -1079,8 +1077,6 @@
         "loading": "正在加载日志…",
         "empty": "没有可显示的日志条目。",
         "unavailable": "所选启动没有此日志来源。",
-        "archiveUnavailable": "持久化日志归档不可用。仍可查看当前日志。",
-        "noHistory": "设备下次重启后即可查看更早的启动日志。",
         "loadError": "无法读取日志。",
         "collected": "读取于 {{time}} · {{count}} 行",
         "truncated": "较早或过大的条目已被省略。",
@@ -2794,7 +2790,6 @@
       },
       "title": "计算机传感器",
       "about": "计算机上的 nanokvm-sensors 代理将其温度、电压和风扇转速发送到 NanoKVM。",
-      "download": "改为下载",
       "waiting": "正在等待代理：尚无报告。",
       "serialUnavailable": "USB 串口不在 USB 组合中。",
       "serialBusy": "串口正被另一个会话占用。",
@@ -2804,10 +2799,7 @@
       "stale": "没有新数据",
       "limited": "代理在没有管理员权限或没有 PawnIO 驱动的情况下运行：可能缺少处理器和主板传感器。",
       "saveFailed": "无法保存设置。",
-      "connection": "连接",
       "modeLabel": "读数的传输方式",
-      "agent": "代理",
-      "agentHint": "在计算机上打开虚拟驱动器旁的 NANOKVM 辅助磁盘。Windows：双击 NanoKVM-Sensors-Setup-Windows.exe。Linux：以 root 身份运行 sh NanoKVM-Sensors-Setup-Linux.sh。安装程序可安装代理、更新旧版本或将其删除。在 Windows 上会提示安装处理器和主板传感器所需的 PawnIO 驱动。",
       "readings": "读数",
       "offHint": "选择读数的传输方式后即可在此查看。",
       "mode": {
@@ -2819,9 +2811,6 @@
       "save": "保存",
       "cancel": "取消",
       "noneShown": "未选择要显示的读数。",
-      "diskAttached": "计算机已连接辅助磁盘",
-      "diskStale": "USB 设备重新连接后，代理将出现在辅助磁盘上",
-      "diskMissing": "没有辅助磁盘：需要在 USB 组合中启用虚拟磁盘并重新连接 USB 设备",
       "agentVersion": "代理 {{version}}",
       "serialConsole": "计算机在此端口上运行登录控制台（由串口控制台助手设置），传感器无法使用它。请选择 USB 网络。"
     }

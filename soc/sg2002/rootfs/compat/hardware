@@ -7,7 +7,7 @@
 # kept; `re-detect` probes it again.
 set -eu
 
-: "${NANOKVM_KVM_ETC:=/etc/kvm}"
+: "${NANOKVM_DEVICE_DIR:=/var/lib/nanokvm/device}"
 : "${NANOKVM_BOARD_REVISION:=/sys/firmware/devicetree/base/sipeed,board-revision}"
 : "${NANOKVM_CHIP_UID:=/sys/class/cvi-base/base_uid}"
 
@@ -43,20 +43,20 @@ detect_hdmi() {
     fi
 }
 
-# read_file NAME: the first line of /etc/kvm/NAME, or nothing.
+# read_file NAME: the first line of the device record NAME, or nothing.
 read_file() {
     value=
-    [ ! -r "$NANOKVM_KVM_ETC/$1" ] || read -r value < "$NANOKVM_KVM_ETC/$1" || true
+    [ ! -r "$NANOKVM_DEVICE_DIR/$1" ] || read -r value < "$NANOKVM_DEVICE_DIR/$1" || true
 }
 publish() {
     read_file "$1"
     [ "$value" != "$2" ] || return 0
-    mkdir -p "$NANOKVM_KVM_ETC"
-    temporary=$(mktemp "$NANOKVM_KVM_ETC/.$1.XXXXXX")
+    mkdir -p "$NANOKVM_DEVICE_DIR"
+    temporary=$(mktemp "$NANOKVM_DEVICE_DIR/.$1.XXXXXX")
     trap 'rm -f "$temporary"' EXIT
     printf '%s\n' "$2" > "$temporary"
     chmod 644 "$temporary"
-    mv -f "$temporary" "$NANOKVM_KVM_ETC/$1"
+    mv -f "$temporary" "$NANOKVM_DEVICE_DIR/$1"
     trap - EXIT
 }
 
@@ -72,7 +72,7 @@ cached_model() {
     # model was identified on this board, and a start never turned a UXC into
     # a D: keep it and stamp the chip. Probing here could store a D for a UXC
     # whose 0x44 did not answer once, and no later start would correct it.
-    if [ ! -e "$NANOKVM_KVM_ETC/hdmi_uid" ]; then
+    if [ ! -e "$NANOKVM_DEVICE_DIR/hdmi_uid" ]; then
         publish hdmi_uid "$chip"
         return 0
     fi

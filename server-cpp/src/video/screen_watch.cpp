@@ -3,10 +3,12 @@
 #include "common/log.hpp"
 #include "common/loop.hpp"
 #include "common/process.hpp"
+#include "device/soc.hpp"
 #include "input/attention.hpp"
 #include "notify/gostd.hpp"
 #include "notify/notify.hpp"
 #include "video/hdmi.hpp"
+#include "video/recorder.hpp"
 #include "video/screen_text.hpp"
 #include "video/screen_watch_core.hpp"
 #include "video/videogate.hpp"
@@ -21,13 +23,8 @@ namespace {
 
 using namespace std::chrono_literals;
 
-#ifdef NKOS_AX630C
-const std::string helper = "/usr/lib/nanokvm-npu/bin/nanokvm-screen";
-const std::string model = "/usr/lib/nanokvm-npu/models/screen.axmodel";
-#else
-const std::string helper = "/usr/lib/nanokvm-tpu/bin/nanokvm-screen";
-const std::string model = "/usr/lib/nanokvm-tpu/models/screen.cvimodel";
-#endif
+const std::string helper = std::string(soc::chip.vision.root) + "/bin/nanokvm-screen";
+const std::string model = std::string(soc::chip.vision.root) + "/models/" + soc::chip.vision.screen_model.c_str();
 
 constexpr auto planes_limit = 5s;
 constexpr auto classify_limit = 20s;
@@ -361,15 +358,21 @@ void classify_now(std::function<void(std::optional<Verdict>, std::string)> done,
 void start()
 {
 	if (watch) return;
-	hdmi::set_keep_capture([] { return notify::wants(notify::kind_screen) && available(); });
+	// A crash is looked for when a channel takes it or the recorder saves its recording.
+	static constexpr auto wanted = [](std::string_view kind) { return notify::wants(kind) || recorder::saves_crashes(); };
+	hdmi::add_keep_capture([] { return wanted(notify::kind_screen) && available(); });
 	Hooks hooks;
-	hooks.wants = notify::wants;
+	hooks.wants = wanted;
+	hooks.save = recorder::save_crash;
 	hooks.emit = notify::emit;
 	hooks.available = available;
 	hooks.thumb = thumb;
 	hooks.classify = classify;
 	hooks.viewers = watching_viewers;
-	hooks.begin = videogate::begin;
+	hooks.begin = [] {
+		recorder::give_way();
+		return videogate::begin();
+	};
 	hooks.shot = shot;
 	hooks.read = read;
 	hooks.now = Clock::now;

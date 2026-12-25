@@ -42,7 +42,7 @@ inline std::string mount_device = "/sys/kernel/config/usb_gadget/g0/functions/ma
 inline std::string forced_eject_device = "/sys/kernel/config/usb_gadget/g0/functions/mass_storage.disk0/lun.0/forced_eject";
 inline std::string inquiry_string = "/sys/kernel/config/usb_gadget/g0/functions/mass_storage.disk0/lun.0/inquiry_string";
 inline std::string ro_flag = "/sys/kernel/config/usb_gadget/g0/functions/mass_storage.disk0/lun.0/ro";
-inline std::string usb_flags_dir = "/etc/kvm/usb";
+inline std::string usb_flags_dir = "/etc/nkos/usb";
 inline std::string usb_network_link = "/sys/kernel/config/usb_gadget/g0/configs/c.1/ncm.usb0";
 inline std::string nbd_module = "/sys/module/nbd";
 inline std::string nbd_device = "/dev/nbd0";
@@ -273,6 +273,26 @@ private:
 	void *ctx_;
 };
 
+// The SHA-256 of a file while another process writes it: a thread reads after the writer, mostly from the page cache,
+// so the two run side by side on two cores and nothing passes through a pipe on its way to the card. The writer
+// only appends.
+class FollowingSha256 {
+public:
+	explicit FollowingSha256(int fd);
+	~FollowingSha256();
+	// Once the writer is done: hashes the rest up to the file's end. An error too when canceled() while it waits.
+	Error digest(const std::function<bool()> &canceled, std::string &out);
+
+private:
+	void run();
+
+	int fd_;
+	Sha256 hash_;
+	Error error_;                       // of the thread, read after it ended
+	Event whole_, stop_, ended_;        // the file is complete; give up; the thread is through
+	std::thread thread_;
+};
+
 
 // --- Download (service/download) ---
 inline std::string transfer_sentinel_path = "/run/nanokvm-transfer-in-progress";
@@ -361,8 +381,8 @@ inline std::string usb_internet_run = "/usr/libexec/nanokvm/usb-network";
 inline std::string usb_internet_tool = "/usr/sbin/nkos-usb-internet";
 // usbinternet's flags directory: the new layout once both markers exist, /boot before.
 inline std::string usb_flags_layout_app = "/usr/share/nanokvm/usb-flags-layout";
-inline std::string usb_flags_layout_active = "/etc/kvm/usb/.layout-v1";
-inline std::string usb_flags_layout_dir = "/etc/kvm/usb";
+inline std::string usb_flags_layout_active = "/etc/nkos/usb/.layout-v1";
+inline std::string usb_flags_layout_dir = "/etc/nkos/usb";
 inline std::string usb_flags_legacy_dir = "/boot";
 struct NetbootState {
 	std::string ipxe;

@@ -1,0 +1,119 @@
+name: Build components
+description: >
+  Take the components of a firmware (scripts/components.py) from the Actions
+  cache, install the compiler and the build tools only if one of them has to be
+  built, run the build and save what it built. NK_OUT is the build's output.
+inputs:
+  table:
+    description: the component table, soc/*/components.toml
+    required: true
+  for:
+    description: build only what this use needs (the table's "for")
+    required: true
+  output:
+    description: a new output directory
+    required: true
+  run:
+    description: the build command; components.py finds the restored components in COMPONENT_CACHE
+    required: true
+  compiler:
+    description: install the compilers even if every component comes from the cache
+    default: 'false'
+  tools:
+    description: >
+      install the build tools and map subordinate IDs even if every component comes from the cache: for the packages
+      and a root file system
+    default: 'false'
+  packages:
+    description: more Ubuntu packages to install with the build tools
+    default: ''
+outputs:
+  built:
+    description: the components built, separated by spaces
+    value: ${{ steps.restore.outputs.build }}
+runs:
+  using: composite
+  steps:
+    - name: Configure the build
+      id: configure
+      shell: bash
+      env:
+        OUTPUT: ${{ inputs.output }}
+      run: |
+        # The paths are part of the component keys: the same in every workflow.
+        source platform/llvm/release
+        work=$RUNNER_TEMP/llvm
+        {
+          echo "JOBS=$(nproc)"
+          echo "LLVM_ROOT=$work/compiler/LLVM-$LLVM_VERSION-Linux-X64"
+          echo "C906_ROOT=$work/c906/tool"
+          echo "NK_OUT=$OUTPUT"
+          echo "NK_DOWNLOADS=$work/downloads"
+          echo "NK_GIT_DOWNLOADS=$work/downloads"
+          echo "NANOKVM_PNPM_STORE=$RUNNER_TEMP/firmware-pnpm-store"
+          echo "COMPONENT_CACHE=$RUNNER_TEMP/components"
+        } >> "$GITHUB_ENV"
+        mkdir -p "$work/downloads"
+        # Ubuntu lets AppArmor deny unprivileged user namespaces by default.
+        ! sysctl -n kernel.apparmor_restrict_unprivileged_userns > /dev/null 2>&1 ||
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+        npm ci --ignore-scripts --no-audit --no-fund --prefix "$GITHUB_ACTION_PATH"
+        echo "module=$GITHUB_ACTION_PATH/cache.mjs" >> "$GITHUB_OUTPUT"
+    - name: Restore the components
+      id: restore
+      uses: actions/github-script@v9
+      env:
+        MODULE: ${{ steps.configure.outputs.module }}
+        TABLE: ${{ inputs.table }}
+        USE: ${{ inputs.for }}
+      with:
+        script: |
+          const { restore } = await import(process.env.MODULE)
+          await restore({ core, exec, table: process.env.TABLE, use: process.env.USE,
+                          cold: process.env.NANOKVM_COLD_BUILD === 'true' })
+    - uses: ./.github/actions/firmware-runner
+      if: steps.restore.outputs.build != '' || inputs.tools == 'true'
+    - name: Install more packages
+      if: inputs.packages != '' && (steps.restore.outputs.build != '' || inputs.tools == 'true')
+      shell: bash
+      env:
+        PACKAGES: ${{ inputs.packages }}
+      run: |
+        # Words.
+        # shellcheck disable=SC2086
+        sudo apt-get install -y --no-install-recommends $PACKAGES
+    - name: Subordinate IDs
+      if: inputs.tools == 'true'
+      shell: bash
+      run: |
+        # platform/README.md
+        user=$(id -un)
+        for file in /etc/subuid /etc/subgid; do
+          grep -q "^$user:" "$file" 2>/dev/null || echo "$user:100000:65536" | sudo tee -a "$file"
+        done
+    - uses: ./.github/actions/llvm-fetch
+      if: steps.restore.outputs.compiler == 'true' || inputs.compiler == 'true'
+      with:
+        table: ${{ inputs.table }}
+    - name: Cache firmware web dependencies
+      if: contains(steps.restore.outputs.build, 'web')
+      uses: actions/cache@v6
+      with:
+        path: ${{ env.NANOKVM_PNPM_STORE }}
+        key: firmware-pnpm-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('web/pnpm-lock.yaml') }}
+        restore-keys: firmware-pnpm-v2-${{ runner.os }}-${{ runner.arch }}-
+    - name: Build
+      shell: bash
+      env:
+        RUN: ${{ inputs.run }}
+      run: bash -euo pipefail -c "$RUN"
+    - name: Save the built components
+      if: always() && steps.restore.outcome == 'success' && env.NANOKVM_COLD_BUILD != 'true'
+      uses: actions/github-script@v9
+      env:
+        MODULE: ${{ steps.configure.outputs.module }}
+        RESTORED: ${{ steps.restore.outputs.restored }}
+      with:
+        script: |
+          const { save } = await import(process.env.MODULE)
+          await save({ core, restored: process.env.RESTORED })

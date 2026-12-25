@@ -1,7 +1,7 @@
 # NanoKVM firmware sources
 
 Sources and records that the platform build uses, next to the code in
-`soc/sg2002/support/` and the build scripts in `platform/` and `scripts/`.
+`parts/`, `soc/sg2002/support/` and the build scripts in `platform/` and `scripts/`.
 The SG2002-only sources (boards, Buildroot, C906 crypto, media library
 helpers, sensor patches, toolchain notes) are in [soc/sg2002](../soc/sg2002/README.md). How to build is
 in [docs/BUILD.md](../docs/BUILD.md) and [platform/README.md](../platform/README.md).

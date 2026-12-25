@@ -1,8 +1,8 @@
 #include "system/ssh_keys.hpp"
 #include "system/ssh_service.hpp"
 
+#include "auth/external.hpp"
 #include "auth/session.hpp"
-#include "auth/store.hpp"
 #include "common/base64.hpp"
 #include "common/gojson.hpp"
 #include "common/fs.hpp"
@@ -10,6 +10,7 @@
 #include "common/loop.hpp"
 #include "common/process.hpp"
 #include "config/config.hpp"
+#include "device/soc.hpp"
 
 #include <glaze/glaze.hpp>
 #include <openssl/bn.h>
@@ -473,9 +474,9 @@ Outcome replace_keys(int h, int d, const std::string &payload, std::string &erro
 	return Outcome::ok;
 }
 
-constexpr char policy_path[] = "/etc/kvm/ssh-keys-only.conf";
+constexpr char policy_path[] = "/etc/nkos/ssh-keys-only.conf";
 constexpr char sshd_config[] = "/etc/ssh/sshd_config";
-constexpr std::string_view policy_include = "Include /etc/kvm/ssh-keys-only.conf\n";
+constexpr std::string_view policy_include = "Include /etc/nkos/ssh-keys-only.conf\n";
 // Global defaults and a first matching block both matter: a later Match in
 // the device's sshd_config must not reopen a password authentication method.
 constexpr std::string_view policy = R"(AuthenticationMethods publickey
@@ -515,7 +516,7 @@ bool write_policy(bool enabled)
 {
 	if (enabled) return config::atomic_write(policy_path, policy, 0600);
 	if (::unlink(policy_path) != 0 && errno != ENOENT) return false;
-	int dir = ::open("/etc/kvm", O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+	int dir = ::open("/etc/nkos", O_RDONLY | O_DIRECTORY | O_CLOEXEC);
 	if (dir < 0) return false;
 	bool synced = ::fsync(dir) == 0;
 	::close(dir);
@@ -543,14 +544,12 @@ Outcome set_keys_only(bool enabled, std::string &error)
 		if (!enabled && !*previous) return Outcome::ok;
 		if (enabled && !has_login_key(existing)) return Outcome::last_key;
 		if (enabled) {
-#if defined(__aarch64__)
-			// Pro mounts the policy and keys from persistent state at boot.
-			// The web UI still runs if this fails, for recovery.
-			if (!process::run({"rc-service", "nkos-ssh-state", "status"}).ok()) {
+			// The web UI still runs without the persistent state, for recovery.
+			if (const auto &state = soc::chip.system.ssh_state_service;
+			    !state.empty() && !process::run({"rc-service", state.c_str(), "status"}).ok()) {
 				error = "persistent SSH state is unavailable";
 				return Outcome::failed;
 			}
-#endif
 			// Match OpenSSH StrictModes for the managed home, directory and keys.
 			struct stat home_stat{}, dir_stat{}, file_stat{};
 			if (::fstat(h, &home_stat) != 0 || ::fstat(d, &dir_stat) != 0 ||
@@ -761,8 +760,8 @@ void add_routes(http::Router &router)
 		loop::work([id = req.id, headers = res.headers, username = req.auth->username, remote = req.peer,
 		            input = std::move(input)] {
 			std::string error;
-			auto user = auth::store().authenticate(username, input.password, error);
-			if (!error.empty() || !user || user->role != "admin") {
+			auto user = auth::external::check_password(username, input.password).user;
+			if (!user || user->role != "admin") {
 				log::info("SSH key removal denied: user=\"{}\" remote=\"{}\"", username, remote);
 				return answer(id, headers, -3, "auth.invalidCurrentPassword");
 			}
@@ -805,8 +804,8 @@ void add_routes(http::Router &router)
 		loop::work([id = req.id, headers = res.headers, username = req.auth->username, remote = req.peer,
 		            keys = keys.value_or(""), password = password.value_or("")] {
 			std::string error;
-			auto user = auth::store().authenticate(username, password, error);
-			if (!error.empty() || !user || user->role != "admin") {
+			auto user = auth::external::check_password(username, password).user;
+			if (!user || user->role != "admin") {
 				log::info("SSH key import denied: user=\"{}\" remote=\"{}\"", username, remote);
 				return answer(id, headers, -3, "auth.invalidCurrentPassword");
 			}

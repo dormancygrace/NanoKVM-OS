@@ -16,8 +16,8 @@ The platform archives in `sources.lock` are checked when downloaded. The LLVM bo
 
 | Output | Shipped in |
 |---|---|
-| `images/Image` (Linux `7.4.0-nanokvm-os-r0`) | every `boot.sd` |
-| `images/lib/modules/7.4.0-nanokvm-os-r0/` (84 modules under `kernel/` and 20 under `extra/`, `modules.*`) | `nanokvm-kmod` |
+| `images/Image` (Linux `7.4.0-nanokvm-os-r2`) | every `boot.sd` |
+| `images/lib/modules/7.4.0-nanokvm-os-r2/` (84 modules under `kernel/` and 20 under `extra/`, `modules.*`) | `nanokvm-kmod` |
 | `images/boot/*.sd`, `*.sha256`, `kernel.release` (one per board, `NAME.dtb`, each with the 144 MiB CMA video region) | `nanokvm-kernel`, `/usr/lib/nanokvm/boot` |
 | `images/dtb/*.dtb`, `images/initramfs.cpio.lz4` | inside the `boot.sd` images |
 | `images/u-boot.bin`, `images/fip.bin` | boot partition of the SD image |
@@ -26,7 +26,7 @@ The platform archives in `sources.lock` are checked when downloaded. The LLVM bo
 | `images/system/kvm_system` | `nanokvm`, `/kvmapp/kvm_system` |
 | `images/server/NanoKVM-Server`, `nkos-update`, `nkos-apply-updates`, `nkos-usb-internet`, `nkos-standby` | `nanokvm`, `nanokvm-base` |
 | `images/web/` | `nanokvm-web`, `/kvmapp/server/web` |
-| `images/tools/` (devmem, `nanokvm_update_edid`, `nkos-board-probe`, `nkos-uvc`, `usb-audio-capture`, EDID profiles) | `nanokvm-base`, `nanokvm`, `nanokvm-firmware` |
+| `images/tools/` (devmem, `nanokvm_update_edid`, `nkos-board-probe`, `nkos-uvc`, `nkos-agent`, `usb-audio-capture`, EDID profiles) | `nanokvm-base`, `nanokvm`, `nanokvm-firmware` |
 | `images/tools/zlib-ng/` (zlib-ng as `libz.so.1`, used by NanoKVM-Server at runtime, and its license) | `nanokvm-zlib`, in place of Alpine's `zlib`; the license also in `nanokvm`, `/usr/share/licenses/nanokvm` |
 | `images/tools/musl/` (musl as `ld-musl-riscv64.so.1`, with the C906 `mem*` functions, and its license) | `nanokvm-musl`, in place of Alpine's `musl` |
 | `images/tools/exfatprogs/` (exfatprogs 1.4.5 and its license) | `nanokvm-exfatprogs1` |
@@ -41,14 +41,16 @@ The platform archives in `sources.lock` are checked when downloaded. The LLVM bo
 ## Release and installation versions
 
 Use the Release workflow on `v4` for Go-based 4.x releases and on `main` for
-5.x. Both branches support patch and minor releases. The first release on
-the 5.x line is 5.0.0 (or 5.0.0-beta on the beta channel). For a tag build,
+every later major. Both branches support patch and minor releases, which follow
+the newest release of the branch. The `major` kind, only on `main`, starts the
+next X.0.0 (or X.0.0-beta on the beta channel). A major can also be skipped with
+a tag. For a tag build,
 set the matching version in `firmware/alpine/release.env` and tag a commit on
 the corresponding branch. Keep the release workflow and version selector in
 sync when backporting release tooling to `v4`.
 
-Stable and beta are shared across majors. Once stable offers 5.x, publishing
-publish subsequent 4.x fixes as regular GitHub releases. A Pages-only update
+Stable and beta are shared across majors. Once stable offers a new major,
+publish subsequent fixes of the earlier one as regular GitHub releases. A Pages-only update
 below the public channel head is rejected before the build. Older maintenance
 releases also keep the newer public stable OS release marked Latest on GitHub.
 
@@ -81,7 +83,7 @@ On a Linux x86-64 host (Ubuntu 26.04 in CI) with:
 - for the packages, rootfs and image steps: Linux 6.7 or newer, `newuidmap` and `newgidmap` (package `uidmap`), subordinate IDs for the build user in `/etc/subuid` and `/etc/subgid` (Ubuntu adds them for every user), and a static `/usr/bin/qemu-riscv64` (package `qemu-user` on Ubuntu 26.04).
 
 ```sh
-make fetch      # once: the compilers, the sources and the C906 compiler, under WORK (build/work)
+make fetch      # once: the compilers and the C906 compiler, under WORK (build/work)
 make platform   # every component, the APKs and the SD image, in a new NK_OUT (build/work/os)
 ```
 
@@ -92,13 +94,44 @@ that the image does not trust. A separate job signs the repository with the
 
 The build needs no root. The packages, rootfs and image steps run as root of a user namespace: it maps the subordinate IDs, so that the root file system gets its real owners, and starts riscv64 programs through qemu in the namespace's own `binfmt_misc`. Files in `OUTPUT/apk-builder` and `OUTPUT/rootfs` then belong to subordinate IDs; `build.sh clean` deletes them.
 
-`make fetch` builds the C906 compiler once. A full build then takes about 14 minutes on 16 threads, in a new output directory each time. The builder's steps can be run on their own with `soc/sg2002/llvm/stage STEP...` in an existing output (the step list is in `soc/sg2002/llvm/build`).
+`make fetch` builds the C906 compiler once. A first build then takes about 14 minutes on 16 threads. After `make clean`, the next one builds only the [components](#components) whose inputs changed and takes the others from `WORK/components`.
 
 npm packages and Alpine packages are downloaded during the build and checked against `web/pnpm-lock.yaml` and the signed Alpine indexes. Alpine updates its 3.25 packages with security fixes, so a later build installs their newer versions; `release/installed-packages.txt` lists the versions in the image.
 
 Any compiler or linker warning fails the build (`soc/sg2002/llvm/check-warnings.py`), and the
 production web build fails on Vite warnings. The server reports how well its execution profile fits
 (`profile-fit.json`) instead of warning.
+
+### Components
+
+`scripts/components.py` builds a firmware from components: the kernel, the modules, the server, the web UI and so on. Each is built only if its own inputs changed; otherwise its results come from a cache, in CI (`.github/actions/components`, one Actions cache entry per component) and locally (`COMPONENT_CACHE`, which the Makefile sets). The tables are [`soc/sg2002/components.toml`](../soc/sg2002/components.toml), [`soc/ax630c/components.toml`](../soc/ax630c/components.toml) and, for what both share, [`components.toml`](components.toml).
+
+The key of a component is a hash of what its table entry declares, and the build shows it nothing else. The repository it sees holds only the declared files, pins and shared functions, and the output directory only the results of the components it needs. A step that reads anything else fails with a missing file, so an undeclared input cannot leave an old result in the cache. A new source file, script or pin of a component goes into its entry.
+
+| Field | Meaning |
+|---|---|
+| `run` or `steps` | The command (`{out}` is the output directory), or the scripts of the SoC's step directory |
+| `needs` | The components whose results it uses. A change of one rebuilds this one too |
+| `files` | Git path patterns of its inputs. Markdown files never count |
+| `where` | Files of a pattern that count only if a line of them matches the expression: the devices of one chip |
+| `lines` | Files of which only the lines matching an expression count, and are visible |
+| `pins` | Entries of the `sources.lock` files it downloads and uses |
+| `locked` | Entries it only reads, for example for a version |
+| `env` | Environment variables that change the result |
+| `env_files` | Environment variables that name a file: its content counts, and whether it is there |
+| `version` | A command whose output is part of the key, for inputs no file pins, such as the current Alpine packages |
+| `keep`, `drop` | Patterns of the results. `drop` leaves out some of what `keep` names; without `keep`, everything stays |
+| `for` | The uses that need the results: `payloads`, `packaging`, `sdk` or `image` |
+| `checked` | Fail on warnings in its log. Steps are always checked. The checks are part of the key |
+| `portable` | The results do not depend on the directory of the build |
+| `external` | Made outside the build: the compiler |
+
+The functions of `build.sh` and `soc/sg2002/build-steps.sh` that a component calls are found by name and are part of its key one by one, so a change of one function rebuilds only its users. The Ubuntu release and, except for `portable` components, the paths of the checkout, the output and the compilers are part of every key.
+
+```sh
+python3 scripts/components.py soc/sg2002/components.toml keys    # with NK_OUT, LLVM_ROOT and C906_ROOT set
+python3 scripts/components.py soc/sg2002/components.toml plan    # what a build would make and take from the cache
+```
 
 ### Kernel configuration and the debug kernel
 
@@ -157,20 +190,27 @@ The root file system uses official Alpine packages (`BUILD_PROFILE="stock"`), wi
 | Path | Contents |
 |---|---|
 | `sources.lock` | The upstream inputs every platform shares: archives by SHA-256, Git trees by commit and tree id. Those only the SG2002 uses are in [`soc/sg2002/sources.lock`](../soc/sg2002/sources.lock), in the same format |
+| `components.toml`, `component.sh` | The [components](#components) every SoC shares: the web UI |
 | `build.sh` | The source fetch and the image steps (`packages`, `rootfs`, `image`, `stock-installer`, `hashes`) in the LLVM builder's `boardbuild` output, and the shared step functions; the SG2002 component steps (modules, boot chain, media libraries, TPU, board service, board firmware) are in [`soc/sg2002/build-steps.sh`](../soc/sg2002/build-steps.sh), which `soc/sg2002/llvm/base` runs |
-| `packages.list` | The core package payloads: each file, its mode and where it comes from. The SG2002 files are in [`soc/sg2002/packages.list`](../soc/sg2002/packages.list); `build.sh` reads both and refuses a payload path listed twice |
-| `kernel/` | Patches for kernel.org Linux 7.4 that every platform can take: generic code, each applying to upstream Linux on its own. The build applies them first, then the SoC's patches and `config` from [`soc/sg2002/kernel/`](../soc/sg2002/kernel) |
+| `chip/` | The scripts that build the components of every chip but the SG2002, whose LLVM builder has them: Alpine's packages to build against, OpenSSL, zlib-ng, the server, the USB helpers, the capture library, RustDesk. Each takes the chip and reads its settings in `soc/<chip>/build.conf`. `stage-packages.sh` puts the results where the packages take them |
+| `boot/` | The boot image: one template, a device tree for each board, and `compose-fit`, which puts them together on the device |
+| `uboot/` | Patches for the pinned U-Boot that every chip takes |
+| `build-sd-image.py` | The card image, for the chips that start from a card; `soc/<chip>/image.sh` has its arguments |
+| `packages.list` | The core package payloads: each file, its mode and where it comes from. The files of one chip are in its `soc/<chip>/packages.list`; `build.sh` reads the shared one and that of the chip and refuses a payload path listed twice |
+| `kernel/` | Patches for kernel.org Linux 7.4 that every platform can take: generic code, each applying to upstream Linux on its own. The build applies them first, then the SoC's patches and `config` from its own directory, such as [`soc/sg2002/kernel/`](../soc/sg2002/kernel). `required.config` has the options the shared system needs of every chip's kernel (`scripts/check-kernel-configs.py`) |
 | `musl/` | Alpine's runtime patches for musl 1.2.6 and two fixes of our own; the C906 memory routines and the execution profile are in [`soc/sg2002/musl/`](../soc/sg2002/musl) |
 | `lolcat/` | Byte I/O and terminal-output fixes for lolcat 1.5, the rainbow SSH shell's filter (original 1.4 optimization: 15 times faster on the C906) |
 
 The build also uses these parts of the repository:
+- `firmware/alpine/compat/nanokvm-alpine-setup`: how every device uses Alpine's own services (the system log and `/tmp` in RAM, the boot order, what stops at shutdown); the `post-install` and `post-upgrade` of each chip's `nanokvm-base` run it;
 - `soc/sg2002/`: the SG2002 boot chain, out-of-tree modules, media libraries and the other SoC-only parts ([soc/sg2002/README.md](../soc/sg2002/README.md));
 - `soc/sg2002/llvm/`: the LLVM builder: its steps, the compiler checks and the audit;
+- `platform/llvm/`: the compilers every chip is built with: `fetch` downloads and builds them, `release` pins the LLVM release;
 - `soc/sg2002/boards/`: the board device trees and the board probe;
 - `soc/sg2002/sensor/patches/`: NanoKVM I2C/MIPI wiring and LT6911UXC/LT6911D identification; applied before compiling MMF;
 - `soc/sg2002/mpi/`: the MMF capture-size helper and compatibility headers;
 - `firmware/alpine/`: the APK recipes, OpenRC services and compatibility scripts, `release.env` with the version;
-- `server-cpp/`, `web/`, `soc/sg2002/support/` (including `nanokvm_update_edid/`), `kvmapp/`: the application;
+- `server-cpp/`, `web/`, `parts/`, `soc/sg2002/support/` (including `nanokvm_update_edid/`), `kvmapp/`: the application;
 - `scripts/`: the component builders the build calls.
 
 ## U-Boot console and uEnv.txt
@@ -182,9 +222,9 @@ console window and add kernel options. See [docs/BOOT.md](../docs/BOOT.md).
 
 Each component is an upstream tree from `sources.lock` with the patches of its directory applied in name order; the kernel and musl take `platform/` first, then `soc/sg2002/`. To change one:
 
-1. Build once (`make platform` or `make payloads`).
+1. Build once with the component's sources and build tree kept, in a new `NK_OUT` (the environment is in the [LLVM builder's README](../soc/sg2002/llvm/README.md)): `python3 scripts/components.py soc/sg2002/components.toml build --whole linux "$NK_OUT"`.
 2. Edit the prepared tree, for example `$NK_OUT/boardbuild/kernel/src`. The build records the unchanged tree in `$NK_OUT/boardbuild/kernel/src.git`.
-3. Save the change as the next numbered patch in the component directory and run the step again. Kernel and musl patch numbers run across both directories. A patch goes to `platform/` only if it is generic code that applies to the upstream tree on its own; otherwise it goes to `soc/sg2002/`:
+3. Save the change as the next numbered patch in the component directory and build again. Kernel and musl patch numbers run across both directories. A patch goes to `platform/` only if it is generic code that applies to the upstream tree on its own; otherwise it goes to `soc/sg2002/`:
 
    ```sh
    export GIT_DIR=$NK_OUT/boardbuild/kernel/src.git GIT_WORK_TREE=$NK_OUT/boardbuild/kernel/src
@@ -199,12 +239,16 @@ A changed kernel also needs a new release name: update `CONFIG_LOCALVERSION` in 
 
 The build writes `boardbuild/images/SHA256SUMS`, the hash of every output (`platform/build.sh hashes`).
 
-The Release build workflow compiles the full LLVM payload set and uploads
+The Release build workflow builds the components a change affects, takes the others from the cache and uploads
 `outputs-sha256` for comparison with the latest successful main build in
 the base branch history. Use the same source, compiler and absolute build
 paths for comparisons. For example, libc++ diagnostic strings can include
 the build directory. A compiler change also changes the reference hashes.
 The OpenSBI manifest includes the hash of `soc/sg2002/build-steps.sh`, which builds it.
+
+The build scripts and the workflows search with the functions of `scripts/check.sh` where a match decides whether the
+build goes on. Each check says what is wrong, and a search that itself fails stops the build. A plain `grep` in a
+condition takes such a failure for "not found".
 
 To check that a local build reproduces a full main build, download that run's hashes and compare:
 
@@ -213,7 +257,7 @@ gh run download RUN-ID -n outputs-sha256 -D ci
 scripts/compare-outputs.py --check ci/SHA256SUMS "$NK_OUT/boardbuild/images/SHA256SUMS"
 ```
 
-The build uses the [pinned LLVM release](../soc/sg2002/llvm/release) with upstream Clang and the C906 compiler of [nanokvm-llvm](https://github.com/dormancygrace/nanokvm-llvm) where the T-Head extensions are used. The kernel uses `-O2` with ThinLTO and `-mno-strict-align` (the C906 handles misaligned scalar accesses to normal RAM in hardware); the server `-Os` with full LTO and its recorded execution profile; OpenSSL `-Os`; the TPU runtime `-O3`; scalar `-O2` is the userspace default. [Component profiles](../docs/COMPONENT-BUILD-PROFILES.md) lists each.
+The build uses the [pinned LLVM release](../platform/llvm/release) with upstream Clang and the C906 compiler of [nanokvm-llvm](https://github.com/dormancygrace/nanokvm-llvm) where the T-Head extensions are used. The kernel uses `-O2` with ThinLTO and `-mno-strict-align` (the C906 handles misaligned scalar accesses to normal RAM in hardware); the server `-Os` with full LTO and its recorded execution profile; OpenSSL `-Os`; the TPU runtime `-O3`; scalar `-O2` is the userspace default. [Component profiles](../docs/COMPONENT-BUILD-PROFILES.md) lists each.
 
 On the SG2002, `riscv_hwprobe` reports fast misaligned scalar access and unsupported misaligned vector access. XTheadVector loads and stores require natural alignment for each element. Use byte elements for arbitrary packet or image addresses. The T-Head extension remains available through the vendor extension key.
 
@@ -240,7 +284,7 @@ The image contains GPL-licensed code:
 - the NanoKVM application (GPL-3.0);
 - Alpine packages.
 
-After `soc/sg2002/llvm/build`, run `platform/build.sh -o <boardbuild directory> source` from a clean checkout of the release commit (it refuses a modified tree). If you used separate download directories for the manual bootstrap, keep `NK_DOWNLOADS` set to the archive cache containing f2fs-tools. The command writes `NanoKVM-OS-<version>-source.tar.xz` in the boardbuild directory, reproducible for the same inputs. The archive contains:
+After `soc/sg2002/llvm/build`, run `platform/build.sh -o <boardbuild directory> source` from a clean checkout of the release commit (it refuses a modified tree). It downloads the sources the build took from a component cache. The command writes `NanoKVM-OS-<version>-source.tar.xz` in the boardbuild directory, reproducible for the same inputs. The archive contains:
 - the GPL-licensed pinned inputs the LLVM build uses, each checked against its pin: Linux, U-Boot, `osdrv`, the AIC8800 package, the Sipeed SDK paths (FSBL), BusyBox (initramfs and `devmem`) and exfatprogs, plus the BSD-licensed upstream OpenSBI;
 - f2fs-tools 1.16.0 (initramfs `fsck.f2fs` and the host `mkfs.f2fs`) and the Buildroot 2026.11 archive, whose `package/f2fs-tools` patches the build applies;
 - the license texts of the initramfs userland and the FSBL, from the build;

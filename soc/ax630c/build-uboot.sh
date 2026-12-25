@@ -11,7 +11,7 @@
 #
 # Requires nanokvm-llvm and binutils-aarch64-linux-gnu on PATH. Outputs in OUT:
 #   u-boot.bin, uboot.gz (GZIPD payload), uboot.img (signed, with -k),
-#   SHA256SUMS (this run's outputs only).
+#   SHA256SUMS (this run's outputs only), and mkimage for build-fit.sh.
 set -eo pipefail
 
 usage() { sed -n 2,15p "$0"; exit 2; }
@@ -43,21 +43,14 @@ for input in ${key:+"$key"} "$repo"; do
     fi
 done
 mkdir -p "$out"; touch "$out/$marker"
-rm -f "$out"/{u-boot.bin,uboot.gz,uboot.img,SHA256SUMS}
+rm -f "$out"/{u-boot.bin,uboot.gz,uboot.img,mkimage,SHA256SUMS}
 
-# U-Boot, pinned in platform/sources.lock
-read -r _ url sha < <(grep -E '^u-boot[[:space:]]' "$repo/platform/sources.lock")
-tarball=$out/u-boot-${url##*/}
-# Only a complete, verified download is reusable after an interrupted build.
-if ! echo "$sha  $tarball" | sha256sum -c --status 2>/dev/null; then
-    curl -fL --retry 3 -o "$tarball.part" "$url"
-    echo "$sha  $tarball.part" | sha256sum -c --quiet
-    mv -f "$tarball.part" "$tarball"
-fi
-
+chip=ax630c
+source "$here/../../platform/chip/functions.sh"
+fetch u-boot
 src=$out/u-boot
 rm -rf "$src"; mkdir -p "$src"
-tar -xzf "$tarball" -C "$src" --strip-components=1
+tar -xzf "$(archive u-boot)" -C "$src" --strip-components=1
 for patch in "$here"/uboot/*.patch; do
     GIT_CEILING_DIRECTORIES=$out git -C "$src" apply --whitespace=nowarn "$patch"
 done
@@ -68,12 +61,14 @@ build=$out/build
 rm -rf "$build"; mkdir -p "$build"
 # U-Boot passes -no-integrated-as to clang and locates the assembler via
 # aarch64-linux-gnu-elfedit, so both tools must be on PATH.
+# The banner holds the build time.
+export SOURCE_DATE_EPOCH=$uboot_epoch
 make="make -C $src O=$build ARCH=arm CROSS_COMPILE=aarch64-linux-gnu- CC=clang
       LD=ld.lld AR=llvm-ar NM=llvm-nm OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump
       STRIP=llvm-strip HOSTCC=clang KCFLAGS=-mtune=ax630c -j$(nproc)"
 $make ax630c_nanokvm_pro_defconfig >/dev/null
 $make
-cp "$build/u-boot.bin" "$out/u-boot.bin"
+cp "$build/u-boot.bin" "$build/tools/mkimage" "$out/"
 
 axpack=$here/tools/axpack.py
 outputs=(u-boot.bin uboot.gz)

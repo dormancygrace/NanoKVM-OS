@@ -30,8 +30,8 @@ SERVICE = 'nanokvm-app'
 PROGRAMS = {'/kvmapp/server/NanoKVM-Server': 'NanoKVM-Server', '/usr/sbin/nkos-torrent': 'nkos-torrent'}
 PROCESSES = ['NanoKVM-Server', 'nkos-torrent']
 # What the scenarios change through the API, put back at the end (the server applies it when it starts again).
-STATE = ['/etc/kvm/usb', '/kvmapp/kvm/type', '/kvmapp/kvm/transport', '/etc/kvm/ai-control.mode',
-         '/etc/kvm/mcp.json', '/etc/kvm/rtsp.json', '/etc/kvm/encoder_codec', '/etc/nanokvm-rustdesk']
+STATE = ['/etc/nkos/usb', '/kvmapp/kvm/type', '/kvmapp/kvm/transport', '/etc/nkos/ai-control.mode',
+         '/etc/nkos/mcp.json', '/etc/nkos/rtsp.json', '/etc/nkos/encoder_codec', '/etc/nanokvm-rustdesk']
 SEED_DIR = '/var/tmp/nkos-pgo-seed'
 
 # --- helpers ---
@@ -163,8 +163,8 @@ def rtsp(c):
     b = c.bridge
     b.run('api', method='POST', path='/api/stream/rtsp', body={'enabled': True})
     time.sleep(3)
-    password = c.device.run("sed -n 's/.*\"password\": *\"\\([^\"]*\\)\".*/\\1/p' /etc/kvm/rtsp.json").strip()
-    port = c.device.run("sed -n 's/.*\"port\": *\\([0-9]*\\).*/\\1/p' /etc/kvm/rtsp.json").strip() or '8554'
+    password = c.device.run("sed -n 's/.*\"password\": *\"\\([^\"]*\\)\".*/\\1/p' /etc/nkos/rtsp.json").strip()
+    port = c.device.run("sed -n 's/.*\"port\": *\\([0-9]*\\).*/\\1/p' /etc/nkos/rtsp.json").strip() or '8554'
     seen = {}
     for codec in ('h264', 'h265'):
         b.run('codec', codec=codec)

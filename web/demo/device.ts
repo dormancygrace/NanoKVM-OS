@@ -19,6 +19,19 @@ export function switchStatus() {
   const channel = store.get(channelAtom);
   const status: KvmSwitchStatus = {
     enabled: true,
+    kind: 'xh-hk4401',
+    address: '',
+    addressPort: 5000,
+    keys: computers.map(() => ''),
+    keyHoldMs: 20,
+    keyPauseMs: 40,
+    buttonNext: true,
+    buttonOutput: 'power',
+    buttonOutputs: computers.map(() => ''),
+    buttonPressMs: 200,
+    buttonPauseMs: 300,
+    trusted: false,
+    blind: false,
     device: 'demo',
     variant: 1,
     baud: 9600,
@@ -57,17 +70,17 @@ export function sensors() {
     { hw: 'Board', type: 'motherboard', name: 'Vcore', kind: 'voltage', value: 1.15 }
   ];
   const state: HostSensorsStatus = {
-    mode: 'network',
+    mode: 'agent',
     status: {
       report: {
         host,
         os,
-        agent: '1.1.0',
+        agent: '1.2.0',
         interval: 5,
         system: { cpu, arch: 'x86_64', memory: ram * 2 ** 30, uptime: 86400 * 3 + 3420 },
         sensors
       },
-      transport: 'network',
+      transport: 'agent',
       age: 1000,
       stale: false
     },

@@ -1,0 +1,58 @@
+[package]
+name = "nanokvm-agent"
+# The version of the package that carries it: scripts/build-addon.py passes
+# the recipe's (NANOKVM_AGENT_VERSION).
+version = "0.0.0"
+edition = "2021"
+license = "MIT"
+description = "NanoKVM OS Agent: the clipboard, files, a terminal and the sensors of this computer for the NanoKVM plugged into it"
+publish = false
+
+[lints.clippy]
+cognitive_complexity = "warn"
+too_many_lines = "warn"
+
+[dependencies]
+# Keep the registry dependency resolvable for Dependabot. prepare.sh uses
+# Cargo's path override for this exact version with our Linux and WinUSB fixes.
+nusb = "=0.2.9"
+arboard = { version = "3", default-features = false, features = ["wayland-data-control"] }
+serde_json = "1"
+serde = { version = "1", features = ["derive"] }
+ctrlc = { version = "3", features = ["termination"] }
+dirs = "7"
+# Shells for the terminal: openpty on Linux and macOS, ConPTY on Windows.
+portable-pty = "0.9.0"
+# The KVM's identity: session.ready carries an Ed25519 signature, and the
+# user approves the key's SHA-256 fingerprint.
+ed25519-dalek = "3"
+sha2 = "0.11"
+getrandom = { version = "0.4", features = ["std"] }
+# Several files or a folder that the KVM takes from the clipboard go as one
+# ZIP, stored and written as it is sent.
+zip = { version = "9.10.1", default-features = false }
+
+[target.'cfg(windows)'.dependencies]
+winapi = { version = "0.3", features = ["accctrl", "aclapi", "errhandlingapi", "fileapi", "handleapi", "jobapi2", "libloaderapi", "minwinbase", "namedpipeapi", "processenv", "processthreadsapi", "sddl", "securitybaseapi", "synchapi", "winbase", "winerror", "winuser"] }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+# The clipboard's concealed-content check lists the offered types, which
+# arboard does not expose. arboard uses the same crates.
+[target.'cfg(target_os = "linux")'.dependencies]
+x11rb = { version = "0.14", features = ["xfixes"] }
+wl-clipboard-rs = "0.9"
+wayland-client = "0.31"
+
+# The same check on macOS, with the crates of arboard too.
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSPasteboard"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSString"] }
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"

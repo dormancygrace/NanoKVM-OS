@@ -7,8 +7,9 @@
 #   platform/build.sh [-o OUTPUT] [-j JOBS] [-d | -u] STEP...
 #
 # Steps:
-#   fetch      download and verify every input pinned in sources.lock and ../soc/sg2002/sources.lock
+#   fetch [NAME...]  download and verify the inputs pinned in sources.lock and ../soc/sg2002/sources.lock, or those named
 # In the boardbuild directory of an LLVM build (OUTPUT/.llvm-build):
+#   payloads   assemble the files of every OS package from the outputs
 #   hashes     write OUTPUT/images/SHA256SUMS, the hash of every output
 #   packages   signed APK repository of the OS packages
 #   rootfs     Alpine 3.25 root file system with nanokvm-release
@@ -78,7 +79,7 @@ esac
 # Keep builds inside OUTPUT from finding an enclosing Git checkout.
 export GIT_CEILING_DIRECTORIES=$out
 
-release=7.4.0-nanokvm-os-r0
+release=7.4.0-nanokvm-os-r2
 [ "$kernel_profile" = release ] || release=$release-debug
 # Fixed build times keep identical inputs reproducible. The kernel timestamp
 # is the upstream Linux 7.4 release date (00:00 UTC).
@@ -93,10 +94,14 @@ ksrc=$out/kernel/src
 kbuild=$out/kernel/build
 
 log() { printf '\n== %s\n' "$*"; }
-# The pins: the shared ones, then those of this SoC. A name is in one file only.
-# A function sets the list: the LLVM builder gets this file's functions, not its
-# variables (soc/sg2002/llvm/base).
-lock_files() { locks=("$here/sources.lock" "$repo/soc/sg2002/sources.lock"); }
+# The pins: the shared ones, then those of this SoC and its LLVM steps (NK_LOCKS names other files).
+# A name is in one file only. A function sets the list: the component builds get
+# this file's functions, not its variables (scripts/components.py).
+lock_files() {
+    local file
+    locks=()
+    for file in ${NK_LOCKS:-platform/sources.lock soc/sg2002/sources.lock soc/sg2002/llvm/sources.lock}; do locks+=("$repo/$file"); done
+}
 lock_files
 for f in "${locks[@]}"; do [ -f "$f" ] || { echo "Missing ${f#"$repo"/}" >&2; exit 1; }; done
 lock() {
@@ -246,16 +251,17 @@ kernel_exports() {
 # The steps only the SG2002 boards have: the media and Wi-Fi modules, the boot
 # chain, the media libraries, the TPU, the board service and the board firmware.
 source "$repo/soc/sg2002/build-steps.sh"
+source "$repo/scripts/check.sh"
 
 # NanoKVM-Server (server-cpp) and its helpers, from the inputs pinned in
 # sources.lock: libwebsockets, glaze, rapidyaml, libdatachannel with its
-# libjuice, libsrtp, usrsctp and plog, libjpeg-turbo, libspng, live555, Transmission and curl's
-# headers; OpenSSL and zlib-ng of the tools step, libkvm of the native step.
+# libjuice, libsrtp, usrsctp and plog, libjpeg-turbo, libspng, xz, zstd, live555, Transmission and curl's
+# headers.
 prepare_server() {
-    local s=$out/server src=$out/server/src name file dep
-    rm -rf "$s" "${img:?}/server"
-    mkdir -p "$src" "$img/server"
-    for name in cups libwebsockets glaze rapidyaml libjpeg-turbo libspng live555 curl transmission; do
+    local src=$out/server/src name file dep
+    rm -rf "$src"
+    mkdir -p "$src"
+    for name in libwebsockets glaze rapidyaml libjpeg-turbo libspng xz zstd live555 curl transmission; do
         file=$(lock "$name" | awk '{ print $2 }')
         file=$dl/${file##*/}
         case $name in
@@ -269,6 +275,15 @@ prepare_server() {
         rm -rf "${src:?}/libdatachannel/deps/$dep"
         unpack_git "$dep" . "$src/libdatachannel/deps/$dep"
     done
+}
+
+# CUPS, for the USB printer's IPP engine (server-cpp/build-ipp.sh).
+prepare_cups() {
+    local file
+    file=$(lock cups | awk '{ print $2 }')
+    rm -rf "$out/cups"
+    mkdir -p "$out/cups"
+    tar -xf "$dl/${file##*/}" -C "$out/cups" --strip-components=1
 }
 
 # Web UI. npm packages are checked against pnpm-lock.yaml.
@@ -291,14 +306,12 @@ web() {
     cp -r "$w/src/dist" "$img/web"
 }
 
-# Board tools: BusyBox devmem, nanokvm_update_edid and the EDID profiles,
-# nkos-board-probe, nkos-uvc, usb-audio-capture, lolcat and zlib-ng.
-common_tools() {
-    local t=$out/tools e py=$host/python3 cpu_flags cc configure_host tool_path
+# Board tools: nanokvm_update_edid and the EDID profiles, the serial console
+# helper, nkos-board-probe, nkos-uvc, nkos-agent and lolcat.
+board_tools() {
+    local t=$out/tools e py=$host/python3 cpu_flags cc
     cc=$B/bb-clang
     cpu_flags=(-O2)
-    configure_host=(--host="$A" --build=x86_64-linux-gnu)
-    tool_path=$PATH
     # The headless-Linux console helper: the script, and the read-only FAT
     # disk that usb-gadget attaches next to the virtual drive with USB serial.
     mkdir -p "$img/tools/serial-console"
@@ -321,9 +334,28 @@ common_tools() {
     "${cross}strip" -o "$img/tools/nkos-board-probe" "$t/nkos-board-probe"
     "$cc" "${cpu_flags[@]}" -static -Wall -Wextra -Werror "$repo/firmware/services/nkos-uvc.c" -o "$t/nkos-uvc"
     "${cross}strip" -o "$img/tools/nkos-uvc" "$t/nkos-uvc"
+    "$cc" "${cpu_flags[@]}" -static -Wall -Wextra -Werror "$repo/firmware/services/nkos-agent.c" -o "$t/nkos-agent"
+    "${cross}strip" -o "$img/tools/nkos-agent" "$t/nkos-agent"
 
-    # mkfs.exfat links the device's libblkid, available as a shared library.
-    local b exf
+    # lolcat for the rainbow SSH style (nanokvm-base's nanokvm-rainbow.sh),
+    # static; Alpine has it only in edge/testing.
+    local lol
+    lol=$(lock lolcat | awk '{ print $2 }')
+    mkdir -p "$t/lolcat" "$img/tools/lolcat"
+    tar -xzf "$dl/${lol##*/}" -C "$t/lolcat" --strip-components=1
+    apply_patches "$t/lolcat" "$here/lolcat"
+    "$cc" "${cpu_flags[@]}" -std=c11 -g0 -Wall -static "$t/lolcat/lolcat.c" -lm -o "$t/lolcat/lolcat"
+    "${cross}strip" --remove-section=.comment --remove-section=.note \
+        -o "$img/tools/lolcat/lolcat" "$t/lolcat/lolcat"
+    cp "$t/lolcat/LICENSE" "$img/tools/lolcat/"
+}
+
+# The exFAT programs. mkfs.exfat links the device's libblkid, available as a
+# shared library.
+exfat_tools() {
+    local t=$out/tools b exf cc=$B/bb-clang cpu_flags=(-O2) configure_host tool_path=$PATH
+    configure_host=(--host="$A" --build=x86_64-linux-gnu)
+    mkdir -p "$t"
     exf=$(lock exfatprogs | awk '{ print $2 }'); exf=${exf##*/}
     tar -xJf "$dl/$exf" -C "$t"
     exf=$t/${exf%.tar.xz}
@@ -345,18 +377,6 @@ common_tools() {
         "$host/patchelf" --remove-rpath "$img/tools/exfatprogs/${b##*/}"
     done
     cp "$exf/COPYING" "$img/tools/exfatprogs/"
-
-    # lolcat for the rainbow SSH style (nanokvm-base's nanokvm-rainbow.sh),
-    # static; Alpine has it only in edge/testing.
-    local lol
-    lol=$(lock lolcat | awk '{ print $2 }')
-    mkdir -p "$t/lolcat" "$img/tools/lolcat"
-    tar -xzf "$dl/${lol##*/}" -C "$t/lolcat" --strip-components=1
-    apply_patches "$t/lolcat" "$here/lolcat"
-    "$cc" "${cpu_flags[@]}" -std=c11 -g0 -Wall -static "$t/lolcat/lolcat.c" -lm -o "$t/lolcat/lolcat"
-    "${cross}strip" --remove-section=.comment --remove-section=.note \
-        -o "$img/tools/lolcat/lolcat" "$t/lolcat/lolcat"
-    cp "$t/lolcat/LICENSE" "$img/tools/lolcat/"
 }
 
 # The hash of every output. CI publishes them for each build of main and
@@ -395,10 +415,9 @@ check_output_kernel_profile() {
     printf '%s\n' "$kernel_profile" > "$stamp.tmp"
     mv "$stamp.tmp" "$stamp"
 }
-# The component planner reads Bash's own parsed function bodies when checking
-# that its declared inputs cover every repository path used by a build step.
+# A component's key covers Bash's own parsed bodies of the functions its steps
+# use, and its steps get only these (scripts/components.py).
 if [ "${#steps[@]}" = 1 ] && [ "${steps[0]}" = component-functions ]; then
-    # The LLVM builder consumes the same image settings as the release build.
     declare -p release kernel_timestamp uboot_epoch boards
     declare -f
     exit 0
@@ -409,20 +428,26 @@ case " ${steps[*]} " in
         check_output_kernel_profile ;;
 esac
 
+if [ "${steps[0]}" = fetch ]; then
+    log fetch
+    fetch "${steps[@]:1}"
+    exit
+fi
+
 for step in "${steps[@]}"; do
     case $step in
-        fetch) log fetch; fetch ;;
-        hashes|packages|rootfs|image|stock-installer|source|clean)
+        payloads|hashes|packages|rootfs|image|stock-installer|source|clean)
             # OUTPUT is the boardbuild directory of soc/sg2002/llvm/build.
             [ -f "$out/.llvm-build" ] || { echo "$step: use the boardbuild directory of soc/sg2002/llvm/build as OUTPUT" >&2; exit 2; }
             if [ "$step" = hashes ]; then hashes; continue; fi
+            declare -F package_step >/dev/null || source "$here/package-steps.sh"
             case "$step" in
                 packages|rootfs|image)
-                    [ -n "$devkey$laterkey" ] || { echo "Images require -d or -u" >&2; exit 2; } ;;
+                    [ -n "$devkey$laterkey" ] || { echo "Images require -d or -u" >&2; exit 2; }
+                    fetch "$chip_minirootfs" ;;
             esac
             host=/usr/bin
             bo=$out/host-tools
-            declare -F package_step >/dev/null || source "$here/package-steps.sh"
             package_step "$step" ;;
         *) echo "$step: the firmware is built by soc/sg2002/llvm/build (soc/sg2002/llvm/README.md)" >&2; exit 2 ;;
     esac

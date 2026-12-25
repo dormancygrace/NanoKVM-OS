@@ -3,6 +3,7 @@
 #include "api/response.hpp"
 #include "auth/session.hpp"
 
+#include <algorithm>
 #include <cerrno>
 #include <climits>
 #include <cstdlib>
@@ -48,7 +49,7 @@ std::string conflict_text(const std::string &device, const Owner &o)
 
 } // namespace
 
-Lease::Lease(Lease &&other) noexcept : id_(other.id_), device_(std::move(other.device_)), key_(std::move(other.key_))
+Lease::Lease(Lease &&other) noexcept : id_(other.id_), device_(std::move(other.device_))
 {
 	other.id_ = 0;
 }
@@ -59,7 +60,6 @@ Lease &Lease::operator=(Lease &&other) noexcept
 		release();
 		id_ = other.id_;
 		device_ = std::move(other.device_);
-		key_ = std::move(other.key_);
 		other.id_ = 0;
 	}
 	return *this;
@@ -69,8 +69,7 @@ void Lease::release()
 {
 	if (!id_) return;
 	std::lock_guard lock(mutex);
-	auto it = owners.find(key_);
-	if (it != owners.end() && it->second.id == id_) owners.erase(it);
+	std::erase_if(owners, [&](const auto &o) { return o.second.id == id_; });
 	id_ = 0;
 }
 
@@ -89,7 +88,6 @@ Lease acquire(const std::string &device, std::string owner, Hold hold, std::stri
 	}
 	lease.id_ = next_id++;
 	lease.device_ = device;
-	lease.key_ = key;
 	owners[key] = {lease.id_, device, std::move(owner), hold};
 	error.clear();
 	return lease;
@@ -140,6 +138,20 @@ int open_exclusive(const Lease &lease, std::string &error)
 		return -1;
 	}
 	const std::string &device = lease.device();
+	// A link may lead to another device than it did when it was leased, or nowhere: the lease goes with it, unless that
+	// device is taken.
+	{
+		std::string key = key_of(device);
+		std::lock_guard lock(mutex);
+		if (auto it = owners.find(key); it == owners.end()) {
+			auto held = owners.extract(std::ranges::find(owners, lease.id_, [](const auto &o) { return o.second.id; }));
+			held.key() = key;
+			owners.insert(std::move(held));
+		} else if (it->second.id != lease.id_) {
+			error = conflict_text(device, it->second);
+			return -1;
+		}
+	}
 	if (auto holder = external_holder(device); !holder.empty()) {
 		error = device + " is in use by another program (" + holder + ")";
 		return -1;

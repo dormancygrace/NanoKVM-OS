@@ -3,10 +3,13 @@
 // named the file's version with a strong ETag, also after a server restart, from a checkpoint in /run), and a
 // browser's upload of an image (multipart, streamed to the card, with an optional SHA-256 to check). One transfer
 // at a time, also against the other services' uploads (the sentinel /run/nanokvm-transfer-in-progress); 128 MiB
-// stay free. A finished transfer is renamed into place only when no drive has that name.
+// stay free. A finished transfer is renamed into place only when no drive has that name. An image packed as .gz, .xz
+// or .zst is unpacked as it arrives (storage/unpack.hpp); a lost connection continues its download too, a server
+// restart does not, since the decoder's state is gone.
 
 #include "storage/internal.hpp"
 #include "storage/storage.hpp"
+#include "storage/unpack.hpp"
 
 #include "api/request.hpp"
 #include "api/response.hpp"
@@ -66,6 +69,55 @@ std::string Sha256::hex(std::string_view bytes)
 		out += digits[c & 15];
 	}
 	return out;
+}
+
+FollowingSha256::FollowingSha256(int fd) : fd_(fd), thread_([this] { run(); }) {}
+
+FollowingSha256::~FollowingSha256()
+{
+	stop_.fire();
+	if (thread_.joinable()) thread_.join();
+}
+
+void FollowingSha256::run()
+{
+	// Behind the interactive work, as curl.
+	::setpriority(PRIO_PROCESS, static_cast<id_t>(::gettid()), 10);
+	std::vector<char> buf(256 << 10);
+	for (std::int64_t at = 0; !stop_.fired();) {
+		// In this order: what is there after the last write is the end.
+		const bool whole = whole_.fired();
+		struct stat st{};
+		if (::fstat(fd_, &st) != 0) {
+			error_ = Error::of(go::errno_text(errno));
+			break;
+		}
+		const std::int64_t left = st.st_size - at;
+		if (!whole && left < static_cast<std::int64_t>(buf.size())) {
+			// Whole buffers only: short pieces cost the hash engine more than they bring.
+			(void)stop_.wait_until(SteadyClock::now() + std::chrono::milliseconds(20));
+			continue;
+		}
+		if (left <= 0) break;
+		const ssize_t n = ::pread(fd_, buf.data(), buf.size(), at);
+		if (n < 0 && errno == EINTR) continue;
+		if (n <= 0) {
+			error_ = Error::of(n < 0 ? go::errno_text(errno) : "unexpected EOF");
+			break;
+		}
+		hash_.update(std::string_view(buf.data(), static_cast<std::size_t>(n)));
+		at += n;
+	}
+	ended_.fire();
+}
+
+Error FollowingSha256::digest(const std::function<bool()> &canceled, std::string &out)
+{
+	whole_.fire();
+	while (!ended_.wait_until(SteadyClock::now() + std::chrono::milliseconds(100)))
+		if (canceled()) return Error::of("context canceled", "canceled");
+	if (!error_) out = hash_.digest();
+	return error_;
 }
 
 // --- Policies ---
@@ -599,7 +651,7 @@ Error install(const std::function<bool()> &canceled, const std::string &temp, co
 	return install_image(canceled, temp, dest);
 }
 
-// The curl child of one attempt: its standard output is the image (or a pipe when the bytes are hashed here).
+// The curl child of one attempt: its standard output is the image (or a pipe when the bytes are unpacked here).
 struct Child {
 	pid_t pid = -1;
 	int pipe = -1;
@@ -637,11 +689,29 @@ Child spawn_curl(const std::vector<std::string> &args, int out_fd, bool piped)
 	return {pid, piped ? fds[0] : -1};
 }
 
-// A download into dst from its current offset; resume (with the checkpoint) lets a lost connection continue.
+Error write_all(int fd, std::string_view data)
+{
+	while (!data.empty()) {
+		ssize_t n = ::write(fd, data.data(), data.size());
+		if (n < 0 && errno == EINTR) continue;
+		if (n <= 0) return Error{go::errno_text(n < 0 ? errno : EIO), n < 0 ? errno : EIO, {}};
+		data.remove_prefix(static_cast<std::size_t>(n));
+	}
+	return {};
+}
+
+// A download into dst from its current offset; resume (with the checkpoint) lets a lost connection continue. With
+// unpack dst gets the unpacked image; the checksum and the offsets are those of the file as it is sent, and the
+// checkpoint stays in memory.
 Error curl_transfer(const std::shared_ptr<Context> &ctx, const std::string &url, int dst,
                     const std::optional<std::string> &expected, std::function<void(const TransferProgress &)> progress,
-                    ImageResume *resume)
+                    ImageResume *resume, Unpacker *unpack = nullptr)
 {
+	const Unpacker::Write unpacked = [dst](std::string_view data) { return write_all(dst, data); };
+	std::atomic<std::int64_t> received{0};  // with unpack
+	auto checkpoint = [&] {
+		if (!unpack) (void)save_image_resume(image_resume_path, *resume);
+	};
 	off_t start = ::lseek(dst, 0, SEEK_CUR);
 	if (start < 0) return Error{go::errno_text(errno), errno, {}};
 	std::int64_t offset = start;
@@ -656,19 +726,9 @@ Error curl_transfer(const std::shared_ptr<Context> &ctx, const std::string &url,
 		std::string path;
 		~Remove() { ::unlink(path.c_str()); }
 	} remove_headers{header_path};
-	Sha256 hasher;
-	if (expected && offset > 0) {
-		std::vector<char> buf(256 << 10);
-		for (std::int64_t at = 0; at < offset;) {
-			if (ctx->canceled()) return Error::of("context canceled", "canceled");
-			ssize_t n = ::pread(dst, buf.data(), static_cast<std::size_t>(std::min<std::int64_t>(offset - at, static_cast<std::int64_t>(buf.size()))), at);
-			if (n < 0 && errno == EINTR) continue;
-			if (n <= 0) return Error::of(n < 0 ? go::errno_text(errno) : "unexpected EOF");
-			hasher.update(std::string_view(buf.data(), static_cast<std::size_t>(n)));
-			at += n;
-		}
-		if (ctx->canceled()) return Error::of("context canceled", "canceled");
-	}
+	Sha256 hasher;  // with unpack: of the file as sent
+	std::optional<FollowingSha256> follower;
+	if (expected && !unpack) follower.emplace(dst);
 	TransferMeter meter(offset);
 	bool prefer_chacha = true;
 	int idle = 0;
@@ -702,15 +762,16 @@ Error curl_transfer(const std::shared_ptr<Context> &ctx, const std::string &url,
 					} else if (resume && meta.status == 200 && strong_etag(meta.etag) && meta.length > 0 && resume->etag.empty()) {
 						resume->etag = meta.etag;
 						resume->total = meta.length;
-						(void)save_image_resume(image_resume_path, *resume);
+						checkpoint();
 					}
 				}
 				struct stat st{};
-				if (::fstat(dst, &st) == 0 && progress) progress(meter.sample(st.st_size, total, SteadyClock::now()));
+				if (::fstat(dst, &st) == 0 && progress)
+					progress(meter.sample(unpack ? received.load() : st.st_size, total, SteadyClock::now()));
 			}
 		});
-		Child child = spawn_curl(args, dst, expected.has_value());
-		Error copy_error;
+		Child child = spawn_curl(args, dst, unpack != nullptr);
+		Error unpack_error;
 		int status = 0;
 		bool started = child.pid > 0;
 		if (started) {
@@ -727,19 +788,9 @@ Error curl_transfer(const std::shared_ptr<Context> &ctx, const std::string &url,
 					if (n < 0 && errno == EINTR) continue;
 					if (n <= 0) break;
 					std::string_view chunk(buf.data(), static_cast<std::size_t>(n));
-					bool ok = true;
-					for (std::size_t off = 0; off < chunk.size();) {
-						ssize_t w = ::write(dst, chunk.data() + off, chunk.size() - off);
-						if (w < 0 && errno == EINTR) continue;
-						if (w <= 0) {
-							copy_error = Error{go::errno_text(w < 0 ? errno : EIO), w < 0 ? errno : EIO, {}};
-							ok = false;
-							break;
-						}
-						off += static_cast<std::size_t>(w);
-					}
-					if (!ok) break;
-					hasher.update(chunk);
+					if ((unpack_error = unpack->feed(chunk, unpacked))) break;
+					received += n;
+					if (expected) hasher.update(chunk);
 				}
 				::close(child.pipe);
 			}
@@ -764,25 +815,30 @@ Error curl_transfer(const std::shared_ptr<Context> &ctx, const std::string &url,
 		struct stat st{};
 		bool stat_ok = ::fstat(dst, &st) == 0;
 		int stat_errno = stat_ok ? 0 : errno;
+		if (unpack_error) return continues ? unpack_error : Error::of("download resume response does not match partial image");
 		bool exited = started && WIFEXITED(status);
 		int exit_code = exited ? WEXITSTATUS(status) : -1;
-		bool success = started && exited && exit_code == 0 && !copy_error;
+		bool success = started && exited && exit_code == 0;
 		if (success) {
 			if (offset == 0 && meta.status != 200) return Error::of("download response status " + std::to_string(meta.status));
 			if (!continues) return Error::of("download resume response does not match partial image");
 			if (!stat_ok) return Error{go::errno_text(stat_errno), stat_errno, {}};
-			if (offset > 0 && st.st_size != resume->total) return Error::of("incomplete resumed image");
-			if (expected && hasher.digest() != *expected) return Error::of(err_sha_mismatch, "sha256");
-			return {};
+			if (offset > 0 && (unpack ? received.load() : st.st_size) != resume->total) return Error::of("incomplete resumed image");
+			if (expected) {
+				std::string got;
+				if (!follower) got = hasher.digest();
+				else if (auto e = follower->digest([&] { return ctx->canceled(); }, got)) return e;
+				if (got != *expected) return Error::of(err_sha_mismatch, "sha256");
+			}
+			return unpack ? unpack->finish(unpacked) : Error{};
 		}
 		std::string why;
 		if (!started) why = "fork/exec " + image_curl_path + ": " + go::errno_text(ENOENT);
-		else if (!exited || exit_code != 0) why = go::exit_text(exit_code, exited ? 0 : WTERMSIG(status));
-		else why = "write: " + copy_error.text;
+		else why = go::exit_text(exit_code, exited ? 0 : WTERMSIG(status));
 		Error failed = Error::of("image transfer failed: " + why);
-		if (!started || !(exited && exit_code != 0) || !stat_ok) return failed;
+		if (!started || !exited || !stat_ok) return failed;
 		if (exit_code == 63) return Error::of(err_image_space, "space");
-		std::int64_t size = st.st_size;
+		std::int64_t size = unpack ? received.load() : st.st_size;
 		// A server may offer only AES: a negotiation failure before any body byte is retried with OpenSSL's
 		// verified default suites. Never a certificate failure, never a restarted answer onto a partial image.
 		if (prefer_chacha && exit_code == 35 && size == offset) {
@@ -798,7 +854,7 @@ Error curl_transfer(const std::shared_ptr<Context> &ctx, const std::string &url,
 				std::lock_guard lock(resume_mu);
 				resume->etag = meta.etag;
 				resume->total = meta.length;
-				(void)save_image_resume(image_resume_path, *resume);
+				checkpoint();
 			}
 			if (size >= resume->total) return failed;
 			offset = size;
@@ -828,16 +884,25 @@ void complete_image_download(const std::shared_ptr<Event> &done, const Error &er
 }
 
 void download_remote_image(const std::shared_ptr<Context> &ctx, const std::shared_ptr<Event> &done, const std::string &url,
-                           const std::optional<std::string> &expected, const std::string &filename)
+                           const std::optional<std::string> &expected, const std::string &filename, bool packed)
 {
 	int fd;
 	std::string temp;
 	if (auto e = go::create_temp(image_directory, ".nanokvm-download-*", fd, temp))
 		return complete_image_download(done, Error::of("create temporary image failed: " + e.text));
 	ImageResume job{url, temp, filename, expected ? Sha256::hex(*expected) : "", "", 0};
-	// A checkpoint is optional for downloading, but required for resumption.
-	(void)save_image_resume(image_resume_path, job);
-	Error err = curl_transfer(ctx, url, fd, expected, [done](const TransferProgress &p) { set_download_progress(done, p); }, &job);
+	std::unique_ptr<Unpacker> unpack;
+	Error err;
+	if (packed) {
+		std::int64_t budget = 0;
+		if (!(err = budget_of(fd, budget))) unpack = std::make_unique<Unpacker>(budget);
+	} else {
+		// A checkpoint is optional for downloading, but required for resumption.
+		(void)save_image_resume(image_resume_path, job);
+	}
+	if (!err)
+		err = curl_transfer(ctx, url, fd, expected, [done](const TransferProgress &p) { set_download_progress(done, p); }, &job,
+		                    unpack.get());
 	::unlink(image_resume_path.c_str());
 	if (!err && !ctx->canceled() && ::fsync(fd) != 0) err = Error::path("sync", temp, errno);
 	int close_errno = ::close(fd) == 0 ? 0 : errno;
@@ -939,11 +1004,12 @@ private:
 		}
 		skipping_ = false;
 		std::string file = filename.value_or("");
-		if (auto e = validate_image_filename(file)) {
+		bool packed = false;
+		filename_ = unpacked_name(file, packed);
+		if (auto e = validate_image_filename(filename_)) {
 			fail(e.text);
 			return false;
 		}
-		filename_ = file;
 		set_download_file(done_, file);
 		int fd;
 		if (go::create_temp(image_directory, ".nanokvm-upload-*", fd, temp_)) {
@@ -963,6 +1029,17 @@ private:
 		if (!writer_) {
 			fail("cannot create temporary file");
 			return false;
+		}
+		if (packed) {
+			auto unpack = std::make_shared<Unpacker>(budget_);
+			writer_->through([unpack](std::string_view data, bool end, const http::FileWriter::Out &out) {
+				const auto write = [&out](std::string_view piece) {
+					auto e = out(piece);
+					return Error{e.message, e.file_errno, {}};
+				};
+				Error e = end ? unpack->finish(write) : unpack->feed(data, write);
+				return http::WriteError{e.text, e.sys};
+			});
 		}
 		writer_->feeds(id_, [weak = weak_from_this()] {
 			if (auto self = weak.lock(); self && !self->answered_ && !self->file_done_ && !self->writer_->resume())
@@ -1721,11 +1798,12 @@ namespace {
 void check_upload(http::Request &req, http::Response &res)
 {
 	res.set_header("Cache-Control", "no-store");
-	std::string name = req.query_value("name");
+	bool packed = false;
+	std::string name = unpacked_name(req.query_value("name"), packed);
 	if (auto e = validate_image_filename(name)) return api::err(res, -1, e.text);
 	std::int64_t size = 0;
 	if (!parse_int(req.query_value("size"), size) || size <= 0) return api::err(res, -1, "invalid image size");
-	if (go::equal_fold(go::ext(name), ".img"))
+	if (!packed && go::equal_fold(go::ext(name), ".img"))
 		if (auto e = validate_raw_image_size(size)) return api::err(res, -1, e.text);
 	http::defer(req, res, [name, size](http::Response &out) {
 		bool busy;
@@ -1771,16 +1849,17 @@ void add_download_routes(http::Router &router)
 		if (!u || (u->scheme != "http" && u->scheme != "https") || u->host.empty() || u->path.empty())
 			return api::err(res, -1, "invalid url");
 		// The name lands in /data: only images the storage page lists.
-		std::string filename = go::base(u->path);
+		bool packed = false;
+		std::string filename = unpacked_name(go::base(u->path), packed);
 		if (auto e = validate_image_filename(filename)) return api::err(res, -1, "invalid url: " + e.text);
-		http::defer(req, res, [url = *file, expected, filename](http::Response &out) {
+		http::defer(req, res, [url = *file, expected, filename, packed](http::Response &out) {
 			if (auto e = check_image_unused(go::join(image_directory, filename))) return api::err(out, -1, e.text);
 			auto ctx = Context::make();
 			Error err;
 			auto done = begin_download(url, ctx, err);
 			if (!done) return api::err(out, -1, err.text);
-			std::thread([ctx, done, url, expected, filename] {
-				download_remote_image(ctx, done, url, expected, filename);
+			std::thread([ctx, done, url, expected, filename, packed] {
+				download_remote_image(ctx, done, url, expected, filename, packed);
 			}).detach();
 			api::send(out, 0, "success", status_json("in_progress", url, ""));
 		});

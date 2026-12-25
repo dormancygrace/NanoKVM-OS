@@ -270,7 +270,8 @@
       "notRunning": "Arrêté",
       "notLogin": "Non connecté",
       "connecting": "Connexion",
-      "auth": "Authentification requise"
+      "auth": "Authentification requise",
+      "reconnecting": "Reconnexion"
     }
   },
   "videoSettings": {
@@ -1057,7 +1058,6 @@
       "general": "Général",
       "logs": {
         "title": "Journaux",
-        "description": "Jusqu'à 1 MiB par source. Les archives des deux derniers démarrages de l'appareil sont enregistrées une fois par minute et lors de l'arrêt normal du serveur.",
         "source": "Source du journal",
         "sources": {
           "system": "Système et services",
@@ -1066,9 +1066,7 @@
         },
         "boot": "Démarrage de l'appareil",
         "boots": {
-          "current": "Démarrage actuel",
-          "previous": "Démarrage précédent",
-          "older": "Avant-dernier démarrage"
+          "current": "Démarrage actuel"
         },
         "search": "Rechercher dans ce journal",
         "onlyMatches": "Lignes correspondantes uniquement",
@@ -1079,8 +1077,6 @@
         "loading": "Chargement des journaux…",
         "empty": "Aucune entrée de journal à afficher.",
         "unavailable": "Cette source de journal n'est pas disponible pour le démarrage sélectionné.",
-        "archiveUnavailable": "Les archives persistantes des journaux ne sont pas disponibles. Les journaux actuels restent consultables.",
-        "noHistory": "Les démarrages précédents seront disponibles après le prochain redémarrage de l'appareil.",
         "loadError": "Impossible de lire les journaux.",
         "collected": "Lu à {{time}} · {{count}} lignes",
         "truncated": "Les entrées plus anciennes ou trop volumineuses ont été omises.",
@@ -2794,7 +2790,6 @@
       },
       "title": "Capteurs de l’ordinateur",
       "about": "L’agent nanokvm-sensors de l’ordinateur envoie au NanoKVM ses températures, tensions et vitesses de ventilateurs.",
-      "download": "Télécharger à la place",
       "waiting": "En attente de l’agent : aucun rapport pour le moment.",
       "serialUnavailable": "Le port série USB ne fait pas partie de la composition USB.",
       "serialBusy": "Le port série est utilisé par une autre session.",
@@ -2804,10 +2799,7 @@
       "stale": "Pas de données récentes",
       "limited": "L’agent s’exécute sans droits d’administrateur ou sans le pilote PawnIO : les capteurs du processeur et de la carte mère peuvent manquer.",
       "saveFailed": "Le réglage n’a pas pu être enregistré.",
-      "connection": "Connexion",
       "modeLabel": "Transmission des mesures",
-      "agent": "Agent",
-      "agentHint": "Sur l’ordinateur, ouvrez le disque d’aide NANOKVM, visible à côté du lecteur virtuel. Windows : double-cliquez sur NanoKVM-Sensors-Setup-Windows.exe. Linux : en root, exécutez sh NanoKVM-Sensors-Setup-Linux.sh. L’installation installe l’agent, met à jour un agent plus ancien ou le supprime. Sous Windows, elle propose d’installer le pilote PawnIO, nécessaire aux capteurs du processeur et de la carte mère.",
       "readings": "Mesures",
       "offHint": "Choisissez comment les mesures arrivent pour les voir ici.",
       "mode": {
@@ -2819,9 +2811,6 @@
       "save": "Enregistrer",
       "cancel": "Annuler",
       "noneShown": "Aucune mesure n’est choisie pour l’affichage.",
-      "diskAttached": "L’ordinateur dispose du disque d’aide",
-      "diskStale": "L’agent apparaîtra sur le disque d’aide après la reconnexion des périphériques USB",
-      "diskMissing": "Pas de disque d’aide : il faut le disque virtuel dans la composition USB et une reconnexion des périphériques USB",
       "agentVersion": "agent {{version}}",
       "serialConsole": "L’ordinateur a sa console de connexion sur ce port (l’assistant de console série la configure) : les capteurs ne peuvent pas l’utiliser. Choisissez Réseau USB."
     }

@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+# The compilers: LLVM's release and the C906 one, built from nanokvm-llvm. Keep them outside boardbuild. The build
+# (soc/sg2002/llvm/build) downloads the sources of the components it has to build.
+#   fetch WORK [c906|ax630c]   with a processor, only the checks its firmware needs
+set -euo pipefail
+work=$(realpath -m "${1:?provide a work directory}")
+chip=${2:-}
+mkdir -p "$work"/{compiler,backend,downloads}
+# Upstream watch updates this commit, the backend archive digest and release together.
+backend=ac6e786132c190e02360ea719925b1639f7d0e3d
+get() {
+    local path=$work/$1
+    mkdir -p "$(dirname "$path")"
+    if [[ ! -f $path ]]; then
+        curl -fsSL --retry 3 "$2" -o "$path.part"
+        echo "$3  $path.part" | sha256sum -c -
+        mv "$path.part" "$path"
+    fi
+    echo "$3  $path" | sha256sum -c -
+}
+get "backend-$backend.tar.gz" "https://codeload.github.com/dormancygrace/nanokvm-llvm/tar.gz/$backend" \
+    6536ca3330f597eedc98712ae98f925e387fa77e6e78c9ba6b2ca5a6d6649ecf
+tar -xzf "$work/backend-$backend.tar.gz" --strip-components=1 -C "$work/backend"
+# Fail before downloading the SDK if a manual pin missed the matching release.
+D=$(cd "$(dirname "$0")" && pwd)
+repo=$(cd "$D/../.." && pwd)
+source "$repo/scripts/check.sh"
+python3 "$D/llvm_release.py" "$work/backend/build/fetch" | diff -u "$D/release" -
+source "$D/release"
+if [[ $chip != ax630c ]]; then
+    for tool in CLANG AS LLD; do
+        check_present "Kernel CONFIG_${tool}_VERSION does not match LLVM $LLVM_VERSION" \
+            -Fx "CONFIG_${tool}_VERSION=$LLVM_VERSION_CODE" "$repo/soc/sg2002/kernel/config"
+    done
+fi
+bash "$work/backend/build/fetch" "$work/compiler"
+sdk=$work/compiler/LLVM-$LLVM_VERSION-Linux-X64
+src=llvm-project-$LLVM_VERSION.src.tar.xz
+ln -f "$work/compiler/$src" "$work/downloads/$src"
+(
+    if [[ ${NANOKVM_C906_CACHE_HIT:-false} == true ]]; then
+        ln -sfn "$sdk/lib" "$work/c906/sdk-lib"
+    else
+        bash "$work/backend/build/build" "$sdk" "$work/compiler/$src" "$work/c906"
+    fi
+    bash "$work/backend/build/check" "$work/c906/tool" ${chip:+"$chip"}
+) 2>&1 | tee "$work/compiler.log"
+python3 "$repo/soc/sg2002/llvm/check-warnings.py" "$work" compiler

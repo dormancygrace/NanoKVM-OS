@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react';
 import { useAtomValue } from 'jotai';
 
 import { resolveInputAdapter } from '@/lib/input-adapter.ts';
-import { MouseReportAbsolute } from '@/lib/mouse.ts';
+import { absoluteCoordinate, MouseReportAbsolute } from '@/lib/mouse.ts';
 import { client, MessageEvent } from '@/lib/websocket.ts';
 import { inputAdapterAtom, scrollDirectionAtom, scrollIntervalAtom } from '@/jotai/mouse.ts';
 import { inputRegionAtom, resolutionAtom } from '@/jotai/screen.ts';
@@ -35,7 +35,9 @@ export const Absolute = () => {
   const enableTouchInput = resolveInputAdapter(inputAdapter, 'absolute') === 'touchpad';
 
   const mouseRef = useRef(new MouseReportAbsolute());
-  const lastPosRef = useRef({ x: 0.5, y: 0.5 });
+  // The last position sent; null until the first one. Every absolute report moves
+  // the computer's pointer, so none goes out before the position is known.
+  const lastPosRef = useRef<{ x: number; y: number } | null>(null);
   const lastScrollTimeRef = useRef(0);
 
   // For touch events
@@ -93,35 +95,23 @@ export const Absolute = () => {
 
     // Mouse event handler
     function handleMouseEvent(event: MouseAbsoluteEvent) {
-      let report: Uint8Array;
+      if (event.type === 'move') lastPosRef.current = { x: event.x, y: event.y };
+      const position = lastPosRef.current;
+      if (!position) return;
 
       switch (event.type) {
         case 'mousedown':
           mouse.buttonDown(event.button);
-          report = mouse.buildButtonReport(lastPosRef.current.x, lastPosRef.current.y);
           break;
         case 'mouseup':
           mouse.buttonUp(event.button);
-          report = mouse.buildButtonReport(lastPosRef.current.x, lastPosRef.current.y);
           break;
         case 'wheel':
-          report = mouse.buildReport(
-            lastPosRef.current.x,
-            lastPosRef.current.y,
-            event.deltaY,
-            event.deltaX
-          );
-          break;
-        case 'move':
-          report = mouse.buildReport(event.x, event.y);
-          lastPosRef.current = { x: event.x, y: event.y };
-          break;
-        default:
-          report = mouse.buildReport(lastPosRef.current.x, lastPosRef.current.y);
-          break;
+          sendReport(mouse.buildReport(position.x, position.y, event.deltaY, event.deltaX));
+          return;
       }
 
-      sendReport(report);
+      sendReport(mouse.buildReport(position.x, position.y));
     }
 
     function sendReport(report: Uint8Array) {
@@ -129,14 +119,22 @@ export const Absolute = () => {
       client.send(data);
     }
 
+    // Releases the buttons still held. Without one there is nothing to release,
+    // and a report would only pull back a pointer moved by something else since.
+    function releaseButtons() {
+      if (!lastPosRef.current || !mouse.pressed) return;
+      sendReport(mouse.reset(lastPosRef.current.x, lastPosRef.current.y));
+    }
+
     // Mouse down event
     function handleMouseDown(e: MouseEvent) {
       disableEvent(e);
-      if (!getCorrectedCoords(e.clientX, e.clientY)) {
-        return;
-      }
+      // The picture can move or resize under a stationary pointer.
+      const position = getCoordinate(e);
+      if (!position) return;
 
       flushMouseMove();
+      lastPosRef.current = position;
       pressedMouseButtons.add(e.button);
       handleMouseEvent({ type: 'mousedown', button: e.button });
     }
@@ -144,11 +142,11 @@ export const Absolute = () => {
     // Mouse up event
     function handleMouseUp(e: MouseEvent) {
       disableEvent(e);
-      if (!getCorrectedCoords(e.clientX, e.clientY) && !pressedMouseButtons.has(e.button)) {
-        return;
-      }
+      const position = getCoordinate(e);
+      if (!position && !pressedMouseButtons.has(e.button)) return;
 
       flushMouseMove();
+      if (position) lastPosRef.current = position;
       pressedMouseButtons.delete(e.button);
       handleMouseEvent({ type: 'mouseup', button: e.button });
     }
@@ -165,7 +163,7 @@ export const Absolute = () => {
     function releasePressedButtons() {
       if (pressedMouseButtons.size === 0) return;
       pressedMouseButtons.clear();
-      sendReport(mouse.reset(lastPosRef.current.x, lastPosRef.current.y));
+      releaseButtons();
     }
 
     function handleVisibilityChange() {
@@ -188,9 +186,9 @@ export const Absolute = () => {
     function handleWheel(e: WheelEvent) {
       disableEvent(e);
 
-      if ((e.deltaY === 0 && e.deltaX === 0) || !getCorrectedCoords(e.clientX, e.clientY)) {
-        return;
-      }
+      if (e.deltaY === 0 && e.deltaX === 0) return;
+      const position = getCoordinate(e);
+      if (!position) return;
 
       const currentTime = Date.now();
       if (currentTime - lastScrollTimeRef.current < scrollInterval) {
@@ -198,6 +196,7 @@ export const Absolute = () => {
       }
 
       flushMouseMove();
+      lastPosRef.current = position;
       const deltaY = Math.sign(e.deltaY) * scrollDirection;
       // HID Wheel positive is up; AC Pan positive is right.
       const deltaX = -Math.sign(e.deltaX) * scrollDirection;
@@ -448,13 +447,7 @@ export const Absolute = () => {
 
       const { x, y } = correctedCoords;
 
-      const finalX = Math.max(0, Math.min(1, x));
-      const finalY = Math.max(0, Math.min(1, y));
-
-      const hexX = Math.floor(0x7fff * finalX) + 0x0001;
-      const hexY = Math.floor(0x7fff * finalY) + 0x0001;
-
-      return { x: hexX, y: hexY };
+      return { x: absoluteCoordinate(x), y: absoluteCoordinate(y) };
     }
 
     function getCorrectedCoords(clientX: number, clientY: number): { x: number; y: number } | null {
@@ -586,7 +579,7 @@ export const Absolute = () => {
       if (moveFrame !== null) {
         cancelAnimationFrame(moveFrame);
       }
-      sendReport(mouse.reset(lastPosRef.current.x, lastPosRef.current.y));
+      releaseButtons();
       target.removeEventListener('mousemove', handleMouseMove);
       target.removeEventListener('mousedown', handleMouseDown);
       target.removeEventListener('mouseup', handleMouseUp);

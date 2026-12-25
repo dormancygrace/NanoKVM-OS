@@ -3,8 +3,8 @@
 // The HDMI capture's demand, as the Go server's service/vm/hdmi.go: viewers (per transport) and leases (a stream
 // session, a screenshot) keep it running. Without demand the VPSS outputs park after 20 s (at once before the first
 // viewer of this run), so the capture stops converting frames nobody reads; after the idle timeout
-// (/etc/kvm/hdmi_idle_timeout, minutes, 0 = never) the capture stops altogether until demand comes back. An
-// administrator can turn HDMI capture off (/etc/kvm/hdmi_disable). Loop thread only.
+// (/etc/nkos/hdmi_idle_timeout, minutes, 0 = never) the capture stops altogether until demand comes back. An
+// administrator can turn HDMI capture off (/etc/nkos/hdmi_disable). Loop thread only.
 
 #include "http/router.hpp"
 
@@ -72,10 +72,10 @@ private:
 	std::chrono::steady_clock::time_point ready_at_;
 };
 
-// A watch that needs the screen while nobody views it (the screen watch): the idle timeout then leaves the capture
-// running, parked between its reads. Stopping and restarting it for each read would reset the receiver of a PCIe
+// A watch that needs the screen while nobody views it (the screen watch, the recorder): while any of them says so,
+// the idle timeout leaves the capture running, parked between its reads. Stopping and restarting it for each read would reset the receiver of a PCIe
 // board, which the target sees as a monitor unplugged and plugged in again.
-void set_keep_capture(std::function<bool()> keep);
+void add_keep_capture(std::function<bool()> keep);
 
 bool disabled();
 // The capture is stopped because nobody watched for the idle timeout.

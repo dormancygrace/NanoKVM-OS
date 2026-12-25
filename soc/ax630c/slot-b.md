@@ -1,5 +1,7 @@
 # NanoKVM Pro slot B candidate
 
+To replace the factory system instead of keeping it in slot A, see [Migrating a NanoKVM Pro](https://github.com/dormancygrace/NanoKVM-OS/blob/main/soc/ax630c/migration.md).
+
 This package is for a first installation from Sipeed's running NanoKVM Pro system in slot A. I installed from factory slot A on an AX630C Pro Desk with LT6911UXC after removing the earlier /nkos installation. I verified the return to A and a second start of B. I have not tested recovery after a power cut. Use a test device with local access. Skip this package on SG2002 boards, a modified partition layout, or a system already using /nkos.
 
 The installer overwrites the five boot components in slot B and creates /nkos on the factory root filesystem. It adds an early systemd service on the factory root filesystem (p17). It preserves the boot partitions of A, SPL, DDR initialization and the partition layout. It reads the EIP-130 firmware from the installed SPL, reconstructs BL32 in RAM and requires a byte-for-byte match with the signed build. A different firmware revision stops installation before writes. The archive contains no SPL or full eMMC image.
@@ -8,11 +10,11 @@ The installer overwrites the five boot components in slot B and creates /nkos on
 
 Save any data you need on another machine, including any previous slot B images. Have a copy of the appropriate factory recovery image, a USB data cable and physical access to the board. Use stable power and wired Ethernet. Confirm that you can sign in to the factory system and that its root login is private. The new system inherits the factory root login and Ethernet address on this installation path. Its SSH host key changes. Verify it locally before trusting a new key.
 
-Download **`5.4.0-pro-beta.3.tar`** and **`SHA256SUMS.v5.4.0`** from [NanoKVM OS v5.4.0](https://github.com/dormancygrace/NanoKVM-OS/releases/tag/v5.4.0). The Pro Desk installer is Beta 3. It requires a first install from slot A and cannot update an earlier beta in place.
+Download **`5.4.0-pro-beta.3.tar`** and **`SHA256SUMS.v5.4.0`** from [NanoKVM OS v5.4.0](https://github.com/dormancygrace/NanoKVM-OS/releases/tag/v5.4.0). The Pro Desk installer is Beta 3. It requires a first install from slot A and cannot update an earlier beta in place. Later versions take [package updates](https://github.com/dormancygrace/NanoKVM-OS/blob/main/soc/ax630c/update.md).
 
 For a local build, use `sha256sum -c nanokvm-pro-slot-b.tar.sha256` and extract `nanokvm-pro-slot-b.tar` instead. Both archives extract to the same directory.
 
-The archive checksum detects corruption. Authenticate the release separately before running any code as root. Put the archive and checksum in a private directory on the factory filesystem, outside /nkos. With at least 1.25 GiB free after extraction, run as root on the Pro.
+The archive checksum detects corruption. Authenticate the release separately before running any code as root. Put the archive and checksum in a private directory on the factory filesystem, outside /nkos. With at least 1.75 GiB free after extraction, run as root on the Pro.
 
 ```sh
 archive=5.4.0-pro-beta.3.tar
@@ -38,7 +40,7 @@ The redirect needs the factory bootloader to start Linux. If a serial adapter in
 
 ## Return to slot A
 
-On a successful boot the new system confirms B after applying the SSH policy. A disabled SSH service is allowed. Confirmation precedes the web server. If SSH is disabled and the web server fails to start, B remains selected and remote management may be unavailable. Keep SSH enabled until you have verified web access after an upgrade. If it cannot confirm, the loader can fall back to A on reset. This depends on a working factory slot and watchdog. To request a return from the installed system, verify that /media/stock/nkos/carrier is absent, then run as root.
+On a successful boot the new system confirms B after applying the SSH policy. A disabled SSH service is allowed. Confirmation precedes the web server. A new installation starts with SSH off, as on every NanoKVM; an installation that has settings keeps its choice. If SSH is off and the web server fails to start, B remains selected and `nanokvm-rescue` opens SSH for the repair. Keep SSH enabled until you have verified web access after an upgrade. If it cannot confirm, the loader can fall back to A on reset. This depends on a working factory slot and watchdog. To request a return from the installed system, verify that /media/stock/nkos/carrier is absent, then run as root.
 
 ```sh
 test ! -e /media/stock/nkos/carrier && rm /media/stock/nkos/boot-once && sync && reboot

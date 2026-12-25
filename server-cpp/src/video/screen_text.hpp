@@ -2,7 +2,7 @@
 
 // Screen text uses the BGR planes from video capture. Pro includes the NPU models in the image.
 // SG2002 uses the TPU and add-on language packages. The UI, MCP and the agent share read().
-// The file /etc/kvm/screen-text-off turns it off. Loop thread only.
+// The file /etc/nkos/screen-text-off turns it off. Loop thread only.
 
 #include "http/router.hpp"
 
@@ -61,6 +61,8 @@ struct Reply {
 
 // Reads the text on the screen; done runs on the loop thread (at once for a read that cannot start).
 void read(Request request, std::function<void(Reply)> done);
+// A read is under way: it takes about 70 MiB on SG2002.
+bool reading();
 
 // The reply's JSON (the "data" of GET /api/vm/screen/text).
 std::string reply_json(const Reply &reply);

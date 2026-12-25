@@ -8,8 +8,8 @@ payload builder. For a fresh directory, set WORK and run the following.
 
 ```bash
 export WORK=/absolute/path/to/new-work
-bash soc/sg2002/llvm/fetch "$WORK"
-source soc/sg2002/llvm/release
+bash platform/llvm/fetch "$WORK"
+source platform/llvm/release
 export LLVM_ROOT="$WORK/compiler/LLVM-$LLVM_VERSION-Linux-X64"
 export C906_ROOT="$WORK/c906/tool"
 export NK_DOWNLOADS="$WORK/downloads" NK_GIT_DOWNLOADS="$WORK/downloads"
@@ -17,12 +17,18 @@ export NK_OUT="$WORK/os"
 bash soc/sg2002/llvm/build
 ```
 
+The build makes the components of [`../components.toml`](../components.toml). With
+`COMPONENT_CACHE` set to a directory it keeps the finished ones there, and the
+next build makes only those whose inputs changed
+([Components](../../../platform/README.md#components)).
+
 CI uses `bash soc/sg2002/llvm/build --payloads` to stop after the audit and
-image component hashes. The release job packages those payloads with
+image component hashes. The release job uses `--packaging`, which also makes
+what the image and the stock installer need, packages the payloads with
 `platform/build.sh -o "$NK_OUT/boardbuild" -u packages rootfs image` and
 runs `bash soc/sg2002/llvm/finish`. Only the protected signing job signs for
 publication. The stock installer uses the same sysroot and LLVM utilities.
-Each workflow builds all components; there is no other compiler path.
+There is no other compiler path.
 
 ## Inputs and manual bootstrap
 
@@ -31,7 +37,7 @@ support, QEMU user emulation (thead-c906), depmod, patchelf, unzip, the host
 libuuid shared library and the Alpine packaging prerequisites. Enable the same
 user namespace and binfmt support used by the platform image builder.
 
-The [release file](release) pins the LLVM version and both archive digests.
+The [release file](../../../platform/llvm/release) pins the LLVM version and both archive digests.
 Upstream watch reads the selected backend's `build/fetch` as data, verifies
 both digests against the LLVM release and proposes the matching pins together.
 It also refreshes the compiler identifiers in the SG2002 kernel configuration
@@ -46,42 +52,30 @@ If verification fails, it opens a review request without changing the pins.
 The build compares the release file with the verified backend before fetching
 the SDK, including on a compiler cache hit.
 
-For a manual bootstrap, use the `backend` commit in [fetch](fetch) from
+For a manual bootstrap, use the `backend` commit in [fetch](../../../platform/llvm/fetch) from
 [nanokvm-llvm](https://github.com/dormancygrace/nanokvm-llvm).
 In the example, `LLVM_REPO` names that checkout and
 `WORK` is an absolute scratch directory outside the source tree. Use paths
 without spaces. Start from the NanoKVM OS repository.
 
 ```bash
-export NK_DOWNLOADS="$WORK/cache/downloads"
-export NK_GIT_DOWNLOADS="$WORK/downloads"
-source soc/sg2002/llvm/release
+export NK_DOWNLOADS="$WORK/downloads" NK_GIT_DOWNLOADS="$WORK/downloads"
+source platform/llvm/release
 export LLVM_ROOT="$WORK/compiler/LLVM-$LLVM_VERSION-Linux-X64"
 export C906_ROOT="$WORK/c906/tool"
 export NK_OUT="$WORK/llvm-image"
 
-python3 soc/sg2002/llvm/llvm_release.py "$LLVM_REPO/build/fetch" | diff -u soc/sg2002/llvm/release - || exit 1
+python3 platform/llvm/llvm_release.py "$LLVM_REPO/build/fetch" | diff -u platform/llvm/release - || exit 1
 bash "$LLVM_REPO/build/fetch" "$WORK/compiler"
 mkdir -p "$NK_DOWNLOADS"
 cp -n "$WORK/compiler/llvm-project-$LLVM_VERSION.src.tar.xz" "$NK_DOWNLOADS/"
 bash "$LLVM_REPO/build/build" "$LLVM_ROOT" "$NK_DOWNLOADS/llvm-project-$LLVM_VERSION.src.tar.xz" "$WORK/c906"
 bash "$LLVM_REPO/build/check" "$C906_ROOT"
-bash platform/build.sh -o "$WORK" fetch
 ```
 
-Populate the archive cache before building. The existing platform download
-cache can be used directly. Required paths under `NK_DOWNLOADS` are
-
-```text
-llvm-project-$LLVM_VERSION.src.tar.xz
-buildroot-2026.11.tar.xz
-busybox-1.38.0.tar.bz2
-musl-1.2.6.tar.gz
-opus-1.6.1.tar.gz
-buildroot/musl-compat-headers/queue.h
-buildroot/f2fs-tools/f2fs-tools-1.16.0.tar.gz
-buildroot/util-linux/util-linux-2.42.3.tar.xz
-```
+Each component downloads its own pinned sources into `NK_DOWNLOADS` and
+`NK_GIT_DOWNLOADS` when it is built. To download all of them first, for example
+for a build without a network, run `bash platform/build.sh -o "$WORK" fetch`.
 
 The builder extracts compatibility headers and package patches from Buildroot.
 No Buildroot compiler or target sysroot is required. Web and Alpine package
@@ -139,6 +133,7 @@ This keeps local functions matched when CI uses a different output path.
 The indexed file is build-local. Inspect it after the Linux step with
 
 ```bash
+# After a build with components.py build --whole linux (platform/README.md, "Changing a component").
 "$LLVM_ROOT/bin/llvm-profdata" show "$NK_OUT/boardbuild/kernel/build/kernel.profdata"
 ```
 
@@ -167,7 +162,7 @@ rejects RISC-V ALIGN relocations in kernel modules.
   firmware, module, tool, server dependency and TPU build logs. The audit
   reports the file, line and original diagnostic. Configure probe transcripts
   and upstream test fixtures are not build output. Only the web UI stage
-  treats pnpm's tarball speed notice as informational. The notice remains
+  treats pnpm's notices about slow downloads and answers as informational. They stay
   in the log. Other warnings and ignored make errors fail the build.
 * Trace build stages through payload assembly. Reject successful launches
   of GCC, G++, generic compiler wrappers, GNU as and plain ld. Check the

@@ -3,7 +3,9 @@ import { atom } from 'jotai';
 import type { ScreenTextSettings } from '@/api/vm.ts';
 import { ControlRegionMode, InputRegion, Resolution } from '@/types';
 import { captureOff, readCaptureOff } from '@/lib/capture-memory.ts';
+import { getVideoDelayShown, getVideoScale } from '@/lib/localstorage.ts';
 import type { ScreenshotSource } from '@/lib/screenshot.ts';
+import type { ViewerDelay } from '@/pages/desktop/screen/delay-meter.ts';
 
 export const isHdmiEnabledAtom = atom(false);
 export const captureReadyAtom = atom(false);
@@ -28,7 +30,7 @@ export const videoSessionCountAtom = atom<number | null>(null);
 // mjpeg: stream JPEG over HTTP
 export const videoModeAtom = atom('');
 
-export const videoScaleAtom = atom<number>(1.0);
+export const videoScaleAtom = atom<number>(getVideoScale() ?? 1);
 
 // browser screen resolution
 export const resolutionAtom = atom<Resolution | null>(null);
@@ -60,3 +62,8 @@ export const screenTextSettingsAtom = atom<ScreenTextSettings | null>(null);
 export const screenTextChangeAtom = atom('');
 
 export const streamFpsAtom = atom(60);
+
+// The delay by stages over the picture: shown in this browser, and what the
+// player measured in the last second.
+export const videoDelayShownAtom = atom(getVideoDelayShown());
+export const viewerDelayAtom = atom<ViewerDelay | null>(null);

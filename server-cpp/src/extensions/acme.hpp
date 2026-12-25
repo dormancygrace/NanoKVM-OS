@@ -1,9 +1,9 @@
 #pragma once
 
 // The HTTPS certificate from a public CA with acme.sh, as the Go server's service/extensions/acme: acme.sh installed
-// from its latest stable GitHub release into /etc/kvm/acme/bin (script and DNS hooks only), its account, domain
-// records and log in /etc/kvm/acme/data, issue and renewal as background jobs the page polls, the HTTP-01 tokens
-// served on both listeners, a renewal check twice a day, and the issued pair (/etc/kvm/tls/acme.{crt,key}) put in
+// from its latest stable GitHub release into /var/lib/nanokvm/acme/bin (script and DNS hooks only), its account, domain
+// records and log in /etc/nkos/acme/data, issue and renewal as background jobs the page polls, the HTTP-01 tokens
+// served on both listeners, a renewal check twice a day, and the issued pair (/etc/nkos/tls/acme.{crt,key}) put in
 // use through the TLS settings.
 
 #include "extensions/common.hpp"

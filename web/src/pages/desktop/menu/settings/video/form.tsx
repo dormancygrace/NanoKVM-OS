@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Alert, Button, Collapse, message, Select, Switch } from 'antd';
 import { useTranslation } from 'react-i18next';
 
+import { playsDirectH265AsVideo } from '@/lib/encoder';
 import {
   BITRATE_AUTO,
   BITRATE_CHOICES,
@@ -11,6 +12,7 @@ import {
   draftIssues,
   draftSize,
   effectiveFps,
+  followSaved,
   h264BlockReason,
   mjpegBlocked,
   monitorAspects,
@@ -65,15 +67,15 @@ export const VideoForm = ({
   const applying = useRef(false);
   const syncAtoms = useSyncStreamAtoms();
 
-  // Follow device changes made elsewhere while nothing is being edited.
+  // Follow device changes made elsewhere; an edit in progress stays.
   const savedKey = JSON.stringify(saved);
-  const [baseline, setBaseline] = useState(savedKey);
+  const [baseline, setBaseline] = useState(saved);
   const dirty = JSON.stringify(draft) !== savedKey;
   useEffect(() => {
-    if (savedKey === baseline) return;
-    setBaseline(savedKey);
-    if (!dirty || applying.current) setDraft(saved);
-  }, [savedKey, baseline, dirty, saved]);
+    if (savedKey === JSON.stringify(baseline)) return;
+    setBaseline(saved);
+    setDraft((current) => (applying.current ? saved : followSaved(current, baseline, saved)));
+  }, [savedKey, baseline, saved]);
 
   const issues = draftIssues(draft, caps, browser);
   const valid = Object.keys(issues).length === 0;
@@ -252,6 +254,9 @@ export const VideoForm = ({
   }
   const delivered = effectiveFps(draft, caps);
   const mjpeg = draft.transport === 'mjpeg';
+  // Played by a video element, which has no choice of playback.
+  const asVideo =
+    draft.transport === 'direct' && draft.codec === 'h265' && playsDirectH265AsVideo();
 
   return (
     <div className="space-y-6">
@@ -388,7 +393,7 @@ export const VideoForm = ({
                 };
               })}
             />,
-            t('videoSettings.codecHint')
+            t(asVideo ? 'videoSettings.codecAsVideoHint' : 'videoSettings.codecHint')
           )}
       </section>
 
@@ -450,6 +455,7 @@ export const VideoForm = ({
           />
         )}
         {draft.transport === 'direct' &&
+          !asVideo &&
           row(
             t('videoSettings.player'),
             <Select

@@ -9,7 +9,8 @@
 Host requirements, the steps, the outputs and how they are checked are described in [platform/README.md](../platform/README.md). The installed OS and optional software are Alpine APKs.
 
 The root Makefile uses the same builder: `make fetch` once, then `make platform`
-creates a local test image; `make help` lists the targets. `WORK`, `NK_OUT` and `JOBS`
+creates a local test image. After `make clean`, the next build makes only the
+[components](../platform/README.md#components) whose inputs changed; `make help` lists the targets. `WORK`, `NK_OUT` and `JOBS`
 override the work directory, the output directory and build parallelism.
 
 ## Working on one component
@@ -20,7 +21,9 @@ The web UI can be developed without the full build. The web UI needs Node.js 26 
 cd web && pnpm install --frozen-lockfile && pnpm dev
 ```
 
-The server (`server-cpp/`, C++23, CMake) links the native libraries, OpenSSL and zlib-ng of the same build: the LLVM build's `server` step (`soc/sg2002/llvm/stage server` in an existing output) builds the server with the libraries pinned in `platform/sources.lock` (`server-cpp/build.sh`). See [UPDATES.md](UPDATES.md) for the native APK update flow.
+The server (`server-cpp/`, C++23, CMake) links the native libraries, OpenSSL and zlib-ng of the same build: its [components](../platform/README.md#components) `server-libs` (the libraries pinned in `platform/sources.lock`) and `server` (`server-cpp/build.sh`) are built apart, so a change of the server's code compiles only the server. See [UPDATES.md](UPDATES.md) for the native APK update flow.
+
+Everything the server needs to know about a chip is in `soc/<chip>/server/`, and `NKOS_SOC` chooses the chip for `server-cpp/build.sh`. The questions are in [`server-cpp/src/device/soc.hpp`](../server-cpp/src/device/soc.hpp): a chip that leaves one without a default unanswered does not build. A new question gets a default, so that a new chip does not change the files of the others. Common server code asks them instead of checking the CPU, and `scripts/check-chip-names.py` refuses the name of a chip in it. `soc/virtual/server/` answers for a chip without hardware: the server's tests use it, and the server part of a new port starts as a copy of it. The models on each chip are described in [`devices/`](../devices/README.md).
 
 ## Dependency maintenance
 

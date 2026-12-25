@@ -20,10 +20,10 @@ export const isSettingsGroup = (id: string): id is SettingsGroup =>
 // A set is one navigation row whose pages are tabs above the page: the row
 // opens its first page, and each page keeps its own id and address.
 const settingsSets: Record<string, readonly string[]> = {
-  video: ['video-general', 'video-watermark'],
+  video: ['video-general', 'video-watermark', 'video-recorder'],
   usb: ['usb-composition', 'usb-identity'],
   kvmswitch: ['kvmswitch-connection', 'kvmswitch-channels'],
-  'system-access': ['system-users', 'system-security'],
+  'system-access': ['system-users', 'system-sign-in', 'system-security'],
   'system-upkeep': ['system-updates', 'software-packages'],
   'system-health': ['system-diagnostics', 'system-events']
 };
@@ -43,15 +43,7 @@ export const settingsCollectionOf = (id: string): SettingsCollection | undefined
 // The rows of each group. A page keeps its id (its address) wherever it is
 // listed, so the id says where a page came from, not where it is.
 const groupRows: Record<SettingsGroup, readonly string[]> = {
-  host: [
-    'video',
-    'host-sound',
-    'host-input',
-    'usb',
-    'host-power',
-    'kvmswitch',
-    'services-host-sensors'
-  ],
+  host: ['video', 'host-sound', 'host-input', 'usb', 'host-power', 'kvmswitch', 'computer-agent'],
   network: [
     'network-general',
     'network-wifi',
@@ -60,7 +52,7 @@ const groupRows: Record<SettingsGroup, readonly string[]> = {
     'network-firewall',
     'vpn'
   ],
-  access: ['services-bmc', 'services-rustdesk', 'services-rtsp', 'network-webrtc'],
+  access: ['services-bmc', 'services-rustdesk', 'services-rtsp', 'services-vnc', 'network-webrtc'],
   monitoring: [
     'services-ups',
     'services-snmp',
@@ -81,8 +73,7 @@ const groupRows: Record<SettingsGroup, readonly string[]> = {
   interface: ['interface-appearance', 'interface-toolbar', 'interface-graphics']
 };
 
-// About is in no group: it is an entry of its own at the end of the
-// navigation, in reach whatever is open.
+// About has its own entry below the groups in the settings navigation.
 
 // The navigation row a page is shown under: itself, the set it is a tab of,
 // or the collection it is an item of.
@@ -146,6 +137,8 @@ const aliases: Record<string, string> = {
   // access, what watches and acts is Monitoring and tasks. The pages keep
   // their ids.
   services: 'services-bmc',
+  // The sensors are part of the page of NanoKVM OS Agent.
+  'services-host-sensors': 'computer-agent',
   'system-bmc': 'services-bmc',
   'software-rustdesk': 'services-rustdesk',
   'extensions-rustdesk': 'services-rustdesk'

@@ -46,7 +46,8 @@ An empty source list leaves automatic access disabled.
 
 The firewall checks listening sockets every three seconds and shows the
 service, protocol, port and destination of each automatic allowance. It
-recognizes the Web UI, SSH, RTSP, IPMI, mDNS, SNMP and TCP OpenVPN. Stopping a
+recognizes the Web UI, SSH, RTSP, VNC, IPMI, mDNS, Redfish
+discovery (SSDP), SNMP and TCP OpenVPN. Stopping a
 listener removes its allowance on the next successful check. The kernel also
 expires permissions after ten seconds if the checks stop. Manual Filter Rules
 are evaluated first and can deny an otherwise allowed connection.

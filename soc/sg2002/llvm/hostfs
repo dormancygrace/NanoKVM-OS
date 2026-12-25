@@ -4,10 +4,11 @@ dest=$bo/host/sbin
 mkdir -p "$dest"
 cd hostfs
 mkdir -p include/uuid lib
-cp ../util-linux-*/libuuid/src/uuid.h include/uuid/
+tar -xOf "$DL/util-linux-2.42.3.tar.xz" util-linux-2.42.3/libuuid/src/uuid.h >include/uuid/uuid.h
+tar xf "$DL/buildroot-2026.11.tar.xz" -C "$B" buildroot-2026.11/package/f2fs-tools
 ln -sf /usr/lib/x86_64-linux-gnu/libuuid.so.1 lib/libuuid.so
 if ! test -e f2fs-tools-1.16.0;then
- tar xf "$DL/buildroot/f2fs-tools/f2fs-tools-1.16.0.tar.gz"
+ tar xf "$DL/f2fs-tools-1.16.0.tar.gz"
  cd f2fs-tools-1.16.0
  for f in "$B"/buildroot-2026.11/package/f2fs-tools/*.patch; do patch --fuzz=0 -p1 -s <"$f";done
  autoreconf -fi

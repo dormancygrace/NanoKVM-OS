@@ -2,7 +2,7 @@
 
 // Who may send input, as the Go server's controlmode and inputcontrol packages.
 //
-// The AI control mode (/etc/kvm/ai-control.mode: off, mcp or agent; agent when absent) says which AI client may
+// The AI control mode (/etc/nkos/ai-control.mode: off, mcp or agent; agent when absent) says which AI client may
 // drive the computer. A switch preempts the side giving up control, waits up to 30 s for the operations holding the
 // mode to finish, cleans up (releases keys), then saves the new mode; while it runs the mode reads as transitioning
 // and no new operation starts. Manual input (a browser page) always wins over an AI operation: it cancels one in
@@ -34,7 +34,7 @@ const char *mode_name(Mode mode);
 std::optional<Mode> parse_mode(std::string_view name);
 
 // The saved mode; a variable so that the differential check can point it elsewhere.
-inline std::string mode_file = "/etc/kvm/ai-control.mode";
+inline std::string mode_file = "/etc/nkos/ai-control.mode";
 
 struct ModeStatus {
 	Mode mode = Mode::off;

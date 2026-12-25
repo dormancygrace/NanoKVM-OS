@@ -397,9 +397,27 @@ export function disableSSH() {
   return http.post('/api/vm/ssh/disable');
 }
 
+// When the jiggler moves the mouse: after `interval` seconds without input, and
+// with `limited` only on these days (0 is Sunday) between two times ("HH:MM").
+export type JigglerSchedule = {
+  interval: number;
+  limited: boolean;
+  days: number[];
+  from: string;
+  to: string;
+};
+
 // get mouse jiggler
 export function getMouseJiggler() {
-  return http.get<{ enabled: boolean; mode: 'absolute' | 'relative' }>('/api/vm/mouse-jiggler');
+  return http.get<{
+    enabled: boolean;
+    mode: 'absolute' | 'relative';
+    schedule: JigglerSchedule;
+  }>('/api/vm/mouse-jiggler');
+}
+
+export function setMouseJigglerSchedule(schedule: JigglerSchedule) {
+  return http.post('/api/vm/mouse-jiggler/schedule', schedule);
 }
 
 // set mouse jiggler
@@ -642,6 +660,10 @@ export type ScreenStatus = {
   bitRate: number;
   // The bit rate is Auto: it steps down while the viewers' connections cannot carry it (older servers: absent).
   bitRateAuto?: boolean;
+  // The device codec: the selected one, else the running stream's; '' with neither (older servers: absent).
+  codec?: 'h264' | 'h265' | '';
+  // The device transport (older servers: absent).
+  transport?: string;
   mjpegChroma: number;
   mjpegChromaActive: number;
   mjpegChromaFallback: string;
@@ -652,8 +674,10 @@ export type ScreenStatus = {
   monitor: number;
   portrait: boolean;
   portraitResolution: number;
+  // 0 without a signal.
   inputWidth: number;
   inputHeight: number;
+  // The encoded sizes: 0 while the stream does not run.
   outputWidth: number;
   outputHeight: number;
   mjpegOutputWidth: number;

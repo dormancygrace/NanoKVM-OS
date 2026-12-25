@@ -6,6 +6,9 @@ the same: its payload tree and its recipe directory. Most changed packages get t
 release's APK version. nanokvm-release always changes, since it carries the
 release version. nanokvm-kernel and nanokvm-kmod change together,
 with the upstream Linux version. OpenSSL, exfatprogs and musl also follow their upstream versions.
+For another chip than the SG2002 (--chip) every package follows the release, except one whose
+payload comes with a version of its own (PAYLOAD.version): it keeps the
+published file until that version changes.
 
   select    write versions.json and versions.txt (NAME VERSION CHANGED PKGREL) from the
             payloads, the recipes and the packages.json of the previous release
@@ -21,30 +24,21 @@ import stat
 import sys
 from pathlib import Path
 
-# Package name: its payload directory (None: no payload, a metapackage).
-PACKAGES = {
-    'nanokvm-keys': 'keys',
-    'nanokvm-base': 'base',
-    'nanokvm-kernel': 'kernel',
-    'nanokvm-kmod': 'kmod',
-    'nanokvm-firmware': 'firmware',
-    'nanokvm-bootloader': 'bootloader',
-    'nanokvm': 'app',
-    'nanokvm-web': 'web',
-    'nanokvm-zlib': 'zlib',
-    'nanokvm-musl': 'musl',
-    'nanokvm-openssl3': 'openssl',
-    'nanokvm-exfatprogs1': 'exfatprogs',
-    'nanokvm-tpu': 'tpu',
-    'nanokvm-release': 'release',
-}
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import chips  # noqa: E402
+
+# The packages of each chip, with the payload directory of each.
+CHIPS = {name: chip.all_packages for name, chip in chips.chips().items()}
+PACKAGES = CHIPS[chips.FIRST]
 KERNEL = ('nanokvm-kernel', 'nanokvm-kmod')
 ALWAYS = {'nanokvm-release'}
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE_LOCK = ROOT / 'platform/sources.lock'
 
 
-def component_versions():
+def component_versions(chip='sg2002'):
+    if chip != 'sg2002':
+        return {}
     sources = dict(row.split()[:2] for row in SOURCE_LOCK.read_text().splitlines()
                    if row.startswith(('linux ', 'openssl ', 'exfatprogs ', 'musl ')))
 
@@ -72,7 +66,7 @@ def recipe_revision(recipes, name):
 
 def component_revisions(recipes, components):
     revisions = {name: recipe_revision(recipes, name) for name in components}
-    if revisions[KERNEL[0]] != revisions[KERNEL[1]]:
+    if components and revisions[KERNEL[0]] != revisions[KERNEL[1]]:
         raise ValueError('set the same pkgrel in both kernel and kmod recipes')
     return revisions
 
@@ -111,18 +105,30 @@ def tree_digest(root):
     return digest.hexdigest()
 
 
-def content(payloads, recipes, name):
-    payload = PACKAGES[name]
+def own_version(payloads, payload):
+    """The version and pkgrel of PAYLOAD.version, or None."""
+    file = Path(payloads) / f'{payload}.version'
+    if not file.is_file():
+        return None
+    match = re.fullmatch(r'([0-9]+(?:\.[0-9]+)*)-r([0-9]+)', file.read_text().strip())
+    if not match:
+        raise ValueError(f'Invalid version in {file}')
+    return match[1], int(match[2])
+
+
+def content(payloads, recipes, name, packages=PACKAGES, depends=''):
+    """depends: what the chip adds to the dependencies in the shared recipe."""
+    payload = packages[name]
     if payload is not None and not (Path(payloads) / payload).is_dir():
         raise ValueError(f'missing payload {payload} of {name}')
     recipe = Path(recipes) / name
     if not (recipe / 'APKBUILD').is_file():
         raise ValueError(f'missing recipe {recipe}/APKBUILD')
     return hashlib.sha256(('signing ecdsa-sha256-v1 payload ' + tree_digest(payload and Path(payloads) / payload)
-                           + ' recipe ' + tree_digest(recipe)).encode()).hexdigest()
+                           + ' recipe ' + tree_digest(recipe) + (depends and f' depends {depends}')).encode()).hexdigest()
 
 
-def select(payloads, recipes, version, previous, peer=None):
+def select(payloads, recipes, version, previous, peer=None, chip='sg2002'):
     """{name: {version, content, changed}}; previous is a packages.json or None."""
     order = release_order(version)
     # OS-versioned packages on a maintenance release stay on their own release line.
@@ -131,11 +137,18 @@ def select(payloads, recipes, version, previous, peer=None):
         published = {}
     channels = [m for m in (previous, peer) if m]
     chosen = {}
-    components = component_versions()
+    components = component_versions(chip)
     revisions = component_revisions(recipes, components)
-    for name in PACKAGES:
-        digest = content(payloads, recipes, name)
+    for name, payload in CHIPS[chip].items():
+        depends = chips.chips()[chip].base_depends if name == 'nanokvm-base' else ''
+        digest = content(payloads, recipes, name, CHIPS[chip], depends)
         old = published.get(name)
+        own = own_version(payloads, payload)
+        if own:
+            same = old is not None and (old['version'], old.get('pkgrel', 0)) == own
+            chosen[name] = {'version': own[0], 'pkgrel': own[1], 'changed': not same,
+                            'content_sha256': old['content_sha256'] if same else digest}
+            continue
         # A stable release must replace prerelease packages even if content
         # is identical (or reverted to the last stable payload). The beta feed
         # supplies the last tested manifest; stable packages can still be reused.
@@ -143,9 +156,13 @@ def select(payloads, recipes, version, previous, peer=None):
             re.search(r'_(alpha|beta|pre|rc)', old['version']))
         changed = promote or name in ALWAYS or old is None or old.get('content_sha256') != digest
         chosen[name] = {'version': version if changed else old['version'], 'content_sha256': digest, 'changed': changed}
+    # Where they follow the release, a new kernel or new modules bring both: each names the other's version.
+    if not components and set(KERNEL) <= set(chosen) and any(chosen[name]['changed'] for name in KERNEL):
+        for name in KERNEL:
+            chosen[name].update(version=version, changed=True)
     # For upstream-versioned components the signed file can come from either channel.
     # Kernel and kmod form a single build and point at the same revision.
-    for group in (KERNEL, ('nanokvm-openssl3',), ('nanokvm-exfatprogs1',), ('nanokvm-musl',)):
+    for group in (KERNEL, ('nanokvm-openssl3',), ('nanokvm-exfatprogs1',), ('nanokvm-musl',)) if components else ():
         upstream = components[group[0]]
         explicit = revisions[group[0]]
         matching = []
@@ -202,10 +219,10 @@ def baseline(args):
 def write_select(args):
     previous = json.loads(Path(args.previous).read_text()) if args.previous else None
     peer = json.loads(Path(args.peer).read_text()) if args.peer else None
-    chosen = select(args.payloads, args.recipes, args.version, previous, peer)
+    chosen = select(args.payloads, args.recipes, args.version, previous, peer, args.chip)
     out = Path(args.output)
     out.mkdir(parents=True, exist_ok=True)
-    (out / 'versions.json').write_text(json.dumps({'release': args.version, 'packages': chosen}, indent=2) + '\n')
+    (out / 'versions.json').write_text(json.dumps({'release': args.version, 'chip': args.chip, 'packages': chosen}, indent=2) + '\n')
     (out / 'versions.txt').write_text(version_lines(chosen))
     for name, item in chosen.items():
         print(f"{name} {item['version']} {'new' if item['changed'] else 'unchanged'}")
@@ -233,9 +250,10 @@ def write_reused(args):
             raise ValueError(f'{filename}: no matching published file in the supplied manifests')
 
 
-def alpine_branch():
+def alpine_branch(chip='sg2002'):
+    name = chips.chips()[chip].facts.minirootfs + ' '
     source = next(line.split()[1] for line in SOURCE_LOCK.read_text().splitlines()
-                  if line.startswith('alpine '))
+                  if line.startswith(name))
     return re.search(r'/alpine/v([0-9]+[.][0-9]+)/releases/', source)[1]
 
 
@@ -248,8 +266,11 @@ def write_manifest(args):
         if not file.is_file():
             raise ValueError(f'{file} is missing')
         packages[name] = {**item, 'apk': file.name, 'apk_sha256': hashlib.sha256(file.read_bytes()).hexdigest()}
-    manifest = {'release': versions['release'], 'alpine_branch': alpine_branch(),
+    chip = versions.get('chip', 'sg2002')
+    manifest = {'release': versions['release'], 'alpine_branch': alpine_branch(chip),
                 'component_revision_scheme': 'recipe', 'packages': packages}
+    if chip != 'sg2002':
+        manifest.update(chip=chip, arch=chips.chips()[chip].feed)
     (repo / 'packages.json').write_text(json.dumps(manifest, indent=2) + '\n')
 
 
@@ -266,6 +287,7 @@ def main(argv=None):
     s.add_argument('--version', required=True)
     s.add_argument('--previous', help='packages.json of the previous release')
     s.add_argument('--peer', help='other channel manifest for identical upstream-versioned components')
+    s.add_argument('--chip', choices=tuple(CHIPS), default='sg2002')
     s.add_argument('--output', required=True, help='directory for versions.json and versions.txt')
     r = sub.add_parser('reused')
     r.add_argument('--versions', required=True)

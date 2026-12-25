@@ -5,9 +5,10 @@ import { useAtomValue, useSetAtom } from 'jotai';
 
 import type { ScreenStatus } from '@/api/vm';
 import { getScreen, getVideoCapabilities } from '@/api/vm';
-import { getEncoderCodec, isEncoderCodecSupported } from '@/lib/encoder';
+import { isEncoderCodecSupported, shownEncoderCodec } from '@/lib/encoder';
 import * as storage from '@/lib/localstorage';
 import { identityKey } from '@/lib/monitor-identity';
+import { consoleVideoMode } from '@/lib/video-mode';
 import {
   BITRATE_AUTO,
   videoPath,
@@ -39,14 +40,21 @@ function directCaptureOf(status: ScreenStatus): DirectCapture {
   return { h264: status.viDirectH264Supported === true, h265: status.hevcDirectSupported === true };
 }
 
-function savedDraft(status: ScreenStatus, caps: VideoCapabilities, mode: string): VideoDraft {
+function savedDraft(
+  status: ScreenStatus,
+  caps: VideoCapabilities,
+  mode: string,
+  browser?: BrowserSupport
+): VideoDraft {
+  const transport = transportOf(mode);
+  const h265 = transport === 'webrtc' ? browser?.webrtcH265 : browser?.directH265;
   return {
     monitor: status.monitor,
     portrait: status.portrait ? status.portraitResolution : 0,
     height: status.height,
     fps: status.fps,
-    transport: transportOf(mode),
-    codec: getEncoderCodec(),
+    transport,
+    codec: shownEncoderCodec(status.codec, h265, transport === 'direct'),
     bitRate: status.bitRateAuto ? BITRATE_AUTO : status.bitRate,
     quality: status.quality,
     mjpegChroma: status.mjpegChroma === 422 ? 422 : 420,
@@ -75,7 +83,9 @@ function probeBrowserSupport() {
 // Device status, capabilities and the saved draft, refreshed while visible.
 export function useVideoSettings(pollMs = 3000) {
   const { account } = useAuth();
-  const mode = useAtomValue(videoModeAtom);
+  const admin = account.role === 'admin';
+  // Empty until the remote console was opened in this tab.
+  const playerMode = useAtomValue(videoModeAtom);
   const [status, setStatus] = useState<ScreenStatus>();
   const [caps, setCaps] = useState<VideoCapabilities>();
   const [browser, setBrowser] = useState<BrowserSupport>();
@@ -108,12 +118,20 @@ export function useVideoSettings(pollMs = 3000) {
   }, [refresh, pollMs]);
 
   const saved = useMemo(
-    () => (status && caps ? savedDraft(status, caps, mode) : undefined),
-    [status, caps, mode]
+    () =>
+      status && caps
+        ? savedDraft(
+            status,
+            caps,
+            playerMode || consoleVideoMode(caps.stream.transport, admin),
+            browser
+          )
+        : undefined,
+    [status, caps, playerMode, admin, browser]
   );
   const directCapture = useMemo(() => (status ? directCaptureOf(status) : undefined), [status]);
   return {
-    admin: account.role === 'admin',
+    admin,
     status,
     caps,
     browser,

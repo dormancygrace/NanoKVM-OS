@@ -1,7 +1,7 @@
 #pragma once
 
 // Session checks of the API, as the Go server's middleware package: the token from "Authorization: Bearer" or the
-// session cookie, the account's token version, the idle sign-out, the forced password change, roles and the
+// session cookie (or an API token, auth/api_tokens.hpp, from "Authorization: Bearer" or as the password of "Basic"), the account's token version, the idle sign-out, the forced password change, roles and the
 // recent password confirmation; the client address and scheme behind trusted proxies; the session cookies.
 // Loop thread only.
 
@@ -10,6 +10,7 @@
 #include "http/websocket.hpp"
 
 #include <functional>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -20,9 +21,9 @@ inline constexpr const char *http_cookie_name = "nano-kvm-token-http";
 inline constexpr int password_change_required_code = -10;
 inline constexpr int recent_auth_required_code = -11;
 
-// Sets request.auth for a valid session. Returns false otherwise; idle_over is set when the session was valid but
-// is past its idle limit (its cookie should then be cleared).
-bool authenticate(http::Request &request, bool &idle_over);
+// Sets request.auth for a valid session. Returns false otherwise; over is set when the session was valid but is past
+// its idle limit or was ended from the list of sign-ins (its cookie should then be cleared).
+bool authenticate(http::Request &request, bool &over);
 
 // Roles: "admin" changes the device, "user" also operates the host (keyboard, mouse, power, media), "viewer" only
 // watches. A viewer passes only the guards that say so: a route is closed to viewers unless it is marked.
@@ -68,7 +69,10 @@ std::string session_cookie_name(const http::Request &request);
 void set_session_cookie(const http::Request &request, http::Response &response, const std::string &token);
 void clear_session_cookie(const http::Request &request, http::Response &response);
 
-// Idle sign-out (/etc/kvm/idle-signout).
+// The value of a cookie of the request.
+std::optional<std::string> request_cookie(const http::Request &request, const std::string &name);
+
+// Idle sign-out (/etc/nkos/idle-signout).
 inline const std::vector<int> idle_limits{0, 300, 900, 1800, 3600, 14400};
 int idle_limit_seconds();
 std::optional<std::string> set_idle_limit(int seconds);
@@ -85,6 +89,34 @@ bool recent_auth(const http::Request &request);
 // limit is over. end() must close the response; its close path calls leave_session with the returned id. Loop thread.
 std::uint64_t join_session(const http::Request &request, std::function<void()> end);
 void leave_session(std::uint64_t id);
+
+// The list of sign-ins (auth/sign_ins.hpp). A sign-in enters it when it is made and, for those made before the list
+// existed, with its first request.
+struct SignInInfo {
+	std::string id, username, address, userAgent;
+	std::int64_t signedIn = 0, seen = 0, expires = 0;  // seconds
+	int connections = 0;                               // open streams and sockets
+	bool current = false;                              // the request's own
+};
+void note_sign_in(const std::string &jwt, const std::string &address, const std::string &user_agent);
+// Those of the request's account, or of every account for an administrator.
+std::vector<SignInInfo> list_sign_ins(const http::Request &request);
+// Ends one of the listed sign-ins: its token is refused and its connections close. Returns the error's text.
+std::optional<std::string> end_sign_in(const http::Request &request, const std::string &id);
+// The same for every sign-in of the request's account but the request's own, listed or not.
+std::optional<std::string> end_other_sign_ins(const http::Request &request);
+// What generate() puts into a new token of the account.
+std::uint64_t sign_in_generation(const std::string &username, std::uint64_t token_version);
+
+// The API tokens of the request's account, or of every account for an administrator.
+struct ApiToken;
+std::vector<ApiToken> list_api_tokens(const http::Request &request);
+// Makes one for the request's account; the text is given once. Its role is at most the account's.
+std::optional<std::string> create_api_token(const http::Request &request, const std::string &name, const std::string &role, int days, std::string &error);
+// Deletes a listed one and closes what it has open. Returns the error's text.
+std::optional<std::string> delete_api_token(const http::Request &request, const std::string &id);
+// The account has another name now, or (to empty) is gone: its tokens follow it.
+void move_api_tokens(const std::string &from, const std::string &to);
 
 // Ends every open session of username (streams, sockets) and runs the revoke hooks.
 void revoke_user_sessions(const std::string &username);

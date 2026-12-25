@@ -270,7 +270,8 @@
       "notRunning": "Detenido",
       "notLogin": "Sesión no iniciada",
       "connecting": "Conectando",
-      "auth": "Autenticación requerida"
+      "auth": "Autenticación requerida",
+      "reconnecting": "Reconectando"
     }
   },
   "videoSettings": {
@@ -1057,7 +1058,6 @@
       "general": "General",
       "logs": {
         "title": "Registros",
-        "description": "Hasta 1 MiB por fuente. Los archivos de los dos últimos arranques del dispositivo se guardan una vez por minuto y al apagarse el servidor con normalidad.",
         "source": "Fuente del registro",
         "sources": {
           "system": "Sistema y servicios",
@@ -1066,9 +1066,7 @@
         },
         "boot": "Arranque del dispositivo",
         "boots": {
-          "current": "Arranque actual",
-          "previous": "Arranque anterior",
-          "older": "Hace dos arranques"
+          "current": "Arranque actual"
         },
         "search": "Buscar en este registro",
         "onlyMatches": "Solo líneas coincidentes",
@@ -1079,8 +1077,6 @@
         "loading": "Cargando registros…",
         "empty": "No hay entradas de registro para mostrar.",
         "unavailable": "Esta fuente de registro no está disponible para el arranque seleccionado.",
-        "archiveUnavailable": "Los archivos de registro persistentes no están disponibles. Los registros actuales aún se pueden consultar.",
-        "noHistory": "Los arranques anteriores estarán disponibles tras el próximo reinicio del dispositivo.",
         "loadError": "No se pudieron leer los registros.",
         "collected": "Leído a las {{time}} · {{count}} líneas",
         "truncated": "Se omitieron entradas anteriores o demasiado grandes.",
@@ -2794,7 +2790,6 @@
       },
       "title": "Sensores del ordenador",
       "about": "El agente nanokvm-sensors del ordenador envía al NanoKVM sus temperaturas, voltajes y velocidades de ventiladores.",
-      "download": "Descargar en su lugar",
       "waiting": "Esperando al agente: aún no hay informes.",
       "serialUnavailable": "El puerto serie USB no forma parte de la composición USB.",
       "serialBusy": "Otra sesión está usando el puerto serie.",
@@ -2804,10 +2799,7 @@
       "stale": "Sin datos recientes",
       "limited": "El agente se ejecuta sin derechos de administrador o sin el controlador PawnIO: pueden faltar los sensores del procesador y de la placa.",
       "saveFailed": "No se pudo guardar el ajuste.",
-      "connection": "Conexión",
       "modeLabel": "Cómo llegan las lecturas",
-      "agent": "Agente",
-      "agentHint": "En el ordenador, abra el disco auxiliar NANOKVM, que aparece junto a la unidad virtual. Windows: doble clic en NanoKVM-Sensors-Setup-Windows.exe. Linux: como root, ejecute sh NanoKVM-Sensors-Setup-Linux.sh. El instalador instala el agente, actualiza uno anterior o lo elimina. En Windows ofrece instalar el controlador PawnIO, necesario para los sensores del procesador y de la placa.",
       "readings": "Lecturas",
       "offHint": "Elija cómo llegan las lecturas para verlas aquí.",
       "mode": {
@@ -2819,9 +2811,6 @@
       "save": "Guardar",
       "cancel": "Cancelar",
       "noneShown": "No se ha elegido ninguna lectura para mostrar.",
-      "diskAttached": "El ordenador tiene el disco auxiliar",
-      "diskStale": "El agente aparecerá en el disco auxiliar cuando los dispositivos USB se reconecten",
-      "diskMissing": "No hay disco auxiliar: requiere el disco virtual en la composición USB y reconectar los dispositivos USB",
       "agentVersion": "agente {{version}}",
       "serialConsole": "El ordenador tiene su consola de inicio de sesión en este puerto (la configura el asistente de consola serie), así que los sensores no pueden usarlo. Elija Red USB."
     }

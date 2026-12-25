@@ -26,7 +26,7 @@ for path in sorted(payloads.rglob("*")):
     leaked = [d for d, pattern in build_dirs.items() if d.encode() in data and pattern.search(data)]
     if leaked:
         raise SystemExit(f"Build path {leaked} in {path}")
-    info = subprocess.check_output([readelf, "-h", "-d", path], text=True)
+    info = subprocess.check_output([readelf, "-W", "-h", "-d", path], text=True)
     if not re.search(r"Machine:\s+RISC-V", info) or "ELF64" not in info:
         raise SystemExit(f"Unexpected ELF machine in {path}")
     if path.suffix == ".ko":

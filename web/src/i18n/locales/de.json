@@ -270,7 +270,8 @@
       "notRunning": "Gestoppt",
       "notLogin": "Nicht angemeldet",
       "connecting": "Verbinden",
-      "auth": "Authentifizierung erforderlich"
+      "auth": "Authentifizierung erforderlich",
+      "reconnecting": "Erneut verbinden"
     }
   },
   "videoSettings": {
@@ -1057,7 +1058,6 @@
       "general": "Allgemein",
       "logs": {
         "title": "Protokolle",
-        "description": "Bis zu 1 MiB pro Quelle. Archive der letzten beiden Gerätestarts werden einmal pro Minute und beim regulären Herunterfahren des Servers gespeichert.",
         "source": "Protokollquelle",
         "sources": {
           "system": "System und Dienste",
@@ -1066,9 +1066,7 @@
         },
         "boot": "Gerätestart",
         "boots": {
-          "current": "Aktueller Start",
-          "previous": "Vorheriger Start",
-          "older": "Vorletzter Start"
+          "current": "Aktueller Start"
         },
         "search": "Dieses Protokoll durchsuchen",
         "onlyMatches": "Nur passende Zeilen",
@@ -1079,8 +1077,6 @@
         "loading": "Protokolle werden geladen…",
         "empty": "Keine Protokolleinträge vorhanden.",
         "unavailable": "Diese Protokollquelle ist für den ausgewählten Start nicht verfügbar.",
-        "archiveUnavailable": "Dauerhafte Protokollarchive sind nicht verfügbar. Aktuelle Protokolle können weiterhin angezeigt werden.",
-        "noHistory": "Frühere Starts sind nach dem nächsten Neustart des Geräts verfügbar.",
         "loadError": "Protokolle konnten nicht gelesen werden.",
         "collected": "Gelesen um {{time}} · {{count}} Zeilen",
         "truncated": "Ältere oder zu große Einträge wurden ausgelassen.",
@@ -2794,7 +2790,6 @@
       },
       "title": "Sensoren des Computers",
       "about": "Der Agent nanokvm-sensors auf dem Computer sendet dessen Temperaturen, Spannungen und Lüfterdrehzahlen an das NanoKVM.",
-      "download": "Stattdessen herunterladen",
       "waiting": "Warten auf den Agenten: noch kein Bericht.",
       "serialUnavailable": "USB-Seriell ist nicht Teil der USB-Zusammenstellung.",
       "serialBusy": "Der serielle Anschluss wird von einer anderen Sitzung verwendet.",
@@ -2804,10 +2799,7 @@
       "stale": "Keine aktuellen Daten",
       "limited": "Der Agent läuft ohne Administratorrechte oder ohne den PawnIO-Treiber: Prozessor- und Mainboard-Sensoren können fehlen.",
       "saveFailed": "Die Einstellung konnte nicht gespeichert werden.",
-      "connection": "Verbindung",
       "modeLabel": "Übertragung der Messwerte",
-      "agent": "Agent",
-      "agentHint": "Auf dem Computer den Hilfsdatenträger NANOKVM öffnen, der neben dem virtuellen Laufwerk erscheint. Windows: NanoKVM-Sensors-Setup-Windows.exe doppelklicken. Linux: als root sh NanoKVM-Sensors-Setup-Linux.sh ausführen. Das Setup installiert den Agenten, aktualisiert einen älteren oder entfernt ihn. Unter Windows bietet es an, den PawnIO-Treiber zu installieren, den Prozessor- und Mainboard-Sensoren benötigen.",
       "readings": "Messwerte",
       "offHint": "Wählen Sie, wie die Messwerte übertragen werden, um sie hier zu sehen.",
       "mode": {
@@ -2819,9 +2811,6 @@
       "save": "Speichern",
       "cancel": "Abbrechen",
       "noneShown": "Es ist kein Messwert zur Anzeige ausgewählt.",
-      "diskAttached": "Der Computer hat den Hilfsdatenträger",
-      "diskStale": "Der Agent erscheint auf dem Hilfsdatenträger, sobald sich die USB-Geräte neu verbinden",
-      "diskMissing": "Kein Hilfsdatenträger: nötig sind der virtuelle Datenträger in der USB-Zusammenstellung und eine Neuverbindung der USB-Geräte",
       "agentVersion": "Agent {{version}}",
       "serialConsole": "Der Computer hat seine Anmeldekonsole auf diesem Anschluss (die Konsolenhilfe richtet sie ein), daher können die Sensoren ihn nicht nutzen. USB-Netzwerk wählen."
     }

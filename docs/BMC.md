@@ -1,13 +1,13 @@
 # Redfish and IPMI
 
-Data centre tools can switch the host on and off through the NanoKVM's ATX connection, as they would a server's BMC:
+Data centre tools can switch the host on and off through the NanoKVM's ATX connection, read its sensors and open its serial console, as they would with a server's BMC:
 
-- **Redfish** (`fence_redfish`, Ansible's `community.general.redfish_*`).
-- **IPMI over LAN** (`ipmitool -I lanplus`, `fence_ipmilan`).
+- **Redfish** (`fence_redfish`, Ansible's `community.general.redfish_*`, Terraform's `dell/redfish`, `bmclib`).
+- **IPMI over LAN** (`ipmitool -I lanplus`, `ipmiconsole`, `fence_ipmilan`).
 
 Both are part of NanoKVM OS and off by default. They are set up in Remote access > Redfish and IPMI, each on its own switch, with one BMC account for both.
 
-While IPMI runs, its tab also shows the IPMI status: the UDP port, open sessions, clients locked out for too many logins, and the last power command with its time.
+While IPMI runs, its tab also shows the IPMI status: the UDP port, open sessions, clients locked out for too many logins, the last power command with its time, and who has the serial console open.
 
 ## What it serves
 
@@ -31,12 +31,12 @@ While IPMI runs, its tab also shows the IPMI status: the UDP port, open sessions
   - With Redfish off, `/redfish/` answers 404.
 - **IPMI** is IPMI v2.0 / RMCP+ only.
   - Cipher suites 3 and 17; other suites and IPMI v1.5 sessions are refused.
-  - It serves Get Device ID, Get Chassis Status, Chassis Control, Get Channel Cipher Suites and the session commands.
-- **Not served:** boot device selection, SOL; sensors only over Redfish, not IPMI. The NanoKVM cannot tell the host's firmware what to start from: put the virtual drive first in the firmware's boot order once, or choose it in the firmware's boot menu through the web page.
+  - It serves Get Device ID, Get Chassis Status, Chassis Control, Get Channel Cipher Suites, the session commands, the sensors and Serial over LAN (both below).
+- **Not served:** boot device selection. The NanoKVM cannot tell the host's firmware what to start from: put the virtual drive first in the firmware's boot order once, or choose it in the firmware's boot menu through the web page.
 
-## The host's sensors through Redfish
+## The host's sensors
 
-A BMC reads a board's sensors itself; the NanoKVM gets them from the Computer sensors agent, which runs in the host's system. While that feature is on (Computer > Computer sensors), Redfish passes the readings on, without a switch of its own; with it off, these resources do not exist.
+A BMC reads a board's sensors itself; the NanoKVM gets them from the Computer sensors agent, which runs in the host's system. While that feature is on (Computer > Computer sensors), Redfish and IPMI pass the readings on, without a switch of their own; with it off, these resources do not exist and IPMI lists no sensors.
 
 | Resource | Holds |
 | --- | --- |
@@ -48,6 +48,52 @@ A BMC reads a board's sensors itself; the NanoKVM gets them from the Computer se
 - **A sensor keeps its name in `Sensors`:** the member's `Id` is made of the part and the reading's name, the same in every report and after a restart. In the arrays of `Thermal` and `Power` Redfish names a member by its place (`MemberId`), which can change when the agent finds another sensor; each member links to its `Sensors` resource (`RelatedItem`).
 - **A silent agent** (the host is off, in its firmware, or the agent stopped) leaves the resources without readings and with `Status.State` `UnavailableOffline`: an old reading never passes for a current one.
 - **Not served:** data sizes, throughput, noise and factors (Redfish has no reading type for them).
+
+**Over IPMI** (`ipmitool sdr`, `ipmitool sensor`) the same agent's temperatures, fans, voltages, currents and power are served, as a sensor data repository.
+
+- An IPMI reading is one byte with a scale, so it is coarser than the page's: 1500 RPM may read as 1498. The scale follows the largest value seen; when it changes, clients read the records again.
+- A name has at most 16 characters: `CPU` or `MB` for the part, then the sensor's own name, numbered when two would be the same.
+- There are no thresholds, since the agent does not know them. A sensor that is gone, or a silent agent, reads as not available, and a sensor keeps its number while the service runs.
+
+## Serial console over IPMI (Serial over LAN)
+
+`ipmitool` and `ipmiconsole` can open the host's serial console through the NanoKVM. Off by default: switch it on in the IPMI tab, where the port and speed are set too.
+
+```
+ipmitool -I lanplus -H <device> -U admin -P '<password>' sol activate     # ~. ends it, ~B sends a break
+ipmitool -I lanplus -H <device> -U admin -P '<password>' sol deactivate   # ends it for whoever has it open
+```
+
+- **Port:** UART1 (the default), UART2, or `/dev/ttyGS0`, the USB serial port, which needs USB serial in the [USB composition](USB-COMPOSITION.md). The host has to have a console there: [USB serial console](USB-SERIAL.md) says how to set one up over USB.
+- **Speed:** 9600 to 115200 baud, 8 data bits, no parity, 1 stop bit, no flow control. `ipmitool sol set` does not change it.
+- **Shared with the web terminal.** Both can have the same port open at once: both see what the host writes, and both can type. When the terminal already has the port open at another speed or format, Serial over LAN is refused, and the other way round.
+- **A port of another function** (the CH9329 input, a KVM switch, a UPS) is not taken away from it: activation fails, and the IPMI status on the page says who has the port. See [Serial port ownership](SERIAL-PORTS.md).
+- **One IPMI client at a time**; a second one is told that the console is in use. The session needs the operator privilege and encryption, which `ipmitool` uses by default.
+- **Nothing is lost silently:** each packet is confirmed and repeated until it is. The NanoKVM keeps up to 256 KiB of output for a slow client and tells it when more was dropped.
+- **When the client goes away** without closing the console, the port is free again after a minute. When the port itself goes (USB unplugged), the IPMI session ends; `ipmitool` notices only by its keepalive, after about a minute and a half.
+
+## The NanoKVM itself in Redfish
+
+| Resource | Holds |
+| --- | --- |
+| `Managers/1/EthernetInterfaces` | the NanoKVM's own network interfaces: MAC and IP addresses, link, gateway, name servers |
+| `Managers/1/NetworkProtocol` | host name, and which of HTTP, HTTPS, IPMI and SSDP are on, with their ports |
+| `Managers/1/SerialInterfaces/1` | the port and speed of Serial over LAN |
+| `TaskService/Tasks` | insertions of virtual media that take long (below) |
+
+All of them are read-only; the settings are changed on the page.
+
+## Finding the Redfish service
+
+While Redfish is on, the NanoKVM answers tools that search the local network for Redfish services. **Answer searches of the network** in the Redfish tab turns that off.
+
+- **SSDP**, as the Redfish standard describes it: a search for `urn:dmtf-org:service:redfish-rest:1` (also `ssdp:all` and `upnp:rootdevice`) sent to 239.255.255.250, UDP 1900. Only IPv4 searches from the device's own networks are answered, a limited number at a time, and the NanoKVM does not announce itself unasked. The answer holds the address of the service and its UUID. A firewall has to let UDP 1900 in ([Automatic service rules](FIREWALL.md#automatic-service-rules) know it).
+- **mDNS**: `_redfish._tcp`, while the device's mDNS is on. See [Finding NanoKVMs on the network](DISCOVERY.md).
+
+```
+python3 -c 'import redfish; print(redfish.discover_ssdp())'   # DMTF's python-redfish-library
+avahi-browse -rt _redfish._tcp
+```
 
 ## Virtual media through Redfish
 
@@ -62,10 +108,11 @@ Redfish controls Drive 1 of the web page's Images menu; the other image drives r
 | `file:///data/NAME.iso` | a read-only CD/DVD drive | an image on the NanoKVM's card, as listed on the page |
 | `file:///data/NAME.img` | a writable disk | `WriteProtected` must be `false` or absent |
 
-- **`InsertMedia` answers when the computer has the medium**, or with the reason the image did not connect (not found, no byte ranges, wrong password), within 45 s.
+- **`InsertMedia` answers when the computer has the medium**, or with the reason the image did not connect (not found, no byte ranges, wrong password). It gives up after 45 s.
+- **When that takes longer than 8 s**, or the request says `Prefer: respond-async`, the answer is 202 with a task: `Location` is its monitor, which answers 202 until the insertion ends and then with its result. A second `InsertMedia` meanwhile answers 409. Saving the settings leaves the task and its address as they are; another BMC user name or password forgets the tasks, and their addresses are not used again.
 - **One medium at a time.** With a medium in the drive, whoever put it there, `InsertMedia` answers 409: eject first. `EjectMedia` takes out a local image (forced, like a drive's button) and ends a remote one, also one a browser serves. The image of network boot stays; turn network boot off on its page.
 - **What is shown** in the resource is the address without its query and never the credentials.
-- **Works with** Ansible's `community.general.redfish_command` (`VirtualMediaInsert`, `VirtualMediaEject`) and `redfish_info`, the `sushy` library, and the DMTF Redfish-Service-Validator. OpenStack Ironic's and Metal3's `redfish-virtual-media` boot does not work: it also sets the boot device through Redfish, which is not served.
+- **Works with** Ansible's `community.general.redfish_command` (`VirtualMediaInsert`, `VirtualMediaEject`) and `redfish_info`, the `sushy` library, `bmclib` and `gofish`, Terraform's `dell/redfish` (`redfish_virtual_media` and `redfish_power` resources; its `redfish_virtual_media` *data source* needs a Dell iDRAC), and the DMTF Redfish-Service-Validator. OpenStack Ironic's and Metal3's `redfish-virtual-media` boot does not work: it also sets the boot device through Redfish, which is not served.
 
 ```
 curl -k -u 'admin:<password>' -H 'Content-Type: application/json' -d '{"Image":"https://server/install.iso"}' \
@@ -80,7 +127,7 @@ curl -k -u 'admin:<password>' -H 'Content-Type: application/json' -d '{}' \
   - User name: 1–16 characters.
   - Password: 8–20 bytes, the IPMI limit.
   - The `/redfish/` routes take no web login; the server checks the BMC account, as any BMC does.
-- **The password is kept as written** in `/etc/kvm/bmc/config.json` (root only). RMCP+ uses it as the key of its login handshake.
+- **The password is kept as written** in `/etc/nkos/bmc/config.json` (root only). RMCP+ uses it as the key of its login handshake.
 - **RMCP+ gives out a password hash.** It sends a hash of the password to anyone who starts a login (RAKP message 2), so an attacker who can reach UDP 623 can guess the password offline. Hence IPMI is off until turned on. Use a long password used nowhere else, and open the port only to trusted networks.
 - **IPMI answers are larger than the requests.** The ASF pong and RAKP message 2 are 2–3 times the size of their requests, which can be abused for reflection from forged addresses. This is inherent to the protocol.
 - **Login limits.**
@@ -110,8 +157,9 @@ curl -k -u 'admin:<password>' https://<device>/redfish/v1/Systems/1
 curl -k -u 'admin:<password>' -H 'Content-Type: application/json' -d '{"ResetType":"PowerCycle"}' \
   https://<device>/redfish/v1/Systems/1/Actions/ComputerSystem.Reset
 ipmitool -I lanplus -H <device> -U admin -P '<password>' chassis power status
+ipmitool -I lanplus -H <device> -U admin -P '<password>' sdr
 ```
 
 ## Source and development
 
-The IPMI protocol and its listener are in `server-cpp/src/bmc/ipmi.cpp`, Redfish in `server-cpp/src/bmc/redfish.cpp`, and the shared configuration and power operations in `server-cpp/src/bmc/config.cpp` and `service.cpp`. Both protocols use the same shared BMC implementation.
+The IPMI protocol and its listener are in `server-cpp/src/bmc/ipmi.cpp`, Serial over LAN in `ipmi_sol.cpp`, the sensor repository in `ipmi_sensors.cpp`. Redfish is in `redfish.cpp`, its tasks in `redfish_tasks.cpp`, the manager's resources in `redfish_manager.cpp`, and the answers to SSDP searches in `ssdp.cpp`. The shared configuration and power operations are in `config.cpp` and `service.cpp`. The serial port shared with the web terminal is `server-cpp/src/system/serial_terminal.cpp`. Both protocols use the same shared BMC implementation.

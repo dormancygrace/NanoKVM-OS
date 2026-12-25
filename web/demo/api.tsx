@@ -1,5 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 
+import { noComputerAgent } from '@/lib/computer-agent.ts';
 import { sensorKey } from '@/lib/host-sensors';
 import {
   defaultUsbIdentity,
@@ -86,7 +87,8 @@ const usb: UsbStatus = {
     disk: { in: 1, out: 1 },
     audio: { in: 0, out: 1 },
     printer: { in: 1, out: 1 },
-    webcam: { in: 2, out: 0 }
+    webcam: { in: 2, out: 0 },
+    agent: { in: 1, out: 1 }
   }
 };
 const video = {
@@ -105,18 +107,31 @@ const video = {
   effectiveFps: 60,
   quality: 80,
   bitRate: 8000,
-  bitRateAuto: true
+  bitRateAuto: true,
+  codec: 'h264',
+  transport: 'direct'
 };
 const hdmi = { enabled: true, signal: true, viewerCount: 1, idleTimeout: 0 };
 const files = ['alpine-standard.iso', 'debian-netinst.iso', 'rescue.img'];
 let file = '';
 let cdrom = 1;
+const computerAgent = {
+  usb: true,
+  fingerprint: '7F3A 91C2 04DE 5B68',
+  status: { ...noComputerAgent, connected: true, system: 'windows' },
+  approval: false,
+  version: '1.3.0',
+  ours: true,
+  removable: true,
+  removal: '',
+  settings: { clipboard: true, files: true, terminal: false }
+};
 const host = {
-  mode: 'network',
+  mode: 'agent',
   serial: { port: 'ttyGS0', state: 'idle' },
   network: { interface: 'usb0', addresses: [], path: '' },
   agent: { available: false, path: '', size: 0 },
-  agentVersion: '1.1.0',
+  agentVersion: '1.3.0',
   disk: { attached: false, stale: false, wanted: false },
   watchdog: { action: 'off', minutes: 5, armed: false, last: '' }
 };
@@ -287,6 +302,13 @@ function handle(path: string, body: Body) {
         result: { switched: true, confirmed: true, usbReady: true }
       };
     }
+    case '/api/vm/computer-agent': {
+      for (const name of ['clipboard', 'files', 'terminal'] as const)
+        if (typeof body[name] === 'boolean') computerAgent.settings[name] = body[name];
+      return computerAgent;
+    }
+    case '/api/vm/computer-agent/remove':
+      return Object.assign(computerAgent, { removal: 'asked' });
     case '/api/vm/host-sensors':
     case '/api/vm/host-sensors/view':
     case '/api/vm/host-sensors/watchdog': {

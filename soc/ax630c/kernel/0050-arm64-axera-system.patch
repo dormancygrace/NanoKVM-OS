@@ -140,7 +140,7 @@ index 950e307..45fb1aa 100644
 +
  		pdma: dma-controller@48a0000 {
  			compatible = "axera,ax620e-pdma";
- 			reg = <0x0 0x48a0000 0x0 0x200>;
+ 			reg = <0x0 0x48a0000 0x0 0x300>;
 diff --git a/drivers/clk/axera/clk-ax630c-tables.c b/drivers/clk/axera/clk-ax630c-tables.c
 index 7a5e50a..7ecb93e 100644
 --- a/drivers/clk/axera/clk-ax630c-tables.c

@@ -31,7 +31,11 @@ stop_process() {
     fi
 
     killall -KILL "$process" 2>/dev/null || true
-    if wait_for_exit "$process" 2; then
+    # The kernel keeps a killed server for up to 15 s while it closes the USB
+    # serial port with a line the computer does not read (gs_close()). Giving
+    # up before that leaves the device without a server: nothing starts it
+    # once the process is gone.
+    if wait_for_exit "$process" 20; then
         return 0
     fi
 
@@ -48,11 +52,13 @@ stop_services() {
     # The server owns VI/VPSS. Let it release MMF before stopping kvm_system.
     stop_process NanoKVM-Server || return 1
     server_supervisor wait || return 1
-    stop_process kvm_system || return 1
+    [ -z "$hardware_daemon" ] || stop_process kvm_system || return 1
 }
 
 server=/kvmapp/server/NanoKVM-Server
 hardware_daemon=/kvmapp/kvm_system/kvm_system
+# On the Pro a service runs it, which loads the driver of the panel first.
+[ ! -e /etc/init.d/nkos-display ] || hardware_daemon=
 
 start_background() {
     executable="$1"
@@ -83,16 +89,17 @@ video_settings() {
     if [ ! -s /kvmapp/kvm/fps ]; then
         # A fresh Cube/Lite UXC can still hold a previous card's 90 Hz EDID.
         # Queue the initial profile once. Upgrades keep even an unrecorded EDID.
-        if [ ! -e /kvmapp/kvm/type ] && [ ! -e /kvmapp/kvm/res ] && [ ! -e /kvmapp/kvm/qlty ] &&
-           [ ! -e /etc/kvm/monitor_rgb_range_checked ] && [ ! -e /etc/kvm/monitor_edid_sha256 ] &&
-           [ ! -e /etc/kvm/monitor_resolution ] && [ ! -e /etc/kvm/monitor_edid_deferred ]; then
+        # A system without nanokvm-board, which finds the receiver, has none.
+        if [ -e /etc/init.d/nanokvm-board ] && [ ! -e /kvmapp/kvm/type ] && [ ! -e /kvmapp/kvm/res ] && [ ! -e /kvmapp/kvm/qlty ] &&
+           [ ! -e /var/lib/nanokvm/device/monitor_rgb_range_checked ] && [ ! -e /etc/nkos/monitor_edid_sha256 ] &&
+           [ ! -e /etc/nkos/monitor_resolution ] && [ ! -e /var/lib/nanokvm/device/monitor_edid_deferred ]; then
             initial_board='' initial_chip=''
-            [ ! -r /etc/kvm/hw ] || read -r initial_board < /etc/kvm/hw || true
-            [ ! -r /etc/kvm/hdmi_version ] || read -r initial_chip < /etc/kvm/hdmi_version || true
+            [ ! -r /var/lib/nanokvm/device/hw ] || read -r initial_board < /var/lib/nanokvm/device/hw || true
+            [ ! -r /var/lib/nanokvm/device/hdmi_version ] || read -r initial_chip < /var/lib/nanokvm/device/hdmi_version || true
             case "$initial_board/$initial_chip" in
                 # The server may identify the receiver after the board probe failed.
-                alpha/|beta/|/*) printf '1\n' > /etc/kvm/monitor_edid_initial ;;
-                alpha/ux|beta/ux) printf '1\n' > /etc/kvm/monitor_edid_deferred ;;
+                alpha/|beta/|/*) printf '1\n' > /var/lib/nanokvm/device/monitor_edid_initial ;;
+                alpha/ux|beta/ux) printf '1\n' > /var/lib/nanokvm/device/monitor_edid_deferred ;;
             esac
         fi
         printf '60' > /kvmapp/kvm/fps
@@ -109,7 +116,9 @@ prepare_hdmi_receiver() {
     # clients; this does not enable streaming or change the user's preference.
     # The driver releases the reset at probe, so a boot finds it released and
     # does not wait; a restart after a stopped capture does.
+    # A receiver without the reset line of this driver needs none of it.
     reset_state=/sys/bus/platform/devices/hdmi-reset/asserted
+    [ -d "${reset_state%/*}" ] || return 0
     receiver_reset=
     read -r receiver_reset < "$reset_state" || return 1
     [ "$receiver_reset" = 1 ] || return 0
@@ -118,7 +127,7 @@ prepare_hdmi_receiver() {
     # (docs/VIDEO.md): a minimum quiet window, so not an I2C poll. UXC keeps
     # its one-second startup warmup; C/D load firmware more slowly.
     model=
-    [ ! -r /etc/kvm/hdmi_version ] || read -r model < /etc/kvm/hdmi_version || true
+    [ ! -r /var/lib/nanokvm/device/hdmi_version ] || read -r model < /var/lib/nanokvm/device/hdmi_version || true
     case "$model" in
         ux) sleep 1 ;;
         *) sleep 2.5 ;;
@@ -133,6 +142,10 @@ start_services() {
     # Migrate only after the old server has stopped writing the legacy flags.
     # Refuse to start a server that would interpret an incomplete set.
     if [ "$server_running" = 0 ]; then
+        # After an update without a restart the earlier server used these.
+        if [ ! -d /etc/nkos ] || [ -L /etc/nkos ] || [ -e /etc/nkos/hw ]; then
+            /usr/sbin/nkos-update settings-boot || return 1
+        fi
         /usr/libexec/nanokvm/usb-flags-migrate || return 1
     fi
     # Runtime telemetry is regenerated on every boot. Keep the high-frequency
@@ -156,7 +169,7 @@ start_services() {
     fi
 
     video_settings
-    start_background "$hardware_daemon"
+    [ -z "$hardware_daemon" ] || start_background "$hardware_daemon"
 
     if [ "$server_running" = 0 ]; then
         start_background "$server"

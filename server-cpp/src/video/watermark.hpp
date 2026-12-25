@@ -2,10 +2,10 @@
 
 // The watermark, as the Go server's common/watermark.go and service/vm/watermark.go: up to 8 PNG blocks the VPSS
 // draws into every stream (H.264, H.265, MJPEG, screenshots, previews), placed at a fraction of the free room inside
-// a margin and scaled from a 1920-pixel-wide reference. /etc/kvm/watermark.json holds all of it (pictures included).
+// a margin and scaled from a 1920-pixel-wide reference. /etc/nkos/watermark.json holds all of it (pictures included).
 // GET/POST /api/vm/video/watermark (admin).
 //
-// The USB camera has a watermark of its own, the same in kind: /etc/kvm/camera_watermark.json, GET/POST
+// The USB camera has a watermark of its own, the same in kind: /etc/nkos/camera_watermark.json, GET/POST
 // /api/camera/watermark (admin), drawn on the camera's pictures (video/camera.cpp). A device that had one watermark
 // for both gets the camera's file as a copy of the capture's.
 

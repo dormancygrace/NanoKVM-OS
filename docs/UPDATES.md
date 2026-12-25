@@ -4,11 +4,13 @@ NanoKVM OS uses native APK packages in the writable system root. Routine
 updates preserve settings, user data and independently installed packages;
 flashing a full SD image is a separate operation that replaces the card.
 
+> **NanoKVM Pro owners** — The Pro takes the same updates from a repository of its own. See [updating a Pro](../soc/ax630c/update.md).
+
 ## Moving to named OpenRC services
 
 This update removes numbered commands such as `/etc/init.d/S95nanokvm`.
 Check your scripts and scheduled tasks before upgrading. Saved jobs in
-`/etc/kvm/cron/crontabs` are preserved and their commands stay unchanged.
+`/etc/nkos/cron/crontabs` are preserved and their commands stay unchanged.
 Use the [replacement commands for your board](BOOT.md#services-and-helpers).
 
 ## Moving from 4.x to 5.x
@@ -18,7 +20,7 @@ Use the [replacement commands for your board](BOOT.md#services-and-helpers).
    keeps the device on 4.x even when a new 5.x release is available.
 2. In **Settings → System → Updates**, select **Stable** when ready to move
    to 5.x. Review the package changes and confirm the installation.
-3. Reboot when prompted. Future Stable updates stay on 5.x.
+3. Reboot when prompted. Stable then also offers later majors, such as 6.x.
    Returning to 4.x requires writing a 4.x image to the SD card.
 
 ## Moving from Alpine 3.24 to 3.25
@@ -68,6 +70,43 @@ Completed component transactions refresh affected services through
 **OpenRC**; an application update briefly disconnects video/control, and no
 separate apply command is required. `nanokvm-bootloader` also updates the bootloader on the SD card. It verifies the written file and
 keeps `/boot/fip.prev` for recovery; see [bootloader updates](BOOT.md#updating-fipbin).
+
+## Undoing an update
+
+On the SG2002 boards, and on a Pro
+[installed with a version after 5.4](../soc/ax630c/update.md#undo-an-update),
+the Updates page installs updates **on trial**: from the repositories, from a
+file, and back to Stable. The new version runs right
+away. Check that everything works and press **Keep update** in the notice or on
+the Updates page. The device restarts and returns to the version from before
+the update when:
+
+- nobody keeps it within 15 minutes, for example because the update left the
+  device unreachable;
+- you press **Undo update**;
+- the installation fails, or the device loses power or restarts before the
+  update is kept.
+
+Everything on the system partition goes back to the moment before the update,
+including settings changed since then. On a Pro the settings stay. The data
+partition stays as it is. A new kernel or bootloader is written only once the
+update is kept.
+
+The next restart tries a new kernel once. If it does not start, or the web
+interface or the network does not come up on it within 5 minutes, the device
+returns to the previous kernel, and the Updates page says so. The rest of the
+update stays. A kernel that hangs early without a message needs the power to be
+switched off and on.
+
+A trial needs at least 30% of free space on the system partition and the
+hardware watchdog. Without them the update is installed directly, and the page
+says so before the installation. **Advanced → Install updates on trial** turns
+trials off; this is stored as `/etc/nkos/update-trial.disabled`. While an update
+waits, other package operations are refused.
+
+`apk upgrade` in a shell installs directly. For a trial over SSH, run
+`nkos-safe-update start`, then `nkos-safe-update confirm` or `rollback`
+([how it works](../firmware/alpine/safe-update/README.md)).
 
 ## Updating a Stable device without internet access
 
@@ -136,7 +175,7 @@ OS repository for newer versions. The check fetches only the NanoKVM index (a
 few KiB), never the Alpine indexes, and installs nothing. When updates are
 available, administrators see a dot on the settings button and a notice with
 the new versions. **Check for updates daily** on the same page turns the check
-off; it is stored as `/etc/kvm/update-check.disabled`.
+off; it is stored as `/etc/nkos/update-check.disabled`.
 
 APK keeps its repository indexes in RAM (a tmpfs on `/var/cache/apk`), so
 refreshing them does not write to the SD card. After a boot, apk downloads
@@ -262,13 +301,13 @@ source link such a package installs names the Git tree it was built from; for Ru
 crates are pinned by `Cargo.lock`. No source
 archive is published.
 
-Pages keeps the latest stable snapshot for each OS major and Alpine
+Pages keeps the latest stable snapshot of 4.x and of the later majors for each Alpine
 branch, including 5.0.2 for devices on Alpine 3.24. Each snapshot retains all
 APKs in its index, including unchanged packages. Pages also keeps the latest
 version of each add-on and the base add-ons pinned by those snapshots.
 Refresh the package index before installing from a cached list. The original
 repository addresses continue to serve the 4.3.2 bridge and its required
-packages. Beta uses `beta/` only while a newer 5.x prerelease is active.
+packages. Beta uses `beta/` only while a newer prerelease is active.
 It has no Stable mirror. The former `testing/` path is retired. On older
 builds using that path, or after a beta ends, select **Stable** in
 **Settings → System → Updates → Advanced** before checking for updates.

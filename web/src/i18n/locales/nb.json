@@ -1300,7 +1300,8 @@
       "idle": "Inaktiv",
       "running": "Tilkoblet",
       "connecting": "Kobler til",
-      "auth": "Autentisering kreves"
+      "auth": "Autentisering kreves",
+      "reconnecting": "Kobler til på nytt"
     },
     "device": "Enhet",
     "connected": "Tilkoblet"

@@ -46,6 +46,48 @@
       "report_only": "Qualify the AX630C port and boot chain together."
     },
     {
+      "name": "Arm Optimized Routines (Pro)",
+      "path": "soc/ax630c/sources.lock",
+      "pattern": "^arm-optimized-routines\\s+\\S+\\s+([0-9a-f]{40})",
+      "kind": "github-commit",
+      "repo": "ARM-software/optimized-routines",
+      "branch": null,
+      "lock_entry": "arm-optimized-routines",
+      "pull_request": {
+        "id": "arm-optimized-routines",
+        "mode": "git-pin",
+        "note": "The string functions of the Pro's C library. The build runs soc/ax630c/musl/test-strings.c; measure changed functions on the device (soc/ax630c/musl/README.md)."
+      },
+      "cadence": "quarterly"
+    },
+    {
+      "name": "s2n-bignum (Pro)",
+      "path": "soc/ax630c/sources.lock",
+      "pattern": "^s2n-bignum\\s+\\S+\\s+([0-9a-f]{40})",
+      "kind": "github-commit",
+      "repo": "awslabs/s2n-bignum",
+      "branch": null,
+      "lock_entry": "s2n-bignum",
+      "pull_request": {
+        "id": "s2n-bignum",
+        "mode": "git-pin",
+        "note": "X25519 of the Pro's OpenSSL. The build runs soc/ax630c/test-openssl.c; measure a changed function on the device."
+      }
+    },
+    {
+      "name": "mlkem-native (Pro)",
+      "path": "soc/ax630c/sources.lock",
+      "pattern": "^mlkem-native\\s+\\S+\\s+([0-9a-f]{40})",
+      "kind": "github-release-commit",
+      "repo": "pq-code-package/mlkem-native",
+      "lock_entry": "mlkem-native",
+      "pull_request": {
+        "id": "mlkem-native",
+        "mode": "git-pin",
+        "note": "ML-KEM arithmetic of the Pro's OpenSSL. The names and bounds of the functions that soc/ax630c/openssl-ml-kem-neon.patch calls are internal to the project: compare mlkem/src/native/aarch64. The build runs soc/ax630c/test-openssl.c."
+      }
+    },
+    {
       "name": "Axera NPU (Pro)",
       "path": "soc/ax630c/sources.lock",
       "pattern": "^axera-npu\\s+\\S*/v([0-9.]+)\\.tar\\.gz",
@@ -139,7 +181,7 @@
     },
     {
       "name": "NanoKVM LLVM SDK",
-      "path": "soc/sg2002/llvm/release",
+      "path": "platform/llvm/release",
       "pattern": "^LLVM_VERSION=([0-9.]+)$",
       "kind": "index",
       "url": "https://raw.githubusercontent.com/dormancygrace/nanokvm-llvm/main/build/fetch",
@@ -174,7 +216,7 @@
     },
     {
       "name": "nanokvm-llvm",
-      "path": "soc/sg2002/llvm/fetch",
+      "path": "platform/llvm/fetch",
       "pattern": "^backend=([0-9a-f]{40})$",
       "kind": "github-commit",
       "repo": "dormancygrace/nanokvm-llvm",
@@ -408,6 +450,32 @@
       }
     },
     {
+      "name": "xz",
+      "path": "platform/sources.lock",
+      "pattern": "xz/releases/download/v([0-9.]+)/xz-",
+      "kind": "github-tags",
+      "repo": "tukaani-project/xz",
+      "upstream_pattern": "^v([0-9]+\\.[0-9]+\\.[0-9]+)$",
+      "lock_entry": "xz",
+      "pull_request": {
+        "id": "xz",
+        "mode": "archive-pin"
+      }
+    },
+    {
+      "name": "zstd",
+      "path": "platform/sources.lock",
+      "pattern": "zstd/releases/download/v([0-9.]+)/zstd-",
+      "kind": "github-tags",
+      "repo": "facebook/zstd",
+      "upstream_pattern": "^v([0-9]+\\.[0-9]+\\.[0-9]+)$",
+      "lock_entry": "zstd",
+      "pull_request": {
+        "id": "zstd",
+        "mode": "archive-pin"
+      }
+    },
+    {
       "name": "live555",
       "path": "platform/sources.lock",
       "pattern": "live\\.([0-9.]+)\\.tar\\.gz",
@@ -620,6 +688,18 @@
         "mode": "archive-pin"
       },
       "arch": "aarch64"
+    },
+    {
+      "name": "Alpine armv7 minirootfs",
+      "lock_entry": "alpine-armv7",
+      "path": "platform/sources.lock",
+      "pattern": "(?m)^alpine-armv7\\s+\\S*/alpine-minirootfs-([0-9.]+)-armv7",
+      "kind": "alpine-rootfs",
+      "pull_request": {
+        "id": "alpine-armv7-minirootfs",
+        "mode": "archive-pin"
+      },
+      "arch": "armv7"
     },
     {
       "name": "RustDesk protocol reference",

@@ -1,6 +1,6 @@
 #pragma once
 
-// The server configuration, /etc/kvm/server.yaml, read as the Go server reads it (server/config): the same file
+// The server configuration, /etc/nkos/server.yaml, read as the Go server reads it (server/config): the same file
 // search, defaults, validation, fix-ups and the persistent JWT secret.
 
 #include <cstdint>
@@ -9,10 +9,10 @@
 
 namespace nkos::config {
 
-inline constexpr const char *configuration_file = "/etc/kvm/server.yaml";
-inline constexpr const char *jwt_secret_file = "/etc/kvm/.jwt_secret";
-inline constexpr const char *default_cert_file = "/etc/kvm/server.crt";
-inline constexpr const char *default_key_file = "/etc/kvm/server.key";
+inline constexpr const char *configuration_file = "/etc/nkos/server.yaml";
+inline constexpr const char *jwt_secret_file = "/etc/nkos/.jwt_secret";
+inline constexpr const char *default_cert_file = "/etc/nkos/server.crt";
+inline constexpr const char *default_key_file = "/etc/nkos/server.key";
 inline constexpr const char *default_stun = "stun.l.google.com:19302,stun.cloudflare.com:3478";
 
 struct Port {
@@ -25,6 +25,9 @@ struct Cert {
 	std::string key = default_key_file;
 	Cert with_defaults() const;  // empty paths are the defaults
 };
+
+// A path in server.yaml, which earlier releases wrote with /etc/kvm, the name of the settings directory then.
+std::string settings_path(std::string path);
 
 struct Logger {
 	std::string level = "info";

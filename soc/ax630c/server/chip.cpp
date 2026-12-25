@@ -1,0 +1,70 @@
+#include "chip.hpp"
+
+#include "common/fs.hpp"
+#include "common/text.hpp"
+#include "device/identity.hpp"
+#include "video/screen.hpp"
+
+#include <cstdlib>
+#include <filesystem>
+#include <sys/stat.h>
+#include <unistd.h>
+
+namespace nkos::soc {
+
+std::string board_id()
+{
+	// The label in the receiver's flash, as Sipeed's server reads it. An EDID write could damage it, and then the touch
+	// controller decides: its driver binds only where the controller answers (0062-desk-identity.patch).
+	const auto label = fs::read_file("/proc/lt6911_info/version").value_or("");
+	if (label.contains("Desk")) return "pro-desk";
+	if (label.contains("ATX")) return "pro-pcie";
+	std::error_code ec;
+	for (const auto &device : std::filesystem::directory_iterator("/sys/bus/i2c/drivers/cst816x", ec))
+		if (device.path().filename().string().ends_with("-0015")) return "pro-desk";
+	return {};
+}
+
+bool standard_root(const std::string &source, const std::string &type)
+{
+	struct stat carrier{}, partition{};
+	return source == "/dev/loop0" && (type == "f2fs" || type == "ext4") &&
+	       text::trim_space(fs::read_file("/sys/block/loop0/loop/backing_file").value_or("")) == "/media/stock/nkos/rootfs.img" &&
+	       ::stat("/media/stock", &carrier) == 0 && ::stat("/dev/mmcblk0p17", &partition) == 0 &&
+	       S_ISBLK(partition.st_mode) && carrier.st_dev == partition.st_rdev;
+}
+
+std::optional<video::VideoPool> video_pool()
+{
+	// Direct and WebRTC only after the video encoder has registered its V4L2 device.
+	struct stat st{};
+	bool encoder = ::stat("/sys/bus/platform/devices/4010000.video-encoder/video4linux", &st) == 0;
+	return video::VideoPool{.dedicated = true, .mjpeg_only = !encoder};
+}
+
+std::string hdmi_receiver()
+{
+	auto chip_id = identity_value("/proc/lt6911_info/chip_id", {"lt6911uxc", "lt6911d"});
+	if (chip_id == "lt6911uxc") return "ux";
+	if (chip_id == "lt6911d") return "d";
+	return "";
+}
+
+// COMM_ABORT_STATUS, which U-Boot passes on the command line. No bit is a power-on, but a loader that does not read
+// the register passes the same: unknown. A restart of the stock system shows as a watchdog reset (bringup/init.c).
+std::string boot_reason()
+{
+	const std::string line = fs::read_file("/proc/cmdline").value_or("");
+	const std::string key = "boot_reason=";
+	auto at = line.find(key);
+	if (at == std::string::npos) return "";
+	auto value = std::strtoul(line.c_str() + at + key.size(), nullptr, 0);
+	// The stock restart uses WDT0. Keep independent WDT2 and thermal indications.
+	if ((value & 0x04) && ::access("/dev/nkos-from-stock", F_OK) == 0) value = (value & ~0x04UL) | 0x01;
+	if (value & 0x14) return "watchdog";  // WDT2, WDT0
+	if (value & 0x02) return "overheat";
+	if (value & 0x01) return "restart";
+	return "";
+}
+
+} // namespace nkos::soc

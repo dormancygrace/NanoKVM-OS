@@ -7,6 +7,7 @@
 // collector of nanokvm-base gathers files into a temporary directory, each is cleaned and masked, then packed as
 // tar.gz).
 
+#include "device/soc.hpp"
 #include "http/router.hpp"
 #include "video/edid_profiles.hpp"
 
@@ -22,13 +23,13 @@ namespace nkos::system::diagnostics {
 struct Paths {
 	std::string init_dir = "/etc/init.d";
 	std::string modules_dir = "/lib/modules";
-	std::string boot_dir = "/boot";
+	std::string boot_image{std::string_view(soc::chip.system.boot_image)};
 	std::string gadget_dir = "/sys/kernel/config/usb_gadget/g0";
 	std::string apk_db = "/lib/apk/db/installed";
 	std::string openvpn_run = "/run/nkos-openvpn";
 	std::string proc_dir = "/proc";
 	std::string archive_script = "/usr/libexec/nanokvm/dev-archive";
-	std::string archive_etc = "/etc/kvm";
+	std::string archive_etc = "/etc/nkos";
 };
 Paths &paths();
 

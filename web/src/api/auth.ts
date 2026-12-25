@@ -8,6 +8,8 @@ export function parseRole(role: unknown): UserRole {
   return role === 'admin' || role === 'user' ? role : 'viewer';
 }
 
+export type AccountOrigin = 'ldap' | 'oidc';
+
 export type Account = {
   username: string;
   role: UserRole;
@@ -16,6 +18,8 @@ export type Account = {
   // Two-factor authentication; absent on older servers.
   totpEnabled?: boolean;
   recoveryCodesLeft?: number;
+  // Where the account signs in when it is not one of the device.
+  origin?: AccountOrigin;
 };
 
 export type User = Omit<Account, 'mustChangePassword' | 'recoveryCodesLeft'> & {
@@ -30,6 +34,10 @@ export const LOGIN_TOTP_REQUIRED = -6;
 export const TOTP_CLOCK_NOT_SET = -7;
 // The challenge expired, ran out of attempts or the account changed.
 export const LOGIN_EXPIRED = -8;
+
+// The LDAP directory did not answer, or its account has no role here.
+export const LOGIN_DIRECTORY_DOWN = -12;
+export const LOGIN_NO_ACCESS = -13;
 
 export function login(username: string, password: string) {
   const data = {
@@ -101,6 +109,59 @@ export function setIdle(limit: number) {
   return http.post<IdleState>('/api/auth/idle', { limit });
 }
 
+// A sign-in to the web interface: times in seconds, connections are its open
+// streams and sockets.
+export type SignIn = {
+  id: string;
+  username: string;
+  address: string;
+  userAgent: string;
+  signedIn: number;
+  seen: number;
+  expires: number;
+  connections: number;
+  current: boolean;
+};
+
+// The account's own sign-ins, or everyone's for an administrator.
+export function getSignIns() {
+  return http.get<{ signIns: SignIn[] }>('/api/auth/sign-ins');
+}
+
+export function endSignIn(id: string) {
+  return http.delete<null>(`/api/auth/sign-ins/${encodeURIComponent(id)}`);
+}
+
+// Every sign-in of this account but the one that asks.
+export function endOtherSignIns() {
+  return http.post<null>('/api/auth/sign-ins/end-others');
+}
+
+// A token of a program: times in seconds, expires 0 is never, used 0 not yet.
+export type ApiToken = {
+  id: string;
+  name: string;
+  username: string;
+  role: UserRole;
+  created: number;
+  expires: number;
+  used: number;
+  address: string;
+};
+
+export function getApiTokens() {
+  return http.get<{ tokens: ApiToken[] }>('/api/auth/tokens');
+}
+
+// The answer has the token's text, which the server does not keep.
+export function createApiToken(name: string, role: UserRole, days: number) {
+  return http.post<{ token: string }>('/api/auth/tokens', { name, role, days });
+}
+
+export function deleteApiToken(id: string) {
+  return http.delete<null>(`/api/auth/tokens/${encodeURIComponent(id)}`);
+}
+
 export function getAccount() {
   return http.get<Account>('/api/auth/account');
 }
@@ -152,7 +213,7 @@ export function resetUserPassword(username: string, password: string) {
 
 // The confirmation that routes acting as root ask for (lib/recheck.ts).
 export function getRecheck() {
-  return http.get<{ fresh: boolean; totp: boolean }>('/api/auth/recheck');
+  return http.get<{ fresh: boolean; totp: boolean; oidc?: boolean }>('/api/auth/recheck');
 }
 
 export function recheck(password: string, otp: string) {

@@ -11,11 +11,11 @@
 # OP-TEE and selected paths of Sipeed's AX620E SDK, whose development key signs the images
 # (the boot ROM of the board checks no key). Needs curl, git, make, python3 and
 # openssl. Outputs in OUT:
-#   spl.img (256 KiB, both copies the ROM reads), ddrinit.img, atf.img, optee.img,
-#   SHA256SUMS (this run's outputs only).
+#   spl.img (256 KiB, both copies the ROM reads), spl-sd.img (the same for a
+#   card), ddrinit.img, atf.img, optee.img, SHA256SUMS (this run's outputs only).
 set -eo pipefail
 
-usage() { sed -n 2,16p "$0"; exit 2; }
+usage() { sed -n 2,17p "$0"; exit 2; }
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../.." && pwd)
 out=
@@ -41,18 +41,17 @@ if inside "$repo" "$out" || inside "$out" "$repo"; then
     echo "$repo and the output directory $out overlap" >&2; exit 1
 fi
 mkdir -p "$out"; touch "$out/$marker"
-outputs=(spl.img ddrinit.img atf.img optee.img)
+outputs=(spl.img spl-sd.img ddrinit.img atf.img optee.img)
 rm -f "${outputs[@]/#/$out/}" "$out/SHA256SUMS"
 
-# The fetch and unpack functions of platform/build.sh, on this SoC's lock file
-eval "$(bash "$repo/platform/build.sh" -o "$out" component-functions)"
-dl=$out/downloads
-lock_files() { locks=("$repo/soc/ax630c/sources.lock"); }
-lock_files
+chip=ax630c
+source "$here/../../platform/chip/functions.sh"
+# OP-TEE writes its build time into the version string.
+export SOURCE_DATE_EPOCH=${uboot_epoch:?}
 fetch ax620e-sdk tf-a optee-os
 
 # The same compiler as the system.
-source "$repo/soc/sg2002/llvm/release"
+source "$repo/platform/llvm/release"
 for tool in clang ld.lld llvm-objcopy llvm-objdump llvm-nm llvm-ar llvm-readelf; do
     version=$("$tool" --version)
     [[ -n "$LLVM_VERSION" && " ${version//$'\n'/ } " == *" $LLVM_VERSION "* ]] ||
@@ -63,8 +62,7 @@ sdk=$out/sdk
 rm -rf "$sdk"; mkdir -p "$sdk"
 tar -xf "$dl/ax620e-sdk.tar" -C "$sdk"
 sdk_version=$(sed -n 's/^# SDK_VERSION=//p' "$here/sources.lock")
-[[ -n "$sdk_version" ]] && grep -Fxq "SDK_VERSION=$sdk_version" "$sdk/build/version.mak" ||
-    { echo "AX620E SDK version differs from sources.lock" >&2; exit 1; }
+check_present 'AX620E SDK version differs from sources.lock' -Fx "SDK_VERSION=${sdk_version:?}" "$sdk/build/version.mak"
 key=$sdk/tools/imgsign/private.pem
 project=AX630C_emmc_arm64_k419_sipeed_nanokvm
 jobs=$(nproc)
@@ -84,40 +82,47 @@ for v in atf_addr atf_size tee reserved shm; do
     [[ ${!v} =~ ^0x[0-9a-fA-F]+$ ]] || { echo "the SDK's project gives no $v" >&2; exit 1; }
 done
 
-# The SDK declares .stack without ELF flags. LLD then places it at zero.
-# Reserve writable NOBITS memory and check the result before packing it.
-bl1=$sdk/boot/bl1
-sed -i 's/\.section \.stack$/.section .stack,"aw",%nobits/' "$bl1/board/arch/arm64/stack.S"
-# A 32-bit physical address must be zero-extended for the branch.
-sed -i 's/"mov x0,%0/"mov w0,%w0/' "$bl1/spl/spl_main.c"
-# Only the SD configuration reads this variable.
-sed -i 's/static char \*boot_image_file;/static char *boot_image_file __attribute__((unused));/' "$bl1/core/boot/boot.c"
-# Drop the compile-time strip option and the unused GCC runtime.
-sed -i 's/ -s / /g; s/ -L $(shell dirname .* -lgcc$//' "$bl1/spl/Makefile"
-make -C "$bl1/spl" -j"$jobs" p=$project CONFIG_PROJECT=AX620E_CFG SUPPORT_OPTEE=TRUE \
-    CC="clang --target=aarch64-none-elf -mtune=ax630c -std=gnu11" LD=ld.lld OBJCOPY=llvm-objcopy \
-    OBJDUMP=llvm-objdump >/dev/null
-spl=$bl1/spl/spl_$project.bin
-symbols=$(llvm-nm "${spl%.bin}.axf")
-for sym in _start _bss_start _bss_end stack_bottom stack_top; do
-    value=$(awk -v sym="$sym" '$3 == sym {print $1}' <<< "$symbols")
-    [[ $value =~ ^[0-9a-fA-F]+$ ]] || { echo "missing SPL symbol $sym" >&2; exit 1; }
-    printf -v "$sym" '%d' "0x$value"
-done
-size=$(stat -c %s "$spl")
-(( _start == 0x03000400 && _start + size <= _bss_start &&
-   _bss_start <= _bss_end && _bss_end <= stack_bottom &&
-   stack_top == stack_bottom + 4096 && stack_top % 16 == 0 && stack_top <= 0x03010000 )) ||
-    { echo "invalid SPL load, BSS or stack address" >&2; exit 1; }
-python3 "$here/tools/axpack.py" spl "$spl" "$out/spl.img" --key "$key" \
-    --fw "$sdk/build/tools/imgsign/eip_ax620e.bin"
+# DIR IMAGE: build the first-stage loader from a tree of the SDK's boot/bl1.
+build_spl() {
+    local bl1=$1 spl symbols sym value size _start _bss_start _bss_end stack_bottom stack_top
+    # The SDK declares .stack without ELF flags. LLD then places it at zero.
+    # Reserve writable NOBITS memory and check the result before packing it.
+    sed -i 's/\.section \.stack$/.section .stack,"aw",%nobits/' "$bl1/board/arch/arm64/stack.S"
+    # A 32-bit physical address must be zero-extended for the branch.
+    sed -i 's/"mov x0,%0/"mov w0,%w0/' "$bl1/spl/spl_main.c"
+    # Only the SD configuration reads this variable.
+    sed -i 's/static char \*boot_image_file;/static char *boot_image_file __attribute__((unused));/' "$bl1/core/boot/boot.c"
+    # Drop the compile-time strip option and the unused GCC runtime.
+    sed -i 's/ -s / /g; s/ -L $(shell dirname .* -lgcc$//' "$bl1/spl/Makefile"
+    make -C "$bl1/spl" -j"$jobs" p=$project CONFIG_PROJECT=AX620E_CFG SUPPORT_OPTEE=TRUE \
+        CC="clang --target=aarch64-none-elf -mtune=ax630c -std=gnu11" LD=ld.lld OBJCOPY=llvm-objcopy \
+        OBJDUMP=llvm-objdump >/dev/null
+    spl=$bl1/spl/spl_$project.bin
+    symbols=$(llvm-nm "${spl%.bin}.axf")
+    for sym in _start _bss_start _bss_end stack_bottom stack_top; do
+        value=$(awk -v sym="$sym" '$3 == sym {print $1}' <<< "$symbols")
+        [[ $value =~ ^[0-9a-fA-F]+$ ]] || { echo "missing SPL symbol $sym" >&2; exit 1; }
+        printf -v "$sym" '%d' "0x$value"
+    done
+    size=$(stat -c %s "$spl")
+    (( _start == 0x03000400 && _start + size <= _bss_start &&
+       _bss_start <= _bss_end && _bss_end <= stack_bottom &&
+       stack_top == stack_bottom + 4096 && stack_top % 16 == 0 && stack_top <= 0x03010000 )) ||
+        { echo "invalid SPL load, BSS or stack address" >&2; exit 1; }
+    python3 "$here/tools/axpack.py" spl "$spl" "$2" --key "$key" \
+        --fw "$sdk/build/tools/imgsign/eip_ax620e.bin"
+}
+# The one for a card is a second tree, so the eMMC's stays as it is.
+cp -r "$sdk/boot/bl1" "$sdk/boot/bl1-sd"
+GIT_CEILING_DIRECTORIES=$out git -C "$sdk/boot/bl1-sd" apply --whitespace=nowarn "$here/boot/spl/sd.patch"
+build_spl "$sdk/boot/bl1" "$out/spl.img"
+build_spl "$sdk/boot/bl1-sd" "$out/spl-sd.img"
 python3 "$here/tools/axpack.py" ddrinit "$out/ddrinit.img" --key "$key"
 
 # BL31 dispatches secure calls to BL32.
-read -r _ url _ < <(grep -E '^tf-a[[:space:]]' "$repo/soc/ax630c/sources.lock")
 atf=$out/tf-a
 rm -rf "$atf" "$out/build/atf"; mkdir -p "$atf"
-tar -xzf "$dl/${url##*/}" -C "$atf" --strip-components=1
+tar -xzf "$(archive tf-a)" -C "$atf" --strip-components=1
 for patch in "$here"/boot/tf-a/*.patch; do
     GIT_CEILING_DIRECTORIES=$out git -C "$atf" apply --whitespace=nowarn "$patch"
 done
@@ -136,11 +141,10 @@ python3 "$here/tools/axpack.py" sign "$out/atf.gz" "$out/atf.img" --key "$key" >
 rm -f "$out/atf.gz"
 
 # Unpaged BL32 at the SDK's fixed load address.
-read -r _ url _ < <(grep -E '^optee-os[[:space:]]' "$repo/soc/ax630c/sources.lock")
-release=${url##*/}
+release=$(basename "$(archive optee-os)")
 os=$out/optee
 rm -rf "$os" "$out/build/optee"; mkdir -p "$os"
-tar -xzf "$dl/${url##*/}" -C "$os" --strip-components=1
+tar -xzf "$(archive optee-os)" -C "$os" --strip-components=1
 plat=$os/core/arch/arm/plat-ax630c
 mkdir "$plat"
 cp "$here"/boot/optee/* "$sdk/build/tools/imgsign/eip_ax620e.bin" "$plat/"

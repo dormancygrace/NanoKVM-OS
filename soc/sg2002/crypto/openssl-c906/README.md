@@ -186,17 +186,17 @@ AES-GCM and ChaCha20-Poly1305 records of 1 KiB within 2 % or within the spread o
 
 ## Direct SG2002 transport
 
-`0002-hwcrypto-transport.patch` adds the shared private ioctl client for subsequent
-per-algorithm patches. On its own it selects no hardware algorithm and changes
-no EVP result. It is compiled only for RISC-V64, outside the FIPS module. The
-module ships in the same image, so there is no ABI or capability probe; a
-process keeps one descriptor for all threads. EIO/ETIMEDOUT from a poisoned or
+`platform/openssl/hwcrypto.patch`, shared with the other chips, adds the ioctl client
+and sends AES, SHA-1 and SHA-256 to it from the sizes in the chip's
+`crypto/hwcrypto_limits.h`; the sizes below are the SG2002's. It is not compiled
+for the FIPS module. The driver ships in the same image, so there is no ABI or
+capability probe; a process keeps one descriptor for all threads. EIO/ETIMEDOUT from a poisoned or
 hung engine still fall back to software.
 
 ## SHA-224/256
 
-`0003-sha256-dma.patch` uses the shared direct transport for full compression
-chunks. OpenSSL owns streaming, padding, digest lengths and software fallback.
+`platform/openssl/hwcrypto.patch` sends full compression chunks to the engine;
+`0003-sha256-dma.patch` calls the scalar C906 code for the rest. OpenSSL owns streaming, padding, digest lengths and software fallback.
 The FIPS module is excluded. The remainder goes straight to the scalar C906
 kernel; the Zvknh check of the stock dispatch is not compiled for XTheadBb
 builds. `tests/test-scalar.py` runs the patched wrapper and scalar assembly on
@@ -219,7 +219,7 @@ with XTheadBb byte extraction and scaled XTheadMemIdx loads. The original
 RISC-V/FIPS assembly remains the fallback. It changes neither tables nor key
 schedules.
 
-`0005-aes-dma.patch` adds ECB/CBC/CTR and the AES-CTR primitive used by GCM.
+`platform/openssl/hwcrypto.patch` adds ECB/CBC/CTR and the AES-CTR primitive used by GCM.
 OpenSSL retains streaming, padding, GHASH, authentication and TLS handling.
 The shared block helper commits only completed chunks and supports separate
 full-width and GCM counters. GCM installs the AES-CTR callback for every record;
@@ -239,8 +239,8 @@ because a driver that works on the caller's pages may have written part of the
 output. `HWCRYPTO_GCM` in place is treated the same way.
 
 From 4 KiB, a GCM update hands its whole blocks to the driver's
-`HWCRYPTO_GCM` ioctl instead (the driver's ABI header is copied into
-`0002`). The driver runs AES-CTR on the engine in 4 KiB chunks and, while
+`HWCRYPTO_GCM` ioctl instead (the build copies the driver's ABI
+header into the source). The driver runs AES-CTR on the engine in 4 KiB chunks and, while
 each chunk runs, the kernel's C906 GHASH over the previous chunk's
 ciphertext (encryption) or the same chunk's input (decryption), as its
 `gcm(aes)` does. The request carries the key, H, the GHASH accumulator Xi and
@@ -261,8 +261,7 @@ A driver without `HWCRYPTO_GCM` answers ENOTTY: after an update the module of
 the running kernel is older than the library until the reboot. The library
 remembers that and keeps the AES-CTR path.
 
-`0004-sha1-dma.patch` sends the whole blocks of SHA-1 to the engine as
-`0003` does for SHA-256, from 2 KiB (at 1 KiB the C code is faster: 46 MB/s
+The whole blocks of SHA-1 go to the engine as those of SHA-256 do, from 2 KiB (at 1 KiB the C code is faster: 46 MB/s
 against 34). Both hand the driver up to 64 KiB per request; SHA-1 of 64 KiB
 runs at 196 MB/s on the engine, against 57 MB/s in C.
 

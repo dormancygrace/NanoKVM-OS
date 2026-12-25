@@ -8,7 +8,7 @@
 #include "api/response.hpp"
 #include "auth/session.hpp"
 #include "common/fs.hpp"
-#include "common/arch.hpp"
+#include "device/soc.hpp"
 #include "common/log.hpp"
 #include "common/loop.hpp"
 
@@ -33,22 +33,28 @@ namespace {
 using namespace std::chrono_literals;
 
 constexpr const char *policy = "/sys/devices/system/cpu/cpufreq/policy0";
-constexpr const char *preference_file = "/etc/kvm/cpufreq";
+constexpr const char *preference_file = "/etc/nkos/cpufreq";
 constexpr const char *runtime_file = "/run/nanokvm-cpufreq";
 constexpr const char *thermal_root = "/sys/class/thermal";
-constexpr const char *boot_flag = "/etc/kvm/cpufreq.boot";
-constexpr const char *boot_pending = "/etc/kvm/cpufreq.boot-pending";
-constexpr const char *boot_failed = "/etc/kvm/cpufreq.boot-failed";
+constexpr const char *boot_flag = "/etc/nkos/cpufreq.boot";
+constexpr const char *boot_pending = "/var/lib/nanokvm/device/cpufreq.boot-pending";
+constexpr const char *boot_failed = "/var/lib/nanokvm/device/cpufreq.boot-failed";
 constexpr auto boot_settle = std::chrono::minutes(2);
 
 std::mutex mutex;
 
-constexpr bool pro = std::string_view(alpine_arch) == "aarch64";
+constexpr const auto &cpu = soc::chip.cpu;
+
+template <class T>
+bool listed(const soc::List<T> &list, const T &v)
+{
+	return std::find(list->begin(), list->end(), v) != list->end();
+}
 
 struct State {
-	bool ceiling = pro;
+	bool ceiling = cpu.ceiling;
 	bool supported = false, throttled = false;
-	int running = 0, target = pro ? 1200 : 1000;
+	int running = 0, target = cpu.default_frequency;
 	std::vector<int> options;
 	bool applyAtBoot = false, bootFallback = false;
 };
@@ -104,7 +110,7 @@ bool thermal_limited()
 {
 	for (const auto &zone : glob_dir(thermal_root, "thermal_zone", false)) {
 		auto kind = read_trimmed(zone + "/type");
-		if (!kind || (pro ? *kind != "soc-thermal" : (*kind != "nanokvm-cpu" && *kind != "sg2002-cpu"))) continue;
+		if (!kind || !listed<std::string_view>(cpu.thermal_zones, *kind)) continue;
 		for (const auto &device : glob_dir(zone, "cdev", true)) {
 			auto dkind = read_trimmed(device + "/type");
 			if (!dkind || *dkind != "cpufreq-cpu0") continue;
@@ -114,16 +120,12 @@ bool thermal_limited()
 	return false;
 }
 
-bool valid(int mhz)
-{
-	if constexpr (pro) return mhz == 208 || mhz == 500 || mhz == 800 || mhz == 1200;
-	return mhz == 850 || mhz == 1000 || mhz == 1050 || mhz == 1075 || mhz == 1100 || mhz == 1125 || mhz == 1150;
-}
+bool valid(int mhz) { return listed(cpu.frequencies, mhz); }
 
 std::vector<int> options()
 {
 	auto available = read_policy("scaling_available_frequencies");
-	if (!available) return pro ? std::vector<int>{} : std::vector<int>{850, 1000};
+	if (!available) return {cpu.fallback_frequencies->begin(), cpu.fallback_frequencies->end()};
 	std::vector<int> out;
 	std::istringstream in(*available);
 	for (std::string v; in >> v;)
@@ -136,11 +138,11 @@ State state()
 	State s;
 	s.applyAtBoot = exists(boot_flag);
 	s.bootFallback = exists(boot_failed);
-	if (auto n = parse_int(read_trimmed(preference_file)); n && valid(*n) && (s.applyAtBoot || (!pro && *n <= 1000)))
+	if (auto n = parse_int(read_trimmed(preference_file)); n && valid(*n) && (s.applyAtBoot || *n <= cpu.restored_without_boot_flag))
 		s.target = *n;
 	if (auto n = parse_int(read_trimmed(runtime_file)); n && valid(*n)) s.target = *n;
 	auto driver = read_policy("scaling_driver");
-	if (!driver || (pro ? *driver != "cpufreq-dt" : (*driver != "nanokvm-cpufreq" && *driver != "sg2002-cpufreq"))) return s;
+	if (!driver || !listed<std::string_view>(cpu.drivers, *driver)) return s;
 	auto khz = parse_int(read_policy("cpuinfo_cur_freq"));
 	if (!khz || *khz <= 0) return s;
 	s.running = *khz / 1000;
@@ -163,7 +165,7 @@ std::string set_runtime(int mhz)
 {
 	auto opts = options();
 	if (std::find(opts.begin(), opts.end(), mhz) == opts.end()) return "unsupported CPU frequency";
-	if constexpr (pro) {
+	if constexpr (cpu.ceiling) {
 		// Leave schedutil and viewer QoS in control below the selected ceiling.
 		if (!write_sys(std::string(policy) + "/scaling_max_freq", std::to_string(mhz * 1000)))
 			return "scaling_max_freq: write failed";
@@ -225,7 +227,7 @@ bool persist_file(const std::string &path, int mhz)
 
 std::string persist(int mhz, bool apply_at_boot)
 {
-	int boot = pro ? 1200 : std::min(mhz, 1000);
+	int boot = cpu.ceiling ? cpu.default_frequency.value : std::min<int>(mhz, cpu.restored_without_boot_flag);
 	if (apply_at_boot) {
 		boot = mhz;
 		if (!persist_file(boot_flag, 1)) return "cannot save the boot setting";
@@ -245,7 +247,7 @@ std::string apply(int mhz, bool save, bool apply_at_boot)
 	if (!before.supported) return "qualified CPU frequency driver is unavailable";
 	std::string error = set_runtime(mhz);
 	if (error.empty() && save) error = persist(mhz, apply_at_boot);
-	int restore = (pro || before.throttled) ? before.target : before.running;
+	int restore = (cpu.ceiling || before.throttled) ? before.target : before.running;
 	if (!error.empty() && valid(restore))
 		if (auto e = set_runtime(restore); !e.empty()) error += "\nrestore CPU clock: " + e;
 	return error;
@@ -273,7 +275,7 @@ void apply_saved_cpu_frequency()
 	State s = state();
 	if (!s.supported) return;
 	bool first_start = !exists(runtime_file);
-	if (!pro && first_start && s.target > 1000) {
+	if (!cpu.ceiling && first_start && s.target > cpu.restored_without_boot_flag) {
 		if (exists(boot_pending)) {
 			log::error("previous start at {} MHz did not settle; starting at 1000 MHz and turning off overclock at boot", s.target);
 			const bool disabled = ::unlink(boot_flag) == 0 || errno == ENOENT;

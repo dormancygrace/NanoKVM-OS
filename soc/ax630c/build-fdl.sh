@@ -46,11 +46,8 @@ mkdir -p "$out"; touch "$out/$marker"
 outputs=(fdl1.img fdl2.img eip.bin)
 rm -f "${outputs[@]/#/$out/}" "$out/SHA256SUMS"
 
-# The fetch and unpack functions of platform/build.sh, on this SoC's lock file
-eval "$(bash "$repo/platform/build.sh" -o "$out" component-functions)"
-dl=$out/downloads
-lock_files() { locks=("$repo/soc/ax630c/sources.lock"); }
-lock_files
+chip=ax630c
+source "$here/../../platform/chip/functions.sh"
 # The agents come from the SDK revision of the first-stage loader.
 read -r _ _ sdk_pin _ <<< "$(lock ax620e-sdk)"
 read -r _ _ fdl_pin _ <<< "$(lock ax620e-fdl)"
@@ -58,7 +55,7 @@ read -r _ _ fdl_pin _ <<< "$(lock ax620e-fdl)"
     { echo "ax620e-sdk and ax620e-fdl pin different SDK revisions" >&2; exit 1; }
 fetch ax620e-sdk ax620e-fdl
 
-source "$repo/soc/sg2002/llvm/release"
+source "$repo/platform/llvm/release"
 for tool in clang ld.lld llvm-objcopy llvm-objdump llvm-nm llvm-readelf; do
     version=$("$tool" --version)
     [[ -n "$LLVM_VERSION" && " ${version//$'\n'/ } " == *" $LLVM_VERSION "* ]] ||

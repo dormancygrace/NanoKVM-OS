@@ -23,24 +23,30 @@ bool listen_port(std::string_view text, int &port)
 struct Ports {
 	const config::Config &web = config::get();
 	const config::Port staged = http::staged_web_ports();
-	int rtsp = 0, ipmi = 0;
+	int rtsp = 0, vnc = 0, ipmi = 0;
 };
+
+// The port of a service's settings file ({"enabled","port"}); 0 when it is off.
+int service_port(const char *file, int default_port)
+{
+	auto saved = read_file(file);
+	if (!saved) return 0;
+	auto object = parse_json_whole(*saved);
+	bool enabled = false;
+	int port = default_port;
+	if (object && object->kind == JValue::Kind::object)
+		for (const auto &[name, val] : object->members) {
+			if (name == "enabled" && val.kind == JValue::Kind::boolean) enabled = val.flag;
+			if (name == "port" && val.kind == JValue::Kind::number && !listen_port(val.text, port)) port = default_port;
+		}
+	return enabled ? port : 0;
+}
 
 Ports app_ports()
 {
 	Ports ports;
-	if (auto saved = read_file("/etc/kvm/rtsp.json")) {
-		auto object = parse_json_whole(*saved);
-		bool enabled = false;
-		int port = 8554;
-		if (object && object->kind == JValue::Kind::object) {
-			for (const auto &[name, val] : object->members) {
-				if (name == "enabled" && val.kind == JValue::Kind::boolean) enabled = val.flag;
-				if (name == "port" && val.kind == JValue::Kind::number && !listen_port(val.text, port)) port = 8554;
-			}
-			if (enabled) ports.rtsp = port;
-		}
-	}
+	ports.rtsp = service_port("/etc/nkos/rtsp.json", 8554);
+	ports.vnc = service_port("/etc/nkos/vnc.json", 5900);
 	std::string error;
 	auto bmc = nkos::bmc::load(nkos::bmc::config_path, error);
 	if (error.empty() && bmc.ipmi) ports.ipmi = static_cast<int>(bmc.ipmi_port);
@@ -59,7 +65,9 @@ std::string identify(std::string_view owners, const std::string &protocol, int p
 			if (protocol == "tcp" && ((ports.web.proto == "https" && port == ports.web.port.https) ||
 			                          port == ports.staged.https)) return "https";
 			if (protocol == "tcp" && port == ports.rtsp) return "rtsp";
+			if (protocol == "tcp" && port == ports.vnc) return "vnc";
 			if (protocol == "udp" && port == ports.ipmi) return "ipmi";
+			if (protocol == "udp" && port == 1900) return "ssdp";
 			continue;
 		}
 		auto exe = eval_symlinks("/proc/" + std::to_string(pid) + "/exe");

@@ -4,7 +4,7 @@
 2. Keep HTTPS if the client trusts the device certificate and the address matches a name on the certificate. For a trusted LAN or VPN, you can enable **Allow MCP over HTTP**. HTTP is off by default. When the web interface uses HTTPS, the switch only opens `/api/mcp` on the HTTP listener. It also controls MCP access on devices where plain HTTP was enabled for the entire web server.
 3. Under **Client setup**, choose your application and select **Copy configuration**. NanoKVM fills in the current endpoint and token. Enabling HTTP selects the HTTP endpoint for the generated configuration. Follow the instructions below the selector and merge the server into any existing client configuration.
 
-The web setting takes effect immediately. If you edit `/etc/kvm/mcp.json` directly, restart `nanokvm-app` to reload the listener setting.
+The web setting takes effect immediately. If you edit `/etc/nkos/mcp.json` directly, restart `nanokvm-app` to reload the listener setting.
 
 HTTP sends the key, screen contents and control traffic without encryption. Use HTTPS for connections outside a trusted network or VPN.
 

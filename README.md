@@ -48,12 +48,12 @@ These features cover Lite, Cube and PCIe. See [Pro Desk support](PRO_STATUS.md) 
 | Feature | What you can do |
 | --- | --- |
 | 🎬&nbsp;[Video](https://dormancygrace.github.io/NanoKVM-OS/docs/VIDEO.html) | Stream H.264 or H.265 over Direct or WebRTC, use MJPEG or record a session. Compatible receivers support up to 4K, ultrawide and portrait modes. |
-| 🖱️&nbsp;[Control](https://dormancygrace.github.io/NanoKVM-OS/docs/OVERVIEW.html) | Use the browser keyboard and mouse, touch controls or RustDesk. Switch between four computers with the [XH-HK4401](docs/XH-HK4401.md) and send keyboard and mouse input over UART with a [CH9329](docs/CH9329.md). |
+| 🖱️&nbsp;[Control](https://dormancygrace.github.io/NanoKVM-OS/docs/OVERVIEW.html) | Use the browser keyboard and mouse, touch controls, RustDesk or a [VNC viewer](docs/VNC.md). Switch between computers with a [KVM switch](docs/KVM-SWITCHES.md) and send keyboard and mouse input over UART with a [CH9329](docs/CH9329.md). |
 | 🔌&nbsp;[USB](https://dormancygrace.github.io/NanoKVM-OS/docs/USB-COMPOSITION.html) | In **Gadget mode**, share [Internet access](https://dormancygrace.github.io/NanoKVM-OS/docs/USB-INTERNET-SHARING.html), play USB audio or open a [serial console](https://dormancygrace.github.io/NanoKVM-OS/docs/USB-SERIAL.html) over the same cable. Switch to **Host mode** to connect a USB camera or UPS. |
 | 💿&nbsp;[Media](https://dormancygrace.github.io/NanoKVM-OS/docs/STORAGE-TRANSFER-SAFETY.html) | Mount an ISO from your computer, a URL or SMB. Download images via BitTorrent or [boot over the network](https://dormancygrace.github.io/NanoKVM-OS/docs/NETBOOT.html). |
 | 🌐&nbsp;[VPN](https://dormancygrace.github.io/NanoKVM-OS/docs/VPN.html) | Connect through WireGuard, OpenVPN, Tailscale, NetBird or ZeroTier. |
-| 🔐&nbsp;Access | Use [two-factor authentication](docs/TWO-FACTOR.md), manage SSH keys and restrict IPv4 and IPv6 traffic with the [firewall](docs/FIREWALL.md). |
-| 🖥️&nbsp;[BMC](https://dormancygrace.github.io/NanoKVM-OS/docs/BMC.html) | Control power via Redfish or IPMI, monitor temperatures and fan speeds with [Host Sensors](https://dormancygrace.github.io/NanoKVM-OS/docs/HOST-SENSORS.html) and set up [LLDP, SNMP or UPS monitoring](https://dormancygrace.github.io/NanoKVM-OS/docs/NETWORK-SERVICES.html). |
+| 🔐&nbsp;Access | Use [two-factor authentication](docs/TWO-FACTOR.md), sign in through [LDAP or OpenID Connect](docs/EXTERNAL-SIGN-IN.md), manage SSH keys and restrict IPv4 and IPv6 traffic with the [firewall](docs/FIREWALL.md). |
+| 🖥️&nbsp;[BMC](https://dormancygrace.github.io/NanoKVM-OS/docs/BMC.html) | Control power and open the serial console via Redfish or IPMI, monitor temperatures and fan speeds with [Host Sensors](https://dormancygrace.github.io/NanoKVM-OS/docs/HOST-SENSORS.html) and set up [LLDP, SNMP or UPS monitoring](https://dormancygrace.github.io/NanoKVM-OS/docs/NETWORK-SERVICES.html). |
 | 🧠&nbsp;[AI](https://dormancygrace.github.io/NanoKVM-OS/docs/ACCELERATORS.html) | Control the computer with the optional **ZeroClaw** assistant or connect your AI client to the full-featured [MCP server](https://dormancygrace.github.io/NanoKVM-OS/docs/MCP.html). The TPU handles text recognition and crash screen detection. |
 | 🐧&nbsp;[Alpine](https://dormancygrace.github.io/NanoKVM-OS/docs/SOFTWARE-PACKAGE-UPDATES.html) | Install APK packages, run OpenRC services and update components on a writable F2FS system. Apply signed updates online or [upload an offline archive](docs/UPDATES.md). |
 
@@ -128,7 +128,7 @@ The stable SD image detects Cube, Lite and PCIe (SG2002) automatically. Pro Desk
 | Starting point | Next step |
 | --- | --- |
 | 🟡 Pro Desk on factory firmware | Use [`5.4.0-pro-beta.3.tar` and the slot B guide](soc/ax630c/slot-b.md#before-installation) over SSH. First install only. Existing betas cannot upgrade in place. |
-| Cube, Lite or PCIe on stock firmware | Follow the [migration guide](https://dormancygrace.github.io/NanoKVM-OS/docs/STOCK-INSTALL.html) to install NanoKVM OS on the same card using the stock updater. |
+| Cube, Lite or PCIe on stock firmware | Follow the [migration guide](https://dormancygrace.github.io/NanoKVM-OS/docs/STOCK-INSTALL.html) to install NanoKVM OS on the same card using the stock updater. ⚠️ **This erases all files in `/data`.** Copy them off first, or keep them with the [manual migration](https://dormancygrace.github.io/NanoKVM-OS/docs/STOCK-INSTALL.html#manual-migration) over SSH, in releases after 5.4.0. |
 | Fresh SD card | [Download the latest SD image](https://dormancygrace.github.io/NanoKVM-OS/latest-image/), verify the checksum and [flash the card](https://dormancygrace.github.io/NanoKVM-OS/docs/INSTALL.html) (1 GB minimum). Flashing erases the card. |
 | NanoKVM OS on Lite, Cube or PCIe | Open **Settings → System → Updates** and follow the [update guide](https://dormancygrace.github.io/NanoKVM-OS/docs/UPDATES.html). |
 
@@ -142,7 +142,7 @@ If NanoKVM OS makes your hardware more useful, consider [sponsoring Gleb Pesin o
 
 Development is underway on a remote Pro Desk provided by [vlw](https://github.com/vlw). A dedicated unit on my workbench would let me test HDMI capture, experiment with bootloaders and practise recovery without putting someone else’s hardware at risk. Small contributions add up, so no one needs to fund a whole device.
 
-**NanoKVM Pro Desk · Wi-Fi + PoE** — $100 of $200
+**NanoKVM Pro Desk · Wi-Fi + PoE** — $105 of $200
 
 ![NanoKVM Pro Desk funding progress](.github/assets/pro-desk.svg)
 
@@ -184,7 +184,8 @@ The [platform build](platform/README.md) uses **Buildroot 2026.11**, **U-Boot 20
 | --- | --- |
 | `server-cpp/`, `web/` | The C++ streaming and API server and the React/TypeScript interface |
 | `addons/` | Packages released on their own (RustDesk, computer sensors, OCR and screen models), with their source and packaging |
-| `soc/sg2002/support/` | Native media/board integration and device tools (`kvm_system`, MMF, `nanokvm_update_edid`) |
+| [`parts/`](parts/README.md) | What devices with different chips share: the Wi-Fi driver patches, the board service `kvm_system`, monitor profiles |
+| `soc/sg2002/support/` | Native media integration and the EDID tool (MMF, `nanokvm_update_edid`) |
 | `soc/sg2002/tpu/` | TPU runtime integration and the OCR and screen-crash programs |
 | [`soc/ax630c/`](soc/ax630c/README.md) | NanoKVM Pro (ARM64) development builds, including U-Boot, Linux, Alpine and HDMI capture |
 | `kvmapp/` | Init scripts and the AI agent's instructions |

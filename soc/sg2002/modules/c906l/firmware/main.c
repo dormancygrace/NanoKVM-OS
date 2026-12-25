@@ -4,8 +4,7 @@
  *
  * It runs in machine mode with physical addresses. It reads the jobs and the
  * buffers they name and writes only its own memory and the slots' output
- * buffers. Idle, it reads the mailbox register, not memory, so it takes no
- * DDR bandwidth.
+ * buffers. Idle, it sleeps in wfi until the mailbox interrupt.
  *
  * Opus: libopus 1.6.1, float, plain C (no vector unit), built into the
  * program; C906L_OPUS_ENCODERS encoders in static memory, 48 kHz stereo,
@@ -24,6 +23,19 @@ typedef uint8_t u8;
 #define DCACHE_IPA(a) __asm__ volatile("mv a0, %0\n .long 0x02a5000b" :: "r"(a) : "a0", "memory")
 #define DCACHE_CPA(a) __asm__ volatile("mv a0, %0\n .long 0x0295000b" :: "r"(a) : "a0", "memory")
 #define SYNC_S() __asm__ volatile(".long 0x0190000b" ::: "memory")
+
+/*
+ * The interrupt controller of this core, machine mode of its only hart. The
+ * numbers are this core's own (the vendor's FreeRTOS, intr_conf.h), not the
+ * big core's, which has the mailbox at 101.
+ */
+#define PLIC 0x70000000UL
+#define PLIC_PRIORITY(n) (*(volatile uint32_t *)(PLIC + 4 * (n)))
+#define PLIC_ENABLE(n) (*(volatile uint32_t *)(PLIC + 0x2000 + (n) / 32 * 4))
+#define PLIC_THRESHOLD (*(volatile uint32_t *)(PLIC + 0x200000))
+#define PLIC_CLAIM (*(volatile uint32_t *)(PLIC + 0x200004))
+#define MBOX_IRQ 61
+#define MIE_MEIE (1UL << 11)
 
 static u64 encoders[C906L_OPUS_ENCODERS][8192] __attribute__((aligned(LINE)));	/* 64 KiB each */
 static u8 encoder_ready[C906L_OPUS_ENCODERS];
@@ -93,6 +105,40 @@ static void raise_big(void)
 	m[C906L_MBOX_SET] = C906L_TO_BIG;
 }
 
+/*
+ * The mailbox interrupt only ends wfi: mstatus.MIE stays 0, so it is never
+ * taken and needs no handler.
+ */
+static void wake_on_mailbox(void)
+{
+	PLIC_PRIORITY(MBOX_IRQ) = 1;
+	PLIC_ENABLE(MBOX_IRQ) = 1U << (MBOX_IRQ % 32);
+	PLIC_THRESHOLD = 0;
+	/* One claimed but not completed when the driver last reset this core
+	 * would block the next; otherwise the write is ignored. */
+	PLIC_CLAIM = MBOX_IRQ;
+	__asm__ volatile("fence iorw, iorw\n csrw mie, %0" :: "r"(MIE_MEIE) : "memory");
+}
+
+/*
+ * Sleep until the driver has raised channel 0. A raise after the check leaves
+ * the interrupt pending, and wfi returns at once. The interrupt is claimed
+ * only here: raised still, it is pending again after the completion, and one
+ * left over from a raise already served costs one more turn of the loop.
+ */
+static void wait_for_mailbox(volatile u8 *m)
+{
+	while (!(m[C906L_MBOX_INT(2)] & C906L_TO_SMALL)) {
+		uint32_t irq;
+
+		__asm__ volatile("fence iorw, iorw\n wfi" ::: "memory");
+		irq = PLIC_CLAIM;
+		if (irq)
+			PLIC_CLAIM = irq;
+		__asm__ volatile("fence iorw, iorw" ::: "memory");
+	}
+}
+
 void c906l_main(u8 *mem)
 {
 	volatile u8 *m = (volatile u8 *)0x01900000UL;
@@ -103,11 +149,11 @@ void c906l_main(u8 *mem)
 
 	invalidate(config, sizeof(*config));
 	ring = (u8 *)(uintptr_t)config->ring;
+	wake_on_mailbox();
 	st->magic = C906L_MAGIC;
 	clean(st, sizeof(*st));
 	for (;;) {
-		while (!(m[C906L_MBOX_INT(2)] & C906L_TO_SMALL))
-			;
+		wait_for_mailbox(m);
 		/* Cleared before the ring is read: a job written after this raises it again. */
 		m[C906L_MBOX_CLR(2)] = C906L_TO_SMALL;
 		SYNC_S();

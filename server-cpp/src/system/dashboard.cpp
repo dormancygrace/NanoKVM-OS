@@ -9,6 +9,7 @@
 #include "auth/session.hpp"
 #include "common/fs.hpp"
 #include "common/loop.hpp"
+#include "device/soc.hpp"
 #include "system/hardware.hpp"
 #include "system/memory.hpp"
 
@@ -169,9 +170,11 @@ std::vector<std::string> glob(const std::string &dir, const std::string &prefix,
 std::optional<double> temperature()
 {
 	std::vector<std::string> samples;
+	const auto &sensors = soc::chip.cpu.hwmon;
+	auto board_sensor = [&](const std::string &name) { return std::ranges::find(*sensors, name) != sensors->end(); };
 	for (const auto &dir : glob("/sys/class/hwmon", "hwmon")) {
 		std::string name = read(dir + "/name");
-		if (name != "nanokvm" && name != "sg2002") continue;
+		if (!board_sensor(name)) continue;
 		for (const auto &p : glob(dir, "temp", "_input")) samples.push_back(p);
 	}
 	if (samples.empty())
@@ -179,7 +182,7 @@ std::optional<double> temperature()
 			std::string name = read(dir + "/type");
 			for (auto &c : name) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
 			if (name.find("soc") != std::string::npos || name.find("cpu") != std::string::npos ||
-			    name.find("nanokvm") != std::string::npos || name.find("sg2002") != std::string::npos)
+			    std::ranges::any_of(*sensors, [&](auto s) { return name.contains(s); }))
 				samples.push_back(dir + "/temp");
 		}
 	std::optional<double> result;
@@ -287,7 +290,7 @@ bool interface_enabled(const std::string &name)
 {
 	struct stat st{};
 	if (name == "eth0" || name.starts_with("eth0.")) return ::stat("/boot/eth.disabled", &st) != 0;
-	if (name == "wlan0") return ::stat("/etc/kvm/wifi.disabled", &st) != 0;
+	if (name == "wlan0") return ::stat("/etc/nkos/wifi.disabled", &st) != 0;
 	return true;
 }
 

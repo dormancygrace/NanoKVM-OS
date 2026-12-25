@@ -12,6 +12,11 @@ The [stock migration package and GitHub SSH installer](STOCK-INSTALL.md)
 replace stock firmware on the same card. A clean
 installation uses the full SD image below.
 
+> [!WARNING]
+> The migration **erases all files in `/data`**. Copy them off first, or keep them
+> with the [manual migration](STOCK-INSTALL.md#manual-migration), in releases
+> after 5.4.0.
+
 ## Fresh SD card
 
 1. Download the SD image ZIP (`SD-NanoKVM-OS-*.img.zip` in new releases) and `SHA256SUMS.<tag>` for the same release
@@ -28,8 +33,8 @@ installation uses the full SD image below.
    Until then, the web interface only allows the password change. For the
    administrator this also sets the Linux root password used by SSH.
    SSH is disabled by default; enable it in settings if needed.
-   mDNS is also disabled on fresh cards, and after a recovery that keeps no
-   settings; enable it in Settings → Network if needed. Package updates and
+   mDNS is also disabled on fresh cards, and after a reset or a recovery that
+   keeps no settings; enable it in Settings → Network if needed. Package updates and
    recovery with preserved settings keep the existing mDNS preference,
    whether enabled or disabled.
 
@@ -66,7 +71,7 @@ no periodic `fstrim` job. The 4 MiB alignment is a general choice, not matched t
 any card controller's erase-block geometry.
 
 Background F2FS garbage collection is disabled to reduce idle writes; foreground collection still runs when space is needed. APK
-indexes and temporary files stay in RAM. These settings do not remove the
+indexes, temporary files and [logs](LOGS.md) stay in RAM; saving the logs is a setting, off by default. These settings do not remove the
 need for clean shutdowns or free space for updates.
 
 After a power loss, partitions 1 and 3 are checked (`fsck.fat`,

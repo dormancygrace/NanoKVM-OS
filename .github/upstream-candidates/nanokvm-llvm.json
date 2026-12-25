@@ -1,20 +1,20 @@
 {
   "component": "nanokvm-llvm",
-  "current": "900d81528467335eb79c4ce99ae743d0273d1702",
-  "candidate": "e921399e2f587a6a3575c53543bc8b24684ae479",
-  "candidate_key": "e921399e2f587a6a3575c53543bc8b24684ae479",
+  "current": "7b4854813e96825f7d4bb6fe362f8d853b31bbb8",
+  "candidate": "ac6e786132c190e02360ea719925b1639f7d0e3d",
+  "candidate_key": "ac6e786132c190e02360ea719925b1639f7d0e3d",
   "status": "pending-review",
-  "upstream": "https://github.com/dormancygrace/nanokvm-llvm/compare/900d81528467335eb79c4ce99ae743d0273d1702...e921399e2f587a6a3575c53543bc8b24684ae479",
-  "source_path": "soc/sg2002/llvm/fetch",
+  "upstream": "https://github.com/dormancygrace/nanokvm-llvm/compare/7b4854813e96825f7d4bb6fe362f8d853b31bbb8...ac6e786132c190e02360ea719925b1639f7d0e3d",
+  "source_path": "platform/llvm/fetch",
   "strategy": "llvm-pin",
   "evidence": {
-    "commit": "e921399e2f587a6a3575c53543bc8b24684ae479",
-    "archive": "https://codeload.github.com/dormancygrace/nanokvm-llvm/tar.gz/e921399e2f587a6a3575c53543bc8b24684ae479",
-    "sha256": "5db388f3865d7fa6ecba97585a5c7fba2f23574681c0f208ffc0e28154c19a97",
+    "commit": "ac6e786132c190e02360ea719925b1639f7d0e3d",
+    "archive": "https://codeload.github.com/dormancygrace/nanokvm-llvm/tar.gz/ac6e786132c190e02360ea719925b1639f7d0e3d",
+    "sha256": "6536ca3330f597eedc98712ae98f925e387fa77e6e78c9ba6b2ca5a6d6649ecf",
     "llvm_version": "23.1.8",
     "llvm_commit": "8bd1f7f0e77138b8a5a310dd1d74e74510aa32a3"
   },
   "pin_files_updated": [
-    "soc/sg2002/llvm/fetch"
+    "platform/llvm/fetch"
   ]
 }

@@ -7,6 +7,7 @@
 #include "video/direct.hpp"
 #include "video/hdmi.hpp"
 #include "video/mjpeg.hpp"
+#include "video/recorder.hpp"
 #include "video/rtsp.hpp"
 #include "video/settings.hpp"
 #include "video/screen.hpp"
@@ -32,6 +33,21 @@ void get_encoder_state(http::Request &, http::Response &res)
 	state.selected = selection.has_value();
 	if (selection) state.codec = codec_name(*selection);
 	else if (active) state.codec = codec_name(*active);
+	res.set_header("Cache-Control", "no-store");
+	api::ok(res, state);
+}
+
+struct TimingState {
+	bool active = false;
+	std::optional<double> captureMs, encodeMs;
+	int fps = 0, kbps = 0;
+};
+
+// The device's part of the delay between the computer's picture and the viewer's.
+void get_timing(http::Request &, http::Response &res)
+{
+	TimingState state;
+	if (auto t = stream_timing()) state = {true, t->capture_ms, t->encode_ms, t->fps, t->kbps};
 	res.set_header("Cache-Control", "no-store");
 	api::ok(res, state);
 }
@@ -69,9 +85,11 @@ void add_routes(http::Router &router)
 {
 	router.add("GET", "/api/stream/state", auth::guarded(get_encoder_state, auth::viewer_guard()));
 	router.add("POST", "/api/stream/state", auth::guarded(set_encoder_state));
+	router.add("GET", "/api/stream/timing", auth::guarded(get_timing, auth::viewer_guard()));
 	direct::add_routes(router);
 	mjpeg::add_routes(router);
 	rtsp::add_routes(router);
+	recorder::add_routes(router);
 	hdmi::add_routes(router);
 	add_settings_routes(router);
 }

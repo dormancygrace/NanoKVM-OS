@@ -1,0 +1,118 @@
+name: Pro installer
+
+# Build the NanoKVM Pro packages, the installer for factory slot B, the migration package and the SD card image, and
+# check the image in them.
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: the release tag; empty takes the next patch release, for a build that publishes nothing
+        type: string
+        default: ''
+      apk_version:
+        type: string
+        default: ''
+      channel:
+        description: the release channel of a release build
+        type: string
+        default: ''
+      power_cuts:
+        description: test power cuts during a migration and an update
+        type: boolean
+        default: false
+      cold_build:
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Installer and image contents
+    runs-on: ubuntu-26.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      # As release-images.yml does for a pull request. release.env can lag the published packages.
+      - name: Version of a check build
+        id: next
+        shell: bash
+        if: inputs.version == ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[]' > "$RUNNER_TEMP/release-list"
+          jq -s . "$RUNNER_TEMP/release-list" |
+            python3 scripts/next-release.py --pages --kind patch --ref main | tee -a "$GITHUB_OUTPUT"
+      # rustup reads addons/rustdesk/rust-toolchain.toml.
+      - name: Rust
+        run: |
+          if ! command -v rustup > /dev/null; then
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none
+            echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          fi
+      - uses: ./.github/actions/components
+        env:
+          NANOKVM_COLD_BUILD: ${{ inputs.cold_build }}
+          NANOKVM_VERSION: ${{ inputs.version || steps.next.outputs.version }}
+          NANOKVM_APK_VERSION: ${{ inputs.apk_version || steps.next.outputs.apk_version }}
+          NANOKVM_CHANNEL: ${{ inputs.channel }}
+          # A release keeps the unchanged packages of the newest tested set.
+          NANOKVM_PREVIOUS: ${{ inputs.version && 'https://dormancygrace.github.io/NanoKVM-OS/beta/alpine/v3.25/ax630c' || '' }}
+        with:
+          table: soc/ax630c/components.toml
+          for: image
+          output: ${{ runner.temp }}/pro
+          tools: true
+          packages: binutils-aarch64-linux-gnu python3-cryptography python3-yaml e2fsprogs f2fs-tools bubblewrap dosfstools mtools
+          run: |
+            soc/ax630c/build-release.sh "$NK_OUT"
+            cd "$NK_OUT/bundle"
+            sha256sum -c ./*.sha256
+            (cd "$NK_OUT/image" && sha256sum -c SHA256SUMS)
+            # Two builds of the same sources give the same files, except some of the OCR models that Pulsar2 compiles.
+            cd "$NK_OUT"
+            find boot uboot fit modules tools server -type f ! -name '*.log' ! -path 'server/s[dy]*/*' ! -path 'server/server/*' ! -path 'server/server-out/*/*' ! -path '*/include/*' -print0 | sort -z | xargs -0 sha256sum
+      - name: List the image packages
+        run: |
+          {
+            echo '### NanoKVM Pro image packages'
+            echo
+            sed 's/^/    /' "$NK_OUT/rootfs/installed-packages.txt"
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Cut the power during a migration from stock
+        if: inputs.power_cuts
+        run: sudo python3 soc/ax630c/tests/test-migration.py qemu-aarch64 "$NK_OUT/sysroot/bin/busybox.static"
+      - name: Cut the power during an update
+        if: inputs.power_cuts
+        run: sudo python3 soc/ax630c/tests/test-slots.py qemu-aarch64 "$NK_OUT/sysroot/bin/busybox.static"
+      # What a release signs and publishes, as one tar, which keeps the file modes. The SDK and the build tree stay here.
+      - name: Pack the release outputs
+        if: inputs.version != ''
+        run: |
+          release=$RUNNER_TEMP/pro-release
+          mkdir -p "$release/pro/release" "$release/release"
+          cp -r "$NK_OUT/packages/release/apk" "$NK_OUT"/rootfs/installed-{packages,licenses}.txt "$release/pro/release/"
+          install -m 0644 "$NK_OUT/bundle/nanokvm-pro-slot-b.tar" "$release/release/pro-installer.tar"
+          install -m 0644 "$NK_OUT"/bundle/nanokvm_pro_*.tar.gz "$release/release/pro-migration.tar.gz"
+          install -m 0644 "$NK_OUT/image/nanokvm-pro-sd.img.xz" "$release/release/pro-sd.img.xz"
+          tar -cf "$RUNNER_TEMP/release-build-pro.tar" -C "$release" pro/release release/pro-installer.tar release/pro-migration.tar.gz release/pro-sd.img.xz
+      - uses: actions/upload-artifact@v7
+        if: inputs.version != ''
+        with:
+          name: release-build-pro
+          path: ${{ runner.temp }}/release-build-pro.tar
+          retention-days: 7
+      - uses: actions/upload-artifact@v7
+        if: inputs.version == ''
+        with:
+          name: pro-migration
+          path: |
+            ${{ env.NK_OUT }}/bundle/nanokvm_pro_*
+            ${{ env.NK_OUT }}/packages/release/apk
+            ${{ env.NK_OUT }}/image/nanokvm-pro-sd.img.xz
+          retention-days: 7

@@ -1,0 +1,96 @@
+From: Gleb Pesin <dormancygrace@gmail.com>
+Subject: [PATCH] hwmon: nanokvm-temp: refresh the DDR3 faster when hot
+
+Above 85 C case temperature DDR3 must be refreshed every 3.9 us instead
+of 7.8 us. The memory is in the SG2002's package. The DDR controller
+takes this from the temperature sensor: FSBL sets derate_sys_en and
+ref_4x_sys_high_temp (PATCH0, 0x0800400c), but the sensor sends its
+signal only once the driver enables it, and this driver did not. The
+vendor's driver does (drivers/thermal/cv181x_thermal.c in
+sophgo/linux_5.10, cv181x_thermal_init()), also in the stock firmware.
+
+Enable the signal with the vendor's thresholds: on at 85 C, off again
+below 75 C. Below 85 C nothing changes.
+
+--- a/drivers/hwmon/Kconfig
++++ b/drivers/hwmon/Kconfig
+@@ -30,7 +30,8 @@
+ 	depends on OF && COMMON_CLK && THERMAL_OF && (ARCH_SOPHGO || COMPILE_TEST)
+ 	help
+ 	  Read the SG2002 on-chip temperature sensor and expose a thermal
+-	  zone when described by DT. DDR refresh policy is left unchanged.
++	  zone when described by DT. The sensor also makes the DDR controller
++	  refresh the memory faster above 85 C.
+ 
+ config HWMON_VID
+ 	tristate
+--- a/drivers/hwmon/nanokvm-temp.c
++++ b/drivers/hwmon/nanokvm-temp.c
+@@ -3,7 +3,8 @@
+  * SG2002 temperature telemetry.
+  * Register setup/conversion adapted from CVITEK's cv181x_thermal.c,
+  * Copyright 2021 CVITEK Inc., Sophgo linux_5.10 sg200x-dev.
+- * This driver intentionally leaves DDR refresh and shutdown policy alone.
++ * The sensor also tells the DDR controller when to refresh faster. This
++ * driver leaves the hardware overheat shutdown alone.
+  */
+ #include <linux/bitfield.h>
+ #include <linux/clk.h>
+@@ -16,6 +17,8 @@
+ #define TS_CTRL         0x04
+ #define TS_SET          0x0c
+ #define TS_RESULT0      0x20
++#define TS_DDR_CTRL     0x30
++#define TS_DDR_TH       0x34
+ #define TS_CYCLE        0x64
+ #define TS_ENABLE       BIT(0)
+ #define TS_CHANNELS     GENMASK(7, 4)
+@@ -23,10 +26,13 @@
+ #define TS_ACC          GENMASK(7, 6)
+ #define TS_DIV          GENMASK(15, 8)
+ #define TS_RAW          GENMASK(12, 0)
++#define TS_DDR_OUT      BIT(0)
++#define TS_DDR_HIGH     GENMASK(12, 0)
++#define TS_DDR_LOW      GENMASK(28, 16)
+ 
+ struct nanokvm_temp {
+ 	void __iomem *base;
+-	u32 saved_ctrl, saved_set, saved_cycle;
++	u32 saved_ctrl, saved_set, saved_cycle, saved_ddr_ctrl, saved_ddr_th;
+ };
+ 
+ static umode_t nanokvm_temp_visible(const void *data,
+@@ -104,6 +110,8 @@
+ {
+ 	struct nanokvm_temp *sensor = data;
+ 
++	writel(sensor->saved_ddr_ctrl, sensor->base + TS_DDR_CTRL);
++	writel(sensor->saved_ddr_th, sensor->base + TS_DDR_TH);
+ 	writel(sensor->saved_ctrl & ~TS_ENABLE, sensor->base + TS_CTRL);
+ 	writel(sensor->saved_set, sensor->base + TS_SET);
+ 	writel(sensor->saved_cycle, sensor->base + TS_CYCLE);
+@@ -134,6 +142,8 @@
+ 	sensor->saved_ctrl = readl(sensor->base + TS_CTRL);
+ 	sensor->saved_set = readl(sensor->base + TS_SET);
+ 	sensor->saved_cycle = readl(sensor->base + TS_CYCLE);
++	sensor->saved_ddr_ctrl = readl(sensor->base + TS_DDR_CTRL);
++	sensor->saved_ddr_th = readl(sensor->base + TS_DDR_TH);
+ 	/* Do not take over a controller already owned by firmware. */
+ 	if (sensor->saved_ctrl & TS_ENABLE)
+ 		return dev_err_probe(dev, -EBUSY, "temperature controller already enabled\n");
+@@ -146,6 +156,15 @@
+ 	writel(value, sensor->base + TS_SET);
+ 	/* 25 MHz / (24 + 1), one automatic conversion every second. */
+ 	writel((24U << 24) | 1000000, sensor->base + TS_CYCLE);
++	/*
++	 * DDR3 needs refresh twice as often above 85 C. FSBL tells the DDR
++	 * controller to follow the sensor (derate_sys_en, ref_4x_sys_high_temp
++	 * in PATCH0): signal it from 85 C until the sensor is below 75 C, with
++	 * the vendor's thresholds, before the first conversion.
++	 */
++	writel(FIELD_PREP(TS_DDR_HIGH, 0x400) | FIELD_PREP(TS_DDR_LOW, 0x3e4),
++	       sensor->base + TS_DDR_TH);
++	writel(sensor->saved_ddr_ctrl | TS_DDR_OUT, sensor->base + TS_DDR_CTRL);
+ 	value = sensor->saved_ctrl & ~TS_CHANNELS;
+ 	/* Vendor CV181x driver exposes channel 0 only. */
+ 	writel(value | FIELD_PREP(TS_CHANNELS, 1) | TS_ENABLE,

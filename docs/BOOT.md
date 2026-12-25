@@ -26,24 +26,28 @@ ordinary update. The kernel package rewrites `boot.sd`
 (`nanokvm-activate-kernel`). The new image is written as `boot.new`, read
 back from the card and renamed over `boot.sd`, so `boot.sd` is always there;
 the result is read back again.
+Both scripts sync the directory and then the file after a rename. FAT changes
+the entry of a replaced file only when the file itself is written back, up to
+half a minute later, and its old clusters are free by then.
 Before that, the image being replaced is copied to `boot.prev`, but only when
 it is known to be good: its hash, recorded in `boot.sd.sha256` when it was
 installed, matches the card (a `boot.sd` with no records is the image the
 device booted from). A damaged `boot.sd` therefore never replaces a good
 `boot.prev`, and a wrong installed image is replaced by a copy of
 `boot.prev`. A transaction that leaves the image unchanged writes nothing. `boot.prev`
-keeps the previous kernel, whose modules the update may have removed: booted
-from it, the system starts, but without the drivers that need them.
+keeps the previous kernel. An update on trial leaves its modules on the root;
+one installed directly removes them, and the system booted from `boot.prev`
+then starts without the drivers that need them.
 
 An update on trial (`firmware/alpine/safe-update`) runs on a root mounted
 with F2FS `checkpoint=disable`, which a reboot rolls back; `/boot` is not
 part of that. While `/run/nanokvm/defer-kernel-activation` exists on such a
 root, `nanokvm-activate-kernel` still checks the board profile, the kernel
 release and its modules, but writes nothing to `/boot`: it records the
-release in `/run/nanokvm/kernel-activation-deferred` and succeeds. A caller
-that sets the flag must run activation again after confirming the update and
-re-enabling checkpoints. The flag then has no effect, and successful activation
-clears the deferred record. `nkos-safe-update` does not set the flag yet.
+release in `/run/nanokvm/kernel-activation-deferred` and succeeds. `activate-bootloader` does the same.
+`nkos-safe-update` sets the flag, and runs both activations once the update is
+kept and committed. It also keeps the modules of the kernel the update
+replaces, for the trial itself and for `boot.prev`.
 
 ## Services and helpers
 
@@ -56,11 +60,20 @@ interfaces so that an upgrade cannot leave the server calling removed paths.
 For scripts and scheduled jobs that used the old numbered entry points,
 use the following commands as root.
 
-| Previous command under /etc/init.d | SG2002 | Pro |
-| --- | --- | --- |
-| `S95nanokvm restart` | `rc-service nanokvm-app restart` | `rc-service nkos-server restart` |
-| `S03usbdev restart` | `rc-service nanokvm-usb restart` | `rc-service nkos-usb restart` |
-| `S30eth restart` or `S30wifi restart` | `rc-service nanokvm-network restart` | `rc-service nanokvm-network restart` |
+| Previous command under /etc/init.d | Now |
+| --- | --- |
+| `S95nanokvm restart` | `rc-service nanokvm-app restart` |
+| `S03usbdev restart` | `rc-service nanokvm-usb restart` |
+| `S30eth restart` or `S30wifi restart` | `rc-service nanokvm-network restart` |
+
+On the Pro the first two were `nkos-server` and `nkos-usb` up to 5.4.0.
+
+A service has the same name on every device. Most are one file for all chips
+(`firmware/alpine/openrc`, listed in `platform/packages.list`), and a chip adds
+what has to start before them in `/etc/conf.d`. `nanokvm-watchdog` is a file of
+the chip: the boot loader of the Pro starts its watchdog, which the service then
+takes over. The `nkos-*` services of the Pro are for its two slots and its
+hardware.
 
 Restarting the network service affects both Ethernet and Wi-Fi and can
 disconnect a remote session. Restarting USB disconnects the gadget.
@@ -77,8 +90,8 @@ hardware steps (configuration, identity, receiver detection) and the media
 modules do not stop them: if one fails, the board warns and the server
 still starts, without video if need be, so settings, updates, ATX power and
 the keyboard and mouse stay reachable. The receiver model is probed once
-per chip and kept (`/etc/kvm/hdmi_version`, with the chip UID in
-`/etc/kvm/hdmi_uid`); a boot does not touch I2C4 for it again, and
+per chip and kept (`/var/lib/nanokvm/device/hdmi_version`, with the chip UID in
+`/var/lib/nanokvm/device/hdmi_uid`); a boot does not touch I2C4 for it again, and
 `/usr/libexec/nanokvm/hardware re-detect` probes it anew. The hardware watchdog needs only
 the storage setup: its daemon feeds it on its own timer, so a failed
 application does not turn into a reboot loop.
@@ -106,9 +119,17 @@ written, and `boot.sd` boots.
 
 Whoever arms a trial writes `boot.once` completely, then creates
 `boot.arm`, and removes `boot.once` from Linux afterwards; without
-`boot.arm` a leftover `boot.once` is never booted. Nothing in NanoKVM OS
-writes these files yet. A kernel that hangs before `/init` without panicking
-still needs a power cycle: the bootloader does not arm the watchdog.
+`boot.arm` a leftover `boot.once` is never booted.
+
+A kernel update that was kept (docs/UPDATES.md) is tried this way when its
+release differs from the running one. `activate-kernel once` writes the files.
+On the boot that follows, `nkos-safe-update` waits until the server listens and
+the default route is back, then installs the image as `boot.sd`. If that does
+not happen within 5 minutes, it reboots into the previous kernel. A power loss
+during the check is not held against the kernel: it is tried once more.
+
+A kernel that hangs before `/init` without panicking still needs a power
+cycle: the bootloader does not arm the watchdog.
 
 ## What the ROM does
 
@@ -200,7 +221,7 @@ compare `images/opensbi/fw_dynamic.bin`) and check the console for
 After the transaction its trigger (`/usr/libexec/nanokvm/activate-bootloader`):
 
 1. does nothing when `/boot/fip.bin` already has the package's SHA-256, when
-   `/etc/kvm/bootloader-update.disabled` exists, or during image assembly;
+   `/etc/nkos/bootloader-update.disabled` exists, or during image assembly;
    it refuses while recovery is active (`/boot/rec`);
 2. writes `/boot/fip.new`, flushes it and checks its SHA-256 as read from the
    card (direct I/O, not the page cache); on a mismatch it removes it and

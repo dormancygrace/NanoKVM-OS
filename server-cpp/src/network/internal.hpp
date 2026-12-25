@@ -5,7 +5,7 @@
 // a temporary tree and record the commands.
 
 #include "network/util.hpp"
-#include "common/arch.hpp"
+#include "device/soc.hpp"
 #include <string_view>
 
 #include <chrono>
@@ -27,25 +27,24 @@ namespace nkos::network {
 struct Paths {
 	// wifi.go
 	std::string ap_mode_file = "/run/nanokvm-wifiap";
-	std::string wifi_ssid = "/etc/kvm/wifi.ssid";
-	std::string wifi_pass = "/etc/kvm/wifi.pass";
+	std::string wifi_ssid = "/etc/nkos/wifi.ssid";
+	std::string wifi_pass = "/etc/nkos/wifi.pass";
 	std::string wifi_connect = "/kvmapp/kvm/wifi_try_connect";
 	std::string ap_pass_file = "/kvmapp/kvm/ap.pass";
 	std::string wlan0 = "/sys/class/net/wlan0";
-	std::string etc_kvm = "/etc/kvm";
+	std::string etc_kvm = "/etc/nkos";
 	// wifi_ap.go
-	std::string wifi_ap_prefix = "/etc/kvm/wifi.ap";
+	std::string wifi_ap_prefix = "/etc/nkos/wifi.ap";
 	std::string wifi_ap_running = "/run/nanokvm-wifi/ap-user";
 	std::string wifi_ap_band_in_use = "/run/nanokvm-wifi/ap-band";
 	std::string wifi_ap_leases = "/run/nanokvm-wifi/udhcpd.leases";
 	std::string wifi_ap_resolv_conf = "/etc/resolv.conf";
-	std::string wifi_ap_uid_file = std::string_view(alpine_arch) == "aarch64"
-		? "/sys/class/net/eth0/address" : "/sys/class/cvi-base/base_uid";
+	std::string wifi_ap_uid_file = soc::chip.system.unique_id_file.c_str();
 	// wifi_country.go
 	std::string regulatory_db = "/lib/firmware/regulatory.db";
 	// trial.go
 	std::string trial_file = "/boot/net-trial.json";
-	std::string firewall_file = "/etc/kvm/firewall.json";
+	std::string firewall_file = "/etc/nkos/firewall.json";
 	std::string avahi_pid = "/run/avahi-daemon/pid";
 	std::string etc_hostname = "/etc/hostname";
 	// ethernet.go
@@ -59,9 +58,9 @@ struct Paths {
 	std::string ethernet_speed = "/sys/class/net/eth0/speed";
 	std::string ethernet_duplex = "/sys/class/net/eth0/duplex";
 	// dns.go
-	std::string dns_config_dir = "/etc/kvm/network";
-	std::string dns_mode_file = "/etc/kvm/network/dns.mode";
-	std::string dns_servers_file = "/etc/kvm/network/dns.servers";
+	std::string dns_config_dir = "/etc/nkos/network";
+	std::string dns_mode_file = "/etc/nkos/network/dns.mode";
+	std::string dns_servers_file = "/etc/nkos/network/dns.servers";
 	std::string boot_resolv = "/boot/resolv.conf";
 	std::string boot_resolv_backup = "/boot/resolv.conf.manual.bak";
 	std::string dhcp_resolv = "/etc/resolv.conf.dhcp";
@@ -73,28 +72,28 @@ struct Paths {
 	std::string legacy_hook_dir = "/usr/share/udhcpc/default.script.d";
 	std::string udhcpc_conf = "/etc/udhcpc/udhcpc.conf";
 	// ipv6.go
-	std::string ipv6_config = "/etc/kvm/network/ipv6";
+	std::string ipv6_config = "/etc/nkos/network/ipv6";
 	// The additional addresses, apart so that earlier releases still read ipv6_config: "eth0=fd00::10/64" lines.
-	std::string ipv6_extra_config = "/etc/kvm/network/ipv6-extra";
+	std::string ipv6_extra_config = "/etc/nkos/network/ipv6-extra";
 	std::string ipv6_if_inet6 = "/proc/net/if_inet6";
 	std::string ipv6_sysctl_root = "/proc/sys/net/ipv6/conf";
 	std::string ipv6_run_dir = "/run";
 	std::string temp_dir = "/tmp";
 	// gateway.go, gateway_check.go
-	std::string gateway_preference = "/etc/kvm/network/gateway.preferred";
+	std::string gateway_preference = "/etc/nkos/network/gateway.preferred";
 	std::string gateway_route_table = "/proc/net/route";
-	std::string gateway_check_file = "/etc/kvm/network/gateway.check";
+	std::string gateway_check_file = "/etc/nkos/network/gateway.check";
 	std::string gateway_demoted_dir = "/run/nanokvm/gateway-demoted";
 	std::string gateway_sys_net = "/sys/class/net";
 	std::string gateway_proc_dir = "/proc";
 	std::string gateway_dhcp_pid_file = "/run/udhcpc.eth0.pid";
 	// wol.go
-	std::string wol_mac_file = "/etc/kvm/cache/wol";
+	std::string wol_mac_file = "/etc/nkos/cache/wol";
 	std::string wol_sys_class_net = "/sys/class/net";
 	// discovery.go
 	std::string discovery_file = "/etc/avahi/services/nanokvm.service";
 	// config/webrtc.go: the server configuration the WebRTC servers are kept in
-	std::string server_yaml = "/etc/kvm/server.yaml";
+	std::string server_yaml = "/etc/nkos/server.yaml";
 };
 extern Paths paths;
 
@@ -331,7 +330,7 @@ std::string wifi_country_json(const std::string &country, const std::string &act
 
 // --- Wi-Fi 5 / Wi-Fi 6 of the AIC8801 and AIC8800D80 ---------------------------------------------------------------
 // Wi-Fi 5 defaults on for both chips. Wi-Fi 6 defaults off on the AIC8801 and on for the D80. wifi-driver reads
-// wifi.vht and wifi.he in /etc/kvm when loading the driver.
+// wifi.vht and wifi.he in /etc/nkos when loading the driver.
 
 struct WifiStandards {
 	bool wifi5 = false, wifi6 = false;
@@ -590,7 +589,32 @@ std::optional<std::string> select_wol_interface(const std::string &requested);
 // The rename and delete of the history (SetMacName, DeleteMac): code and message, 0 on success.
 std::pair<int, std::string> set_wol_mac_name(const std::string &mac, const std::string &name);
 std::pair<int, std::string> delete_wol_mac(const std::string &mac);
+// Adds an address to the history without waking it, or renames it when it is there. An empty name keeps the old one.
+std::pair<int, std::string> add_wol_mac(const std::string &mac, const std::string &name);
 std::string wol_macs_json(int &code, std::string &msg);
+
+// --- computers on the local network (lan_scan.cpp) --------------------------------------------------------------------
+
+struct LanHost {
+	std::string mac;
+	std::vector<std::string> addresses;
+	std::string name;
+};
+struct LanScan {
+	std::string network;  // what was asked: the interface's network, or the /24 around its address in a large one
+	std::vector<LanHost> hosts;
+};
+// Asks every address of the interface's IPv4 network who has it (ARP), then the computers found for their names.
+// Takes a few seconds; one scan at a time. A computer that is off does not answer.
+std::optional<LanScan> scan_lan(const std::string &interface, std::string &error);
+std::string lan_scan_json(const LanScan &scan);
+// The addresses a scan of ip/bits asks (host order), without the network's, its broadcast and the own address.
+std::vector<std::uint32_t> scan_targets(std::uint32_t ip, int bits, std::string &network);
+// The NetBIOS node status question and the computer's name in its answer.
+std::string netbios_status_query(std::uint16_t id);
+std::optional<std::string> netbios_status_name(std::string_view answer);
+// A host's own name out of a DNS name, "" when it has characters no host name has.
+std::string lan_host_name(std::string_view dns_name);
 
 // --- discovery (discovery.go) ---------------------------------------------------------------------------------------
 
@@ -602,9 +626,12 @@ struct Peer {
 	bool self = false;
 };
 std::string peers_json(const std::vector<Peer> &peers);
-std::string discovery_service(const std::string &proto, int http_port, int https_port, const std::string &model);
+std::string discovery_service(const std::string &proto, int http_port, int https_port, const std::string &model,
+                              const std::string &redfish_uuid = {});
 // A DNS message's question for name and type (mDNS, unicast answer asked); empty when the name cannot be packed.
 std::string discovery_query(const std::string &name, std::uint16_t type);
+// The first PTR record of a DNS answer: whose it is and what it names.
+std::optional<std::pair<std::string, std::string>> dns_ptr_answer(std::string_view message);
 struct SRV {
 	std::uint16_t priority = 0, weight = 0, port = 0;
 	std::string target;

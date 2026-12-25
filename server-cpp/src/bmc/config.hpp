@@ -1,6 +1,6 @@
 #pragma once
 
-// What Redfish and IPMI share, as the Go server's pkg/bmc: the settings file (/etc/kvm/bmc/config.json, root only:
+// What Redfish and IPMI share, as the Go server's pkg/bmc: the settings file (/etc/nkos/bmc/config.json, root only:
 // with IPMI on the password is kept as written, since RMCP+ uses it as the key of its handshake) and the power logic
 // that maps BMC power requests to presses of the host's buttons.
 
@@ -11,7 +11,7 @@
 
 namespace nkos::bmc {
 
-inline constexpr const char *config_path = "/etc/kvm/bmc/config.json";
+inline constexpr const char *config_path = "/etc/nkos/bmc/config.json";
 inline constexpr int default_ipmi_port = 623;
 // The power menu's long press (web/src/pages/desktop/menu/power/power-long.tsx).
 inline constexpr int default_hold_seconds = 5;
@@ -30,6 +30,12 @@ struct Config {
 	bool power_led_disconnected = false;
 	// Redfish also offers the virtual drive.
 	bool virtual_media = false;
+	// Redfish can be found on the network: SSDP and _redfish._tcp.
+	bool discovery = true;
+	// IPMI's Serial over LAN: the port of the device wired to the host's serial console, and its speed (8N1).
+	bool sol = false;
+	std::string sol_port = "/dev/ttyS1";
+	long long sol_baud = 115200;
 };
 
 // Empty when valid, else the message.

@@ -11,6 +11,7 @@
 #include "video/videogate.hpp"
 #include "video/vision.hpp"
 
+#include <algorithm>
 #include <cerrno>
 #include <cstring>
 #include <deque>
@@ -19,6 +20,7 @@
 #include <map>
 #include <sys/stat.h>
 #include <unistd.h>
+#include <vector>
 
 namespace nkos::video::hdmi {
 
@@ -27,8 +29,8 @@ namespace {
 using Clock = std::chrono::steady_clock;
 using namespace std::chrono_literals;
 
-constexpr const char *disable_file = "/etc/kvm/hdmi_disable";
-constexpr const char *idle_timeout_file = "/etc/kvm/hdmi_idle_timeout";
+constexpr const char *disable_file = "/etc/nkos/hdmi_disable";
+constexpr const char *idle_timeout_file = "/etc/nkos/hdmi_idle_timeout";
 constexpr int max_idle_timeout_minutes = 7 * 24 * 60;
 constexpr auto warmup = 1s;
 // Without viewers the outputs park after this, so a page reload does not park and resume them; before the first
@@ -50,7 +52,7 @@ bool needs_fresh = false;
 std::uint64_t switches = 0;
 // Reads nobody watches (BackgroundRead) and whether a watch keeps the capture from the idle stop.
 int background_reads = 0;
-std::function<bool()> keep_capture;
+std::vector<std::function<bool()>> keep_capture;
 // The video gate held while there are viewers, and the viewer updates waiting for it.
 std::unique_ptr<videogate::Hold> viewer_gate;
 std::deque<std::pair<std::string, int>> gated_updates;
@@ -162,7 +164,7 @@ void schedule_idle()
 		if (g != generation) return;
 		idle_timer = false;
 		if (has_demand() || disabled()) return;
-		if (keep_capture && keep_capture()) {
+		if (std::ranges::any_of(keep_capture, [](const auto &keep) { return keep(); })) {
 			// Checked again after another timeout, in case the watch is turned off.
 			schedule_idle();
 			return;
@@ -338,7 +340,7 @@ void BackgroundRead::release()
 	if (background_reads == 0 && !has_demand() && !park_timer && !stopped_for_idle && !disabled()) park();
 }
 
-void set_keep_capture(std::function<bool()> keep) { keep_capture = std::move(keep); }
+void add_keep_capture(std::function<bool()> keep) { keep_capture.push_back(std::move(keep)); }
 
 Lease::Lease()
 {

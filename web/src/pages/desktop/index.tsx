@@ -12,6 +12,7 @@ import { getEncoderCodec, initializeEncoderCodec } from '@/lib/encoder.ts';
 import { layer } from '@/lib/layers.ts';
 import { refreshLiveStatus, subscribeLiveStatus } from '@/lib/live-status.ts';
 import * as storage from '@/lib/localstorage.ts';
+import { deviceVideoMode, getDefaultVideoMode, getVideoMode } from '@/lib/video-mode.ts';
 import { client } from '@/lib/websocket.ts';
 import { agentChatOpenAtom } from '@/jotai/agent.ts';
 import { isKeyboardOpenAtom } from '@/jotai/keyboard.ts';
@@ -34,6 +35,7 @@ import { ActionOverlay } from './agent/action-overlay.tsx';
 import { BrowserPrinter } from './browser-printer';
 import { CaptureStatusOverlay, useCaptureStatus } from './capture-status';
 import { CapturePaused } from './capture-status/paused';
+import { ComputerFiles } from './computer-files.tsx';
 import { ControlNotice } from './control.tsx';
 import { Keyboard } from './keyboard';
 import { KvmSwitchFrame } from './kvm-switch-frame.tsx';
@@ -47,31 +49,8 @@ import { ManualRegion } from './screen/manual-region.tsx';
 import { preloadPlayer } from './screen/players.ts';
 import { ScreenTextOverlay } from './screen/screen-text-overlay.tsx';
 import { UpdateNotification } from './update-notification.tsx';
+import { VideoDelay } from './video-delay';
 import { VideoRecovery } from './video-recovery.tsx';
-
-const isDirectSupported = () => window.isSecureContext && !!window.VideoDecoder;
-
-function getDefaultVideoMode() {
-  return isDirectSupported() ? 'direct' : window.RTCPeerConnection ? 'h264' : 'mjpeg';
-}
-
-// The player of a device transport, when this browser plays it.
-function deviceVideoMode(transport: unknown) {
-  if (transport === 'direct') return isDirectSupported() ? 'direct' : null;
-  if (transport === 'webrtc') return window.RTCPeerConnection ? 'h264' : null;
-  return transport === 'mjpeg' ? 'mjpeg' : null;
-}
-
-function getVideoMode() {
-  const defaultVideoMode = getDefaultVideoMode();
-
-  const cookieVideoMode = storage.getVideoMode();
-  if (!cookieVideoMode || (cookieVideoMode === 'direct' && !isDirectSupported())) {
-    return defaultVideoMode;
-  }
-
-  return ['direct', 'h264', 'mjpeg'].includes(cookieVideoMode) ? cookieVideoMode : defaultVideoMode;
-}
 
 const powerCycleNoticeKey = 'nanokvm-power-cycle-notice';
 
@@ -474,6 +453,7 @@ export const Desktop = () => {
 
       <UpdateNotification />
       {canOperate && <ControlNotice />}
+      {canOperate && <ComputerFiles />}
       {recovery.active && <VideoRecovery retrying={recovery.retrying} />}
 
       {encoderReady && videoMode && resolution && (
@@ -527,6 +507,7 @@ export const Desktop = () => {
                       className="pointer-events-none absolute inset-0 z-10 bg-black"
                     />
                   )}
+                  {captureEnabled && <VideoDelay />}
                   <KvmSwitchFrame />
                   {captureEnabled ? (
                     <CaptureStatusOverlay status={captureStatus} />

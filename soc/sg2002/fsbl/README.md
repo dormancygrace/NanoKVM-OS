@@ -141,7 +141,7 @@ settings (`sd_fast_disable()`).
 With reading at that speed, decoding dominates: U-Boot as LZMA (145 KB)
 takes 39 ms to decode, as LZ4 (191 KB) 2.5 ms, for about 5 ms more
 reading. `soc/sg2002/scripts/nanokvm-fip.py` therefore packs U-Boot (`B3Z4`) and
-OpenSBI as LZ4 frames (`lz4 -12 -B5 --no-frame-crc`; the FIP CRCs cover
+OpenSBI as LZ4 frames (`lz4 -12 -B5 -BI --no-frame-crc`; the FIP CRCs cover
 the compressed bytes). 256 KiB blocks: `0005`'s LZ4F decoder allocated
 two buffers of the block size from a 1 MiB area, whose bound it also
 fixed; `0006` replaces it with a decoder that allocates nothing and
@@ -178,8 +178,10 @@ the Nanya 2 Gbit DDR3 J-die datasheet (NT5CB128M16JR, -EK: 1866 13-13-13,
 47.91 ns, tRRD max(4 tCK, 6 ns), tFAW 35 ns, tWR 15 ns, tRFC 160 ns and
 tREFI 7.8 us are met with at most one clock of margin, from the
 controller's 1:2 clock ratio. Commands use 2T timing. Above 85 °C case
-temperature the part needs refresh every 3.9 us, which the controller
-does not do by itself; the SoC slows down at 75 °C.
+temperature the part needs refresh every 3.9 us. The controller refreshes
+faster while the temperature sensor signals it (`derate_sys_en` and
+`ref_4x_sys_high_temp` in `ddrc_init.c`); the kernel enables that signal
+from 85 °C (`../kernel/0119`). The SoC slows down at 75 °C.
 
 `0012` lets the controller calibrate ZQ every 128 ms (ZQCS, ZQCTL1 in
 units of 1024 DFI clocks): otherwise it runs the long calibration at

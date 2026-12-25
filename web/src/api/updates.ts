@@ -21,6 +21,33 @@ export type Components = {
   bootKernel: string;
 };
 
+// An installed update that is undone by a restart until it is kept
+// (server-cpp/src/osupdate/trial.cpp).
+export type UpdateTrial = {
+  enabled: boolean;
+  // Why updates cannot run on trial on this device; empty when they can.
+  unavailable: '' | 'unsupported' | 'watchdog' | 'space';
+  state: 'none' | 'applying' | 'waiting' | 'keeping' | 'undoing';
+  // Seconds left to keep the update.
+  remaining: number;
+  last: '' | 'kept' | 'undone';
+  lastId: string;
+  bootFilesFailed: boolean;
+  // The release of a new kernel that did not work; the previous one runs.
+  failedKernel: string;
+  // Undoing an update leaves the settings as they are.
+  settingsStay: boolean;
+};
+
+export const getUpdateTrial = () =>
+  http.request<UpdateTrial>({ method: 'get', url: '/api/os/update/trial', timeout: 10000 });
+
+export const setUpdateTrialEnabled = (enabled: boolean) =>
+  http.request<null>({ method: 'put', url: '/api/os/update/trial', data: { enabled } });
+
+export const endUpdateTrial = (keep: boolean) =>
+  http.post<null>(`/api/os/update/trial/${keep ? 'keep' : 'undo'}`);
+
 export const getUpdateNotice = () =>
   http.request<UpdateNotice>({ method: 'get', url: '/api/os/update/notice', timeout: 10000 });
 

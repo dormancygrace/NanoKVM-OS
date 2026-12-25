@@ -12,7 +12,8 @@ buffer in the server. Nothing of these is written to the SD card directly.
 **What goes where.**
 
 - **System log:** the services' lines, among them DHCP, SSH logins and cron. The NanoKVM init scripts log through
-  `logger`. The capture and HDMI-receiver libraries, which use syslog(3), appear as `nanokvm`.
+  `logger`. The capture and HDMI-receiver libraries, which use syslog(3), appear as `nanokvm`. RustDesk, Tailscale
+  and ZeroTier log here too, as `nanokvm-rustdesk`, `tailscaled` and `zerotier-one`.
 - **Application log:** the server's own messages and what the native libraries write to standard error. The server
   also writes its messages to standard output, which the start script discards; it is for a server run by hand.
 - **Kernel log:** the kernel's ring. No klogd copies it into the system log.
@@ -61,3 +62,7 @@ unless it is Alpine's default (`SYSLOGD_OPTS="-t"`). The package update
 then moves syslog to `/run/log` and removes the old `/var/log/messages*`.
 On an image whose syslog still writes `/var/log`, the server reads the
 system log there.
+
+Up to 5.4, Tailscale logged to `/var/log/tailscaled.log` on the card, without
+a limit. The update empties that file; a running Tailscale moves to the
+system log at its next start. A log set in `/etc/conf.d/tailscale` stays.

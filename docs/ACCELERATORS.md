@@ -284,7 +284,9 @@ The AX630C's crypto engine: AES (ECB, CBC, CTR, GCM; 128-, 192- and 256-bit keys
 | 16 video packets of 1216 bytes, one call | 603.2 | 295.0 | 295.0 | 129.1 |
 | 16 DTLS records of 1200 bytes, one call | 650.6 | 219.4 | 225.6 | 89.1 |
 
-So AES pays from 512 bytes, SHA-256 from 1 KiB and SHA-1 from 4 KiB. One WebRTC packet with AES-CTR and HMAC-SHA1 pays from about 1000 bytes, 16 packets in one call from 160 bytes each and DTLS records at any size: one of 96 bytes takes 8.6 µs against 8.7. The server gives the engine the packets it sends at once when they are 960 bytes or more in all (`crypto.srtp_bytes` in `soc/ax630c/server/chip.hpp`), so a lone audio packet stays on the CPU. OpenSSL (`soc/ax630c/crypto/hwcrypto_limits.h`) has its own work around each request, so its sizes are larger: AES-GCM from 640 bytes, CBC and ECB from 768, CTR and SHA-256 from 1 KiB, SHA-1 from 8 KiB.
+So AES pays from 512 bytes, SHA-256 from 1 KiB and SHA-1 from 4 KiB. One WebRTC packet with AES-CTR and HMAC-SHA1 pays from about 1000 bytes, 16 packets in one call from 160 bytes each and DTLS records at any size: one of 96 bytes takes 8.6 µs against 8.7.
+
+OpenSSL (`soc/ax630c/crypto/hwcrypto_limits.h`) has its own work around each request, so its sizes are larger: AES-GCM from 640 bytes, CBC and ECB from 768, CTR and SHA-256 from 1 KiB, SHA-1 from 8 KiB.
 
 **WebRTC.** The Pro offers browsers AES-GCM before AES-CTR with HMAC-SHA1 (`crypto.srtp_gcm`), the SG2002 offers only the second. A browser without AES-GCM gets the second on both. The EIP-130 does a whole GCM packet; the SG2002's engine has no GHASH, and one on its CPU makes GCM the dearer of the two. Time per packet in µs, whole and with the CPU busy, for packets sent together:
 
@@ -295,20 +297,9 @@ So AES pays from 512 bytes, SHA-256 from 1 KiB and SHA-1 from 4 KiB. One WebRTC 
 | 1 of 320 bytes | 10.4 | 15.0 | 11.1 | 10.6 |
 | 1 of 172 bytes (audio) | 6.9 | 12.8 | 7.4 | 9.2 |
 
-The engine gets packets sent together of 320 bytes or more in all with AES-GCM (`crypto.srtp_gcm_bytes`) and of 960 with AES-CTR and HMAC-SHA1.
+The server batches packets for the engine once their total size reaches 320 bytes for AES-GCM (`crypto.srtp_gcm_bytes`) or 960 bytes for AES-CTR with HMAC-SHA1 (`crypto.srtp_bytes` in `soc/ax630c/server/chip.hpp`). A single 172-byte audio packet stays on the CPU.
 
 With H.264 encoding of 2560 × 1440 at 60 fps beside it a request takes 3 to 7 % longer, and the video loses no picture.
-
-**In the kernel.** `gcm(aes)` and `ccm(aes)` of the engine encrypt SMB 3.1.1 shares. They take a message in pieces of 16 KiB (`aead_piece`), so that video packets get their turn in between: pieces of 64 KiB would be 6 % faster and hold the engine for up to 1 ms. Messages of less than 2 KiB (`aead_min`), and of less than 4 KiB when AES-GCM is opened, stay on the CPU, which is sooner done with them. Time per message with a 128-bit key on a Desk-B, engine against CPU:
-
-| Message | AES-GCM, seal | AES-GCM, open | AES-CCM, seal | AES-CCM, open |
-|---|---:|---:|---:|---:|
-| 2 KiB | 46 µs, CPU 50 | 64 µs, CPU 50 | 58 µs, CPU 77 | 60 µs, CPU 77 |
-| 4 KiB | 62 µs, CPU 95 | 93 µs, CPU 95 | 87 µs, CPU 148 | 89 µs, CPU 148 |
-| 64 KiB | 0.59 ms, CPU 1.47 | 1.03 ms, CPU 1.46 | 1.01 ms, CPU 2.28 | 1.02 ms, CPU 2.28 |
-| 1 MiB | 9.8 ms, CPU 23.6 | 16.9 ms, CPU 23.6 | 16.5 ms, CPU 36.5 | 16.7 ms, CPU 36.5 |
-
-Opened and sealed in turn, messages of 1 MiB pass at 78 MB/s with AES-GCM and 63 MB/s with AES-CCM, and one of the two cores is busy for a fifth of the time; the CPU alone does 44 and 28 MB/s and is busy for all of it.
 
 **Failures.** Results are written only after the engine has finished, so a request that fails with `EIO` leaves the caller's data unchanged. `EFAULT` can come after part of the results, and `HWCRYPTO_GCM` and `HWCRYPTO_CTR_SHA1` succeed with a shorter `length` or `count` when a later part fails (`platform/hwcrypto.h`).
 

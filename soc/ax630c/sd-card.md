@@ -1,0 +1,67 @@
+# Starting a NanoKVM Pro from an SD card
+
+A NanoKVM Pro Desk can run NanoKVM OS from a microSD card and leave its eMMC as it is. That helps to try the system, to repair or rewrite the eMMC, or to get back a board whose eMMC no longer starts. The slot of the ATX model is inside the case.
+
+This has not run on a board yet. I checked the image without one, and in an emulator U-Boot's commands read the kernel of both slots from it.
+
+## Make the card
+
+The card needs 4 GB or more, and everything on it is erased. Write `SD-NanoKVM-Pro-<version>.img.xz` with Etcher, Rufus or, on Linux:
+
+```sh
+xz -dc SD-NanoKVM-Pro-v5.4.1.img.xz | sudo dd of=/dev/sdX bs=4M conv=fsync status=progress
+```
+
+A computer then shows one small volume, `NANOKVM`, with the file `boot.bin`. Leave both as they are.
+
+## Start from the card
+
+1. Disconnect the power and put the card in. The first Desk boards do not notice a card that is inserted while they run.
+2. Hold the User button, connect the power and release the button after a second or two.
+
+The system on the card is a new installation with its own settings. The web interface starts with `admin` / `admin` and asks for a new password. The first start takes longer, because it makes the data partition. The Ethernet address comes from the chip, as after a full eMMC image, so the router may give another IP address than to the system on the eMMC.
+
+A restart should return to the card. After a power cut the board starts from the eMMC, unless the button is held again.
+
+One thing outside the card changes. The HDMI receiver keeps the monitor profile (EDID) in its own flash, and the first start writes the one of NanoKVM OS there, as every new installation does. The system on the eMMC then shows the connected computer that profile too, until you choose another one there.
+
+## Choose without the button
+
+As root, in the system on either side:
+
+```sh
+nkos-boot-from          # where this system started: card or emmc
+nkos-boot-from card     # the next restart starts from the card
+nkos-boot-from emmc     # the next restart starts from the eMMC
+reboot
+```
+
+It holds until the power is cut. `nkos-boot-from card` refuses a card without NanoKVM OS: with nothing to start from, the chip waits for a USB download until somebody cuts the power. A damaged card ends the same way, so do this remotely only with a card that has started before.
+
+## The eMMC from the card
+
+The system always runs from `mmcblk0`. Started from the card, that is the card, and the eMMC is `mmcblk1` with the same partition numbers. Updates, settings and `/data` stay on the card.
+
+To look at the eMMC of a NanoKVM OS or stock system:
+
+```sh
+mount -o ro /dev/mmcblk1p17 /mnt
+```
+
+To replace everything on it with the full image that [`build-image.sh`](README.md#full-emmc-image) makes, stock system and settings included:
+
+```sh
+xz -dc nanokvm-pro-emmc.img.xz | dd of=/dev/mmcblk1 bs=4M conv=fsync
+```
+
+## How it works
+
+The boot ROM decides from a pin that the User button pulls at power-on. With the button held it looks for `boot.bin` on a FAT volume of the card, and without one it waits for a USB download. It needs nothing on the eMMC.
+
+The card has the partitions of the eMMC at the same places. The FAT volume with `boot.bin` lies in the partition `boot` (p16), which is empty on the eMMC, and a partition table in the first sector names it for the ROM. That sector belongs to the first copy of the first-stage loader, which nothing starts from there.
+
+`boot.bin` is the first-stage loader with one patch, [`boot/spl/sd.patch`](boot/spl/sd.patch). The SDK's own loader for cards reads U-Boot, TF-A and the rest as files, one set of them. This one reads the partitions of the slot, as on the eMMC, so [kernel updates](update.md) with their trial and fallback work on a card too. It trains the DDR itself, as the one of the eMMC does with an empty `ddrinit` partition.
+
+The loader leaves a note in on-chip RAM that it came from a card. U-Boot then reads the card, swaps the two MMC aliases in the kernel's device tree, which makes the card `mmcblk0`, and adds the partitions of the eMMC to the command line. The U-Boot of the image does all this; one from before it starts the eMMC.
+
+Sipeed's [SD card image](https://wiki.sipeed.com/hardware/en/kvm/NanoKVM_Pro/faq.html) and [scpcom's](https://github.com/scpcom/ax620e-bsp-build) start the same way, with files on the FAT volume and the root file system in a second partition.

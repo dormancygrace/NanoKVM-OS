@@ -1,0 +1,132 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 25 Dec 2026 17:00:00 +0200
+Subject: [PATCH] board: ax630c: boot from a card with the eMMC layout
+
+The boot ROM can start from an SD card. The first-stage loader for it reads
+the same partitions as from the eMMC and says so in its boot_mode_info.
+Take the kernel and the dtb from the card then.
+
+The system names its partitions mmcblk0pN in many places. Swapping the two
+MMC aliases in the kernel's device tree gives the card that name, so nothing
+else has to know where it runs from, and what writes mmcblk0 leaves the eMMC
+alone. A tree without the aliases does not boot, because its root would
+be the one on the eMMC. The eMMC becomes mmcblk1 with its own partitions.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ board/axera/ax630c/ax630c.c | 41 +++++++++++++++++++++++++++++++++++++++++
+ include/configs/ax630c.h    | 12 ++++++++----
+ 2 files changed, 49 insertions(+), 4 deletions(-)
+
+diff --git a/board/axera/ax630c/ax630c.c b/board/axera/ax630c/ax630c.c
+index 88d8eb11..c5b547c2 100644
+--- a/board/axera/ax630c/ax630c.c
++++ b/board/axera/ax630c/ax630c.c
+@@ -51,6 +51,20 @@ int board_init(void)
+ #define ABORT_CLEAR		(BIT(5) | BIT(3) | BIT(2) | BIT(1))
+ #define ABORT_ENABLE		(BIT(9) | BIT(7) | BIT(6))
+ 
++/*
++ * The first-stage loader's boot_mode_info in on-chip RAM: the magic, four
++ * words, then whether the boot ROM started from a card.
++ */
++#define BOOT_MODE_INFO		0x700
++#define BOOT_MODE_MAGIC		0x12345678
++#define BOOT_MODE_IS_SD		0x14
++
++static bool booted_from_card(void)
++{
++	return readl(BOOT_MODE_INFO) == BOOT_MODE_MAGIC &&
++	       readb(BOOT_MODE_INFO + BOOT_MODE_IS_SD);
++}
++
+ int pro_boot_logo(void);
+ static bool panel_ready;
+ 
+@@ -69,6 +83,9 @@ int board_late_init(void)
+ 	env_set("boot_reason", reason);
+ 	env_set("bootsystem",
+ 		readl(CHIPMODE_BACKUP0) & BACKUP0_SLOT_B ? "B" : "A");
++	env_set("mmcdev", booted_from_card() ? "1" : "0");
++	if (booted_from_card())
++		env_set("emmcparts", ";mmcblk1:" AX630C_PARTITIONS);
+ 	return 0;
+ }
+ 
+@@ -81,6 +98,24 @@ phys_addr_t board_get_usable_ram_top(phys_size_t total_size)
+ 	return min_t(phys_addr_t, gd->ram_top, 0x73800000);
+ }
+ 
++/*
++ * Linux numbers the hosts by these aliases. The system runs from mmcblk0,
++ * whether that is the eMMC or a card.
++ */
++static int swap_mmc_aliases(void *blob)
++{
++	const char *emmc = fdt_get_alias(blob, "mmc0");
++	const char *sd = fdt_get_alias(blob, "mmc1");
++	char mmc0[64], mmc1[64];
++	int node = fdt_path_offset(blob, "/aliases"), ret;
++
++	if (!emmc || !sd || strlcpy(mmc0, sd, sizeof(mmc0)) >= sizeof(mmc0) ||
++	    strlcpy(mmc1, emmc, sizeof(mmc1)) >= sizeof(mmc1))
++		return -FDT_ERR_NOTFOUND;
++	ret = fdt_setprop_string(blob, node, "mmc0", mmc0);
++	return ret ? ret : fdt_setprop_string(blob, node, "mmc1", mmc1);
++}
++
+ /*
+  * The kernel's device tree reserves OP-TEE's memory, since the stock boot
+  * chain runs it. A boot chain without a trusted OS leaves that memory to
+@@ -96,6 +131,12 @@ int ft_board_setup(void *blob, struct bd_info *bd)
+ 	struct arm_smccc_res res;
+ 	int node;
+ 
++	if (booted_from_card()) {
++		node = swap_mmc_aliases(blob);
++		if (node)
++			return node;
++	}
++
+ 	if (panel_ready) {
+ 		node = fdt_node_offset_by_compatible(blob, -1, "jadard,jd9853");
+ 		if (node >= 0 && fdt_setprop_empty(blob, node, "nanokvm,boot-logo"))
+diff --git a/include/configs/ax630c.h b/include/configs/ax630c.h
+index 100fd322..8278a896 100644
+--- a/include/configs/ax630c.h
++++ b/include/configs/ax630c.h
+@@ -26,9 +26,13 @@
+  * its kernel. axgzip has checked the data, so the FIT has no hashes.
+  *
+  * The command line is the stock loader's default, with the real boot reason.
++ *
++ * A card has the same layout. board_late_init() sets ${mmcdev} to it when the
++ * boot ROM started from there, and ft_board_setup() makes it mmcblk0 in Linux.
++ * The eMMC is mmcblk1 then, with its partitions in ${emmcparts}.
+  */
+-#define AX630C_BLKDEVPARTS						\
+-	"blkdevparts=mmcblk0:768K(spl),512K(ddrinit),256K(atf),"	\
++#define AX630C_PARTITIONS						\
++	"768K(spl),512K(ddrinit),256K(atf),"				\
+ 	"256K(atf_b),1536K(uboot),1536K(uboot_b),1M(env),6M(logo),"	\
+ 	"6M(logo_b),1M(optee),1M(optee_b),1M(dtb),1M(dtb_b),64M(kernel),"\
+ 	"64M(kernel_b),128M(boot),-(rootfs)"
+@@ -54,7 +58,7 @@
+ 	"bootslot=if test \"${bootsystem}\" = B; then"			\
+ 		" setenv klba 2ae00; setenv dlba a600;"			\
+ 		" else setenv klba ae00; setenv dlba 9e00; fi\0"	\
+-	"bootstock=run bootslot; mmc dev 0 &&"				\
++	"bootstock=run bootslot; mmc dev ${mmcdev} &&"			\
+ 		" setenv lba ${dlba} && setenv dst ${fdt_addr_r} &&"	\
+ 		" setenv max 100000 && setenv maxblks 800 &&"	\
+ 		" run axload &&"			\
+@@ -67,7 +71,7 @@
+ 		" board_id=${board_id},boot_reason=${boot_reason},"	\
+ 		"initcall_debug=0 loglevel=8 usbcore.autosuspend=-1"	\
+ 		" root=/dev/mmcblk0p17 rootfstype=ext4 rw rootwait "	\
+-		AX630C_BLKDEVPARTS					\
++		"blkdevparts=mmcblk0:" AX630C_PARTITIONS "${emmcparts}"	\
+ 		" logomode=vo0@dpi logomode=vo0@dsi_dpi_video &&"	\
+ 		" bootm ${fit_addr_r} ${fit_addr_r} ${fdt_addr_r}\0"
+ 

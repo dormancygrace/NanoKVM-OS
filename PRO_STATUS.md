@@ -127,6 +127,7 @@ The checklist tracks individual milestones on this Pro Desk. A check covers only
 - [x] Factory firmware migration
 - [x] [Slot B installation and return to stock](soc/ax630c/slot-b.md)
 - [x] [Full migration from stock](soc/ax630c/migration.md) on hardware
+- [ ] [Start from an SD card](soc/ax630c/sd-card.md): the image is built and checked, not yet started on hardware
 
 ## 📦 Release readiness
 

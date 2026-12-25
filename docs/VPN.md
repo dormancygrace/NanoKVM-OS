@@ -63,8 +63,8 @@ The add-on is ZeroTier One's agent (MPL-2.0), built from ZeroTier's release
 for each chip NanoKVM OS runs on, without ZeroTier's network controller, which is
 source-available and not part of the package. On a Pro, whose CPU has no AES
 instructions, it uses Salsa20/12 with Poly1305 instead of AES-GMAC-SIV (117
-against 25 MB/s on one core) and tells its peers protocol version 11, so that
-they send it too. A controller is not needed to join networks. The identity and joined networks live in
+against 36 MB/s) and tells its peers protocol version 11, so that they send it
+too. A controller is not needed to join networks. The identity and joined networks live in
 `/var/lib/zerotier-one`, the same place as other ZeroTier installations, so
 an identity copied there before starting keeps its node ID. They are kept on
 uninstall unless you choose to delete them, and the settings backup includes

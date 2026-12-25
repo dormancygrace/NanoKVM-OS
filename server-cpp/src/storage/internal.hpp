@@ -273,6 +273,26 @@ private:
 	void *ctx_;
 };
 
+// The SHA-256 of a file while another process writes it: a thread reads after the writer, mostly from the page cache,
+// so the two run side by side on two cores and nothing passes through a pipe on its way to the card. The writer
+// only appends.
+class FollowingSha256 {
+public:
+	explicit FollowingSha256(int fd);
+	~FollowingSha256();
+	// Once the writer is done: hashes the rest up to the file's end. An error too when canceled() while it waits.
+	Error digest(const std::function<bool()> &canceled, std::string &out);
+
+private:
+	void run();
+
+	int fd_;
+	Sha256 hash_;
+	Error error_;                       // of the thread, read after it ended
+	Event whole_, stop_, ended_;        // the file is complete; give up; the thread is through
+	std::thread thread_;
+};
+
 
 // --- Download (service/download) ---
 inline std::string transfer_sentinel_path = "/run/nanokvm-transfer-in-progress";

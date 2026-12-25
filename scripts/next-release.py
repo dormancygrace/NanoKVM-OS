@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """The version of the next release, for the Release workflow's button.
 
-  main selects 5.x and v4 selects 4.x. Patch and minor advance within
-  the selected major. The first stable release uses the declared stable baseline for that major,
+  v4 selects 4.x and main everything after it. Patch and minor follow the newest
+  release of that line, and major, only from main, starts the next X.0.0.
+  The first stable release uses the declared stable baseline for its line,
   or X.0.0 when the baseline belongs to another line or is a prerelease.
   A release/X.Y branch can only patch that specific minor line.
 
@@ -21,7 +22,7 @@ import json
 import re
 import sys
 
-from release_assets import newer_public_os
+from release_assets import LEGACY_MAJOR, is_current, newer_public_os
 
 RELEASE = re.compile(r'v(\d+)\.(\d+)\.(\d+)')
 BETA = re.compile(r'v(\d+)\.(\d+)\.(\d+)-beta(?:\.([1-9][0-9]*))?')
@@ -36,9 +37,9 @@ def next_release(releases, kind, ref, channel='stable', baseline=''):
         result = next_release(stable, kind, ref, baseline=baseline)
         target = result['version']
         base = tuple(map(int, RELEASE.fullmatch(target).groups()))
-        if base[0] == 4:
+        if base[0] == LEGACY_MAJOR:
             raise ValueError('v4 publishes stable updates to the legacy channel only')
-        if any(int(m[1]) == base[0] and tuple(map(int, m.groups()[:3])) > base for r in releases
+        if any(is_current(r['tag_name']) and tuple(map(int, m.groups()[:3])) > base for r in releases
                if (m := BETA.fullmatch(r['tag_name']))):
             raise ValueError('a newer beta target already exists; use its release line')
         candidates = [r for r in releases if (m := BETA.fullmatch(r['tag_name']))
@@ -53,21 +54,27 @@ def next_release(releases, kind, ref, channel='stable', baseline=''):
     releases = stable
     versions = [tuple(map(int, m.groups())) for r in releases if (m := RELEASE.fullmatch(r['tag_name']))]
     if ref in ('main', 'v4'):
-        major = 5 if ref == 'main' else 4
-        line = [v for v in versions if v[0] == major]
+        current = ref == 'main'
+        if kind == 'major' and not current:
+            raise ValueError('v4 stays on 4.x; release a new major from main')
+        line = [v for v in versions if (v[0] > LEGACY_MAJOR if current else v[0] == LEGACY_MAJOR)]
         if line:
-            _, minor, patch = max(line)
-            version = (major, minor, patch + 1) if kind == 'patch' else (major, minor + 1, 0)
+            major, minor, patch = max(line)
+            version = {'patch': (major, minor, patch + 1), 'minor': (major, minor + 1, 0),
+                       'major': (major + 1, 0, 0)}[kind]
         else:
             initial = RELEASE.fullmatch(baseline)
-            version = (tuple(map(int, initial.groups())) if initial and int(initial[1]) == major
-                       else (major, 0, 0))
+            first = LEGACY_MAJOR + current
+            version = (tuple(map(int, initial.groups()))
+                       if initial and (is_current(baseline) if current else int(initial[1]) == LEGACY_MAJOR)
+                       else (first, 0, 0))
     elif m := BRANCH.fullmatch(ref):
         if kind != 'patch':
             raise ValueError('a release branch takes patch releases only')
         branch = tuple(map(int, m.groups()))
         line = [v for v in versions if v[:2] == branch]
-        newer = [v for v in versions if v[0] == branch[0] and v[:2] > branch]
+        # Devices after 4.x follow one feed across majors.
+        newer = [v for v in versions if v[:2] > branch and (v[0] == branch[0] or branch[0] > LEGACY_MAJOR)]
         if newer:
             raise ValueError(f'v{".".join(map(str, max(newer)))} is released already; devices follow the '
                              'newest line, so they would never receive a patch of an older one')
@@ -119,7 +126,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--baseline', default='', help='declared OS version from release.env')
     parser.add_argument('--channel', choices=('stable', 'beta'), default='stable')
-    parser.add_argument('--kind', choices=('patch', 'minor'), required=True)
+    parser.add_argument('--kind', choices=('patch', 'minor', 'major'), required=True)
     parser.add_argument('--ref', required=True)
     parser.add_argument('--pages', action='store_true', help='include package-only updates and reserved tags')
     parser.add_argument('--packages-only', action='store_true', help='require a deliverable OTA update')
@@ -130,8 +137,8 @@ def main():
             releases = with_pages(releases)
         values = next_release(releases, args.kind, args.ref, args.channel, args.baseline)
         if args.packages_only:
-            line = values['version'].split('.')[0] + '.'
-            head = newer_public_os([r for r in releases if r['tag_name'].startswith(line)],
+            current = is_current(values['version'])
+            head = newer_public_os([r for r in releases if is_current(r['tag_name']) == current],
                                    values['version'], include_beta=args.channel == 'beta')
             if head:
                 raise ValueError(f"{values['version']} cannot advance the {args.channel} feed past {head}; "

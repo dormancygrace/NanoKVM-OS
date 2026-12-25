@@ -251,6 +251,29 @@ class ChannelRepositoryTests(unittest.TestCase):
                 add('v5.4.0', alpine_branch='3.25', arch='ax630c')
                 catalog.render(site, published)
                 self.assertFalse((site / 'beta').exists())
+                # A later major reaches the devices of 5.x through the same feeds.
+                for arch in ('riscv64', 'ax630c'):
+                    add('v6.0.0-beta', alpine_branch='3.25', arch=arch)
+                catalog.render(site, published)
+                for arch in ('riscv64', 'ax630c'):
+                    for feed, head in (('stable', '5.4.0'), ('beta', '6.0.0_beta')):
+                        repo = site / feed / 'alpine/v3.25' / arch
+                        self.assertTrue((repo / f'nanokvm-release-{head}-r0.apk').exists(), (feed, arch))
+                previous = '5.4.0'
+                for tag in ('v6.0.0', 'v29.1.3'):
+                    for arch in ('riscv64', 'ax630c'):
+                        add(tag, alpine_branch='3.25', arch=arch)
+                    catalog.render(site, published)
+                    self.assertFalse((site / 'beta').exists())
+                    for arch in ('riscv64', 'ax630c'):
+                        repo = site / 'stable/alpine/v3.25' / arch
+                        self.assertEqual([p.name for p in repo.glob('nanokvm-release-*.apk')],
+                                         [f'nanokvm-release-{tag[1:]}-r0.apk'])
+                        self.assertNotIn(store.identity('os', 'v' + previous, arch), catalog.snapshots)
+                    previous = tag[1:]
+                for feed, head in {'': '4.3.2', 'legacy': '4.6.0', 'stable': '5.1.0'}.items():
+                    repo = site / feed / 'alpine/v3.24/riscv64'
+                    self.assertEqual(json.loads((repo / 'packages.json').read_text())['release'], head)
 
 
 if __name__ == '__main__': unittest.main()

@@ -1,19 +1,19 @@
 name: Release
 
 # Releases NanoKVM OS. Run it by hand ("Run workflow"): a patch release
-# (v3.4.1) or a minor one (v3.5.0) from v4 (4.x) or main (5.x), or a patch release from a
-# release/X.Y branch. The version follows the newest release
-# (scripts/next-release.py). A pushed vX.Y.Z tag also releases, with the
-# versions of firmware/alpine/release.env.
+# (v5.4.1) or a minor one (v5.5.0) from v4 (4.x) or main (everything after it),
+# a major one (v6.0.0) from main, or a patch release from a release/X.Y branch.
+# The version follows the newest release (scripts/next-release.py). A pushed
+# vX.Y.Z tag also releases, with the versions of firmware/alpine/release.env.
 #
 # The build jobs have no secrets. The sign job runs in the protected `release`
 # environment, so the signing keys are used only after a maintainer approves
 # the run. It signs the packages that changed and both indexes, then
 # stages them as temporary Actions artifacts for Pages. Public OS releases
 # contain the offline update and checksums. SD image releases also include
-# the stock Sipeed migration package. A 5.x release has the packages of the
+# the stock Sipeed migration package. A release after 4.x has the packages of the
 # NanoKVM Pro too, with the same version and in a directory of their own.
-# A patch release is published at once, which publishes its packages (apk-repository.yml); a minor release and a pushed tag
+# A patch release is published at once, which publishes its packages (apk-repository.yml); a minor or major release and a pushed tag
 # stay drafts for their notes.
 #
 # release-images.yml builds. A dry run signs with local test keys and keeps the assets as an artifact; nothing is
@@ -27,9 +27,9 @@ on:
         options: [stable, beta]
         default: stable
       kind:
-        description: 'patch: fixes (v3.4.1); minor: a new feature release (v3.5.0)'
+        description: 'patch: fixes (v5.4.1); minor: a new feature release (v5.5.0); major: the next major version (v6.0.0), only from main'
         type: choice
-        options: [patch, minor]
+        options: [patch, minor, major]
         default: patch
       image:
         description: 'Publish a new SD image (first-boot, layout or install changes)'
@@ -40,7 +40,7 @@ on:
         type: boolean
         default: false
       pro_installer:
-        description: 'Include the NanoKVM Pro slot B installer and stock migration package (5.x)'
+        description: 'Include the NanoKVM Pro slot B installer and stock migration package (after 4.x)'
         type: boolean
         default: false
       packages_only:

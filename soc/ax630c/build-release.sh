@@ -7,7 +7,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../.." && pwd)
 out=$(realpath -m "${1:?provide a new Pro build directory}")
 [[ $out != / && $out/ != "$repo/"* && $repo/ != "$out/"* ]] || exit 2
-[[ ${NANOKVM_VERSION:?missing release tag} =~ ^v5\.[0-9]+\.[0-9]+(-beta(\.[1-9][0-9]*)?)?$ ]] || exit 2
+[[ ${NANOKVM_VERSION:?missing release tag} =~ ^v([5-9]|[1-9][0-9]+)\.[0-9]+\.[0-9]+(-beta(\.[1-9][0-9]*)?)?$ ]] || exit 2
 
 (cd "$repo" && python3 scripts/components.py soc/ax630c/components.toml build --for image "$out")
 python3 "$repo/server-cpp/libkvm.py" check "$repo/parts/capture/kvm_vision.h" \

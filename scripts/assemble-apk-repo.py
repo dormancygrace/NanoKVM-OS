@@ -21,7 +21,7 @@ The result, below OUTPUT:
   alpine/vX.Y/riscv64/   *.apk, APKINDEX.tar.gz (v2 index), Packages.adb (v3),
                          packages.json (the version and content of each package),
                          addons.json (the pins of the BASE add-on packages)
-  legacy/, stable/       the active 4.x and 5.x repositories
+  legacy/, stable/       the active repositories of 4.x and of every later major
   addons/riscv64/        the add-on APKs and addons.json (their pins); devices
                          read it from /etc/apk/repositories.d/nanokvm-addons.list
   keys/                  the public release keys (firmware/alpine/keys)

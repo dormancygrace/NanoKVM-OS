@@ -71,7 +71,52 @@ static void test_gcm(void)
 	puts("");
 }
 
+// The shared secret of SECRET and PEER, and the public key of SECRET.
+static void x25519(const unsigned char secret[32], const unsigned char peer[32], unsigned char shared[32],
+		   unsigned char public[32])
+{
+	size_t n = 32, m = 32;
+	EVP_PKEY *ours = EVP_PKEY_new_raw_private_key(EVP_PKEY_X25519, NULL, secret, 32);
+	EVP_PKEY *theirs = EVP_PKEY_new_raw_public_key(EVP_PKEY_X25519, NULL, peer, 32);
+	EVP_PKEY_CTX *c = EVP_PKEY_CTX_new(ours, NULL);
+	ok(EVP_PKEY_get_raw_public_key(ours, public, &n), "x25519 public key");
+	ok(EVP_PKEY_derive_init(c), "x25519");
+	ok(EVP_PKEY_derive_set_peer(c, theirs), "x25519 peer");
+	ok(EVP_PKEY_derive(c, shared, &m), "x25519 shared secret");
+	EVP_PKEY_CTX_free(c);
+	EVP_PKEY_free(theirs);
+	EVP_PKEY_free(ours);
+}
+
+static void test_x25519(void)
+{
+	unsigned char secret[32], peer[32], want[32], shared[32], public[32], again[32];
+	const unsigned char base[32] = { 9 };
+	// RFC 7748, section 6.1: Alice's secret, Bob's public key.
+	unhex("77076d0a7318a57d3c16c17251b26645df4c2f87ebc0992ab177fba51db92c2a", secret, 32);
+	unhex("de9edb7d7b7dc1b4d35b61c2ece435373f8343c85b78674dadfc7e146f882b4f", peer, 32);
+	x25519(secret, peer, shared, public);
+	unhex("4a5d9d5ba4ce2de1728e3bf480350f25e07e21c947d19e3376f09b3c1e161742", want, 32);
+	ok(!memcmp(shared, want, 32), "x25519 vector");
+	unhex("8520f0098930a754748b7ddcb43ef75a0dbf3a0d26381af4eba4a98eaa9b4e6a", want, 32);
+	ok(!memcmp(public, want, 32), "x25519 public key vector");
+
+	// Section 5.2: 1000 iterations, with the public key of each secret as well.
+	memcpy(secret, base, 32);
+	memcpy(peer, base, 32);
+	for (int i = 0; i < 1000; ++i) {
+		x25519(secret, peer, shared, public);
+		x25519(secret, base, again, public);
+		ok(!memcmp(again, public, 32), "x25519 public key");
+		memcpy(peer, secret, 32);
+		memcpy(secret, shared, 32);
+	}
+	unhex("684cf59ba83309552800ef566f2f4d3c1c3887c49360e3875f2eb94d99532c51", want, 32);
+	ok(!memcmp(secret, want, 32), "x25519 iterated vector");
+}
+
 int main(void)
 {
+	test_x25519();
 	test_gcm();
 }

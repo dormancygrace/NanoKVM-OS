@@ -1,0 +1,72 @@
+X25519 with the assembly of s2n-bignum (build-openssl.sh copies it to
+crypto/ec) in place of C: curve25519_x25519_byte for the shared secret and
+curve25519_x25519base_byte for the public key. Both are formally verified and
+take the same time for every key, and need only Armv8.0 with NEON.
+
+diff --git a/crypto/ec/build.info b/crypto/ec/build.info
+index dbe6957..9a79f2d 100644
+--- a/crypto/ec/build.info
++++ b/crypto/ec/build.info
+@@ -38,6 +38,10 @@ IF[{- !$disabled{asm} -}]
+     ENDIF
+     $ECDEF_aarch64=$ECDEF_aarch64 ECP_SM2P256_ASM
+   ENDIF
++  IF[{- !$disabled{'ecx'} -}]
++    $ECASM_aarch64=$ECASM_aarch64 curve25519_x25519_byte.S curve25519_x25519base_byte.S
++    $ECDEF_aarch64=$ECDEF_aarch64 X25519_S2N_BIGNUM_ASM
++  ENDIF
+ 
+   $ECASM_parisc11=
+   $ECASM_parisc20_64=
+diff --git a/crypto/ec/curve25519.c b/crypto/ec/curve25519.c
+index c688676..5723969 100644
+--- a/crypto/ec/curve25519.c
++++ b/crypto/ec/curve25519.c
+@@ -260,7 +260,21 @@ static void x25519_scalar_mulx(uint8_t out[32], const uint8_t scalar[32],
+ }
+ #endif
+ 
+-#if defined(X25519_ASM)                                          \
++#if defined(X25519_S2N_BIGNUM_ASM)
++/*
++ * s2n-bignum's constant-time functions. They clamp the scalar and ignore the
++ * top bit of |point|, see RFC 7748, section 5.
++ */
++void curve25519_x25519_byte(uint8_t res[32], const uint8_t scalar[32],
++    const uint8_t point[32]);
++void curve25519_x25519base_byte(uint8_t res[32], const uint8_t scalar[32]);
++
++static void x25519_scalar_mult(uint8_t out[32], const uint8_t scalar[32],
++    const uint8_t point[32])
++{
++    curve25519_x25519_byte(out, scalar, point);
++}
++#elif defined(X25519_ASM)                                        \
+     || (defined(INT128_MAX)                                      \
+         && !defined(__sparc__)                                   \
+         && (!defined(__SIZEOF_LONG__) || (__SIZEOF_LONG__ == 8)) \
+@@ -4413,7 +4427,7 @@ static void ge_scalarmult_base(ge_p3 *h, const uint8_t *a)
+     OPENSSL_cleanse(e, sizeof(e));
+ }
+ 
+-#if !defined(BASE_2_51_IMPLEMENTED)
++#if !defined(BASE_2_51_IMPLEMENTED) && !defined(X25519_S2N_BIGNUM_ASM)
+ /*
+  * Replace (f,g) with (g,f) if b == 1;
+  * replace (f,g) with (f,g) if b == 0.
+@@ -5853,6 +5867,9 @@ int ossl_x25519(uint8_t out_shared_key[32], const uint8_t private_key[32],
+ void ossl_x25519_public_from_private(uint8_t out_public_value[32],
+     const uint8_t private_key[32])
+ {
++#if defined(X25519_S2N_BIGNUM_ASM)
++    curve25519_x25519base_byte(out_public_value, private_key);
++#else
+     uint8_t e[32];
+     ge_p3 A;
+     fe zplusy, zminusy, zminusy_inv;
+@@ -5876,4 +5893,5 @@ void ossl_x25519_public_from_private(uint8_t out_public_value[32],
+     fe_tobytes(out_public_value, zplusy);
+ 
+     OPENSSL_cleanse(e, sizeof(e));
++#endif
+ }

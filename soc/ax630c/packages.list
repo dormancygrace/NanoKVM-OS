@@ -44,6 +44,7 @@ base  file  /usr/libexec/nanokvm/slots.sh                 0644  soc/ax630c/bring
 base  file  /usr/libexec/nanokvm/hwcrypto                 0755  soc/ax630c/rootfs/hwcrypto
 base  file  /usr/libexec/nanokvm/usb-role                 0755  soc/ax630c/rootfs/usb-role
 base  file  /usr/sbin/nkos-slots                          0755  soc/ax630c/rootfs/nkos-slots
+base  file  /usr/sbin/nkos-boot-from                      0755  @tools/nkos-boot-from
 base  file  /usr/sbin/nkos-boot-ok                        0755  @tools/nkos-boot-ok
 base  file  /usr/sbin/nkos-optee                          0755  @tools/nkos-optee
 base  file  /usr/sbin/nkos-shutdown                       0755  @tools/nkos-shutdown

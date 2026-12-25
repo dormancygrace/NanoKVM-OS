@@ -24,7 +24,7 @@ def check(member):
     if not parts or member.name.startswith('/') or '..' in parts:
         raise ValueError(f'Unsafe member name: {member.name!r}')
     name = '/'.join(parts)
-    if name in ('release/pro-installer.tar', 'release/pro-migration.tar.gz') and member.isreg():
+    if name in ('release/pro-installer.tar', 'release/pro-migration.tar.gz', 'release/pro-sd.img.xz') and member.isreg():
         return
     trees = TREES
     if name.startswith(PRO):

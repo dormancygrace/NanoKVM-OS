@@ -83,9 +83,9 @@ def pro_installer_name(tag):
 
 
 def pro_names(tag):
-    """The slot B installer and the stock migration package of a 5.x release.
+    """Names of the slot B installer, stock migration package and SD card image for the Pro.
     The stock updater of the Pro reads the version from the package itself."""
-    return pro_installer_name(tag), f'nanokvm_pro_{tag[1:]}.tar.gz'
+    return pro_installer_name(tag), f'nanokvm_pro_{tag[1:]}.tar.gz', f'SD-NanoKVM-Pro-{tag}.img.xz'
 
 
 def digest(path):
@@ -144,8 +144,9 @@ if __name__ == '__main__':
     parser.add_argument('version')
     parser.add_argument('--pro-installer', type=Path)
     parser.add_argument('--pro-migration', type=Path)
+    parser.add_argument('--pro-sd', type=Path)
     args = parser.parse_args()
-    for index, source in enumerate((args.pro_installer, args.pro_migration)):
+    for index, source in enumerate((args.pro_installer, args.pro_migration, args.pro_sd)):
         if source is None:
             continue
         if source.is_symlink() or not source.is_file() or not source.stat().st_size:

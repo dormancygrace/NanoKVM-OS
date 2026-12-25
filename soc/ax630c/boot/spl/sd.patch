@@ -1,0 +1,129 @@
+The first-stage loader for a card. The boot ROM starts it from the file
+boot.bin when the User button is held at power-on (../../sd-card.md).
+
+The SDK has such a loader too: it reads U-Boot, TF-A and the others as files
+of the FAT file system, from one set. This one reads the partitions of the
+eMMC layout from the card, so the slots and their updates work there as well.
+
+sd_init() returned an uninitialized value once the card was running.
+
+diff --git a/core/boot/boot.c b/core/boot/boot.c
+index 10bcee4..ea4c468 100644
+--- a/core/boot/boot.c
++++ b/core/boot/boot.c
+@@ -26,7 +26,6 @@ static FATFS fs;
+ static FIL fil;
+ static u8 fatfs_mounted = 0;
+ #endif
+-static char *boot_image_file;
+ 
+ #if defined(AX620E_EMMC)
+ static u8 emmc_part_boot = 0; /* defalut from UDA */
+@@ -127,16 +126,6 @@ static void update_cmdline(char * bootargs)
+ }
+ #endif
+ 
+-static char *sd_img_name[] = {
+-	[DDRINIT] = "0:ddrinit.img",
+-	[ATF] = "0:atf.img",
+-	[UBOOT] = "0:uboot.bin",
+-	[OPTEE] = "0:optee.img",
+-	[DTB] = "0:dtb.img",
+-	[KERNEL] = "0:kernel.img",
+-	[RISCV] = "0:rtthread.bin"
+-};
+-
+ u32 calc_word_chksum(int *data, int size)
+ {
+ 	int count = size / 4;
+@@ -202,6 +191,12 @@ static int flash_init(u32 flash_type, u32 clk, u32 bus_width)
+ 		}
+ 		break;
+ #endif
++	case FLASH_SD:
++		/* The partitions lie on the card as on the eMMC. */
++		ret = sd_init(clk, bus_width);
++		if (ret < 0)
++			return ret;
++		break;
+ #if defined(AX620E_NOR)
+ 	case FLASH_NOR:
+ 		if (0 == curr_cs)
+@@ -262,6 +257,11 @@ int flash_read(u32 flash_type, char *buf, u32 flash_addr, int size)
+ 			return ret;
+ 		break;
+ #endif
++	case FLASH_SD:
++		ret = sd_read(buf, flash_addr, size);
++		if (ret < 0)
++			return ret;
++		break;
+ #if defined(AX620E_NOR)
+ 	case FLASH_NOR:
+ 		ret = spinor_read(flash_addr, size, (u8 *)buf);
+@@ -859,20 +859,12 @@ retry_read_bk:
+ 
+ static void get_image_info(u32 flash_type, int boot_index, boot_img_e img_type, boot_image_info_t *image_info, u32 flash_ops, u32 flash_bk_ops)
+ {
+-	if(flash_type == FLASH_SD) {
+-		boot_image_file = sd_img_name[img_type];
+-		image_info->boot_header_flash_addr = 0;
+-		image_info->boot_header_flash_bk_addr = 0;
+-		image_info->boot_flash_addr = sizeof(struct img_header);
+-		image_info->boot_flash_bk_addr = sizeof(struct img_header);
+-	} else {
+-		image_info->img_type = img_type;
+-		image_info->boot_index = boot_index;
+-		image_info->boot_header_flash_addr = flash_ops;
+-		image_info->boot_header_flash_bk_addr = flash_bk_ops;
+-		image_info->boot_flash_addr = flash_ops + sizeof(struct img_header);
+-		image_info->boot_flash_bk_addr = flash_bk_ops + sizeof(struct img_header);
+-	}
++	image_info->img_type = img_type;
++	image_info->boot_index = boot_index;
++	image_info->boot_header_flash_addr = flash_ops;
++	image_info->boot_header_flash_bk_addr = flash_bk_ops;
++	image_info->boot_flash_addr = flash_ops + sizeof(struct img_header);
++	image_info->boot_flash_bk_addr = flash_bk_ops + sizeof(struct img_header);
+ }
+ 
+ int boot_process(u32 flash_type, int boot_index, boot_img_e img_type, u32 flash_ops, u32 flash_bk_ops, long ram_ops)
+diff --git a/driver/mmc/mmc.c b/driver/mmc/mmc.c
+index c664663..4430162 100644
+--- a/driver/mmc/mmc.c
++++ b/driver/mmc/mmc.c
+@@ -1087,7 +1087,7 @@ extern void sd_pins_config(void);
+ 
+ int sd_init(u32 clk, u32 bus_width)
+ {
+-	int ret, i;
++	int ret = 0, i;
+ 	int clk_cnt = sizeof(freqs) / sizeof(freqs[0]);
+ 	void *sdhci_host = (void *)(SD_MST1_BASE + SRS_BASE_OFFSET);
+ 
+diff --git a/spl/spl_main.c b/spl/spl_main.c
+index 6a6f202..0d24553 100644
+--- a/spl/spl_main.c
++++ b/spl/spl_main.c
+@@ -1,3 +1,5 @@
++/* As the SDK does for a card: train the DDR here. The ddrinit partition holds no results. */
++#define AX620E_SUPPORT_SD
+ #include "cmn.h"
+ #include "chip_reg.h"
+ #include "timer.h"
+@@ -135,12 +137,9 @@ static void setup_boot_mode(u32 flash_type)
+ 	ax_memset((void *)boot_mode, 0, sizeof(boot_mode_info_t));
+ 	boot_mode->magic = BOOT_MODE_ENV_MAGIC;
+ 	boot_mode->mode = BOOT_MODE_NORMALBOOT;
+-	boot_mode->is_sd_boot = false;
+-
+-	if (DL_CHAN_SD == readl(COMM_SYS_DUMMY_SW5)) {
+-		boot_mode->is_sd_boot = true;
+-		info("The system boot from SD\r\n");
+-	}
++	/* The boot ROM starts this build only from a card. */
++	boot_mode->is_sd_boot = true;
++	info("The system boot from SD\r\n");
+ 	switch (flash_type) {
+ 	case FLASH_EMMC:
+ 		boot_mode->storage_sel = STORAGE_TYPE_EMMC;

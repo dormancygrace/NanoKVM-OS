@@ -100,7 +100,8 @@ runs:
         fi
         args=()
         if [ "$PRO_INSTALLER" = true ]; then
-          args+=(--pro-installer "$OUT/release/pro-installer.tar" --pro-migration "$OUT/release/pro-migration.tar.gz")
+          args+=(--pro-installer "$OUT/release/pro-installer.tar" --pro-migration "$OUT/release/pro-migration.tar.gz"
+            --pro-sd "$OUT/release/pro-sd.img.xz")
         fi
         python3 scripts/release_assets.py "$a" "$NANOKVM_VERSION" "${args[@]}"
         ls -la "$a/public" "$a/packages"

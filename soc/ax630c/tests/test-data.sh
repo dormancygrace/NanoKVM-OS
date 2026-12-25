@@ -1,6 +1,7 @@
 #!/bin/sh
 # When nkos-data may format the data partition: mount_partition() with a file
-# for the partition and stand-ins for mkfs, mount and sync.
+# for the partition and stand-ins for mkfs, mount and sync. And where split()
+# puts it.
 set -eu
 here=$(cd "$(dirname "$0")/.." && pwd)
 t=$(mktemp -d)
@@ -67,4 +68,22 @@ again 'and the next boot, of a volume nobody could write to'
 expect mounted "$(printf 'mkfs with formatting\nmkfs with formatting')" "$new" ready
 echo "$new, a file" > "$NKOS/p18"
 again 'and the one after it'; expect mounted "$(printf 'mkfs with formatting\nmkfs with formatting')" "$new, a file" ready
+
+# SECTORS MIB END: a disk of that size, what the image says ("-" is nothing) and where the data partition starts
+split_at() {
+    setup new "$blank"
+    [ "$2" = - ] || echo "$2" > "$NKOS/system-mib"
+    # shellcheck disable=SC1091,SC2034
+    got=$(. "$here/rootfs/etc/init.d/nkos-data"
+        nkos=$NKOS data=$NKOS/p18
+        cat() { case $1 in */start) echo 568832 ;; */size) echo "$sectors" ;; *) command cat "$@" ;; esac; }
+        resizepart() { echo "$3"; }
+        addpart() { echo "$3 $4"; }
+        sectors=$1 && split | tr '\n' ' ')
+    [ "$got" = "$(($3 - 568832)) $3 $(($1 - $3)) " ] || { echo "split $1 $2: $got" >&2; exit 1; }
+}
+split_at 30535680 - 4759552  # 16 GB eMMC
+split_at 61071360 - 8953856  # 32 GB eMMC
+split_at 1855469 576 1744896 # 1 GB card
+split_at 61071360 576 1744896
 echo 'data partition: ok'

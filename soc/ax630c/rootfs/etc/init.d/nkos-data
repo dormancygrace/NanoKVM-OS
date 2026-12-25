@@ -3,7 +3,8 @@
 # /data, where the server keeps disk images, the user disk and files.
 #
 # Without a stock system the last partition is split here, on the running
-# device: the system keeps 2 GiB on a 16 GB eMMC and 4 GiB on a larger one, and
+# device: the system keeps 2 GiB on a 16 GB eMMC and 4 GiB on a larger one, or
+# what the image of an SD card says (tools/carrier.sh), and
 # /data is an exFAT partition over the rest, as on the SG2002. The table on the
 # kernel's command line stays the stock one, so one image fits every eMMC and
 # the split is made again on every boot.
@@ -48,10 +49,13 @@ has_options() {
 
 # Units of 512 bytes. The data partition starts at a multiple of 4 MiB.
 split() {
-    local start total end gib=4
+    local start total end mib
     start=$(cat /sys/class/block/mmcblk0p17/start) && total=$(cat /sys/class/block/mmcblk0/size) || return 1
-    [ "$total" -ge $((24 << 21)) ] || gib=2
-    end=$(((start + (gib << 21)) >> 13 << 13))
+    if [ -e "$nkos/system-mib" ]; then mib=$(cat "$nkos/system-mib") || return 1
+    elif [ "$total" -ge $((24 << 21)) ]; then mib=4096
+    else mib=2048
+    fi
+    end=$(((start + (mib << 11)) >> 13 << 13))
     image=$(((end - start - (1 << 20)) * 512))
     [ ! -b "$data" ] || return 0
     resizepart /dev/mmcblk0 17 $((end - start)) && addpart /dev/mmcblk0 18 "$end" $((total - end))

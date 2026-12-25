@@ -31,8 +31,8 @@ from Sipeed's SDK, and a full eMMC image replaces the stock system.
 | `build-musl.sh`, `build-npu.sh`, `build-display.sh`, `models/build.sh` | Build the components of the packages that only the Pro has |
 | `build-boot.sh` | Builds the first-stage loader, its DDR-init partition and TF-A |
 | `build-fdl.sh` | Builds the two download agents of the boot ROM's USB download mode |
-| `build-image.sh` | Assembles the full eMMC image and, with the agents, the AXDL bundle |
-| `build-release.sh` | Builds the boot chain, kernel, server, packages, root filesystem, slot B installer and stock migration package for the [Release workflow](../../docs/RELEASE-NAMING.md) |
+| `build-image.sh` | Assembles the full eMMC image and, with the agents, the AXDL bundle, or the image of an [SD card](sd-card.md) |
+| `build-release.sh` | Builds the boot chain, kernel, server, packages, root filesystem, slot B installer, stock migration package and SD card image for the [Release workflow](../../docs/RELEASE-NAMING.md) |
 | `build-slot-b.sh` | Builds the [first-install package](slot-b.md) for the factory system in A |
 | `build-migration.sh` | Builds the [package that replaces the factory system](migration.md) |
 
@@ -978,7 +978,9 @@ to the end. `nkos-data` splits it in the running kernel on every boot, so one
 image fits every eMMC. The first boot also formats partition 18 and grows the
 file system of partition 17. The root file system in it has 1.5 GiB on every
 eMMC, because F2FS cannot grow while it is mounted. An ext4 root of a version
-up to 5.4 has the size of partition 17 less 512 MiB.
+up to 5.4 has the size of partition 17 less 512 MiB. The image of an [SD card](sd-card.md)
+fits one of 1 GB: partition 17 has 574 MiB there, as `/nkos/system-mib` says,
+and the root 480 MiB, on a larger card too.
 
 `/nkos/data-state` on partition 17 decides about the format. A new image says
 `new` there: the first boot formats partition 18, unless it has an exFAT volume
@@ -1257,6 +1259,7 @@ soc/ax630c/build-modules.sh OUT
 soc/ax630c/build-fit.sh OUT BOOT/sdk/tools/imgsign/private.pem
 soc/ax630c/build-fdl.sh -o FDL
 soc/ax630c/build-image.sh -o IMAGE -b BOOT -u OUT/uboot -k OUT/fit -r ROOTFS -f FDL
+soc/ax630c/build-image.sh -o CARD -b BOOT -u OUT/uboot -k OUT/fit -r ROOTFS -c
 ```
 
 `build-boot.sh` fetches its inputs into `BOOT/downloads` and checks each
@@ -1264,7 +1267,8 @@ path of the SDK by its Git object id; the SDK's key is then at
 `BOOT/sdk/tools/imgsign/private.pem`. `build-image.sh` takes the outputs of
 the other scripts and
 writes `nanokvm-pro-emmc.img.xz`. `build-fdl.sh` and `-f FDL` are optional:
-with them it also writes `nanokvm-pro.axp`. `build-fdl.sh` fetches the SDK's
+with them it also writes `nanokvm-pro.axp`. `-c` writes `nanokvm-pro-sd.img.xz` instead and needs `dosfstools`,
+`f2fs-tools` and `mtools`. `build-fdl.sh` fetches the SDK's
 U-Boot tree (about 150 MB) and needs `bison` and `flex` besides
 `binutils-aarch64-linux-gnu`.
 

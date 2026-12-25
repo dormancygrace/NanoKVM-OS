@@ -11,7 +11,7 @@ rm -rf "$src"
 mkdir "$src"
 tar -xzf "$(archive openssl)" --strip-components=1 -C "$src"
 cd "$src"
-patch -p1 -F0 <"$here/openssl-musl.patch"
+for patch in openssl-musl openssl-ghash-neon; do patch -p1 -F0 <"$here/$patch.patch"; done
 export PATH="$out/sdk:$PATH" CC=bb-clang CXX=cxx AR=llvm-ar RANLIB=llvm-ranlib
 export NM=llvm-nm STRIP=llvm-strip OBJCOPY=llvm-objcopy
 export CFLAGS="-O3 -fstack-protector-strong -fstack-clash-protection -Wformat -Werror=format-security -D_FORTIFY_SOURCE=2 -ffunction-sections -fdata-sections -Wa,--noexecstack"
@@ -36,3 +36,11 @@ for lib in libcrypto.so.3 libssl.so.3; do
 done
 llvm-strip --strip-unneeded apps/openssl lib{crypto,ssl}.so.3 engines/*.so providers/legacy.so
 test -x apps/openssl
+
+# Published vectors, and the same results from C (0), from NEON as on this chip (1) and with PMULL (0x21).
+"$out/sdk/cc" -O2 -Iinclude "$here/test-openssl.c" -L. -lcrypto -o test-openssl
+for armcap in 0 1 0x21; do
+    OPENSSL_armcap=$armcap qemu-aarch64 -cpu cortex-a57 -L "$out/sysroot" -E LD_LIBRARY_PATH="$src" ./test-openssl
+done > test-openssl.txt
+test "$(sort -u test-openssl.txt | wc -l)" = 1
+test "$(wc -l < test-openssl.txt)" = 3

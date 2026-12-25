@@ -468,6 +468,13 @@ and libssl with the Alpine libraries. I keep Alpine's TLS configuration
 and install the shared libraries, engines and legacy provider in the
 `nanokvm-openssl3` package. The separate FIPS package is absent.
 
+The cores have no PMULL, and OpenSSL has a NEON version of GHASH, the
+authentication of AES-GCM, only for 32-bit Arm. `openssl-ghash-neon.patch`
+adds BoringSSL's for AArch64: 1216 bytes take 10.8 instead of 16.5 us, and
+the time no longer depends on the data, as that of the C table does.
+`test-openssl.c` checks the built library against published vectors under
+QEMU, with the C, NEON and PMULL implementations.
+
 I build the pinned zlib-ng in compatibility mode for the server and the
 IPP helpers. Both cores support the NEON and CRC32 paths. The build omits
 DotProd and PMULL/EOR3 and checks the exported functions against Alpine

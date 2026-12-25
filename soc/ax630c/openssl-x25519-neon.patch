@@ -2,8 +2,8 @@ X25519 with the assembly of s2n-bignum (build-openssl.sh copies it to
 crypto/ec) in place of C: curve25519_x25519_byte for the shared secret and
 curve25519_x25519base_byte for the public key. Both are formally verified and
 take the same time for every key, and need only Armv8.0 with NEON.
-Unlike the C code, they leave their working copy of the private key on the
-stack, as in AWS-LC. Ed25519 stays in C.
+At this pin both functions reuse the scalar's stack space during inversion.
+They do not explicitly cleanse all scratch space. Ed25519 stays in C.
 
 diff --git a/crypto/ec/build.info b/crypto/ec/build.info
 index dbe6957..9a79f2d 100644

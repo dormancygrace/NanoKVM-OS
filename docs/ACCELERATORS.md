@@ -213,7 +213,7 @@ User-space programs use the misc device `/dev/nanokvm-hwcrypto` (mode 0600) with
 | `HWCRYPTO_RUN` | one AES (ECB, CBC, CTR) or SHA-1/SHA-256 request; hashes take whole 64-byte blocks and the caller pads |
 | `HWCRYPTO_GCM` | AES-CTR on the engine with GHASH on the CPU; the caller keeps associated data, partial blocks, lengths and the tag |
 | `HWCRYPTO_GCM_BATCH` | seal up to 16 whole messages with one key in one call |
-| `HWCRYPTO_CTR_SHA1` | up to 64 messages: AES-128-CTR over a range, then SHA-1 over the message, in one engine start |
+| `HWCRYPTO_CTR_SHA1` | up to 64 messages: AES-128-CTR over a range, then SHA-1 over the message, in one request |
 
 **`HWCRYPTO_GCM`.** The caller passes the key, the hash key H, the GHASH accumulator and the counter block; length is a nonzero multiple of 16. Below 8 KiB the driver works in 4 KiB chunks on a kernel copy. If a chunk after the first fails, the call succeeds with the completed prefix in `length` (except in the in-place case above). The driver keeps the GHASH tables of the last two hash keys, so a TLS connection (one key per direction) builds them once. OpenSSL uses it for AES-GCM updates from 4 KiB (16 KiB records: 46 to 64 MB/s).
 
@@ -281,10 +281,10 @@ The AX630C's crypto engine: AES (ECB, CBC, CTR, GCM; 128-, 192- and 256-bit keys
 | SHA-256, 512 bytes | 6.6 | 7.6 | 13.5 | 12.5 |
 | SHA-256, 1 KiB | 13.1 | 9.4 | 15.3 | 12.7 |
 | SHA-256, 16 KiB | 204.8 | 65.7 | 72.2 | 19.8 |
-| 16 video packets of 1216 bytes, one call | 794.7 | 315.4 | 315.5 | 126.8 |
+| 16 video packets of 1216 bytes, one call | 603.2 | 295.0 | 295.0 | 129.1 |
 | 16 DTLS records of 1200 bytes, one call | 650.6 | 219.4 | 225.6 | 89.1 |
 
-So AES pays from 512 bytes, SHA-256 from 1 KiB and SHA-1 from 4 KiB. One WebRTC packet pays from 640 bytes (20.7 µs against 20.9 on the CPU), 16 packets in one call from 160 bytes each and DTLS records at any size: one of 96 bytes takes 8.6 µs against 8.7. The server gives the engine the packets it sends at once when they are 640 bytes or more in all (`crypto.srtp_bytes` in `soc/ax630c/server/chip.hpp`), so a lone audio packet stays on the CPU.
+So AES pays from 512 bytes, SHA-256 from 1 KiB and SHA-1 from 4 KiB. One WebRTC packet pays from 640 bytes, 16 packets in one call from 160 bytes each and DTLS records at any size: one of 96 bytes takes 8.6 µs against 8.7. The server gives the engine the packets it sends at once when they are 640 bytes or more in all (`crypto.srtp_bytes` in `soc/ax630c/server/chip.hpp`), so a lone audio packet stays on the CPU.
 
 With H.264 encoding of 2560 × 1440 at 60 fps beside it a request takes 3 to 7 % longer, and the video loses no picture.
 

@@ -1,6 +1,7 @@
 #include "video/srtp_frame.hpp"
 
 #include "common/log.hpp"
+#include "device/soc.hpp"
 
 #include <openssl/aes.h>
 #include <openssl/evp.h>
@@ -32,7 +33,7 @@ namespace nkos::video::srtp_frame {
 
 namespace {
 
-// The driver's ABI (soc/sg2002/modules/hwcrypto/hwcrypto.h).
+// The driver's ABI (platform/hwcrypto.h).
 constexpr unsigned abi = 1;
 constexpr std::size_t engine_max = 4096;
 constexpr std::size_t chain_max = 64;
@@ -140,7 +141,9 @@ public:
 			// The engine takes whole 16-byte blocks of payloads at a 4-byte aligned offset, at most engine_max
 			// bytes with the hash padding, chain_max packets a request; the others are done in software.
 			while (done < count) {
-				std::size_t first = done, n = 0;
+				std::size_t first = done, n = 0, bytes = 0;
+				for (std::size_t i = done; i < count && i < done + chain_max; i++) bytes += items[i].size;
+				if (bytes < soc::chip.crypto.srtp_bytes) break;
 				ChainPacket chain[chain_max];
 				while (done + n < count && n < chain_max) {
 					Item &it = items[done + n];

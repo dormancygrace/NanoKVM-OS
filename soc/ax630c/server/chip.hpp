@@ -72,6 +72,8 @@ inline constexpr Chip chip{
 		.unidentified_board = "pro-desk",
 		.boot_reason = boot_reason,
 	},
+	// A lone audio packet is sooner done on the CPU (docs/ACCELERATORS.md, EIP-130).
+	.crypto = {.srtp_bytes = 640},
 };
 
 } // namespace nkos::soc

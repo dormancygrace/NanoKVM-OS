@@ -60,6 +60,7 @@ needs = ["compiler"]
 files = [
     "soc/ax630c/build-kernel.sh", "soc/ax630c/kernel-make.sh", "soc/ax630c/functions.sh", "soc/ax630c/npu-source.sh",
     "soc/ax630c/kernel", "soc/ax630c/rootfs/ax630c-transform.h", "platform/kernel/*.patch",
+    "platform/hwcrypto.h",
 ]
 pins = ["linux", "axera-npu"]
 keep = [

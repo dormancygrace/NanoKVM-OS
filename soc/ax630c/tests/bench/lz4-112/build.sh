@@ -15,7 +15,7 @@ for C in sg2002 pro; do
     one ${n}_loop0 v.c "-Iv$v -DLZ4_MEMORY_USAGE=12 -DLZ4_FAST_DEC_LOOP=0 $G"; D="$D D(${n}_loop0)"
     if [ $C = pro ]; then one ${n}_neon v.c "-Iv$v -DLZ4_MEMORY_USAGE=12"; M="$M C(${n}_neon)"; D="$D D(${n}_neon)"; one ${n}_neon0 v.c "-Iv$v -DLZ4_MEMORY_USAGE=12 -DLZ4_FAST_DEC_LOOP=0";  D="$D D(${n}_neon0)"; fi
   done
-  one ours u.c "-DOURS -Iub/lib -I/tmp/lzb/inc $G"; one ustock u.c "-I/tmp/lzb -I/tmp/lzb/inc $G"; one linux u.c "-Iub7/lib -I/tmp/lzb/inc $G"; D="$D D(ours) D(ustock) D(linux)"
+  one ours u.c "-DOURS -Iub/lib -I/tmp/lzb/inc $G"; one ustock u.c "-I/tmp/lzb -I/tmp/lzb/inc $G"; one kern u.c "-Iub7/lib -I/tmp/lzb/inc $G"; D="$D D(ours) D(ustock) D(kern)"
   $CL $F $G -O2 -ffreestanding -fno-stack-protector "-DDECS=$D" "-DCMPS=$M" -c b.c -o o/$C-b.o
   printf '.section .rodata\n.balign 8\n.globl data\ndata: .incbin "%s"\n.globl data_end\ndata_end:\n.balign 4096\n.globl pages\npages: .incbin "pages.bin"\n.globl pages_end\npages_end:\n' $C.bin > o/$C-d.S
   $CL $F -c o/$C-d.S -o o/$C-d.o

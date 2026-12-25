@@ -15,7 +15,7 @@ module_param(which, int, 0);
 static const char *const algs[] = {"gcm(aes)", "ccm(aes)"};
 #define MESSAGE SZ_1M
 static struct page *pages[2][MESSAGE / PAGE_SIZE];
-static u8 aad[2][32], tag[2][16], iv0[16];
+static u8 *aad[2], *tag[2], iv0[16];	/* what a scatterlist names must come from kmalloc() */
 
 static int crypt(struct crypto_aead *t, int set, int size, bool encrypt)
 {
@@ -56,9 +56,17 @@ static int __init bench_init(void)
 	static const u8 key[16] = "0123456789abcde";
 	int a, s, i, set, e[4], rounds;
 
-	for (set = 0; set < 2; set++)
-		for (i = 0; i < MESSAGE / PAGE_SIZE; i++)
+	for (set = 0; set < 2; set++) {
+		aad[set] = kzalloc(32, GFP_KERNEL);
+		tag[set] = kzalloc(16, GFP_KERNEL);
+		if (!aad[set] || !tag[set])
+			goto out;
+		for (i = 0; i < MESSAGE / PAGE_SIZE; i++) {
 			pages[set][i] = alloc_page(GFP_KERNEL | __GFP_ZERO);
+			if (!pages[set][i])
+				goto out;
+		}
+	}
 	iv0[0] = 3;
 	for (a = 0; a < 2; a++) {
 		struct crypto_aead *t[2] = { crypto_alloc_aead(algs[a], 0, 0), crypto_alloc_aead(algs[a], 0, CRYPTO_ALG_ASYNC) };
@@ -96,9 +104,14 @@ static int __init bench_init(void)
 next:
 		crypto_free_aead(t[0]); crypto_free_aead(t[1]);
 	}
-	for (set = 0; set < 2; set++)
+out:
+	for (set = 0; set < 2; set++) {
+		kfree(aad[set]);
+		kfree(tag[set]);
 		for (i = 0; i < MESSAGE / PAGE_SIZE; i++)
-			__free_page(pages[set][i]);
+			if (pages[set][i])
+				__free_page(pages[set][i]);
+	}
 	return -EAGAIN;
 }
 module_init(bench_init);

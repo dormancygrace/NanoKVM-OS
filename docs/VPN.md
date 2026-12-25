@@ -32,6 +32,15 @@ interactive SSO/MFA are not. Server DNS applies to the whole device while
 connected and is restored on disconnect. Arbitrary providers are not guaranteed
 compatible.
 
+The data channel uses ChaCha20-Poly1305 when the server has it. The server picks
+from what the client offers in an order of its own, usually AES-256-GCM first,
+so the client offers ChaCha20 alone and connects again with OpenVPN's own list
+when the server refuses it; that takes about a second. On a Pro, both ends on the
+device, one TCP stream runs at 16 MB/s with it, 20 MB/s with a tunnel MTU of
+1420, against 9 and 10 MB/s with AES-256-GCM: packets of a VPN are too small for
+the crypto engine. A profile with `data-ciphers` or `data-ciphers-fallback` is
+used as it is.
+
 A TAP profile puts the NanoKVM on the server's Ethernet segment without a
 bridge: it takes the address and routes the server pushes (`server` or
 `server-bridge` with an address pool); router advertisements and IPv6

@@ -12,8 +12,10 @@
 #include <csignal>
 #include <fcntl.h>
 #include <mutex>
+#include <poll.h>
 #include <set>
 #include <sys/stat.h>
+#include <sys/syscall.h>
 #include <sys/wait.h>
 #include <thread>
 #include <unistd.h>
@@ -227,11 +229,12 @@ bool normalize(const std::string &data, const std::map<std::string, std::string>
 			if (args.size() < 2 || (args[0] != "DNS" && args[0] != "DNS6" && args[0] != "DOMAIN" && args[0] != "DOMAIN-SEARCH"))
 				return line_error(number + 1, "unsupported DNS option");
 		}
+		if (key == "data-ciphers" || key == "data-ciphers-fallback") result.ciphers = true;
 		std::string encoded = key;
 		for (const auto &a : args) encoded += " " + text::quote(a);
 		output.push_back(encoded);
 	}
-	bool needs_auth = result.needs_auth;
+	bool needs_auth = result.needs_auth, ciphers = result.ciphers;
 	if (!section.empty() || connection) {
 		error = "unclosed configuration block";
 		return false;
@@ -248,6 +251,7 @@ bool normalize(const std::string &data, const std::map<std::string, std::string>
 	// The service supplies a unique device name for status and DNS cleanup.
 	result.config = "client\n" + network::join(output, "\n") + "\n";
 	result.needs_auth = needs_auth;
+	result.ciphers = ciphers;
 	if (result.config.size() > max_profile) {
 		result = Parsed{};
 		error = "combined profile and certificates exceed 256 KiB";
@@ -290,6 +294,19 @@ bool dco_link_json(const std::string &data)
 	return doc->items.size() == 1 && (first_kind == "ovpn" || first_kind == "ovpn-dco");
 }
 
+namespace {
+constexpr std::string_view connected_line = "Initialization Sequence Completed";
+}
+
+bool chacha_refused(const std::string &log)
+{
+	// A server from 2.5 on; an older one; one that pushes a cipher of its own.
+	for (const char *line : {"(no shared cipher)", "failed to negotiate cipher", "cipher not allowed"})
+		if (log.find(line) != std::string::npos) return true;
+	// Another implementation may finish the handshake and then say nothing.
+	return log.find(connected_line) == std::string::npos && log.find("No reply from server to push requests") != std::string::npos;
+}
+
 std::chrono::seconds restart_delay(int n)
 {
 	std::chrono::seconds delay(5);
@@ -311,6 +328,7 @@ struct LinkKind {
 
 struct Service {
 	std::mutex mu;
+	std::set<std::string> no_chacha;  // profiles whose server refused it, until they are enabled again
 	std::string dir = "/etc/nkos/openvpn", run = "/run/nkos-openvpn";
 	std::map<std::string, LinkKind> links;
 	std::map<std::string, std::uint64_t> generation;
@@ -529,6 +547,21 @@ std::uint64_t read_counter(const std::string &file)
 }
 
 void supervise(const std::string &id, std::uint64_t generation, int attempt, std::chrono::steady_clock::duration ran);
+bool retry_without_chacha(const std::string &id, std::uint64_t generation, int attempt, pid_t pid);
+
+// Waits for the end of an OpenVPN offered ChaCha20 alone; true when its server has none. It may still run then: an
+// older server makes it try again without end.
+bool chacha_refused_by_server(const std::string &log_file, int process)
+{
+	for (bool ended = false;;) {
+		std::string log = runtime_log(log_file);
+		if (chacha_refused(log)) return true;
+		if (ended || process < 0) return false;
+		// Twice a second until it is connected; after that the server may still be replaced by another.
+		pollfd p{process, POLLIN, 0};
+		ended = ::poll(&p, 1, log.find(connected_line) == std::string::npos ? 500 : 30000) > 0;
+	}
+}
 
 // startAttempt: the caller holds the lock and found no OpenVPN of the profile running.
 std::string start_attempt(Service &s, const Profile &p, int attempt, std::uint64_t generation)
@@ -566,6 +599,8 @@ std::string start_attempt(Service &s, const Profile &p, int attempt, std::uint64
 	std::vector<std::string> args{"--config", profile, "--dev", name, "--dev-type", dev_type, "--log", runtime(s, p.id, ".log"),
 	                              "--script-security", "2", "--up", "/etc/openvpn/up.sh", "--down", "/etc/openvpn/down.sh",
 	                              "--down-pre", "--setenv", "PEER_DNS", "yes", "--auth-nocache"};
+	bool chacha = !normalized.ciphers && !s.no_chacha.count(p.id);
+	if (chacha) args.insert(args.end(), {"--data-ciphers", "CHACHA20-POLY1305"});
 	if (p.needs_auth) args.insert(args.end(), {"--auth-user-pass", path(s, p.id, ".auth")});
 	if (p.needs_passphrase) args.insert(args.end(), {"--askpass", path(s, p.id, ".pass")});
 	::unlink(runtime(s, p.id, ".log").c_str());
@@ -614,8 +649,14 @@ std::string start_attempt(Service &s, const Profile &p, int attempt, std::uint64
 		return e;
 	}
 	// Only a fully registered child takes over the retry chain.
-	std::thread([pid, id = p.id, generation, attempt, began] {
+	std::thread([pid, id = p.id, generation, attempt, began, chacha, log = runtime(s, p.id, ".log")] {
 		int status = 0;
+		if (chacha) {
+			int process = static_cast<int>(::syscall(SYS_pidfd_open, pid, 0));
+			bool refused = chacha_refused_by_server(log, process);
+			if (process >= 0) ::close(process);
+			if (refused && retry_without_chacha(id, generation, attempt, pid)) return;
+		}
 		while (::waitpid(pid, &status, 0) < 0 && errno == EINTR) {
 		}
 		supervise(id, generation, attempt, std::chrono::steady_clock::now() - began);
@@ -623,7 +664,36 @@ std::string start_attempt(Service &s, const Profile &p, int attempt, std::uint64
 	return "";
 }
 
-std::string start_profile(Service &s, const Profile &p) { return start_attempt(s, p, 0, next_generation(s, p.id)); }
+std::string start_profile(Service &s, const Profile &p)
+{
+	s.no_chacha.erase(p.id);
+	return start_attempt(s, p, 0, next_generation(s, p.id));
+}
+
+// retryWithoutChaCha: the profile again at once with OpenVPN's own list of ciphers, for a server without ChaCha20.
+// Reaps pid; false when the caller still has to.
+bool retry_without_chacha(const std::string &id, std::uint64_t generation, int attempt, pid_t pid)
+{
+	Service &s = service();
+	std::lock_guard lock(s.mu);
+	if (s.generation[id] != generation) return false;
+	s.no_chacha.insert(id);
+	::kill(pid, SIGTERM);
+	int status = 0;
+	for (int n = 0; n < 50 && ::waitpid(pid, &status, WNOHANG) == 0; n++) {
+		if (n == 49) {
+			::kill(pid, SIGKILL);
+			::waitpid(pid, &status, 0);
+			break;
+		}
+		std::this_thread::sleep_for(std::chrono::milliseconds(100));
+	}
+	auto ps = profiles(s);
+	for (const auto &p : ps ? *ps : std::vector<Profile>{})
+		if (p.id == id && !start_attempt(s, p, attempt, generation).empty())
+			std::thread([id, generation, attempt] { supervise(id, generation, attempt, {}); }).detach();
+	return true;
+}
 
 // restartOnce: one restart attempt; whether to try again.
 bool restart_once(Service &s, const std::string &id, std::uint64_t generation, int attempt)

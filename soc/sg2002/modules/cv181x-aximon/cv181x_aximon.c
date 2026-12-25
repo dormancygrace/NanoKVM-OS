@@ -160,6 +160,7 @@ static int aximon_latency_show(struct seq_file *s, void *unused)
 
 static int aximon_probe(struct platform_device *pdev)
 {
+	struct proc_dir_entry *bandwidth;
 	struct aximon *m;
 	void __iomem *top;
 	int port;
@@ -186,9 +187,9 @@ static int aximon_probe(struct platform_device *pdev)
 	INIT_DELAYED_WORK(&m->work, aximon_work);
 	platform_set_drvdata(pdev, m);
 	aximon = m;
-	if (!proc_create_single("ddr_bandwidth", 0444, NULL, aximon_bandwidth_show) ||
-	    !proc_create_single("ddr_latency", 0444, NULL, aximon_latency_show)) {
-		remove_proc_subtree("ddr_bandwidth", NULL);
+	bandwidth = proc_create_single("ddr_bandwidth", 0444, NULL, aximon_bandwidth_show);
+	if (!bandwidth || !proc_create_single("ddr_latency", 0444, NULL, aximon_latency_show)) {
+		proc_remove(bandwidth);
 		cancel_delayed_work_sync(&m->work);
 		aximon = NULL;
 		return -ENOMEM;

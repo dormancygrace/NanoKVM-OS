@@ -138,7 +138,8 @@ Two reads a few seconds apart give the rate. The register layout is that of Soph
 - `elapsed_ns` and `cycles`: the time since sampling started, in nanoseconds and in clock cycles of the monitors;
 - then one line per port: read requests, cycles the reads waited, write requests, cycles the writes waited.
 
-Between two reads, the average latency in nanoseconds is waited cycles ÷ requests × `elapsed_ns` ÷ `cycles`.
+Use the differences between two readings for the same port and direction. The average latency in nanoseconds is
+`(Δwait_cycles / Δrequests) × (Δelapsed_ns / Δcycles)`. Skip intervals with no requests or no clock ticks.
 
 The module is not loaded at boot, and the monitors are sampled only after the first read of one of the files.
 

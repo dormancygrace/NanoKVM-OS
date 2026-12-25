@@ -11,6 +11,7 @@ inline constexpr int frequencies[] = {208, 500, 800, 1200};
 inline constexpr std::string_view cpufreq_drivers[] = {"cpufreq-dt"};
 inline constexpr std::string_view thermal_zones[] = {"soc-thermal"};
 inline constexpr std::string_view packages[] = {"nanokvm-npu", "nanokvm-rustdesk", "nanokvm-host-sensors"};
+inline constexpr std::string_view services[] = {"nkos-state", "nkos-ssh-state", "nkos-data", "nkos-video"};
 
 inline constexpr Chip chip{
 	.usb = {.endpoints = {.in = 7, .out = 7, .total = 14}, .max_in = 30},
@@ -54,7 +55,8 @@ inline constexpr Chip chip{
 		.hwmon = std::span<const std::string_view>{},
 	},
 	.system = {
-		.service = "nkos-server",
+		.services = services,
+		.boot_image = "/usr/lib/nanokvm/boot/kernel.img",
 		.package_directory = "ax630c",
 		.packages = packages,
 		// The policy and the keys are mounted from persistent state at boot.

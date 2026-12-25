@@ -87,7 +87,8 @@ struct Cpu {
 };
 
 struct System {
-	Text service;                        // the server's OpenRC service
+	List<std::string_view> services;     // the OpenRC services that prepare the device for the server (diagnostics)
+	Text boot_image;                     // the installed kernel image, with kernel.release beside it; "": none
 	Text package_directory;              // where our repository has its packages: chips of one architecture differ
 	List<std::string_view> packages;     // the OS packages only this chip has
 	Text ssh_state_service;              // the service that must have mounted the SSH state; "": it is on the root

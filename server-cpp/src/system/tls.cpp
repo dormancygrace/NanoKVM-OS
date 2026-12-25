@@ -3,7 +3,6 @@
 #include "api/multipart.hpp"
 #include "api/request.hpp"
 #include "auth/session.hpp"
-#include "device/soc.hpp"
 #include "common/fs.hpp"
 #include "common/gojson.hpp"
 #include "common/log.hpp"
@@ -263,7 +262,7 @@ void restart_service()
 			::dup2(null, 2);
 		}
 		process::cloexec_inherited();
-		::execl("/sbin/rc-service", "rc-service", soc::chip.system.service.c_str(), "restart", static_cast<char *>(nullptr));
+		::execl("/sbin/rc-service", "rc-service", "nanokvm-app", "restart", static_cast<char *>(nullptr));
 		::_exit(127);
 	}
 	int status = 0;

@@ -6,7 +6,7 @@ description="NanoKVM OS update after a restart"
 
 depend() {
     need localmount
-    after nkos-watchdog nkos-server
+    after nanokvm-watchdog nanokvm-app
 }
 
 start() {

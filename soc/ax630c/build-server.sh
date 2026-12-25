@@ -8,7 +8,9 @@ here=$(cd "$(dirname "$0")" && pwd)
 out=$(realpath "${1:?server output directory}")
 sdk=$out/sdk
 source "$here/functions.sh"
-export NANOKVM_LLVM_SDK=$sdk CROSS=llvm- CFLAGS=-O2 PGO=none LTO=none OPENSSL=$out/openssl ZLIB=$out/zlib
+# Link-time optimization, as on the SG2002; -Os is for the small caches of the C906. No execution profile has been
+# recorded on a Pro.
+export NANOKVM_LLVM_SDK=$sdk CROSS=llvm- CFLAGS=-O2 PGO=none LTO=full OPENSSL=$out/openssl ZLIB=$out/zlib
 export CMAKE=$(command -v cmake) JOBS=$(nproc)
 case $2 in
     libs)

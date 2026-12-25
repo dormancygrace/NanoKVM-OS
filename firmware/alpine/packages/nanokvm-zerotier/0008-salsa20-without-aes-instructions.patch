@@ -1,8 +1,8 @@
 Subject: [PATCH] Use Salsa20/12 with Poly1305 on an ARM CPU without AES instructions
 
-ZeroTier encrypts with AES-GMAC-SIV for every peer of protocol 12 or later. In
-C it takes 4.6 times as long as the older cipher on a Cortex-A53 without AES
-instructions. Such a node now sends the older one and tells its peers protocol
+ZeroTier encrypts with AES-GMAC-SIV for every peer of protocol 12 or later. It
+takes more than three times as long as the older cipher on a Cortex-A53 without
+AES instructions, even with the crypto engine of the AX630C. Such a node now sends the older one and tells its peers protocol
 11, so that they send it too. In 1.16.2 the version of a peer decides nothing
 else that is newer; a receiver goes by the cipher in the packet's header.
 
@@ -13,7 +13,7 @@ else that is newer; a receiver goes by the cipher in the packet's header.
  
  	/**
 +	 * The protocol version told to peers. They send AES-GMAC-SIV from 12 on, which an ARM CPU without AES
-+	 * instructions does at 25 MB/s, Salsa20/12 with Poly1305 at 117 (Cortex-A53, 1400 bytes). Peers look at the
++	 * instructions does at 36 MB/s, Salsa20/12 with Poly1305 at 117 (AX630C, 1400 bytes). Peers look at the
 +	 * version for nothing else that 12 and 13 brought.
 +	 */
 +	static inline unsigned int protocolVersion()

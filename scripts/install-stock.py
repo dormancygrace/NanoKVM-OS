@@ -201,10 +201,15 @@ def ask_options():
         old[number] = [int((block / f'mmcblk0p{number}' / key).read_text()) for key in ('start', 'size')]
     print(f'The card now, {card // 2048} MiB:')
     show([('1 boot', *old[1]), ('2 stock system', *old[2]), ('3 /data', *old[3])])
-    try:
-        print(f'     /data holds {shutil.disk_usage("/data").used // 1024**2} MiB of files.')
-    except OSError:
-        pass
+    if any(lun.read_text().strip() == '/dev/mmcblk0p3' for lun in
+           Path('/sys/kernel/config/usb_gadget').glob('*/functions/mass_storage.*/lun.*/file')):
+        # Stock mounted it read-only and does not see what the computer has written since.
+        print('     /data is shared as a USB disk now. See on that computer what it holds.')
+    else:
+        try:
+            print(f'     /data holds {shutil.disk_usage("/data").used // 1024**2} MiB of files.')
+        except OSError:
+            pass
     # As stock-layout plans it: a 64 MiB boot at a 4 MiB boundary in the old system partition, then the new one.
     boot = -(-old[2][0] // ALIGN) * ALIGN
     root = boot + 131072

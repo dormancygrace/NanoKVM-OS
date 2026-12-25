@@ -71,6 +71,55 @@ std::string Sha256::hex(std::string_view bytes)
 	return out;
 }
 
+FollowingSha256::FollowingSha256(int fd) : fd_(fd), thread_([this] { run(); }) {}
+
+FollowingSha256::~FollowingSha256()
+{
+	stop_.fire();
+	if (thread_.joinable()) thread_.join();
+}
+
+void FollowingSha256::run()
+{
+	// Behind the interactive work, as curl.
+	::setpriority(PRIO_PROCESS, static_cast<id_t>(::gettid()), 10);
+	std::vector<char> buf(256 << 10);
+	for (std::int64_t at = 0; !stop_.fired();) {
+		// In this order: what is there after the last write is the end.
+		const bool whole = whole_.fired();
+		struct stat st{};
+		if (::fstat(fd_, &st) != 0) {
+			error_ = Error::of(go::errno_text(errno));
+			break;
+		}
+		const std::int64_t left = st.st_size - at;
+		if (!whole && left < static_cast<std::int64_t>(buf.size())) {
+			// Whole buffers only: short pieces cost the hash engine more than they bring.
+			(void)stop_.wait_until(SteadyClock::now() + std::chrono::milliseconds(20));
+			continue;
+		}
+		if (left <= 0) break;
+		const ssize_t n = ::pread(fd_, buf.data(), buf.size(), at);
+		if (n < 0 && errno == EINTR) continue;
+		if (n <= 0) {
+			error_ = Error::of(n < 0 ? go::errno_text(errno) : "unexpected EOF");
+			break;
+		}
+		hash_.update(std::string_view(buf.data(), static_cast<std::size_t>(n)));
+		at += n;
+	}
+	ended_.fire();
+}
+
+Error FollowingSha256::digest(const std::function<bool()> &canceled, std::string &out)
+{
+	whole_.fire();
+	while (!ended_.wait_until(SteadyClock::now() + std::chrono::milliseconds(100)))
+		if (canceled()) return Error::of("context canceled", "canceled");
+	if (!error_) out = hash_.digest();
+	return error_;
+}
+
 // --- Policies ---
 
 Error file_image_budget(int fd, std::int64_t &budget)
@@ -602,7 +651,7 @@ Error install(const std::function<bool()> &canceled, const std::string &temp, co
 	return install_image(canceled, temp, dest);
 }
 
-// The curl child of one attempt: its standard output is the image (or a pipe when the bytes are hashed here).
+// The curl child of one attempt: its standard output is the image (or a pipe when the bytes are unpacked here).
 struct Child {
 	pid_t pid = -1;
 	int pipe = -1;
@@ -677,19 +726,9 @@ Error curl_transfer(const std::shared_ptr<Context> &ctx, const std::string &url,
 		std::string path;
 		~Remove() { ::unlink(path.c_str()); }
 	} remove_headers{header_path};
-	Sha256 hasher;
-	if (expected && offset > 0) {
-		std::vector<char> buf(256 << 10);
-		for (std::int64_t at = 0; at < offset;) {
-			if (ctx->canceled()) return Error::of("context canceled", "canceled");
-			ssize_t n = ::pread(dst, buf.data(), static_cast<std::size_t>(std::min<std::int64_t>(offset - at, static_cast<std::int64_t>(buf.size()))), at);
-			if (n < 0 && errno == EINTR) continue;
-			if (n <= 0) return Error::of(n < 0 ? go::errno_text(errno) : "unexpected EOF");
-			hasher.update(std::string_view(buf.data(), static_cast<std::size_t>(n)));
-			at += n;
-		}
-		if (ctx->canceled()) return Error::of("context canceled", "canceled");
-	}
+	Sha256 hasher;  // with unpack: of the file as sent
+	std::optional<FollowingSha256> follower;
+	if (expected && !unpack) follower.emplace(dst);
 	TransferMeter meter(offset);
 	bool prefer_chacha = true;
 	int idle = 0;
@@ -731,8 +770,8 @@ Error curl_transfer(const std::shared_ptr<Context> &ctx, const std::string &url,
 					progress(meter.sample(unpack ? received.load() : st.st_size, total, SteadyClock::now()));
 			}
 		});
-		Child child = spawn_curl(args, dst, expected.has_value() || unpack);
-		Error copy_error, unpack_error;
+		Child child = spawn_curl(args, dst, unpack != nullptr);
+		Error unpack_error;
 		int status = 0;
 		bool started = child.pid > 0;
 		if (started) {
@@ -749,12 +788,8 @@ Error curl_transfer(const std::shared_ptr<Context> &ctx, const std::string &url,
 					if (n < 0 && errno == EINTR) continue;
 					if (n <= 0) break;
 					std::string_view chunk(buf.data(), static_cast<std::size_t>(n));
-					if (unpack) {
-						if ((unpack_error = unpack->feed(chunk, unpacked))) break;
-						received += n;
-					} else if ((copy_error = write_all(dst, chunk))) {
-						break;
-					}
+					if ((unpack_error = unpack->feed(chunk, unpacked))) break;
+					received += n;
 					if (expected) hasher.update(chunk);
 				}
 				::close(child.pipe);
@@ -783,21 +818,25 @@ Error curl_transfer(const std::shared_ptr<Context> &ctx, const std::string &url,
 		if (unpack_error) return continues ? unpack_error : Error::of("download resume response does not match partial image");
 		bool exited = started && WIFEXITED(status);
 		int exit_code = exited ? WEXITSTATUS(status) : -1;
-		bool success = started && exited && exit_code == 0 && !copy_error;
+		bool success = started && exited && exit_code == 0;
 		if (success) {
 			if (offset == 0 && meta.status != 200) return Error::of("download response status " + std::to_string(meta.status));
 			if (!continues) return Error::of("download resume response does not match partial image");
 			if (!stat_ok) return Error{go::errno_text(stat_errno), stat_errno, {}};
 			if (offset > 0 && (unpack ? received.load() : st.st_size) != resume->total) return Error::of("incomplete resumed image");
-			if (expected && hasher.digest() != *expected) return Error::of(err_sha_mismatch, "sha256");
+			if (expected) {
+				std::string got;
+				if (!follower) got = hasher.digest();
+				else if (auto e = follower->digest([&] { return ctx->canceled(); }, got)) return e;
+				if (got != *expected) return Error::of(err_sha_mismatch, "sha256");
+			}
 			return unpack ? unpack->finish(unpacked) : Error{};
 		}
 		std::string why;
 		if (!started) why = "fork/exec " + image_curl_path + ": " + go::errno_text(ENOENT);
-		else if (!exited || exit_code != 0) why = go::exit_text(exit_code, exited ? 0 : WTERMSIG(status));
-		else why = "write: " + copy_error.text;
+		else why = go::exit_text(exit_code, exited ? 0 : WTERMSIG(status));
 		Error failed = Error::of("image transfer failed: " + why);
-		if (!started || !(exited && exit_code != 0) || !stat_ok) return failed;
+		if (!started || !exited || !stat_ok) return failed;
 		if (exit_code == 63) return Error::of(err_image_space, "space");
 		std::int64_t size = unpack ? received.load() : st.st_size;
 		// A server may offer only AES: a negotiation failure before any body byte is retried with OpenSSL's

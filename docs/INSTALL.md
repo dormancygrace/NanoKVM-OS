@@ -33,8 +33,8 @@ installation uses the full SD image below.
    Until then, the web interface only allows the password change. For the
    administrator this also sets the Linux root password used by SSH.
    SSH is disabled by default; enable it in settings if needed.
-   mDNS is also disabled on fresh cards, and after a recovery that keeps no
-   settings; enable it in Settings → Network if needed. Package updates and
+   mDNS is also disabled on fresh cards, and after a reset or a recovery that
+   keeps no settings; enable it in Settings → Network if needed. Package updates and
    recovery with preserved settings keep the existing mDNS preference,
    whether enabled or disabled.
 

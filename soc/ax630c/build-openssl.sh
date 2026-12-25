@@ -18,6 +18,9 @@ tar -xOf "$dl/s2n-bignum.tar" LICENSE > LICENSE.s2n-bignum
 mkdir crypto/ml_kem/mlkem
 tar -xf "$dl/mlkem-native.tar" -C crypto/ml_kem/mlkem --strip-components=1 mlkem
 tar -xOf "$dl/mlkem-native.tar" LICENSE > LICENSE.mlkem-native
+# AES, SHA-1 and SHA-256 on the crypto engine, from the sizes measured on this chip.
+patch -p1 -F0 <"$here/../../platform/openssl/hwcrypto.patch"
+cp "$here/../../platform/hwcrypto.h" "$here/crypto/hwcrypto_limits.h" include/crypto/
 export PATH="$out/sdk:$PATH" CC=bb-clang CXX=cxx AR=llvm-ar RANLIB=llvm-ranlib
 export NM=llvm-nm STRIP=llvm-strip OBJCOPY=llvm-objcopy
 export CFLAGS="-O3 -fstack-protector-strong -fstack-clash-protection -Wformat -Werror=format-security -D_FORTIFY_SOURCE=2 -ffunction-sections -fdata-sections -Wa,--noexecstack"

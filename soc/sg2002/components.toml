@@ -171,6 +171,7 @@ for = ["payloads", "packaging"]
 steps = ["tls"]
 needs = ["compiler", "sdk"]
 files = [
+    "platform/openssl/hwcrypto.patch", "platform/hwcrypto.h", "soc/sg2002/crypto/hwcrypto_limits.h",
     "soc/sg2002/crypto/openssl-c906/*.patch", "soc/sg2002/cpu/go-crypto-c906/LICENSE",
     "soc/sg2002/cpu/go-crypto-c906/CRYPTOGAMS-LICENSE", "soc/sg2002/llvm/base", "soc/sg2002/llvm/openssl.config",
     "soc/sg2002/llvm/tls_metadata.py", "soc/sg2002/cpu-profile.json", "scripts/nanokvm_cpu_profile.py",

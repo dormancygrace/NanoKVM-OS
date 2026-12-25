@@ -32,3 +32,20 @@ export function getLogBoots(signal: AbortSignal) {
     timeout: 10000
   });
 }
+
+// Whether, and when, the logs in memory are saved to the device's storage.
+export type LogSaving = {
+  enabled: boolean;
+  by: 'minutes' | 'size';
+  minutes: number;
+  kib: number;
+};
+export type LogSavingStatus = LogSaving & { failed: boolean };
+
+export function getLogSaving() {
+  return http.get<LogSavingStatus>('/api/vm/logs/saving');
+}
+
+export function setLogSaving(saving: LogSaving) {
+  return http.post<LogSavingStatus>('/api/vm/logs/saving', saving);
+}

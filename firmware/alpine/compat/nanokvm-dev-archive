@@ -131,7 +131,10 @@ run system/sd-card sh -c 'd=/sys/block/mmcblk0; grep . $d/device/name $d/device/
 run system/clocks cat /sys/kernel/debug/clk/clk_summary
 copy system /boot/eth.nodhcp
 
-# Logs: the boot archives of the server's log viewer, apk and the kernel.
+# Logs: this boot's in RAM, the saved ones (docs/LOGS.md), apk and the kernel.
+for log in system kernel application; do
+	run "logs/now/$log.log" sh -c 'ls "$0".* 2>/dev/null | sort -t . -k 2 -n | xargs -r cat' "/run/nanokvm/logs/$log"
+done
 for boot in current previous older; do
 	copy "logs/$boot" /var/log/nanokvm-boots/$boot/boot.json /var/log/nanokvm-boots/$boot/system.log \
 		/var/log/nanokvm-boots/$boot/kernel.log /var/log/nanokvm-boots/$boot/application.log
@@ -159,7 +162,7 @@ for f in state width height input_fps now_fps now_kbps video_path video_width vi
 done
 # The HDMI receiver (LT6911 model, chip id, firmware, timing, raw status) as
 # kvm_system logs it on every signal change; no extra I2C access.
-run hardware/hdmi-receiver sh -c 'cat /var/lib/nanokvm/device/hdmi_version 2>/dev/null; echo; for b in older previous current; do grep -h "\[hdmi\]" /var/log/nanokvm-boots/$b/application.log 2>/dev/null; done | tail -n 200' 
+run hardware/hdmi-receiver sh -c 'cat /var/lib/nanokvm/device/hdmi_version 2>/dev/null; echo; for b in older previous; do grep -h "\[hdmi\]" /var/log/nanokvm-boots/$b/application.log 2>/dev/null; done | tail -n 100; ls /run/nanokvm/logs/application.* 2>/dev/null | sort -t . -k 2 -n | xargs -r grep -h "\[hdmi\]" | tail -n 100'
 for f in state width height fps now_fps res qlty bitrate type transport wifi_state; do
 	copy hardware/kvmapp-kvm "/kvmapp/kvm/$f"
 done

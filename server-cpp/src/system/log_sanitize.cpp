@@ -274,9 +274,7 @@ bool encoded_key_line(std::string_view line)
 	return i == n;
 }
 
-} // namespace
-
-Sanitized sanitize_tail(std::string_view data, bool truncated)
+Sanitized sanitize(std::string_view data, bool truncated, bool &in_pem, std::size_t line_limit)
 {
 	if (truncated) {
 		auto nl = data.find('\n');
@@ -297,7 +295,6 @@ Sanitized sanitize_tail(std::string_view data, bool truncated)
 		if (nl == std::string::npos) break;
 		start = nl + 1;
 	}
-	bool in_pem = false;
 	for (auto &line : lines) {
 		std::string_view marker = line.find("-----") != std::string::npos ? pem_marker(line) : std::string_view{};
 		bool hidden = in_pem || !marker.empty() || sensitive_line(line) || encoded_key_line(line);
@@ -308,8 +305,8 @@ Sanitized sanitize_tail(std::string_view data, bool truncated)
 		if (hidden) line = redacted_line;
 		else if (too_long) line = long_line;
 	}
-	if (lines.size() > max_lines) {
-		lines.erase(lines.begin(), lines.end() - static_cast<long>(max_lines));
+	if (lines.size() > line_limit) {
+		lines.erase(lines.begin(), lines.end() - static_cast<long>(line_limit));
 		truncated = true;
 	}
 	// Redaction may lengthen short entries: the byte bound applies again.
@@ -327,6 +324,19 @@ Sanitized sanitize_tail(std::string_view data, bool truncated)
 	out.lines = static_cast<int>(lines.size() - start);
 	out.truncated = truncated;
 	return out;
+}
+
+} // namespace
+
+Sanitized sanitize_tail(std::string_view data, bool truncated)
+{
+	bool in_pem = false;
+	return sanitize(data, truncated, in_pem, max_lines);
+}
+
+Sanitized sanitize_batch(std::string_view data, bool &in_pem)
+{
+	return sanitize(data, false, in_pem, std::string_view::npos);
 }
 
 } // namespace nkos::system::logs

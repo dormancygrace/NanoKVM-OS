@@ -1058,7 +1058,6 @@
       "general": "Général",
       "logs": {
         "title": "Journaux",
-        "description": "Jusqu'à 1 MiB par source. Les archives des deux derniers démarrages de l'appareil sont enregistrées une fois par minute et lors de l'arrêt normal du serveur.",
         "source": "Source du journal",
         "sources": {
           "system": "Système et services",
@@ -1067,9 +1066,7 @@
         },
         "boot": "Démarrage de l'appareil",
         "boots": {
-          "current": "Démarrage actuel",
-          "previous": "Démarrage précédent",
-          "older": "Avant-dernier démarrage"
+          "current": "Démarrage actuel"
         },
         "search": "Rechercher dans ce journal",
         "onlyMatches": "Lignes correspondantes uniquement",
@@ -1080,8 +1077,6 @@
         "loading": "Chargement des journaux…",
         "empty": "Aucune entrée de journal à afficher.",
         "unavailable": "Cette source de journal n'est pas disponible pour le démarrage sélectionné.",
-        "archiveUnavailable": "Les archives persistantes des journaux ne sont pas disponibles. Les journaux actuels restent consultables.",
-        "noHistory": "Les démarrages précédents seront disponibles après le prochain redémarrage de l'appareil.",
         "loadError": "Impossible de lire les journaux.",
         "collected": "Lu à {{time}} · {{count}} lignes",
         "truncated": "Les entrées plus anciennes ou trop volumineuses ont été omises.",

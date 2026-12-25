@@ -21,7 +21,7 @@ depend() {
 
 say() {
     logger -p daemon.warning -t nanokvm-rescue "$1" 9>&-
-    # Also in the kernel log, which the boot log archive keeps.
+    # Also in the kernel log, which the server's logs keep.
     echo "nanokvm-rescue: $1" > "$NANOKVM_KMSG" 2> /dev/null || true
 }
 

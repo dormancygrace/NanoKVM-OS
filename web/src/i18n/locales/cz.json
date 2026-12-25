@@ -1821,9 +1821,7 @@
         "refresh": "Znovu načíst",
         "boot": "Zavedení systému zařízení",
         "boots": {
-          "previous": "Předchozí zavedení systému",
-          "current": "Stávající zavedení systému",
-          "older": "Před dvěma zavedeními systému"
+          "current": "Stávající zavedení systému"
         },
         "loading": "Načítání záznamů událostí…",
         "source": "Zdroj záznamu událostí",
@@ -1836,11 +1834,26 @@
         "empty": "Žádné položky záznamu událostí k zobrazení.",
         "truncated": "Dřívější nebo přespříliš velké položky byly vynechány.",
         "privacy": "Položky, ve kterých byly rozpoznány přihlašovací údaje, jsou skryty. Záznamy událostí ale stále ještě mohou obsahovat podrobnosti o zařízení a síti.",
-        "description": "Až 1 MiB pro každý zdroj. Ukládány jsou archivy ze dvou posledních zavedení zařízení (jednou za minutu) a při normálním vypínání serveru.",
         "unavailable": "Zdroj tohoto záznamu událostí není pro zvolené zavedení systému k dispozici.",
-        "archiveUnavailable": "Trvalé archivy záznamu událostí nejsou k dispozici. I tak je ale možné si prohlížet stávající záznam.",
-        "noHistory": "Dřívější zavádění budou k dispozici po příštím restartu zařízení.",
-        "collected": "Načteno v {{time}} · Počet řádků: {{count}}"
+        "collected": "Načteno v {{time}} · Počet řádků: {{count}}",
+        "about": "Záznamy událostí tohoto zavedení systému se uchovávají v paměti, celkem nejvýše 2 MiB. Restart zařízení je vymaže.",
+        "notSaved": "Záznamy událostí se nepodařilo uložit na úložiště. Stávající záznamy si i tak je možné prohlížet.",
+        "savedBoots": {
+          "previous": "Poslední uložené zavedení systému",
+          "older": "Uložené zavedení systému před ním"
+        },
+        "saving": {
+          "title": "Ukládat záznamy událostí na úložiště",
+          "hint": "Ve výchozím stavu vypnuto, aby se šetřilo úložiště. Po zapnutí se uchovávají záznamy ze tří posledních zavedení systému a ukládají se i při normálním vypnutí.",
+          "when": "Kdy ukládat",
+          "whenHint": "Zapisují se pouze nové řádky, a to i dříve, pokud by se už nevešly do paměti. Při výpadku napájení se dosud neuložené řádky ztratí.",
+          "by": {
+            "minutes": "V intervalu",
+            "size": "Podle množství nových řádků"
+          },
+          "minutes": "min",
+          "error": "Toto nastavení se nepodařilo načíst nebo změnit."
+        }
       },
       "general": "Obecné",
       "title": "Systém",

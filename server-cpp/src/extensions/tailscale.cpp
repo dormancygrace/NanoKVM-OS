@@ -416,6 +416,15 @@ void drop_restore_marker()
 		log::warn("Tailscale: cannot remove {}: {}", restore_marker, std::strerror(errno));
 }
 
+// Installs the packages; then nanokvm-alpine-setup sends the daemon's log to syslog instead of a file on the card.
+std::string install_packages()
+{
+	if (auto e = apkpkg::install_community({"tailscale", "tailscale-openrc"}); !e.empty()) return e;
+	if (auto e = command(command_timeout, {"/usr/libexec/nanokvm/alpine-setup"}); !e.empty())
+		log::warn("Tailscale: its log stays in a file on the card: {}", e);
+	return "";
+}
+
 // One attempt of restore_after_migration: "" when Tailscale runs and the marker is gone, or the marker is gone.
 std::string restore_once()
 {
@@ -424,7 +433,7 @@ std::string restore_once()
 	if (::access(restore_marker.c_str(), F_OK) != 0) return "";
 	// Also when the binaries are there: a restart during an earlier attempt can leave tailscale-openrc missing, and
 	// apk adds only what is not installed yet.
-	if (auto e = apkpkg::install_community({"tailscale", "tailscale-openrc"}); !e.empty()) return "installation failed: " + e;
+	if (auto e = install_packages(); !e.empty()) return "installation failed: " + e;
 	if (auto e = cli_start(); !e.empty()) return "start failed: " + e;
 	drop_restore_marker();
 	log::info("Tailscale: installed and started again after the migration from stock firmware");
@@ -438,7 +447,7 @@ Reply install()
 	Operation op;
 	if (!op.held) return busy_reply;
 	if (!is_installed())
-		if (auto e = apkpkg::install_community({"tailscale", "tailscale-openrc"}); !e.empty())
+		if (auto e = install_packages(); !e.empty())
 			return fail(-1, "Tailscale installation failed: " + e);
 	// Installed, not started: the page offers to start it, and starting is what adds it to the boot runlevel.
 	return ok();
@@ -449,7 +458,7 @@ Reply uninstall(const std::string &body)
 	bool purge = vpn::purge(body);
 	Operation op;
 	if (!op.held) return busy_reply;
-	// The node key, login and preferences, and the daemon's log.
+	// The node key, login and preferences, and the daemon's log file (releases up to 5.4).
 	const std::vector<std::string> state{"/var/lib/tailscale", "/var/log/tailscaled.log"};
 	if (!is_installed()) {
 		drop_restore_marker();

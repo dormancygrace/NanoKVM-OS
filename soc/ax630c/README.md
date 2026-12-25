@@ -474,14 +474,27 @@ and libssl with the Alpine libraries. I keep Alpine's TLS configuration
 and install the shared libraries, engines and legacy provider in the
 `nanokvm-openssl3` package. The separate FIPS package is absent.
 
-The cores have no PMULL, and OpenSSL has a NEON version of GHASH, the
-authentication of AES-GCM, only for 32-bit Arm. `openssl-ghash-neon.patch`
-adds BoringSSL's for AArch64: 1216 bytes take 10.8 instead of 16.5 us, and
-the time no longer depends on the data, as that of the C table does.
-X25519 is C in OpenSSL for AArch64. `openssl-x25519-neon.patch` takes the
-functions of [s2n-bignum](https://github.com/awslabs/s2n-bignum), which are
-formally verified and take the same time for every key: a shared secret takes
-136 instead of 408 us, a public key 90 instead of 232 us.
+Assembly for these cores replaces C in three places:
+
+- The cores have no PMULL, and OpenSSL has a NEON version of GHASH, the
+  authentication of AES-GCM, only for 32-bit Arm. `openssl-ghash-neon.patch`
+  adds BoringSSL's for AArch64. Its time does not depend on the data, as that
+  of the C table does.
+- `openssl-x25519-neon.patch` takes X25519 of
+  [s2n-bignum](https://github.com/awslabs/s2n-bignum), which is formally
+  verified and takes the same time for every key.
+- `openssl-ml-kem-neon.patch` calls the ML-KEM arithmetic of
+  [mlkem-native](https://github.com/pq-code-package/mlkem-native), for the
+  other half of the key exchange X25519MLKEM768 of TLS 1.3. The key handling,
+  the checks and SHA-3 stay OpenSSL's.
+
+`openssl speed` on the Pro, one core at 1.2 GHz, before and after:
+
+| Operation | C | Assembly |
+|---|---|---|
+| AES-128-GCM, 1216 / 16384 bytes | 31.0 / 34.2 MB/s | 38.0 / 42.0 MB/s |
+| X25519 shared secret | 443 us | 136 us |
+| ML-KEM-768 key / encapsulation / decapsulation | 204 / 141 / 196 us | 149 / 59 / 81 us |
 
 `test-openssl.c` checks the built library against published vectors under
 QEMU, AES-GCM with the C, NEON and PMULL implementations.

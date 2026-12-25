@@ -17,8 +17,8 @@ namespace nkos::storage {
 // The image's name without .gz, .xz or .zst (in any case); packed tells whether it had one.
 std::string unpacked_name(const std::string &name, bool &packed);
 
-// Memory a decoder may take: its window is up to 4 GiB, as the file asks, and the device has 256 MiB. Half of what
-// is available now. Replaceable by a check.
+// The available memory. A decoder's window is up to 4 GiB, as the file asks, and the device has 256 MiB: the decoder
+// may take half of what is available when it starts, or a window of xz -9 while 48 MiB remain. Replaceable by a check.
 inline std::function<std::uint64_t()> unpack_memory;
 
 class Unpacker {

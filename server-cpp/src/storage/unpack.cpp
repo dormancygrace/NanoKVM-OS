@@ -20,7 +20,13 @@ constexpr std::size_t out_size = 256 << 10;
 // The longest of the signatures.
 constexpr std::size_t head_size = 6;
 
-std::uint64_t memory_limit()
+// What xz -9 takes, the largest of its presets and the window of official images (Raspberry Pi OS): 64 MiB and the
+// decoder itself.
+constexpr std::uint64_t usual_window = 66 << 20;
+// Left to everything else while such a window is held, as the video recorder leaves it.
+constexpr std::uint64_t reserve = 48 << 20;
+
+std::uint64_t available_memory()
 {
 	if (unpack_memory) return unpack_memory();
 	std::string info;
@@ -30,7 +36,13 @@ std::uint64_t memory_limit()
 			at = info.find_first_of("0123456789", at);
 			if (at != std::string::npos) std::from_chars(info.data() + at, info.data() + info.size(), kib);
 		}
-	return kib * 1024 / 2;
+	return kib * 1024;
+}
+
+std::uint64_t memory_limit()
+{
+	const std::uint64_t available = available_memory();
+	return std::max(available / 2, std::min(available - std::min(available, reserve), usual_window));
 }
 
 std::uint64_t mib(std::uint64_t bytes) { return (bytes + (1 << 20) - 1) >> 20; }

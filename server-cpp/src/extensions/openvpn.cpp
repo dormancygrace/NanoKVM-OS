@@ -424,7 +424,8 @@ int pid_of(const Service &s, const std::string &id)
 	auto cmd = read_file("/proc/" + std::to_string(*pid) + "/cmdline");
 	if (!cmd) return 0;
 	auto args = network::split(*cmd, std::string(1, '\0'));
-	if (args.size() < 2 || gopath::base(args[0]) != "openvpn") return 0;
+	// At first it is still the shell that becomes openvpn (network::unprotected), with the same arguments.
+	if (args.size() < 2 || (gopath::base(args[0]) != "openvpn" && args[0] != "/bin/sh")) return 0;
 	for (std::size_t i = 0; i < args.size(); i++)
 		if (args[i] == "--config" && i + 1 < args.size() && args[i + 1] == path(s, id, ".ovpn")) return static_cast<int>(*pid);
 	return 0;

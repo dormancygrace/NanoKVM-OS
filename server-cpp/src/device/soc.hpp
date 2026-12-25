@@ -9,6 +9,7 @@
 //
 // A chip starts as a copy of soc/virtual/server.
 
+#include <cstddef>
 #include <optional>
 #include <span>
 #include <string>
@@ -96,12 +97,18 @@ struct System {
 	Text unidentified_board;             // whose wiring to use when board_id() cannot tell; "": none
 };
 
+// The crypto engine behind /dev/nanokvm-hwcrypto.
+struct Crypto {
+	Answer<std::size_t> srtp_bytes = std::size_t(0);  // video and audio packets sent at once go to it from this size in all
+};
+
 struct Chip {
 	Usb usb;
 	Video video;
 	Vision vision;
 	Cpu cpu;
 	System system;
+	Crypto crypto = {};
 };
 
 // Which board this is: its name in devices/<model>/device.yaml. "" while unknown: it is asked again.

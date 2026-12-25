@@ -1,18 +1,42 @@
 # Accelerators
 
-The SG2002 has engines beside the CPU:
+Both chips have engines beside the CPU: [SG2002](#sg2002) (Cube, Lite, PCIe) and [AX630C](#ax630c) (Pro). A program uses an engine through the same interface on both where they have the same kind: [`/dev/nanokvm-hwcrypto`](#the-device-devnanokvm-hwcrypto) and the kernel's hardware random numbers.
+
+## SG2002
 
 | Engine | Purpose | Used by NanoKVM OS |
 |---|---|---|
 | [IVE](#ive) | image comparisons, filters, DMA copies | MJPEG changed-tiles detection |
 | [TPU](#tpu) | neural networks | on-screen text reading, screen-crash classifier |
-| [DWA, RGN](#dwa-and-rgn) | dewarp and rotation; overlays | not used |
+| [DWA, RGN](#dwa-and-rgn) | dewarp and rotation; overlays | DWA not used; RGN draws the watermark |
 | [AXI monitors](#ddr-bandwidth) | DDR traffic per port | on demand (`/proc/ddr_bandwidth`) |
 | [TRNG](#random-numbers) | random numbers | U-Boot, to seed Linux |
 | [Small core](#small-core) | Opus audio encoding | USB speaker audio |
 | [CryptoDMA](#cryptodma) | AES, SHA-1, SHA-256 | kernel crypto API, WebRTC SRTP and DTLS, OpenSSL |
 
-Performance figures on this page are for a 1920 × 1080 input at 90 Hz.
+Performance figures of the SG2002 on this page are for a 1920 × 1080 input at 90 Hz.
+
+## AX630C
+
+| Engine | Purpose | Used by NanoKVM OS |
+|---|---|---|
+| VIN, CSI-2 | HDMI capture | every picture |
+| JENC, VENC | JPEG; H.264 and H.265 | every viewer |
+| VPP | scaling, YUYV to NV12 | sizes below the input's |
+| TDP | overlays, conversion to BGR | watermark, pictures for the NPU |
+| NPU | neural networks | on-screen text reading, screen-crash classifier |
+| [EIP-130](#eip-130) | AES, SHA-1, SHA-256, random numbers | the programs' AES and SHA; the kernel's random numbers |
+| eMMC command queue | several requests in flight | storage |
+| GDC | geometric correction | driver ready, no user |
+| IVE | histogram, threshold | driver ready, no user: tiled MJPEG needs block differences, which the driver does not offer |
+| VDEC | H.264 decoding | driver ready, no user |
+| E907 | a small 32-bit RISC-V core | not used: it has no FPU for the audio encoder, which runs on the big cores with NEON |
+| AXI DMA, DW DMA | memory copies | not used: video is passed on without a copy |
+| GZIPD | gzip decompression | not used by Linux |
+| DPU, DSI, LVDS | a display of its own | not used: the screen of the Desk is on SPI |
+| Bus monitor, bandwidth limiter | DDR traffic per port | not used |
+
+[soc/ax630c/README.md](../soc/ax630c/README.md) describes the drivers and their measurements. The rest of this page is about the SG2002 where it does not name the AX630C.
 
 ## Loading
 
@@ -230,6 +254,36 @@ A descriptor does not continue the counter or chaining of the descriptor before 
 - an unknown algorithm selection.
 
 The driver never issues these. The engine has no SM3, MD5, SHA-224, SHA-384/512, CRC or AES modes beyond ECB, CBC and CTR.
+
+## EIP-130
+
+The AX630C's crypto engine: AES (ECB, CBC, CTR, GCM; 128-, 192- and 256-bit keys), SHA-1, SHA-256 and random numbers. The CPU of the Pro has no AES or SHA instructions, so the engine is the only hardware for them. Its driver, `axera-eip130`, is built into the kernel. It offers [`/dev/nanokvm-hwcrypto`](#the-device-devnanokvm-hwcrypto) with the same ioctls as the SG2002, the kernel's random numbers (`/dev/hwrng`), and `axera-eip130-*` skciphers with a priority below the CPU's.
+
+**Waiting.** A request that the engine needs less than 15 µs for is waited for in a loop; a longer one sleeps until the interrupt, whose handler hands the engine the next piece. Sleeping costs 6 µs more from start to end and leaves the CPU to others: `/sys/module/axera_eip130_user/parameters/spin_ns` sets the limit.
+
+**From which size it pays.** Time per request in µs on a Desk-B at the highest CPU clock, against OpenSSL on the CPU, which is busy for all of its time:
+
+| Request | CPU | Engine, waiting in a loop | Engine, sleeping | of that, CPU busy |
+|---|---:|---:|---:|---:|
+| AES-128-CTR, 256 bytes | 7.6 | 7.9 | 14.1 | 12.4 |
+| AES-128-CTR, 1 KiB | 18.9 | 14.2 | 20.4 | 13.4 |
+| AES-128-CTR, 16 KiB | 244.8 | 129.6 | 136.0 | 32.0 |
+| AES-128-GCM, 256 bytes | 11.8 | 12.0 | 18.3 | 15.8 |
+| AES-128-GCM, 1 KiB | 34.2 | 18.4 | 24.7 | 16.8 |
+| AES-128-GCM, 16 KiB | 483.2 | 136.4 | 143.7 | 35.1 |
+| SHA-1, 1 KiB | 6.9 | 10.0 | 15.8 | 12.4 |
+| SHA-1, 4 KiB | 27.1 | 23.6 | 29.7 | 13.7 |
+| SHA-256, 512 bytes | 6.6 | 7.6 | 13.5 | 12.5 |
+| SHA-256, 1 KiB | 13.1 | 9.4 | 15.3 | 12.7 |
+| SHA-256, 16 KiB | 204.8 | 65.7 | 72.2 | 19.8 |
+| 16 video packets of 1216 bytes, one call | 794.7 | 315.4 | 315.5 | 126.8 |
+| 16 DTLS records of 1200 bytes, one call | 650.6 | 219.4 | 225.6 | 89.1 |
+
+So AES pays from 512 bytes, SHA-256 from 1 KiB and SHA-1 from 4 KiB. One WebRTC packet pays from 640 bytes (20.7 µs against 20.9 on the CPU), 16 packets in one call from 160 bytes each and DTLS records at any size: one of 96 bytes takes 8.6 µs against 8.7. The server gives the engine the packets it sends at once when they are 640 bytes or more in all (`crypto.srtp_bytes` in `soc/ax630c/server/chip.hpp`), so a lone audio packet stays on the CPU.
+
+With H.264 encoding of 2560 × 1440 at 60 fps beside it a request takes 3 to 7 % longer, and the video loses no picture.
+
+**Failures.** The output is written only after the engine has finished, so a failed request leaves the caller's data unchanged. An engine that stops answering is taken out of use, reset and given its firmware again, about 26 ms; until then callers work on the CPU. The firmware for that, `/lib/firmware/axera/ax630c-eip130.bin`, is in the image; at boot the engine already has it from the boot chain. The file `/etc/nkos/disable_hardware_aes` takes the device away from the programs, as on the SG2002.
 
 ## Small core
 

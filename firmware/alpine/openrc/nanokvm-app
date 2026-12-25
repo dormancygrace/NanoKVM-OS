@@ -39,9 +39,11 @@ start() {
 }
 
 stop() {
-    # The Pro ran the server under supervise-daemon up to 5.4.0.
-    [ ! -e /run/supervise-nkos-server.pid ] ||
-        supervise-daemon "$RC_SVCNAME" --stop --pidfile /run/supervise-nkos-server.pid
+    # The Pro ran the server under supervise-daemon, as nkos-server up to 5.4.0.
+    local pid
+    for pid in /run/supervise-nkos-server.pid /run/supervise-nanokvm-app.pid; do
+        [ ! -e "$pid" ] || supervise-daemon "$RC_SVCNAME" --stop --pidfile "$pid"
+    done
     ebegin "Stopping NanoKVM application"
     /usr/libexec/nanokvm/application stop
     eend $?

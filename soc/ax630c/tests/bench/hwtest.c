@@ -62,7 +62,7 @@ static void correct(void){u8 k[32],iv[16],st[32],zero[16]={0};
 static volatile unsigned long left;static volatile int stop;
 static void*idler(void*x){struct sched_param p={0};pthread_setschedparam(pthread_self(),SCHED_IDLE,&p);while(!stop)left++;return x;}
 struct job{const char*name;int alg,mode,kl;};static u8 K[32]={1,2,3},V[16]={9,0,0,0,0,0,0,0,0,0,0,0,0,0,0,2},H[16];
-static int small(const struct job*,int,int);
+static int small(const struct job*,int,int);static int srtp(const struct job*,int);
 static int one(const struct job*j,int hw,int n){if(j->alg==15)return srtp(j,n);if(j->alg>12)return small(j,hw,n);static u8 st[32],xi[16];u8 ctr[16];int l;unsigned u;
   if(j->alg==1)return hw?run(1,j->mode,j->kl,K,V,1,a,b,n,0):(soft(j->mode,j->kl,K,V,1,a,b,n),0);
   if(j->alg==5||j->alg==6){if(hw)return run(j->alg,0,0,0,0,0,a,0,n,st);if(j->alg==5){static SHA s;SHA1_Update(&s,a,n);}else{static SHA2 s;SHA256_Update(&s,a,n);}return 0;}

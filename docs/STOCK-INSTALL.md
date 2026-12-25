@@ -3,9 +3,10 @@
 > **NanoKVM Pro owners** — This guide applies only to Lite, Cube and PCIe (SG2002). Do not use these files on a Pro. See the [Pro migration guide](../soc/ax630c/migration.md).
 
 > [!WARNING]
-> **Since 4.3.0, the migration erases all files in `/data`**, the third partition of the
-> card, disk images included. The stock web updater shows no warning and asks
-> nothing: uploading the package starts the migration. Copy your files off first.
+> **Migration packages from 4.3.0 onward erase all files in `/data`**, including
+> disk images. Copy your files off the card before uploading the package or
+> running the SSH installer with `--yes`. The stock updater runs the installer
+> without a separate prompt to erase `/data`.
 
 An offline package for the stock updater, or
 an installer script run over SSH, replaces stock Sipeed firmware with NanoKVM OS
@@ -46,7 +47,7 @@ F2FS root. For example, a stock root of 7792 MiB starting on a 4 MiB boundary
 produces a 7728 MiB root.
 Updating the installed system to 4.2.1 with APK keeps this layout.
 
-**The migration erases the files on partition 3 (`/data`).** The installer stages its
+**Current migration packages erase the files on partition 3 (`/data`).** The installer stages its
 payload there; once the new system boots, partition 3 is recreated right after
 the new 768 MiB root over the rest of the card and formatted, so the card has
 the partition sizes of a full SD image. Copy wanted files off first. Wi-Fi credentials,
@@ -138,7 +139,7 @@ Use a release that includes the migration package:
 1. Download `nanokvm_X.Y.Z.tar.gz` and `SHA256SUMS.<tag>` from that NanoKVM OS
    release. Older releases use `SHA256SUMS`. Verify the package against the
    published checksum and keep the package's original filename.
-2. Copy the files you want to keep out of `/data`: the migration erases them.
+2. Copy any files you want to keep from `/data` to another drive.
 3. In stock Sipeed **2.5.1 or newer**, open the offline application update,
    upload the package, and start the update. This authorizes installation and
    the required reboots.

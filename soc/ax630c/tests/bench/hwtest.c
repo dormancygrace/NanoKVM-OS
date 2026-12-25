@@ -63,7 +63,7 @@ static volatile unsigned long left;static volatile int stop;
 static void*idler(void*x){struct sched_param p={0};pthread_setschedparam(pthread_self(),SCHED_IDLE,&p);while(!stop)left++;return x;}
 struct job{const char*name;int alg,mode,kl;};static u8 K[32]={1,2,3},V[16]={9,0,0,0,0,0,0,0,0,0,0,0,0,0,0,2},H[16];
 static int small(const struct job*,int,int);
-static int one(const struct job*j,int hw,int n){if(j->alg>12)return small(j,hw,n);static u8 st[32],xi[16];u8 ctr[16];int l;unsigned u;
+static int one(const struct job*j,int hw,int n){if(j->alg==15)return srtp(j,n);if(j->alg>12)return small(j,hw,n);static u8 st[32],xi[16];u8 ctr[16];int l;unsigned u;
   if(j->alg==1)return hw?run(1,j->mode,j->kl,K,V,1,a,b,n,0):(soft(j->mode,j->kl,K,V,1,a,b,n),0);
   if(j->alg==5||j->alg==6){if(hw)return run(j->alg,0,0,0,0,0,a,0,n,st);if(j->alg==5){static SHA s;SHA1_Update(&s,a,n);}else{static SHA2 s;SHA256_Update(&s,a,n);}return 0;}
   if(j->alg==10){memcpy(ctr,V,16);if(hw)return gcm(j->kl,K,H,xi,ctr,1,a,b,n);static EVP_CIPHER_CTX*x;if(!x)x=EVP_CIPHER_CTX_new();EVP_CipherInit_ex(x,ciph(3,j->kl),0,K,V,1);EVP_CipherUpdate(x,b,&l,a,n);EVP_CipherFinal_ex(x,b+n,&l);return 0;}
@@ -79,6 +79,15 @@ static int small(const struct job*j,int hw,int n){int len=j->kl;static AESK k;st
       SHA h=in;SHA1_Update(&h,a+2048*i,len);SHA1_Update(&h,V,4);SHA1_Final(d,&h);h=in;SHA1_Update(&h,pk[i].state,64);}return 0;}
   for(int i=0;i<n;i++){rec[i]=(struct hwcrypto_gcm_batch_record){.aad_length=13,.length=len,.data=(uintptr_t)(a+2048*i)};memcpy(rec[i].j0,V,16);rec[i].j0[15]=1;}
   if(hw)return batch(16,K,H,n);for(int i=0;i<n;i++){EVP_CIPHER_CTX*x=EVP_CIPHER_CTX_new();EVP_CipherInit_ex(x,ciph(3,16),0,K,V,1);EVP_CipherUpdate(x,0,&l,K,13);EVP_CipherUpdate(x,a+2048*i,&l,a+2048*i,len);EVP_CipherFinal_ex(x,b,&l);EVP_CIPHER_CTX_ctrl(x,16,16,b);EVP_CIPHER_CTX_free(x);}return 0;}
+// real SRTP packets of j->kl bytes with a 12-byte header, before the tag: mode 0 the server's software of before, 1 AES-CTR of the
+// library and SHA-1, 2 the engine's CTR and SHA-1 with the outer hash here, 3 AES-GCM of the library, 4 of the engine
+static int srtp(const struct job*j,int n){int len=j->kl,l;static AESK k;static SHA in;static EVP_CIPHER_CTX*ctr,*g;
+  if(!ctr){AES_set_encrypt_key(K,128,&k);SHA1_Init(&in);SHA1_Update(&in,a+900000,64);ctr=EVP_CIPHER_CTX_new();EVP_CipherInit_ex(ctr,ciph(2,16),0,K,V,1);g=EVP_CIPHER_CTX_new();EVP_CipherInit_ex(g,ciph(3,16),0,K,V,1);}
+  if(j->mode==0){struct job o=*j;o.alg=13;return small(&o,0,n);}
+  if(j->mode==2){struct job o=*j;o.alg=13;return small(&o,1,n);}
+  if(j->mode==4){for(int i=0;i<n;i++){rec[i]=(struct hwcrypto_gcm_batch_record){.aad_length=12,.length=len-12,.data=(uintptr_t)(a+2048*i+12)};memcpy(rec[i].aad,a+2048*i,12);memcpy(rec[i].j0,V,12);rec[i].j0[15]=1;}return batch(16,K,H,n);}
+  for(int i=0;i<n;i++){u8*p=a+2048*i;if(j->mode==1){u8 d[20];EVP_CipherInit_ex(ctr,0,0,0,V,-1);EVP_CipherUpdate(ctr,p+12,&l,p+12,len-12);SHA h=in;SHA1_Update(&h,p,len);SHA1_Update(&h,V,4);SHA1_Final(d,&h);h=in;SHA1_Update(&h,d,20);SHA1_Final(p+len,&h);}
+    else{EVP_CipherInit_ex(g,0,0,0,V,-1);EVP_CipherUpdate(g,0,&l,p,12);EVP_CipherUpdate(g,p+12,&l,p+12,len-12);EVP_CipherFinal_ex(g,b,&l);EVP_CIPHER_CTX_ctrl(g,16,16,p+len);}}return 0;}
 static double free1;// idle thread's counts per us on an empty CPU
 static void measure(const struct job*j,int hw,int n,double*us,double*cpu){one(j,hw,n);unsigned long l0=left;double t=now(),e;int c=0;do{if(one(j,hw,n)){*us=*cpu=-1;return;}c++;}while((e=now())-t<120000);*us=(e-t)/c;*cpu=*us-(left-l0)/free1/c;}
 static void spin(int v){FILE*f=fopen("/sys/module/axera_eip130_user/parameters/spin_ns","w");if(f){fprintf(f,"%d",v);fclose(f);}}
@@ -89,6 +98,9 @@ int main(int c,char**v){fd=open("/dev/nanokvm-hwcrypto",O_RDWR|O_CLOEXEC);if(fd<
   if(c>1&&!strcmp(v[1],"small")){printf("bytes x count, us per request: software | loop | sleeping, whole / CPU\n");static const int L[]={96,160,224,320,480,640,960,1216},N[]={1,2,4,16};
     for(int g=13;g<15;g++)for(int q=0;q<4;q++)for(int i=0;i<8;i++){struct job j={g==13?"packet":"record",g,0,L[i]};double x[6];measure(&j,0,N[q],x,x+1);spin(100000000);measure(&j,1,N[q],x+2,x+3);spin(0);measure(&j,1,N[q],x+4,x+5);printf("%s %5d x%2d %8.1f /%8.1f | %8.1f /%8.1f | %8.1f /%8.1f\n",j.name,L[i],N[q],x[0],x[1],x[2],x[3],x[4],x[5]);}
     spin(15000);stop=1;pthread_join(t,0);return 0;}
+  if(c>1&&!strcmp(v[1],"srtp")){printf("us per packet, whole / CPU: %-17s | %-15s | %-15s | %-15s | %s\n","ctr+sha1 before","ctr+sha1 cpu","ctr+sha1 engine","gcm cpu","gcm engine");static const int L[]={172,600,1216},N[]={1,2,4,8,16};
+    for(int i=0;i<3;i++)for(int q=0;q<5;q++){printf("%5d x%2d ",L[i],N[q]);for(int m=0;m<5;m++){struct job j={"srtp",15,m,L[i]};double x,y;measure(&j,0,N[q],&x,&y);printf(" | %6.2f / %6.2f",x/N[q],y/N[q]);}puts("");}
+    stop=1;pthread_join(t,0);return 0;}
   static const struct job jobs[]={{"aes128-ctr",1,2,16},{"aes256-ctr",1,2,32},{"aes128-cbc",1,1,16},{"sha1",5,0,0},{"sha256",6,0,0},{"aes128-gcm",10,0,16},{"aes256-gcm",10,0,32},{"packets",11,0,16},{"records",12,0,16}};
   static const int sz[]={64,256,512,1024,2048,4096,8192,16384,65536},cn[]={1,2,4,8,16,32,64};
   printf("us per request: whole time / CPU time. software | device, waiting in a loop | device, sleeping\n");

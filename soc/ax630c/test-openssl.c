@@ -2,6 +2,7 @@
 // length, which is the same for every implementation that OPENSSL_armcap selects.
 #include <openssl/err.h>
 #include <openssl/evp.h>
+#include <openssl/params.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -115,8 +116,49 @@ static void test_x25519(void)
 	ok(!memcmp(secret, want, 32), "x25519 iterated vector");
 }
 
-int main(void)
+// TestAccumulated of Go's crypto/mlkem, after the accumulated vectors of C2SP/CCTV: 10000 public keys, ciphertexts and
+// secrets, and the secrets of invalid ciphertexts, for inputs from an empty SHAKE128. EXPECTED is the hash of them all.
+static void test_ml_kem(const char *name, const char *expected)
 {
+	static unsigned char seed[64], message[32], public[1568], ciphertext[1568], secret[32], again[32], hash[32], want[32];
+	size_t public_len, len, secret_len;
+	EVP_MD_CTX *in = EVP_MD_CTX_new(), *out = EVP_MD_CTX_new();
+	ok(EVP_DigestInit_ex(in, EVP_shake128(), NULL) && EVP_DigestInit_ex(out, EVP_shake128(), NULL), "shake128");
+	for (int i = 0; i < 10000; ++i) {
+		EVP_PKEY *key = NULL;
+		EVP_PKEY_CTX *c = EVP_PKEY_CTX_new_from_name(NULL, name, NULL);
+		ok(EVP_DigestSqueeze(in, seed, sizeof seed) && EVP_DigestSqueeze(in, message, sizeof message), "shake128");
+		OSSL_PARAM make[] = { OSSL_PARAM_octet_string("seed", seed, sizeof seed), OSSL_PARAM_END };
+		OSSL_PARAM encap[] = { OSSL_PARAM_octet_string("ikme", message, sizeof message), OSSL_PARAM_END };
+		ok(EVP_PKEY_keygen_init(c) > 0 && EVP_PKEY_CTX_set_params(c, make) > 0 && EVP_PKEY_generate(c, &key) > 0, name);
+		ok(EVP_PKEY_get_octet_string_param(key, "pub", public, sizeof public, &public_len), name);
+		EVP_PKEY_CTX_free(c);
+
+		c = EVP_PKEY_CTX_new_from_pkey(NULL, key, NULL);
+		len = sizeof ciphertext;
+		secret_len = sizeof secret;
+		ok(EVP_PKEY_encapsulate_init(c, encap) > 0 &&
+		   EVP_PKEY_encapsulate(c, ciphertext, &len, secret, &secret_len) > 0, name);
+		ok(EVP_PKEY_decapsulate_init(c, NULL) > 0 &&
+		   EVP_PKEY_decapsulate(c, again, &secret_len, ciphertext, len) > 0 && !memcmp(secret, again, 32), name);
+		ok(EVP_DigestUpdate(out, public, public_len) && EVP_DigestUpdate(out, ciphertext, len) &&
+		   EVP_DigestUpdate(out, secret, 32) && EVP_DigestSqueeze(in, ciphertext, len), "shake128");
+		ok(EVP_PKEY_decapsulate(c, secret, &secret_len, ciphertext, len) > 0 && EVP_DigestUpdate(out, secret, 32), name);
+		EVP_PKEY_CTX_free(c);
+		EVP_PKEY_free(key);
+	}
+	unhex(expected, want, sizeof want);
+	ok(EVP_DigestFinalXOF(out, hash, sizeof hash) && !memcmp(hash, want, sizeof want), "ML-KEM vectors");
+	EVP_MD_CTX_free(in);
+	EVP_MD_CTX_free(out);
+}
+
+int main(int argc, char **argv)
+{
+	if (argc == 3) {
+		test_ml_kem(argv[1], argv[2]);
+		return 0;
+	}
 	test_x25519();
 	test_gcm();
 }

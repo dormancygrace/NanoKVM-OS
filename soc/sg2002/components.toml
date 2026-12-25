@@ -100,7 +100,7 @@ keep = ["c906l.bin"]
 steps = ["modules"]
 needs = ["compiler", "sdk", "linux", "c906l"]
 files = [
-    "soc/sg2002/modules", "parts/aic8800/*.patch", "soc/sg2002/llvm/base", "soc/sg2002/llvm/drivers.patch",
+    "soc/sg2002/modules", "platform/hwcrypto.h", "parts/aic8800/*.patch", "soc/sg2002/llvm/base", "soc/sg2002/llvm/drivers.patch",
     "pgo/kmod/uvc-source.sh", "soc/sg2002/cpu-profile.json", "scripts/nanokvm_cpu_profile.py",
 ]
 pins = ["osdrv", "aic8800"]

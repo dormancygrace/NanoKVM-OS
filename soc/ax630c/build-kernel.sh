@@ -56,6 +56,7 @@ done
 . "$here/npu-source.sh"
 cp "$out/npu/kernel/ax620e-npu.c" "$ksrc/drivers/misc/"
 cp "$here/rootfs/ax630c-transform.h" "$ksrc/drivers/media/platform/axera/"
+cp "$repo/platform/hwcrypto.h" "$ksrc/drivers/crypto/axera/"
 
 # Every build has a release name, and so a module directory, of its own: the
 # modules of two kernels are installed side by side during an update. The same
@@ -63,7 +64,8 @@ cp "$here/rootfs/ax630c-transform.h" "$ksrc/drivers/media/platform/axera/"
 build_id=$({
     clang --version
     grep -hE '^(linux|axera-npu)[[:space:]]' "$repo/platform/sources.lock" "$here/sources.lock"
-    cat "$0" "$here/kernel-make.sh" "$repo"/platform/kernel/*.patch "$here"/kernel/* "$here/rootfs/ax630c-transform.h"
+    cat "$0" "$here/kernel-make.sh" "$repo"/platform/kernel/*.patch "$here"/kernel/* "$here/rootfs/ax630c-transform.h" \
+        "$repo/platform/hwcrypto.h"
 } | sha256sum | cut -c1-8)
 
 rm -rf "$kout"; mkdir -p "$kout"

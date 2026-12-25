@@ -18,6 +18,7 @@ modules() {
     osdrv_source
     unpack_git aic8800 src/SDIO/driver_fw/driver/aic8800 "$src/wifi"
     cp -r "$repo/soc/sg2002/modules/hwcrypto" "$src/aes"
+    cp "$repo/platform/hwcrypto.h" "$src/aes/"
     cp -r "$repo/soc/sg2002/modules/c906l" "$src/c906l"
     # The small core's program (the Opus encoder), embedded in nanokvm_c906l.
     cp "$B/c906l.bin" "$src/c906l/c906l.bin"

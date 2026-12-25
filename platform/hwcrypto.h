@@ -94,10 +94,9 @@ struct hwcrypto_gcm_batch_request {
  * HWCRYPTO_MAX), the resulting state in the message's state. Both states are
  * the canonical big-endian bytes; the caller pads the message and finishes
  * the hash (for HMAC: the inner hash's padding in the message, the outer
- * block itself). The engine runs the two as one chain, so the hash costs no
- * second request. count returns the number of messages completed: if one
- * after the first fails, the call succeeds with that prefix and leaves the
- * others as they were.
+ * block itself). The hash costs no second request. count returns the number
+ * of messages completed: if one after the first fails, the call succeeds with
+ * that prefix and leaves the others as they were.
  */
 #define HWCRYPTO_CTR_SHA1_MAX 64
 struct hwcrypto_ctr_sha1_packet {

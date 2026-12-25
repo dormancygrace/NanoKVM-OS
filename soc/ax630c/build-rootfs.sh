@@ -70,7 +70,7 @@ esac
 printf '%s\n' "https://dormancygrace.github.io/NanoKVM-OS/$channel/alpine/v$alpine_branch/ax630c/Packages.adb" \
     "$alpine_repo/main" "$alpine_repo/community" > "$r/etc/apk/repositories"
 # Files of Alpine's base system.
-install -m 0644 "$here"/rootfs/{inittab,hostname} "$r/etc/"
+install -m 0644 "$here"/rootfs/inittab "$r/etc/"
 # As nkos-slots installs them on a device: apk does not own them, so that an
 # update leaves those of the running kernel.
 boot=$r/usr/lib/nanokvm/boot
@@ -93,9 +93,10 @@ for l in "$r"/etc/runlevels/*/*; do
     case ${l##*/} in nkos-server | nkos-usb | nkos-policy | nkos-watchdog) continue ;; esac # nanokvm-base.post-install
     [ -e "$r/etc/init.d/${l##*/}" ] || { echo "rootfs: no service ${l##*/}" >&2; exit 1; }
 done
+check_first_settings "$r"
 # One package owns each of these libraries, ours, built for these cores.
 db=$r/lib/apk/db/installed
-check_absent "rootfs: Alpine's OpenSSL or zlib is installed" -xE 'P:(openssl|libcrypto3|libssl3|zlib)' "$db"
+check_absent "rootfs: Alpine's OpenSSL, zlib or musl is installed" -xE 'P:(openssl|libcrypto3|libssl3|zlib|musl)' "$db"
 for pub in "$r"/etc/apk/keys/*; do
     check_present "rootfs: no package owns ${pub##*/}" -x "R:${pub##*/}" "$db"
 done

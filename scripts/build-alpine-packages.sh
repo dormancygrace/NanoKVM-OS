@@ -216,7 +216,9 @@ prepare_recipe() {
 	# The shared recipes name the first chip. A package with a version of its own
 	# has the revision there too.
 	sed -i -e "s/^arch=\"riscv64\"$/arch=\"$CARCH\"/" -e "s/^pkgrel=.*/pkgrel=$PKGREL/" "$recipe_dir/APKBUILD"
-	[ "$CARCH" = riscv64 ] || sed -i '/^pkgdesc=/s/the C906/this chip/' "$recipe_dir/APKBUILD"
+	[ "$CARCH" = riscv64 ] || sed -i -e '/^pkgdesc=/s/the C906/this chip/' \
+		-e '/^pkgdesc="musl C library /s/with .*/with optimized memory and string functions"/' \
+		-e "/^provides=/s/libc\.musl-riscv64/libc.musl-$CARCH/" "$recipe_dir/APKBUILD"
 	# A source name without an URL is local to the APKBUILD directory. Keep the
 	# generated archive there so both `abuild checksum` and the actual build read
 	# the same bytes; SRCDEST remains the persistent archive cache/output.

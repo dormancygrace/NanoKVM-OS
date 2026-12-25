@@ -30,7 +30,7 @@ import addon_packages
 ROOT = Path(__file__).resolve().parents[1]
 PKG = ROOT / 'firmware/alpine/packages/nanokvm-zerotier'
 NAME = 'nanokvm-zerotier'
-HWCRYPTO_HEADER = Path('soc/sg2002/modules/hwcrypto/hwcrypto.h')
+HWCRYPTO_HEADER = Path('platform/hwcrypto.h')
 GHASH_GENERATOR = Path('soc/sg2002/cpu/go-crypto-c906/gen_ghash_table.py')
 # The recorded execution profile (pgo/README.md, component zerotier).
 PROFILE = PKG / 'profile/zerotier.proftext.xz'

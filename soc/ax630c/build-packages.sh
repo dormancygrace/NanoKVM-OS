@@ -36,6 +36,8 @@ mv "$img/boot.id" "$img/boot/id"
 
 # nanokvm-firmware
 cp -r "$modules/lib/firmware" "$img/firmware"
+# The crypto engine's, the one the first-stage loader starts it with: the driver loads it again after a fault.
+install -D -m 0644 "$boot/sdk/build/tools/imgsign/eip_ax620e.bin" "$img/firmware/axera/ax630c-eip130.bin"
 bash "$repo/platform/build-edid.sh" python3 "$img/edid" --pro
 python3 "$here/tools/edid-audio.py" "$img"/edid/NanoKVM-monitor-*.bin \
     "$img"/edid/NanoKVM-portrait-*.bin "$img/edid/NanoKVM-final-video-profiles.bin"
@@ -58,9 +60,12 @@ cp "$repo/firmware/services/nanokvm-serial-console.sh" "$sc/"
 python3 "$repo/scripts/build-serial-console-disk.py" --script "$sc/nanokvm-serial-console.sh" \
     --output "$sc/nanokvm-serial-console.img"
 
-# nanokvm-zlib and nanokvm-openssl3
+# nanokvm-zlib, nanokvm-musl and nanokvm-openssl3
 install -D -t "$img/tools/zlib-ng" "$server/zlib/libz.so.1.3.2.zlib-ng"
 cp "$server/zlib-src/LICENSE.md" "$img/tools/zlib-ng/"
+install -D -t "$img/tools/musl" "$server/musl/ld-musl-aarch64.so.1"
+cp "$server/musl-src/COPYRIGHT" "$img/tools/musl/"
+cp "$server/musl-src/src/string/aarch64/arm/LICENSE" "$img/tools/musl/LICENSE.arm-optimized-routines"
 ssl=$server/openssl tls=$img/tools/openssl
 mkdir -p "$tls"/{etc/ssl,usr/bin,usr/lib/engines-3,usr/lib/ossl-modules,usr/share/licenses/nanokvm-openssl3}
 cp "$ssl"/apps/{openssl,ct_log_list}.cnf "$tls/etc/ssl/"

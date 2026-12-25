@@ -39,7 +39,7 @@ builddir="$srcdir/ZeroTierOne-$_ztver"
 prepare() {
 	default_prepare
 	local repo="$startdir/../../../.."
-	cp "$repo/soc/sg2002/modules/hwcrypto/hwcrypto.h" node/hwcrypto.h
+	cp "$repo/platform/hwcrypto.h" node/hwcrypto.h
 	python3 "$repo/soc/sg2002/cpu/go-crypto-c906/gen_ghash_table.py" \
 		--flavor openssl --tables 1 --name zt_ghash_blocks_c906 --output node/ghash-c906.S
 }

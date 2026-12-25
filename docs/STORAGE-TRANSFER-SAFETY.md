@@ -259,7 +259,8 @@ offer (GCM first). A wrong password is not tried twice.
 
 The Pro (`smb_ccm` in `soc/ax630c/server/chip.hpp`) makes the upstream offer at
 once, so a server that has GCM uses it and one without it takes CCM. Its CPU
-encrypts 256 KiB with AES-128-GCM at 45 MB/s and with AES-128-CCM at 29 MB/s.
+reads an encrypted share at 35 MB/s with AES-128-GCM and at 23 MB/s with
+AES-128-CCM.
 
 Keep the ISO unchanged for the whole session. File size and modification time
 are checked before each uncached read with kernel caching disabled

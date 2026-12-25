@@ -16,9 +16,11 @@ for service in loopback hostname localmount osclock nanokvm-clock sysctl udev ud
     [ ! -x "/etc/init.d/$service" ] || rc-update add "$service" boot
 done
 for service in nanokvm-storage nanokvm-modules nanokvm-board \
-	       nanokvm-network nanokvm-usb-internet nanokvm-usb nanokvm-policy nanokvm-ssh nanokvm-app nkos-safe-update nanokvm-boot-ok nanokvm-policy-late bootmisc nanokvm-rescue nanokvm-watchdog chronyd crond nanokvm-mdns; do
+	       nanokvm-network nanokvm-usb-internet nanokvm-usb nanokvm-policy nanokvm-ssh nanokvm-app nkos-safe-update nanokvm-boot-ok nanokvm-policy-late bootmisc nanokvm-rescue nanokvm-watchdog chronyd crond; do
 	[ ! -x "/etc/init.d/$service" ] || rc-update add "$service" default
 done
+# nanokvm-mdns is in no runlevel while mDNS is off: the server adds it when it
+# is turned on (server-cpp/src/system/device_settings.cpp).
 [ ! -x /etc/init.d/mount-ro ] || rc-update add mount-ro shutdown
 # A clean install already has the 4.2.1 boot order (nanokvm-base.post-upgrade).
 mkdir -p /var/lib/nanokvm && : > /var/lib/nanokvm/boot-order-4.2.1
@@ -27,82 +29,26 @@ mkdir -p /var/lib/nanokvm && : > /var/lib/nanokvm/boot-order-4.2.1
 # when a script or a setting changed since.
 [ ! -x /etc/init.d/savecache ] || rc-update add savecache shutdown
 
-# Boot time settings of Alpine services (NanoKVM boot order):
-# - sshd's depend() runs `sshd -G`, which waits for the kernel's random pool
-#   while OpenRC builds its dependency tree at every boot; nanokvm-ssh starts
-#   sshd, and the config binds no single address, so it needs nothing more.
-# - bootmisc's copy of the kernel log on the SD card at every boot duplicates
-#   the boot log archive.
-# - bootmisc waits for the server: it writes utmp and wtmp, and its cleanup
-#   of /run and /tmp has nothing to do on tmpfs. hostname stays in boot: the
-#   server checks request Host names against it.
-# - udev-trigger replays the add event of every device at boot, about 530 on
-#   the SG2002. Without coldplug it replays those with a /dev node and the
-#   network interfaces: the same nodes, permissions and links, and the same
-#   modules, since the NanoKVM services load theirs (the SD Wi-Fi drivers are
-#   kept from udev anyway). The server starts about 1 s sooner. An
-#   rc_coldplug the user set stays.
-if [ -f /etc/conf.d/sshd ] && ! grep -q '^[[:space:]]*rc_need=' /etc/conf.d/sshd; then
-    # shellcheck disable=SC2016 # literal text
-    printf '%s\n' '# NanoKVM: no `sshd -G` while OpenRC builds its dependency tree' 'rc_need=""' >> /etc/conf.d/sshd
+# The settings of a new installation (SSH and mDNS off, the first USB
+# composition). A directory that is there holds somebody's choice, also when
+# one of these files is not in it.
+if [ ! -e /etc/nkos ] && [ ! -e /etc/kvm ]; then
+    mkdir -p /etc/nkos/usb
+    while read -r name; do : > "/etc/nkos/$name"; done < /usr/share/nanokvm/first-settings
+    : > /etc/nkos/usb/.layout-v1
 fi
-if [ -f /etc/conf.d/bootmisc ]; then
-    sed -i 's/^log_dmesg="YES"$/log_dmesg="NO"/' /etc/conf.d/bootmisc
-fi
-if [ -f /etc/conf.d/bootmisc ] && ! grep -q '^[[:space:]]*rc_after=' /etc/conf.d/bootmisc; then
-    printf '%s\n' '# NanoKVM: after the server' 'rc_after="nanokvm-app"' >> /etc/conf.d/bootmisc
-fi
-# NanoKVM udev coldplug default: evaluated when OpenRC sources the config.
-# Preserve service-local, exported, global and legacy-uppercase preferences.
-udev_trigger=/etc/conf.d/udev-trigger
-# shellcheck disable=SC2016 # written verbatim, expanded by OpenRC
-udev_default=': "${rc_coldplug:=${RC_COLDPLUG:-NO}}"'
-if [ -f "$udev_trigger" ] && ! grep -Fqx "$udev_default" "$udev_trigger"; then
-    printf '\n%s\n%s\n' '# NanoKVM: default to device-node and network replay' "$udev_default" >> "$udev_trigger"
-fi
-unset udev_trigger udev_default
-# End NanoKVM udev coldplug default
-# Services whose stop undoes nothing a reboot or power-off does not undo
-# anyway skip their stop at shutdown; each stop costs an OpenRC service run.
-# nkos-standby accepts the failed entries OpenRC leaves for skipped stops. A
-# conf.d that already sets rc_keyword stays.
-# fsck has a real stop action when fsck_shutdown is enabled.
-for service in devfs procfs sysfs loopback hostname sysctl osclock udev-trigger; do
-    conf=/etc/conf.d/$service
-    if ! grep -q '^[[:space:]]*rc_keyword=' "$conf" 2>/dev/null; then
-        printf '\n%s\n' 'rc_keyword="-shutdown"' >> "$conf"
-    fi
-done
-unset service conf
-
-# Fresh images are closed to SSH until the user enables it. Recovery restores
-# the complete old /etc/nkos directory, including the absence of this marker.
 mkdir -p /etc/nkos /var/lib/nanokvm/device
 # Where releases before the settings directory look (docs/SETTINGS-RECOVERY.md).
 [ -e /etc/kvm ] || ln -s nkos /etc/kvm
-printf '%s\n' 'command_args="-f /etc/chrony.conf"' > /etc/conf.d/chronyd
-touch /etc/nkos/ssh_stop
-
-# The live system log stays in RAM: syslogd writes /run/log/messages (up to
-# 512 KiB, one rotated file) and the server archives the new lines to the SD
-# card once a minute (/var/log/nanokvm-boots, docs/LOGS.md). Only the Alpine
-# default is replaced; the generated file, edited or not, and any other
-# setting stay as they are.
-syslog_conf=/etc/conf.d/syslog
-syslog_marker='# NanoKVM: the live system log in RAM'
-if [ ! -e "$syslog_conf" ] || [ "$(grep -v -e '^[[:space:]]*#' -e '^[[:space:]]*$' "$syslog_conf")" = 'SYSLOGD_OPTS="-t"' ]; then
-    mkdir -p "$(dirname "$syslog_conf")"
-    printf '%s\n%s\n%s\n' "$syslog_marker" 'mkdir -p /run/log' \
-        'SYSLOGD_OPTS="-t -O /run/log/messages -s 512 -b 1"' > "$syslog_conf"
-fi
-# A fresh image starts syslog with the RAM log; nothing was written to the card.
-unset syslog_conf syslog_marker
 mkdir -p /etc/nkos/cron/crontabs
 if [ ! -L /etc/crontabs ]; then
     cp -an /etc/crontabs/. /etc/nkos/cron/crontabs/ 2>/dev/null || true
     rm -rf /etc/crontabs
     ln -s /etc/nkos/cron/crontabs /etc/crontabs
 fi
+
+# The settings of Alpine's services, the same on every device.
+/usr/libexec/nanokvm/alpine-setup
 
 # The package owns the complete tested files. These fallbacks also cover an
 # older payload during an in-place package upgrade.
@@ -112,37 +58,10 @@ fi
 if ! grep -qE '^[^#]+[[:space:]]+/data[[:space:]]' /etc/fstab 2>/dev/null; then
     printf '%s\n' '/dev/mmcblk0p3 /data exfat noauto,rw,nosuid,nodev,noexec 0 0' >> /etc/fstab
 fi
-tmpfs_entry='tmpfs /tmp tmpfs rw,nosuid,nodev,noexec,mode=1777,size=64M 0 0'
-if ! grep -qE '^[^#]+[[:space:]]+/tmp[[:space:]]' /etc/fstab 2>/dev/null; then
-    printf '%s\n' "$tmpfs_entry" >> /etc/fstab
-fi
-unset tmpfs_entry
 if ! grep -q '^ttyS0::respawn:' /etc/inittab 2>/dev/null; then
     printf '%s\n' 'ttyS0::respawn:/sbin/getty -L 115200 ttyS0 vt100' >> /etc/inittab
 fi
 [ -s /etc/hostname ] || printf '%s\n' nanokvm-alpine > /etc/hostname
-
-# The SSH greeting is owned by /etc/profile.d/nanokvm-banner.sh so it runs
-# only for an interactive shell. Clear solely the two known package/upstream
-# MOTDs: sshd could otherwise emit them before remote commands. Any other
-# user-authored MOTD is left untouched.
-if [ ! -s /etc/motd ] || grep -qx 'Welcome to Alpine!' /etc/motd || \
-   [ "$(cat /etc/motd)" = 'Welcome to NanoKVM OS!
-
-Manage your device through its web interface.
-System and package updates are available through apk.' ]; then
-    : > /etc/motd
-fi
-
-# The legacy application init script created this exact root profile. On ash it
-# is read after /etc/profile.d and therefore overwrites the coloured NanoKVM
-# prompt. Remove only the package-generated one-line file; preserve every
-# user-authored profile.
-legacy_root_profile='export PS1="\u@\h:\w# "'
-if [ -f /root/.profile ] && [ "$(cat /root/.profile)" = "$legacy_root_profile" ]; then
-    rm -f /root/.profile
-fi
-unset legacy_root_profile
 
 # A new image has no user password yet. Do not change an existing password.
 if [ ! -e /run/openrc/softlevel ] && awk -F: '$1 == "root" { exit !($2 == "*" || $2 == "!" || $2 == "!!") }' /etc/shadow; then

@@ -8,9 +8,10 @@ sdk_executables = ["server/sdk/cxx"]
 alpine_groups = ["boot", "server", "service"]
 feed = "ax630c"
 addons_list = "soc/ax630c/rootfs/etc/apk/repositories.d/nanokvm-addons.list"
-release_depends = "exfatprogs nanokvm-npu>=${V_nanokvm_npu:-$pkgver}-r0"
+release_depends = "exfatprogs nanokvm-musl>=${V_nanokvm_musl:-$pkgver}-r0 nanokvm-npu>=${V_nanokvm_npu:-$pkgver}-r0"
 
 [packages]
+nanokvm-musl = "musl"
 nanokvm-npu = "npu"
 nanokvm-rustdesk = "rustdesk"
 nanokvm-host-sensors = "host-sensors"

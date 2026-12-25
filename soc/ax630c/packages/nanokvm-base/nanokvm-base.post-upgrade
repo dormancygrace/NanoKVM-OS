@@ -2,9 +2,16 @@
 # Earlier releases mount the settings at /etc/kvm: /etc/nkos is a link to them
 # until the device restarts (nkos-state).
 /usr/sbin/nkos-update settings-layout || echo "Could not make /etc/nkos; restart the device." >&2
-# Alpine's file is back after an upgrade of its package: the kernel has no bpf
-# syscall (kernel/config).
-sed -i '/^kernel\.unprivileged_bpf_disabled[[:space:]]*=/d' /usr/lib/sysctl.d/00-alpine.conf
+# bootmisc waits for the server, as on the other devices (after 5.4.0). The rc_after line that alpine-setup writes
+# marks the move as done: a runlevel the user changed later stays.
+if [ -e /etc/runlevels/boot/bootmisc ] && ! grep -q '^[[:space:]]*rc_after=' /etc/conf.d/bootmisc; then
+    # bootmisc needed it, which mounts /tmp.
+    rc-update add localmount boot > /dev/null
+    rc-update add bootmisc default > /dev/null
+    rc-update del bootmisc boot > /dev/null
+fi
+# The settings of Alpine's services, the same on every device.
+/usr/libexec/nanokvm/alpine-setup || echo "The settings of Alpine's services are not complete; the next upgrade tries again." >&2
 # The first packages left the loopback interface down.
 rc-update add loopback boot > /dev/null
 # Updates on trial (added after 5.4.0).

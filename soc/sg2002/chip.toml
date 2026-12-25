@@ -23,5 +23,5 @@ nanokvm-tpu = "tpu"
 
 # The files of this chip that each add-on is built from, besides addon_tools.py and the SDK.
 [addon_inputs]
-zerotier = ["scripts/nanokvm_cpu_profile.py", "soc/sg2002/cpu-profile.json", "soc/sg2002/llvm/nanokvm_llvm.py", "soc/sg2002/modules/hwcrypto/hwcrypto.h", "soc/sg2002/cpu/go-crypto-c906/gen_ghash_table.py"]
+zerotier = ["scripts/nanokvm_cpu_profile.py", "soc/sg2002/cpu-profile.json", "soc/sg2002/llvm/nanokvm_llvm.py", "platform/hwcrypto.h", "soc/sg2002/cpu/go-crypto-c906/gen_ghash_table.py"]
 zeroclaw = ["scripts/nanokvm_cpu_profile.py", "soc/sg2002/cpu-profile.json", "soc/sg2002/llvm/nanokvm_llvm.py", "addons/rustdesk/.cargo/config.toml"]

@@ -60,6 +60,7 @@ needs = ["compiler"]
 files = [
     "soc/ax630c/build-kernel.sh", "soc/ax630c/kernel-make.sh", "soc/ax630c/functions.sh", "soc/ax630c/npu-source.sh",
     "soc/ax630c/kernel", "soc/ax630c/rootfs/ax630c-transform.h", "platform/kernel/*.patch",
+    "platform/hwcrypto.h",
 ]
 pins = ["linux", "axera-npu"]
 keep = [
@@ -131,6 +132,15 @@ needs = ["compiler", "sdk"]
 files = ["soc/ax630c/build-zlib.sh", "soc/ax630c/functions.sh"]
 pins = ["zlib-ng"]
 keep = ["server/zlib/*.h", "server/zlib/libz*", "server/zlib-src/LICENSE.md"]
+for = ["image"]
+
+# The C library and dynamic linker. The programs are linked with Alpine's, from the sdk.
+[musl]
+run = "bash soc/ax630c/build-musl.sh {out}/server"
+needs = ["compiler", "sdk"]
+files = ["soc/ax630c/build-musl.sh", "soc/ax630c/functions.sh", "soc/ax630c/musl/*.[Sc]", "platform/musl/*.patch"]
+pins = ["musl", "arm-optimized-routines"]
+keep = ["server/musl/ld-musl-aarch64.so.1", "server/musl-src/COPYRIGHT", "server/musl-src/src/string/aarch64/arm/LICENSE"]
 for = ["image"]
 
 # The capture library and the webcam helper.

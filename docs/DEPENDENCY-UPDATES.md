@@ -52,7 +52,7 @@ miniz `2948eeba` includes fixes after 3.1.2. An older release is reported as
 history produces a review notification without rewriting pins. Branch-tip
 commits and prereleases do not qualify as release updates.
 
-**tinyalsa cadence:** monitor commits on the upstream default branch quarterly, at 05:41 UTC on January 1, April 1, July 1 and October 1. Both reports and draft PR discovery skip tinyalsa in daily runs; the quarterly run checks only tinyalsa. Manual dispatch and CLI runs default to all sources; use --cadence daily or --cadence quarterly to select a group. Commits are tracked because upstream releases are infrequent.
+**tinyalsa and Arm Optimized Routines cadence:** monitor commits on the upstream default branch quarterly, at 05:41 UTC on January 1, April 1, July 1 and October 1. Both reports and draft PR discovery skip them in daily runs; the quarterly run checks only them. Manual dispatch and CLI runs default to all sources; use --cadence daily or --cadence quarterly to select a group. Commits are tracked because upstream releases are infrequent (tinyalsa) or only tags (Arm Optimized Routines, for the C library of the Pro).
 
 **ZeroClaw** is pinned in its add-on recipe (`firmware/alpine/packages/nanokvm-zeroclaw/APKBUILD`); the publisher proposes new upstream releases there, and its build profile is recorded again after an update (see the recipe's README).
 

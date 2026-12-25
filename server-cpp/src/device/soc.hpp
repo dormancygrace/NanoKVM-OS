@@ -9,6 +9,7 @@
 //
 // A chip starts as a copy of soc/virtual/server.
 
+#include <cstddef>
 #include <optional>
 #include <span>
 #include <string>
@@ -96,6 +97,13 @@ struct System {
 	Text shutdown_action;                // the inittab line standby leaves out, next to OpenRC's; "": none
 	Text unidentified_board;             // whose wiring to use when board_id() cannot tell; "": none
 	Answer<bool> smb_ccm = true;         // encrypted shares: offer AES-CCM alone, for an engine that does not do all of GCM
+	// Why the chip came on: "power", "restart", "watchdog" or "overheat"; "" when it cannot tell.
+	std::string (*boot_reason)() = [] { return std::string(); };
+};
+
+// The crypto engine behind /dev/nanokvm-hwcrypto.
+struct Crypto {
+	Answer<std::size_t> srtp_bytes = std::size_t(0);  // video and audio packets sent at once go to it from this size in all
 };
 
 struct Chip {
@@ -104,6 +112,7 @@ struct Chip {
 	Vision vision;
 	Cpu cpu;
 	System system;
+	Crypto crypto = {};
 };
 
 // Which board this is: its name in devices/<model>/device.yaml. "" while unknown: it is asked again.

@@ -5,6 +5,7 @@
 #include "device/identity.hpp"
 #include "video/screen.hpp"
 
+#include <cstdlib>
 #include <filesystem>
 #include <sys/stat.h>
 
@@ -45,6 +46,21 @@ std::string hdmi_receiver()
 	auto chip_id = identity_value("/proc/lt6911_info/chip_id", {"lt6911uxc", "lt6911d"});
 	if (chip_id == "lt6911uxc") return "ux";
 	if (chip_id == "lt6911d") return "d";
+	return "";
+}
+
+// COMM_ABORT_STATUS, which U-Boot passes on the command line. No bit is a power-on, but a loader that does not read
+// the register passes the same: unknown.
+std::string boot_reason()
+{
+	const std::string line = fs::read_file("/proc/cmdline").value_or("");
+	const std::string key = "boot_reason=";
+	auto at = line.find(key);
+	if (at == std::string::npos) return "";
+	auto value = std::strtoul(line.c_str() + at + key.size(), nullptr, 0);
+	if (value & 0x14) return "watchdog";  // WDT2, WDT0
+	if (value & 0x02) return "overheat";
+	if (value & 0x01) return "restart";
 	return "";
 }
 

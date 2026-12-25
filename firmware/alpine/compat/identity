@@ -109,7 +109,8 @@ if [ -f "$NANOKVM_ID_BOOT/hostname" ]; then new_hostname=$(read_value "$NANOKVM_
 valid_hostname "$new_hostname" || die 'invalid hostname'
 
 set_hostname() {
-    old_hostname=$(cat "$NANOKVM_ID_ETC/hostname")
+    old_hostname=
+    [ ! -e "$NANOKVM_ID_ETC/hostname" ] || old_hostname=$(cat "$NANOKVM_ID_ETC/hostname")
     hosts_tmp=$(mktemp "$NANOKVM_ID_ETC/.hosts.XXXXXX")
     trap 'rm -f "$hosts_tmp"' EXIT
     # Replace whole hostname fields only; never use a hostname as a sed regex.
@@ -126,8 +127,12 @@ set_hostname() {
                 if($i=="localhost.localdomain") full=1
                 if($i==new) named=1
             }
-            if(($1=="127.0.0.1" || $1=="::1") && full && !loop) {$1=$1 " localhost"; loop=1}
-            if($1 ~ /^127\.0\.0\.1/ && loop && !named && old=="localhost" && new!="localhost" && i>NF) $0=$0 " " new
+            ipv4 = ($1=="127.0.0.1")
+            if((ipv4 || $1=="::1") && full && !loop) {$1=$1 " localhost"; loop=1}
+            if(ipv4 && loop && !named && (old=="" || old=="localhost") && new!="localhost") {
+                if(i<=NF) $i=new " " $i
+                else $0=$0 " " new
+            }
             print
         }
     ' "$NANOKVM_ID_ETC/hosts" > "$hosts_tmp"

@@ -24,6 +24,8 @@ on:
       - scripts/check.sh
       - scripts/build-addon.py
       - scripts/addon_packages.py
+      - scripts/chips.py
+      - soc/*/chip.toml
       - scripts/next-addon-revision.py
       - addons/host-sensors/**
       - firmware/services/nanokvm-serial-console.sh

@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import { useAuth } from '@/contexts/auth.ts';
-import { Divider, Input, message, Modal } from 'antd';
-import { useSetAtom } from 'jotai';
+import { Divider, message, Switch } from 'antd';
+import { useAtom } from 'jotai';
 import {
   ClipboardCopyIcon,
   ClipboardPasteIcon,
@@ -11,20 +11,24 @@ import {
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
-import { readComputerClipboard, writeComputerClipboard } from '@/api/computer-agent.ts';
+import { readComputerClipboard } from '@/api/computer-agent.ts';
+import { getOperatingSystem } from '@/lib/browser.ts';
+import { differentKeys } from '@/lib/clipboard-keys.ts';
 import { writeClipboardText } from '@/lib/clipboard.ts';
-import { clipboardBytes, maxClipboardBytes, type ComputerAgent } from '@/lib/computer-agent.ts';
+import { clipboardBytes, textLimit, type ComputerAgent } from '@/lib/computer-agent.ts';
 import { maxComputerFiles } from '@/lib/computer-files.ts';
-import { keyboardLockAtom } from '@/jotai/keyboard.ts';
-import { startComputerTransfer, useComputerTransfer } from '@/hooks/useComputerTransfer.ts';
+import { clipboardKeysAtom, clipboardKeysConvertedAtom } from '@/jotai/clipboard-keys.ts';
+import { useClipboardProblem } from '@/hooks/useClipboardProblem.ts';
+import {
+  bringFromComputer,
+  copiedText,
+  putText,
+  showCopied
+} from '@/hooks/useComputerClipboard.ts';
+import { sendToDownloads, useComputerTransfer } from '@/hooks/useComputerTransfer.ts';
 import { MenuItem } from '@/components/menu-item.tsx';
 import { MenuRow, MenuTitle } from '@/components/ui/menu.tsx';
 import { openComputerTerminal } from '@/pages/terminal/launch.ts';
-
-// The errors the server names (agent.cpp, clipboard_problem).
-const problems = ['empty', 'denied', 'failed', 'unavailable', 'too long'];
-const problemKey = (problem: string) =>
-  `computer.clipboardErrors.${problems.includes(problem) ? problem.replace(' ', '') : 'failed'}`;
 
 // What the program on the computer adds to the remote screen: the clipboard
 // both ways, files, and a terminal. On the bar while the program is
@@ -32,12 +36,13 @@ const problemKey = (problem: string) =>
 export const Computer = ({ agent }: { agent: ComputerAgent }) => {
   const { t } = useTranslation();
   const admin = useAuth().account.role === 'admin';
-  const setKeyboardLock = useSetAtom(keyboardLockAtom);
   const transfer = useComputerTransfer();
   const picker = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
-  // The computer's text, when this browser would not take it by itself.
-  const [text, setText] = useState('');
+  const [shared, setShared] = useAtom(clipboardKeysAtom);
+  const [converted, setConverted] = useAtom(clipboardKeysConvertedAtom);
+  const mac = getOperatingSystem() === 'macOS';
+  const problem = useClipboardProblem();
   const canReadHere = window.isSecureContext && Boolean(navigator.clipboard?.readText);
 
   const clipboard = async (action: () => Promise<void>) => {
@@ -46,7 +51,7 @@ export const Computer = ({ agent }: { agent: ComputerAgent }) => {
     try {
       await action();
     } catch {
-      message.error(t(problemKey('failed')));
+      problem('failed');
     } finally {
       setBusy(false);
     }
@@ -65,37 +70,41 @@ export const Computer = ({ agent }: { agent: ComputerAgent }) => {
         message.info(t('computer.ownClipboardEmpty'));
         return;
       }
-      if (clipboardBytes(own) > maxClipboardBytes) {
-        message.error(t(problemKey('too long')));
-        return;
-      }
-      const rsp = await writeComputerClipboard(own);
-      if (rsp.code === 0) message.success(t('computer.copiedThere'));
-      else message.error(t(problemKey(rsp.msg)));
+      if (clipboardBytes(own) > textLimit(agent)) return problem('toolong');
+      const result = await putText(own, true);
+      if (result === 'ok') message.success(t('computer.copiedThere'));
+      else if (result !== 'shown') problem(result);
     });
 
   const fromComputer = () =>
     clipboard(async () => {
-      const rsp = await readComputerClipboard();
-      if (rsp.code !== 0) {
-        if (rsp.msg === 'empty') message.info(t(problemKey('empty')));
-        else message.error(t(problemKey(rsp.msg)));
+      if (agent.exchange) {
+        const result = await bringFromComputer(0);
+        if (typeof result === 'object') return problem(result.problem);
+        if (!result) return problem('empty');
+        if (result === 'files') return;
+        if (!copiedText()) message.success(t('computer.copiedHere'));
+        if (result === 'truncated')
+          message.warning(t('computer.truncated', { limit: t('computer.limitLong') }));
         return;
       }
+      const rsp = await readComputerClipboard();
+      if (rsp.code !== 0) return problem(rsp.msg);
       try {
         await writeClipboardText(rsp.data.text);
         message.success(t('computer.copiedHere'));
       } catch {
         // Some browsers take text only right after a click.
-        setText(rsp.data.text);
+        showCopied({ text: rsp.data.text });
       }
-      if (rsp.data.truncated) message.warning(t('computer.truncated'));
+      if (rsp.data.truncated)
+        message.warning(t('computer.truncated', { limit: t('computer.limitShort') }));
     });
 
   const send = (files: File[]) => {
     if (files.length > maxComputerFiles)
       message.error(t('computer.transfer.tooMany', { count: maxComputerFiles }));
-    else startComputerTransfer(files);
+    else sendToDownloads(files, agent.exchange);
   };
 
   const content = (
@@ -134,8 +143,27 @@ export const Computer = ({ agent }: { agent: ComputerAgent }) => {
           {t('computer.terminal')}
         </MenuRow>
       )}
+      {agent.exchange && (
+        <KeySwitch
+          label={t('computer.keys.shared', mac ? macKeys : pcKeys)}
+          hint={t('computer.keys.sharedHint')}
+          checked={shared}
+          onChange={setShared}
+        />
+      )}
+      {differentKeys(mac, agent.system) && (
+        <KeySwitch
+          label={t(
+            'computer.keys.converted',
+            mac ? { from: 'Cmd', to: 'Ctrl' } : { from: 'Ctrl', to: 'Cmd' }
+          )}
+          hint={t(mac ? 'computer.keys.convertedHintPc' : 'computer.keys.convertedHintMac')}
+          checked={converted}
+          onChange={setConverted}
+        />
+      )}
       {agent.files && (
-        <p className="text-fg-muted mt-2 mb-0 max-w-[260px] px-3 text-xs">
+        <p className="text-fg-muted mt-2 mb-0 max-w-[300px] px-3 text-xs">
           {t('computer.dropHint')}
         </p>
       )}
@@ -163,25 +191,29 @@ export const Computer = ({ agent }: { agent: ComputerAgent }) => {
           event.target.value = '';
         }}
       />
-      <Modal
-        open={text !== ''}
-        title={t('computer.fromComputer')}
-        okText={t('computer.copy')}
-        cancelText={t('computer.close')}
-        onCancel={() => setText('')}
-        onOk={() =>
-          void writeClipboardText(text).then(
-            () => {
-              setText('');
-              message.success(t('computer.copiedHere'));
-            },
-            () => message.error(t(problemKey('failed')))
-          )
-        }
-        afterOpenChange={(locked) => setKeyboardLock({ source: 'computer-clipboard', locked })}
-      >
-        <Input.TextArea readOnly value={text} autoSize={{ minRows: 4, maxRows: 12 }} />
-      </Modal>
     </>
   );
 };
+
+const pcKeys = { copy: 'Ctrl+C', paste: 'Ctrl+V' };
+const macKeys = { copy: 'Cmd+C', paste: 'Cmd+V' };
+
+const KeySwitch = ({
+  label,
+  hint,
+  checked,
+  onChange
+}: {
+  label: string;
+  hint: string;
+  checked: boolean;
+  onChange: (on: boolean) => void;
+}) => (
+  <div className="mt-2 max-w-[300px] px-3">
+    <div className="flex items-center justify-between gap-4">
+      <span>{label}</span>
+      <Switch size="small" checked={checked} onChange={onChange} aria-label={label} />
+    </div>
+    <p className="text-fg-muted mt-1 mb-0 text-xs">{hint}</p>
+  </div>
+);

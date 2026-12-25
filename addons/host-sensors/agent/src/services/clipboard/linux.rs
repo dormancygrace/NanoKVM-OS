@@ -7,10 +7,15 @@
 //! read could see another clipboard.
 
 use super::Checked;
-use crate::protocol::CLIPBOARD_MAX_TEXT;
 use std::{
     error::Error,
     io::Read,
+    os::unix::ffi::OsStrExt,
+    path::{Path, PathBuf},
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        Once,
+    },
     thread,
     time::{Duration, Instant},
 };
@@ -19,16 +24,23 @@ use wayland_client::{
     Dispatch, QueueHandle,
 };
 use wl_clipboard_rs::{
+    copy,
     paste::{self, ClipboardType, Seat},
     utils,
+    watch::{self, Watcher},
 };
 use x11rb::{
     connection::Connection,
     protocol::{
-        xproto::{AtomEnum, ConnectionExt, CreateWindowAux, WindowClass},
+        xfixes::{ConnectionExt as _, SelectionEventMask},
+        xproto::{
+            AtomEnum, ConnectionExt, CreateWindowAux, EventMask, PropMode, SelectionNotifyEvent,
+            SelectionRequestEvent, WindowClass, SELECTION_NOTIFY_EVENT,
+        },
         Event,
     },
     rust_connection::RustConnection,
+    wrapper::ConnectionExt as _,
     COPY_DEPTH_FROM_PARENT, COPY_FROM_PARENT, CURRENT_TIME, NONE,
 };
 
@@ -37,26 +49,37 @@ const HINT: &str = "x-kde-passwordManagerHint";
 /// How long the X11 clipboard owner has to list its types.
 const TARGETS_TIMEOUT: Duration = Duration::from_millis(1000);
 
-/// The most bytes that the Wayland read takes from the clipboard's owner:
-/// the protocol's limit and one more character, so that the caller sees
-/// that it cut the text.
-const READ_LIMIT: usize = CLIPBOARD_MAX_TEXT + 4;
+/// The Wayland read takes one more character from the clipboard's owner than
+/// its limit, so that the caller sees that it cut the text.
+const ONE_MORE: usize = 4;
 
 /// Asks the backend that arboard reads from, chosen as arboard chooses it:
 /// Wayland data control when wl-clipboard-rs's check of the compositor
 /// succeeds, and X11 (Xwayland on GNOME) when it fails, also for a
 /// compositor without seats.
-pub fn concealed() -> Result<Checked, Box<dyn Error>> {
+pub fn concealed(limit: usize) -> Result<Checked, Box<dyn Error>> {
     if std::env::var_os("WAYLAND_DISPLAY").is_some()
         && utils::is_primary_selection_supported().is_ok()
     {
-        return wayland_check();
+        return wayland_check(limit);
     }
-    Ok(if x11_offers_hint()? {
+    Ok(if x11_offers(HINT)? {
         Checked::Secret
     } else {
         Checked::Clear
     })
+}
+
+/// Whether arboard may ask for copied files. X11 programs exist that answer
+/// a request for any type with their text (xclip), so their list is asked
+/// first; on Wayland arboard does that itself.
+pub fn offers_files() -> bool {
+    if std::env::var_os("WAYLAND_DISPLAY").is_some()
+        && utils::is_primary_selection_supported().is_ok()
+    {
+        return true;
+    }
+    x11_offers("text/uri-list").unwrap_or(false)
 }
 
 /// Whether the backend that arboard opens now has a primary selection.
@@ -81,7 +104,7 @@ pub fn primary_supported() -> bool {
 
 /// Checks the types of one seat's clipboard and, when it holds no secret,
 /// reads its text from the same seat.
-fn wayland_check() -> Result<Checked, Box<dyn Error>> {
+fn wayland_check(limit: usize) -> Result<Checked, Box<dyn Error>> {
     let seats = seats()?;
     let seat = match chosen_seat(&seats)? {
         Some(name) => Seat::Specific(name),
@@ -94,18 +117,18 @@ fn wayland_check() -> Result<Checked, Box<dyn Error>> {
         Err(err) => return Err(err.into()),
     }
     match paste::get_contents(ClipboardType::Regular, seat, paste::MimeType::Text) {
-        Ok((pipe, _)) => Ok(Checked::Read(Some(read_text(pipe)?))),
+        Ok((pipe, _)) => Ok(Checked::Read(Some(read_text(pipe, limit + ONE_MORE)?))),
         Err(paste::Error::ClipboardEmpty | paste::Error::NoMimeType) => Ok(Checked::Read(None)),
         Err(err) => Err(err.into()),
     }
 }
 
-/// Reads the text that the clipboard's owner writes, up to `READ_LIMIT`
-/// bytes. An owner can write without end.
-fn read_text(pipe: impl Read) -> Result<String, Box<dyn Error>> {
+/// Reads the text that the clipboard's owner writes, up to `limit` bytes. An
+/// owner can write without end.
+fn read_text(pipe: impl Read, limit: usize) -> Result<String, Box<dyn Error>> {
     let mut bytes = Vec::new();
-    pipe.take(READ_LIMIT as u64).read_to_end(&mut bytes)?;
-    let cut = bytes.len() == READ_LIMIT;
+    pipe.take(limit as u64).read_to_end(&mut bytes)?;
+    let cut = bytes.len() == limit;
     match String::from_utf8(bytes) {
         // The limit can fall inside the last character.
         Err(error) if cut && error.utf8_error().error_len().is_none() => {
@@ -198,15 +221,9 @@ impl Dispatch<wl_seat::WlSeat, ()> for Seats {
     }
 }
 
-/// Converts the CLIPBOARD selection to TARGETS, which yields the owner's
-/// list of types as atoms.
-fn x11_offers_hint() -> Result<bool, Box<dyn Error>> {
+/// A connection with a window that is never shown.
+fn x11_window() -> Result<(RustConnection, u32), Box<dyn Error>> {
     let (conn, screen) = RustConnection::connect(None)?;
-    let clipboard = conn.intern_atom(false, b"CLIPBOARD")?.reply()?.atom;
-    if conn.get_selection_owner(clipboard)?.reply()?.owner == NONE {
-        return Ok(false);
-    }
-    let targets = conn.intern_atom(false, b"TARGETS")?.reply()?.atom;
     let window = conn.generate_id()?;
     let root = conn.setup().roots[screen].root;
     conn.create_window(
@@ -222,6 +239,18 @@ fn x11_offers_hint() -> Result<bool, Box<dyn Error>> {
         COPY_FROM_PARENT,
         &CreateWindowAux::new(),
     )?;
+    Ok((conn, window))
+}
+
+/// Converts the CLIPBOARD selection to TARGETS, which yields the owner's
+/// list of types as atoms.
+fn x11_offers(name: &str) -> Result<bool, Box<dyn Error>> {
+    let (conn, window) = x11_window()?;
+    let clipboard = conn.intern_atom(false, b"CLIPBOARD")?.reply()?.atom;
+    if conn.get_selection_owner(clipboard)?.reply()?.owner == NONE {
+        return Ok(false);
+    }
+    let targets = conn.intern_atom(false, b"TARGETS")?.reply()?.atom;
     conn.convert_selection(window, clipboard, targets, targets, CURRENT_TIME)?;
     conn.flush()?;
     if !owner_answered(&conn)? {
@@ -229,7 +258,7 @@ fn x11_offers_hint() -> Result<bool, Box<dyn Error>> {
     }
     // The owner interns each type it lists, so a hint atom that does not
     // exist after the answer is not in the list.
-    let hint = conn.intern_atom(true, HINT.as_bytes())?.reply()?.atom;
+    let hint = conn.intern_atom(true, name.as_bytes())?.reply()?.atom;
     if hint == NONE {
         return Ok(false);
     }
@@ -254,9 +283,215 @@ fn owner_answered(conn: &RustConnection) -> Result<bool, Box<dyn Error>> {
     }
 }
 
+/// What file managers offer for copied files: the common type, which the
+/// new ones take, and the one that Thunar, Nemo and Caja take.
+fn file_types(files: &[PathBuf]) -> [(&'static str, String); 2] {
+    let list: Vec<String> = files.iter().map(|file| file_uri(file)).collect();
+    [
+        ("text/uri-list", list.join("\r\n") + "\r\n"),
+        (
+            "x-special/gnome-copied-files",
+            format!("copy\n{}", list.join("\n")),
+        ),
+    ]
+}
+
+fn file_uri(file: &Path) -> String {
+    let mut uri = String::from("file://");
+    for &byte in file.as_os_str().as_bytes() {
+        if byte.is_ascii_alphanumeric() || b"/-._~".contains(&byte) {
+            uri.push(byte.into());
+        } else {
+            uri.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    uri
+}
+
+/// Offers the files on the backend that arboard uses: Wayland data control
+/// where the compositor has it, and X11 otherwise.
+pub fn place_files(files: &[PathBuf]) -> Result<(), Box<dyn Error>> {
+    let types = file_types(files);
+    if std::env::var_os("WAYLAND_DISPLAY").is_some() {
+        let sources = types
+            .iter()
+            .map(|(name, data)| copy::MimeSource {
+                source: copy::Source::Bytes(data.as_bytes().into()),
+                mime_type: copy::MimeType::Specific((*name).into()),
+            })
+            .collect();
+        match copy::Options::new().copy_multi(sources) {
+            Err(copy::Error::MissingProtocol { .. }) => {}
+            result => return Ok(result?),
+        }
+    }
+    let selection = X11Files::offer(types)?;
+    thread::Builder::new()
+        .name("clipboard-files".into())
+        .spawn(move || {
+            if let Err(error) = selection.serve() {
+                eprintln!("nanokvm-agent: the copied files are no longer offered: {error}");
+            }
+        })?;
+    Ok(())
+}
+
+/// The X11 selection with copied files. arboard offers one type only.
+struct X11Files {
+    conn: RustConnection,
+    window: u32,
+    clipboard: u32,
+    targets: u32,
+    /// Each type as an atom, and its data.
+    types: Vec<(u32, String)>,
+}
+
+impl X11Files {
+    fn offer(types: [(&str, String); 2]) -> Result<Self, Box<dyn Error>> {
+        let (conn, window) = x11_window()?;
+        let atom = |name: &str| -> Result<u32, Box<dyn Error>> {
+            Ok(conn.intern_atom(false, name.as_bytes())?.reply()?.atom)
+        };
+        let (clipboard, targets) = (atom("CLIPBOARD")?, atom("TARGETS")?);
+        let types = types
+            .into_iter()
+            .map(|(name, data)| Ok((atom(name)?, data)))
+            .collect::<Result<_, Box<dyn Error>>>()?;
+        conn.set_selection_owner(window, clipboard, CURRENT_TIME)?;
+        if conn.get_selection_owner(clipboard)?.reply()?.owner != window {
+            return Err("another program holds the clipboard".into());
+        }
+        Ok(Self {
+            conn,
+            window,
+            clipboard,
+            targets,
+            types,
+        })
+    }
+
+    /// Answers until another program takes the selection.
+    fn serve(&self) -> Result<(), Box<dyn Error>> {
+        loop {
+            match self.conn.wait_for_event()? {
+                Event::SelectionRequest(request) => self.answer(&request)?,
+                Event::SelectionClear(event) if event.selection == self.clipboard => {
+                    self.conn.destroy_window(self.window)?;
+                    return Ok(());
+                }
+                _ => {}
+            }
+        }
+    }
+
+    fn answer(&self, request: &SelectionRequestEvent) -> Result<(), Box<dyn Error>> {
+        // An old client names no property and means the target's.
+        let property = if request.property == NONE {
+            request.target
+        } else {
+            request.property
+        };
+        let data = self.types.iter().find(|(atom, _)| *atom == request.target);
+        let written = if request.target == self.targets {
+            let mut list = vec![self.targets];
+            list.extend(self.types.iter().map(|(atom, _)| *atom));
+            self.conn.change_property32(
+                PropMode::REPLACE,
+                request.requestor,
+                property,
+                AtomEnum::ATOM,
+                &list,
+            )?;
+            true
+        } else if let Some((atom, data)) = data {
+            self.conn.change_property8(
+                PropMode::REPLACE,
+                request.requestor,
+                property,
+                *atom,
+                data.as_bytes(),
+            )?;
+            true
+        } else {
+            false
+        };
+        let notify = SelectionNotifyEvent {
+            response_type: SELECTION_NOTIFY_EVENT,
+            sequence: 0,
+            time: request.time,
+            requestor: request.requestor,
+            selection: request.selection,
+            target: request.target,
+            property: if written { property } else { NONE },
+        };
+        self.conn
+            .send_event(false, request.requestor, EventMask::NO_EVENT, notify)?;
+        self.conn.flush()?;
+        Ok(())
+    }
+}
+
+/// How often the clipboard got another owner or content, since the first
+/// call. A thread counts.
+pub fn changes() -> u64 {
+    /// A compositor that is starting, or restarts.
+    const RETRY: Duration = Duration::from_secs(10);
+    static COUNT: AtomicU64 = AtomicU64::new(0);
+    static COUNTER: Once = Once::new();
+    COUNTER.call_once(|| {
+        thread::spawn(|| loop {
+            // Ends only with the connection.
+            let _ = count_changes(&COUNT);
+            thread::sleep(RETRY);
+        });
+    });
+    COUNT.load(Ordering::Relaxed)
+}
+
+fn count_changes(count: &AtomicU64) -> Result<(), Box<dyn Error>> {
+    if std::env::var_os("WAYLAND_DISPLAY").is_some() {
+        if let Ok(mut watcher) = Watcher::new(watch::ClipboardType::Regular, Seat::Unspecified) {
+            // The first event is what the clipboard has already.
+            let mut first = true;
+            while watcher.next_event()?.is_some() {
+                if !std::mem::take(&mut first) {
+                    count.fetch_add(1, Ordering::Relaxed);
+                }
+            }
+            return Ok(());
+        }
+    }
+    let (conn, window) = x11_window()?;
+    conn.xfixes_query_version(5, 0)?.reply()?;
+    let clipboard = conn.intern_atom(false, b"CLIPBOARD")?.reply()?.atom;
+    conn.xfixes_select_selection_input(window, clipboard, SelectionEventMask::SET_SELECTION_OWNER)?;
+    conn.flush()?;
+    loop {
+        if let Event::XfixesSelectionNotify(_) = conn.wait_for_event()? {
+            count.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::protocol::CLIPBOARD_MAX_TEXT;
+
+    const READ_LIMIT: usize = CLIPBOARD_MAX_TEXT + ONE_MORE;
+
+    #[test]
+    fn copied_files_have_escaped_addresses() {
+        let [(_, list), (_, gnome)] = file_types(&["/tmp/a b.txt".into(), "/tmp/50%/é#1".into()]);
+        assert_eq!(
+            list,
+            "file:///tmp/a%20b.txt\r\nfile:///tmp/50%25/%C3%A9%231\r\n"
+        );
+        assert_eq!(
+            gnome,
+            "copy\nfile:///tmp/a%20b.txt\nfile:///tmp/50%25/%C3%A9%231"
+        );
+    }
 
     fn seats(count: usize, names: &[&str]) -> Seats {
         Seats {
@@ -267,9 +502,9 @@ mod tests {
 
     #[test]
     fn the_read_stops_at_an_owner_that_writes_without_end() {
-        let text = read_text(std::io::repeat(b'a')).unwrap();
+        let text = read_text(std::io::repeat(b'a'), READ_LIMIT).unwrap();
         assert_eq!(text.len(), READ_LIMIT);
-        let (_, truncated) = super::super::truncate(text);
+        let (_, truncated) = super::super::truncate(text, CLIPBOARD_MAX_TEXT);
         assert!(truncated);
     }
 
@@ -277,7 +512,7 @@ mod tests {
     fn the_read_limit_keeps_whole_characters() {
         // The limit falls inside a three-byte character.
         let long = format!("a{}", "\u{20ac}".repeat(READ_LIMIT));
-        let text = read_text(long.as_bytes()).unwrap();
+        let text = read_text(long.as_bytes(), READ_LIMIT).unwrap();
         assert_eq!(text.len(), READ_LIMIT - (READ_LIMIT - 1) % 3);
         assert!(long.starts_with(&text));
         assert!(text.len() > CLIPBOARD_MAX_TEXT);
@@ -285,7 +520,7 @@ mod tests {
 
     #[test]
     fn text_below_the_limit_that_ends_inside_a_character_is_an_error() {
-        assert!(read_text(b"cut \xe2\x82".as_slice()).is_err());
+        assert!(read_text(b"cut \xe2\x82".as_slice(), READ_LIMIT).is_err());
     }
 
     #[test]

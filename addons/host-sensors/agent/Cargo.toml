@@ -28,9 +28,12 @@ portable-pty = "0.9.0"
 ed25519-dalek = "3"
 sha2 = "0.11"
 getrandom = { version = "0.4", features = ["std"] }
+# Several files or a folder that the KVM takes from the clipboard go as one
+# ZIP, stored and written as it is sent.
+zip = { version = "9.10.1", default-features = false }
 
 [target.'cfg(windows)'.dependencies]
-winapi = { version = "0.3", features = ["accctrl", "aclapi", "errhandlingapi", "fileapi", "handleapi", "jobapi2", "libloaderapi", "namedpipeapi", "processenv", "processthreadsapi", "sddl", "securitybaseapi", "synchapi", "winbase", "winerror", "winuser"] }
+winapi = { version = "0.3", features = ["accctrl", "aclapi", "errhandlingapi", "fileapi", "handleapi", "jobapi2", "libloaderapi", "minwinbase", "namedpipeapi", "processenv", "processthreadsapi", "sddl", "securitybaseapi", "synchapi", "winbase", "winerror", "winuser"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
@@ -38,7 +41,7 @@ libc = "0.2"
 # The clipboard's concealed-content check lists the offered types, which
 # arboard does not expose. arboard uses the same crates.
 [target.'cfg(target_os = "linux")'.dependencies]
-x11rb = "0.14"
+x11rb = { version = "0.14", features = ["xfixes"] }
 wl-clipboard-rs = "0.9"
 wayland-client = "0.31"
 

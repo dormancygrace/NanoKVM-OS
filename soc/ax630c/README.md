@@ -64,13 +64,15 @@ On top of them:
   failed watchdog probe cannot stop the counter that resets a hung board.
 - `0023` makes the VC8000E encoder probe fail cleanly (error codes, IRQs
   freed). The encoder is a module and not in the images yet.
-- `0024`-`0027` add the public EIP-130 engine: its clock gates, a binding,
-  a driver and the node. The driver registers AES ECB/CBC/CTR at priority
-  100, below any CPU implementation, so nothing uses them unless it asks for
-  `axera-eip130-*` by name, and the engine's TRNG as the hwrng. The engine
-  costs about 9 us per request (16 bytes: 11 us, 4 KiB: 44 us). It runs
-  firmware the boot chain loads; the driver never resets the engine, since
-  a reset drops that firmware.
+- `0024`-`0027` add the public EIP-130 engine: its clocks, a binding, a
+  driver and the node. The boot chain leaves the engine's bus clock on the
+  24 MHz crystal; the node sets 312 MHz, as the vendor kernel does. The
+  driver registers AES ECB/CBC/CTR at priority 100, below any CPU
+  implementation, so nothing uses them unless it asks for `axera-eip130-*`
+  by name, and the engine's TRNG as the hwrng. An empty request takes the
+  engine 5 us (60 us at 24 MHz), AES-128-CTR of 4 KiB 30 us, without the
+  driver. It runs firmware the boot chain loads; the driver never resets the
+  engine, since a reset drops that firmware.
 - `0028` programs the watchdog hardware for the 10 s heartbeat instead of
   the whole timeout. The watchdog core pings it until the timeout runs out,
   so the board resets at the timeout, not one more timeout later.
@@ -82,7 +84,9 @@ On top of them:
   caches and their shared 256 KiB L2.
 - `0032` ports [Hantro encoder support](https://github.com/cocoa-xu/linux-ax620e/tree/1bb2b6533480bc2e86201e014f05864a7a7db3b5/drivers/media/platform/verisilicon).
   The driver builds register values for each picture and writes them directly.
-- `0033` replaces the VCMD nodes with JENC and VENC.
+- `0033` replaces the VCMD nodes with JENC and VENC. VENC, JENC, the
+  VPP, the TDP, the GDC and the IVE run at 533 MHz, the rate the vendor's
+  modules set; reset and the boot chain leave them lower.
 - `0034` pads VIN buffers to a whole number of macroblock rows so the
   encoder can import a 1080-line frame with room for 1088 lines.
 - `0035` connects the AX620E NPU driver to CMA.
@@ -465,6 +469,18 @@ and libssl with the Alpine libraries. I keep Alpine's TLS configuration
 and install the shared libraries, engines and legacy provider in the
 `nanokvm-openssl3` package. The separate FIPS package is absent.
 
+The cores have no PMULL, and OpenSSL has a NEON version of GHASH, the
+authentication of AES-GCM, only for 32-bit Arm. `openssl-ghash-neon.patch`
+adds BoringSSL's for AArch64: 1216 bytes take 10.8 instead of 16.5 us, and
+the time no longer depends on the data, as that of the C table does.
+X25519 is C in OpenSSL for AArch64. `openssl-x25519-neon.patch` takes the
+functions of [s2n-bignum](https://github.com/awslabs/s2n-bignum), which are
+formally verified and take the same time for every key: a shared secret takes
+136 instead of 408 us, a public key 90 instead of 232 us.
+
+`test-openssl.c` checks the built library against published vectors under
+QEMU, AES-GCM with the C, NEON and PMULL implementations.
+
 I build the pinned zlib-ng in compatibility mode for the server and the
 IPP helpers. Both cores support the NEON and CRC32 paths. The build omits
 DotProd and PMULL/EOR3 and checks the exported functions against Alpine
@@ -513,7 +529,8 @@ AArch64. This setting does not affect the JENC hardware encoder.
 - The table shows native capture and encode throughput on a Pro Desk with
   LT6911UXC. Each run encoded 100 frames of a static text chart with no
   scaling or network transport. The HDMI source set each timing directly.
-  HDMI refresh and delivered frame rate can differ.
+  HDMI refresh and delivered frame rate can differ. The runs in this table
+  and in the two notes below it predate the 533 MHz clocks of `0033`.
 
   | HDMI input | MJPEG fps | H.264 fps | H.265 fps |
   | --- | ---: | ---: | ---: |
@@ -521,6 +538,22 @@ AArch64. This setting does not affect the JENC hardware encoder.
   | 2560×1440 at 60 Hz | 45.5 | 60.5 | 60.6 |
   | 3840×2160 at 30 Hz | 19.6 | 29.9 | 29.5 |
 
+- The encoders alone, at 312 MHz and at 533 MHz: 300 pictures from memory,
+  noise with moving windows, a fixed quantizer, one picture at a time. The
+  streams are equal byte for byte at both clocks.
+
+  | Picture | Codec | ms at 312 MHz | ms at 533 MHz | fps at 533 MHz |
+  | --- | --- | ---: | ---: | ---: |
+  | 2560×1440 | MJPEG | 18.6 | 11.0 | 91 |
+  | 2560×1440 | H.264 | 14.7 | 8.7 | 107 |
+  | 2560×1440 | H.265 | 14.3 | 9.5 | 108 |
+  | 3840×2160 | MJPEG | 41.1 | 24.5 | 41 |
+  | 3840×2160 | H.264 | 32.2 | 24.4 | 44 |
+  | 3840×2160 | H.265 | 31.1 | 20.7 | 51 |
+
+  With H.265 at full speed and the VPP, TDP, GDC and IVE working beside it,
+  the chip reached 72 °C after three minutes and was still warming slowly;
+  the kernel slows the CPU down at 80 °C.
 - With a 2560×1440 input at 60 Hz, short runs at 1920×1080 reached
   54 fps for JPEG and 60 fps for H.264 and H.265 with VPP. Scaling
   on the CPU gave 23–25 fps. All three reached 60 fps at 1280×720.
@@ -764,7 +797,9 @@ network services beside it. OpenSSL with its command and zlib-ng are built
 here for these cores. `build-rustdesk.sh` builds RustDesk from
 `addons/rustdesk`. The agents for the managed computer come from the SG2002's
 published package. LLDP, SNMP, UPS, OpenVPN and RustDesk stay off until you
-turn them on.
+turn them on. ZeroTier and ZeroClaw are installed from Settings, as on the
+SG2002: their add-on workflows build them for these cores with
+`addon_tools.py` and `rust-flags` and publish them in `addons/ax630c`.
 
 The device's settings outlive an image install: `nkos-state`, first in the
 boot runlevel, keeps them in `/media/stock/nkos/state` (mode 0700) on the

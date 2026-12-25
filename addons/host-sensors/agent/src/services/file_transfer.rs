@@ -2,14 +2,27 @@
 //! over USB; they are written one at a time into the user's Downloads
 //! folder, or the home folder when there is none. A credit window paces
 //! the transfer, and a partial file is deleted.
+//!
+//! A NanoKVM says before the files what they are for (`Batch`). Files and
+//! long texts for the clipboard go there once all of them have arrived, and a
+//! transfer that a break of the connection ended goes on where it stopped.
 
-use super::credit::{Credit, WINDOW};
-use crate::protocol::{DroppedFile, FileCapabilities, FileRecord, FileReply, FileStatus};
+use super::{
+    clipboard,
+    credit::{Credit, WINDOW},
+    received::{self, Slot},
+};
+use crate::protocol::{
+    Batch, DroppedFile, ExchangeReply, FileCapabilities, FileRecord, FileReply, FileStatus, Placed,
+    Target, LONG_TEXT,
+};
 use std::{
     collections::VecDeque,
     fs::{self, File, OpenOptions},
-    io::Write,
+    io::{Seek, SeekFrom, Write},
     path::{Component, Path, PathBuf},
+    sync::Arc,
+    thread,
 };
 
 pub fn capabilities(allowed: bool) -> FileCapabilities {
@@ -18,41 +31,107 @@ pub fn capabilities(allowed: bool) -> FileCapabilities {
     }
 }
 
+/// Where a file is in its batch.
+#[derive(Clone)]
+struct Place {
+    batch: Arc<Batch>,
+    index: usize,
+    count: usize,
+}
+
+struct Queued {
+    file: DroppedFile,
+    place: Option<Place>,
+}
+
+/// What takes the bytes: a file, or the memory for a text.
+enum Sink {
+    File(File, PathBuf),
+    Text(Vec<u8>),
+}
+
+impl Sink {
+    fn write(&mut self, data: &[u8]) -> std::io::Result<()> {
+        match self {
+            Self::File(file, _) => file.write_all(data),
+            Self::Text(text) => {
+                text.extend_from_slice(data);
+                Ok(())
+            }
+        }
+    }
+
+    fn path(&self) -> &Path {
+        match self {
+            Self::File(_, path) => path,
+            Self::Text(_) => Path::new(""),
+        }
+    }
+}
+
 /// The file being written. Files are written one at a time, in drop order.
 struct Active {
     id: u32,
     name: String,
     size: u64,
-    file: File,
-    path: PathBuf,
+    sink: Sink,
     received: u64,
     credit: Credit,
+    place: Option<Place>,
 }
 
+/// How the next file starts.
+enum Opened {
+    /// With the bytes after these.
+    At(Sink, u64),
+    /// Not at all: an earlier connection brought all of it.
+    Whole(PathBuf),
+}
+
+type Reply = Box<dyn Fn(FileReply) + Send>;
+type Notify = Arc<dyn Fn(ExchangeReply) + Send + Sync>;
+
 /// One session's file reception, driven by the thread that reads the USB
-/// link; replies go out through `reply`, on whatever thread owns the wire.
+/// link; replies go out through `reply` and `notify`, on whatever thread
+/// owns the wire.
 pub struct Files {
     destination: Option<PathBuf>,
     allowed: bool,
-    pending: VecDeque<DroppedFile>,
+    /// What the KVM said about the files that it names next.
+    announced: Option<Batch>,
+    /// The batches of this session, by key.
+    batches: Vec<String>,
+    pending: VecDeque<Queued>,
     active: Option<Active>,
-    reply: Box<dyn Fn(FileReply) + Send>,
+    reply: Reply,
+    notify: Notify,
 }
 
 impl Files {
-    pub fn new(allowed: bool, reply: impl Fn(FileReply) + Send + 'static) -> Self {
-        let mut files = Self::in_dir(receive_dir(), reply);
+    pub fn new(
+        allowed: bool,
+        reply: impl Fn(FileReply) + Send + 'static,
+        notify: impl Fn(ExchangeReply) + Send + Sync + 'static,
+    ) -> Self {
+        let mut files = Self::in_dir(receive_dir(), reply, notify);
         files.allowed = allowed;
         files
     }
 
-    fn in_dir(destination: Option<PathBuf>, reply: impl Fn(FileReply) + Send + 'static) -> Self {
+    fn in_dir(
+        destination: Option<PathBuf>,
+        reply: impl Fn(FileReply) + Send + 'static,
+        notify: impl Fn(ExchangeReply) + Send + Sync + 'static,
+    ) -> Self {
         Self {
             destination,
             allowed: true,
+            announced: None,
+            batches: Vec::new(),
             pending: VecDeque::new(),
             active: None,
             reply: Box::new(reply),
+            notify: Arc::new(notify),
         }
     }
 
@@ -60,8 +139,8 @@ impl Files {
         self.allowed = allowed;
         if !allowed {
             // Drain queued transfers first: finish must not open the next file.
-            while let Some(file) = self.pending.pop_front() {
-                self.done(file.transfer_id, FileStatus::Cancelled, Path::new(""));
+            while let Some(next) = self.pending.pop_front() {
+                self.done(next.file.transfer_id, FileStatus::Cancelled, Path::new(""));
             }
             self.finish(FileStatus::Cancelled);
         }
@@ -69,22 +148,86 @@ impl Files {
 
     pub fn handle(&mut self, record: FileRecord) {
         match record {
-            FileRecord::Drop { files } => {
-                if !self.allowed {
-                    for file in files {
-                        self.done(file.transfer_id, FileStatus::Failed, Path::new(""));
-                    }
-                    return;
-                }
-                self.pending.extend(files);
-                self.open_next();
-            }
+            FileRecord::Batch(batch) => self.announced = Some(batch),
+            FileRecord::Drop { files } => self.queue(files),
             FileRecord::Chunk {
                 transfer_id,
                 offset,
                 data,
             } => self.receive_chunk(transfer_id, offset, &data),
             FileRecord::Cancel { transfer_id } => self.cancel(transfer_id),
+            FileRecord::Pause { transfer_id } => {
+                if self.active.as_ref().is_some_and(|a| a.id == transfer_id) {
+                    self.pause();
+                    self.done(transfer_id, FileStatus::Cancelled, Path::new(""));
+                    self.open_next();
+                } else {
+                    self.cancel(transfer_id);
+                }
+            }
+        }
+    }
+
+    fn queue(&mut self, files: Vec<DroppedFile>) {
+        let batch = self.announced.take().map(Arc::new);
+        let refused = !self.allowed
+            || batch
+                .as_ref()
+                .is_some_and(|batch| !self.accepts(batch, &files));
+        if refused {
+            for file in files {
+                self.done(file.transfer_id, FileStatus::Failed, Path::new(""));
+            }
+            return;
+        }
+        if let Some(batch) = &batch {
+            received::begin(&batch.key, batch.target);
+            self.batches.push(batch.key.clone());
+        }
+        let count = files.len();
+        self.pending
+            .extend(files.into_iter().enumerate().map(|(index, file)| Queued {
+                file,
+                place: batch.clone().map(|batch| Place {
+                    batch,
+                    index,
+                    count,
+                }),
+            }));
+        self.open_next();
+    }
+
+    /// Whether the batch can be received here; tells the KVM why not.
+    fn accepts(&self, batch: &Batch, files: &[DroppedFile]) -> bool {
+        let refuse = |status| {
+            (self.notify)(ExchangeReply::Placed {
+                batch: batch.id,
+                status,
+            });
+            false
+        };
+        let size = files
+            .iter()
+            .fold(0_u64, |sum, file| sum.saturating_add(file.size));
+        if batch.target == Target::Text {
+            return (files.len() == 1 && size <= LONG_TEXT as u64) || refuse(Placed::Failed);
+        }
+        let Some(folder) = self.folder(batch) else {
+            return refuse(Placed::Failed);
+        };
+        let have = files.iter().enumerate().fold(0, |sum, (index, file)| {
+            sum + received::find(&batch.key, index, file.size).map_or(0, |slot| slot.received)
+        });
+        match received::free_space(&folder) {
+            Some(free) if free < size - have => refuse(Placed::NoSpace),
+            _ => true,
+        }
+    }
+
+    fn folder(&self, batch: &Batch) -> Option<PathBuf> {
+        match batch.target {
+            Target::Files => received::folder(&batch.key),
+            _ => self.destination.clone(),
         }
     }
 
@@ -106,39 +249,73 @@ impl Files {
             let Some(next) = self.pending.pop_front() else {
                 return;
             };
-            let created = self
-                .destination
-                .as_deref()
-                .ok_or_else(|| "no Downloads or home folder is available".to_owned())
-                .and_then(|dir| create_unique(dir, &next.name));
-            let (file, path) = match created {
-                Ok(created) => created,
+            let Queued { file, place } = next;
+            let transfer_id = file.transfer_id;
+            let (sink, received) = match self.open(&file, place.as_ref()) {
+                Ok(Opened::At(sink, received)) => (sink, received),
+                Ok(Opened::Whole(path)) => {
+                    (self.notify)(ExchangeReply::Resume {
+                        transfer_id,
+                        offset: file.size,
+                    });
+                    self.done(transfer_id, FileStatus::Ok, &path);
+                    self.place(place, None);
+                    continue;
+                }
                 Err(err) => {
-                    eprintln!("nanokvm-agent: could not create {}: {err}", next.name);
-                    self.done(next.transfer_id, FileStatus::Failed, Path::new(""));
+                    eprintln!("nanokvm-agent: could not create {}: {err}", file.name);
+                    self.done(transfer_id, FileStatus::Failed, Path::new(""));
                     continue;
                 }
             };
-            mark_as_received(&path);
+            if received > 0 {
+                (self.notify)(ExchangeReply::Resume {
+                    transfer_id,
+                    offset: received,
+                });
+            }
             (self.reply)(FileReply::Ready {
-                transfer_id: next.transfer_id,
+                transfer_id,
                 credit: WINDOW,
             });
-            if next.size == 0 {
-                // Nothing will arrive; the file is complete as created.
-                self.done(next.transfer_id, FileStatus::Ok, &path);
-                continue;
-            }
             self.active = Some(Active {
-                id: next.transfer_id,
-                name: next.name,
-                size: next.size,
-                file,
-                path,
-                received: 0,
-                credit: Credit::new(),
+                id: transfer_id,
+                name: file.name,
+                size: file.size,
+                sink,
+                received,
+                credit: Credit::after(received),
+                place,
             });
+            if file.size == 0 {
+                // Nothing will arrive; the file is complete as created.
+                self.finish(FileStatus::Ok);
+            }
         }
+    }
+
+    fn open(&self, file: &DroppedFile, place: Option<&Place>) -> Result<Opened, String> {
+        let destination = match place {
+            Some(place) if place.batch.target == Target::Text => {
+                return Ok(Opened::At(Sink::Text(Vec::new()), 0));
+            }
+            Some(place) => {
+                if let Some(slot) = received::find(&place.batch.key, place.index, file.size) {
+                    if slot.received == slot.size {
+                        return Ok(Opened::Whole(slot.path));
+                    }
+                    if let Ok(partial) = reopen(&slot) {
+                        return Ok(Opened::At(Sink::File(partial, slot.path), slot.received));
+                    }
+                }
+                self.folder(&place.batch)
+            }
+            None => self.destination.clone(),
+        };
+        let folder = destination.ok_or("no Downloads or home folder is available")?;
+        let (created, path) = create_unique(&folder, &file.name)?;
+        mark_as_received(&path);
+        Ok(Opened::At(Sink::File(created, path), 0))
     }
 
     fn receive_chunk(&mut self, transfer_id: u32, offset: u64, data: &[u8]) {
@@ -154,7 +331,7 @@ impl Files {
             );
             return self.finish(FileStatus::Failed);
         }
-        if let Err(err) = active.file.write_all(data) {
+        if let Err(err) = active.sink.write(data) {
             eprintln!("nanokvm-agent: writing {} failed: {err}", active.name);
             return self.finish(FileStatus::Failed);
         }
@@ -172,7 +349,7 @@ impl Files {
         } else if let Some(at) = self
             .pending
             .iter()
-            .position(|f| f.transfer_id == transfer_id)
+            .position(|next| next.file.transfer_id == transfer_id)
         {
             self.pending.remove(at);
             self.done(transfer_id, FileStatus::Cancelled, Path::new(""));
@@ -185,24 +362,101 @@ impl Files {
         let Some(active) = self.active.take() else {
             return;
         };
-        drop(active.file);
-        if status != FileStatus::Ok {
-            let _ = fs::remove_file(&active.path);
+        let path = active.sink.path().to_owned();
+        let text = match active.sink {
+            Sink::File(file, path) => {
+                drop(file);
+                if status != FileStatus::Ok {
+                    let _ = fs::remove_file(&path);
+                }
+                None
+            }
+            Sink::Text(text) => Some(text),
+        };
+        if let Some(Place { batch, index, .. }) = &active.place {
+            if status != FileStatus::Ok {
+                received::forget(&batch.key, *index);
+            } else if text.is_none() {
+                let slot = Slot {
+                    path: path.clone(),
+                    size: active.size,
+                    received: active.size,
+                };
+                received::keep(&batch.key, *index, slot);
+            }
         }
-        self.done(active.id, status, &active.path);
+        self.done(active.id, status, &path);
+        if status == FileStatus::Ok {
+            self.place(active.place, text);
+        }
         self.open_next();
+    }
+
+    /// Closes the active file as far as it is. One that arrived in part
+    /// waits for the rest when the KVM can name it again, and goes otherwise.
+    fn pause(&mut self) {
+        let Some(active) = self.active.take() else {
+            return;
+        };
+        let Sink::File(file, path) = active.sink else {
+            return;
+        };
+        drop(file);
+        let Some(Place { batch, index, .. }) = active.place else {
+            let _ = fs::remove_file(path);
+            return;
+        };
+        let slot = Slot {
+            path,
+            size: active.size,
+            received: active.received,
+        };
+        received::keep(&batch.key, index, slot);
+        received::pause(&batch.key);
+    }
+
+    /// Puts a batch into the clipboard once all of it is here. A clipboard
+    /// that does not answer must not keep the USB link waiting.
+    fn place(&self, place: Option<Place>, text: Option<Vec<u8>>) {
+        let Some(Place { batch, count, .. }) = place else {
+            return;
+        };
+        let set: Box<dyn FnOnce() -> bool + Send> = match text {
+            Some(text) => Box::new(|| String::from_utf8(text).is_ok_and(clipboard::place_text)),
+            None => match received::complete(&batch.key, count) {
+                Some(files) if batch.target == Target::Files => {
+                    Box::new(|| clipboard::place_files(files))
+                }
+                _ => return,
+            },
+        };
+        let notify = self.notify.clone();
+        thread::spawn(move || {
+            let status = if set() { Placed::Ok } else { Placed::Failed };
+            notify(ExchangeReply::Placed {
+                batch: batch.id,
+                status,
+            });
+        });
     }
 }
 
 impl Drop for Files {
-    /// The session ended: nothing more arrives, and nothing partial stays
-    /// behind.
+    /// The session ended: nothing more arrives in it.
     fn drop(&mut self) {
-        if let Some(active) = self.active.take() {
-            drop(active.file);
-            let _ = fs::remove_file(active.path);
+        self.pause();
+        for key in &self.batches {
+            received::pause(key);
         }
     }
+}
+
+/// Opens a file that arrived in part, after its last received byte.
+fn reopen(slot: &Slot) -> std::io::Result<File> {
+    let mut file = OpenOptions::new().write(true).open(&slot.path)?;
+    file.set_len(slot.received)?;
+    file.seek(SeekFrom::End(0))?;
+    Ok(file)
 }
 
 fn receive_dir() -> Option<PathBuf> {
@@ -330,10 +584,20 @@ mod tests {
         fs::create_dir_all(&dir).unwrap();
         let replies: Replies = Arc::default();
         let sink = replies.clone();
-        let files = Files::in_dir(Some(dir.clone()), move |reply| {
-            sink.lock().unwrap().push(reply)
-        });
+        let files = session(&dir, &sink).0;
         (files, replies, dir)
+    }
+
+    /// A session that writes to `dir`, and what it says about batches.
+    fn session(dir: &Path, replies: &Replies) -> (Files, Arc<Mutex<Vec<ExchangeReply>>>) {
+        let (sink, notices) = (replies.clone(), Arc::<Mutex<Vec<_>>>::default());
+        let notes = notices.clone();
+        let files = Files::in_dir(
+            Some(dir.to_owned()),
+            move |reply| sink.lock().unwrap().push(reply),
+            move |notice| notes.lock().unwrap().push(notice),
+        );
+        (files, notices)
     }
 
     fn take(replies: &Replies) -> Vec<FileReply> {
@@ -392,7 +656,7 @@ mod tests {
     fn missing_destination_refuses_the_transfer() {
         let replies: Replies = Arc::default();
         let sink = replies.clone();
-        let mut files = Files::in_dir(None, move |reply| sink.lock().unwrap().push(reply));
+        let mut files = Files::in_dir(None, move |reply| sink.lock().unwrap().push(reply), |_| {});
         files.handle(FileRecord::Drop {
             files: vec![dropped(1, 0, "no-destination.txt")],
         });
@@ -741,6 +1005,94 @@ mod tests {
         assert!(dir.join("a.bin").exists());
         drop(files);
         assert!(!dir.join("a.bin").exists());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// The same files in a new session: the one that is there is not sent
+    /// again, and the one that arrived in part goes on where it stopped.
+    #[test]
+    fn a_batch_goes_on_after_a_break() {
+        let (_, replies, dir) = files_in_temp_dir("resume");
+        let start = |id: u32| {
+            let (mut files, notices) = session(&dir, &replies);
+            files.handle(FileRecord::Batch(Batch {
+                id,
+                key: "test-resume".into(),
+                target: Target::Downloads,
+            }));
+            files.handle(FileRecord::Drop {
+                files: vec![dropped(id, 4, "a.bin"), dropped(id + 1, 8, "b.bin")],
+            });
+            (files, notices)
+        };
+        let (mut files, notices) = start(1);
+        files.handle(chunk(1, 0, b"1234"));
+        files.handle(chunk(2, 0, b"567"));
+        drop(files);
+        assert!(notices.lock().unwrap().is_empty());
+        take(&replies);
+
+        let (mut files, notices) = start(11);
+        let resumed = |transfer_id, offset| ExchangeReply::Resume {
+            transfer_id,
+            offset,
+        };
+        assert_eq!(*notices.lock().unwrap(), [resumed(11, 4), resumed(12, 3)]);
+        let done = |transfer_id, name: &str| FileReply::Done {
+            transfer_id,
+            status: FileStatus::Ok,
+            path: dir.join(name).to_string_lossy().into_owned(),
+        };
+        let ready = FileReply::Ready {
+            transfer_id: 12,
+            credit: WINDOW,
+        };
+        assert_eq!(take(&replies), [done(11, "a.bin"), ready]);
+        files.handle(chunk(12, 3, b"89abc"));
+        assert_eq!(take(&replies), [done(12, "b.bin")]);
+        assert_eq!(fs::read(dir.join("b.bin")).unwrap(), b"56789abc");
+
+        // A page that goes away keeps the file, a cancelled one does not.
+        for (id, pause) in [(21, true), (31, false)] {
+            let (mut files, _) = session(&dir, &replies);
+            files.handle(FileRecord::Batch(Batch {
+                id,
+                key: format!("test-pause-{pause}"),
+                target: Target::Downloads,
+            }));
+            files.handle(FileRecord::Drop {
+                files: vec![dropped(id, 8, "c.bin")],
+            });
+            files.handle(chunk(id, 0, b"1"));
+            files.handle(match pause {
+                true => FileRecord::Pause { transfer_id: id },
+                false => FileRecord::Cancel { transfer_id: id },
+            });
+            drop(files);
+            assert_eq!(dir.join("c.bin").exists(), pause);
+            let _ = fs::remove_file(dir.join("c.bin"));
+        }
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_batch_that_does_not_fit_is_refused_at_once() {
+        let (_, replies, dir) = files_in_temp_dir("space");
+        let (mut files, notices) = session(&dir, &replies);
+        files.handle(FileRecord::Batch(Batch {
+            id: 5,
+            key: "test-space".into(),
+            target: Target::Downloads,
+        }));
+        files.handle(FileRecord::Drop {
+            files: vec![dropped(1, u64::MAX, "huge.bin")],
+        });
+        let refused = ExchangeReply::Placed {
+            batch: 5,
+            status: Placed::NoSpace,
+        };
+        assert_eq!(*notices.lock().unwrap(), [refused]);
+        assert!(!dir.join("huge.bin").exists());
         let _ = fs::remove_dir_all(&dir);
     }
 }

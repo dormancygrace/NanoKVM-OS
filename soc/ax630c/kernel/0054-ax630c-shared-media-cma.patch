@@ -52,7 +52,7 @@ index aae7e5b..5fb22a3 100644
 -	memory-region = <&encoder_pool>;
 +	memory-region = <&media_pool>;
  	assigned-clocks = <&vpu_clk AX630C_CLK_JENC_SRC_SEL>;
- 	assigned-clock-parents = <&common_clk AX630C_CPLL_312M>;
+ 	assigned-clock-parents = <&common_clk AX630C_NPLL_533M>;
  };
 @@ -428,14 +415,14 @@
   */
@@ -61,7 +61,7 @@ index aae7e5b..5fb22a3 100644
 -	memory-region = <&encoder_pool>;
 +	memory-region = <&media_pool>;
  	assigned-clocks = <&vpu_clk AX630C_CLK_VPU_GLB_SEL>;
- 	assigned-clock-parents = <&common_clk AX630C_CPLL_312M>;
+ 	assigned-clock-parents = <&common_clk AX630C_NPLL_533M>;
  };
  
  &vdec {

@@ -43,6 +43,12 @@ struct Computer {
 	std::string output, ended, path, report;
 	std::uint64_t credit = 0;
 	std::vector<std::pair<std::uint32_t, FileStatus>> done;
+	std::uint64_t resumed = 0;
+	std::vector<std::pair<std::uint32_t, Placed>> placed;
+	int copied = 0;
+	std::string content;
+	std::optional<std::pair<std::uint64_t, std::uint64_t>> started;
+	std::optional<bool> content_whole;
 	std::int64_t now = 1000;
 	std::unique_ptr<Session> s;
 
@@ -54,6 +60,12 @@ struct Computer {
 		hooks.terminal_ended = [this](std::uint32_t, std::string_view r) { ended = r; };
 		hooks.file_credit = [this](std::uint32_t, std::uint64_t n) { credit += n; };
 		hooks.file_done = [this](std::uint32_t id, FileStatus status, std::string_view p) { done.emplace_back(id, status), path = p; };
+		hooks.file_resumed = [this](std::uint32_t, std::uint64_t offset) { resumed = offset; };
+		hooks.files_placed = [this](std::uint32_t id, Placed p) { placed.emplace_back(id, p); };
+		hooks.copied = [this] { copied++; };
+		hooks.content_started = [this](std::uint32_t, std::uint64_t offset, std::uint64_t, std::uint64_t version) { started = {offset, version}; };
+		hooks.content_data = [this](std::uint32_t, std::string_view d) { content += d; };
+		hooks.content_ended = [this](std::uint32_t, bool whole) { content_whole = whole; };
 		hooks.sensors_report = [this](std::string_view json) { report = json; };
 		s = std::make_unique<Session>(token, *Key::from_seed(std::string(32, 'k')), settings, hooks, now);
 	}
@@ -303,7 +315,7 @@ void files()
 
 	ids = c.s->send_files({{"e", 10}});
 	c.s->end("gone");
-	CHECK(c.done.back().first == ids[0] && c.done.back().second == FileStatus::failed);
+	CHECK(c.done.back().first == ids[0] && c.done.back().second == FileStatus::lost);
 	CHECK(!c.give(0, 3, ""));
 }
 
@@ -330,6 +342,147 @@ void sensors()
 	CHECK(c.give(wire) && c.report.empty());
 }
 
+// The agent removes itself only when it can and is asked to. Whatever ends the session then does not say that it is gone.
+void removal()
+{
+	const std::string info = R"({"version":"1.3.0","displays":[],"nanokvm_agent":true,"nanokvm_remove":true})";
+	Computer c;
+	c.open();
+	CHECK(!c.s->removable() && !c.s->remove_agent() && c.sent.empty());
+	CHECK(c.give(0, 6, info) && c.s->removable());
+	CHECK(c.give(0x4e02, 2, "\x01") && c.s->removal() == Removal::none);
+	CHECK(c.s->remove_agent() && c.next(0x4e02, 1).empty() && c.s->removal() == Removal::asked);
+	CHECK(c.give(0x4e02, 2, "\x03") && c.s->removal() == Removal::declined);
+	CHECK(c.give(0x4e02, 2, "\x07") && c.s->removal() == Removal::declined);
+	CHECK(c.s->remove_agent() && c.give(0x4e02, 2, "\x01") && c.s->removal() == Removal::started);
+	CHECK(!c.give(0, 4, std::string(1, '\0')) && c.s->removal() == Removal::unconfirmed);
+	CHECK(!c.s->remove_agent());
+
+	// A cable that is pulled out while the computer asks removes nothing.
+	Computer d;
+	d.open();
+	d.give(0, 6, info);
+	d.s->remove_agent();
+	d.s->end("gone");
+	CHECK(d.s->removal() == Removal::asked);
+
+	// Nor does one that is pulled out right after it started.
+	Computer e;
+	e.open();
+	e.give(0, 6, info);
+	CHECK(e.s->remove_agent() && e.give(0x4e02, 2, "\x01"));
+	e.s->end("the USB link ended");
+	CHECK(e.s->removal() == Removal::unconfirmed);
+}
+
+const std::string exchange_info = R"({"version":"1.3.0","displays":[],"nanokvm_agent":true,"nanokvm_exchange":true})";
+
+// Files with a key: announced before they are named, gone on with after a break, and put into the clipboard.
+void batches()
+{
+	Computer c;
+	c.open();
+	const Batch batch{Batch::Target::files, "0123abcd-1"};
+	CHECK(!c.s->can_exchange() && c.s->send_files({{"a", 10}}, batch).empty() && c.sent.empty());
+	CHECK(c.give(0, 6, exchange_info) && c.s->can_exchange());
+	CHECK(c.s->send_files({{"a", 10}}, Batch{Batch::Target::files, "short"}).empty());
+	CHECK(c.s->send_files({{"a", 10}}, Batch{Batch::Target::files, "0123abcd\"}"}).empty() && c.sent.empty());
+	auto ids = c.s->send_files({{"a", 10}, {"b", 5}}, batch);
+	auto first = std::to_string(ids[0]);
+	CHECK(c.next(0x4e03, 17) == R"({"id":)" + first + R"(,"key":"0123abcd-1","target":"files"})");
+	CHECK(c.next(4, 2).size() == 4 + 2 * 15);
+	// The first has six bytes there, the second all of its five.
+	c.give(0x4e03, 3, num(ids[0], 4) + num(6, 8));
+	c.give(4, 3, num(ids[0], 4) + num(4, 4));
+	CHECK(c.resumed == 6 && c.credit == 4);
+	CHECK(c.s->file_data(ids[0], "ghij") && c.next(4, 4) == num(ids[0], 4) + num(6, 8) + "ghij");
+	c.give(4, 6, num(ids[0], 4) + num(0, 4) + "/a");
+	c.give(0x4e03, 3, num(ids[1], 4) + num(5, 8));
+	c.give(4, 6, num(ids[1], 4) + num(0, 4) + "/b");
+	CHECK(c.done.size() == 2 && c.done[1].second == FileStatus::ok && c.s->can_receive_files());
+	c.give(0x4e03, 4, num(ids[0], 4) + num(0, 1));
+	CHECK(c.placed.size() == 1 && c.placed[0].first == ids[0] && c.placed[0].second == Placed::ok);
+
+	// A page that is gone keeps the file, a cancelled transfer does not.
+	ids = c.s->send_files({{"a", 10}, {"b", 5}}, batch);
+	c.sent.clear();
+	c.s->cancel_file(ids[0], true);
+	c.s->cancel_file(ids[1]);
+	CHECK(c.next(0x4e03, 21) == num(ids[0], 4) && c.next(4, 7) == num(ids[1], 4));
+	// More than the file has: the exchange is off until the agent says otherwise.
+	c.give(0x4e03, 3, num(ids[1], 4) + num(6, 8));
+	CHECK(!c.s->can_exchange() && c.s->can_receive_files() && !c.s->over());
+}
+
+void copied()
+{
+	Computer c;
+	c.open();
+	std::vector<Content> seen;
+	auto look = [&] { c.s->look([&](Content content) { seen.push_back(std::move(content)); }); };
+	look();
+	CHECK(seen.back().status == ClipboardStatus::unsupported);
+	c.give(0, 6, exchange_info);
+	CHECK(c.give(0x4e03, 1, "") && c.copied == 1);
+	look();
+	auto id = c.next(0x4e03, 16);
+	c.give(0x4e03, 2, id + R"({"status":0,"kind":"text","size":2,"truncated":false,"text":"\"я"})");
+	CHECK(seen.size() == 2 && seen.back().text == "\"я" && !seen.back().files && !seen.back().offer);
+	look();
+	id = c.next(0x4e03, 16);
+	c.give(0x4e03, 2, id + R"({"status":0,"kind":"files","name":"files.zip","size":null,"total":7,"count":2,"names":["a","b"],"access":"asked","offer":3})");
+	CHECK(seen.back().files && seen.back().offer == 3 && !seen.back().size && seen.back().total == 7 && seen.back().names.size() == 2 && seen.back().access == "asked");
+	look();
+	c.next(0x4e03, 16);
+	c.now += 9000;
+	c.give(0, 3, "");
+	CHECK(c.s->tick(c.now) && seen.size() == 3);
+	c.now += 2000;
+	CHECK(c.s->tick(c.now) && seen.size() == 4 && seen.back().status == ClipboardStatus::failed);
+
+	auto stream = c.s->open_content(3, 100, 7);
+	CHECK(c.next(0x4e03, 18) == num(stream, 4) + num(3, 4) + num(100, 8) + num(7, 8));
+	CHECK(c.next(0x4e03, 19) == num(stream, 4) + num(512 << 10, 4));
+	c.give(0x4e03, 7, num(stream, 4) + num(100, 8) + num(103, 8) + num(7, 8));
+	CHECK(c.started == std::pair(100ul, 7ul));
+	c.give(0x4e03, 5, num(stream, 4) + "abc");
+	CHECK(c.content == "abc" && !c.content_whole);
+	c.s->content_taken(stream, 3);
+	CHECK(c.next(0x4e03, 19) == num(stream, 4) + num(3, 4));
+	c.give(0x4e03, 6, num(stream, 4) + num(1, 1));
+	CHECK(c.content_whole == true);
+
+	// Closed here: what was on its way is passed over. More than the window: the exchange is off.
+	stream = c.s->open_content(3, 0, 0);
+	c.sent.clear();
+	c.s->close_content(stream);
+	CHECK(c.next(0x4e03, 20) == num(stream, 4));
+	CHECK(c.give(0x4e03, 5, num(stream, 4) + "late") && c.content == "abc" && c.s->can_exchange());
+	stream = c.s->open_content(3, 0, 0);
+	c.content_whole.reset();
+	for (int i = 0; i < 9; i++) c.give(0x4e03, 5, num(stream, 4) + std::string(60 << 10, 'x'));
+	CHECK(!c.s->can_exchange() && c.content_whole == false && !c.s->over());
+}
+
+// The number of a request is bytes, whatever text comes after it.
+void many_looks()
+{
+	Computer c;
+	c.open();
+	c.give(0, 6, exchange_info);
+	int seen = 0;
+	for (int i = 0; i < 300; i++) {
+		c.s->look([&](Content content) { seen += content.text == "abc"; });
+		c.give(0x4e03, 2, c.next(0x4e03, 16) + R"({"status":0,"kind":"text","size":3,"truncated":false,"text":"abc"})");
+	}
+	CHECK(seen == 300 && c.s->can_exchange());
+
+	// Neither another start than the one asked for nor a second one.
+	auto stream = c.s->open_content(3, 100, 7);
+	c.give(0x4e03, 7, num(stream, 4) + num(50, 8) + num(103, 8) + num(7, 8));
+	CHECK(!c.s->can_exchange() && !c.started);
+}
+
 } // namespace
 
 int main()
@@ -340,5 +493,9 @@ int main()
 	terminal();
 	files();
 	sensors();
+	removal();
+	batches();
+	copied();
+	many_looks();
 	return finish("agent_session_test");
 }

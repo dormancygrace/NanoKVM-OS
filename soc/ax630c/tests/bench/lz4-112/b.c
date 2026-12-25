@@ -56,6 +56,11 @@ int main_(void){
 			if(b-a<bc)bc=b-a;if(c-b<bd)bd=c-b;}
 		char*q=pk;for(int j=0;j<np;j++){if(cmps[i].d(q,out,pl[j],4096)!=4096||memcmp(out,pages+4096l*j,4096))bad++;q+=pl[j];}
 		ps("pages   ");ps(cmps[i].n);while(ll<30)line[ll++]=' ';pn(bc*1000/np,7);ps(" ns to pack ");pn(bd*1000/np,6);ps(" ns to unpack  size ");pn(tot,8);ps(" huge ");pn(huge,4);ps(" bad ");pn(bad,1);nl();}
+	{char*q=pk;for(int j=0;j<np;j++){pl[j]=cmps[0].f(st,(const char*)pages+4096l*j,q,4096,4200);q+=pl[j];}}
+	for(unsigned i=0;i<sizeof decs/sizeof*decs;i++){uint64_t bd=~0ull;long bad=0;
+		for(int r=0;r<6;r++){char*q=pk;uint64_t b=now();for(int j=0;j<np;j++){decs[i].f(q,out+4096*(j&255),pl[j],4096);q+=pl[j];}uint64_t c=now();if(c-b<bd)bd=c-b;}
+		char*q=pk;for(int j=0;j<np;j++){if(decs[i].f(q,out,pl[j],4096)!=4096||memcmp(out,pages+4096l*j,4096))bad++;q+=pl[j];}
+		ps("unpack  ");ps(decs[i].n);while(ll<30)line[ll++]=' ';pn(bd*1000/np,7);ps(" ns a page  bad ");pn(bad,1);nl();}
 	return 0;}
 #ifdef __riscv
 asm(".globl _start\n_start: .option push\n.option norelax\nla gp,__global_pointer$\n.option pop\nandi sp,sp,-16\ncall main_\nli a7,93\necall\n");

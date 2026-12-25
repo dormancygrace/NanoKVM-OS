@@ -326,8 +326,13 @@ struct LinkKind {
 	bool dco = false;
 };
 
+struct Child {
+	int pid = 0, fd = -1;  // fd: its pidfd, which stays its own after the process ended
+};
+
 struct Service {
 	std::mutex mu;
+	std::map<std::string, Child> children;  // the last OpenVPN this server started for a profile
 	std::set<std::string> no_chacha;  // profiles whose server refused it, until they are enabled again
 	std::set<std::string> chacha_only;  // profiles whose last OpenVPN was offered nothing else
 	std::string dir = "/etc/nkos/openvpn", run = "/run/nkos-openvpn";
@@ -416,19 +421,32 @@ std::string desired(const Service &s)
 	return valid_id(id) ? id : "";
 }
 
+// The profile's running OpenVPN, or 0. /proc tells it only for one that an earlier server started: the command line of
+// a process is empty for a moment at every exec.
 int pid_of(const Service &s, const std::string &id)
 {
+	if (auto child = s.children.find(id); child != s.children.end()) {
+		pollfd p{child->second.fd, POLLIN, 0};
+		return ::poll(&p, 1, 0) == 0 ? child->second.pid : 0;
+	}
 	auto data = read_file(runtime(s, id, ".pid"));
 	auto pid = network::atoi(trim_space(data ? *data : ""));
 	if (!pid || *pid < 2) return 0;
 	auto cmd = read_file("/proc/" + std::to_string(*pid) + "/cmdline");
 	if (!cmd) return 0;
 	auto args = network::split(*cmd, std::string(1, '\0'));
-	// At first it is still the shell that becomes openvpn (network::unprotected), with the same arguments.
-	if (args.size() < 2 || (gopath::base(args[0]) != "openvpn" && args[0] != "/bin/sh")) return 0;
+	if (args.size() < 2 || gopath::base(args[0]) != "openvpn") return 0;
 	for (std::size_t i = 0; i < args.size(); i++)
 		if (args[i] == "--config" && i + 1 < args.size() && args[i + 1] == path(s, id, ".ovpn")) return static_cast<int>(*pid);
 	return 0;
+}
+
+void forget_child(Service &s, const std::string &id)
+{
+	auto child = s.children.find(id);
+	if (child == s.children.end()) return;
+	::close(child->second.fd);
+	s.children.erase(child);
 }
 
 bool credentials(const Service &s, const Profile &p)
@@ -655,6 +673,8 @@ std::string start_attempt(Service &s, const Profile &p, int attempt, std::uint64
 		::waitpid(pid, nullptr, 0);
 		return e;
 	}
+	forget_child(s, p.id);
+	if (int fd = static_cast<int>(::syscall(SYS_pidfd_open, pid, 0)); fd >= 0) s.children[p.id] = {pid, fd};
 	// Only a fully registered child takes over the retry chain.
 	std::thread([pid, id = p.id, generation, attempt, began, chacha, log = runtime(s, p.id, ".log")] {
 		int status = 0;
@@ -958,6 +978,7 @@ Reply change(const std::string &body)
 		}
 		if (e.empty()) e = stop(s, p.id);
 		if (e.empty() && action == "delete") {
+			forget_child(s, p.id);
 			auto next = *ps;
 			next.erase(next.begin() + idx);
 			e = save(s, next);

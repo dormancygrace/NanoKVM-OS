@@ -34,7 +34,7 @@ const Preview = ({ picture, own }: { picture: api.LCDSaverPicture; own: api.LCDS
   useEffect(() => {
     const context = canvas.current?.getContext('2d');
     if (!context) return;
-    context.scale(2, 2);
+    context.setTransform(2, 0, 0, 2, 0, 0);
     const began = performance.now();
     const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     // The clock alone and the status only change with the minute.

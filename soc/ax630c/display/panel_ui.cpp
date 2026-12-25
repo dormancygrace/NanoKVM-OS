@@ -345,6 +345,7 @@ void Menu::still()
 	placed_ = false;
 	pull_axis_ = PULL_NONE;
 	pull_shown_ = false;
+	pointed_ = -1;
 }
 
 // Another line of the list; the highlight glides to it.
@@ -362,11 +363,13 @@ void Menu::lock()
 	unlocked_ = false;
 }
 
-void Menu::cancel()
+void Menu::cancel(bool followed)
 {
 	down_ = used_ = false;
-	// A finger that may still be down is not followed any further.
-	finger_ignored_ = finger_ignored_ || finger_;
+	pointed_ = -1;
+	// A finger still reported is not followed until it lifts. One that is
+	// not has no lift to come: the next touch is a fresh one.
+	finger_ignored_ = followed && (finger_ignored_ || finger_);
 	finger_ = false;
 }
 
@@ -376,6 +379,8 @@ void Menu::open(Screen screen)
 	screen_ = screen;
 	focus_ = top_ = 0;
 	still();
+	// Only a press that starts on the confirmation counts there.
+	if (screen == HOLD) down_ = used_ = false;
 	Row list[max_rows];
 	const int count = rows(screen, list);
 	// A list of choices opens on the one in use.
@@ -563,7 +568,9 @@ void Menu::turn(int steps, uint64_t now)
 {
 	input_at_ = now;
 	if (wakes(steps != 0)) return;
-	if (down_ || !steps || task_ != TASK_NONE) return;
+	// What a finger or a press has begun is theirs to its end.
+	if (down_ || finger_ || !steps || task_ != TASK_NONE) return;
+	pointed_ = -1;
 	switch (screen_) {
 	case HOME: case ADDRESS_QR: case SCREENS: break;
 	case SECTIONS: {
@@ -611,6 +618,9 @@ void Menu::button(bool down, uint64_t now)
 		return;
 	}
 	if (down) {
+		// Under a finger the knob does nothing, nor does the release.
+		if (finger_) return;
+		pointed_ = -1;
 		down_ = true;
 		used_ = false;
 		down_at_ = now;
@@ -675,6 +685,7 @@ void Menu::touch(bool down, int x, int y, uint64_t now)
 		finger_y0_ = finger_y_ = y;
 		finger_at_ = finger_seen_ = now;
 		finger_vx_ = finger_vy_ = 0;
+		if (screen_ == SECTIONS) point_section(x);
 		return;
 	}
 	if (screen_ != finger_screen_ || task_ != TASK_NONE) {
@@ -694,6 +705,7 @@ void Menu::touch(bool down, int x, int y, uint64_t now)
 	const int dx = x - finger_x0_, dy = y - finger_y0_;
 	if (!finger_moved_ && (abs(dx) > tap_slop || abs(dy) > tap_slop)) {
 		finger_moved_ = true;
+		pointed_ = -1;
 		finger_axis_ = abs(dx) >= abs(dy) ? AXIS_ACROSS : AXIS_ALONG;
 		drag_from_ = screen_ == SECTIONS ? section_motion_.x : top_ + scroll_motion_.x;
 		drag_steps_ = 0;
@@ -840,9 +852,25 @@ void Menu::release(int dx, int dy)
 	}
 }
 
+// The section a finger lands on, where it is drawn now: by the time the
+// finger lifts another one may be there.
+void Menu::point_section(int x)
+{
+	Screen list[max_sections];
+	const int count = section_list(list);
+	const int nearest = int(lroundf(section_motion_.x));
+	const int from_middle = x - 160 - int(lroundf((nearest - section_motion_.x) * section_step));
+	const int beside = from_middle < -52 ? -1 : from_middle >= 52 ? 1 : 0;
+	finger_section_ = list[wrap(section_ + nearest + beside, count)];
+	finger_steps_ = nearest + beside;
+	finger_opens_ = !beside;
+}
+
 // A touch that did not move: what is under it is pressed.
 void Menu::tap(int x, int y, uint64_t now)
 {
+	const int pointed = pointed_;
+	pointed_ = -1;
 	const bool header = screen_ != HOME && screen_ != SECTIONS && screen_ != HOLD;
 	if (header && x < 96 && y < 32) return back();
 	switch (screen_) {
@@ -853,11 +881,12 @@ void Menu::tap(int x, int y, uint64_t now)
 		Screen list[max_sections];
 		const int count = section_list(list);
 		if (y < 28 || y >= 142) return;
-		if (x >= 108 && x < 212) return press(now);
-		// A neighbour comes to the middle.
-		const int steps = x < 108 ? -1 : 1;
-		section_ = wrap(section_ + steps, count);
-		section_motion_.x = clampf(section_motion_.x - steps, -3, 3);
+		// The section comes to the middle; the one that was there opens.
+		const int target = wrap(section_ + finger_steps_, count);
+		if (list[target] != finger_section_) return;
+		section_ = target;
+		section_motion_.x = clampf(section_motion_.x - finger_steps_, -3, 3);
+		if (finger_opens_) press(now);
 		return;
 	}
 	case BRIGHTNESS:
@@ -867,11 +896,12 @@ void Menu::tap(int x, int y, uint64_t now)
 	case CHANNELS: {
 		const int first = focus_ / 4 * 4, column = (x - 8) / 76, channel = first + column;
 		if (x < 8 || column > 3 || y < 32 || y >= 136 || channel >= status_.computer.channels) return;
-		if (channel == focus_) return press(now);
 		if (!status_.computer.channel_on[channel]) return;
 		// The first tap points at a channel, the second switches to it.
 		focus_motion_.x -= channel - focus_;
 		focus_ = channel;
+		if (channel == pointed) press(now);
+		else pointed_ = channel;
 		return;
 	}
 	// What asks for a hold is confirmed with the knob alone: a release the
@@ -885,11 +915,12 @@ void Menu::tap(int x, int y, uint64_t now)
 	const float line = float(y - list_top + 2) / row_step + top_ + scroll_motion_.x;
 	const int row = int(floorf(line));
 	if (y < 32 || row < 0 || row >= count) return;
-	// A line that acts on the computer or the device is pointed at first.
+	// A line that acts on the computer or the device is pointed at first, by
+	// a tap of its own: that it is the one highlighted is not enough.
 	const bool guarded = list[row].kind == Row::ACTION || list[row].kind == Row::DANGER;
-	const bool pointed = row == focus_;
 	focus(row);
-	if (pointed || !guarded) press(now);
+	if (row == pointed || !guarded) press(now);
+	else pointed_ = row;
 }
 
 void Menu::draw_home(Canvas &canvas) const

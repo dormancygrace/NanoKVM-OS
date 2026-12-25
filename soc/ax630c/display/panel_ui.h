@@ -95,8 +95,9 @@ public:
 	void touch(bool down, int x, int y, uint64_t now);
 	// The input was lost (an event dropped, the knob or the touchscreen
 	// switched off or gone): what was held is let go without acting, and only
-	// a fresh press or touch counts.
-	void cancel();
+	// a fresh press or touch counts. `followed`: a finger that is down may
+	// still be reported, up to its lift.
+	void cancel(bool followed = false);
 	// Draws the frame on the canvas the last one was drawn on. `now` is no
 	// later than the time up to which the knob's events were all passed in: a
 	// hold is measured against it. `shown` is when the panel will show the
@@ -148,6 +149,7 @@ private:
 	void focus(int row);
 	void drag(int dx, int dy, uint64_t now);
 	void release(int dx, int dy);
+	void point_section(int x);
 	void tap(int x, int y, uint64_t now);
 	void set_brightness(int x);
 	bool saver_dims() const;
@@ -175,6 +177,7 @@ private:
 	int section_ = 0;       // on SECTIONS
 	int focus_ = 0, top_ = 0; // of a list; on CHANNELS the channel pointed at
 	int focus_of_[SCREENS] = {}; // where each list was left
+	int pointed_ = -1;      // the line or channel the last tap pointed at, if nothing came since
 	int edit_ = 0;          // BRIGHTNESS: the value shown; CODE: the digit shown
 	bool down_ = false, used_ = false; // the button, and whether this press already acted
 	uint64_t down_at_ = 0, input_at_ = 0;
@@ -235,6 +238,11 @@ private:
 	float finger_vx_ = 0, finger_vy_ = 0;
 	float drag_from_ = 0;   // the motion when the drag began
 	int drag_steps_ = 0;    // CODE: the digits the drag already turned
+	// SECTIONS: what the finger landed on, how far that is from the section
+	// selected, and whether it was in the middle.
+	Screen finger_section_ = HOME;
+	int finger_steps_ = 0;
+	bool finger_opens_ = false;
 };
 
 } // namespace panel

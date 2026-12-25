@@ -59,7 +59,9 @@ std::string boot_reason()
 	auto at = line.find(key);
 	if (at == std::string::npos) return "";
 	auto value = std::strtoul(line.c_str() + at + key.size(), nullptr, 0);
-	if (value & 0x14) return ::access("/dev/nkos-from-stock", F_OK) == 0 ? "restart" : "watchdog";  // WDT2, WDT0
+	// The stock restart uses WDT0. Keep independent WDT2 and thermal indications.
+	if ((value & 0x04) && ::access("/dev/nkos-from-stock", F_OK) == 0) value = (value & ~0x04UL) | 0x01;
+	if (value & 0x14) return "watchdog";  // WDT2, WDT0
 	if (value & 0x02) return "overheat";
 	if (value & 0x01) return "restart";
 	return "";

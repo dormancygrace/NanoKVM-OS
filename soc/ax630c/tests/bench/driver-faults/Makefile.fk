@@ -1,0 +1,5 @@
+# SPDX-License-Identifier: GPL-2.0-only
+obj-$(CONFIG_CRYPTO_DEV_AXERA_EIP130) += axera-eip130.o axera-eip130-user.o
+obj-y += fake.o
+CFLAGS_axera-eip130.o += -include $(src)/fake.h
+CFLAGS_axera-eip130-user.o += -include $(src)/fake.h

@@ -293,6 +293,7 @@ So AES pays from 512 bytes, SHA-256 from 1 KiB and SHA-1 from 4 KiB. One WebRTC 
 | 16 of 1216 bytes | 27.4 | 18.4, CPU 8.1 | 23.4 | 14.3, CPU 5.3 |
 | 1 of 1216 bytes | 27.4 | 25.8 | 24.3 | 17.3 |
 | 1 of 172 bytes (audio) | | 12.8, CPU 6.9 | | 9.1, CPU 8.7 |
+OpenSSL (`soc/ax630c/crypto/hwcrypto_limits.h`) has its own work around each request, so its sizes are larger: AES-GCM from 640 bytes, CBC and ECB from 768, CTR and SHA-256 from 1 KiB, SHA-1 from 8 KiB.
 
 With H.264 encoding of 2560 × 1440 at 60 fps beside it a request takes 3 to 7 % longer, and the video loses no picture.
 

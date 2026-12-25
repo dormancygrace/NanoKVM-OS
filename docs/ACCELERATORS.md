@@ -284,7 +284,7 @@ The AX630C's crypto engine: AES (ECB, CBC, CTR, GCM; 128-, 192- and 256-bit keys
 | 16 video packets of 1216 bytes, one call | 603.2 | 295.0 | 295.0 | 129.1 |
 | 16 DTLS records of 1200 bytes, one call | 650.6 | 219.4 | 225.6 | 89.1 |
 
-So AES pays from 512 bytes, SHA-256 from 1 KiB and SHA-1 from 4 KiB. One WebRTC packet pays from 640 bytes, 16 packets in one call from 160 bytes each and DTLS records at any size: one of 96 bytes takes 8.6 µs against 8.7. The server gives the engine the packets it sends at once when they are 640 bytes or more in all (`crypto.srtp_bytes` in `soc/ax630c/server/chip.hpp`), so a lone audio packet stays on the CPU.
+So AES pays from 512 bytes, SHA-256 from 1 KiB and SHA-1 from 4 KiB. One WebRTC packet pays from 640 bytes, 16 packets in one call from 160 bytes each and DTLS records at any size: one of 96 bytes takes 8.6 µs against 8.7. The server gives the engine the packets it sends at once when they are 640 bytes or more in all (`crypto.srtp_bytes` in `soc/ax630c/server/chip.hpp`), so a lone audio packet stays on the CPU. OpenSSL (`soc/ax630c/crypto/hwcrypto_limits.h`) has its own work around each request, so its sizes are larger: AES-GCM from 640 bytes, CBC and ECB from 768, CTR and SHA-256 from 1 KiB, SHA-1 from 8 KiB.
 
 **WebRTC.** The Pro offers browsers AES-GCM before AES-CTR with HMAC-SHA1 (`crypto.srtp_gcm`), the SG2002 offers only the second. A browser without AES-GCM gets the second on both. The EIP-130 does a whole GCM packet; the SG2002's engine has no GHASH, and one on its CPU makes GCM the dearer of the two. Time per packet in µs, whole and with the CPU busy, for packets sent together:
 

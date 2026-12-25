@@ -36,7 +36,7 @@ Performance figures of the SG2002 on this page are for a 1920 × 1080 input at 9
 | VDEC | H.264 decoding | driver ready, no user |
 | E907 | a small 32-bit RISC-V core | not used: it has no FPU for the audio encoder, which runs on the big cores with NEON |
 | AXI DMA, DW DMA | memory copies | not used: video is passed on without a copy |
-| GZIPD | gzip decompression | not used by Linux |
+| GZIPD | gzip decompression | the boot loader, for the kernel; Linux has no driver |
 | DPU, DSI, LVDS | a display of its own | not used: the screen of the Desk is on SPI |
 | Bus monitor, bandwidth limiter | DDR traffic per port | not used |
 

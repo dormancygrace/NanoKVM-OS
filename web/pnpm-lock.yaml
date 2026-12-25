@@ -36,8 +36,8 @@ importers:
         specifier: 2.1.1
         version: 2.1.1
       ghostty-web:
-        specifier: 0.4.0-next.33.g3b8e484
-        version: 0.4.0-next.33.g3b8e484
+        specifier: 0.4.0-next.35.g60cfe68
+        version: 0.4.0-next.35.g60cfe68
       i18next:
         specifier: 27.2.16
         version: 27.2.16(@typescript/typescript6@6.0.2)
@@ -115,8 +115,8 @@ importers:
         specifier: 0.5.8
         version: 0.5.8(eslint@10.17.0(jiti@2.7.0))
       globals:
-        specifier: 17.15.0
-        version: 17.15.0
+        specifier: 17.15.1
+        version: 17.15.1
       msw:
         specifier: 3.0.13
         version: 3.0.13(@types/node@26.6.12)(@typescript/typescript6@6.0.2)(vite@8.4.5(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16))
@@ -1670,15 +1670,15 @@ packages:
     resolution: {integrity: sha512-sTSfBjoXBp89JvIKIefqw7U2CCebsc74kiY6awiGogKtoSGbgjYE/G/+l9sF3MWFPNc9IcoOC4ODfKHfxFmp0g==}
     engines: {node: '>= 0.4'}
 
-  ghostty-web@0.4.0-next.33.g3b8e484:
-    resolution: {integrity: sha512-dEAA+FpjFpU2eVPHBR6CU7x2ILEZECSyj2eR+7rGpdr1Fz6MTKldbPHo6qCjFDV/sompQ4g7D3RRV4hyx4SsFQ==}
+  ghostty-web@0.4.0-next.35.g60cfe68:
+    resolution: {integrity: sha512-Sm0NNKLaz5pfK71BdxgVztfxA9aLBrd9+JoKTg4F9h8l/qXNZYDmOvbFVqZyaFuCVxxLmyVSF31erIxhAiat7A==}
 
   glob-parent@6.0.2:
     resolution: {integrity: sha512-XxwI8EOhVQgWp6iDL+3b0r86f4d6AX6zSU55HfB4ydCEuXLXc5FcYeOu+nnGftS4TEju/11rt4KJPTMgbfmv4A==}
     engines: {node: '>=10.13.0'}
 
-  globals@17.15.0:
-    resolution: {integrity: sha512-OyBOdPnzu9B2lFpums9/4wcyNHx4haAxY2X5PgO9LqCvXJgKYMMr/1y4TU7om/vTy4eYqRsVes1ZTJEJYKap8Q==}
+  globals@17.15.1:
+    resolution: {integrity: sha512-F38EYmQkyFjZRJYF47oJBW7OrGX7bwqDeMJVty5FjcsaP7yxt32w+cx+4unNrLBwfkGTiyDu1S+cHj+/ZL+7gQ==}
     engines: {node: '>=18'}
 
   gopd@1.2.0:
@@ -4091,13 +4091,13 @@ snapshots:
       dunder-proto: 1.0.1
       es-object-atoms: 1.1.2
 
-  ghostty-web@0.4.0-next.33.g3b8e484: {}
+  ghostty-web@0.4.0-next.35.g60cfe68: {}
 
   glob-parent@6.0.2:
     dependencies:
       is-glob: 4.0.3
 
-  globals@17.15.0: {}
+  globals@17.15.1: {}
 
   gopd@1.2.0: {}
 

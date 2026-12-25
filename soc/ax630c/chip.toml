@@ -18,5 +18,5 @@ nanokvm-host-sensors = "host-sensors"
 
 # The files of this chip that each add-on is built from, besides addon_tools.py and the SDK.
 [addon_inputs]
-zerotier = ["soc/ax630c/userspace-target.sh"]
+zerotier = ["soc/ax630c/userspace-target.sh", "platform/hwcrypto.h"]
 zeroclaw = ["soc/ax630c/userspace-target.sh", "soc/ax630c/rust-flags"]

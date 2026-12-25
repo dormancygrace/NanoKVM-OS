@@ -732,7 +732,7 @@
      PROV_CIPHER_HW_declare(mode)                        \
 --- /dev/null
 +++ b/providers/implementations/ciphers/cipher_aes_hwcrypto.inc
-@@ -0,0 +1,49 @@
+@@ -0,0 +1,51 @@
 +/* SPDX-License-Identifier: Apache-2.0 */
 +#include "crypto/hwcrypto_transport.h"
 +static size_t aes_hwcrypto_prefix(PROV_CIPHER_CTX *ctx, unsigned int mode,
@@ -741,11 +741,13 @@
 +    PROV_AES_CTX *a = (PROV_AES_CTX *)ctx;
 +    size_t minimum = mode == HWCRYPTO_MODE_CTR
 +        ? HWCRYPTO_AES_CTR_MIN : HWCRYPTO_AES_BLOCK_MIN;
++    /* A later chunk must not require more bytes than this mode's first one. */
++    size_t tail = HWCRYPTO_AES_CONTINUE_MIN;
 +    if (len < minimum)
 +        return 0;
 +    return ossl_hwcrypto_cipher(HWCRYPTO_ALG_AES, mode, ctx->enc,
 +        a->plat.hwcrypto.key, ctx->keylen, ctx->iv, 16, in, out, len,
-+        minimum, HWCRYPTO_AES_CONTINUE_MIN, HWCRYPTO_AES_RUN_MAX);
++        minimum, tail < minimum ? tail : minimum, HWCRYPTO_AES_RUN_MAX);
 +}
 +static int cipher_hwcrypto_aes_cbc(PROV_CIPHER_CTX *ctx, unsigned char *out,
 +    const unsigned char *in, size_t len)

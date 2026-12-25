@@ -20,6 +20,7 @@
 #include <fcntl.h>
 #include <map>
 #include <mutex>
+#include <optional>
 #include <sys/ioctl.h>
 #include <unistd.h>
 #include <vector>
@@ -215,9 +216,10 @@ public:
 		std::size_t done = 0;
 		int fd = use_engine_ ? engine() : -1;
 		while (fd >= 0 && done < count) {
-			std::size_t n = batch(fd, items.data() + done, count - done);
-			if (n == 0) break;
-			done += n;
+			auto n = batch(fd, items.data() + done, count - done);
+			if (!n) return false;
+			if (*n == 0) break;
+			done += *n;
 		}
 		for (std::size_t i = done; i < count; i++)
 			if (!software(items[i])) return false;
@@ -238,8 +240,8 @@ private:
 		it.iv[15] = 1;
 	}
 
-	// Protects the first of the items on the engine; how many: 0 leaves them all to software.
-	std::size_t batch(int fd, Item *items, std::size_t count)
+	// The number of packets completed. Zero allows a software retry. A partial copy invalidates the batch.
+	std::optional<std::size_t> batch(int fd, Item *items, std::size_t count)
 	{
 		GcmPacket packets[batch_max] = {};
 		std::size_t n = 0, size = 0, room = 0;
@@ -264,8 +266,10 @@ private:
 		std::memcpy(r.h, hash_key_, sizeof hash_key_);
 		r.packets = reinterpret_cast<std::uintptr_t>(packets);
 		if (::ioctl(fd, gcm_ioctl, &r) == 0) return n;
-		// A request writes all of its packets or none.
+		// HWCRYPTO_GCM_BATCH may have copied some packets back in place on EFAULT.
+		const bool partial = errno == EFAULT;
 		engine_failed();
+		if (partial) return std::nullopt;
 		return 0;
 	}
 

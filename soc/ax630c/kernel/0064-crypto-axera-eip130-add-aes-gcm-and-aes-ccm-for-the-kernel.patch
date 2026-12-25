@@ -11,11 +11,11 @@ Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
 ---
  drivers/crypto/axera/Kconfig             |   1 +
  drivers/crypto/axera/Makefile            |   2 +-
- drivers/crypto/axera/axera-eip130-aead.c | 371 +++++++++++++++++++++++++++++++
+ drivers/crypto/axera/axera-eip130-aead.c | 369 +++++++++++++++++++++++++++++++
  drivers/crypto/axera/axera-eip130-user.c | 138 +++++++++---
  drivers/crypto/axera/axera-eip130.c      |   2 +
  drivers/crypto/axera/axera-eip130.h      |  23 ++
- 6 files changed, 507 insertions(+), 30 deletions(-)
+ 6 files changed, 505 insertions(+), 30 deletions(-)
 
 diff --git a/drivers/crypto/axera/Kconfig b/drivers/crypto/axera/Kconfig
 index 15a28a4..c02e13f 100644
@@ -39,10 +39,10 @@ index 3c89dae..e332726 100644
 +obj-$(CONFIG_CRYPTO_DEV_AXERA_EIP130) += axera-eip130.o axera-eip130-user.o axera-eip130-aead.o
 diff --git a/drivers/crypto/axera/axera-eip130-aead.c b/drivers/crypto/axera/axera-eip130-aead.c
 new file mode 100644
-index 0000000..0dd7199
+index 0000000..127b7f3
 --- /dev/null
 +++ b/drivers/crypto/axera/axera-eip130-aead.c
-@@ -0,0 +1,371 @@
+@@ -0,0 +1,369 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
 + * gcm(aes) and ccm(aes) on the AX630C's EIP-130, for the kernel's users with
@@ -245,8 +245,6 @@ index 0000000..0dd7199
 +	err = m.ctx->ccm ? ax_ccm_start(&m, req, assoc) : ax_gcm_start(&m, req, assoc);
 +	if (err)
 +		goto out;
-+	if (req->src != req->dst)
-+		memcpy_to_sglist(req->dst, 0, assoc, req->assoclen);
 +	scatterwalk_start_at_pos(&src, req->src, req->assoclen);
 +	scatterwalk_start_at_pos(&dst, req->dst, req->assoclen);
 +	for (offset = 0; m.length - offset >= AES_BLOCK_SIZE; offset += n) {

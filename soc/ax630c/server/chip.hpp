@@ -70,7 +70,7 @@ inline constexpr Chip chip{
 		.shutdown_action = "::shutdown:/usr/sbin/nkos-shutdown",
 		// Both models run with one device tree.
 		.unidentified_board = "pro-desk",
-		// AES-GCM takes 0.64 of the time of AES-CCM here (docs/STORAGE-TRANSFER-SAFETY.md).
+		// AES-GCM takes two thirds of the time of AES-CCM here (docs/STORAGE-TRANSFER-SAFETY.md).
 		.smb_ccm = false,
 		.boot_reason = boot_reason,
 	},

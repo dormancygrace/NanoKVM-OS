@@ -4,6 +4,7 @@
 #include "common/loop.hpp"
 #include "common/time.hpp"
 #include "config/config.hpp"
+#include "device/soc.hpp"
 
 #include <glaze/glaze.hpp>
 
@@ -27,7 +28,6 @@ using Clock = std::chrono::steady_clock;
 constexpr const char *path = "/var/lib/nanokvm/events.jsonl";
 constexpr int max_per_minute = 30;
 constexpr std::size_t max_details = 2000;
-constexpr const char *boot_reason_nvmem = "/sys/bus/nvmem/devices/cv1800-rtc-reason/nvmem";
 constexpr const char *boot_reason_mark = "/run/nanokvm-boot-reason";
 
 // One line of the file, as Go's json.Marshal(Entry) writes it.
@@ -153,24 +153,14 @@ void append(Entry e)
 	if (!write(e)) log::error("event journal: cannot write {}", path);
 }
 
-// RTC_ST_ON_REASON: why the chip last came on, once per boot ("" after the first call or when unreadable).
+// Why the chip last came on, once per boot ("" after the first call or when unknown).
 std::string boot_reason()
 {
 	struct stat st{};
 	if (::stat(boot_reason_mark, &st) == 0) return "";
-	std::ifstream in(boot_reason_nvmem, std::ios::binary);
-	unsigned char raw[4];
-	bool ok = static_cast<bool>(in.read(reinterpret_cast<char *>(raw), 4));
 	if (std::FILE *f = std::fopen(boot_reason_mark, "w")) std::fclose(f);
 	::chmod(boot_reason_mark, 0600);
-	if (!ok) return "";
-	std::uint32_t value = raw[0] | raw[1] << 8 | raw[2] << 16 | static_cast<std::uint32_t>(raw[3]) << 24;
-	std::uint32_t inputs = value >> 16;
-	if ((value & 0xf) == 0) return "power";
-	if (inputs & 0x800) return "watchdog";
-	if (inputs & 0x200) return "overheat";
-	if (inputs & 0x500) return "restart";
-	return "";
+	return soc::chip.system.boot_reason();
 }
 
 // Requests that change something but are no change of a setting (Go's journalSkipped): route patterns, "*" at an

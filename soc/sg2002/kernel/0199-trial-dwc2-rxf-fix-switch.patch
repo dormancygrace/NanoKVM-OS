@@ -1,0 +1,30 @@
+Subject: [PATCH] TRIAL ONLY: usb: dwc2: gadget: switch the RxFIFO workarounds at run time
+
+Not for main. /sys/module/dwc2/parameters/rxf_fix=0 turns off what patches
+0083 and 0084 do, to see whether bit 7 of 0x030000B4 makes them unnecessary.
+
+--- a/drivers/usb/dwc2/gadget.c
++++ b/drivers/usb/dwc2/gadget.c
+@@ -115,4 +115,7 @@
+ 				  struct dwc2_hsotg_ep *hs_ep);
+ static void dwc2_gadget_park_clear(struct dwc2_hsotg_ep *hs_ep);
+ static void dwc2_gadget_park_timer(struct timer_list *t);
++
++static bool rxf_fix = true;
++module_param(rxf_fix, bool, 0644);
+ 
+@@ -2301,5 +2304,7 @@
+ 	struct dwc2_hsotg *hsotg = hs_ep->parent;
+ 	u32 reg = DOEPCTL(hs_ep->index);
+ 
++	if (!rxf_fix)
++		return;
+ 	if (!(dwc2_readl(hsotg, reg) & DXEPCTL_EPENA))
+ 		dwc2_set_bit(hsotg, reg, DXEPCTL_SNAK);
+@@ -4480,5 +4485,5 @@
+ 	 * gets a request.
+ 	 */
+-	if (!dir_in && !hs_ep->isochronous)
++	if (rxf_fix && !dir_in && !hs_ep->isochronous)
+ 		epctrl |= DXEPCTL_SNAK;
+ 

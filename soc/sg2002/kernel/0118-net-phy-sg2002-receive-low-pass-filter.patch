@@ -1,0 +1,28 @@
+Subject: [PATCH] net: phy: use the CV180X receive low-pass filter on the SG2002
+
+At 100 Mbit/s a Cube received 1.3 to 1.5 % of full-size frames with a bad
+CRC. With the low-pass filter coefficients that Sophgo's driver uses for the
+same PHY in the CV180X, 0.37 % were damaged (page 18, 0x48, 0x4c, 0x5c). The
+CV180X high-pass filter did not help and is left out.
+
+--- a/drivers/net/phy/cvitek.c
++++ b/drivers/net/phy/cvitek.c
+@@ -244,10 +244,15 @@ static int cv182xa_phy_config_init(struct phy_device *phydev)
+ 
+ 	// Switch to MII-page18
+ 	writel(0x1200, reg_ephy_base + 0x7c);
+-	/* mars LPF(8, 8, 8, 8) HPF(-8, 50(+32), -36, -8) */
++	/*
++	 * Receive filters. The low-pass filter has the coefficients of Sophgo's
++	 * CV180X driver, LPF(1, 8, 23, 23, 8, 1): fewer frames arrive damaged
++	 * than with the CV181X ones, LPF(8, 8, 8, 8). HPF(-8, 50(+32), -36, -8).
++	 */
+ 	// lpf
+-	writel(0x0808, reg_ephy_base + 0x48);
+-	writel(0x0808, reg_ephy_base + 0x4c);
++	writel(0x0801, reg_ephy_base + 0x48);
++	writel(0x1717, reg_ephy_base + 0x4c);
++	writel(0x0108, reg_ephy_base + 0x5c);
+ 	// hpf
+ 	writel(0x32f8, reg_ephy_base + 0x50);
+ 	writel(0xf8dc, reg_ephy_base + 0x54);

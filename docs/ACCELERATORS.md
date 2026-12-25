@@ -12,7 +12,7 @@ Both chips have engines beside the CPU: [SG2002](#sg2002) (Cube, Lite, PCIe) and
 | [IVE](#ive) | image comparisons, filters, DMA copies | MJPEG changed-tiles detection |
 | [TPU](#tpu) | neural networks | on-screen text reading, screen-crash classifier |
 | [DWA, RGN](#dwa-and-rgn) | dewarp and rotation; overlays | DWA not used; RGN draws the watermark |
-| [AXI monitors](#ddr-bandwidth) | DDR traffic per port | on demand (`/proc/ddr_bandwidth`) |
+| [AXI monitors](#ddr-bandwidth) | DDR traffic and latency per port | on demand (`/proc/ddr_bandwidth`, `/proc/ddr_latency`) |
 | [TRNG](#random-numbers) | random numbers | U-Boot, to seed Linux |
 | [Small core](#small-core) | Opus audio encoding | USB speaker audio |
 | [CryptoDMA](#cryptodma) | AES, SHA-1, SHA-256 | kernel crypto API, WebRTC SRTP and DTLS, OpenSSL |
@@ -53,7 +53,7 @@ The device tree describes every engine, so udev would load their drivers at boot
 | `cv181x_tpu` | `/dev/cvi-tpu0` |
 | `cv181x_dwa` | `/dev/cvi-dwa` |
 | `cv181x_rgn` | `/dev/cvi-rgn` |
-| `cv181x_aximon` | `/proc/ddr_bandwidth` |
+| `cv181x_aximon` | `/proc/ddr_bandwidth`, `/proc/ddr_latency` |
 
 For example, `modprobe cv181x_tpu`. The media modules load first at boot (`nanokvm-modules`), so the dependencies are already present. The server loads `cv181x_ive` for the first tiled MJPEG viewer ([Video](VIDEO.md#mjpeg-changed-tiles-only)) and `cv181x_tpu` on first use of the TPU.
 
@@ -132,6 +132,15 @@ Two reads a few seconds apart give the rate. The register layout is that of Soph
 | `tpu` | the TPU |
 | `vc` | the H.264/H.265 and JPEG encoders |
 | `hsperi` | high-speed peripherals |
+
+`/proc/ddr_latency` shows how long the requests of each port waited for the DDR:
+
+- `elapsed_ns` and `cycles`: the time since sampling started, in nanoseconds and in clock cycles of the monitors;
+- then one line per port: read requests, cycles the reads waited, write requests, cycles the writes waited.
+
+Between two reads, the average latency in nanoseconds is waited cycles ÷ requests × `elapsed_ns` ÷ `cycles`.
+
+The module is not loaded at boot, and the monitors are sampled only after the first read of one of the files.
 
 Typical traffic at 1920 × 1080, 90 Hz:
 
@@ -336,6 +345,7 @@ The module `nanokvm_c906l` (`soc/sg2002/modules/c906l/`) binds the device-tree n
 `/dev/nanokvm-opus` (`soc/sg2002/modules/c906l/nanokvm_opus.h`) gives each open file one encoder, two at a time. `NANOKVM_OPUS_SETUP` sets bitrate, complexity and VBR constraint; `NANOKVM_OPUS_ENCODE` takes a 20 ms frame of 16-bit stereo PCM and returns the packet. `usb-audio-capture` encodes through it.
 
 - **Cost.** A 20 ms frame (192 kbit/s, complexity 3, stereo 48 kHz) takes the small core 2.0 ms, 10 % of its time; the big core no longer encodes audio. The packets are byte-identical to libopus on the big core.
+- **Idle.** Between jobs the small core sleeps (`wfi`) until the mailbox interrupt, 61 in its own interrupt controller. The interrupt only wakes it: the program has no interrupt handler.
 - **Failure.** If a job is not answered within 50 ms, the driver holds the small core in reset, later frames fail, and the helper exits with the error.
 - **Hardware.** The node names the boot-address registers in SEC_SYS, the mailbox and its interrupt (101), the efuse clocks and the reset line (bit 6 of 0x03003024). Any access to SEC_SYS hangs the bus while the efuse clocks are gated, so the driver enables them around it. Mailbox channel 0 raises the small core, channel 1 the big one.
 - **Updates.** The helper comes with the application package, the module and device tree with the kernel packages; audio works after the reboot that activates the new kernel.

@@ -1,0 +1,30 @@
+From: Gleb Pesin <dormancygrace@gmail.com>
+Subject: [PATCH] interdrv: cvi_vc_drv: jpeg: a failed frame keeps the channel open
+
+jpege_enc_one_pic() closed the encoder when a frame could not be sent.
+The channel itself stayed, and only creating a channel opens an encoder,
+so every later frame on it failed too ("jpgHandle = NULL"). A caller
+that does not destroy the channel after a failed send, as the MJPEG
+stream does not, got no picture until the size or format changed.
+
+Drop only the frame. CVIJpgSendFrameData() has already released the
+JPEG lock, and it flushes the encoder before the next frame.
+
+Sophgo made the same change for its newer chips (change 0a9c19 in
+sophgo/osdrv 347c341f1, branch cv190x-v5.x).
+
+--- a/interdrv/cvi_vc_drv/module/src/enc_ctx.c
++++ b/interdrv/cvi_vc_drv/module/src/enc_ctx.c
+@@ -333,9 +333,11 @@
+ 	}
+ 
+ 	if (status != CVI_SUCCESS) {
++		/* Only this frame is lost: nothing reopens a channel closed
++		 * here, so every later frame would fail as well.
++		 */
+ 		CVI_VENC_ERR("Failed to CVIJpgSendFrameData, ret = %x\n",
+ 			     status);
+-		jpege_close(pEncCtx);
+ 		return CVI_ERR_VENC_BUSY;
+ 	}
+ 

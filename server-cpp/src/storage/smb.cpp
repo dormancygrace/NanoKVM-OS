@@ -204,8 +204,8 @@ int sys_openat2(int dir, const char *path, open_how *how)
 	return static_cast<int>(::syscall(SYS_openat2, dir, path, how, sizeof *how));
 }
 
-// The open file, or a status. offer is the value of ccm_only for the mount.
-std::uint32_t mount_smb_once(const MountRequest &o, const char *offer, int &file)
+// The first attempt sets the chip's offer. The caller sets the offer for a retry.
+std::uint32_t mount_smb_once(const MountRequest &o, int &file, bool *tried_ccm = nullptr)
 {
 	std::string address, share, name;
 	if (parse_smb_options({o.url, o.username, o.password, o.domain}, address, share, name)) return smb_open_failed;
@@ -217,9 +217,13 @@ std::uint32_t mount_smb_once(const MountRequest &o, const char *offer, int &file
 		if (process::run({"modprobe", "cifs"}, {.timeout = std::chrono::seconds(5)}).ok()) fs = sys_fsopen("cifs", FSOPEN_CLOEXEC);
 	}
 	if (fs < 0) return smb_unavailable;
-	// Only now: until the first mount the module is not loaded. An older kernel has neither parameter.
-	(void)go::write_file(cifs_ccm_refused, "N", 0);
-	(void)go::write_file(cifs_ccm_only, offer, 0);
+	if (tried_ccm) {
+		// Only now is the module loaded. An older kernel has neither parameter.
+		auto reset = go::write_file(cifs_ccm_refused, "N", 0);
+		auto offer = go::write_file(cifs_ccm_only, smb_offer, 0);
+		// A stale refusal must never cause a second mount.
+		*tried_ccm = soc::chip.system.smb_ccm && !reset && !offer;
+	}
 	const std::pair<const char *, std::string> options[] = {
 		{"source", "//" + ip + "/" + share}, {"ip", ip}, {"port", port}, {"username", o.username},
 		{"password", o.password}, {"domain", o.domain}, {"vers", "default"}, {"sec", "ntlmsspi"}, {"cache", "none"},
@@ -259,11 +263,13 @@ std::uint32_t mount_smb_once(const MountRequest &o, const char *offer, int &file
 // more with the upstream offer: GCM first, then CCM. The other chips make that offer at once.
 std::uint32_t mount_smb_file(const MountRequest &o, int &file)
 {
-	std::uint32_t status = mount_smb_once(o, smb_offer, file);
-	if (status == smb_ok) return status;
+	bool tried_ccm = false;
+	std::uint32_t status = mount_smb_once(o, file, &tried_ccm);
+	if (status == smb_ok || !tried_ccm) return status;
 	std::string refused;
 	if (go::read_file(cifs_ccm_refused, refused) || refused.empty() || refused[0] != 'Y') return status;
-	status = mount_smb_once(o, "N", file);
+	if (go::write_file(cifs_ccm_only, "N", 0)) return status;
+	status = mount_smb_once(o, file);
 	(void)go::write_file(cifs_ccm_only, smb_offer, 0);
 	return status;
 }

@@ -17,17 +17,24 @@ Armv8.0 with NEON; the variants for MTE, SVE and MOPS are not used.
 `memcpy` and `memset` stay musl's own: on these cores Arm's current ones are
 not faster (1216 bytes: 263 and 265 ns, 145 and 155 ns).
 
-Measured on the Pro at 1.2 GHz, ns per call:
+The built library against Alpine's on the Pro at 1.2 GHz, ns per call:
 
-| Function | musl, 16 / 200 / 1216 bytes | Arm |
+| Function | musl, 16 / 48 / 200 / 1216 bytes | Arm |
 |---|---|---|
-| `memmove`, 48 bytes up | 21 / 629 / 3653 | 16 / 55 / 269 |
-| `memmove`, 48 bytes down | 21 / 481 / 2745 | 16 / 57 / 268 |
-| `memcmp` | 75 / 703 / 4168 | 22 / 103 / 513 |
-| `memchr` | 66 / 223 / 1071 | 39 / 124 / 524 |
-| `strlen` | 48 / 193 / 935 | 21 / 101 / 484 |
-| `strchr` | 64 / 245 / 1198 | 35 / 126 / 560 |
-| `strcmp` | 68 / 683 / 4086 | 33 / 141 / 673 |
+| `memmove`, 48 bytes up | 23 / 26 / 631 / 3653 | 16 / 21 / 55 / 268 |
+| `memmove`, 48 bytes down | 23 / 27 / 487 / 2750 | 16 / 22 / 57 / 268 |
+| `memcmp` | 73 / 184 / 704 / 4561 | 19 / 35 / 116 / 556 |
+| `memchr` | 83 / 116 / 243 / 1091 | 41 / 57 / 121 / 520 |
+| `memrchr` | 98 / 220 / 864 / 4691 | 30 / 47 / 139 / 667 |
+| `strnlen` | 91 / 125 / 252 / 1099 | 29 / 47 / 138 / 664 |
+| `strncmp` | 115 / 303 / 1189 / 7123 | 68 / 108 / 270 / 1343 |
+| `strlen` | 43 / 80 / 191 / 934 | 20 / 38 / 97 / 483 |
+| `strchr` | 54 / 96 / 239 / 1192 | 32 / 55 / 124 / 556 |
+| `strchrnul` | 47 / 82 / 230 / 1186 | 30 / 52 / 119 / 553 |
+| `strrchr` | 104 / 268 / 1016 / 5995 | 37 / 65 / 152 / 719 |
+| `strcmp` | 68 / 175 / 683 / 4074 | 38 / 65 / 144 / 673 |
+| `strcpy` | 49 / 114 / 430 / 2525 | 37 / 61 / 150 / 730 |
+| `stpcpy` | 43 / 107 / 425 / 2524 | 37 / 62 / 150 / 730 |
 
 `test-strings.c` checks the built library in the build, under QEMU: every
 alignment and lengths up to 300 bytes against bytewise references, with each

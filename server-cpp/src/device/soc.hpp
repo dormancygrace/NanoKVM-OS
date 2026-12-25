@@ -96,6 +96,7 @@ struct System {
 	Text root_carrier;                   // where the file system with the root's image is mounted; "": a partition
 	Text shutdown_action;                // the inittab line standby leaves out, next to OpenRC's; "": none
 	Text unidentified_board;             // whose wiring to use when board_id() cannot tell; "": none
+	Answer<bool> smb_ccm = true;         // encrypted shares: offer AES-CCM alone, for an engine that does not do all of GCM
 	// Why the chip came on: "power", "restart", "watchdog" or "overheat"; "" when it cannot tell.
 	std::string (*boot_reason)() = [] { return std::string(); };
 };

@@ -248,7 +248,7 @@ vectors and payload) are signed by the synchronous CPU provider; longer ones use
 the highest-priority provider, normally `nanokvm-cmac-aes`, with software
 available when hardware AES is disabled.
 
-For SMB 3.1.1 encryption the client offers AES-128-CCM alone (module parameter
+For SMB 3.1.1 encryption the SG2002 offers AES-128-CCM alone (module parameter
 `ccm_only`), because a server would otherwise pick GCM by its own preference,
 and the engine runs all of CCM while GCM leaves GHASH to the CPU. A server with
 CCM disabled takes none of the offered
@@ -256,6 +256,10 @@ ciphers, and a share that requires encryption then refuses the mount with the
 status of a wrong password; the kernel records the refused offer in
 `ccm_refused`, and only then does the reader mount once more with the upstream
 offer (GCM first). A wrong password is not tried twice.
+
+The Pro (`smb_ccm` in `soc/ax630c/server/chip.hpp`) makes the upstream offer at
+once, so a server that has GCM uses it and one without it takes CCM. Its CPU
+encrypts 256 KiB with AES-128-GCM at 45 MB/s and with AES-128-CCM at 29 MB/s.
 
 Keep the ISO unchanged for the whole session. File size and modification time
 are checked before each uncached read with kernel caching disabled

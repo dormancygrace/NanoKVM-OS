@@ -6,6 +6,7 @@
 // socket and go to the kernel as separate fsconfig values. The child's TCP connection goes through a relay here,
 // whose closing breaks a kernel request at once.
 
+#include "chip.hpp"
 #include "storage/internal.hpp"
 #include "storage/storage.hpp"
 
@@ -41,6 +42,7 @@ constexpr auto smb_timeout = std::chrono::seconds(10);
 constexpr const char *smb_helper_arg = "--nanokvm-smb-reader";
 enum : std::uint32_t { smb_ok, smb_unavailable, smb_mount_failed, smb_open_failed, smb_changed, smb_read_failed };
 const char *cifs_ccm_only = "/sys/module/cifs/parameters/ccm_only";
+constexpr const char *smb_offer = soc::chip.system.smb_ccm ? "Y" : "N"; // its value between the mounts
 const char *cifs_ccm_refused = "/sys/module/cifs/parameters/ccm_refused";
 const char *smb_mount_lock = "/run/nanokvm-smb-mount.lock";
 
@@ -202,8 +204,8 @@ int sys_openat2(int dir, const char *path, open_how *how)
 	return static_cast<int>(::syscall(SYS_openat2, dir, path, how, sizeof *how));
 }
 
-// The open file, or a status.
-std::uint32_t mount_smb_once(const MountRequest &o, int &file)
+// The open file, or a status. offer is the value of ccm_only for the mount.
+std::uint32_t mount_smb_once(const MountRequest &o, const char *offer, int &file)
 {
 	std::string address, share, name;
 	if (parse_smb_options({o.url, o.username, o.password, o.domain}, address, share, name)) return smb_open_failed;
@@ -215,6 +217,9 @@ std::uint32_t mount_smb_once(const MountRequest &o, int &file)
 		if (process::run({"modprobe", "cifs"}, {.timeout = std::chrono::seconds(5)}).ok()) fs = sys_fsopen("cifs", FSOPEN_CLOEXEC);
 	}
 	if (fs < 0) return smb_unavailable;
+	// Only now: until the first mount the module is not loaded. An older kernel has neither parameter.
+	(void)go::write_file(cifs_ccm_refused, "N", 0);
+	(void)go::write_file(cifs_ccm_only, offer, 0);
 	const std::pair<const char *, std::string> options[] = {
 		{"source", "//" + ip + "/" + share}, {"ip", ip}, {"port", port}, {"username", o.username},
 		{"password", o.password}, {"domain", o.domain}, {"vers", "default"}, {"sec", "ntlmsspi"}, {"cache", "none"},
@@ -249,19 +254,17 @@ std::uint32_t mount_smb_once(const MountRequest &o, int &file)
 	return smb_ok;
 }
 
-// The kernel offers AES-128-CCM alone for SMB 3.1.1 encryption (the crypto engine runs all of it); a share that
-// insists on another cipher refuses the mount, which the kernel notes in ccm_refused, and only then is the mount
-// tried once more with the upstream offer.
+// Where the chip is faster with AES-128-CCM, the kernel offers it alone for SMB 3.1.1 encryption; a share that insists
+// on another cipher refuses the mount, which the kernel notes in ccm_refused, and only then is the mount tried once
+// more with the upstream offer: GCM first, then CCM. The other chips make that offer at once.
 std::uint32_t mount_smb_file(const MountRequest &o, int &file)
 {
-	(void)go::write_file(cifs_ccm_refused, "N", 0);
-	std::uint32_t status = mount_smb_once(o, file);
+	std::uint32_t status = mount_smb_once(o, smb_offer, file);
 	if (status == smb_ok) return status;
 	std::string refused;
 	if (go::read_file(cifs_ccm_refused, refused) || refused.empty() || refused[0] != 'Y') return status;
-	if (go::write_file(cifs_ccm_only, "N", 0)) return status;
-	status = mount_smb_once(o, file);
-	(void)go::write_file(cifs_ccm_only, "Y", 0);
+	status = mount_smb_once(o, "N", file);
+	(void)go::write_file(cifs_ccm_only, smb_offer, 0);
 	return status;
 }
 
@@ -560,7 +563,7 @@ public:
 	{
 		std::call_once(negotiation_finished, [this] {
 			if (negotiation < 0) return;
-			if (auto e = go::write_file(cifs_ccm_only, "Y", 0); e && e.sys != ENOENT)
+			if (auto e = go::write_file(cifs_ccm_only, smb_offer, 0); e && e.sys != ENOENT)
 				log::warn("restore SMB cipher offer: {}", e.text);
 			::close(negotiation);
 			negotiation = -1;
@@ -665,8 +668,6 @@ std::unique_ptr<Source> open_smb(const std::shared_ptr<Context> &ctx, const SmbO
 		error = smb_error(*opening, "Could not coordinate the SMB mount before its deadline");
 		return nullptr;
 	}
-	// Recover an offer left by a previous server killed during its retry.
-	(void)go::write_file(cifs_ccm_only, "Y", 0);
 	int null = ::open("/dev/null", O_RDWR | O_CLOEXEC);
 	pid_t parent = ::getpid();
 	pid_t pid = ::fork();

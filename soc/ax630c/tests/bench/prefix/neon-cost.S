@@ -8687,7 +8687,7 @@ loop148:
 	add v16.4s, v29.4s, v7.4s
 	sub v1.4s, v19.4s, v21.4s
 	sub v0.4s, v17.4s, v22.4s
-	st4 { v3.h, v4.h, v5.h, v6.h }[0], [x1]
+	st4 { v3.h, v4.h, v5.h, v6.h }[0], [x2]
 	subs x0,x0,#1
 	b.ne 1b
 	ldp d8,d9,[sp,#0]
@@ -8799,7 +8799,7 @@ loop149:
 	add v16.4s, v29.4s, v7.4s
 	sub v1.4s, v19.4s, v21.4s
 	sub v0.4s, v17.4s, v22.4s
-	st4 { v3.h, v4.h, v5.h, v6.h }[0], [x1]
+	st4 { v3.h, v4.h, v5.h, v6.h }[0], [x2]
 	sub v7.4s, v18.4s, v23.4s
 	subs x0,x0,#1
 	b.ne 1b
@@ -8912,7 +8912,7 @@ loop150:
 	add v16.4s, v29.4s, v7.4s
 	sub v1.4s, v19.4s, v21.4s
 	sub v0.4s, v17.4s, v22.4s
-	st4 { v3.h, v4.h, v5.h, v6.h }[0], [x1]
+	st4 { v3.h, v4.h, v5.h, v6.h }[0], [x2]
 	sub v7.4s, v18.4s, v23.4s
 	sub v2.4s, v20.4s, v16.4s
 	subs x0,x0,#1
@@ -9026,10 +9026,10 @@ loop151:
 	add v16.4s, v29.4s, v7.4s
 	sub v1.4s, v19.4s, v21.4s
 	sub v0.4s, v17.4s, v22.4s
-	st4 { v3.h, v4.h, v5.h, v6.h }[0], [x1]
+	st4 { v3.h, v4.h, v5.h, v6.h }[0], [x2]
 	sub v7.4s, v18.4s, v23.4s
 	sub v2.4s, v20.4s, v16.4s
-	st4 { v3.h, v4.h, v5.h, v6.h }[1], [x1]
+	st4 { v3.h, v4.h, v5.h, v6.h }[1], [x2]
 	subs x0,x0,#1
 	b.ne 1b
 	ldp d8,d9,[sp,#0]
@@ -9141,10 +9141,10 @@ loop152:
 	add v16.4s, v29.4s, v7.4s
 	sub v1.4s, v19.4s, v21.4s
 	sub v0.4s, v17.4s, v22.4s
-	st4 { v3.h, v4.h, v5.h, v6.h }[0], [x1]
+	st4 { v3.h, v4.h, v5.h, v6.h }[0], [x2]
 	sub v7.4s, v18.4s, v23.4s
 	sub v2.4s, v20.4s, v16.4s
-	st4 { v3.h, v4.h, v5.h, v6.h }[1], [x1]
+	st4 { v3.h, v4.h, v5.h, v6.h }[1], [x2]
 	add v16.4s, v16.4s, v20.4s
 	subs x0,x0,#1
 	b.ne 1b
@@ -9257,10 +9257,10 @@ loop153:
 	add v16.4s, v29.4s, v7.4s
 	sub v1.4s, v19.4s, v21.4s
 	sub v0.4s, v17.4s, v22.4s
-	st4 { v3.h, v4.h, v5.h, v6.h }[0], [x1]
+	st4 { v3.h, v4.h, v5.h, v6.h }[0], [x2]
 	sub v7.4s, v18.4s, v23.4s
 	sub v2.4s, v20.4s, v16.4s
-	st4 { v3.h, v4.h, v5.h, v6.h }[1], [x1]
+	st4 { v3.h, v4.h, v5.h, v6.h }[1], [x2]
 	add v16.4s, v16.4s, v20.4s
 	add v18.4s, v23.4s, v18.4s
 	subs x0,x0,#1
@@ -9374,13 +9374,13 @@ loop154:
 	add v16.4s, v29.4s, v7.4s
 	sub v1.4s, v19.4s, v21.4s
 	sub v0.4s, v17.4s, v22.4s
-	st4 { v3.h, v4.h, v5.h, v6.h }[0], [x1]
+	st4 { v3.h, v4.h, v5.h, v6.h }[0], [x2]
 	sub v7.4s, v18.4s, v23.4s
 	sub v2.4s, v20.4s, v16.4s
-	st4 { v3.h, v4.h, v5.h, v6.h }[1], [x1]
+	st4 { v3.h, v4.h, v5.h, v6.h }[1], [x2]
 	add v16.4s, v16.4s, v20.4s
 	add v18.4s, v23.4s, v18.4s
-	st4 { v3.h, v4.h, v5.h, v6.h }[2], [x1]
+	st4 { v3.h, v4.h, v5.h, v6.h }[2], [x2]
 	subs x0,x0,#1
 	b.ne 1b
 	ldp d8,d9,[sp,#0]
@@ -9492,13 +9492,13 @@ loop155:
 	add v16.4s, v29.4s, v7.4s
 	sub v1.4s, v19.4s, v21.4s
 	sub v0.4s, v17.4s, v22.4s
-	st4 { v3.h, v4.h, v5.h, v6.h }[0], [x1]
+	st4 { v3.h, v4.h, v5.h, v6.h }[0], [x2]
 	sub v7.4s, v18.4s, v23.4s
 	sub v2.4s, v20.4s, v16.4s
-	st4 { v3.h, v4.h, v5.h, v6.h }[1], [x1]
+	st4 { v3.h, v4.h, v5.h, v6.h }[1], [x2]
 	add v16.4s, v16.4s, v20.4s
 	add v18.4s, v23.4s, v18.4s
-	st4 { v3.h, v4.h, v5.h, v6.h }[2], [x1]
+	st4 { v3.h, v4.h, v5.h, v6.h }[2], [x2]
 	add v17.4s, v22.4s, v17.4s
 	subs x0,x0,#1
 	b.ne 1b
@@ -9611,13 +9611,13 @@ loop156:
 	add v16.4s, v29.4s, v7.4s
 	sub v1.4s, v19.4s, v21.4s
 	sub v0.4s, v17.4s, v22.4s
-	st4 { v3.h, v4.h, v5.h, v6.h }[0], [x1]
+	st4 { v3.h, v4.h, v5.h, v6.h }[0], [x2]
 	sub v7.4s, v18.4s, v23.4s
 	sub v2.4s, v20.4s, v16.4s
-	st4 { v3.h, v4.h, v5.h, v6.h }[1], [x1]
+	st4 { v3.h, v4.h, v5.h, v6.h }[1], [x2]
 	add v16.4s, v16.4s, v20.4s
 	add v18.4s, v23.4s, v18.4s
-	st4 { v3.h, v4.h, v5.h, v6.h }[2], [x1]
+	st4 { v3.h, v4.h, v5.h, v6.h }[2], [x2]
 	add v17.4s, v22.4s, v17.4s
 	add v19.4s, v21.4s, v19.4s
 	subs x0,x0,#1
@@ -9731,16 +9731,16 @@ loop157:
 	add v16.4s, v29.4s, v7.4s
 	sub v1.4s, v19.4s, v21.4s
 	sub v0.4s, v17.4s, v22.4s
-	st4 { v3.h, v4.h, v5.h, v6.h }[0], [x1]
+	st4 { v3.h, v4.h, v5.h, v6.h }[0], [x2]
 	sub v7.4s, v18.4s, v23.4s
 	sub v2.4s, v20.4s, v16.4s
-	st4 { v3.h, v4.h, v5.h, v6.h }[1], [x1]
+	st4 { v3.h, v4.h, v5.h, v6.h }[1], [x2]
 	add v16.4s, v16.4s, v20.4s
 	add v18.4s, v23.4s, v18.4s
-	st4 { v3.h, v4.h, v5.h, v6.h }[2], [x1]
+	st4 { v3.h, v4.h, v5.h, v6.h }[2], [x2]
 	add v17.4s, v22.4s, v17.4s
 	add v19.4s, v21.4s, v19.4s
-	st4 { v3.h, v4.h, v5.h, v6.h }[3], [x1]
+	st4 { v3.h, v4.h, v5.h, v6.h }[3], [x2]
 	subs x0,x0,#1
 	b.ne 1b
 	ldp d8,d9,[sp,#0]
@@ -12572,7 +12572,7 @@ loop216:
 	smlal v3.4s, v24.4h, v1.h[2]
 	smlsl v26.4s, v24.4h, v1.h[2]
 	smlal v19.4s, v24.4h, v0.h[1]
-	st4 { v20.h, v21.h, v22.h, v23.h }[0], [x1]
+	st4 { v20.h, v21.h, v22.h, v23.h }[0], [x2]
 	subs x0,x0,#1
 	b.ne 1b
 	ldp d8,d9,[sp,#0]
@@ -12649,7 +12649,7 @@ loop217:
 	smlal v3.4s, v24.4h, v1.h[2]
 	smlsl v26.4s, v24.4h, v1.h[2]
 	smlal v19.4s, v24.4h, v0.h[1]
-	st4 { v20.h, v21.h, v22.h, v23.h }[0], [x1]
+	st4 { v20.h, v21.h, v22.h, v23.h }[0], [x2]
 	smlal v17.4s, v25.4h, v2.h[2]
 	subs x0,x0,#1
 	b.ne 1b
@@ -12727,7 +12727,7 @@ loop218:
 	smlal v3.4s, v24.4h, v1.h[2]
 	smlsl v26.4s, v24.4h, v1.h[2]
 	smlal v19.4s, v24.4h, v0.h[1]
-	st4 { v20.h, v21.h, v22.h, v23.h }[0], [x1]
+	st4 { v20.h, v21.h, v22.h, v23.h }[0], [x2]
 	smlal v17.4s, v25.4h, v2.h[2]
 	smlal v16.4s, v4.4h, v1.h[0]
 	subs x0,x0,#1
@@ -12806,10 +12806,10 @@ loop219:
 	smlal v3.4s, v24.4h, v1.h[2]
 	smlsl v26.4s, v24.4h, v1.h[2]
 	smlal v19.4s, v24.4h, v0.h[1]
-	st4 { v20.h, v21.h, v22.h, v23.h }[0], [x1]
+	st4 { v20.h, v21.h, v22.h, v23.h }[0], [x2]
 	smlal v17.4s, v25.4h, v2.h[2]
 	smlal v16.4s, v4.4h, v1.h[0]
-	st4 { v20.h, v21.h, v22.h, v23.h }[1], [x1]
+	st4 { v20.h, v21.h, v22.h, v23.h }[1], [x2]
 	subs x0,x0,#1
 	b.ne 1b
 	ldp d8,d9,[sp,#0]
@@ -12886,10 +12886,10 @@ loop220:
 	smlal v3.4s, v24.4h, v1.h[2]
 	smlsl v26.4s, v24.4h, v1.h[2]
 	smlal v19.4s, v24.4h, v0.h[1]
-	st4 { v20.h, v21.h, v22.h, v23.h }[0], [x1]
+	st4 { v20.h, v21.h, v22.h, v23.h }[0], [x2]
 	smlal v17.4s, v25.4h, v2.h[2]
 	smlal v16.4s, v4.4h, v1.h[0]
-	st4 { v20.h, v21.h, v22.h, v23.h }[1], [x1]
+	st4 { v20.h, v21.h, v22.h, v23.h }[1], [x2]
 	smlsl v5.4s, v4.4h, v0.h[0]
 	subs x0,x0,#1
 	b.ne 1b
@@ -12967,10 +12967,10 @@ loop221:
 	smlal v3.4s, v24.4h, v1.h[2]
 	smlsl v26.4s, v24.4h, v1.h[2]
 	smlal v19.4s, v24.4h, v0.h[1]
-	st4 { v20.h, v21.h, v22.h, v23.h }[0], [x1]
+	st4 { v20.h, v21.h, v22.h, v23.h }[0], [x2]
 	smlal v17.4s, v25.4h, v2.h[2]
 	smlal v16.4s, v4.4h, v1.h[0]
-	st4 { v20.h, v21.h, v22.h, v23.h }[1], [x1]
+	st4 { v20.h, v21.h, v22.h, v23.h }[1], [x2]
 	smlsl v5.4s, v4.4h, v0.h[0]
 	smlsl v6.4s, v25.4h, v0.h[2]
 	subs x0,x0,#1
@@ -13049,13 +13049,13 @@ loop222:
 	smlal v3.4s, v24.4h, v1.h[2]
 	smlsl v26.4s, v24.4h, v1.h[2]
 	smlal v19.4s, v24.4h, v0.h[1]
-	st4 { v20.h, v21.h, v22.h, v23.h }[0], [x1]
+	st4 { v20.h, v21.h, v22.h, v23.h }[0], [x2]
 	smlal v17.4s, v25.4h, v2.h[2]
 	smlal v16.4s, v4.4h, v1.h[0]
-	st4 { v20.h, v21.h, v22.h, v23.h }[1], [x1]
+	st4 { v20.h, v21.h, v22.h, v23.h }[1], [x2]
 	smlsl v5.4s, v4.4h, v0.h[0]
 	smlsl v6.4s, v25.4h, v0.h[2]
-	st4 { v20.h, v21.h, v22.h, v23.h }[2], [x1]
+	st4 { v20.h, v21.h, v22.h, v23.h }[2], [x2]
 	subs x0,x0,#1
 	b.ne 1b
 	ldp d8,d9,[sp,#0]
@@ -13132,14 +13132,14 @@ loop223:
 	smlal v3.4s, v24.4h, v1.h[2]
 	smlsl v26.4s, v24.4h, v1.h[2]
 	smlal v19.4s, v24.4h, v0.h[1]
-	st4 { v20.h, v21.h, v22.h, v23.h }[0], [x1]
+	st4 { v20.h, v21.h, v22.h, v23.h }[0], [x2]
 	smlal v17.4s, v25.4h, v2.h[2]
 	smlal v16.4s, v4.4h, v1.h[0]
-	st4 { v20.h, v21.h, v22.h, v23.h }[1], [x1]
+	st4 { v20.h, v21.h, v22.h, v23.h }[1], [x2]
 	smlsl v5.4s, v4.4h, v0.h[0]
 	smlsl v6.4s, v25.4h, v0.h[2]
-	st4 { v20.h, v21.h, v22.h, v23.h }[2], [x1]
-	st4 { v20.h, v21.h, v22.h, v23.h }[3], [x1]
+	st4 { v20.h, v21.h, v22.h, v23.h }[2], [x2]
+	st4 { v20.h, v21.h, v22.h, v23.h }[3], [x2]
 	subs x0,x0,#1
 	b.ne 1b
 	ldp d8,d9,[sp,#0]
@@ -13216,14 +13216,14 @@ loop224:
 	smlal v3.4s, v24.4h, v1.h[2]
 	smlsl v26.4s, v24.4h, v1.h[2]
 	smlal v19.4s, v24.4h, v0.h[1]
-	st4 { v20.h, v21.h, v22.h, v23.h }[0], [x1]
+	st4 { v20.h, v21.h, v22.h, v23.h }[0], [x2]
 	smlal v17.4s, v25.4h, v2.h[2]
 	smlal v16.4s, v4.4h, v1.h[0]
-	st4 { v20.h, v21.h, v22.h, v23.h }[1], [x1]
+	st4 { v20.h, v21.h, v22.h, v23.h }[1], [x2]
 	smlsl v5.4s, v4.4h, v0.h[0]
 	smlsl v6.4s, v25.4h, v0.h[2]
-	st4 { v20.h, v21.h, v22.h, v23.h }[2], [x1]
-	st4 { v20.h, v21.h, v22.h, v23.h }[3], [x1]
+	st4 { v20.h, v21.h, v22.h, v23.h }[2], [x2]
+	st4 { v20.h, v21.h, v22.h, v23.h }[3], [x2]
 	sub v0.4s, v19.4s, v17.4s
 	subs x0,x0,#1
 	b.ne 1b
@@ -13301,14 +13301,14 @@ loop225:
 	smlal v3.4s, v24.4h, v1.h[2]
 	smlsl v26.4s, v24.4h, v1.h[2]
 	smlal v19.4s, v24.4h, v0.h[1]
-	st4 { v20.h, v21.h, v22.h, v23.h }[0], [x1]
+	st4 { v20.h, v21.h, v22.h, v23.h }[0], [x2]
 	smlal v17.4s, v25.4h, v2.h[2]
 	smlal v16.4s, v4.4h, v1.h[0]
-	st4 { v20.h, v21.h, v22.h, v23.h }[1], [x1]
+	st4 { v20.h, v21.h, v22.h, v23.h }[1], [x2]
 	smlsl v5.4s, v4.4h, v0.h[0]
 	smlsl v6.4s, v25.4h, v0.h[2]
-	st4 { v20.h, v21.h, v22.h, v23.h }[2], [x1]
-	st4 { v20.h, v21.h, v22.h, v23.h }[3], [x1]
+	st4 { v20.h, v21.h, v22.h, v23.h }[2], [x2]
+	st4 { v20.h, v21.h, v22.h, v23.h }[3], [x2]
 	sub v0.4s, v19.4s, v17.4s
 	sub v2.4s, v3.4s, v16.4s
 	subs x0,x0,#1
@@ -13387,14 +13387,14 @@ loop226:
 	smlal v3.4s, v24.4h, v1.h[2]
 	smlsl v26.4s, v24.4h, v1.h[2]
 	smlal v19.4s, v24.4h, v0.h[1]
-	st4 { v20.h, v21.h, v22.h, v23.h }[0], [x1]
+	st4 { v20.h, v21.h, v22.h, v23.h }[0], [x2]
 	smlal v17.4s, v25.4h, v2.h[2]
 	smlal v16.4s, v4.4h, v1.h[0]
-	st4 { v20.h, v21.h, v22.h, v23.h }[1], [x1]
+	st4 { v20.h, v21.h, v22.h, v23.h }[1], [x2]
 	smlsl v5.4s, v4.4h, v0.h[0]
 	smlsl v6.4s, v25.4h, v0.h[2]
-	st4 { v20.h, v21.h, v22.h, v23.h }[2], [x1]
-	st4 { v20.h, v21.h, v22.h, v23.h }[3], [x1]
+	st4 { v20.h, v21.h, v22.h, v23.h }[2], [x2]
+	st4 { v20.h, v21.h, v22.h, v23.h }[3], [x2]
 	sub v0.4s, v19.4s, v17.4s
 	sub v2.4s, v3.4s, v16.4s
 	sub v1.4s, v26.4s, v5.4s
@@ -13474,14 +13474,14 @@ loop227:
 	smlal v3.4s, v24.4h, v1.h[2]
 	smlsl v26.4s, v24.4h, v1.h[2]
 	smlal v19.4s, v24.4h, v0.h[1]
-	st4 { v20.h, v21.h, v22.h, v23.h }[0], [x1]
+	st4 { v20.h, v21.h, v22.h, v23.h }[0], [x2]
 	smlal v17.4s, v25.4h, v2.h[2]
 	smlal v16.4s, v4.4h, v1.h[0]
-	st4 { v20.h, v21.h, v22.h, v23.h }[1], [x1]
+	st4 { v20.h, v21.h, v22.h, v23.h }[1], [x2]
 	smlsl v5.4s, v4.4h, v0.h[0]
 	smlsl v6.4s, v25.4h, v0.h[2]
-	st4 { v20.h, v21.h, v22.h, v23.h }[2], [x1]
-	st4 { v20.h, v21.h, v22.h, v23.h }[3], [x1]
+	st4 { v20.h, v21.h, v22.h, v23.h }[2], [x2]
+	st4 { v20.h, v21.h, v22.h, v23.h }[3], [x2]
 	sub v0.4s, v19.4s, v17.4s
 	sub v2.4s, v3.4s, v16.4s
 	sub v1.4s, v26.4s, v5.4s
@@ -13562,14 +13562,14 @@ loop228:
 	smlal v3.4s, v24.4h, v1.h[2]
 	smlsl v26.4s, v24.4h, v1.h[2]
 	smlal v19.4s, v24.4h, v0.h[1]
-	st4 { v20.h, v21.h, v22.h, v23.h }[0], [x1]
+	st4 { v20.h, v21.h, v22.h, v23.h }[0], [x2]
 	smlal v17.4s, v25.4h, v2.h[2]
 	smlal v16.4s, v4.4h, v1.h[0]
-	st4 { v20.h, v21.h, v22.h, v23.h }[1], [x1]
+	st4 { v20.h, v21.h, v22.h, v23.h }[1], [x2]
 	smlsl v5.4s, v4.4h, v0.h[0]
 	smlsl v6.4s, v25.4h, v0.h[2]
-	st4 { v20.h, v21.h, v22.h, v23.h }[2], [x1]
-	st4 { v20.h, v21.h, v22.h, v23.h }[3], [x1]
+	st4 { v20.h, v21.h, v22.h, v23.h }[2], [x2]
+	st4 { v20.h, v21.h, v22.h, v23.h }[3], [x2]
 	sub v0.4s, v19.4s, v17.4s
 	sub v2.4s, v3.4s, v16.4s
 	sub v1.4s, v26.4s, v5.4s
@@ -13651,14 +13651,14 @@ loop229:
 	smlal v3.4s, v24.4h, v1.h[2]
 	smlsl v26.4s, v24.4h, v1.h[2]
 	smlal v19.4s, v24.4h, v0.h[1]
-	st4 { v20.h, v21.h, v22.h, v23.h }[0], [x1]
+	st4 { v20.h, v21.h, v22.h, v23.h }[0], [x2]
 	smlal v17.4s, v25.4h, v2.h[2]
 	smlal v16.4s, v4.4h, v1.h[0]
-	st4 { v20.h, v21.h, v22.h, v23.h }[1], [x1]
+	st4 { v20.h, v21.h, v22.h, v23.h }[1], [x2]
 	smlsl v5.4s, v4.4h, v0.h[0]
 	smlsl v6.4s, v25.4h, v0.h[2]
-	st4 { v20.h, v21.h, v22.h, v23.h }[2], [x1]
-	st4 { v20.h, v21.h, v22.h, v23.h }[3], [x1]
+	st4 { v20.h, v21.h, v22.h, v23.h }[2], [x2]
+	st4 { v20.h, v21.h, v22.h, v23.h }[3], [x2]
 	sub v0.4s, v19.4s, v17.4s
 	sub v2.4s, v3.4s, v16.4s
 	sub v1.4s, v26.4s, v5.4s
@@ -13741,14 +13741,14 @@ loop230:
 	smlal v3.4s, v24.4h, v1.h[2]
 	smlsl v26.4s, v24.4h, v1.h[2]
 	smlal v19.4s, v24.4h, v0.h[1]
-	st4 { v20.h, v21.h, v22.h, v23.h }[0], [x1]
+	st4 { v20.h, v21.h, v22.h, v23.h }[0], [x2]
 	smlal v17.4s, v25.4h, v2.h[2]
 	smlal v16.4s, v4.4h, v1.h[0]
-	st4 { v20.h, v21.h, v22.h, v23.h }[1], [x1]
+	st4 { v20.h, v21.h, v22.h, v23.h }[1], [x2]
 	smlsl v5.4s, v4.4h, v0.h[0]
 	smlsl v6.4s, v25.4h, v0.h[2]
-	st4 { v20.h, v21.h, v22.h, v23.h }[2], [x1]
-	st4 { v20.h, v21.h, v22.h, v23.h }[3], [x1]
+	st4 { v20.h, v21.h, v22.h, v23.h }[2], [x2]
+	st4 { v20.h, v21.h, v22.h, v23.h }[3], [x2]
 	sub v0.4s, v19.4s, v17.4s
 	sub v2.4s, v3.4s, v16.4s
 	sub v1.4s, v26.4s, v5.4s
@@ -13832,14 +13832,14 @@ loop231:
 	smlal v3.4s, v24.4h, v1.h[2]
 	smlsl v26.4s, v24.4h, v1.h[2]
 	smlal v19.4s, v24.4h, v0.h[1]
-	st4 { v20.h, v21.h, v22.h, v23.h }[0], [x1]
+	st4 { v20.h, v21.h, v22.h, v23.h }[0], [x2]
 	smlal v17.4s, v25.4h, v2.h[2]
 	smlal v16.4s, v4.4h, v1.h[0]
-	st4 { v20.h, v21.h, v22.h, v23.h }[1], [x1]
+	st4 { v20.h, v21.h, v22.h, v23.h }[1], [x2]
 	smlsl v5.4s, v4.4h, v0.h[0]
 	smlsl v6.4s, v25.4h, v0.h[2]
-	st4 { v20.h, v21.h, v22.h, v23.h }[2], [x1]
-	st4 { v20.h, v21.h, v22.h, v23.h }[3], [x1]
+	st4 { v20.h, v21.h, v22.h, v23.h }[2], [x2]
+	st4 { v20.h, v21.h, v22.h, v23.h }[3], [x2]
 	sub v0.4s, v19.4s, v17.4s
 	sub v2.4s, v3.4s, v16.4s
 	sub v1.4s, v26.4s, v5.4s
@@ -17611,7 +17611,7 @@ loop302:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ldur q4, [x1, #1008]
+	ldur q4, [x1, #0]
 	subs x0,x0,#1
 	b.ne 1b
 	ldp d8,d9,[sp,#0]
@@ -17630,8 +17630,8 @@ loop303:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ldur q4, [x1, #1008]
-	ldur q5, [x1, #1008]
+	ldur q4, [x1, #0]
+	ldur q5, [x1, #0]
 	subs x0,x0,#1
 	b.ne 1b
 	ldp d8,d9,[sp,#0]
@@ -17650,9 +17650,9 @@ loop304:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ldur q4, [x1, #1008]
-	ldur q5, [x1, #1008]
-	ldur q6, [x1, #1008]
+	ldur q4, [x1, #0]
+	ldur q5, [x1, #0]
+	ldur q6, [x1, #0]
 	subs x0,x0,#1
 	b.ne 1b
 	ldp d8,d9,[sp,#0]
@@ -17671,9 +17671,9 @@ loop305:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ldur q4, [x1, #1008]
-	ldur q5, [x1, #1008]
-	ldur q6, [x1, #1008]
+	ldur q4, [x1, #0]
+	ldur q5, [x1, #0]
+	ldur q6, [x1, #0]
 	ldr q7, [x1]
 	subs x0,x0,#1
 	b.ne 1b
@@ -17693,9 +17693,9 @@ loop306:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ldur q4, [x1, #1008]
-	ldur q5, [x1, #1008]
-	ldur q6, [x1, #1008]
+	ldur q4, [x1, #0]
+	ldur q5, [x1, #0]
+	ldur q6, [x1, #0]
 	ldr q7, [x1]
 	umull v17.8h, v4.8b, v0.8b
 	subs x0,x0,#1
@@ -17716,9 +17716,9 @@ loop307:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ldur q4, [x1, #1008]
-	ldur q5, [x1, #1008]
-	ldur q6, [x1, #1008]
+	ldur q4, [x1, #0]
+	ldur q5, [x1, #0]
+	ldur q6, [x1, #0]
 	ldr q7, [x1]
 	umull v17.8h, v4.8b, v0.8b
 	ldr q16, [x1]
@@ -17740,9 +17740,9 @@ loop308:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ldur q4, [x1, #1008]
-	ldur q5, [x1, #1008]
-	ldur q6, [x1, #1008]
+	ldur q4, [x1, #0]
+	ldur q5, [x1, #0]
+	ldur q6, [x1, #0]
 	ldr q7, [x1]
 	umull v17.8h, v4.8b, v0.8b
 	ldr q16, [x1]
@@ -17765,9 +17765,9 @@ loop309:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ldur q4, [x1, #1008]
-	ldur q5, [x1, #1008]
-	ldur q6, [x1, #1008]
+	ldur q4, [x1, #0]
+	ldur q5, [x1, #0]
+	ldur q6, [x1, #0]
 	ldr q7, [x1]
 	umull v17.8h, v4.8b, v0.8b
 	ldr q16, [x1]
@@ -17791,9 +17791,9 @@ loop310:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ldur q4, [x1, #1008]
-	ldur q5, [x1, #1008]
-	ldur q6, [x1, #1008]
+	ldur q4, [x1, #0]
+	ldur q5, [x1, #0]
+	ldur q6, [x1, #0]
 	ldr q7, [x1]
 	umull v17.8h, v4.8b, v0.8b
 	ldr q16, [x1]
@@ -17818,9 +17818,9 @@ loop311:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ldur q4, [x1, #1008]
-	ldur q5, [x1, #1008]
-	ldur q6, [x1, #1008]
+	ldur q4, [x1, #0]
+	ldur q5, [x1, #0]
+	ldur q6, [x1, #0]
 	ldr q7, [x1]
 	umull v17.8h, v4.8b, v0.8b
 	ldr q16, [x1]
@@ -17846,9 +17846,9 @@ loop312:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ldur q4, [x1, #1008]
-	ldur q5, [x1, #1008]
-	ldur q6, [x1, #1008]
+	ldur q4, [x1, #0]
+	ldur q5, [x1, #0]
+	ldur q6, [x1, #0]
 	ldr q7, [x1]
 	umull v17.8h, v4.8b, v0.8b
 	ldr q16, [x1]
@@ -17875,9 +17875,9 @@ loop313:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ldur q4, [x1, #1008]
-	ldur q5, [x1, #1008]
-	ldur q6, [x1, #1008]
+	ldur q4, [x1, #0]
+	ldur q5, [x1, #0]
+	ldur q6, [x1, #0]
 	ldr q7, [x1]
 	umull v17.8h, v4.8b, v0.8b
 	ldr q16, [x1]
@@ -17905,9 +17905,9 @@ loop314:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ldur q4, [x1, #1008]
-	ldur q5, [x1, #1008]
-	ldur q6, [x1, #1008]
+	ldur q4, [x1, #0]
+	ldur q5, [x1, #0]
+	ldur q6, [x1, #0]
 	ldr q7, [x1]
 	umull v17.8h, v4.8b, v0.8b
 	ldr q16, [x1]
@@ -17936,9 +17936,9 @@ loop315:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ldur q4, [x1, #1008]
-	ldur q5, [x1, #1008]
-	ldur q6, [x1, #1008]
+	ldur q4, [x1, #0]
+	ldur q5, [x1, #0]
+	ldur q6, [x1, #0]
 	ldr q7, [x1]
 	umull v17.8h, v4.8b, v0.8b
 	ldr q16, [x1]
@@ -17968,9 +17968,9 @@ loop316:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ldur q4, [x1, #1008]
-	ldur q5, [x1, #1008]
-	ldur q6, [x1, #1008]
+	ldur q4, [x1, #0]
+	ldur q5, [x1, #0]
+	ldur q6, [x1, #0]
 	ldr q7, [x1]
 	umull v17.8h, v4.8b, v0.8b
 	ldr q16, [x1]
@@ -18001,9 +18001,9 @@ loop317:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ldur q4, [x1, #1008]
-	ldur q5, [x1, #1008]
-	ldur q6, [x1, #1008]
+	ldur q4, [x1, #0]
+	ldur q5, [x1, #0]
+	ldur q6, [x1, #0]
 	ldr q7, [x1]
 	umull v17.8h, v4.8b, v0.8b
 	ldr q16, [x1]
@@ -18035,9 +18035,9 @@ loop318:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ldur q4, [x1, #1008]
-	ldur q5, [x1, #1008]
-	ldur q6, [x1, #1008]
+	ldur q4, [x1, #0]
+	ldur q5, [x1, #0]
+	ldur q6, [x1, #0]
 	ldr q7, [x1]
 	umull v17.8h, v4.8b, v0.8b
 	ldr q16, [x1]
@@ -18070,9 +18070,9 @@ loop319:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ldur q4, [x1, #1008]
-	ldur q5, [x1, #1008]
-	ldur q6, [x1, #1008]
+	ldur q4, [x1, #0]
+	ldur q5, [x1, #0]
+	ldur q6, [x1, #0]
 	ldr q7, [x1]
 	umull v17.8h, v4.8b, v0.8b
 	ldr q16, [x1]
@@ -18106,9 +18106,9 @@ loop320:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ldur q4, [x1, #1008]
-	ldur q5, [x1, #1008]
-	ldur q6, [x1, #1008]
+	ldur q4, [x1, #0]
+	ldur q5, [x1, #0]
+	ldur q6, [x1, #0]
 	ldr q7, [x1]
 	umull v17.8h, v4.8b, v0.8b
 	ldr q16, [x1]
@@ -18143,9 +18143,9 @@ loop321:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ldur q4, [x1, #1008]
-	ldur q5, [x1, #1008]
-	ldur q6, [x1, #1008]
+	ldur q4, [x1, #0]
+	ldur q5, [x1, #0]
+	ldur q6, [x1, #0]
 	ldr q7, [x1]
 	umull v17.8h, v4.8b, v0.8b
 	ldr q16, [x1]
@@ -18181,9 +18181,9 @@ loop322:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ldur q4, [x1, #1008]
-	ldur q5, [x1, #1008]
-	ldur q6, [x1, #1008]
+	ldur q4, [x1, #0]
+	ldur q5, [x1, #0]
+	ldur q6, [x1, #0]
 	ldr q7, [x1]
 	umull v17.8h, v4.8b, v0.8b
 	ldr q16, [x1]
@@ -18220,9 +18220,9 @@ loop323:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ldur q4, [x1, #1008]
-	ldur q5, [x1, #1008]
-	ldur q6, [x1, #1008]
+	ldur q4, [x1, #0]
+	ldur q5, [x1, #0]
+	ldur q6, [x1, #0]
 	ldr q7, [x1]
 	umull v17.8h, v4.8b, v0.8b
 	ldr q16, [x1]
@@ -18260,9 +18260,9 @@ loop324:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ldur q4, [x1, #1008]
-	ldur q5, [x1, #1008]
-	ldur q6, [x1, #1008]
+	ldur q4, [x1, #0]
+	ldur q5, [x1, #0]
+	ldur q6, [x1, #0]
 	ldr q7, [x1]
 	umull v17.8h, v4.8b, v0.8b
 	ldr q16, [x1]
@@ -18301,9 +18301,9 @@ loop325:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ldur q4, [x1, #1008]
-	ldur q5, [x1, #1008]
-	ldur q6, [x1, #1008]
+	ldur q4, [x1, #0]
+	ldur q5, [x1, #0]
+	ldur q6, [x1, #0]
 	ldr q7, [x1]
 	umull v17.8h, v4.8b, v0.8b
 	ldr q16, [x1]
@@ -18343,9 +18343,9 @@ loop326:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ldur q4, [x1, #1008]
-	ldur q5, [x1, #1008]
-	ldur q6, [x1, #1008]
+	ldur q4, [x1, #0]
+	ldur q5, [x1, #0]
+	ldur q6, [x1, #0]
 	ldr q7, [x1]
 	umull v17.8h, v4.8b, v0.8b
 	ldr q16, [x1]
@@ -18386,9 +18386,9 @@ loop327:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ldur q4, [x1, #1008]
-	ldur q5, [x1, #1008]
-	ldur q6, [x1, #1008]
+	ldur q4, [x1, #0]
+	ldur q5, [x1, #0]
+	ldur q6, [x1, #0]
 	ldr q7, [x1]
 	umull v17.8h, v4.8b, v0.8b
 	ldr q16, [x1]
@@ -18430,9 +18430,9 @@ loop328:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ldur q4, [x1, #1008]
-	ldur q5, [x1, #1008]
-	ldur q6, [x1, #1008]
+	ldur q4, [x1, #0]
+	ldur q5, [x1, #0]
+	ldur q6, [x1, #0]
 	ldr q7, [x1]
 	umull v17.8h, v4.8b, v0.8b
 	ldr q16, [x1]
@@ -18475,9 +18475,9 @@ loop329:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ldur q4, [x1, #1008]
-	ldur q5, [x1, #1008]
-	ldur q6, [x1, #1008]
+	ldur q4, [x1, #0]
+	ldur q5, [x1, #0]
+	ldur q6, [x1, #0]
 	ldr q7, [x1]
 	umull v17.8h, v4.8b, v0.8b
 	ldr q16, [x1]
@@ -18521,9 +18521,9 @@ loop330:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ldur q4, [x1, #1008]
-	ldur q5, [x1, #1008]
-	ldur q6, [x1, #1008]
+	ldur q4, [x1, #0]
+	ldur q5, [x1, #0]
+	ldur q6, [x1, #0]
 	ldr q7, [x1]
 	umull v17.8h, v4.8b, v0.8b
 	ldr q16, [x1]
@@ -18568,9 +18568,9 @@ loop331:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ldur q4, [x1, #1008]
-	ldur q5, [x1, #1008]
-	ldur q6, [x1, #1008]
+	ldur q4, [x1, #0]
+	ldur q5, [x1, #0]
+	ldur q6, [x1, #0]
 	ldr q7, [x1]
 	umull v17.8h, v4.8b, v0.8b
 	ldr q16, [x1]
@@ -18616,9 +18616,9 @@ loop332:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ldur q4, [x1, #1008]
-	ldur q5, [x1, #1008]
-	ldur q6, [x1, #1008]
+	ldur q4, [x1, #0]
+	ldur q5, [x1, #0]
+	ldur q6, [x1, #0]
 	ldr q7, [x1]
 	umull v17.8h, v4.8b, v0.8b
 	ldr q16, [x1]
@@ -18665,9 +18665,9 @@ loop333:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ldur q4, [x1, #1008]
-	ldur q5, [x1, #1008]
-	ldur q6, [x1, #1008]
+	ldur q4, [x1, #0]
+	ldur q5, [x1, #0]
+	ldur q6, [x1, #0]
 	ldr q7, [x1]
 	umull v17.8h, v4.8b, v0.8b
 	ldr q16, [x1]
@@ -18715,9 +18715,9 @@ loop334:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ldur q4, [x1, #1008]
-	ldur q5, [x1, #1008]
-	ldur q6, [x1, #1008]
+	ldur q4, [x1, #0]
+	ldur q5, [x1, #0]
+	ldur q6, [x1, #0]
 	ldr q7, [x1]
 	umull v17.8h, v4.8b, v0.8b
 	ldr q16, [x1]
@@ -18766,9 +18766,9 @@ loop335:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ldur q4, [x1, #1008]
-	ldur q5, [x1, #1008]
-	ldur q6, [x1, #1008]
+	ldur q4, [x1, #0]
+	ldur q5, [x1, #0]
+	ldur q6, [x1, #0]
 	ldr q7, [x1]
 	umull v17.8h, v4.8b, v0.8b
 	ldr q16, [x1]
@@ -18818,9 +18818,9 @@ loop336:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ldur q4, [x1, #1008]
-	ldur q5, [x1, #1008]
-	ldur q6, [x1, #1008]
+	ldur q4, [x1, #0]
+	ldur q5, [x1, #0]
+	ldur q6, [x1, #0]
 	ldr q7, [x1]
 	umull v17.8h, v4.8b, v0.8b
 	ldr q16, [x1]
@@ -18871,9 +18871,9 @@ loop337:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ldur q4, [x1, #1008]
-	ldur q5, [x1, #1008]
-	ldur q6, [x1, #1008]
+	ldur q4, [x1, #0]
+	ldur q5, [x1, #0]
+	ldur q6, [x1, #0]
 	ldr q7, [x1]
 	umull v17.8h, v4.8b, v0.8b
 	ldr q16, [x1]
@@ -18925,9 +18925,9 @@ loop338:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ldur q4, [x1, #1008]
-	ldur q5, [x1, #1008]
-	ldur q6, [x1, #1008]
+	ldur q4, [x1, #0]
+	ldur q5, [x1, #0]
+	ldur q6, [x1, #0]
 	ldr q7, [x1]
 	umull v17.8h, v4.8b, v0.8b
 	ldr q16, [x1]
@@ -18980,9 +18980,9 @@ loop339:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ldur q4, [x1, #1008]
-	ldur q5, [x1, #1008]
-	ldur q6, [x1, #1008]
+	ldur q4, [x1, #0]
+	ldur q5, [x1, #0]
+	ldur q6, [x1, #0]
 	ldr q7, [x1]
 	umull v17.8h, v4.8b, v0.8b
 	ldr q16, [x1]
@@ -19036,9 +19036,9 @@ loop340:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ldur q4, [x1, #1008]
-	ldur q5, [x1, #1008]
-	ldur q6, [x1, #1008]
+	ldur q4, [x1, #0]
+	ldur q5, [x1, #0]
+	ldur q6, [x1, #0]
 	ldr q7, [x1]
 	umull v17.8h, v4.8b, v0.8b
 	ldr q16, [x1]
@@ -19093,9 +19093,9 @@ loop341:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ldur q4, [x1, #1008]
-	ldur q5, [x1, #1008]
-	ldur q6, [x1, #1008]
+	ldur q4, [x1, #0]
+	ldur q5, [x1, #0]
+	ldur q6, [x1, #0]
 	ldr q7, [x1]
 	umull v17.8h, v4.8b, v0.8b
 	ldr q16, [x1]
@@ -19151,9 +19151,9 @@ loop342:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ldur q4, [x1, #1008]
-	ldur q5, [x1, #1008]
-	ldur q6, [x1, #1008]
+	ldur q4, [x1, #0]
+	ldur q5, [x1, #0]
+	ldur q6, [x1, #0]
 	ldr q7, [x1]
 	umull v17.8h, v4.8b, v0.8b
 	ldr q16, [x1]
@@ -19210,9 +19210,9 @@ loop343:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ldur q4, [x1, #1008]
-	ldur q5, [x1, #1008]
-	ldur q6, [x1, #1008]
+	ldur q4, [x1, #0]
+	ldur q5, [x1, #0]
+	ldur q6, [x1, #0]
 	ldr q7, [x1]
 	umull v17.8h, v4.8b, v0.8b
 	ldr q16, [x1]
@@ -19270,9 +19270,9 @@ loop344:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ldur q4, [x1, #1008]
-	ldur q5, [x1, #1008]
-	ldur q6, [x1, #1008]
+	ldur q4, [x1, #0]
+	ldur q5, [x1, #0]
+	ldur q6, [x1, #0]
 	ldr q7, [x1]
 	umull v17.8h, v4.8b, v0.8b
 	ldr q16, [x1]
@@ -19331,9 +19331,9 @@ loop345:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ldur q4, [x1, #1008]
-	ldur q5, [x1, #1008]
-	ldur q6, [x1, #1008]
+	ldur q4, [x1, #0]
+	ldur q5, [x1, #0]
+	ldur q6, [x1, #0]
 	ldr q7, [x1]
 	umull v17.8h, v4.8b, v0.8b
 	ldr q16, [x1]
@@ -19393,9 +19393,9 @@ loop346:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ldur q4, [x1, #1008]
-	ldur q5, [x1, #1008]
-	ldur q6, [x1, #1008]
+	ldur q4, [x1, #0]
+	ldur q5, [x1, #0]
+	ldur q6, [x1, #0]
 	ldr q7, [x1]
 	umull v17.8h, v4.8b, v0.8b
 	ldr q16, [x1]
@@ -19437,7 +19437,7 @@ loop346:
 	rshrn v22.8b, v7.8h, #0x4
 	rshrn2 v20.16b, v18.8h, #0x4
 	rshrn2 v22.16b, v5.8h, #0x4
-	st2 { v19.16b, v20.16b }, [x1]
+	st2 { v19.16b, v20.16b }, [x2]
 	subs x0,x0,#1
 	b.ne 1b
 	ldp d8,d9,[sp,#0]
@@ -19456,9 +19456,9 @@ loop347:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ldur q4, [x1, #1008]
-	ldur q5, [x1, #1008]
-	ldur q6, [x1, #1008]
+	ldur q4, [x1, #0]
+	ldur q5, [x1, #0]
+	ldur q6, [x1, #0]
 	ldr q7, [x1]
 	umull v17.8h, v4.8b, v0.8b
 	ldr q16, [x1]
@@ -19500,8 +19500,8 @@ loop347:
 	rshrn v22.8b, v7.8h, #0x4
 	rshrn2 v20.16b, v18.8h, #0x4
 	rshrn2 v22.16b, v5.8h, #0x4
-	st2 { v19.16b, v20.16b }, [x1]
-	st2 { v21.16b, v22.16b }, [x1]
+	st2 { v19.16b, v20.16b }, [x2]
+	st2 { v21.16b, v22.16b }, [x2]
 	subs x0,x0,#1
 	b.ne 1b
 	ldp d8,d9,[sp,#0]
@@ -27854,7 +27854,7 @@ loop491:
 	add v21.4s, v16.4s, v18.4s
 	add v22.4s, v26.4s, v18.4s
 	add v18.4s, v28.4s, v20.4s
-	st4 { v3.h, v4.h, v5.h, v6.h }[0], [x1]
+	st4 { v3.h, v4.h, v5.h, v6.h }[0], [x2]
 	subs x0,x0,#1
 	b.ne 1b
 	ldp d8,d9,[sp,#0]
@@ -27964,7 +27964,7 @@ loop492:
 	add v21.4s, v16.4s, v18.4s
 	add v22.4s, v26.4s, v18.4s
 	add v18.4s, v28.4s, v20.4s
-	st4 { v3.h, v4.h, v5.h, v6.h }[0], [x1]
+	st4 { v3.h, v4.h, v5.h, v6.h }[0], [x2]
 	add v7.4s, v22.4s, v24.4s
 	subs x0,x0,#1
 	b.ne 1b
@@ -28075,7 +28075,7 @@ loop493:
 	add v21.4s, v16.4s, v18.4s
 	add v22.4s, v26.4s, v18.4s
 	add v18.4s, v28.4s, v20.4s
-	st4 { v3.h, v4.h, v5.h, v6.h }[0], [x1]
+	st4 { v3.h, v4.h, v5.h, v6.h }[0], [x2]
 	add v7.4s, v22.4s, v24.4s
 	add v2.4s, v21.4s, v27.4s
 	subs x0,x0,#1
@@ -28187,7 +28187,7 @@ loop494:
 	add v21.4s, v16.4s, v18.4s
 	add v22.4s, v26.4s, v18.4s
 	add v18.4s, v28.4s, v20.4s
-	st4 { v3.h, v4.h, v5.h, v6.h }[0], [x1]
+	st4 { v3.h, v4.h, v5.h, v6.h }[0], [x2]
 	add v7.4s, v22.4s, v24.4s
 	add v2.4s, v21.4s, v27.4s
 	add v1.4s, v18.4s, v25.4s
@@ -28300,7 +28300,7 @@ loop495:
 	add v21.4s, v16.4s, v18.4s
 	add v22.4s, v26.4s, v18.4s
 	add v18.4s, v28.4s, v20.4s
-	st4 { v3.h, v4.h, v5.h, v6.h }[0], [x1]
+	st4 { v3.h, v4.h, v5.h, v6.h }[0], [x2]
 	add v7.4s, v22.4s, v24.4s
 	add v2.4s, v21.4s, v27.4s
 	add v1.4s, v18.4s, v25.4s
@@ -28414,7 +28414,7 @@ loop496:
 	add v21.4s, v16.4s, v18.4s
 	add v22.4s, v26.4s, v18.4s
 	add v18.4s, v28.4s, v20.4s
-	st4 { v3.h, v4.h, v5.h, v6.h }[0], [x1]
+	st4 { v3.h, v4.h, v5.h, v6.h }[0], [x2]
 	add v7.4s, v22.4s, v24.4s
 	add v2.4s, v21.4s, v27.4s
 	add v1.4s, v18.4s, v25.4s
@@ -28529,7 +28529,7 @@ loop497:
 	add v21.4s, v16.4s, v18.4s
 	add v22.4s, v26.4s, v18.4s
 	add v18.4s, v28.4s, v20.4s
-	st4 { v3.h, v4.h, v5.h, v6.h }[0], [x1]
+	st4 { v3.h, v4.h, v5.h, v6.h }[0], [x2]
 	add v7.4s, v22.4s, v24.4s
 	add v2.4s, v21.4s, v27.4s
 	add v1.4s, v18.4s, v25.4s
@@ -28645,7 +28645,7 @@ loop498:
 	add v21.4s, v16.4s, v18.4s
 	add v22.4s, v26.4s, v18.4s
 	add v18.4s, v28.4s, v20.4s
-	st4 { v3.h, v4.h, v5.h, v6.h }[0], [x1]
+	st4 { v3.h, v4.h, v5.h, v6.h }[0], [x2]
 	add v7.4s, v22.4s, v24.4s
 	add v2.4s, v21.4s, v27.4s
 	add v1.4s, v18.4s, v25.4s
@@ -28762,7 +28762,7 @@ loop499:
 	add v21.4s, v16.4s, v18.4s
 	add v22.4s, v26.4s, v18.4s
 	add v18.4s, v28.4s, v20.4s
-	st4 { v3.h, v4.h, v5.h, v6.h }[0], [x1]
+	st4 { v3.h, v4.h, v5.h, v6.h }[0], [x2]
 	add v7.4s, v22.4s, v24.4s
 	add v2.4s, v21.4s, v27.4s
 	add v1.4s, v18.4s, v25.4s
@@ -28880,7 +28880,7 @@ loop500:
 	add v21.4s, v16.4s, v18.4s
 	add v22.4s, v26.4s, v18.4s
 	add v18.4s, v28.4s, v20.4s
-	st4 { v3.h, v4.h, v5.h, v6.h }[0], [x1]
+	st4 { v3.h, v4.h, v5.h, v6.h }[0], [x2]
 	add v7.4s, v22.4s, v24.4s
 	add v2.4s, v21.4s, v27.4s
 	add v1.4s, v18.4s, v25.4s
@@ -28889,7 +28889,7 @@ loop500:
 	sub v18.4s, v25.4s, v18.4s
 	sub v17.4s, v27.4s, v21.4s
 	sub v19.4s, v24.4s, v22.4s
-	st4 { v3.h, v4.h, v5.h, v6.h }[1], [x1]
+	st4 { v3.h, v4.h, v5.h, v6.h }[1], [x2]
 	subs x0,x0,#1
 	b.ne 1b
 	ldp d8,d9,[sp,#0]
@@ -28999,7 +28999,7 @@ loop501:
 	add v21.4s, v16.4s, v18.4s
 	add v22.4s, v26.4s, v18.4s
 	add v18.4s, v28.4s, v20.4s
-	st4 { v3.h, v4.h, v5.h, v6.h }[0], [x1]
+	st4 { v3.h, v4.h, v5.h, v6.h }[0], [x2]
 	add v7.4s, v22.4s, v24.4s
 	add v2.4s, v21.4s, v27.4s
 	add v1.4s, v18.4s, v25.4s
@@ -29008,8 +29008,8 @@ loop501:
 	sub v18.4s, v25.4s, v18.4s
 	sub v17.4s, v27.4s, v21.4s
 	sub v19.4s, v24.4s, v22.4s
-	st4 { v3.h, v4.h, v5.h, v6.h }[1], [x1]
-	st4 { v3.h, v4.h, v5.h, v6.h }[2], [x1]
+	st4 { v3.h, v4.h, v5.h, v6.h }[1], [x2]
+	st4 { v3.h, v4.h, v5.h, v6.h }[2], [x2]
 	subs x0,x0,#1
 	b.ne 1b
 	ldp d8,d9,[sp,#0]
@@ -30835,7 +30835,7 @@ loop545:
 	ldp d19, d17, [x1, #16]
 	zip2 v6.8b, v7.8b, v16.8b
 	ldp d7, d16, [x1]
-	st4 { v3.h, v4.h, v5.h, v6.h }[0], [x1]
+	st4 { v3.h, v4.h, v5.h, v6.h }[0], [x2]
 	subs x0,x0,#1
 	b.ne 1b
 	ldp d8,d9,[sp,#0]
@@ -30898,8 +30898,8 @@ loop546:
 	ldp d19, d17, [x1, #16]
 	zip2 v6.8b, v7.8b, v16.8b
 	ldp d7, d16, [x1]
-	st4 { v3.h, v4.h, v5.h, v6.h }[0], [x1]
-	st4 { v3.h, v4.h, v5.h, v6.h }[1], [x1]
+	st4 { v3.h, v4.h, v5.h, v6.h }[0], [x2]
+	st4 { v3.h, v4.h, v5.h, v6.h }[1], [x2]
 	subs x0,x0,#1
 	b.ne 1b
 	ldp d8,d9,[sp,#0]
@@ -30962,8 +30962,8 @@ loop547:
 	ldp d19, d17, [x1, #16]
 	zip2 v6.8b, v7.8b, v16.8b
 	ldp d7, d16, [x1]
-	st4 { v3.h, v4.h, v5.h, v6.h }[0], [x1]
-	st4 { v3.h, v4.h, v5.h, v6.h }[1], [x1]
+	st4 { v3.h, v4.h, v5.h, v6.h }[0], [x2]
+	st4 { v3.h, v4.h, v5.h, v6.h }[1], [x2]
 	smull v18.4s, v16.4h, v1.h[3]
 	subs x0,x0,#1
 	b.ne 1b
@@ -31027,8 +31027,8 @@ loop548:
 	ldp d19, d17, [x1, #16]
 	zip2 v6.8b, v7.8b, v16.8b
 	ldp d7, d16, [x1]
-	st4 { v3.h, v4.h, v5.h, v6.h }[0], [x1]
-	st4 { v3.h, v4.h, v5.h, v6.h }[1], [x1]
+	st4 { v3.h, v4.h, v5.h, v6.h }[0], [x2]
+	st4 { v3.h, v4.h, v5.h, v6.h }[1], [x2]
 	smull v18.4s, v16.4h, v1.h[3]
 	smull v20.4s, v16.4h, v2.h[0]
 	subs x0,x0,#1
@@ -31093,8 +31093,8 @@ loop549:
 	ldp d19, d17, [x1, #16]
 	zip2 v6.8b, v7.8b, v16.8b
 	ldp d7, d16, [x1]
-	st4 { v3.h, v4.h, v5.h, v6.h }[0], [x1]
-	st4 { v3.h, v4.h, v5.h, v6.h }[1], [x1]
+	st4 { v3.h, v4.h, v5.h, v6.h }[0], [x2]
+	st4 { v3.h, v4.h, v5.h, v6.h }[1], [x2]
 	smull v18.4s, v16.4h, v1.h[3]
 	smull v20.4s, v16.4h, v2.h[0]
 	sshll v7.4s, v7.4h, #0xd
@@ -31160,12 +31160,12 @@ loop550:
 	ldp d19, d17, [x1, #16]
 	zip2 v6.8b, v7.8b, v16.8b
 	ldp d7, d16, [x1]
-	st4 { v3.h, v4.h, v5.h, v6.h }[0], [x1]
-	st4 { v3.h, v4.h, v5.h, v6.h }[1], [x1]
+	st4 { v3.h, v4.h, v5.h, v6.h }[0], [x2]
+	st4 { v3.h, v4.h, v5.h, v6.h }[1], [x2]
 	smull v18.4s, v16.4h, v1.h[3]
 	smull v20.4s, v16.4h, v2.h[0]
 	sshll v7.4s, v7.4h, #0xd
-	st4 { v3.h, v4.h, v5.h, v6.h }[2], [x1]
+	st4 { v3.h, v4.h, v5.h, v6.h }[2], [x2]
 	subs x0,x0,#1
 	b.ne 1b
 	ldp d8,d9,[sp,#0]
@@ -31228,12 +31228,12 @@ loop551:
 	ldp d19, d17, [x1, #16]
 	zip2 v6.8b, v7.8b, v16.8b
 	ldp d7, d16, [x1]
-	st4 { v3.h, v4.h, v5.h, v6.h }[0], [x1]
-	st4 { v3.h, v4.h, v5.h, v6.h }[1], [x1]
+	st4 { v3.h, v4.h, v5.h, v6.h }[0], [x2]
+	st4 { v3.h, v4.h, v5.h, v6.h }[1], [x2]
 	smull v18.4s, v16.4h, v1.h[3]
 	smull v20.4s, v16.4h, v2.h[0]
 	sshll v7.4s, v7.4h, #0xd
-	st4 { v3.h, v4.h, v5.h, v6.h }[2], [x1]
+	st4 { v3.h, v4.h, v5.h, v6.h }[2], [x2]
 	smlal v18.4s, v17.4h, v2.h[3]
 	subs x0,x0,#1
 	b.ne 1b
@@ -31297,12 +31297,12 @@ loop552:
 	ldp d19, d17, [x1, #16]
 	zip2 v6.8b, v7.8b, v16.8b
 	ldp d7, d16, [x1]
-	st4 { v3.h, v4.h, v5.h, v6.h }[0], [x1]
-	st4 { v3.h, v4.h, v5.h, v6.h }[1], [x1]
+	st4 { v3.h, v4.h, v5.h, v6.h }[0], [x2]
+	st4 { v3.h, v4.h, v5.h, v6.h }[1], [x2]
 	smull v18.4s, v16.4h, v1.h[3]
 	smull v20.4s, v16.4h, v2.h[0]
 	sshll v7.4s, v7.4h, #0xd
-	st4 { v3.h, v4.h, v5.h, v6.h }[2], [x1]
+	st4 { v3.h, v4.h, v5.h, v6.h }[2], [x2]
 	smlal v18.4s, v17.4h, v2.h[3]
 	smlal v20.4s, v17.4h, v1.h[3]
 	subs x0,x0,#1
@@ -31367,12 +31367,12 @@ loop553:
 	ldp d19, d17, [x1, #16]
 	zip2 v6.8b, v7.8b, v16.8b
 	ldp d7, d16, [x1]
-	st4 { v3.h, v4.h, v5.h, v6.h }[0], [x1]
-	st4 { v3.h, v4.h, v5.h, v6.h }[1], [x1]
+	st4 { v3.h, v4.h, v5.h, v6.h }[0], [x2]
+	st4 { v3.h, v4.h, v5.h, v6.h }[1], [x2]
 	smull v18.4s, v16.4h, v1.h[3]
 	smull v20.4s, v16.4h, v2.h[0]
 	sshll v7.4s, v7.4h, #0xd
-	st4 { v3.h, v4.h, v5.h, v6.h }[2], [x1]
+	st4 { v3.h, v4.h, v5.h, v6.h }[2], [x2]
 	smlal v18.4s, v17.4h, v2.h[3]
 	smlal v20.4s, v17.4h, v1.h[3]
 	mov v21.16b, v7.16b
@@ -31438,12 +31438,12 @@ loop554:
 	ldp d19, d17, [x1, #16]
 	zip2 v6.8b, v7.8b, v16.8b
 	ldp d7, d16, [x1]
-	st4 { v3.h, v4.h, v5.h, v6.h }[0], [x1]
-	st4 { v3.h, v4.h, v5.h, v6.h }[1], [x1]
+	st4 { v3.h, v4.h, v5.h, v6.h }[0], [x2]
+	st4 { v3.h, v4.h, v5.h, v6.h }[1], [x2]
 	smull v18.4s, v16.4h, v1.h[3]
 	smull v20.4s, v16.4h, v2.h[0]
 	sshll v7.4s, v7.4h, #0xd
-	st4 { v3.h, v4.h, v5.h, v6.h }[2], [x1]
+	st4 { v3.h, v4.h, v5.h, v6.h }[2], [x2]
 	smlal v18.4s, v17.4h, v2.h[3]
 	smlal v20.4s, v17.4h, v1.h[3]
 	mov v21.16b, v7.16b
@@ -31510,12 +31510,12 @@ loop555:
 	ldp d19, d17, [x1, #16]
 	zip2 v6.8b, v7.8b, v16.8b
 	ldp d7, d16, [x1]
-	st4 { v3.h, v4.h, v5.h, v6.h }[0], [x1]
-	st4 { v3.h, v4.h, v5.h, v6.h }[1], [x1]
+	st4 { v3.h, v4.h, v5.h, v6.h }[0], [x2]
+	st4 { v3.h, v4.h, v5.h, v6.h }[1], [x2]
 	smull v18.4s, v16.4h, v1.h[3]
 	smull v20.4s, v16.4h, v2.h[0]
 	sshll v7.4s, v7.4h, #0xd
-	st4 { v3.h, v4.h, v5.h, v6.h }[2], [x1]
+	st4 { v3.h, v4.h, v5.h, v6.h }[2], [x2]
 	smlal v18.4s, v17.4h, v2.h[3]
 	smlal v20.4s, v17.4h, v1.h[3]
 	mov v21.16b, v7.16b
@@ -31583,12 +31583,12 @@ loop556:
 	ldp d19, d17, [x1, #16]
 	zip2 v6.8b, v7.8b, v16.8b
 	ldp d7, d16, [x1]
-	st4 { v3.h, v4.h, v5.h, v6.h }[0], [x1]
-	st4 { v3.h, v4.h, v5.h, v6.h }[1], [x1]
+	st4 { v3.h, v4.h, v5.h, v6.h }[0], [x2]
+	st4 { v3.h, v4.h, v5.h, v6.h }[1], [x2]
 	smull v18.4s, v16.4h, v1.h[3]
 	smull v20.4s, v16.4h, v2.h[0]
 	sshll v7.4s, v7.4h, #0xd
-	st4 { v3.h, v4.h, v5.h, v6.h }[2], [x1]
+	st4 { v3.h, v4.h, v5.h, v6.h }[2], [x2]
 	smlal v18.4s, v17.4h, v2.h[3]
 	smlal v20.4s, v17.4h, v1.h[3]
 	mov v21.16b, v7.16b
@@ -31657,12 +31657,12 @@ loop557:
 	ldp d19, d17, [x1, #16]
 	zip2 v6.8b, v7.8b, v16.8b
 	ldp d7, d16, [x1]
-	st4 { v3.h, v4.h, v5.h, v6.h }[0], [x1]
-	st4 { v3.h, v4.h, v5.h, v6.h }[1], [x1]
+	st4 { v3.h, v4.h, v5.h, v6.h }[0], [x2]
+	st4 { v3.h, v4.h, v5.h, v6.h }[1], [x2]
 	smull v18.4s, v16.4h, v1.h[3]
 	smull v20.4s, v16.4h, v2.h[0]
 	sshll v7.4s, v7.4h, #0xd
-	st4 { v3.h, v4.h, v5.h, v6.h }[2], [x1]
+	st4 { v3.h, v4.h, v5.h, v6.h }[2], [x2]
 	smlal v18.4s, v17.4h, v2.h[3]
 	smlal v20.4s, v17.4h, v1.h[3]
 	mov v21.16b, v7.16b
@@ -31732,12 +31732,12 @@ loop558:
 	ldp d19, d17, [x1, #16]
 	zip2 v6.8b, v7.8b, v16.8b
 	ldp d7, d16, [x1]
-	st4 { v3.h, v4.h, v5.h, v6.h }[0], [x1]
-	st4 { v3.h, v4.h, v5.h, v6.h }[1], [x1]
+	st4 { v3.h, v4.h, v5.h, v6.h }[0], [x2]
+	st4 { v3.h, v4.h, v5.h, v6.h }[1], [x2]
 	smull v18.4s, v16.4h, v1.h[3]
 	smull v20.4s, v16.4h, v2.h[0]
 	sshll v7.4s, v7.4h, #0xd
-	st4 { v3.h, v4.h, v5.h, v6.h }[2], [x1]
+	st4 { v3.h, v4.h, v5.h, v6.h }[2], [x2]
 	smlal v18.4s, v17.4h, v2.h[3]
 	smlal v20.4s, v17.4h, v1.h[3]
 	mov v21.16b, v7.16b
@@ -31808,12 +31808,12 @@ loop559:
 	ldp d19, d17, [x1, #16]
 	zip2 v6.8b, v7.8b, v16.8b
 	ldp d7, d16, [x1]
-	st4 { v3.h, v4.h, v5.h, v6.h }[0], [x1]
-	st4 { v3.h, v4.h, v5.h, v6.h }[1], [x1]
+	st4 { v3.h, v4.h, v5.h, v6.h }[0], [x2]
+	st4 { v3.h, v4.h, v5.h, v6.h }[1], [x2]
 	smull v18.4s, v16.4h, v1.h[3]
 	smull v20.4s, v16.4h, v2.h[0]
 	sshll v7.4s, v7.4h, #0xd
-	st4 { v3.h, v4.h, v5.h, v6.h }[2], [x1]
+	st4 { v3.h, v4.h, v5.h, v6.h }[2], [x2]
 	smlal v18.4s, v17.4h, v2.h[3]
 	smlal v20.4s, v17.4h, v1.h[3]
 	mov v21.16b, v7.16b
@@ -31885,12 +31885,12 @@ loop560:
 	ldp d19, d17, [x1, #16]
 	zip2 v6.8b, v7.8b, v16.8b
 	ldp d7, d16, [x1]
-	st4 { v3.h, v4.h, v5.h, v6.h }[0], [x1]
-	st4 { v3.h, v4.h, v5.h, v6.h }[1], [x1]
+	st4 { v3.h, v4.h, v5.h, v6.h }[0], [x2]
+	st4 { v3.h, v4.h, v5.h, v6.h }[1], [x2]
 	smull v18.4s, v16.4h, v1.h[3]
 	smull v20.4s, v16.4h, v2.h[0]
 	sshll v7.4s, v7.4h, #0xd
-	st4 { v3.h, v4.h, v5.h, v6.h }[2], [x1]
+	st4 { v3.h, v4.h, v5.h, v6.h }[2], [x2]
 	smlal v18.4s, v17.4h, v2.h[3]
 	smlal v20.4s, v17.4h, v1.h[3]
 	mov v21.16b, v7.16b
@@ -31963,12 +31963,12 @@ loop561:
 	ldp d19, d17, [x1, #16]
 	zip2 v6.8b, v7.8b, v16.8b
 	ldp d7, d16, [x1]
-	st4 { v3.h, v4.h, v5.h, v6.h }[0], [x1]
-	st4 { v3.h, v4.h, v5.h, v6.h }[1], [x1]
+	st4 { v3.h, v4.h, v5.h, v6.h }[0], [x2]
+	st4 { v3.h, v4.h, v5.h, v6.h }[1], [x2]
 	smull v18.4s, v16.4h, v1.h[3]
 	smull v20.4s, v16.4h, v2.h[0]
 	sshll v7.4s, v7.4h, #0xd
-	st4 { v3.h, v4.h, v5.h, v6.h }[2], [x1]
+	st4 { v3.h, v4.h, v5.h, v6.h }[2], [x2]
 	smlal v18.4s, v17.4h, v2.h[3]
 	smlal v20.4s, v17.4h, v1.h[3]
 	mov v21.16b, v7.16b
@@ -32042,12 +32042,12 @@ loop562:
 	ldp d19, d17, [x1, #16]
 	zip2 v6.8b, v7.8b, v16.8b
 	ldp d7, d16, [x1]
-	st4 { v3.h, v4.h, v5.h, v6.h }[0], [x1]
-	st4 { v3.h, v4.h, v5.h, v6.h }[1], [x1]
+	st4 { v3.h, v4.h, v5.h, v6.h }[0], [x2]
+	st4 { v3.h, v4.h, v5.h, v6.h }[1], [x2]
 	smull v18.4s, v16.4h, v1.h[3]
 	smull v20.4s, v16.4h, v2.h[0]
 	sshll v7.4s, v7.4h, #0xd
-	st4 { v3.h, v4.h, v5.h, v6.h }[2], [x1]
+	st4 { v3.h, v4.h, v5.h, v6.h }[2], [x2]
 	smlal v18.4s, v17.4h, v2.h[3]
 	smlal v20.4s, v17.4h, v1.h[3]
 	mov v21.16b, v7.16b
@@ -32122,12 +32122,12 @@ loop563:
 	ldp d19, d17, [x1, #16]
 	zip2 v6.8b, v7.8b, v16.8b
 	ldp d7, d16, [x1]
-	st4 { v3.h, v4.h, v5.h, v6.h }[0], [x1]
-	st4 { v3.h, v4.h, v5.h, v6.h }[1], [x1]
+	st4 { v3.h, v4.h, v5.h, v6.h }[0], [x2]
+	st4 { v3.h, v4.h, v5.h, v6.h }[1], [x2]
 	smull v18.4s, v16.4h, v1.h[3]
 	smull v20.4s, v16.4h, v2.h[0]
 	sshll v7.4s, v7.4h, #0xd
-	st4 { v3.h, v4.h, v5.h, v6.h }[2], [x1]
+	st4 { v3.h, v4.h, v5.h, v6.h }[2], [x2]
 	smlal v18.4s, v17.4h, v2.h[3]
 	smlal v20.4s, v17.4h, v1.h[3]
 	mov v21.16b, v7.16b
@@ -32203,12 +32203,12 @@ loop564:
 	ldp d19, d17, [x1, #16]
 	zip2 v6.8b, v7.8b, v16.8b
 	ldp d7, d16, [x1]
-	st4 { v3.h, v4.h, v5.h, v6.h }[0], [x1]
-	st4 { v3.h, v4.h, v5.h, v6.h }[1], [x1]
+	st4 { v3.h, v4.h, v5.h, v6.h }[0], [x2]
+	st4 { v3.h, v4.h, v5.h, v6.h }[1], [x2]
 	smull v18.4s, v16.4h, v1.h[3]
 	smull v20.4s, v16.4h, v2.h[0]
 	sshll v7.4s, v7.4h, #0xd
-	st4 { v3.h, v4.h, v5.h, v6.h }[2], [x1]
+	st4 { v3.h, v4.h, v5.h, v6.h }[2], [x2]
 	smlal v18.4s, v17.4h, v2.h[3]
 	smlal v20.4s, v17.4h, v1.h[3]
 	mov v21.16b, v7.16b
@@ -32285,12 +32285,12 @@ loop565:
 	ldp d19, d17, [x1, #16]
 	zip2 v6.8b, v7.8b, v16.8b
 	ldp d7, d16, [x1]
-	st4 { v3.h, v4.h, v5.h, v6.h }[0], [x1]
-	st4 { v3.h, v4.h, v5.h, v6.h }[1], [x1]
+	st4 { v3.h, v4.h, v5.h, v6.h }[0], [x2]
+	st4 { v3.h, v4.h, v5.h, v6.h }[1], [x2]
 	smull v18.4s, v16.4h, v1.h[3]
 	smull v20.4s, v16.4h, v2.h[0]
 	sshll v7.4s, v7.4h, #0xd
-	st4 { v3.h, v4.h, v5.h, v6.h }[2], [x1]
+	st4 { v3.h, v4.h, v5.h, v6.h }[2], [x2]
 	smlal v18.4s, v17.4h, v2.h[3]
 	smlal v20.4s, v17.4h, v1.h[3]
 	mov v21.16b, v7.16b
@@ -32368,12 +32368,12 @@ loop566:
 	ldp d19, d17, [x1, #16]
 	zip2 v6.8b, v7.8b, v16.8b
 	ldp d7, d16, [x1]
-	st4 { v3.h, v4.h, v5.h, v6.h }[0], [x1]
-	st4 { v3.h, v4.h, v5.h, v6.h }[1], [x1]
+	st4 { v3.h, v4.h, v5.h, v6.h }[0], [x2]
+	st4 { v3.h, v4.h, v5.h, v6.h }[1], [x2]
 	smull v18.4s, v16.4h, v1.h[3]
 	smull v20.4s, v16.4h, v2.h[0]
 	sshll v7.4s, v7.4h, #0xd
-	st4 { v3.h, v4.h, v5.h, v6.h }[2], [x1]
+	st4 { v3.h, v4.h, v5.h, v6.h }[2], [x2]
 	smlal v18.4s, v17.4h, v2.h[3]
 	smlal v20.4s, v17.4h, v1.h[3]
 	mov v21.16b, v7.16b
@@ -32452,12 +32452,12 @@ loop567:
 	ldp d19, d17, [x1, #16]
 	zip2 v6.8b, v7.8b, v16.8b
 	ldp d7, d16, [x1]
-	st4 { v3.h, v4.h, v5.h, v6.h }[0], [x1]
-	st4 { v3.h, v4.h, v5.h, v6.h }[1], [x1]
+	st4 { v3.h, v4.h, v5.h, v6.h }[0], [x2]
+	st4 { v3.h, v4.h, v5.h, v6.h }[1], [x2]
 	smull v18.4s, v16.4h, v1.h[3]
 	smull v20.4s, v16.4h, v2.h[0]
 	sshll v7.4s, v7.4h, #0xd
-	st4 { v3.h, v4.h, v5.h, v6.h }[2], [x1]
+	st4 { v3.h, v4.h, v5.h, v6.h }[2], [x2]
 	smlal v18.4s, v17.4h, v2.h[3]
 	smlal v20.4s, v17.4h, v1.h[3]
 	mov v21.16b, v7.16b
@@ -32537,12 +32537,12 @@ loop568:
 	ldp d19, d17, [x1, #16]
 	zip2 v6.8b, v7.8b, v16.8b
 	ldp d7, d16, [x1]
-	st4 { v3.h, v4.h, v5.h, v6.h }[0], [x1]
-	st4 { v3.h, v4.h, v5.h, v6.h }[1], [x1]
+	st4 { v3.h, v4.h, v5.h, v6.h }[0], [x2]
+	st4 { v3.h, v4.h, v5.h, v6.h }[1], [x2]
 	smull v18.4s, v16.4h, v1.h[3]
 	smull v20.4s, v16.4h, v2.h[0]
 	sshll v7.4s, v7.4h, #0xd
-	st4 { v3.h, v4.h, v5.h, v6.h }[2], [x1]
+	st4 { v3.h, v4.h, v5.h, v6.h }[2], [x2]
 	smlal v18.4s, v17.4h, v2.h[3]
 	smlal v20.4s, v17.4h, v1.h[3]
 	mov v21.16b, v7.16b
@@ -32623,12 +32623,12 @@ loop569:
 	ldp d19, d17, [x1, #16]
 	zip2 v6.8b, v7.8b, v16.8b
 	ldp d7, d16, [x1]
-	st4 { v3.h, v4.h, v5.h, v6.h }[0], [x1]
-	st4 { v3.h, v4.h, v5.h, v6.h }[1], [x1]
+	st4 { v3.h, v4.h, v5.h, v6.h }[0], [x2]
+	st4 { v3.h, v4.h, v5.h, v6.h }[1], [x2]
 	smull v18.4s, v16.4h, v1.h[3]
 	smull v20.4s, v16.4h, v2.h[0]
 	sshll v7.4s, v7.4h, #0xd
-	st4 { v3.h, v4.h, v5.h, v6.h }[2], [x1]
+	st4 { v3.h, v4.h, v5.h, v6.h }[2], [x2]
 	smlal v18.4s, v17.4h, v2.h[3]
 	smlal v20.4s, v17.4h, v1.h[3]
 	mov v21.16b, v7.16b
@@ -32710,12 +32710,12 @@ loop570:
 	ldp d19, d17, [x1, #16]
 	zip2 v6.8b, v7.8b, v16.8b
 	ldp d7, d16, [x1]
-	st4 { v3.h, v4.h, v5.h, v6.h }[0], [x1]
-	st4 { v3.h, v4.h, v5.h, v6.h }[1], [x1]
+	st4 { v3.h, v4.h, v5.h, v6.h }[0], [x2]
+	st4 { v3.h, v4.h, v5.h, v6.h }[1], [x2]
 	smull v18.4s, v16.4h, v1.h[3]
 	smull v20.4s, v16.4h, v2.h[0]
 	sshll v7.4s, v7.4h, #0xd
-	st4 { v3.h, v4.h, v5.h, v6.h }[2], [x1]
+	st4 { v3.h, v4.h, v5.h, v6.h }[2], [x2]
 	smlal v18.4s, v17.4h, v2.h[3]
 	smlal v20.4s, v17.4h, v1.h[3]
 	mov v21.16b, v7.16b
@@ -32798,12 +32798,12 @@ loop571:
 	ldp d19, d17, [x1, #16]
 	zip2 v6.8b, v7.8b, v16.8b
 	ldp d7, d16, [x1]
-	st4 { v3.h, v4.h, v5.h, v6.h }[0], [x1]
-	st4 { v3.h, v4.h, v5.h, v6.h }[1], [x1]
+	st4 { v3.h, v4.h, v5.h, v6.h }[0], [x2]
+	st4 { v3.h, v4.h, v5.h, v6.h }[1], [x2]
 	smull v18.4s, v16.4h, v1.h[3]
 	smull v20.4s, v16.4h, v2.h[0]
 	sshll v7.4s, v7.4h, #0xd
-	st4 { v3.h, v4.h, v5.h, v6.h }[2], [x1]
+	st4 { v3.h, v4.h, v5.h, v6.h }[2], [x2]
 	smlal v18.4s, v17.4h, v2.h[3]
 	smlal v20.4s, v17.4h, v1.h[3]
 	mov v21.16b, v7.16b
@@ -32887,12 +32887,12 @@ loop572:
 	ldp d19, d17, [x1, #16]
 	zip2 v6.8b, v7.8b, v16.8b
 	ldp d7, d16, [x1]
-	st4 { v3.h, v4.h, v5.h, v6.h }[0], [x1]
-	st4 { v3.h, v4.h, v5.h, v6.h }[1], [x1]
+	st4 { v3.h, v4.h, v5.h, v6.h }[0], [x2]
+	st4 { v3.h, v4.h, v5.h, v6.h }[1], [x2]
 	smull v18.4s, v16.4h, v1.h[3]
 	smull v20.4s, v16.4h, v2.h[0]
 	sshll v7.4s, v7.4h, #0xd
-	st4 { v3.h, v4.h, v5.h, v6.h }[2], [x1]
+	st4 { v3.h, v4.h, v5.h, v6.h }[2], [x2]
 	smlal v18.4s, v17.4h, v2.h[3]
 	smlal v20.4s, v17.4h, v1.h[3]
 	mov v21.16b, v7.16b
@@ -32977,12 +32977,12 @@ loop573:
 	ldp d19, d17, [x1, #16]
 	zip2 v6.8b, v7.8b, v16.8b
 	ldp d7, d16, [x1]
-	st4 { v3.h, v4.h, v5.h, v6.h }[0], [x1]
-	st4 { v3.h, v4.h, v5.h, v6.h }[1], [x1]
+	st4 { v3.h, v4.h, v5.h, v6.h }[0], [x2]
+	st4 { v3.h, v4.h, v5.h, v6.h }[1], [x2]
 	smull v18.4s, v16.4h, v1.h[3]
 	smull v20.4s, v16.4h, v2.h[0]
 	sshll v7.4s, v7.4h, #0xd
-	st4 { v3.h, v4.h, v5.h, v6.h }[2], [x1]
+	st4 { v3.h, v4.h, v5.h, v6.h }[2], [x2]
 	smlal v18.4s, v17.4h, v2.h[3]
 	smlal v20.4s, v17.4h, v1.h[3]
 	mov v21.16b, v7.16b
@@ -36556,7 +36556,7 @@ loop640:
 	raddhn2 v17.8h, v19.4s, v10.4s
 	tbl v1.16b, { v20.16b, v21.16b, v22.16b, v23.16b }, v0.16b
 	uzp1 v3.16b, v3.16b, v17.16b
-	str q3, [x1]
+	str q3, [x2]
 	subs x0,x0,#1
 	b.ne 1b
 	ldp d8,d9,[sp,#0]
@@ -36642,8 +36642,8 @@ loop641:
 	raddhn2 v17.8h, v19.4s, v10.4s
 	tbl v1.16b, { v20.16b, v21.16b, v22.16b, v23.16b }, v0.16b
 	uzp1 v3.16b, v3.16b, v17.16b
-	str q3, [x1]
-	str q2, [x1]
+	str q3, [x2]
+	str q2, [x2]
 	subs x0,x0,#1
 	b.ne 1b
 	ldp d8,d9,[sp,#0]
@@ -36729,9 +36729,9 @@ loop642:
 	raddhn2 v17.8h, v19.4s, v10.4s
 	tbl v1.16b, { v20.16b, v21.16b, v22.16b, v23.16b }, v0.16b
 	uzp1 v3.16b, v3.16b, v17.16b
-	str q3, [x1]
-	str q2, [x1]
-	str q1, [x1]
+	str q3, [x2]
+	str q2, [x2]
+	str q1, [x2]
 	subs x0,x0,#1
 	b.ne 1b
 	ldp d8,d9,[sp,#0]
@@ -36750,8 +36750,8 @@ loop643:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ldur q5, [x1, #1008]
-	ldur q4, [x1, #1008]
+	ldur q5, [x1, #0]
+	ldur q4, [x1, #0]
 	subs x0,x0,#1
 	b.ne 1b
 	ldp d8,d9,[sp,#0]
@@ -36770,9 +36770,9 @@ loop644:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ldur q5, [x1, #1008]
-	ldur q4, [x1, #1008]
-	ldur q6, [x1, #1008]
+	ldur q5, [x1, #0]
+	ldur q4, [x1, #0]
+	ldur q6, [x1, #0]
 	subs x0,x0,#1
 	b.ne 1b
 	ldp d8,d9,[sp,#0]
@@ -36791,9 +36791,9 @@ loop645:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ldur q5, [x1, #1008]
-	ldur q4, [x1, #1008]
-	ldur q6, [x1, #1008]
+	ldur q5, [x1, #0]
+	ldur q4, [x1, #0]
+	ldur q6, [x1, #0]
 	ldr q16, [x1]
 	subs x0,x0,#1
 	b.ne 1b
@@ -36813,9 +36813,9 @@ loop646:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ldur q5, [x1, #1008]
-	ldur q4, [x1, #1008]
-	ldur q6, [x1, #1008]
+	ldur q5, [x1, #0]
+	ldur q4, [x1, #0]
+	ldur q6, [x1, #0]
 	ldr q16, [x1]
 	ldr q7, [x1]
 	subs x0,x0,#1
@@ -36836,9 +36836,9 @@ loop647:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ldur q5, [x1, #1008]
-	ldur q4, [x1, #1008]
-	ldur q6, [x1, #1008]
+	ldur q5, [x1, #0]
+	ldur q4, [x1, #0]
+	ldur q6, [x1, #0]
 	ldr q16, [x1]
 	ldr q7, [x1]
 	umull v17.8h, v5.8b, v2.8b
@@ -36860,9 +36860,9 @@ loop648:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ldur q5, [x1, #1008]
-	ldur q4, [x1, #1008]
-	ldur q6, [x1, #1008]
+	ldur q5, [x1, #0]
+	ldur q4, [x1, #0]
+	ldur q6, [x1, #0]
 	ldr q16, [x1]
 	ldr q7, [x1]
 	umull v17.8h, v5.8b, v2.8b
@@ -36885,9 +36885,9 @@ loop649:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ldur q5, [x1, #1008]
-	ldur q4, [x1, #1008]
-	ldur q6, [x1, #1008]
+	ldur q5, [x1, #0]
+	ldur q4, [x1, #0]
+	ldur q6, [x1, #0]
 	ldr q16, [x1]
 	ldr q7, [x1]
 	umull v17.8h, v5.8b, v2.8b
@@ -36911,9 +36911,9 @@ loop650:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ldur q5, [x1, #1008]
-	ldur q4, [x1, #1008]
-	ldur q6, [x1, #1008]
+	ldur q5, [x1, #0]
+	ldur q4, [x1, #0]
+	ldur q6, [x1, #0]
 	ldr q16, [x1]
 	ldr q7, [x1]
 	umull v17.8h, v5.8b, v2.8b
@@ -36938,9 +36938,9 @@ loop651:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ldur q5, [x1, #1008]
-	ldur q4, [x1, #1008]
-	ldur q6, [x1, #1008]
+	ldur q5, [x1, #0]
+	ldur q4, [x1, #0]
+	ldur q6, [x1, #0]
 	ldr q16, [x1]
 	ldr q7, [x1]
 	umull v17.8h, v5.8b, v2.8b
@@ -36966,9 +36966,9 @@ loop652:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ldur q5, [x1, #1008]
-	ldur q4, [x1, #1008]
-	ldur q6, [x1, #1008]
+	ldur q5, [x1, #0]
+	ldur q4, [x1, #0]
+	ldur q6, [x1, #0]
 	ldr q16, [x1]
 	ldr q7, [x1]
 	umull v17.8h, v5.8b, v2.8b
@@ -36995,9 +36995,9 @@ loop653:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ldur q5, [x1, #1008]
-	ldur q4, [x1, #1008]
-	ldur q6, [x1, #1008]
+	ldur q5, [x1, #0]
+	ldur q4, [x1, #0]
+	ldur q6, [x1, #0]
 	ldr q16, [x1]
 	ldr q7, [x1]
 	umull v17.8h, v5.8b, v2.8b
@@ -37025,9 +37025,9 @@ loop654:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ldur q5, [x1, #1008]
-	ldur q4, [x1, #1008]
-	ldur q6, [x1, #1008]
+	ldur q5, [x1, #0]
+	ldur q4, [x1, #0]
+	ldur q6, [x1, #0]
 	ldr q16, [x1]
 	ldr q7, [x1]
 	umull v17.8h, v5.8b, v2.8b
@@ -37056,9 +37056,9 @@ loop655:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ldur q5, [x1, #1008]
-	ldur q4, [x1, #1008]
-	ldur q6, [x1, #1008]
+	ldur q5, [x1, #0]
+	ldur q4, [x1, #0]
+	ldur q6, [x1, #0]
 	ldr q16, [x1]
 	ldr q7, [x1]
 	umull v17.8h, v5.8b, v2.8b
@@ -37088,9 +37088,9 @@ loop656:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ldur q5, [x1, #1008]
-	ldur q4, [x1, #1008]
-	ldur q6, [x1, #1008]
+	ldur q5, [x1, #0]
+	ldur q4, [x1, #0]
+	ldur q6, [x1, #0]
 	ldr q16, [x1]
 	ldr q7, [x1]
 	umull v17.8h, v5.8b, v2.8b
@@ -37121,9 +37121,9 @@ loop657:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ldur q5, [x1, #1008]
-	ldur q4, [x1, #1008]
-	ldur q6, [x1, #1008]
+	ldur q5, [x1, #0]
+	ldur q4, [x1, #0]
+	ldur q6, [x1, #0]
 	ldr q16, [x1]
 	ldr q7, [x1]
 	umull v17.8h, v5.8b, v2.8b
@@ -37155,9 +37155,9 @@ loop658:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ldur q5, [x1, #1008]
-	ldur q4, [x1, #1008]
-	ldur q6, [x1, #1008]
+	ldur q5, [x1, #0]
+	ldur q4, [x1, #0]
+	ldur q6, [x1, #0]
 	ldr q16, [x1]
 	ldr q7, [x1]
 	umull v17.8h, v5.8b, v2.8b
@@ -37190,9 +37190,9 @@ loop659:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ldur q5, [x1, #1008]
-	ldur q4, [x1, #1008]
-	ldur q6, [x1, #1008]
+	ldur q5, [x1, #0]
+	ldur q4, [x1, #0]
+	ldur q6, [x1, #0]
 	ldr q16, [x1]
 	ldr q7, [x1]
 	umull v17.8h, v5.8b, v2.8b
@@ -37226,9 +37226,9 @@ loop660:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ldur q5, [x1, #1008]
-	ldur q4, [x1, #1008]
-	ldur q6, [x1, #1008]
+	ldur q5, [x1, #0]
+	ldur q4, [x1, #0]
+	ldur q6, [x1, #0]
 	ldr q16, [x1]
 	ldr q7, [x1]
 	umull v17.8h, v5.8b, v2.8b
@@ -37263,9 +37263,9 @@ loop661:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ldur q5, [x1, #1008]
-	ldur q4, [x1, #1008]
-	ldur q6, [x1, #1008]
+	ldur q5, [x1, #0]
+	ldur q4, [x1, #0]
+	ldur q6, [x1, #0]
 	ldr q16, [x1]
 	ldr q7, [x1]
 	umull v17.8h, v5.8b, v2.8b
@@ -37301,9 +37301,9 @@ loop662:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ldur q5, [x1, #1008]
-	ldur q4, [x1, #1008]
-	ldur q6, [x1, #1008]
+	ldur q5, [x1, #0]
+	ldur q4, [x1, #0]
+	ldur q6, [x1, #0]
 	ldr q16, [x1]
 	ldr q7, [x1]
 	umull v17.8h, v5.8b, v2.8b
@@ -37340,9 +37340,9 @@ loop663:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ldur q5, [x1, #1008]
-	ldur q4, [x1, #1008]
-	ldur q6, [x1, #1008]
+	ldur q5, [x1, #0]
+	ldur q4, [x1, #0]
+	ldur q6, [x1, #0]
 	ldr q16, [x1]
 	ldr q7, [x1]
 	umull v17.8h, v5.8b, v2.8b
@@ -37380,9 +37380,9 @@ loop664:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ldur q5, [x1, #1008]
-	ldur q4, [x1, #1008]
-	ldur q6, [x1, #1008]
+	ldur q5, [x1, #0]
+	ldur q4, [x1, #0]
+	ldur q6, [x1, #0]
 	ldr q16, [x1]
 	ldr q7, [x1]
 	umull v17.8h, v5.8b, v2.8b
@@ -37421,9 +37421,9 @@ loop665:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ldur q5, [x1, #1008]
-	ldur q4, [x1, #1008]
-	ldur q6, [x1, #1008]
+	ldur q5, [x1, #0]
+	ldur q4, [x1, #0]
+	ldur q6, [x1, #0]
 	ldr q16, [x1]
 	ldr q7, [x1]
 	umull v17.8h, v5.8b, v2.8b
@@ -37463,9 +37463,9 @@ loop666:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ldur q5, [x1, #1008]
-	ldur q4, [x1, #1008]
-	ldur q6, [x1, #1008]
+	ldur q5, [x1, #0]
+	ldur q4, [x1, #0]
+	ldur q6, [x1, #0]
 	ldr q16, [x1]
 	ldr q7, [x1]
 	umull v17.8h, v5.8b, v2.8b
@@ -37506,9 +37506,9 @@ loop667:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ldur q5, [x1, #1008]
-	ldur q4, [x1, #1008]
-	ldur q6, [x1, #1008]
+	ldur q5, [x1, #0]
+	ldur q4, [x1, #0]
+	ldur q6, [x1, #0]
 	ldr q16, [x1]
 	ldr q7, [x1]
 	umull v17.8h, v5.8b, v2.8b
@@ -37550,9 +37550,9 @@ loop668:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ldur q5, [x1, #1008]
-	ldur q4, [x1, #1008]
-	ldur q6, [x1, #1008]
+	ldur q5, [x1, #0]
+	ldur q4, [x1, #0]
+	ldur q6, [x1, #0]
 	ldr q16, [x1]
 	ldr q7, [x1]
 	umull v17.8h, v5.8b, v2.8b
@@ -37595,9 +37595,9 @@ loop669:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ldur q5, [x1, #1008]
-	ldur q4, [x1, #1008]
-	ldur q6, [x1, #1008]
+	ldur q5, [x1, #0]
+	ldur q4, [x1, #0]
+	ldur q6, [x1, #0]
 	ldr q16, [x1]
 	ldr q7, [x1]
 	umull v17.8h, v5.8b, v2.8b
@@ -37641,9 +37641,9 @@ loop670:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ldur q5, [x1, #1008]
-	ldur q4, [x1, #1008]
-	ldur q6, [x1, #1008]
+	ldur q5, [x1, #0]
+	ldur q4, [x1, #0]
+	ldur q6, [x1, #0]
 	ldr q16, [x1]
 	ldr q7, [x1]
 	umull v17.8h, v5.8b, v2.8b
@@ -37688,9 +37688,9 @@ loop671:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ldur q5, [x1, #1008]
-	ldur q4, [x1, #1008]
-	ldur q6, [x1, #1008]
+	ldur q5, [x1, #0]
+	ldur q4, [x1, #0]
+	ldur q6, [x1, #0]
 	ldr q16, [x1]
 	ldr q7, [x1]
 	umull v17.8h, v5.8b, v2.8b
@@ -37736,9 +37736,9 @@ loop672:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ldur q5, [x1, #1008]
-	ldur q4, [x1, #1008]
-	ldur q6, [x1, #1008]
+	ldur q5, [x1, #0]
+	ldur q4, [x1, #0]
+	ldur q6, [x1, #0]
 	ldr q16, [x1]
 	ldr q7, [x1]
 	umull v17.8h, v5.8b, v2.8b
@@ -37785,9 +37785,9 @@ loop673:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ldur q5, [x1, #1008]
-	ldur q4, [x1, #1008]
-	ldur q6, [x1, #1008]
+	ldur q5, [x1, #0]
+	ldur q4, [x1, #0]
+	ldur q6, [x1, #0]
 	ldr q16, [x1]
 	ldr q7, [x1]
 	umull v17.8h, v5.8b, v2.8b
@@ -37835,9 +37835,9 @@ loop674:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ldur q5, [x1, #1008]
-	ldur q4, [x1, #1008]
-	ldur q6, [x1, #1008]
+	ldur q5, [x1, #0]
+	ldur q4, [x1, #0]
+	ldur q6, [x1, #0]
 	ldr q16, [x1]
 	ldr q7, [x1]
 	umull v17.8h, v5.8b, v2.8b
@@ -37886,9 +37886,9 @@ loop675:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ldur q5, [x1, #1008]
-	ldur q4, [x1, #1008]
-	ldur q6, [x1, #1008]
+	ldur q5, [x1, #0]
+	ldur q4, [x1, #0]
+	ldur q6, [x1, #0]
 	ldr q16, [x1]
 	ldr q7, [x1]
 	umull v17.8h, v5.8b, v2.8b
@@ -37938,9 +37938,9 @@ loop676:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ldur q5, [x1, #1008]
-	ldur q4, [x1, #1008]
-	ldur q6, [x1, #1008]
+	ldur q5, [x1, #0]
+	ldur q4, [x1, #0]
+	ldur q6, [x1, #0]
 	ldr q16, [x1]
 	ldr q7, [x1]
 	umull v17.8h, v5.8b, v2.8b
@@ -37991,9 +37991,9 @@ loop677:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ldur q5, [x1, #1008]
-	ldur q4, [x1, #1008]
-	ldur q6, [x1, #1008]
+	ldur q5, [x1, #0]
+	ldur q4, [x1, #0]
+	ldur q6, [x1, #0]
 	ldr q16, [x1]
 	ldr q7, [x1]
 	umull v17.8h, v5.8b, v2.8b
@@ -38045,9 +38045,9 @@ loop678:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ldur q5, [x1, #1008]
-	ldur q4, [x1, #1008]
-	ldur q6, [x1, #1008]
+	ldur q5, [x1, #0]
+	ldur q4, [x1, #0]
+	ldur q6, [x1, #0]
 	ldr q16, [x1]
 	ldr q7, [x1]
 	umull v17.8h, v5.8b, v2.8b
@@ -38100,9 +38100,9 @@ loop679:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ldur q5, [x1, #1008]
-	ldur q4, [x1, #1008]
-	ldur q6, [x1, #1008]
+	ldur q5, [x1, #0]
+	ldur q4, [x1, #0]
+	ldur q6, [x1, #0]
 	ldr q16, [x1]
 	ldr q7, [x1]
 	umull v17.8h, v5.8b, v2.8b
@@ -38156,9 +38156,9 @@ loop680:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ldur q5, [x1, #1008]
-	ldur q4, [x1, #1008]
-	ldur q6, [x1, #1008]
+	ldur q5, [x1, #0]
+	ldur q4, [x1, #0]
+	ldur q6, [x1, #0]
 	ldr q16, [x1]
 	ldr q7, [x1]
 	umull v17.8h, v5.8b, v2.8b
@@ -38213,9 +38213,9 @@ loop681:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ldur q5, [x1, #1008]
-	ldur q4, [x1, #1008]
-	ldur q6, [x1, #1008]
+	ldur q5, [x1, #0]
+	ldur q4, [x1, #0]
+	ldur q6, [x1, #0]
 	ldr q16, [x1]
 	ldr q7, [x1]
 	umull v17.8h, v5.8b, v2.8b
@@ -38271,9 +38271,9 @@ loop682:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ldur q5, [x1, #1008]
-	ldur q4, [x1, #1008]
-	ldur q6, [x1, #1008]
+	ldur q5, [x1, #0]
+	ldur q4, [x1, #0]
+	ldur q6, [x1, #0]
 	ldr q16, [x1]
 	ldr q7, [x1]
 	umull v17.8h, v5.8b, v2.8b
@@ -38330,9 +38330,9 @@ loop683:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ldur q5, [x1, #1008]
-	ldur q4, [x1, #1008]
-	ldur q6, [x1, #1008]
+	ldur q5, [x1, #0]
+	ldur q4, [x1, #0]
+	ldur q6, [x1, #0]
 	ldr q16, [x1]
 	ldr q7, [x1]
 	umull v17.8h, v5.8b, v2.8b
@@ -38390,9 +38390,9 @@ loop684:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ldur q5, [x1, #1008]
-	ldur q4, [x1, #1008]
-	ldur q6, [x1, #1008]
+	ldur q5, [x1, #0]
+	ldur q4, [x1, #0]
+	ldur q6, [x1, #0]
 	ldr q16, [x1]
 	ldr q7, [x1]
 	umull v17.8h, v5.8b, v2.8b
@@ -38451,9 +38451,9 @@ loop685:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ldur q5, [x1, #1008]
-	ldur q4, [x1, #1008]
-	ldur q6, [x1, #1008]
+	ldur q5, [x1, #0]
+	ldur q4, [x1, #0]
+	ldur q6, [x1, #0]
 	ldr q16, [x1]
 	ldr q7, [x1]
 	umull v17.8h, v5.8b, v2.8b
@@ -38513,9 +38513,9 @@ loop686:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ldur q5, [x1, #1008]
-	ldur q4, [x1, #1008]
-	ldur q6, [x1, #1008]
+	ldur q5, [x1, #0]
+	ldur q4, [x1, #0]
+	ldur q6, [x1, #0]
 	ldr q16, [x1]
 	ldr q7, [x1]
 	umull v17.8h, v5.8b, v2.8b
@@ -38557,7 +38557,7 @@ loop686:
 	rshrn v5.8b, v21.8h, #0x4
 	rshrn2 v7.16b, v16.8h, #0x4
 	rshrn2 v5.16b, v23.8h, #0x4
-	st2 { v6.16b, v7.16b }, [x1]
+	st2 { v6.16b, v7.16b }, [x2]
 	subs x0,x0,#1
 	b.ne 1b
 	ldp d8,d9,[sp,#0]
@@ -38576,9 +38576,9 @@ loop687:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ldur q5, [x1, #1008]
-	ldur q4, [x1, #1008]
-	ldur q6, [x1, #1008]
+	ldur q5, [x1, #0]
+	ldur q4, [x1, #0]
+	ldur q6, [x1, #0]
 	ldr q16, [x1]
 	ldr q7, [x1]
 	umull v17.8h, v5.8b, v2.8b
@@ -38620,8 +38620,8 @@ loop687:
 	rshrn v5.8b, v21.8h, #0x4
 	rshrn2 v7.16b, v16.8h, #0x4
 	rshrn2 v5.16b, v23.8h, #0x4
-	st2 { v6.16b, v7.16b }, [x1]
-	st2 { v4.16b, v5.16b }, [x1]
+	st2 { v6.16b, v7.16b }, [x2]
+	st2 { v4.16b, v5.16b }, [x2]
 	subs x0,x0,#1
 	b.ne 1b
 	ldp d8,d9,[sp,#0]

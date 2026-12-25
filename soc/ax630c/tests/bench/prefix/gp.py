@@ -6,8 +6,8 @@ def vec(b,n):
     for l in b:
         l=l.replace('\t',' ',1)
         if not re.search(r'\bv\d+\.|\b[qds]\d+\b',l): continue
-        l=re.sub(r'\[(x\d+|sp)(, #-?0x[0-9a-f]+)?(, x\d+)?[^\]]*\](!|, #0x[0-9a-f]+|, x\d+)?$',lambda m:'[x1'+(', #%d'%(int(m[2][3:],16)%1024//16*16) if m[2] else '')+']',l)
-        r.append(re.sub(r'\b([xw])(\d+)\b',lambda m:m[0] if m[0]=='x1' else m[1]+'5',l))
+        l=re.sub(r'\[(x\d+|sp)(, #-?0x[0-9a-f]+)?(, x\d+)?[^\]]*\](!|, #0x[0-9a-f]+|, x\d+)?$',lambda m:'[x'+('2' if l.startswith('st') else '1')+(', #%d'%(int(re.sub('^, #-?','',m[2]),16)%256//16*16) if m[2] else '')+']',l)
+        r.append(re.sub(r'\b([xw])(\d+)\b',lambda m:m[0] if m[0] in('x1','x2') else m[1]+'5',l))
     return r[:n]
 want=[('jdcolor-neon','jsimd_ycc_rgb_convert_neon',30,54),('jidctint-neon','jsimd_idct_islow_neon',16,110),('jidctint-neon','jsimd_idct_islow_neon',19,80),('jccolor-neon','jsimd_rgb_ycc_convert_neon',19,70),('jdsample-neon','jsimd_h2v2_fancy_upsample_neon',7,60),('jfdctint-neon','jsimd_fdct_islow_neon',0,100)]
 V=[]

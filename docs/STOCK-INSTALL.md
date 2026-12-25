@@ -6,7 +6,8 @@
 > **Migration packages from 4.3.0 onward erase all files in `/data`**, including
 > disk images. Copy your files off the card before uploading the package or
 > running the SSH installer with `--yes`. The stock updater runs the installer
-> without a separate prompt to erase `/data`.
+> without a separate prompt to erase `/data`. After 5.4.0, the
+> [manual migration](#manual-migration) over SSH can keep them.
 
 An offline package for the stock updater, or
 an installer script run over SSH, replaces stock Sipeed firmware with NanoKVM OS
@@ -47,9 +48,9 @@ F2FS root. For example, a stock root of 7792 MiB starting on a 4 MiB boundary
 produces a 7728 MiB root.
 Updating the installed system to 4.2.1 with APK keeps this layout.
 
-**Current migration packages erase the files on partition 3 (`/data`).** The installer stages its
+**The standard migration erases the files on partition 3 (`/data`).** The installer stages its
 payload there; once the new system boots, partition 3 is recreated right after
-the new 768 MiB root over the rest of the card and formatted, so the card has
+the new 768 MiB root over the rest of the card, to its last 4 MiB boundary, and formatted, so the card has
 the partition sizes of a full SD image. Copy wanted files off first. Wi-Fi credentials,
 boot network configuration, hostname, the root password, SSH host keys and
 `root/.ssh/authorized_keys` are carried over. The existing SSH enabled/disabled
@@ -188,15 +189,17 @@ If a saved script reports HTTP 404 while fetching `SHA256SUMS`, download the
 script from the target release tag as shown above and repeat the check. New
 releases use `SHA256SUMS.<tag>`.
 
-After the compatibility check succeeds, start the migration. It **erases
-`/data`**:
+After the compatibility check succeeds, start the standard migration. It
+**erases `/data`**:
 
 ```sh
 python3 /tmp/nanokvm-install.py --version "$TAG" --yes
 ```
 
-Without `--yes`, the script only downloads, verifies and checks. Without
-`--version`, it selects the latest stable GitHub release and fails if that
+Use `--check` to stop after verification in any mode. The standard migration
+requires `--yes`. The [manual wizard](#manual-migration) can start a migration
+when you type the confirmation. Without `--version`, the script selects the
+latest stable GitHub release and fails if that
 release has no migration package. HTTPS certificate verification stays on;
 HTTP redirects, missing/duplicate checksums, truncated downloads and unsafe
 archive entries are rejected before the package code runs. Release checksums
@@ -209,17 +212,64 @@ resumes on power-on. If it appears stalled, follow the
 [card-reader procedure](#recover-with-a-card-reader). Board selection can require
 an additional reboot.
 
+## Manual migration
+
+Choose the partition sizes and settings yourself, and keep `/data` if you want.
+This needs a release after 5.4.0.
+
+1. Copy anything irreplaceable off the card.
+2. Download the script [as above](#github-script-over-ssh).
+3. Start the wizard:
+
+   ```sh
+   python3 /tmp/nanokvm-install.py --version "$TAG" --manual
+   ```
+
+4. Answer its questions. Nothing is written yet.
+5. Check the plan and type the confirmation. The migration starts.
+
+With `--manual --check` the wizard verifies the plan and stops. It prints the
+options for installing the same release with the same choices.
+
+### Options without the wizard
+
+| Option | Values | Default |
+| --- | --- | --- |
+| `--data` | `keep` or `erase` | `erase` |
+| `--root-size` | `max`, or a size from 768 MiB, such as `2048` or `4G` | 768 MiB; `max` with `--data keep` |
+| `--data-size` | `max`, or a size from 96 MiB; only with `--data erase` | `max` |
+| `--without` | `network`, `ssh`, `usb` or `tailscale`; can be repeated | Everything is carried over |
+
+`--yes` starts at once and does not ask again, **even if it erases `/data`**:
+
+```sh
+python3 /tmp/nanokvm-install.py --version "$TAG" --data keep --yes
+```
+
+### Good to know
+
+- A kept `/data` stays where it is. It cannot move or grow.
+- The system can use only the space of the old system partition.
+- New partitions are aligned to 4 MiB. Other sizes are rounded down.
+- A kept `/data` needs free space for the installer's files. The first boot
+  removes them.
+- Without `network`, the IP address can change and Wi-Fi is off.
+- Without `ssh`, SSH is off until you turn it on in the web interface.
+- The [rescue system](RESCUE.md) can reinstall NanoKVM OS and keeps `/data`. The
+  system then uses 768 MiB of its partition.
+
 ## Card transition and interruption behavior
 
 Stock cards can have only a 16 MiB boot volume, too small for normal NanoKVM OS
 kernel updates. The migration therefore prepares a **new 64 MiB FAT boot
-volume inside the old root partition**, aligned to 4 MiB, and a new 768 MiB
-F2FS root right after it. Partition 3 stays in place until the new system's
-first boot recreates it right after the root (see above). For example, with stock p1 at sector 1, size 32768 and p2 at sector 32769,
+volume inside the old root partition**, aligned to 4 MiB, and a new F2FS root
+right after it, of 768 MiB or the size chosen in a manual migration. Partition 3
+stays in place until the new system's first boot recreates it right after the
+root (see above). With `--data keep` it stays for good. For example, with stock p1 at sector 1, size 32768 and p2 at sector 32769,
 new p1 begins at 20 MiB and new p2 begins at 84 MiB.
 
 The stock-side installer stores verified payloads, one small settings archive,
-the original MBR and the stock boot image on partition 3. It replaces `boot.sd`
+the chosen options, the original MBR and the stock boot image on partition 3. It replaces `boot.sd`
 with a recovery FIT only after staging and readback succeed. A stock Cube's
 16 MiB boot volume cannot hold both images: there the stock `boot.sd` is
 compared with its saved copy and removed first, so a power cut in the few

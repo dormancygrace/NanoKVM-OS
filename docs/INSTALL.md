@@ -13,7 +13,9 @@ replace stock firmware on the same card. A clean
 installation uses the full SD image below.
 
 > [!WARNING]
-> The migration **erases all files in `/data`**. Copy them off first.
+> The migration **erases all files in `/data`**. Copy them off first, or keep them
+> with the [manual migration](STOCK-INSTALL.md#manual-migration), in releases
+> after 5.4.0.
 
 ## Fresh SD card
 

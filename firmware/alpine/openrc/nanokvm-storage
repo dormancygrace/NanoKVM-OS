@@ -103,7 +103,7 @@ start() {
         migration=/data/.nanokvm-stock-install
         if [ ! -L "$migration" ]; then
             for file in boot.img.gz alpine-rootfs.tar.gz recovery.sd mbr.old stock-boot.sd \
-                        root.shadow ssh-state settings.tar transaction.sha256 status formatting board; do
+                        root.shadow ssh-state settings.tar options transaction.sha256 status formatting board; do
                 rm -f "$migration/$file" || break
             done
             if [ ! -e "$migration" ] || rmdir "$migration"; then

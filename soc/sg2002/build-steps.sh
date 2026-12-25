@@ -242,7 +242,8 @@ boot() {
     mkdir -p "$b" "$img/boot" "$img/dtb" "$img/boot-fit"
     # lz4: U-Boot unpacks it in 0.41 s against 0.79 s for zstd -19; the larger
     # image costs 0.09 s to read with the SD clock of #252.
-    "$host/lz4" -q -f -12 "$img/Image" "$b/Image.lz4"
+    # U-Boot takes independent blocks only; lz4 1.12 links them by default.
+    "$host/lz4" -q -f -12 -B7 -BI "$img/Image" "$b/Image.lz4"
     local cpp=(clang --target=riscv64-linux-gnu -E) mkimage=$out/uboot/build/tools/mkimage
     for profile in "${boards[@]}"; do
         "${cpp[@]}" -P -nostdinc -undef -D__DTS__ -x assembler-with-cpp \

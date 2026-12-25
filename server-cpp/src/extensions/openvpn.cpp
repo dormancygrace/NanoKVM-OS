@@ -586,6 +586,9 @@ bool chacha_refused_by_server(const std::string &log_file, int process)
 // startAttempt: the caller holds the lock and found no OpenVPN of the profile running.
 std::string start_attempt(Service &s, const Profile &p, int attempt, std::uint64_t generation)
 {
+	// A cipher refusal can be logged as AUTH_FAILED. A setup error before exec (e.g. resolvconf) must not let
+	// that old log stop restart_once from retrying the new attempt.
+	::unlink(runtime(s, p.id, ".log").c_str());
 	if (!credentials(s, p)) return "credentials are required";
 	if (auto e = gopath::mkdir_all(s.run, 0700); !e.empty()) return e;
 	// Validate and canonicalize persisted profiles again before handing them to a root daemon.
@@ -628,7 +631,6 @@ std::string start_attempt(Service &s, const Profile &p, int attempt, std::uint64
 	}
 	if (p.needs_auth) args.insert(args.end(), {"--auth-user-pass", path(s, p.id, ".auth")});
 	if (p.needs_passphrase) args.insert(args.end(), {"--askpass", path(s, p.id, ".pass")});
-	::unlink(runtime(s, p.id, ".log").c_str());
 	::unlink(runtime(s, p.id, ".pid").c_str());
 	auto program = look_path("openvpn");
 	if (!program) return "OpenVPN could not start";
@@ -979,6 +981,8 @@ Reply change(const std::string &body)
 		if (e.empty()) e = stop(s, p.id);
 		if (e.empty() && action == "delete") {
 			forget_child(s, p.id);
+			s.no_chacha.erase(p.id);
+			s.chacha_only.erase(p.id);
 			auto next = *ps;
 			next.erase(next.begin() + idx);
 			e = save(s, next);

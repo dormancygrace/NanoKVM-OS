@@ -2,7 +2,7 @@
 +++ b/crypto/sha/build.info
 @@ -186,3 +186,7 @@
  IF[{- $target{asm_arch} =~ /^(riscv64|aarch64)$/ -}]
-   SOURCE[../../libcrypto]=sha256_hwcrypto.c sha1_hwcrypto.c
+   SOURCE[../../libcrypto]=sha256_hwcrypto.c sha1_hwcrypto.c sha512_hwcrypto.c
  ENDIF
 +
 +IF[{- $target{asm_arch} eq "riscv64" -}]

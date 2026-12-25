@@ -29,7 +29,7 @@ Performance figures of the SG2002 on this page are for a 1920 × 1080 input at 9
 | VPP | scaling, YUYV to NV12 | sizes below the input's |
 | TDP | overlays, conversion to BGR | watermark, pictures for the NPU |
 | NPU | neural networks | on-screen text reading, screen-crash classifier |
-| [EIP-130](#eip-130) | AES, SHA-1, SHA-256, random numbers | the programs' AES and SHA; the kernel's random numbers |
+| [EIP-130](#eip-130) | AES, SHA-1, SHA-256, SHA-384, SHA-512, random numbers | the programs' AES and SHA; the kernel's random numbers |
 | eMMC command queue | several requests in flight | storage |
 | GDC | geometric correction | driver ready, no user |
 | IVE | histogram, threshold | driver ready, no user: tiled MJPEG needs block differences, which the driver does not offer |
@@ -210,7 +210,7 @@ User-space programs use the misc device `/dev/nanokvm-hwcrypto` (mode 0600) with
 | ioctl | Purpose |
 |---|---|
 | `HWCRYPTO_INFO` | ABI version, algorithms, `max_input` (64 KiB) and `max_output`, `poisoned`, per-algorithm request counters |
-| `HWCRYPTO_RUN` | one AES (ECB, CBC, CTR) or SHA-1/SHA-256 request; hashes take whole 64-byte blocks and the caller pads |
+| `HWCRYPTO_RUN` | one AES (ECB, CBC, CTR) or SHA-1/SHA-256 request, on the EIP-130 SHA-384/SHA-512 as well; hashes take whole blocks of 64 bytes (SHA-384 and SHA-512: 128) and the caller pads |
 | `HWCRYPTO_GCM` | AES-CTR on the engine with GHASH on the CPU; the caller keeps associated data, partial blocks, lengths and the tag |
 | `HWCRYPTO_GCM_BATCH` | seal up to 16 whole messages with one key in one call |
 | `HWCRYPTO_CTR_SHA1` | up to 64 messages: AES-128-CTR over a range, then SHA-1 over the message, in one request |
@@ -262,7 +262,7 @@ The driver never issues these. The engine has no SM3, MD5, SHA-224, SHA-384/512,
 
 ## EIP-130
 
-The AX630C's crypto engine: AES (ECB, CBC, CTR, GCM; 128-, 192- and 256-bit keys), SHA-1, SHA-256 and random numbers. The CPU of the Pro has no AES or SHA instructions, so the engine is the only hardware for them. Its driver, `axera-eip130`, is built into the kernel. It offers [`/dev/nanokvm-hwcrypto`](#the-device-devnanokvm-hwcrypto) with the same ioctls as the SG2002, the kernel's random numbers (`/dev/hwrng`), and `axera-eip130-*` skciphers with a priority below the CPU's.
+The AX630C's crypto engine: AES (ECB, CBC, CTR, GCM; 128-, 192- and 256-bit keys), SHA-1, SHA-256, SHA-384, SHA-512 and random numbers. The CPU of the Pro has no AES or SHA instructions, so the engine is the only hardware for them. Its driver, `axera-eip130`, is built into the kernel. It offers [`/dev/nanokvm-hwcrypto`](#the-device-devnanokvm-hwcrypto) with the same ioctls as the SG2002, the kernel's random numbers (`/dev/hwrng`), and `axera-eip130-*` skciphers with a priority below the CPU's.
 
 **Waiting.** A request that the engine needs less than 15 µs for is waited for in a loop; a longer one sleeps until the interrupt, whose handler hands the engine the next piece. Sleeping costs 6 µs more from start to end and leaves the CPU to others: `/sys/module/axera_eip130_user/parameters/spin_ns` sets the limit.
 
@@ -286,7 +286,14 @@ The AX630C's crypto engine: AES (ECB, CBC, CTR, GCM; 128-, 192- and 256-bit keys
 
 So AES pays from 512 bytes, SHA-256 from 1 KiB and SHA-1 from 4 KiB. One WebRTC packet with AES-CTR and HMAC-SHA1 pays from about 1000 bytes, 16 packets in one call from 160 bytes each and DTLS records at any size: one of 96 bytes takes 8.6 µs against 8.7.
 
-OpenSSL (`soc/ax630c/crypto/hwcrypto_limits.h`) has its own work around each request, so its sizes are larger: AES-GCM from 640 bytes, CBC and ECB from 768, CTR and SHA-256 from 1 KiB, SHA-1 from 8 KiB.
+OpenSSL (`soc/ax630c/crypto/hwcrypto_limits.h`) has its own work around each request, so its sizes are larger: AES-GCM from 640 bytes, CBC and ECB from 768, CTR and SHA-256 from 1 KiB, SHA-1 from 8 KiB, SHA-384 and SHA-512 from 2 KiB. SHA-512 in OpenSSL, MB/s, and the cores busy with it:
+
+| Bytes at a time | CPU | Engine |
+|---|---:|---:|
+| 2 KiB | 106 | 127 |
+| 4 KiB | 114 | 117 (it sleeps from here) |
+| 16 KiB | 121, 1 core | 220, 0.3 cores |
+| 64 KiB | 123, 1 core | 289, 0.2 cores |
 
 **WebRTC.** The Pro offers browsers AES-GCM before AES-CTR with HMAC-SHA1 (`crypto.srtp_gcm`), the SG2002 offers only the second. A browser without AES-GCM gets the second on both. The EIP-130 does a whole GCM packet; the SG2002's engine has no GHASH, and one on its CPU makes GCM the dearer of the two. Time per packet in µs, whole and with the CPU busy, for packets sent together:
 

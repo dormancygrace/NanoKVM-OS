@@ -63,7 +63,7 @@ units="ai/agent_acp ai/agent_store ai/files ai/json ai/keys ai/mcp ai/tools api/
 	recovery/archive recovery/engine recovery/filesystem recovery/store recovery/yaml_edit
 	common/tz input/jiggler_schedule
 	input/ch9329 input/ch9329_proto input/hid_setup kvmswitch/button kvmswitch/hotkey kvmswitch/kvmswitch kvmswitch/tesmart kvmswitch/xh_hk4401 kvmswitch/xh_hk4401_proto storage/download storage/go storage/unpack storage/userdisk system/serial_exchange system/serial_ports system/serial_terminal system/ssh_keys system/tls_x509 usb/agent_session usb/gotext usb/host_sensors_core video/clip_store
-	network/discovery network/lan_scan
+	extensions/common extensions/openvpn network/discovery network/lan_scan
 	video/edid_profiles video/frame video/mp4 video/parameter_sets video/saved_recordings video/screen_watch_core video/srtp_frame video/videogate"
 units+=" vnc/rfb"
 # The chip of the tests has no hardware; the parts of the others only have to answer everything (src/device/soc.hpp).

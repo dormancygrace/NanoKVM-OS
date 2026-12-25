@@ -33,7 +33,7 @@ legacy_dirs="kvmapp/kvm var/lib/tailscale var/lib/zerotier-one etc/netbird etc/n
 
 depend() {
     need localmount
-    before hostname machine-id seedrng syslog nanokvm-network nkos-data nkos-usb nkos-policy nkos-server sshd chronyd
+    before hostname machine-id seedrng syslog nanokvm-clock nanokvm-network nkos-data nanokvm-usb nanokvm-policy nanokvm-app sshd chronyd
 }
 
 # Copy what $1 has and $2 does not, keeping what $2 has (busybox cp -n

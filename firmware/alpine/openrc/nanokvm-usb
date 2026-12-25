@@ -3,7 +3,9 @@
 description="NanoKVM USB HID and optional NCM gadget"
 
 depend() {
-    need nanokvm-storage nanokvm-board
+    need localmount
+    # A chip adds in conf.d what has to work before (nanokvm-board on the SG2002).
+    after nanokvm-board
     before nanokvm-app
 }
 

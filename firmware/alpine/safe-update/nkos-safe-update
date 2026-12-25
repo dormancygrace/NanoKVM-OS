@@ -30,7 +30,6 @@ TOOL=${NKOS_SU_TOOL:-/usr/sbin/nkos-safe-update}
 WDT=${NKOS_SU_WDT:-/dev/watchdog0}
 ROOTDEV=${NKOS_SU_ROOTDEV:-/dev/mmcblk0p2 /dev/loop0}  # SG2002, Pro
 WATCHDOG=nanokvm-watchdog
-[ ! -e /etc/init.d/nkos-watchdog ] || WATCHDOG=nkos-watchdog  # Pro
 DEFER=${NKOS_SU_DEFER:-/run/nanokvm/defer-kernel-activation}
 DEFERRED=${DEFER%/*}                   # the activators record what they left out here
 LIBEXEC=${NKOS_SU_LIBEXEC:-/usr/libexec/nanokvm}

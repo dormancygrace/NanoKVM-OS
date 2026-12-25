@@ -19,8 +19,8 @@ data_check=/run/nkos-data-check
 
 depend() {
     need localmount
-    after nkos-watchdog # formatting must not run into the watchdog of the boot
-    before nkos-usb nkos-server
+    after nanokvm-watchdog # formatting must not run into the watchdog of the boot
+    before nanokvm-usb nanokvm-app
 }
 
 # Whether the last mount on /data has nosuid, nodev and noexec.

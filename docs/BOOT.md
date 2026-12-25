@@ -70,9 +70,10 @@ On the Pro the first two were `nkos-server` and `nkos-usb` up to 5.4.0.
 
 A service has the same name on every device. Most are one file for all chips
 (`firmware/alpine/openrc`, listed in `platform/packages.list`), and a chip adds
-what has to start before them in `/etc/conf.d`. `nanokvm-app` and
-`nanokvm-watchdog` are files of the chip. The `nkos-*` services of the Pro are
-for its two slots and its hardware.
+what has to start before them in `/etc/conf.d`. `nanokvm-watchdog` is a file of
+the chip: the boot loader of the Pro starts its watchdog, which the service then
+takes over. The `nkos-*` services of the Pro are for its two slots and its
+hardware.
 
 Restarting the network service affects both Ethernet and Wi-Fi and can
 disconnect a remote session. Restarting USB disconnects the gadget.

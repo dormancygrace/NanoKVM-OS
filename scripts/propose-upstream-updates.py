@@ -335,7 +335,7 @@ def pin_changes(source, result, root=ROOT):
         return llvm_changes(source, result, root)
     name = source['lock_entry']
     # The lock that pins it: the shared one or the SoC one.
-    lock_path, = [p for p in ('platform/sources.lock', 'soc/sg2002/sources.lock')
+    lock_path, = [p for p in ('platform/sources.lock', 'soc/sg2002/sources.lock', 'soc/ax630c/sources.lock')
                   if re.search(r'^' + re.escape(name) + r'[ \t]', (root / p).read_text(), re.MULTILINE)]
     original = (root / lock_path).read_text()
     matches = re.findall(r'^' + re.escape(name) + r'[ \t]+(.+)$', original, re.MULTILINE)

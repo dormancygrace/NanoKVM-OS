@@ -1,4 +1,4 @@
-import { ReactElement, useEffect } from 'react';
+import { ReactElement } from 'react';
 import { useAtom } from 'jotai';
 import { PercentIcon, ScalingIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -20,13 +20,6 @@ export const Scale = (): ReactElement => {
   const { t } = useTranslation();
 
   const [videoScale, setVideoScale] = useAtom(videoScaleAtom);
-
-  useEffect(() => {
-    const scale = storage.getVideoScale();
-    if (scale) {
-      setVideoScale(scale);
-    }
-  }, [setVideoScale]);
 
   async function update(scale: number): Promise<void> {
     setVideoScale(scale);

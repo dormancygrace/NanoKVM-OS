@@ -128,7 +128,7 @@ The stable SD image detects Cube, Lite and PCIe (SG2002) automatically. Pro Desk
 | Starting point | Next step |
 | --- | --- |
 | 🟡 Pro Desk on factory firmware | Use [`5.4.0-pro-beta.3.tar` and the slot B guide](soc/ax630c/slot-b.md#before-installation) over SSH. First install only. Existing betas cannot upgrade in place. |
-| Cube, Lite or PCIe on stock firmware | Follow the [migration guide](https://dormancygrace.github.io/NanoKVM-OS/docs/STOCK-INSTALL.html) to install NanoKVM OS on the same card using the stock updater. ⚠️ **This erases all files in `/data`.** Copy them off first. |
+| Cube, Lite or PCIe on stock firmware | Follow the [migration guide](https://dormancygrace.github.io/NanoKVM-OS/docs/STOCK-INSTALL.html) to install NanoKVM OS on the same card using the stock updater. ⚠️ **This erases all files in `/data`.** Copy them off first, or keep them with the [manual migration](https://dormancygrace.github.io/NanoKVM-OS/docs/STOCK-INSTALL.html#manual-migration) over SSH, in releases after 5.4.0. |
 | Fresh SD card | [Download the latest SD image](https://dormancygrace.github.io/NanoKVM-OS/latest-image/), verify the checksum and [flash the card](https://dormancygrace.github.io/NanoKVM-OS/docs/INSTALL.html) (1 GB minimum). Flashing erases the card. |
 | NanoKVM OS on Lite, Cube or PCIe | Open **Settings → System → Updates** and follow the [update guide](https://dormancygrace.github.io/NanoKVM-OS/docs/UPDATES.html). |
 

@@ -6,10 +6,13 @@
 > **Since 4.3.0, the migration erases all files in `/data`**, the third partition of the
 > card, disk images included. The stock web updater shows no warning and asks
 > nothing: uploading the package starts the migration. Copy your files off first.
+> Only the [manual migration](#manual-migration) over SSH can keep them, in
+> releases after 5.4.0.
 
 An offline package for the stock updater, or
 an installer script run over SSH, replaces stock Sipeed firmware with NanoKVM OS
-on the same card. Releases with a full SD image include the migration package.
+on the same card. The script also has a [manual mode](#manual-migration), where
+you choose what happens to the partitions and settings. Releases with a full SD image include the migration package.
 For a clean installation, use the [full SD image](INSTALL.md).
 
 Both methods install the same `nanokvm_X.Y.Z.tar.gz` release asset. This is a
@@ -46,9 +49,10 @@ F2FS root. For example, a stock root of 7792 MiB starting on a 4 MiB boundary
 produces a 7728 MiB root.
 Updating the installed system to 4.2.1 with APK keeps this layout.
 
-**The migration erases the files on partition 3 (`/data`).** The installer stages its
+**The standard migration erases the files on partition 3 (`/data`).** The
+[manual migration](#manual-migration) can keep them. The installer stages its
 payload there; once the new system boots, partition 3 is recreated right after
-the new 768 MiB root over the rest of the card and formatted, so the card has
+the new 768 MiB root over the rest of the card, to its last 4 MiB boundary, and formatted, so the card has
 the partition sizes of a full SD image. Copy wanted files off first. Wi-Fi credentials,
 boot network configuration, hostname, the root password, SSH host keys and
 `root/.ssh/authorized_keys` are carried over. The existing SSH enabled/disabled
@@ -187,8 +191,8 @@ If a saved script reports HTTP 404 while fetching `SHA256SUMS`, download the
 script from the target release tag as shown above and repeat the check. New
 releases use `SHA256SUMS.<tag>`.
 
-After the compatibility check succeeds, start the migration. It **erases
-`/data`**:
+After the compatibility check succeeds, start the standard migration, which
+**erases `/data`**, or continue with the [manual migration](#manual-migration):
 
 ```sh
 python3 /tmp/nanokvm-install.py --version "$TAG" --yes
@@ -208,17 +212,76 @@ resumes on power-on. If it appears stalled, follow the
 [card-reader procedure](#recover-with-a-card-reader). Board selection can require
 an additional reboot.
 
+## Manual migration
+
+For those who want to decide themselves. It needs a release after 5.4.0.
+Download the script as above and run:
+
+```sh
+python3 /tmp/nanokvm-install.py --version "$TAG" --manual
+```
+
+The wizard shows the partitions of the card and asks step by step:
+
+1. Keep `/data` with its files, or erase it.
+2. The size of the system partition, `/`.
+3. The size of a new `/data`. One that is kept stays as it is.
+4. Which settings to carry over.
+
+It then shows the new partitions, with the space that stays unused, and you can
+choose again. After that it downloads and verifies the package, runs the
+compatibility check and prints the plan. The migration starts only after you
+type the confirmation, which is a different phrase when `/data` is to be erased.
+Add `--check` to stop after the plan.
+
+The same choices work as options, without questions:
+
+| Option | Values | Default |
+| --- | --- | --- |
+| `--root-size` | 768 MiB or more, up to the size of the old stock root less 64 to 68 MiB; such as `2048`, `4G` or `max` | 768 MiB, or `max` with `--data keep` |
+| `--data` | `keep`: partition 3 stays where it is, with its files. `erase`: a new one follows the system partition. | `erase` |
+| `--data-size` | 96 MiB or more; such as `8G` or `max`. Only for a new `/data`. | `max`, the rest of the card |
+| `--without` | `network`, `ssh`, `usb` or `tailscale`; repeat it for several | All settings are carried over |
+
+`--yes` then starts the migration at once, **also when it erases `/data`**:
+
+```sh
+python3 /tmp/nanokvm-install.py --version "$TAG" --data keep --without usb --yes
+```
+
+Without any of these options the script does the standard migration: a 768 MiB
+system partition, a new `/data` and all settings.
+
+- **Alignment.** New partitions start and end on 4 MiB boundaries, as on an SD
+  image; other sizes are rounded down. A partition 3 that is kept cannot be
+  moved. If it is not aligned, the wizard says so.
+- **Keeping `/data`.** The system gets the whole old stock root unless you choose
+  less. What it does not take stays unused, because partition 3 keeps its place.
+  The installer needs free space in `/data` for its files; the first boot removes
+  them. A power cut while they are written can damage the filesystem, so keep a
+  copy of anything irreplaceable.
+- **Without `network`.** The device starts with Ethernet and DHCP, without Wi-Fi.
+  Its MAC address, and so its IP address, can change.
+- **Without `ssh`.** SSH starts turned off, with new host keys and without your
+  authorized keys. Turn it on in the web interface.
+- **Without `usb`.** The device starts with the USB defaults of a new SD image.
+- **Without `tailscale`.** The node has to be added to the tailnet again.
+
+The web login is **admin / admin** in every case. The [rescue system](RESCUE.md)
+works with all of these layouts, and its reinstallation keeps `/data`.
+
 ## Card transition and interruption behavior
 
 Stock cards can have only a 16 MiB boot volume, too small for normal NanoKVM OS
 kernel updates. The migration therefore prepares a **new 64 MiB FAT boot
-volume inside the old root partition**, aligned to 4 MiB, and a new 768 MiB
-F2FS root right after it. Partition 3 stays in place until the new system's
-first boot recreates it right after the root (see above). For example, with stock p1 at sector 1, size 32768 and p2 at sector 32769,
+volume inside the old root partition**, aligned to 4 MiB, and a new F2FS root
+right after it, of 768 MiB or the size chosen in a manual migration. Partition 3
+stays in place until the new system's first boot recreates it right after the
+root (see above). With `--data keep` it stays for good. For example, with stock p1 at sector 1, size 32768 and p2 at sector 32769,
 new p1 begins at 20 MiB and new p2 begins at 84 MiB.
 
 The stock-side installer stores verified payloads, one small settings archive,
-the original MBR and the stock boot image on partition 3. It replaces `boot.sd`
+the chosen options, the original MBR and the stock boot image on partition 3. It replaces `boot.sd`
 with a recovery FIT only after staging and readback succeed. A stock Cube's
 16 MiB boot volume cannot hold both images: there the stock `boot.sd` is
 compared with its saved copy and removed first, so a power cut in the few

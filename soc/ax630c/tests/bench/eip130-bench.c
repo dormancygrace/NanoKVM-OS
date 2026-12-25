@@ -229,6 +229,27 @@ static void scan2(int mem){alloc(mem,1<<20);uint8_t p[64],c[64],t0[16],t1[16],j[
     if(!(s>>24)){printf("dec aad %d: tag at word %d swap %d: %08x text %s",a*16,w,swap,s,memcmp(out,p,64)?"WRONG":"right");((uint8_t*)(t+w))[5]^=1;s=gsend(t,r);printf(", a wrong tag: %08x\n",s);}else if(s>>24!=0x92&&n++<20)printf("dec aad %d word %d: %08x\n",a*16,w,s);DEAD(s);}
   // no tag asked for: what comes back
   for(int m=0;m<4;m++)for(int l=0;l<17;l+=(l?4:4)){gbase(t,1);t[11]=7<<4|1u<<16|m<<13|(uint32_t)l<<24;uint32_t s=gsend(t,r);flush(out,64);printf("dec mode %d tag length %d: %08x text %s r2 %08x r6 %08x %08x %08x %08x (tag %08x)\n",m,l,s,memcmp(out,p,64)?"WRONG":"right",r[2],r[6],r[7],r[8],r[9],*(uint32_t*)t0);DEAD(s);}}
+// --- HMAC-SHA1 of a packet without hashing the key each time: from the inner state, and with the key in the engine's asset store ---
+static double hrun(uint32_t*t,uint32_t*r){double v[41];for(int i=0;i<41;i++){double a=now();put(MB,t,64);uint32_t s=get(MB,r,16);v[i]=now()-a;if(s>>24)return -(double)(s>>24);}return med(v,41);}
+typedef struct{unsigned h[5],nl,nh;unsigned char d[64];unsigned n;}SHA1C;int SHA1_Init(SHA1C*);int SHA1_Update(SHA1C*,const void*,size_t);
+static void hmacs(int mem){alloc(mem,1<<20);static const int len[]={64,192,1216,4096};uint32_t t[64],r[64];uint8_t k[64],ref[64],pad[64];unsigned u;
+  for(int i=0;i<8192;i++)in[i]=i*13+(i>>8);memset(k,0,64);for(int i=0;i<20;i++)k[i]=key[i]+3;memcpy(in+0x10000,k,20);flush(in,8192);flush(in+0x10000,64);
+  SHA1C ic,oc;for(int i=0;i<64;i++)pad[i]=k[i]^0x36;SHA1_Init(&ic);SHA1_Update(&ic,pad,64);for(int i=0;i<64;i++)pad[i]=k[i]^0x5c;SHA1_Init(&oc);SHA1_Update(&oc,pad,64);
+  uint32_t asset=0;memset(t,0,256);t[0]=7u<<24|1u<<28;t[2]=1|1u<<26|1u<<27;t[4]=20|1u<<28;put(MB,t,64);uint32_t s=get(MB,r,16);printf("asset create %08x id %08x\n",s,r[1]);
+  if(!(s>>31)){asset=r[1];memset(t,0,256);t[0]=7u<<24|2u<<28;t[2]=asset;t[3]=1u<<27|20;t[4]=pin+0x10000;put(MB,t,64);s=get(MB,r,16);printf("asset load %08x\n",s);}
+  for(int l=0;l<4;l++){int n=len[l];const EVP_MD*md=EVP_get_digestbyname("SHA1");HMAC(md,k,20,in,n,ref,&u);
+#define H(name) do{double x=hrun(t,r);printf("%5d %-46s %7.2f us %s\n",n,name,x,x<0?"rejected":!memcmp(r+2,ref,20)?"right":"WRONG");if(x==-0x81)return;}while(0)
+#define BASE_(f) memset(t,0,256);t[0]=3u<<24;t[2]=t[5]=n;t[3]=pin;t[6]=1|(f);t[24]=n
+#define STATE for(int i=0;i<5;i++)t[8+i]=__builtin_bswap32(ic.h[i])
+    memset(t,0,256);t[0]=2u<<24;t[2]=t[5]=n;t[3]=pin;t[6]=1|3u<<4;STATE;{double x=hrun(t,r);printf("%5d %-46s %7.2f us\n",n,"sha1 of whole blocks from the inner state",x);}
+    BASE_(20u<<16);memcpy(t+28,k,20);H("hmac, key in the token");
+    for(int add=0;add<=64;add+=64){char m[64];BASE_(20u<<16|1u<<4);STATE;memcpy(t+28,k,20);t[24]=n+add;sprintf(m,"hmac from the inner state, key, total +%d",add);H(m);
+      BASE_(1u<<4);STATE;t[24]=n+add;sprintf(m,"hmac from the inner state, no key, total +%d",add);H(m);}
+    if(asset){BASE_(1u<<8);t[28]=asset;H("hmac, key in the asset store");BASE_(20u<<16|1u<<8);t[28]=asset;H("hmac, key in the asset store, its length");
+      for(int add=0;add<=64;add+=64){char m[64];BASE_(20u<<16|1u<<8|1u<<4);STATE;t[28]=asset;t[24]=n+add;sprintf(m,"hmac from the inner state, asset key, +%d",add);H(m);}}
+    memset(t,0,256);t[0]=2u<<24;t[2]=t[5]=64;t[3]=pin;t[6]=1|3u<<4;for(int i=0;i<5;i++)t[8+i]=__builtin_bswap32(oc.h[i]);if(!l){double x=hrun(t,r);printf("%5d %-46s %7.2f us\n",64,"the outer hash as a request of its own",x);
+      double v[41];for(int i=0;i<41;i++){double a=now();for(int j=0;j<100;j++){SHA1C c=oc;SHA1_Update(&c,ref,64);__asm__(""::"r"(&c):"memory");}v[i]=(now()-a)/100;}printf("%5d %-46s %7.2f us\n",64,"the outer hash on the CPU",med(v,41));}}
+  if(asset){memset(t,0,256);t[0]=7u<<24|3u<<28;t[2]=asset;put(MB,t,64);printf("asset delete %08x\n",get(MB,r,16));}}
 int main(int argc,char**argv){
   signal(SIGINT,SIG_IGN);signal(SIGTERM,SIG_IGN);signal(SIGHUP,SIG_IGN);signal(SIGPIPE,SIG_IGN);setvbuf(stdout,0,_IOLBF,0);
   if(argc<2){printf("eip130-bench info | all | more | gcm | gcmx | recover FIRMWARE\n");return 0;}
@@ -248,6 +269,7 @@ int main(int argc,char**argv){
   if(!strcmp(argv[1],"info")){RD(CTRL)=8u<<SH;return 0;}
   if(!strcmp(argv[1],"more")){more(mem);printf("end module %08x ctrl %08x\n",RD(0x3fe0),RD(CTRL));RD(CTRL)=8u<<SH;return 0;}
   if(!strncmp(argv[1],"gcm",3)){gcm(mem,argv[1][3]);printf("end module %08x ctrl %08x\n",RD(0x3fe0),RD(CTRL));RD(CTRL)=8u<<SH;return 0;}
+  if(!strcmp(argv[1],"hmac")){hmacs(mem);printf("end module %08x ctrl %08x\n",RD(0x3fe0),RD(CTRL));RD(CTRL)=8u<<SH;return 0;}
   if(!strcmp(argv[1],"scan2")){scan2(mem);printf("end module %08x ctrl %08x\n",RD(0x3fe0),RD(CTRL));RD(CTRL)=8u<<SH;return 0;}
   if(!strcmp(argv[1],"scan")){scan(mem);printf("end module %08x ctrl %08x\n",RD(0x3fe0),RD(CTRL));RD(CTRL)=8u<<SH;return 0;}
   alloc(mem,1<<20);

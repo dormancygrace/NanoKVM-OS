@@ -11,11 +11,11 @@ Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
 ---
  drivers/crypto/axera/Kconfig             |   1 +
  drivers/crypto/axera/Makefile            |   2 +-
- drivers/crypto/axera/axera-eip130-aead.c | 363 +++++++++++++++++++++++++++++++
+ drivers/crypto/axera/axera-eip130-aead.c | 366 +++++++++++++++++++++++++++++++
  drivers/crypto/axera/axera-eip130-user.c | 131 ++++++++---
  drivers/crypto/axera/axera-eip130.c      |   2 +
  drivers/crypto/axera/axera-eip130.h      |  23 ++
- 6 files changed, 495 insertions(+), 27 deletions(-)
+ 6 files changed, 498 insertions(+), 27 deletions(-)
 
 diff --git a/drivers/crypto/axera/Kconfig b/drivers/crypto/axera/Kconfig
 index 15a28a4..c02e13f 100644
@@ -39,10 +39,10 @@ index 3c89dae..e332726 100644
 +obj-$(CONFIG_CRYPTO_DEV_AXERA_EIP130) += axera-eip130.o axera-eip130-user.o axera-eip130-aead.o
 diff --git a/drivers/crypto/axera/axera-eip130-aead.c b/drivers/crypto/axera/axera-eip130-aead.c
 new file mode 100644
-index 0000000..d2bc969
+index 0000000..73736b8
 --- /dev/null
 +++ b/drivers/crypto/axera/axera-eip130-aead.c
-@@ -0,0 +1,363 @@
+@@ -0,0 +1,366 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
 + * gcm(aes) and ccm(aes) on the AX630C's EIP-130, for the kernel's users with
@@ -53,7 +53,7 @@ index 0000000..d2bc969
 + * associated data, a last partial block and the tag. A message shorter than
 + * aead_min, or one that finds the engine out of use, is left to the generic
 + * implementation, so a caller that must not sleep gets its short packets done
-+ * as before.
++ * as before. AES-GCM is opened in two passes and so from twice aead_min.
 + */
 +#include <crypto/aes.h>
 +#include <crypto/engine.h>
@@ -68,9 +68,9 @@ index 0000000..d2bc969
 +
 +#define ASSOC_MAX	64	/* associated data the CPU hashes; SMB3 has 32 bytes */
 +
-+static unsigned int aead_min = 4096;
++static unsigned int aead_min = 2048;
 +module_param(aead_min, uint, 0644);
-+MODULE_PARM_DESC(aead_min, "kernel AES-GCM and AES-CCM messages from this many bytes go to the engine");
++MODULE_PARM_DESC(aead_min, "messages from this many bytes go to the engine, AES-GCM to open from twice as many");
 +static unsigned int aead_piece = 16384;
 +module_param(aead_piece, uint, 0644);
 +MODULE_PARM_DESC(aead_piece, "bytes of a message that the engine works on at a time, up to 65536");
@@ -293,10 +293,13 @@ index 0000000..d2bc969
 +	struct crypto_aead *tfm = crypto_aead_reqtfm(req);
 +	struct ax_aead_ctx *ctx = crypto_aead_ctx(tfm);
 +	struct ax_aead_req *rctx = aead_request_ctx(req);
++	unsigned int min = clamp(READ_ONCE(aead_min), 64U, 65536U);
 +
 +	if (!ctx->keyed)
 +		return -ENOKEY;
-+	if (req->cryptlen < max(READ_ONCE(aead_min), 64U) || req->assoclen > ASSOC_MAX ||
++	if (!ctx->ccm && !encrypt)
++		min *= 2;
++	if (req->cryptlen < min || req->assoclen > ASSOC_MAX ||
 +	    READ_ONCE(ctx->dev->poisoned))
 +		return ax_aead_software(req, encrypt);
 +	rctx->encrypt = encrypt;

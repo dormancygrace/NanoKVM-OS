@@ -288,6 +288,17 @@ So AES pays from 512 bytes, SHA-256 from 1 KiB and SHA-1 from 4 KiB. One WebRTC 
 
 With H.264 encoding of 2560 × 1440 at 60 fps beside it a request takes 3 to 7 % longer, and the video loses no picture.
 
+**In the kernel.** `gcm(aes)` and `ccm(aes)` of the engine encrypt SMB 3.1.1 shares. They take a message in pieces of 16 KiB (`aead_piece`), so that video packets get their turn in between: pieces of 64 KiB would be 6 % faster and hold the engine for up to 1 ms. Messages of less than 2 KiB (`aead_min`), and of less than 4 KiB when AES-GCM is opened, stay on the CPU, which is sooner done with them. Time per message with a 128-bit key on a Desk-B, engine against CPU:
+
+| Message | AES-GCM, seal | AES-GCM, open | AES-CCM, seal | AES-CCM, open |
+|---|---:|---:|---:|---:|
+| 2 KiB | 46 µs, CPU 50 | 64 µs, CPU 50 | 58 µs, CPU 77 | 60 µs, CPU 77 |
+| 4 KiB | 62 µs, CPU 95 | 93 µs, CPU 95 | 87 µs, CPU 148 | 89 µs, CPU 148 |
+| 64 KiB | 0.59 ms, CPU 1.47 | 1.03 ms, CPU 1.46 | 1.01 ms, CPU 2.28 | 1.02 ms, CPU 2.28 |
+| 1 MiB | 9.8 ms, CPU 23.6 | 16.9 ms, CPU 23.6 | 16.5 ms, CPU 36.5 | 16.7 ms, CPU 36.5 |
+
+Opened and sealed in turn, messages of 1 MiB pass at 78 MB/s with AES-GCM and 63 MB/s with AES-CCM, and one of the two cores is busy for a fifth of the time; the CPU alone does 44 and 28 MB/s and is busy for all of it.
+
 **Failures.** Results are written only after the engine has finished, so a request that fails with `EIO` leaves the caller's data unchanged. `EFAULT` can come after part of the results, and `HWCRYPTO_GCM` and `HWCRYPTO_CTR_SHA1` succeed with a shorter `length` or `count` when a later part fails (`platform/hwcrypto.h`).
 
 An engine that stops answering is taken out of use; the driver then resets it and loads its firmware again from `/lib/firmware/axera/ax630c-eip130.bin`, which is in the image (at boot the engine already has it from the boot chain). In the failures provoked on a Desk-B this took about 26 ms. If the file is missing, the reload fails or it is the ninth failure since the boot, the engine stays out of use until the next boot: the kernel log says `engine out of use until the next boot`, and `poisoned` in `HWCRYPTO_INFO` stays 1.

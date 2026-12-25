@@ -196,8 +196,10 @@ After the compatibility check succeeds, start the standard migration. It
 python3 /tmp/nanokvm-install.py --version "$TAG" --yes
 ```
 
-Without `--yes`, the script only downloads, verifies and checks. Without
-`--version`, it selects the latest stable GitHub release and fails if that
+Use `--check` to stop after verification in any mode. The standard migration
+requires `--yes`. The [manual wizard](#manual-migration) can start a migration
+when you type the confirmation. Without `--version`, the script selects the
+latest stable GitHub release and fails if that
 release has no migration package. HTTPS certificate verification stays on;
 HTTP redirects, missing/duplicate checksums, truncated downloads and unsafe
 archive entries are rejected before the package code runs. Release checksums
@@ -226,7 +228,8 @@ This needs a release after 5.4.0.
 4. Answer its questions. Nothing is written yet.
 5. Check the plan and type the confirmation. The migration starts.
 
-With `--check` the wizard stops after the plan.
+With `--manual --check` the wizard verifies the plan and stops. It prints the
+options for installing the same release with the same choices.
 
 ### Options without the wizard
 

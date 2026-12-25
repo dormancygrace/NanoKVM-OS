@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Download and run the NanoKVM OS stock installer over SSH (Python 3.8+).
 
-Default: download, verify, and check compatibility only. --yes authorizes the
-migration and reboot. An explicit --version vX.Y.Z selects a particular release.
+By default, only download, verify and check compatibility. Use --yes for an
+unattended migration and reboot, or confirm the plan in --manual mode.
+--check always stops before installation. --version vX.Y.Z selects a release.
 
 The standard migration makes a 768 MiB system partition and ERASES /data.
 --manual is a wizard: it asks for the sizes of the system partition and of /data,
@@ -153,7 +154,7 @@ def mib(text):
     text = text.strip().lower()
     if text == 'max':
         return text
-    match = re.fullmatch(r'([0-9]{1,7}(?:\.[0-9]{1,3})?) ?([mg]?)(?:i?b)?', text)
+    match = re.fullmatch(r'([0-9]{1,7}(?:\.[0-9]{1,3})?)(?: ?([mg])(?:i?b)?)?', text)
     if match is None:
         raise argparse.ArgumentTypeError('expected max or a size such as 4096 (MiB) or 4G')
     return int(float(match.group(1)) * (1024 if match.group(2) == 'g' else 1)) // 4 * 4
@@ -323,11 +324,19 @@ def main():
                 print('Stopped. Nothing was changed.')
                 return
         elif not args.yes:
-            print('Check passed. Run again with --yes to install and reboot.' if not args.manual else
-                  'Check passed. The same without questions: ' + ' '.join(
-                      ['--data', data, '--root-size', str(root)] +
-                      (['--data-size', str(data_size)] if data_size else []) +
-                      [word for group in GROUPS if group not in carry for word in ('--without', group)] + ['--yes']))
+            # Repeat the checked release and choices, even if the latest release changes.
+            replay = ['--version', tag]
+            if data:
+                replay.extend(['--data', data])
+            if root is not None:
+                replay.extend(['--root-size', str(root)])
+            if data_size is not None:
+                replay.extend(['--data-size', str(data_size)])
+            for group in GROUPS:
+                if group not in carry:
+                    replay.extend(['--without', group])
+            print('Check passed. To install and reboot with these settings, run again with ' +
+                  ' '.join(replay + ['--yes']))
             return
         worker = work / 'run.sh'
         worker.write_text('#!/bin/sh\nwork=$1\npayload=$2\nshift 2\n'

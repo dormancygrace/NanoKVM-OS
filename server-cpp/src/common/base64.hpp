@@ -4,13 +4,15 @@
 // is not of the alphabet, a missing or misplaced '=', and data after the padding.
 //
 // Written for the large values that still travel as base64 (a screenshot in an MCP answer, a picture in a webhook):
-// the output is sized once, the C906 encodes large inputs in vectors, the scalar loop writes eight characters per
+// the output is sized once, the C906 and 64-bit Arm encode large inputs in vectors, the scalar loop writes eight characters per
 // aligned word, and decoding reads the text as it is, without a cleaned copy. append() encodes straight into a string that
 // is being built: on the device the memory for a result costs more than the encoding, so the result is best
 // written where it is needed.
 
 #if defined(__riscv_xtheadvector)
 #include <riscv_vector.h>
+#elif defined(__ARM_NEON) && defined(__ARM_ARCH_ISA_A64)
+#include <arm_neon.h>
 #endif
 
 #include <array>
@@ -68,8 +70,11 @@ inline char *store(char *out, std::uint64_t w)
 #if defined(__riscv_xtheadvector)
 // Read three interleaved byte streams and write four ASCII streams. Both accesses
 // operate on bytes, including when a JSON prefix leaves the destination unaligned.
-inline void encode_groups(char *out, const unsigned char *in, std::size_t groups)
+// Returns the groups encoded: all of them. The vector loop wins from 16 of them.
+inline std::size_t encode_groups(char *out, const unsigned char *in, std::size_t groups)
 {
+	if (groups < 16) return 0;
+	const std::size_t all = groups;
 	const auto *ascii = reinterpret_cast<const unsigned char *>(alphabet);
 	while (groups != 0) {
 		std::size_t vl = __riscv_vsetvl_e8m2(groups);
@@ -90,7 +95,30 @@ inline void encode_groups(char *out, const unsigned char *in, std::size_t groups
 		out += 4 * vl;
 		groups -= vl;
 	}
+	return all;
 }
+#elif defined(__ARM_NEON) && defined(__ARM_ARCH_ISA_A64)
+// As above with the 64-byte table lookup of A64, 16 groups at a time. Returns the groups encoded.
+inline std::size_t encode_groups(char *out, const unsigned char *in, std::size_t groups)
+{
+	const uint8x16x4_t ascii = vld1q_u8_x4(reinterpret_cast<const unsigned char *>(alphabet));
+	const uint8x16_t six = vdupq_n_u8(63);
+	std::size_t done = 0;
+	for (; groups - done >= 16; done += 16) {
+		const uint8x16x3_t input = vld3q_u8(in + 3 * done);
+		const uint8x16_t a = input.val[0], b = input.val[1], c = input.val[2];
+		uint8x16x4_t encoded;
+		encoded.val[0] = vqtbl4q_u8(ascii, vshrq_n_u8(a, 2));
+		// (sli: the bits of the byte before above those of this one)
+		encoded.val[1] = vqtbl4q_u8(ascii, vandq_u8(vsliq_n_u8(vshrq_n_u8(b, 4), a, 4), six));
+		encoded.val[2] = vqtbl4q_u8(ascii, vandq_u8(vsliq_n_u8(vshrq_n_u8(c, 6), b, 2), six));
+		encoded.val[3] = vqtbl4q_u8(ascii, vandq_u8(c, six));
+		vst4q_u8(reinterpret_cast<unsigned char *>(out) + 4 * done, encoded);
+	}
+	return done;
+}
+#else
+inline std::size_t encode_groups(char *, const unsigned char *, std::size_t) { return 0; }
 #endif
 } // namespace detail
 
@@ -102,16 +130,10 @@ inline void encode_to(char *out, std::string_view data)
 {
 	const auto *in = reinterpret_cast<const unsigned char *>(data.data());
 	std::size_t n = data.size(), i = 0;
-#if defined(__riscv_xtheadvector)
-	// On the C906 the vector loop wins from 16 input triples.
-	if (n >= 48) {
-		const std::size_t groups = n / 3;
-		detail::encode_groups(out, in, groups);
-		in += 3 * groups;
-		out += 4 * groups;
-		n %= 3;
-	}
-#endif
+	const std::size_t groups = detail::encode_groups(out, in, n / 3);
+	in += 3 * groups;
+	out += 4 * groups;
+	n -= 3 * groups;
 	// The bytes to the next word boundary: characters are held back by that many, so that every store is aligned.
 	std::size_t lead = static_cast<std::size_t>(-reinterpret_cast<std::uintptr_t>(out)) & 7;
 	if (n >= 12) {

@@ -16,16 +16,17 @@
 
 #include <atomic>
 #include <cerrno>
+#include <climits>
 #include <cstring>
 #include <fcntl.h>
 #include <map>
-#include <memory>
 #include <mutex>
 #include <sys/ioctl.h>
 #include <unistd.h>
 
 // The OpenSSL low-level AES and SHA-1 calls take one block at a time with no context set-up: what a per-packet tail
-// and outer HMAC block need (the EVP interface costs more than the block here).
+// and outer HMAC block need (the EVP interface costs more than the block here). A whole payload goes through EVP, which
+// has the fastest AES-CTR of the CPU: many blocks at once with its vector or AES instructions.
 #pragma GCC diagnostic ignored "-Wdeprecated-declarations"
 
 namespace nkos::video::srtp_frame {
@@ -113,7 +114,7 @@ public:
 		derive(master, master_salt, 1, auth, 20);
 		derive(master, master_salt, 2, salt_, 14);
 		AES_set_encrypt_key(key_, 128, &aes_);
-		if (ctr_ && EVP_EncryptInit_ex(ctr_.get(), EVP_aes_128_ctr(), nullptr, key_, nullptr) != 1) ctr_.reset();
+		if (!ctr_ || EVP_EncryptInit_ex(ctr_.get(), EVP_aes_128_ctr(), nullptr, key_, nullptr) != 1) ctr_.reset();
 		unsigned char ipad[64] = {}, opad[64] = {};
 		std::memcpy(ipad, auth, 20);
 		std::memcpy(opad, auth, 20);
@@ -215,7 +216,8 @@ private:
 			if (size < header + 4) return false;
 			header += 4 + 4 * ((u8(header + 2) << 8) | u8(header + 3));
 		}
-		if (size < header) return false;
+		// EVP_EncryptUpdate takes the payload length as an int.
+		if (size < header || size - header > INT_MAX) return false;
 		std::uint16_t seq = static_cast<std::uint16_t>((u8(2) << 8) | u8(3));
 		std::uint32_t ssrc = (u8(8) << 24) | (u8(9) << 16) | (u8(10) << 8) | u8(11);
 		it.data = data;
@@ -522,16 +524,14 @@ private:
 	}
 #endif
 
-	// The whole packet on the CPU. False: not encrypted, it must not be sent.
 	bool software(Item &it)
 	{
-		// AES-CTR over the payload, many blocks at once where OpenSSL has vector code for the chip.
+		// AES-CTR over the payload.
 		auto *p = reinterpret_cast<unsigned char *>(it.data + it.header);
-		int written = 0;
 		const int payload = static_cast<int>(it.size - it.header);
-		if (!ctr_ || EVP_EncryptInit_ex(ctr_.get(), nullptr, nullptr, nullptr, it.iv) != 1 ||
-		    EVP_EncryptUpdate(ctr_.get(), p, &written, p, payload) != 1 || written != payload)
-			return false;
+		int written = 0;
+		if (!ctr_ || EVP_EncryptInit_ex(ctr_.get(), nullptr, nullptr, nullptr, it.iv) != 1) return false;
+		if (payload > 0 && (EVP_EncryptUpdate(ctr_.get(), p, &written, p, payload) != 1 || written != payload)) return false;
 		// HMAC-SHA1 over header, payload and ROC.
 		SHA_CTX ctx = inner_;
 		SHA1_Update(&ctx, it.data, it.size);
@@ -547,7 +547,10 @@ private:
 	bool use_engine_;
 	unsigned char key_[16], salt_[14], inner_state_[20];
 	AES_KEY aes_;
-	std::unique_ptr<EVP_CIPHER_CTX, decltype([](EVP_CIPHER_CTX *c) { EVP_CIPHER_CTX_free(c); })> ctr_{EVP_CIPHER_CTX_new()};
+	struct FreeCtr {
+		void operator()(EVP_CIPHER_CTX *c) const { EVP_CIPHER_CTX_free(c); }
+	};
+	std::unique_ptr<EVP_CIPHER_CTX, FreeCtr> ctr_{EVP_CIPHER_CTX_new()};
 	SHA_CTX inner_, outer_;
 	std::map<std::uint32_t, Roc> rocs_;
 };

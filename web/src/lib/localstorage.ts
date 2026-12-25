@@ -188,6 +188,25 @@ export function setVideoDelayShown(shown: boolean) {
   localStorage.setItem('nano-kvm-video-delay', shown ? '1' : '0');
 }
 
+// Ctrl+C and Ctrl+V of the remote console go through this browser's clipboard
+// too, and become Cmd+C and Cmd+V (or the other way) where the computer's
+// system has other keys.
+export function getClipboardKeys(): boolean {
+  return localStorage.getItem('nano-kvm-clipboard-keys') !== '0';
+}
+
+export function setClipboardKeys(on: boolean) {
+  localStorage.setItem('nano-kvm-clipboard-keys', on ? '1' : '0');
+}
+
+export function getClipboardKeysConverted(): boolean {
+  return localStorage.getItem('nano-kvm-clipboard-keys-converted') !== '0';
+}
+
+export function setClipboardKeysConverted(on: boolean) {
+  localStorage.setItem('nano-kvm-clipboard-keys-converted', on ? '1' : '0');
+}
+
 // The layout of the host a paste is typed for, and how fast: the last ones
 // chosen in this browser.
 export function getPasteLayout(): string {

@@ -322,7 +322,9 @@ export const Logs = () => {
         </div>
       )}
       <p className="text-fg-muted mb-0 text-xs">{t(`${key}.privacy`)}</p>
-      <LogSavingSettings onChange={(status) => setArchiveAvailable(!status.failed)} />
+      <div className="border-line mt-4 border-t pt-4">
+        <LogSavingSettings onChange={(status) => setArchiveAvailable(!status.failed)} />
+      </div>
     </div>
   );
 };

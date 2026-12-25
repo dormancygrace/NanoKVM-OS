@@ -62,7 +62,8 @@ export const LogSavingSettings = ({
     }
   };
   const saveMinutes = () => {
-    if (!status || minutes === status.minutes) return;
+    // Enter disables the field while it saves, which is a blur as well.
+    if (!status || busy || minutes === status.minutes) return;
     if (minutes === null) setMinutes(status.minutes);
     else void save({ minutes });
   };

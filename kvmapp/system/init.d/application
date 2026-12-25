@@ -31,7 +31,11 @@ stop_process() {
     fi
 
     killall -KILL "$process" 2>/dev/null || true
-    if wait_for_exit "$process" 2; then
+    # The kernel keeps a killed server for up to 15 s while it closes the USB
+    # serial port with a line the computer does not read (gs_close()). Giving
+    # up before that leaves the device without a server: nothing starts it
+    # once the process is gone.
+    if wait_for_exit "$process" 20; then
         return 0
     fi
 

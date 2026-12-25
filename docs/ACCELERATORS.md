@@ -12,7 +12,7 @@ Both chips have engines beside the CPU: [SG2002](#sg2002) (Cube, Lite, PCIe) and
 | [IVE](#ive) | image comparisons, filters, DMA copies | MJPEG changed-tiles detection |
 | [TPU](#tpu) | neural networks | on-screen text reading, screen-crash classifier |
 | [DWA, RGN](#dwa-and-rgn) | dewarp and rotation; overlays | DWA not used; RGN draws the watermark |
-| [AXI monitors](#ddr-bandwidth) | DDR traffic per port | on demand (`/proc/ddr_bandwidth`) |
+| [AXI monitors](#ddr-bandwidth) | DDR traffic and latency per port | on demand (`/proc/ddr_bandwidth`, `/proc/ddr_latency`) |
 | [TRNG](#random-numbers) | random numbers | U-Boot, to seed Linux |
 | [Small core](#small-core) | Opus audio encoding | USB speaker audio |
 | [CryptoDMA](#cryptodma) | AES, SHA-1, SHA-256 | kernel crypto API, WebRTC SRTP and DTLS, OpenSSL |
@@ -53,7 +53,7 @@ The device tree describes every engine, so udev would load their drivers at boot
 | `cv181x_tpu` | `/dev/cvi-tpu0` |
 | `cv181x_dwa` | `/dev/cvi-dwa` |
 | `cv181x_rgn` | `/dev/cvi-rgn` |
-| `cv181x_aximon` | `/proc/ddr_bandwidth` |
+| `cv181x_aximon` | `/proc/ddr_bandwidth`, `/proc/ddr_latency` |
 
 For example, `modprobe cv181x_tpu`. The media modules load first at boot (`nanokvm-modules`), so the dependencies are already present. The server loads `cv181x_ive` for the first tiled MJPEG viewer ([Video](VIDEO.md#mjpeg-changed-tiles-only)) and `cv181x_tpu` on first use of the TPU.
 
@@ -132,6 +132,16 @@ Two reads a few seconds apart give the rate. The register layout is that of Soph
 | `tpu` | the TPU |
 | `vc` | the H.264/H.265 and JPEG encoders |
 | `hsperi` | high-speed peripherals |
+
+`/proc/ddr_latency` shows how long the requests of each port waited for the DDR:
+
+- `elapsed_ns` and `cycles`: the time since sampling started, in nanoseconds and in clock cycles of the monitors;
+- then one line per port: read requests, cycles the reads waited, write requests, cycles the writes waited.
+
+Use the differences between two readings for the same port and direction. The average latency in nanoseconds is
+`(Δwait_cycles / Δrequests) × (Δelapsed_ns / Δcycles)`. Skip intervals with no requests or no clock ticks.
+
+The module is not loaded at boot, and the monitors are sampled only after the first read of one of the files.
 
 Typical traffic at 1920 × 1080, 90 Hz:
 
@@ -264,7 +274,9 @@ The driver never issues these. The engine has no SM3, MD5, SHA-224, SHA-384/512,
 
 The AX630C's crypto engine: AES (ECB, CBC, CTR, GCM; 128-, 192- and 256-bit keys), SHA-1, SHA-256, SHA-384, SHA-512 and random numbers. The CPU of the Pro has no AES or SHA instructions, so the engine is the only hardware for them. Its driver, `axera-eip130`, is built into the kernel. It offers [`/dev/nanokvm-hwcrypto`](#the-device-devnanokvm-hwcrypto) with the same ioctls as the SG2002, the kernel's random numbers (`/dev/hwrng`), and `axera-eip130-*` skciphers with a priority below the CPU's.
 
-**Waiting.** A request that the engine needs less than 15 µs for is waited for in a loop; a longer one sleeps until the interrupt, whose handler hands the engine the next piece. Sleeping costs 6 µs more from start to end and leaves the CPU to others: `/sys/module/axera_eip130_user/parameters/spin_ns` sets the limit.
+**Waiting.** The driver polls if it estimates that the engine needs at most 30 µs. Otherwise it sleeps until the interrupt, whose handler submits the next piece. `/sys/module/axera_eip130_user/parameters/spin_ns` sets the threshold for choosing how to wait. It does not limit the time spent polling.
+
+Sleeping frees the CPU but adds about 6 µs on an idle device. With two ZeroTier nodes on one Desk-B, a single TCP stream ran at 6.8 MB/s with a 15 µs threshold and 10.3 MB/s at 30 µs. Sending a whole 2800-byte packet to the engine in one request raised that to 11.0 MB/s. The driver estimates 28.2 µs for that request.
 
 **From which size it pays.** Time per request in µs on a Desk-B at the highest CPU clock, against OpenSSL on the CPU, which is busy for all of its time:
 
@@ -286,12 +298,14 @@ The AX630C's crypto engine: AES (ECB, CBC, CTR, GCM; 128-, 192- and 256-bit keys
 
 So AES pays from 512 bytes, SHA-256 from 1 KiB and SHA-1 from 4 KiB. One WebRTC packet with AES-CTR and HMAC-SHA1 pays from about 1000 bytes, 16 packets in one call from 160 bytes each and DTLS records at any size: one of 96 bytes takes 8.6 µs against 8.7.
 
-OpenSSL (`soc/ax630c/crypto/hwcrypto_limits.h`) has its own work around each request, so its sizes are larger: AES-GCM from 640 bytes, CBC and ECB from 768, CTR and SHA-256 from 1 KiB, SHA-1 from 8 KiB, SHA-384 and SHA-512 from 2 KiB. SHA-512 in OpenSSL, MB/s, and the cores busy with it:
+OpenSSL (`soc/ax630c/crypto/hwcrypto_limits.h`) has its own work around each request, so its sizes are larger: AES-GCM from 640 bytes, CBC and ECB from 768, CTR and SHA-256 from 1 KiB, SHA-1 from 8 KiB, SHA-384 and SHA-512 from 2 KiB.
+
+The table shows SHA-512 throughput in OpenSSL (MB/s) and CPU use with the earlier 15 µs threshold. At 4 KiB the driver estimates 18.9 µs, so it used to sleep and now polls.
 
 | Bytes at a time | CPU | Engine |
 |---|---:|---:|
 | 2 KiB | 106 | 127 |
-| 4 KiB | 114 | 117 (it sleeps from here) |
+| 4 KiB | 114 | 117 |
 | 16 KiB | 121, 1 core | 220, 0.3 cores |
 | 64 KiB | 123, 1 core | 289, 0.2 cores |
 
@@ -343,6 +357,7 @@ The module `nanokvm_c906l` (`soc/sg2002/modules/c906l/`) binds the device-tree n
 `/dev/nanokvm-opus` (`soc/sg2002/modules/c906l/nanokvm_opus.h`) gives each open file one encoder, two at a time. `NANOKVM_OPUS_SETUP` sets bitrate, complexity and VBR constraint; `NANOKVM_OPUS_ENCODE` takes a 20 ms frame of 16-bit stereo PCM and returns the packet. `usb-audio-capture` encodes through it.
 
 - **Cost.** A 20 ms frame (192 kbit/s, complexity 3, stereo 48 kHz) takes the small core 2.0 ms, 10 % of its time; the big core no longer encodes audio. The packets are byte-identical to libopus on the big core.
+- **Idle.** Between jobs the small core sleeps (`wfi`) until the mailbox interrupt, 61 in its own interrupt controller. The interrupt only wakes it: the program has no interrupt handler.
 - **Failure.** If a job is not answered within 50 ms, the driver holds the small core in reset, later frames fail, and the helper exits with the error.
 - **Hardware.** The node names the boot-address registers in SEC_SYS, the mailbox and its interrupt (101), the efuse clocks and the reset line (bit 6 of 0x03003024). Any access to SEC_SYS hangs the bus while the efuse clocks are gated, so the driver enables them around it. Mailbox channel 0 raises the small core, channel 1 the big one.
 - **Updates.** The helper comes with the application package, the module and device tree with the kernel packages; audio works after the reboot that activates the new kernel.

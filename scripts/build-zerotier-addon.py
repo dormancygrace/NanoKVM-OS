@@ -32,6 +32,7 @@ PKG = ROOT / 'firmware/alpine/packages/nanokvm-zerotier'
 NAME = 'nanokvm-zerotier'
 HWCRYPTO_HEADER = Path('platform/hwcrypto.h')
 GHASH_GENERATOR = Path('soc/sg2002/cpu/go-crypto-c906/gen_ghash_table.py')
+GHASH_SOURCE = PKG / 'ghash.cpp'
 # The recorded execution profile (pgo/README.md, component zerotier).
 PROFILE = PKG / 'profile/zerotier.proftext.xz'
 
@@ -72,14 +73,7 @@ def recipe():
     files = {p.name for p in PKG.glob('*.patch')}
     if files != {name for name in sums if name.endswith('.patch')}:
         raise ValueError('ZeroTier patch files do not match the checksums in APKBUILD')
-    # The patches for one CPU only.
-    own = {cpu: names.split() for cpu, names in re.findall(r'^_(\w+)_patches="([^"]*)"', text, re.M)}
-    return own, version, value('pkgrel'), ztver, archive, sums, depends
-
-
-def patches_for(cpu, own_patches, sums):
-    others = {name for other, names in own_patches.items() if other != cpu for name in names}
-    return [name for name in sums if name.endswith('.patch') and name not in others]
+    return version, value('pkgrel'), ztver, archive, sums, depends
 
 
 def fetch(url, digest, path):
@@ -150,12 +144,10 @@ def main():
     parser.add_argument('--agent-only', action='store_true',
                         help='only the agent, OUTPUT/zerotier-one (and profile-fit.json), no package: for pgo.py '
                         'measure zerotier')
-    parser.add_argument('--list-patches', action='store_true', help="only print the names of the chip's patches")
+    parser.add_argument('--list-patches', action='store_true', help='only print the names of the patches')
     args = parser.parse_args()
     if args.list_patches:
-        own_patches, _, _, _, _, sums, _ = recipe()
-        toolchain = addon_llvm.tools(ROOT / f'work/zerotier-llvm-{args.chip}', chip=args.chip)
-        print('\n'.join(patches_for(toolchain.cpu, own_patches, sums)))
+        print('\n'.join(name for name in recipe()[4] if name.endswith('.patch')))
         return
     if not args.output:
         parser.error('--output is needed')
@@ -168,7 +160,7 @@ def main():
     if args.package_revision is not None and args.package_revision < 0:
         parser.error('--package-revision must be nonnegative')
 
-    own_patches, version, revision, ztver, archive_name, sums, depends = recipe()
+    version, revision, ztver, archive_name, sums, depends = recipe()
     digest = sums[archive_name]
     apk = args.apk.resolve() if args.apk else None
     # Before the build: under fakeroot, a static apk-tools would record the
@@ -221,18 +213,22 @@ def main():
     tree = root / f'ZeroTierOne-{ztver}'
     if not (tree / 'make-linux.mk').exists():
         raise SystemExit(f'{archive}: not a ZeroTierOne {ztver} source tree')
-    patches = patches_for(toolchain.cpu, own_patches, sums)
+    patches = [name for name in sums if name.endswith('.patch')]
     for name in patches:
         patch = PKG / name
         if hashlib.sha512(patch.read_bytes()).hexdigest() != sums[name]:
             raise SystemExit(f'{patch}: sha512 does not match the recipe')
         subprocess.run(['patch', '--batch', '--forward', '--fuzz=0', '-p1', '-i', str(patch)],
                        cwd=tree, check=True)
+    shutil.copyfile(ROOT / HWCRYPTO_HEADER, tree / 'node/hwcrypto.h')
     if c906:
-        shutil.copyfile(ROOT / HWCRYPTO_HEADER, tree / 'node/hwcrypto.h')
         subprocess.run([sys.executable, str(ROOT / GHASH_GENERATOR), '--flavor', 'openssl',
-                        '--tables', '1', '--name', 'zt_ghash_blocks_c906',
-                        '--output', str(tree / 'node/ghash-c906.S')], check=True)
+                        '--tables', '1', '--name', 'zt_ghash_blocks',
+                        '--output', str(tree / 'node/ghash.S')], check=True)
+    else:
+        if hashlib.sha512(GHASH_SOURCE.read_bytes()).hexdigest() != sums[GHASH_SOURCE.name]:
+            raise SystemExit(f'{GHASH_SOURCE}: sha512 does not match the recipe')
+        shutil.copyfile(GHASH_SOURCE, tree / 'node/ghash.cpp')
 
     # The same compiler flags as OpenSSL.
     cflags = toolchain.cflags + ['-g0', '-fstack-protector-strong', '-MD']
@@ -255,10 +251,10 @@ def main():
             'CFLAGS=' + ' '.join(cflags), 'CXXFLAGS=' + ' '.join(cflags), 'LDFLAGS=' + ' '.join(ldflags),
             'ZT_NONFREE=0', 'ZT_SSO_SUPPORTED=0', 'ZT_OFFICIAL=0']
     with (work / 'build.log').open('w') as log:
-        subprocess.run(make + ['one'], cwd=tree, env=env, check=True, stdout=log, stderr=subprocess.STDOUT)
-        if args.selftest:
-            # The same objects as the agent, linked with selftest.o.
-            subprocess.run(make + ['selftest'], cwd=tree, env=env, check=True, stdout=log, stderr=subprocess.STDOUT)
+        # The self-test: the same objects as the agent, linked with selftest.o.
+        for target in ['one'] + (['selftest'] if args.selftest else []):
+            if subprocess.run(make + [target], cwd=tree, env=env, stdout=log, stderr=subprocess.STDOUT).returncode:
+                raise SystemExit((work / 'build.log').read_text()[-4000:] + f'\nmake {target} failed')
     binary = tree / 'zerotier-one'
     subprocess.run([strip, '--strip-unneeded', str(binary)], check=True)
     if args.pgo == 'use':
@@ -345,7 +341,8 @@ def main():
     source = {
         'upstream': url, 'upstream_sha512': digest, 'upstream_version': ztver,
         'modifications': patches, 'patch_sha512': {name: sums[name] for name in patches},
-        'extra_sources': [HWCRYPTO_HEADER.as_posix(), GHASH_GENERATOR.as_posix()] if c906 else [],
+        'extra_sources': [path.as_posix() for path in
+                          (HWCRYPTO_HEADER, GHASH_GENERATOR if c906 else GHASH_SOURCE.relative_to(ROOT))],
         'build': 'make one ZT_NONFREE=0 ZT_SSO_SUPPORTED=0',
         'ext': sorted(ext), 'packaging': args.source_url or 'local build',
         'package_version': package_version,

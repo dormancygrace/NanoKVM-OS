@@ -1,79 +1,82 @@
-# The image of the PicoKVM Lite: a port in progress (soc/rv1106/README.md), not part of a release.
-name: PicoKVM
+name: PicoKVM Lite
 
+# Build the PicoKVM Lite packages and card image, and check the image. A release does not have them yet: nothing here
+# has run on a board (soc/rv1106/README.md).
 on:
   pull_request:
+    # Its own files, and what every chip takes from the shared directories.
     paths:
       - .github/workflows/picokvm.yml
-      - .github/actions/firmware-runner/**
-      - .github/actions/llvm-fetch/**
+      - .github/actions/components/**
       - soc/rv1106/**
-      - devices/luckfox-picokvm-lite/**
+      - devices/picokvm-lite/**
+      - platform/**
+      - '!platform/lolcat/**'
+      - parts/**
       - server-cpp/**
-      - scripts/device-boards.py
-      - soc/sg2002/llvm/release
-      - soc/sg2002/llvm/fetch
-      - platform/kernel/**
-      - platform/sources.lock
+      - '!server-cpp/tests/**'
+      - firmware/alpine/**
+      - firmware/services/**
+      - scripts/chips.py
+      - scripts/components.py
+      - scripts/build-alpine-packages.sh
+      - '!**/*.md'
   workflow_dispatch:
-
-permissions:
-  contents: read
+    inputs:
+      cold_build:
+        description: Build every component again
+        type: boolean
+        default: false
 
 concurrency:
   group: picokvm-${{ github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: read
+
 jobs:
-  rv1106:
-    name: PicoKVM Lite card image
+  build:
+    name: Packages and card image
     runs-on: ubuntu-26.04
-    timeout-minutes: 150
-    env:
-      # scripts/components.py asks for an output directory before it gives the compiler's cache key.
-      NK_OUT: /tmp/picokvm-components
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@v7
         with:
+          ref: ${{ github.sha }}
           persist-credentials: false
-      - uses: ./.github/actions/firmware-runner
-      - uses: ./.github/actions/llvm-fetch
-      - name: Put the compilers on the path
+      # rustup reads addons/rustdesk/rust-toolchain.toml.
+      - name: Rust
         run: |
-          # nanokvm-llvm compiles and links; the SDK has the tools it does not rebuild. The last line comes first.
-          source soc/sg2002/llvm/release
-          sdk=$RUNNER_TEMP/llvm/compiler/LLVM-$LLVM_VERSION-Linux-X64/bin
-          tool=$RUNNER_TEMP/llvm/c906/tool/bin
-          test -x "$sdk/llvm-strip" && test -x "$tool/clang"
-          printf '%s\n' "$sdk" "$tool" >> "$GITHUB_PATH"
-      - name: Build the kernel with nanokvm-llvm
-        run: soc/rv1106/build-kernel.sh -o "$RUNNER_TEMP/rv1106"
-      - name: Build U-Boot with nanokvm-llvm
+          if ! command -v rustup > /dev/null; then
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none
+            echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          fi
+      - uses: ./.github/actions/components
+        env:
+          NANOKVM_COLD_BUILD: ${{ inputs.cold_build }}
+        with:
+          table: soc/rv1106/components.toml
+          for: image
+          output: ${{ runner.temp }}/picokvm
+          tools: true
+          packages: binutils-arm-linux-gnueabihf python3-cryptography python3-yaml python3-pyelftools f2fs-tools dosfstools mtools fdisk swig
+          run: |
+            source firmware/alpine/release.env
+            export NANOKVM_VERSION NANOKVM_APK_VERSION
+            soc/rv1106/build-release.sh "$NK_OUT"
+      - name: List the image packages
         run: |
-          # U-Boot has clang call the assembler of binutils.
-          sudo apt-get install -y --no-install-recommends binutils-arm-linux-gnueabihf
-          soc/rv1106/build-uboot.sh -o "$RUNNER_TEMP/rv1106-uboot"
-          # The same inputs give the same boot loader.
-          cp "$RUNNER_TEMP/rv1106-uboot/SHA256SUMS" "$RUNNER_TEMP/rv1106-uboot.sums"
-          soc/rv1106/build-uboot.sh -o "$RUNNER_TEMP/rv1106-uboot"
-          diff "$RUNNER_TEMP/rv1106-uboot.sums" "$RUNNER_TEMP/rv1106-uboot/SHA256SUMS"
-      - name: Build the server, the root file system and the card image
-        run: |
-          sudo apt-get install -y --no-install-recommends python3-yaml e2fsprogs fdisk xz-utils
-          for file in /etc/subuid /etc/subgid; do
-            grep -q "^$(id -un):" "$file" || echo "$(id -un):100000:65536" | sudo tee -a "$file"
-          done
-          ! sysctl -n kernel.apparmor_restrict_unprivileged_userns >/dev/null 2>&1 ||
-            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-          soc/rv1106/tools/apk-static.sh "$RUNNER_TEMP/rv1106-apk"
-          export PATH="$RUNNER_TEMP/rv1106-apk/bin:$PATH"
-          soc/rv1106/build-server.sh -o "$RUNNER_TEMP/rv1106-server"
-          soc/rv1106/build-rootfs.sh -o "$RUNNER_TEMP/rv1106-rootfs" -k "$RUNNER_TEMP/rv1106" -v "$RUNNER_TEMP/rv1106-server"
-          soc/rv1106/build-image.sh -o "$RUNNER_TEMP/rv1106-image" -u "$RUNNER_TEMP/rv1106-uboot" -r "$RUNNER_TEMP/rv1106-rootfs"
-          soc/rv1106/tools/check-image.sh "$RUNNER_TEMP/rv1106-image/nanokvm-picokvm-lite-sd.img.xz" \
-            "$RUNNER_TEMP/rv1106-uboot" "$RUNNER_TEMP/rv1106-rootfs"
           {
             echo '### PicoKVM Lite image packages'
             echo
-            sed 's/^/    /' "$RUNNER_TEMP/rv1106-rootfs/image-packages.txt"
+            sed 's/^/    /' "$NK_OUT/packages/release/installed-packages.txt"
           } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: picokvm-lite
+          path: |
+            ${{ env.NK_OUT }}/packages/release/image/*.img.zip
+            ${{ env.NK_OUT }}/packages/release/image/build-manifest.json
+            ${{ env.NK_OUT }}/packages/release/apk
+          retention-days: 7

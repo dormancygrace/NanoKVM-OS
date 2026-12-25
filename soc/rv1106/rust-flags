@@ -1,0 +1,1 @@
+-C link-self-contained=no -C target-cpu=cortex-a7 -C target-feature=+crt-static,+neon,+vfp4

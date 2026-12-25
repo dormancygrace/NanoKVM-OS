@@ -2,7 +2,7 @@
 /*
  * The monitor profile tool of the Luckfox PicoKVM Lite. The TC358743 keeps
  * its EDID in RAM: a profile is given to the driver, which pulses hot-plug
- * detect so that the source reads it, and saved, and nkos-video gives the
+ * detect so that the source reads it, and saved, and nanokvm-modules gives the
  * saved one (or the image's default) to the driver again at every boot.
  *
  *   nanokvm_update_edid FILE       install the 256-byte profile and save it

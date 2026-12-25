@@ -5,20 +5,24 @@
 
 namespace nkos::soc {
 
-// The board file the boot loader gave to the kernel.
 std::string board_id()
 {
-	const auto compatible = fs::read_file("/proc/device-tree/compatible").value_or("");
-	return compatible.contains("luckfox,picokvm-lite") ? "picokvm-lite" : "";
+	// Strings that end in a zero byte, the board's own first.
+	const auto compatible = fs::read_file("/sys/firmware/devicetree/base/compatible").value_or("");
+	if (compatible.starts_with("luckfox,picokvm-lite")) return "picokvm-lite";
+	return {};
 }
 
-// Standby has not met this board: the root stays on the card.
-bool standard_root(const std::string &, const std::string &) { return false; }
+bool standard_root(const std::string &source, const std::string &type)
+{
+	// The kernel mounts it, without an initramfs, under this name.
+	return source == "/dev/root" && type == "f2fs";
+}
 
-// The capture and the encoder allocate from the kernel's CMA, sized for the receiver's largest input.
+// The capture's and the encoder's buffers come from the CMA region of the kernel's configuration.
 std::optional<video::VideoPool> video_pool() { return video::VideoPool{.dedicated = true}; }
 
-// The TC358743 has one profile, in RAM (rootfs/nanokvm_update_edid.c); the profile sets are for the LT6911 family.
+// The TC358743 takes any profile from RAM: none of the receivers with a flash of their own.
 std::string hdmi_receiver() { return ""; }
 
 } // namespace nkos::soc

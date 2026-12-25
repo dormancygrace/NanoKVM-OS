@@ -6,45 +6,46 @@
 
 namespace nkos::soc {
 
-// The TC358743 takes up to 1920x1200 at 60 Hz.
+// The encoder's limit for a Full HD picture; the CSI-2 lanes and the VICAP take no more either.
 inline constexpr RateTier rate_tiers[] = {{0, 0, 60}};
-// The operating points of the kernel's device tree (rv1106.dtsi).
 inline constexpr int frequencies[] = {408, 600, 816, 1104};
 inline constexpr std::string_view cpufreq_drivers[] = {"cpufreq-dt"};
 inline constexpr std::string_view thermal_zones[] = {"soc-thermal"};
+inline constexpr std::string_view packages[] = {"nanokvm-kmod", "nanokvm-rustdesk", "nanokvm-host-sensors"};
+inline constexpr std::string_view services[] = {"nanokvm-storage", "nanokvm-modules", "nanokvm-board"};
 
 inline constexpr Chip chip{
 	.usb = {.endpoints = {.in = 7, .out = 7, .total = 14}, .max_in = 30},
-	// The VEPU540C takes larger pictures than the receiver gives.
+	// The TC358743 delivers at most 1920x1200, which is also all that libkvm takes (rootfs/kvm_rv1106.c).
 	.video = {
 		.mjpeg_max_long_side = 1920,
 		.h264_max_long_side = 1920,
-		.h264_max_height = 1920,
-		.mjpeg_blocked = "MJPEG supports an HDMI input up to 1920x1200.",
-		.h264_blocked = "H.264 supports an HDMI input up to 1920x1200.",
+		.h264_max_height = 1200,
+		.mjpeg_blocked = "MJPEG supports up to 1920x1200.",
+		.h264_blocked = "H.264 supports up to 1920x1200.",
 		.rate_tiers = rate_tiers,
 		.rate_follows_input = false,
 		.avc_macroblocks = 0,
-		// The USB port is a device port only: there is no camera.
 		.shared_codec_pixels = 0,
 		.mjpeg_422 = false,
 		// The encoder draws the watermark.
 		.watermark_region_driver = false,
-		// The image's default profile until a monitor is chosen (nkos-video).
+		// The receiver keeps the profile in RAM; nanokvm-modules installs it at every boot.
 		.receiver_stock_edid = true,
 		.hdmi_audio = true,
 		.hdmi_sound_card = "TC358743",
+		.mjpeg_changes = false,
 	},
-	// No recognizer uses the NPU yet.
+	// No models for its NPU yet.
 	.vision = {
 		.bundled = false,
-		.root = "/usr/lib/nanokvm-vision",
+		.root = "/usr/lib/nanokvm-npu",
 		.detector = "",
 		.screen_model = "",
 		.max_width = 1920,
 		.max_height = 1920,
-		.max_pixels = 1920 * 1200,
-		.limit_message = "text recognition works up to 1920x1200",
+		.max_pixels = 1920 * 1080,
+		.limit_message = "text recognition works up to 1920x1080",
 	},
 	.cpu = {
 		.frequencies = frequencies,
@@ -57,15 +58,17 @@ inline constexpr Chip chip{
 		.hwmon = std::span<const std::string_view>{},
 	},
 	.system = {
-		.service = "nkos-server",
+		.services = services,
+		.boot_image = "/boot/boot.sd",
 		.package_directory = "rv1106",
-		.packages = std::span<const std::string_view>{},
+		.packages = packages,
 		.ssh_state_service = "",
-		.unique_id_file = "/sys/class/net/eth0/address",
+		.unique_id_file = "/sys/bus/nvmem/devices/rockchip-otp0/cells/id@a,0",
 		.root_carrier = "",
 		.shutdown_action = "",
-		// The lines of an ATX board are never guessed.
 		.unidentified_board = "",
+		// The cipher engine does AES-GCM and not AES-CCM.
+		.smb_ccm = false,
 	},
 };
 

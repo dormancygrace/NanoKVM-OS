@@ -1,32 +1,29 @@
 #!/bin/bash
 # Build the Luckfox PicoKVM Lite (RV1106G3) kernel.
 #
-#   soc/rv1106/build-kernel.sh -o OUT [-l LINUX]
+#   soc/rv1106/build-kernel.sh -o OUT
 #
 #   -o OUT    output directory: new, empty, or one this script made before
 #             (it holds .rv1106-build); the kernel tree and build go below it
-#   -l LINUX  the pinned Linux release as a tarball that is already here,
-#             in place of the download (its SHA-256 is checked all the same)
 #
-# clang, ld.lld, llvm-* (nanokvm-llvm) and dtc come from PATH, with the
+# clang, ld.lld, llvm-* (nanokvm-llvm), dtc, fdtput and lz4 come from PATH, with the
 # platform/build.sh prerequisites. Outputs in OUT:
 #   zImage, Image, rv1106g3-luckfox-picokvm-lite.dtb,
-#   uImage (the Image packed with gzip for U-Boot to unpack, see
-#   tools/mkuimage.py),
+#   boot/ (the boot image of nanokvm-kernel, as the SG2002's: boot.sd as a
+#   template, the device tree and their hashes, platform/boot),
 #   boot.img (Image and the dtb as a FIT for the boot partition of Luckfox's
-#   U-Boot, see tools/mkfit.py),
-#   modules/ (lib/modules for the root file system),
-#   SHA256SUMS (this run's outputs only).
+#   U-Boot, see tools/mkfit.py; for bringing up a board, no package has it),
+#   modules/ (lib/modules for nanokvm-kmod),
+#   kernel.release and SHA256SUMS (this run's outputs only).
 set -eo pipefail
 
-usage() { sed -n 2,19p "$0"; exit 2; }
+usage() { sed -n 2,18p "$0"; exit 2; }
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../.." && pwd)
-out= linux=
-while getopts o:l: opt; do
+out=
+while getopts o: opt; do
     case $opt in
         o) out=$(realpath -m "$OPTARG") ;;
-        l) linux=$(realpath -e "$OPTARG") ;;
         *) usage ;;
     esac
 done
@@ -42,25 +39,21 @@ if [ -e "$out" ] && [ ! -e "$out/$marker" ]; then
         { echo "cannot list $out" >&2; exit 1; }
     [ -z "$found" ] || { echo "$out is not empty and was not made by this script" >&2; exit 1; }
 fi
-for input in ${linux:+"$linux"} "$repo"; do
-    if inside "$input" "$out" || inside "$out" "$input"; then
-        echo "$input and the output directory $out overlap" >&2; exit 1
-    fi
-done
+if inside "$repo" "$out" || inside "$out" "$repo"; then
+    echo "$repo and the output directory $out overlap" >&2; exit 1
+fi
 mkdir -p "$out"; touch "$out/$marker"
 board=rv1106g3-luckfox-picokvm-lite
-rm -f "$out"/{zImage,Image,uImage,"$board.dtb",boot.img,SHA256SUMS}
-rm -rf "$out/modules"
+rm -f "$out"/{zImage,Image,"$board.dtb",boot.img,kernel.release,SHA256SUMS}
+rm -rf "$out/modules" "$out/boot"
 
-# Linux, pinned in platform/sources.lock
-read -r _ url sha < <(grep -E '^linux[[:space:]]' "$repo/platform/sources.lock")
-tarball=${linux:-$out/${url##*/}}
-[ -f "$tarball" ] || curl -fL --retry 3 -o "$tarball" "$url"
-echo "$sha  $tarball" | sha256sum -c --quiet
+chip=rv1106
+source "$repo/platform/chip/functions.sh"
+fetch linux
 
 ksrc=$out/linux
 rm -rf "$ksrc"; mkdir -p "$ksrc"
-tar -xf "$tarball" -C "$ksrc" --strip-components=1
+tar -xf "$(archive linux)" -C "$ksrc" --strip-components=1
 for patch in "$repo"/platform/kernel/*.patch "$here"/kernel/*.patch; do
     GIT_CEILING_DIRECTORIES=$out git -C "$ksrc" apply --whitespace=nowarn "$patch"
 done
@@ -93,10 +86,36 @@ if [ $((0x$end - 0xc0000000)) -ge $((12 << 20)) ]; then
     echo "the kernel ends at 0x$end, over the device tree of the boot loader" >&2; exit 1
 fi
 python3 "$here/tools/mkfit.py" "$out/Image" "$out/$board.dtb" "$out/boot.img"
-# The same kernel for U-Boot to unpack, which the second entry of the boot
-# menu starts. bootm unpacks at most CONFIG_SYS_BOOTM_LEN of the U-Boot here.
+
+# The boot image of the package. Our U-Boot unpacks at most CONFIG_SYS_BOOTM_LEN.
 if [ "$(stat -c %s "$out/Image")" -gt $((32 << 20)) ]; then
     echo "the kernel is larger than what U-Boot unpacks" >&2; exit 1
 fi
-python3 "$here/tools/mkuimage.py" "$out/Image" "$out/uImage"
-(cd "$out" && sha256sum zImage Image uImage "$board.dtb" boot.img | tee SHA256SUMS)
+fit=$out/fit profile=picokvm-lite
+rm -rf "$fit"; mkdir -p "$fit"/{dtb,sd}
+dtb=$fit/dtb/$profile.dtb
+cp "$out/$board.dtb" "$dtb"
+# The card is mmcblk0, as on the other boards: all their tools name it so. In
+# the kernel's own tree it is the second controller, which the boot loader of
+# Luckfox's system names on its command line.
+emmc=$(fdtget -t s "$dtb" /aliases mmc0) card=$(fdtget -t s "$dtb" /aliases mmc1)
+fdtput -t s "$dtb" /aliases mmc0 "$card"
+fdtput -t s "$dtb" /aliases mmc1 "$emmc"
+# The command line is in the device tree, not in U-Boot, which no update of the packages touches.
+fdtput -t s "$dtb" /chosen bootargs "root=/dev/mmcblk0p2 rootfstype=f2fs rootwait rw console=ttyS2,115200"
+# One size, so that the next kernel's device tree has the same place in the
+# image, and room for what U-Boot adds.
+dtc -q -I dtb -O dtb -S 65536 -o "$dtb.pad" "$dtb"
+mv "$dtb.pad" "$dtb"
+[ "$(stat -c %s "$dtb")" = 65536 ]
+lz4 -q -f -12 "$out/Image" "$fit/Image.lz4"
+python3 "$repo/platform/boot/boot-image.py" --arch arm --load 0x8000 "$fit/Image.lz4" "$dtb" "$fit/sd/$profile.sd"
+# U-Boot loads it at 64 MiB and unpacks the kernel to the start of the memory.
+[ "$(stat -c %s "$fit/sd/$profile.sd")" -lt $((16 << 20)) ]
+python3 "$repo/platform/boot/fit-layout.py" "$fit/sd" "$fit/dtb" "$out/boot"
+install -m 0644 "$repo/platform/boot/compose-fit" "$out/boot/compose-fit"
+# Every U-Boot here tries boot.once a single time (nkos-safe-update, can_try_kernel).
+: > "$out/boot/boot.once"
+cp "$kout/include/config/kernel.release" "$out/boot/kernel.release"
+cp "$out/boot/kernel.release" "$out/kernel.release"
+(cd "$out" && sha256sum zImage Image "$board.dtb" boot.img kernel.release boot/* | tee SHA256SUMS)

@@ -7,19 +7,23 @@
 The Luckfox PicoKVM Lite and PicoKVM Base Lite are built on the Rockchip
 RV1106G3 (one Cortex-A7, 256 MiB of DDR3L in the package). They have no eMMC
 and boot from the microSD card. A Toshiba TC358743 receives HDMI over MIPI
-CSI-2, up to 1920×1080 at 60 Hz. This directory holds the mainline kernel and
-the boot loader for the board.
+CSI-2, up to 1920×1080 at 60 Hz. This directory holds what is this chip's own:
+the kernel and boot loader patches, the capture library and a few services. The
+rest of the system, its packages and its updates are those of the other boards.
 
 | Path | Contents |
 |---|---|
 | `kernel/` | Patches for the [pinned Linux kernel](../../platform/sources.lock) (applied after `platform/kernel/`) and the kernel `config` |
-| `build-kernel.sh` | Builds `zImage`, `Image`, `uImage`, the dtb, the modules and `boot.img` |
+| `build-kernel.sh` | Builds the boot image of `nanokvm-kernel`, the modules, and `Image`, `zImage`, the dtb and `boot.img` |
 | `uboot/` | Patches for the [pinned U-Boot](../../platform/sources.lock): the RV1106 and the board |
-| `server/` | The chip's part of the server; the model is in [`devices/`](../../devices/README.md) |
 | `build-uboot.sh` | Builds the SPL and U-Boot and packs the boot loader image |
 | `sources.lock` | Pins Rockchip's DDR initialisation binary |
 | `tools/mkfit.py` | Packs `boot.img` |
-| `tools/mkuimage.py` | Packs `uImage`: the `Image` with gzip, for U-Boot to unpack |
+| `chip.toml`, `build.conf`, `alpine.sh` | The facts of the chip for the shared build ([platform/README.md](../../platform/README.md)) |
+| `components.toml`, `build-release.sh` | What the firmware is made of, and the whole build |
+| `packages.list`, `build-packages.sh`, `image.sh` | The files of the packages, the root file system and the card image |
+| `server/` | The chip's answers to the server ([soc.hpp](../../server-cpp/src/device/soc.hpp)) |
+| `rootfs/` | The capture library, the services and the tools of this chip |
 
 ## Kernel
 
@@ -195,8 +199,7 @@ SoCs: put its `clang`, `ld.lld` and `llvm-*` first in `PATH`, then the LLVM
 release it is built on. It changes the RISC-V and AArch64 code generators;
 the ARM one is the release's. `kernel/config` is the configuration that
 compiler resolves, and the script fails if `olddefconfig` changes a line of
-it. CI builds the kernel, U-Boot, the server, the root file system and the
-card image in the `PicoKVM Lite card image` job.
+it. CI builds the packages and the card image in the `PicoKVM Lite` job.
 
 What the configuration does for speed on this chip: the kernel is Thumb-2
 at `-O2` tuned for the Cortex-A7, with VFP and NEON, also in kernel mode, so
@@ -213,11 +216,10 @@ default there too) only unpacks: one gzip, zlib or deflate stream from one
 contiguous buffer into another. Rockchip uses it to unpack the kernel and
 the RAM disk at boot. Nothing here has such a stream at run time: zram
 needs both directions, the web server compresses, the root file system is
-ext4. It could shorten the boot by the fraction of a second the kernel
-takes to unpack itself, in U-Boot, and has no driver here.
+F2FS. U-Boot has a driver for it (below).
 
-The cipher engine's driver is the module `rk3_crypto`. The image has no
-udev, so the `nkos-crypto` service loads it at boot, in the background. The
+The cipher engine's driver is the module `rk3_crypto`, which the
+`nanokvm-modules` service loads at boot, in the background. The
 kernel is built with the crypto self-tests, which run every algorithm the
 driver registers against the kernel's test vectors at that moment and take
 a failing one out of use; `dmesg` and `/proc/crypto` show the result.
@@ -236,24 +238,6 @@ Who uses it:
 
 WireGuard and Tailscale use ChaCha20-Poly1305, which the engine does not
 have.
-
-The SoC's decompressor (`decompress@ff520000` in Rockchip's tree, off by
-default there too) only unpacks: one gzip, zlib or deflate stream from one
-contiguous buffer into another. Rockchip uses it to unpack the kernel and
-the RAM disk at boot. Nothing here has such a stream at run time: zram
-needs both directions, the web server compresses, the root file system is
-ext4. It could shorten the boot by the fraction of a second the kernel
-takes to unpack itself, in U-Boot, and has no driver here.
-
-The cipher engine's driver is the module `rk3_crypto`. The image has no
-udev and nothing in the kernel asks for AES or SHA from the crypto API, so
-the module is not loaded at boot: `modprobe rk3_crypto` loads it. The kernel
-is built with the crypto self-tests, which run every algorithm the driver
-registers against the kernel's test vectors at that moment and take a
-failing one out of use; `dmesg` and `/proc/crypto` show the result. The
-`algif_skcipher` and `algif_hash` modules give user space the algorithms
-through `AF_ALG` sockets, which is also how to measure the block against
-the NEON code.
 
 ## Boot loader
 
@@ -290,15 +274,12 @@ it on the pattern of the RK3506:
   stream ends with. Anything else, a timeout of three seconds included,
   prints a warning and leaves the stream to the CPU as before.
 
-  The engine has work only if U-Boot unpacks the kernel, and a `zImage`
-  unpacks itself. So the image carries the kernel a second time, as
-  `/boot/uImage` (the `Image` with gzip in a U-Boot legacy image, which
-  `bootm` unpacks to 0x8000), and the boot menu has a second entry for it,
-  `nanokvm-uimage`. The first entry and default is still the `zImage`:
-  the engine has never run, and the default should not depend on it. To
-  try it, pick the second entry on the serial console while the menu
-  waits (one second, `timeout 10` in `extlinux.conf`), or make it the
-  `default` there. If it works and is faster, the default can move.
+  The engine never ran, and the boot should not depend on it. So the kernel
+  is packed with LZ4, as on the SG2002, which U-Boot unpacks with the CPU.
+  To try the engine, make a boot image with gzip
+  (`platform/boot/boot-image.py --compression gzip`) and start it on the
+  serial console with `fatload` and `bootm`. If it works and is faster, the
+  image can move to it.
 
   Linux gets no driver for the block. It unpacks one whole stream between
   two physically contiguous buffers; the kernel's users of deflate
@@ -333,32 +314,26 @@ separate step, and needs a board with a serial console.
 dd if=u-boot-rockchip.bin of=/dev/sdX bs=512 seek=64 conv=fsync
 ```
 
-U-Boot then looks for `extlinux/extlinux.conf` on the card's partitions
-(`bootflow scan`), in `/` and in `/boot`, on FAT or ext4. The image's is
-`rootfs/boot/extlinux/extlinux.conf`. U-Boot loads the `zImage` at 32 MiB and
-the device tree at 30 MiB; the kernel unpacks itself to 0x8000.
+- `0010` starts NanoKVM OS as the SG2002's U-Boot does ([BOOT.md](../../docs/BOOT.md)):
+  it reads `boot.sd` from the FAT partition, and `boot.prev` if that does not
+  start. When the file `boot.arm` is there, it deletes it and starts
+  `boot.once` one time: that is how an update tries a new kernel.
+  `platform/uboot/` has the command for this, `fatrmempty`.
+
+A boot image is a FIT at 64 MiB of the memory with the kernel, which U-Boot
+unpacks to 0x8000, and the device tree, which also has the kernel's command
+line: packages update the boot image, and no package writes the boot loader.
+In that device tree the card is `mmcblk0`, as on the other boards.
 
 ## Server
 
-    soc/rv1106/build-server.sh -o OUT
-
-builds NanoKVM-Server and its helpers for armv7 with nanokvm-llvm
-(`userspace-target.sh`: Cortex-A7, NEON, Thumb-2, hard float) against an
-Alpine 3.25 armv7 sysroot that `apk.static` installs from the pinned
-release's keys (`alpine.sh`, `sources.lock`). OpenSSL and libcurl are
-Alpine's own packages, which the image installs too; OpenSSL picks its NEON
-code at run time. zlib is zlib-ng with its NEON code compiled in, built here
-and installed in the image in place of Alpine's zlib, as on the other boards. The server's
+The scripts of `platform/chip` build NanoKVM-Server and its helpers for armv7
+with nanokvm-llvm (`userspace-target.sh`: Cortex-A7, NEON, Thumb-2, hard float)
+against an Alpine 3.25 armv7 sysroot, with the settings in `build.conf`.
+OpenSSL, zlib (zlib-ng) and RustDesk are built from the sources of the other
+boards, with NEON; OpenSSL picks its code at run time. The server's
 sources are the other boards'; they needed a name for the architecture and
 a replacement for one use of a 128-bit integer, which armv7 does not have.
-
-What the server asks about the chip is answered in `server/`
-([`soc.hpp`](../../server-cpp/src/device/soc.hpp)), and the model is described in
-[`devices/luckfox-picokvm-lite`](../../devices/luckfox-picokvm-lite/device.yaml).
-The server finds the board by the `compatible` of its device tree. It names no
-ATX lines, offers no choice of monitor profile and refuses the standby that
-releases the card. Its updates would come from a repository `rv1106`, which
-does not exist.
 
 `rootfs/kvm_rv1106.c` is this board's `libkvm.so`, the capture library the
 server loads:
@@ -406,54 +381,46 @@ both streams side by side, a change of codec, the screen reader's pictures, a ne
 a lost signal and a scaler that stops answering. Nothing of it has run on
 the board.
 
-## Root file system and card image
+## Packages, root file system and card image
 
-    soc/rv1106/build-rootfs.sh -o OUT -k KERNEL -v SERVER
-    soc/rv1106/build-image.sh -o OUT -u UBOOT -r ROOTFS
+    NANOKVM_VERSION=v5.4.0 soc/rv1106/build-release.sh OUT
 
-`build-rootfs.sh` makes an ext4 image of Alpine 3.25 for armv7. It has no
-packages of its own yet, unlike the Pro's: the packages of `alpine.sh` installed by the release's
-own `apk` under `qemu-arm` in a user namespace, then the server, the web UI,
-`libkvm.so`, the kernel with its modules, and the scripts and services the
-other boards use for the network, the USB gadget, SSH, mDNS and time. What
-is this board's own is in `rootfs/`:
+builds every component and with them the packages, the root file system and the
+card image, with the steps of the SG2002 (`platform/build.sh payloads packages
+rootfs image`). The system is that of the SG2002 with its services, F2FS root,
+exFAT `/data`, settings in `/etc/nkos`, recovery and
+[updates](../../docs/UPDATES.md). What differs, and why:
 
-- `boot/extlinux/extlinux.conf`: the kernel, the device tree and
-  `root=PARTUUID=6e6b6f73-01`, the first partition of the card whose disk
-  identifier `build-image.sh` writes. The console is UART2 (`ttyS2`,
-  115200), with a login.
-- `nkos-root` grows the partition and the file system to the end of the card
-  on the first boot.
-- `nkos-state` runs `nkos-update settings-boot`: a queued restore or reset, and
-  the settings in `/etc/nkos` with their copies elsewhere
-  ([SETTINGS-RECOVERY.md](../../docs/SETTINGS-RECOVERY.md)).
-- `nkos-video` loads the capture and encoder modules by name (the image runs
-  no udev) and installs the monitor profile. The TC358743 keeps its EDID in
-  RAM and holds hot-plug detect low without one, so `nanokvm_update_edid`
+- The chip has no eMMC, no Wi-Fi, no display and no NPU programs: their
+  packages and services are not there.
+- `nanokvm-modules` loads the capture and encoder modules of this chip and
+  installs the monitor profile. The TC358743 keeps its EDID in RAM and holds
+  hot-plug detect low without one, so `nanokvm_update_edid`
   (`rootfs/nanokvm_update_edid.c`) gives the driver the saved profile, or the
   default one (Full HD, the other boards' stock profile), at every boot.
-- `nkos-usb`, `nkos-policy`, `nkos-watchdog` and `nkos-server` are the Pro's
-  without its boot confirmation, which this card has no second slot for.
+- The console is UART2 (`ttyS2`, 115200), with a login.
+- `/etc/conf.d/nanokvm-board` names the file with the chip's unique number.
+- The boot loader is not in a package: the boot ROM reads it from fixed
+  sectors, and there is no second copy to start from if a write is cut off.
 
-Settings live in the root file system itself. `/data` is a directory of it.
-root's password is `root`, as on the other boards.
-
-`build-image.sh` puts the pieces on a card (sectors of 512 bytes):
+The card (sectors of 512 bytes):
 
 | Sector | Content |
 | --- | --- |
-| 0 | MBR, disk identifier `6e6b6f73`, one bootable Linux partition |
+| 0 | MBR |
 | 64 | `idbloader.img` |
 | 16384 | `u-boot.img` |
-| 32768 | the root file system (512 MiB in the image) |
+| 32768 | FAT, 64 MiB: `boot.sd` |
+| 163840 | the root, F2FS, 768 MiB |
+| 1736704 | `/data`, exFAT, made on the first boot in the rest of the card |
 
-`tools/check-image.sh` compares an image with the pieces and looks in the
-root file system for what the boot needs. To write a card:
+`tools/check-image.sh` compares an image with the pieces and looks in it for
+what the boot needs.
 
-    xz -dc nanokvm-picokvm-lite-sd.img.xz | sudo dd of=/dev/sdX bs=4M conv=fsync
-
-There is no update path yet: a new image is written over the card. One needs
-the system in packages, as the Pro has it (`soc/ax630c/packages.list`).
+An update is the SG2002's: the new packages are installed on a root that a
+reboot takes back, and are kept only after the server has answered. A new
+kernel is started once from `boot.once`; if it does not come up, the next start
+takes the old one.
 
 ## Booting with the stock loader
 
@@ -504,7 +471,8 @@ published as binaries and assembly only. NanoKVM OS uses neither.
       boot loader image with Rockchip's DDR binary
 - [ ] The SPL and U-Boot start on hardware
 - [ ] An open DDR initialisation in place of Rockchip's binary
-- [x] The card image is assembled and checked in CI
+- [x] The packages and the card image are built and checked in CI
+- [ ] An update from a package repository, and its rollback, on hardware
 - [ ] The card boots to the login prompt and the web UI
 - [x] NanoKVM-Server and its helpers build for armv7 and start under qemu
 - [x] `libkvm.so` for the RV1106 compiles: V4L2 capture into the encoder

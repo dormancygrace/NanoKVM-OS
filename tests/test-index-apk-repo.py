@@ -264,8 +264,9 @@ class ChannelRepositoryTests(unittest.TestCase):
                     for arch in ('riscv64', 'ax630c'):
                         add(tag, alpine_branch='3.25', arch=arch)
                     catalog.render(site, published)
-                    repo = site / feed / 'alpine/v3.25' / arch
-                    self.assertEqual(json.loads((repo / 'packages.json').read_text())['release'], tag[1:].replace('-', '_'))
+                    for arch in ('riscv64', 'ax630c'):
+                        repo = site / feed / 'alpine/v3.25' / arch
+                        self.assertEqual(json.loads((repo / 'packages.json').read_text())['release'], tag[1:].replace('-', '_'))
 
 
 if __name__ == '__main__': unittest.main()

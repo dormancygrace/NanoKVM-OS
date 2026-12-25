@@ -1,7 +1,7 @@
 # Migrating a NanoKVM Pro from the stock system
 
 > [!WARNING]
-> The package has migrated one Pro Desk with an LT6911UXC, in under three minutes. I tested power cuts only in an emulator. Use a test device with physical access and a copy of Sipeed's `.axp` recovery image.
+> The package has migrated one Pro Desk with an LT6911UXC, in about four minutes. I tested it over SSH, not through the page of the stock system, and I tested power cuts only in an emulator. Use a test device with physical access and a copy of Sipeed's `.axp` recovery image.
 
 The package `nanokvm_pro_<version>.tar.gz` replaces Sipeed's system on the eMMC with NanoKVM OS. It rewrites both boot slots and formats the root partition. The result is the [full eMMC image](README.md#full-emmc-image) with your settings, installed from the running stock system without opening the case. To keep the stock system beside NanoKVM OS, use the [slot B installer](slot-b.md) instead.
 
@@ -19,6 +19,7 @@ Everything on the eMMC goes: the stock system, its packages, `/root`, `/home` an
 | Wi-Fi network | Kept if `/etc/wpa_supplicant.conf` has a plain name and passphrase |
 | Tailscale | The node keeps its identity. If it is connected, NanoKVM OS installs Tailscale on the first boot. |
 | Web login | Starts as `admin` / `admin` and asks for a new password, which also becomes root's |
+| WireGuard | Not carried over. If you reach the device only through that tunnel, you lose it: import the configuration again from the local network. |
 | Web interface settings, USB settings, custom EDIDs, scripts, `sshd_config` | Not carried over |
 
 If the device already has the slot B installation, all of its settings are carried over instead, with its host name, web login and SSH keys. Root's password still comes from the stock system. [Return to slot A](slot-b.md#return-to-slot-a) first.

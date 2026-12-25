@@ -1447,7 +1447,6 @@
       "general": "General",
       "logs": {
         "title": "Logs",
-        "description": "Up to 1 MiB per source. Archives from the last two device boots are saved once a minute and on normal server shutdown.",
         "source": "Log source",
         "sources": {
           "system": "System and services",
@@ -1456,9 +1455,7 @@
         },
         "boot": "Device boot",
         "boots": {
-          "current": "Current boot",
-          "previous": "Previous boot",
-          "older": "Two boots ago"
+          "current": "Current boot"
         },
         "search": "Search this log",
         "onlyMatches": "Only matching lines",
@@ -1469,12 +1466,28 @@
         "loading": "Loading logs…",
         "empty": "No log entries to display.",
         "unavailable": "This log source is unavailable for the selected boot.",
-        "archiveUnavailable": "Persistent log archives are unavailable. Current logs can still be viewed.",
-        "noHistory": "Earlier boots will become available after the next device reboot.",
         "loadError": "Could not read logs.",
         "collected": "Read at {{time}} · {{count}} lines",
         "truncated": "Earlier or oversized entries were omitted.",
-        "privacy": "Entries with recognized credentials are hidden. Logs may still contain device and network details."
+        "privacy": "Entries with recognized credentials are hidden. Logs may still contain device and network details.",
+        "about": "The logs of this boot are kept in memory, at most 2 MiB in all. A restart of the device clears them.",
+        "notSaved": "The logs could not be saved to storage. Current logs can still be viewed.",
+        "savedBoots": {
+          "previous": "Last saved boot",
+          "older": "Saved boot before it"
+        },
+        "saving": {
+          "title": "Save logs to storage",
+          "hint": "Off by default to spare the storage. When on, the logs of the last three boots are kept, and they are also saved at a normal shutdown.",
+          "when": "When to save",
+          "whenHint": "Only new lines are written, and earlier if they would no longer fit in memory. A power cut loses the lines that were not saved yet.",
+          "by": {
+            "minutes": "At an interval",
+            "size": "By amount of new lines"
+          },
+          "minutes": "min",
+          "error": "Could not read or change this setting."
+        }
       },
       "diagnostics": {
         "overview": "Status",

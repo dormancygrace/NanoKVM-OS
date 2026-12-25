@@ -1058,7 +1058,6 @@
       "general": "常规",
       "logs": {
         "title": "日志",
-        "description": "每个来源最多 1 MiB。最近两次设备启动的日志归档每分钟保存一次，并在服务正常关闭时保存。",
         "source": "日志来源",
         "sources": {
           "system": "系统和服务",
@@ -1067,9 +1066,7 @@
         },
         "boot": "设备启动",
         "boots": {
-          "current": "本次启动",
-          "previous": "上次启动",
-          "older": "上上次启动"
+          "current": "本次启动"
         },
         "search": "搜索此日志",
         "onlyMatches": "仅显示匹配的行",
@@ -1080,8 +1077,6 @@
         "loading": "正在加载日志…",
         "empty": "没有可显示的日志条目。",
         "unavailable": "所选启动没有此日志来源。",
-        "archiveUnavailable": "持久化日志归档不可用。仍可查看当前日志。",
-        "noHistory": "设备下次重启后即可查看更早的启动日志。",
         "loadError": "无法读取日志。",
         "collected": "读取于 {{time}} · {{count}} 行",
         "truncated": "较早或过大的条目已被省略。",

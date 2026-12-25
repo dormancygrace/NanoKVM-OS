@@ -20,7 +20,8 @@ struct Sanitized {
 	bool truncated = false;
 };
 
-// truncated: data starts within an entry (its first line is dropped).
-Sanitized sanitize_tail(std::string_view data, bool truncated);
+// truncated: data starts within an entry (its first line is dropped). in_pem, for a log given in pieces: whether a PEM
+// block is open, before and after.
+Sanitized sanitize_tail(std::string_view data, bool truncated, bool *in_pem = nullptr);
 
 } // namespace nkos::system::logs

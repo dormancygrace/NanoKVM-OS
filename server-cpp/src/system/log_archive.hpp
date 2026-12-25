@@ -1,0 +1,49 @@
+#pragma once
+
+// The logs saved on the card, of three boots: <dir>/{current,previous,older}/{boot.json,system.log,kernel.log,
+// application.log} (docs/LOGS.md). Only a save writes there, and the move of the slots at the first start of a boot.
+
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace nkos::system::logs {
+
+struct SavedBoot {
+	std::string slot;
+	std::int64_t started_at = 0, saved_at = 0;  // ms
+};
+struct SavedLog {
+	std::string content;
+	bool truncated = false;
+	std::int64_t saved_at = 0;
+};
+
+// Not for several threads at once.
+class Archive {
+public:
+	static constexpr std::size_t file_limit = 2 * 1024 * 1024, kept = file_limit / 2;
+
+	Archive(std::string dir, std::string boot) : dir(std::move(dir)), boot(std::move(boot)) {}
+
+	// Moves what an earlier boot saved on by one slot; nothing when it is done or there is nothing.
+	bool rotate();
+	// Before a save: this boot's slot. created: it was not there.
+	bool prepare(std::int64_t started_at, bool &created);
+	// Appends lines to current/<source>.log, or makes the file anew. At the limit the newest half stays.
+	bool write(const std::string &source, std::string_view lines, bool anew);
+	bool has(const std::string &source) const;
+
+	std::vector<SavedBoot> boots() const;
+	std::optional<SavedLog> read(const std::string &slot, const std::string &source) const;
+
+private:
+	std::optional<std::string> boot_of(const std::string &slot, std::int64_t &started_at) const;
+
+	const std::string dir, boot;
+};
+
+} // namespace nkos::system::logs

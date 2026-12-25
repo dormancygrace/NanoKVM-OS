@@ -15,6 +15,8 @@ import {
 import { formatDeviceTime } from '@/lib/date-time.ts';
 import { timePreferencesAtom } from '@/hooks/useDeviceTime.ts';
 
+import { LogSavingSettings } from './log-saving.tsx';
+
 const refreshInterval = 5000;
 
 export const Logs = () => {
@@ -174,7 +176,7 @@ export const Logs = () => {
 
   return (
     <div className="min-w-0 space-y-4">
-      <p className="text-fg-muted mb-0 text-sm">{t(`${key}.description`)}</p>
+      <p className="text-fg-muted mb-0 text-sm">{t(`${key}.about`)}</p>
       <div className="flex flex-wrap items-center gap-3">
         <Select
           className="min-w-0 flex-1"
@@ -196,7 +198,7 @@ export const Logs = () => {
           options={boots.map((item) => ({
             value: item.id,
             label:
-              t(`${key}.boots.${item.id}`) +
+              t(item.id === 'current' ? `${key}.boots.current` : `${key}.savedBoots.${item.id}`) +
               (item.id !== 'current' && item.startedAt
                 ? ' · ' + formatDeviceTime(item.startedAt, timePreferences, i18n.language, true)
                 : '')
@@ -274,12 +276,7 @@ export const Logs = () => {
           {t(`${key}.follow`)}
         </label>
       </div>
-      {archiveAvailable === false && (
-        <Alert type="warning" showIcon title={t(`${key}.archiveUnavailable`)} />
-      )}
-      {archiveAvailable && boots.length === 1 && (
-        <p className="text-fg-muted mb-0 text-xs">{t(`${key}.noHistory`)}</p>
-      )}
+      {archiveAvailable === false && <Alert type="warning" showIcon title={t(`${key}.notSaved`)} />}
       {error && <Alert type="error" showIcon title={t(`${key}.loadError`)} />}
       {snapshot?.state === 'unavailable' && (
         <Alert type="info" showIcon title={t(`${key}.unavailable`)} />
@@ -325,6 +322,7 @@ export const Logs = () => {
         </div>
       )}
       <p className="text-fg-muted mb-0 text-xs">{t(`${key}.privacy`)}</p>
+      <LogSavingSettings onChange={(status) => setArchiveAvailable(!status.failed)} />
     </div>
   );
 };

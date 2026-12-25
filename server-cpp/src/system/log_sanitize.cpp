@@ -276,7 +276,7 @@ bool encoded_key_line(std::string_view line)
 
 } // namespace
 
-Sanitized sanitize_tail(std::string_view data, bool truncated)
+Sanitized sanitize_tail(std::string_view data, bool truncated, bool *pem)
 {
 	if (truncated) {
 		auto nl = data.find('\n');
@@ -297,7 +297,7 @@ Sanitized sanitize_tail(std::string_view data, bool truncated)
 		if (nl == std::string::npos) break;
 		start = nl + 1;
 	}
-	bool in_pem = false;
+	bool in_pem = pem && *pem;
 	for (auto &line : lines) {
 		std::string_view marker = line.find("-----") != std::string::npos ? pem_marker(line) : std::string_view{};
 		bool hidden = in_pem || !marker.empty() || sensitive_line(line) || encoded_key_line(line);
@@ -308,6 +308,7 @@ Sanitized sanitize_tail(std::string_view data, bool truncated)
 		if (hidden) line = redacted_line;
 		else if (too_long) line = long_line;
 	}
+	if (pem) *pem = in_pem;
 	if (lines.size() > max_lines) {
 		lines.erase(lines.begin(), lines.end() - static_cast<long>(max_lines));
 		truncated = true;

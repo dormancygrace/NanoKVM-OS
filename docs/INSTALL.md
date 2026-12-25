@@ -71,7 +71,7 @@ no periodic `fstrim` job. The 4 MiB alignment is a general choice, not matched t
 any card controller's erase-block geometry.
 
 Background F2FS garbage collection is disabled to reduce idle writes; foreground collection still runs when space is needed. APK
-indexes and temporary files stay in RAM. These settings do not remove the
+indexes, temporary files and [logs](LOGS.md) stay in RAM; saving the logs is a setting, off by default. These settings do not remove the
 need for clean shutdowns or free space for updates.
 
 After a power loss, partitions 1 and 3 are checked (`fsck.fat`,

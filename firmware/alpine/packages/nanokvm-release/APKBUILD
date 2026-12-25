@@ -7,14 +7,8 @@ arch="riscv64"
 license="GPL-3.0-only"
 # The packages of every chip, then those of this one.
 depends="alpine-base>=3.25 busybox-extras tzdata busybox-openrc !openvpn3 !openssl4-libs avahi avahi-openrc bash chrony chrony-openrc curl dbus dbus-openrc dnsmasq ethtool iproute2-tc nftables openresolv util-linux wireguard-tools ca-certificates coreutils eudev f2fs-tools hostapd i2c-tools iproute2 iw kmod openssh util-linux-misc wpa_supplicant nanokvm-keys>=${V_nanokvm_keys:-$pkgver}-r0 nanokvm-base>=${V_nanokvm_base:-$pkgver}-r0 nanokvm-kernel=${F_nanokvm_kernel:?} nanokvm-firmware>=${V_nanokvm_firmware:-$pkgver}-r0 nanokvm>=${V_nanokvm:-$pkgver}-r0 nanokvm-web>=${V_nanokvm_web:-$pkgver}-r0 nanokvm-zlib>=${V_nanokvm_zlib:-$pkgver}-r0 nanokvm-openssl3=${F_nanokvm_openssl3:?} nanokvm-rustdesk nanokvm-host-sensors"
-case "$CARCH" in
-aarch64) # AX630C
-	depends="$depends exfatprogs nanokvm-npu>=${V_nanokvm_npu:-$pkgver}-r0" ;;
-*)
-	# Historic C906 packages provide this artificial revision at priority 100.
-	# Migrate explicit i2c-tools world entries to the Alpine package on upgrade.
-	depends="$depends !nanokvm-exfatprogs !nanokvm-openssl !nanokvm-i2c-tools !i2c-tools=4.4-r100 nanokvm-exfatprogs1=${F_nanokvm_exfatprogs1:?} nanokvm-kmod=${F_nanokvm_kmod:?} nanokvm-bootloader>=${V_nanokvm_bootloader:-$pkgver}-r0 nanokvm-musl>=${F_nanokvm_musl:?} nanokvm-tpu>=${V_nanokvm_tpu:-$pkgver}-r0 nanokvm-model-screen" ;;
-esac
+# With the variables above (soc/*/chip.toml, release_depends).
+eval "depends=\"\$depends ${CHIP_RELEASE_DEPENDS:?}\""
 # RustDesk, the sensors and the screen model are built and published on their
 # own (scripts/addon_packages.py BASE) and come from the add-on repository, by
 # name only: each keeps its own version and release, and a new one reaches

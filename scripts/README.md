@@ -51,5 +51,5 @@ come from `firmware/alpine/release.env`, not a separate Makefile variable.
 GitHub release; its default is a compatibility check and `--yes` starts a
 detached installation. `soc/sg2002/scripts/build-stock-installer.py` assembles the matching Sipeed
 offline package from completed platform outputs. See
-[stock installation](../docs/STOCK-INSTALL.md) for requirements, state
+[stock installation](../docs/STOCK-INSTALL-DETAILS.md) for requirements, state
 transitions, recovery and the build.

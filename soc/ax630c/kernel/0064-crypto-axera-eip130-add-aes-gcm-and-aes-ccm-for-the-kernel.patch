@@ -4,18 +4,18 @@ Subject: [PATCH] crypto: axera: eip130: add AES-GCM and AES-CCM for the
 
 gcm(aes) and ccm(aes) for long messages, those of SMB3 encryption: the engine
 works on a piece at a time, between the requests of the programs. Shorter
-messages stay with the generic implementations, which also take over from an
-engine without an answer.
+messages stay with the generic implementations. The CPU does what an engine
+without an answer leaves undone.
 
 Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
 ---
  drivers/crypto/axera/Kconfig             |   1 +
  drivers/crypto/axera/Makefile            |   2 +-
- drivers/crypto/axera/axera-eip130-aead.c | 363 +++++++++++++++++++++++++++++++
- drivers/crypto/axera/axera-eip130-user.c | 131 ++++++++---
+ drivers/crypto/axera/axera-eip130-aead.c | 371 +++++++++++++++++++++++++++++++
+ drivers/crypto/axera/axera-eip130-user.c | 138 +++++++++---
  drivers/crypto/axera/axera-eip130.c      |   2 +
  drivers/crypto/axera/axera-eip130.h      |  23 ++
- 6 files changed, 495 insertions(+), 27 deletions(-)
+ 6 files changed, 507 insertions(+), 30 deletions(-)
 
 diff --git a/drivers/crypto/axera/Kconfig b/drivers/crypto/axera/Kconfig
 index 15a28a4..c02e13f 100644
@@ -39,10 +39,10 @@ index 3c89dae..e332726 100644
 +obj-$(CONFIG_CRYPTO_DEV_AXERA_EIP130) += axera-eip130.o axera-eip130-user.o axera-eip130-aead.o
 diff --git a/drivers/crypto/axera/axera-eip130-aead.c b/drivers/crypto/axera/axera-eip130-aead.c
 new file mode 100644
-index 0000000..d2bc969
+index 0000000..0dd7199
 --- /dev/null
 +++ b/drivers/crypto/axera/axera-eip130-aead.c
-@@ -0,0 +1,363 @@
+@@ -0,0 +1,371 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
 + * gcm(aes) and ccm(aes) on the AX630C's EIP-130, for the kernel's users with
@@ -53,7 +53,7 @@ index 0000000..d2bc969
 + * associated data, a last partial block and the tag. A message shorter than
 + * aead_min, or one that finds the engine out of use, is left to the generic
 + * implementation, so a caller that must not sleep gets its short packets done
-+ * as before.
++ * as before. AES-GCM is opened in two passes and so from twice aead_min.
 + */
 +#include <crypto/aes.h>
 +#include <crypto/engine.h>
@@ -68,9 +68,9 @@ index 0000000..d2bc969
 +
 +#define ASSOC_MAX	64	/* associated data the CPU hashes; SMB3 has 32 bytes */
 +
-+static unsigned int aead_min = 4096;
++static unsigned int aead_min = 2048;
 +module_param(aead_min, uint, 0644);
-+MODULE_PARM_DESC(aead_min, "kernel AES-GCM and AES-CCM messages from this many bytes go to the engine");
++MODULE_PARM_DESC(aead_min, "messages from this many bytes go to the engine, AES-GCM to open from twice as many");
 +static unsigned int aead_piece = 16384;
 +module_param(aead_piece, uint, 0644);
 +MODULE_PARM_DESC(aead_piece, "bytes of a message that the engine works on at a time, up to 65536");
@@ -195,13 +195,15 @@ index 0000000..d2bc969
 +	return 0;
 +}
 +
-+static void ax_last_block(struct ax_message *m, struct scatter_walk *src,
-+			  struct scatter_walk *dst, unsigned int length)
++/* The next block, or the last part of one, on the CPU. */
++static void ax_cpu_block(struct ax_message *m, struct scatter_walk *src,
++			 struct scatter_walk *dst, unsigned int length)
 +{
 +	u8 in[AES_BLOCK_SIZE], out[AES_BLOCK_SIZE];
 +
 +	memcpy_from_scatterwalk(in, src, length);
 +	aes_encrypt(&m->ctx->aes, out, m->counter);
++	crypto_inc(m->counter, AES_BLOCK_SIZE);
 +	crypto_xor(out, in, length);
 +	memcpy_to_scatterwalk(dst, out, length);
 +	/* CCM authenticates the text, GCM the ciphertext. */
@@ -224,8 +226,11 @@ index 0000000..d2bc969
 +	memzero_explicit(block, sizeof(block));
 +}
 +
-+/* done says whether any of the output has been written. */
-+static int ax_aead_message(struct aead_request *req, bool encrypt, bool *done)
++/*
++ * A piece that the engine did not do has left no trace, so the CPU does it: the
++ * pieces before it may have replaced their input already.
++ */
++static int ax_aead_message(struct aead_request *req, bool encrypt)
 +{
 +	struct crypto_aead *tfm = crypto_aead_reqtfm(req);
 +	unsigned int tag_size = crypto_aead_authsize(tfm), offset, n;
@@ -252,12 +257,16 @@ index 0000000..d2bc969
 +		else
 +			err = ax_user_gcm(m.ctx->dev, &m.ctx->gcm, encrypt, m.mac,
 +					  m.counter, &src, &dst, n);
-+		if (err)
-+			goto out;
-+		*done = true;
++		if (err) {
++			scatterwalk_start_at_pos(&src, req->src, req->assoclen + offset);
++			scatterwalk_start_at_pos(&dst, req->dst, req->assoclen + offset);
++			for (; n; n -= AES_BLOCK_SIZE, offset += AES_BLOCK_SIZE)
++				ax_cpu_block(&m, &src, &dst, AES_BLOCK_SIZE);
++			err = 0;
++		}
 +	}
 +	if (offset < m.length)
-+		ax_last_block(&m, &src, &dst, m.length - offset);
++		ax_cpu_block(&m, &src, &dst, m.length - offset);
 +	ax_make_tag(&m, req->assoclen);
 +	offset = req->assoclen + m.length;
 +	if (encrypt) {
@@ -276,12 +285,8 @@ index 0000000..d2bc969
 +{
 +	struct aead_request *req = container_of(areq, struct aead_request, base);
 +	struct ax_aead_req *rctx = aead_request_ctx(req);
-+	bool encrypt = rctx->encrypt, done = false;
-+	int err = ax_aead_message(req, encrypt, &done);
++	int err = ax_aead_message(req, rctx->encrypt);
 +
-+	/* The engine was lost to somebody, perhaps before this request. */
-+	if (err == -EIO && !done)
-+		err = ax_aead_software(req, encrypt);
 +	local_bh_disable();
 +	crypto_finalize_aead_request(engine, req, err);
 +	local_bh_enable();
@@ -293,10 +298,13 @@ index 0000000..d2bc969
 +	struct crypto_aead *tfm = crypto_aead_reqtfm(req);
 +	struct ax_aead_ctx *ctx = crypto_aead_ctx(tfm);
 +	struct ax_aead_req *rctx = aead_request_ctx(req);
++	unsigned int min = clamp(READ_ONCE(aead_min), 64U, 65536U);
 +
 +	if (!ctx->keyed)
 +		return -ENOKEY;
-+	if (req->cryptlen < max(READ_ONCE(aead_min), 64U) || req->assoclen > ASSOC_MAX ||
++	if (!ctx->ccm && !encrypt)
++		min *= 2;
++	if (req->cryptlen < min || req->assoclen > ASSOC_MAX ||
 +	    READ_ONCE(ctx->dev->poisoned))
 +		return ax_aead_software(req, encrypt);
 +	rctx->encrypt = encrypt;
@@ -407,10 +415,10 @@ index 0000000..d2bc969
 +	return err;
 +}
 diff --git a/drivers/crypto/axera/axera-eip130-user.c b/drivers/crypto/axera/axera-eip130-user.c
-index 165f0ac..3754ddd 100644
+index 8aaf96f..c600c7d 100644
 --- a/drivers/crypto/axera/axera-eip130-user.c
 +++ b/drivers/crypto/axera/axera-eip130-user.c
-@@ -10,16 +10,17 @@
+@@ -10,17 +10,18 @@
   * is waited for in a loop instead (spin_ns).
   *
   * The engine only ever works on this driver's buffers, one for its input, one
@@ -422,16 +430,18 @@ index 165f0ac..3754ddd 100644
   * Ownership: between requests the CPU owns the input and the output. A request
   * hands the ranges it uses to the device before the token that uses them and
   * takes them back in ax_to_cpu() once the engine has answered, also when it
-  * rejected a token. When the answer never came, they stay with the device
-- * until its reset. The third buffer is always the device's.
-+ * until its reset. The third buffer is the device's, but for ax_ccm_piece().
+  * rejected a token. When the answer never came (lost), the request fails and
+- * they stay with the device until its reset. The third buffer is always the
+- * device's.
++ * they stay with the device until its reset. The third buffer is the device's,
++ * but for ax_ccm_piece().
   */
  #include <crypto/aes.h>
 +#include <crypto/scatterwalk.h>
  #include <crypto/utils.h>
  #include <linux/dma-mapping.h>
  #include <linux/interrupt.h>
-@@ -65,15 +66,6 @@ struct ax_token {
+@@ -66,15 +67,6 @@ struct ax_token {
  	unsigned int results;	/* result words to read */
  };
  
@@ -447,9 +457,9 @@ index 165f0ac..3754ddd 100644
  struct ax_user {
  	struct ax_dev *ce;
  	struct miscdevice misc;
-@@ -85,9 +77,9 @@ struct ax_user {
- 	bool ordered;		/* each token needs the one before it */
+@@ -87,9 +79,9 @@ struct ax_user {
  	int error;
+ 	bool lost;		/* a token has no answer: the engine may use the buffers */
  	u8 *in, *out;		/* DMA_TO_DEVICE, DMA_BIDIRECTIONAL */
 -	u8 *discard;		/* DMA_FROM_DEVICE, never read */
 +	u8 *discard;		/* DMA_FROM_DEVICE, read for a CBC-MAC alone */
@@ -459,7 +469,19 @@ index 165f0ac..3754ddd 100644
  	unsigned int recent;
  	u64 stat_submitted[HWCRYPTO_ALG_COUNT], stat_completed[HWCRYPTO_ALG_COUNT];
  	union {
-@@ -542,12 +534,40 @@ static void ax_gf_store(const u64 x[2], u8 *p)
+@@ -212,8 +204,9 @@ static int ax_finish(struct ax_user *u, u64 ns)
+ 		}
+ 	} else {
+ 		writel(AX_USER_IRQS, ce->regs + AIC_ENABLE_SET);
+-		finished = wait_for_completion_timeout(&u->done,
+-						       msecs_to_jiffies(TIMEOUT_MS));
++		/* As for a disk: the CPU's clock must not fall while its work is here. */
++		finished = wait_for_completion_io_timeout(&u->done,
++							  msecs_to_jiffies(TIMEOUT_MS));
+ 		if (!finished) {
+ 			writel(AX_USER_IRQS, ce->regs + AIC_ENABLE_CLR);
+ 			synchronize_irq(ce->irq);
+@@ -551,12 +544,40 @@ static void ax_gf_store(const u64 x[2], u8 *p)
  	put_unaligned_be64(x[1], p + 8);
  }
  
@@ -501,7 +523,7 @@ index 165f0ac..3754ddd 100644
  
  	for (i = 0; i < 2; i++) {
  		k = &u->keys[u->recent ^ i];
-@@ -560,17 +580,7 @@ static struct ax_gcm_key *ax_gcm_key(struct ax_user *u, const u8 *key, u32 key_l
+@@ -569,17 +590,7 @@ static struct ax_gcm_key *ax_gcm_key(struct ax_user *u, const u8 *key, u32 key_l
  	}
  	u->recent ^= 1;
  	k = &u->keys[u->recent];
@@ -520,7 +542,7 @@ index 165f0ac..3754ddd 100644
  }
  
  static void ax_gcm_tag(const struct ax_token *t, u8 *tag)
-@@ -694,6 +704,75 @@ clear:
+@@ -703,6 +714,75 @@ clear:
  	return err;
  }
  
@@ -597,10 +619,10 @@ index 165f0ac..3754ddd 100644
  
  static long ax_ioctl_gcm_batch(struct ax_user *u, void __user *arg)
 diff --git a/drivers/crypto/axera/axera-eip130.c b/drivers/crypto/axera/axera-eip130.c
-index fa2f666..a4b8168 100644
+index 4b6e254..1951857 100644
 --- a/drivers/crypto/axera/axera-eip130.c
 +++ b/drivers/crypto/axera/axera-eip130.c
-@@ -730,6 +730,8 @@ static int ax_probe(struct platform_device *pdev)
+@@ -736,6 +736,8 @@ static int ax_probe(struct platform_device *pdev)
  	err = ax_user_init(ce);
  	if (err)
  		dev_warn(dev, "no device for programs (%d)\n", err);
@@ -610,7 +632,7 @@ index fa2f666..a4b8168 100644
  		 ce->rng_registered ? ", TRNG" : "", err ? "" : ", programs");
  	return 0;
 diff --git a/drivers/crypto/axera/axera-eip130.h b/drivers/crypto/axera/axera-eip130.h
-index 7df7411..51a612a 100644
+index 16fddb0..2e17148 100644
 --- a/drivers/crypto/axera/axera-eip130.h
 +++ b/drivers/crypto/axera/axera-eip130.h
 @@ -2,6 +2,7 @@
@@ -629,7 +651,7 @@ index 7df7411..51a612a 100644
  struct ax_user;
  
  struct ax_dev {
-@@ -68,6 +70,27 @@ int ax_user_init(struct ax_dev *ce);
+@@ -69,6 +71,27 @@ int ax_user_init(struct ax_dev *ce);
  void ax_user_lock(struct ax_dev *ce);
  void ax_user_unlock(struct ax_dev *ce);
  void ax_user_reset(struct ax_dev *ce);

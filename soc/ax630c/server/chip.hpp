@@ -72,8 +72,9 @@ inline constexpr Chip chip{
 		.unidentified_board = "pro-desk",
 		.boot_reason = boot_reason,
 	},
-	// A lone audio packet is sooner done on the CPU (docs/ACCELERATORS.md, EIP-130).
-	.crypto = {.srtp_bytes = 640},
+	// A lone audio packet is sooner done on the CPU. The engine does a whole AES-GCM packet; HMAC-SHA1 leaves a hash
+	// to the CPU (docs/ACCELERATORS.md, EIP-130).
+	.crypto = {.srtp_bytes = 960, .srtp_gcm_bytes = 320, .srtp_gcm = true},
 };
 
 } // namespace nkos::soc

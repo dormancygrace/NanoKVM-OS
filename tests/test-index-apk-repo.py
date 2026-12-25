@@ -261,9 +261,10 @@ class ChannelRepositoryTests(unittest.TestCase):
                 catalog.render(site, published)
                 self.assertFalse((site / 'beta').exists())
                 for tag, feed in (('v6.0.0-beta', 'beta'), ('v6.0.0', 'stable'), ('v29.1.3', 'stable')):
-                    add(tag, alpine_branch='3.25', arch='ax630c')
+                    for arch in ('riscv64', 'ax630c'):
+                        add(tag, alpine_branch='3.25', arch=arch)
                     catalog.render(site, published)
-                    repo = site / feed / 'alpine/v3.25/ax630c'
+                    repo = site / feed / 'alpine/v3.25' / arch
                     self.assertEqual(json.loads((repo / 'packages.json').read_text())['release'], tag[1:].replace('-', '_'))
 
 

@@ -70,6 +70,8 @@ inline constexpr Chip chip{
 		.shutdown_action = "::shutdown:/usr/sbin/nkos-shutdown",
 		// Both models run with one device tree.
 		.unidentified_board = "pro-desk",
+		// AES-GCM takes two thirds of the time of AES-CCM here (docs/STORAGE-TRANSFER-SAFETY.md).
+		.smb_ccm = false,
 		.boot_reason = boot_reason,
 	},
 	// A lone audio packet is sooner done on the CPU. The engine does a whole AES-GCM packet; HMAC-SHA1 leaves a hash

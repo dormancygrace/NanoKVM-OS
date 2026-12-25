@@ -102,7 +102,9 @@ struct System {
 
 // The crypto engine behind /dev/nanokvm-hwcrypto.
 struct Crypto {
-	Answer<std::size_t> srtp_bytes = std::size_t(0);  // video and audio packets sent at once go to it from this size in all
+	// Video and audio packets sent at once go to it from this size in all: with AES-CTR and HMAC-SHA1, with AES-GCM.
+	Answer<std::size_t> srtp_bytes = std::size_t(0), srtp_gcm_bytes = std::size_t(0);
+	Answer<bool> srtp_gcm = false;       // browsers are offered AES-GCM first: only where the engine makes it the cheaper
 };
 
 struct Chip {

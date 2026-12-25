@@ -5,17 +5,18 @@
 #if !defined(FIPS_MODULE)
 #define OSSL_HWCRYPTO
 #endif
-/* The least size at which a request ends sooner on the engine than on the CPU
- * (docs/ACCELERATORS.md, EIP-130): 512 bytes of CTR take 10.4 us against 11.4,
- * of CBC 10.5 against 12.9 and of GCM 14.5 against 19.2. */
-#define HWCRYPTO_AES_BLOCK_MIN 512
-#define HWCRYPTO_AES_CTR_MIN 512
-#define HWCRYPTO_AES_CONTINUE_MIN 512
+/* The least size at which an EVP request ends sooner on the engine than on the
+ * CPU (openssl speed on a Desk-B, us, engine against CPU): 1 KiB of CTR 15.5
+ * against 15.6 and 1.5 KiB 19.6 against 23.1; 768 bytes of CBC 13.3 against
+ * 14.1; 640 bytes of GCM 18.2 against about 18 and 768 bytes 19.5 against 21. */
+#define HWCRYPTO_AES_BLOCK_MIN 768
+#define HWCRYPTO_AES_CTR_MIN 1024
+#define HWCRYPTO_AES_CONTINUE_MIN 1024
 #define HWCRYPTO_AES_RUN_MAX 65536
-#define HWCRYPTO_AES_GCM_MIN 512
-/* In blocks of 64 bytes: 1 KiB of SHA-256 takes 9.4 us against 13.1, 4 KiB of
- * SHA-1 23.6 against 27.1. */
+#define HWCRYPTO_AES_GCM_MIN 640
+/* In blocks of 64 bytes: 1 KiB of SHA-256 takes 12.3 us against 15.4. 4 KiB of
+ * SHA-1 take 35.5 against 29.6, 16 KiB 92 against 111. */
 #define HWCRYPTO_SHA256_START_BLOCKS 16
-#define HWCRYPTO_SHA1_START_BLOCKS 64
+#define HWCRYPTO_SHA1_START_BLOCKS 128
 #define HWCRYPTO_SHA_CONTINUE_BLOCKS 16
 #endif

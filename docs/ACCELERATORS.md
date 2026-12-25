@@ -286,6 +286,8 @@ The AX630C's crypto engine: AES (ECB, CBC, CTR, GCM; 128-, 192- and 256-bit keys
 
 So AES pays from 512 bytes, SHA-256 from 1 KiB and SHA-1 from 4 KiB. One WebRTC packet pays from 640 bytes, 16 packets in one call from 160 bytes each and DTLS records at any size: one of 96 bytes takes 8.6 µs against 8.7. The server gives the engine the packets it sends at once when they are 640 bytes or more in all (`crypto.srtp_bytes` in `soc/ax630c/server/chip.hpp`), so a lone audio packet stays on the CPU.
 
+OpenSSL (`soc/ax630c/crypto/hwcrypto_limits.h`) has its own work around each request, so its sizes are larger: AES-GCM from 640 bytes, CBC and ECB from 768, CTR and SHA-256 from 1 KiB, SHA-1 from 8 KiB.
+
 With H.264 encoding of 2560 × 1440 at 60 fps beside it a request takes 3 to 7 % longer, and the video loses no picture.
 
 **Failures.** The output is written only after the engine has finished, so a failed request leaves the caller's data unchanged. An engine that stops answering is taken out of use, reset and given its firmware again, about 26 ms; until then callers work on the CPU. The firmware for that, `/lib/firmware/axera/ax630c-eip130.bin`, is in the image; at boot the engine already has it from the boot chain. The file `/etc/nkos/disable_hardware_aes` takes the device away from the programs, as on the SG2002.

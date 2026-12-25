@@ -329,6 +329,7 @@ struct LinkKind {
 struct Service {
 	std::mutex mu;
 	std::set<std::string> no_chacha;  // profiles whose server refused it, until they are enabled again
+	std::set<std::string> chacha_only;  // profiles whose last OpenVPN was offered nothing else
 	std::string dir = "/etc/nkos/openvpn", run = "/run/nkos-openvpn";
 	std::map<std::string, LinkKind> links;
 	std::map<std::string, std::uint64_t> generation;
@@ -600,7 +601,12 @@ std::string start_attempt(Service &s, const Profile &p, int attempt, std::uint64
 	                              "--script-security", "2", "--up", "/etc/openvpn/up.sh", "--down", "/etc/openvpn/down.sh",
 	                              "--down-pre", "--setenv", "PEER_DNS", "yes", "--auth-nocache"};
 	bool chacha = !normalized.ciphers && !s.no_chacha.count(p.id);
-	if (chacha) args.insert(args.end(), {"--data-ciphers", "CHACHA20-POLY1305"});
+	if (chacha) {
+		args.insert(args.end(), {"--data-ciphers", "CHACHA20-POLY1305"});
+		s.chacha_only.insert(p.id);
+	} else {
+		s.chacha_only.erase(p.id);
+	}
 	if (p.needs_auth) args.insert(args.end(), {"--auth-user-pass", path(s, p.id, ".auth")});
 	if (p.needs_passphrase) args.insert(args.end(), {"--askpass", path(s, p.id, ".pass")});
 	::unlink(runtime(s, p.id, ".log").c_str());
@@ -825,6 +831,8 @@ Reply get_status()
 		std::string error;
 		if (pid_of(s, p.id) > 0) {
 			l = live_status(s, p.id);
+		} else if (enabled && s.chacha_only.count(p.id) && chacha_refused(runtime_log(runtime(s, p.id, ".log")))) {
+			l.state = "connecting";  // the retry with OpenVPN's own ciphers is about to start
 		} else if (enabled) {
 			l.state = "error";
 			error = "OpenVPN stopped; check the profile and credentials";

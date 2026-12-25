@@ -756,11 +756,10 @@ a rollback on failure. The server can run without the USB gadget.
   the interpolation leaves images 26 to 35 dB below a 5 to 8 kHz tone.
   The LT6911D audio path needs a hardware test.
   It loads `hantro-vpu` after VIN to register JENC and VENC.
-- `nanokvm-app` runs the server under `supervise-daemon`, which restarts it
-  when it exits. Before that it writes the video settings that are missing
-  in `/kvmapp/kvm`: MJPEG over its own transport, 60 frames per second,
-  quality 80, 4:2:0, the input's size. Direct and WebRTC are available
-  when VENC registers. The server serves the web UI on ports 80 (a redirect)
+- `nanokvm-app` is the service of the SG2002: its supervisor restarts the
+  server, keeps the last exits for the video recovery page, and the first
+  start writes the same default video settings. Direct and WebRTC are
+  available when VENC registers. The server serves the web UI on ports 80 (a redirect)
   and 443.
 
 Ethernet is the SG2002 system's too: its `nanokvm-network` service (the
@@ -799,7 +798,11 @@ The device's settings outlive an image install: `nkos-state`, first in the
 boot runlevel, keeps them in `/media/stock/nkos/state` (mode 0700) on the
 stock system's partition. The settings directory `/etc/nkos`, `/boot`,
 `/var/lib/nanokvm` and the SSH logins in `/root/.ssh` are bound from there,
-after the files the image has and the state does not are copied in. Before
+after the files the image has and the state does not are copied in. A device
+without settings starts as every other one, with SSH and mDNS off, the first USB
+composition (`firmware/alpine/first-settings`) and the name `kvm-` with four
+digits; where there are settings, the image does not add these files, so SSH
+stays as it is. Before
 `/etc/nkos` is bound, `nkos-update settings-boot` applies a queued restore or
 reset and writes the settings that other programs read elsewhere (host name,
 time zone, SSH host keys, Tailscale, ZeroTier, NetBird, RustDesk) to their

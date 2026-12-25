@@ -68,10 +68,21 @@ if (-not (Test-Path $pawnio)) {
     $null = Get-Report
 }
 
-Invoke-Program $Setup 'uninstall'
-foreach ($task in $tasks) {
-    if (Get-ScheduledTask -TaskName $task -ErrorAction SilentlyContinue) { throw "The task $task stayed" }
+function Assert-Removed {
+    foreach ($task in $tasks) {
+        if (Get-ScheduledTask -TaskName $task -ErrorAction SilentlyContinue) { throw "The task $task stayed" }
+    }
+    Wait-For 'The end of the programs' { -not (Get-Process nanokvm-agent, nanokvm-sensors -ErrorAction SilentlyContinue) }
+    # The installed copy goes a moment after it has removed the agent.
+    Wait-For "The removal from $folder" { -not (Test-Path (Join-Path $folder '*.exe')) }
 }
-Wait-For 'The end of the programs' { -not (Get-Process nanokvm-agent, nanokvm-sensors -ErrorAction SilentlyContinue) }
-if (Test-Path (Join-Path $folder '*.exe')) { throw "A program stayed in $folder" }
+
+# As the button of the NanoKVM's page does it: by the installed copy.
+Invoke-Program (Join-Path $folder 'nanokvm-sensors.exe') 'uninstall'
+Assert-Removed
+Write-Output 'removed by itself'
+
+Invoke-Program $Setup 'install', '--no-driver'
+Invoke-Program $Setup 'uninstall'
+Assert-Removed
 Write-Output 'removed'

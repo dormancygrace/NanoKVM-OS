@@ -40,4 +40,19 @@ std::optional<video::VideoPool> video_pool()
 
 std::string hdmi_receiver() { return identity_value("/var/lib/nanokvm/device/hdmi_version", {"c", "ux", "d", "ue"}); }
 
+// RTC_ST_ON_REASON.
+std::string boot_reason()
+{
+	std::ifstream in("/sys/bus/nvmem/devices/cv1800-rtc-reason/nvmem", std::ios::binary);
+	unsigned char raw[4];
+	if (!in.read(reinterpret_cast<char *>(raw), 4)) return "";
+	std::uint32_t value = raw[0] | raw[1] << 8 | raw[2] << 16 | static_cast<std::uint32_t>(raw[3]) << 24;
+	std::uint32_t inputs = value >> 16;
+	if ((value & 0xf) == 0) return "power";
+	if (inputs & 0x800) return "watchdog";
+	if (inputs & 0x200) return "overheat";
+	if (inputs & 0x500) return "restart";
+	return "";
+}
+
 } // namespace nkos::soc

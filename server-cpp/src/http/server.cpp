@@ -778,6 +778,7 @@ int callback(lws *wsi, enum lws_callback_reasons reason, void *user, void *in, s
 					else if (whole)
 						more = !lws_send_pipe_choked(wsi);
 				} while (more);
+				if (stream->queue_.empty() && !stream->ended_ && stream->on_drained) stream->on_drained();
 				if (!stream->queue_.empty() || stream->ended_) lws_callback_on_writable(wsi);
 				return 0;
 			}

@@ -5,7 +5,10 @@
 # - the settings directory /etc/nkos, /boot, /var/lib/nanokvm and the SSH
 #   logins in /root/.ssh are bound from there; a file the image has and the
 #   state does not is copied in first, so settings an image adds still reach
-#   the device;
+#   the device. The choices of a new installation (/usr/share/nanokvm/
+#   first-settings: SSH and mDNS off, the first USB composition) reach only a
+#   device without settings: where there are some, a missing file is the
+#   user's choice;
 # - nkos-update settings-boot, before /etc/nkos is bound, applies a queued
 #   restore or reset and writes the settings that other programs read at
 #   their own place (docs/SETTINGS-RECOVERY.md); at shutdown settings-sync
@@ -29,6 +32,7 @@ legacy_files="etc/hostname etc/hosts etc/timezone etc/localtime etc/chrony.conf
     etc/ssh/ssh_host_ecdsa_key etc/ssh/ssh_host_ecdsa_key.pub
     etc/ssh/ssh_host_mldsa44_ed25519_key etc/ssh/ssh_host_mldsa44_ed25519_key.pub"
 [ -e /media/stock/nkos/carrier ] && legacy_files="$legacy_files etc/shadow root/.ssh/authorized_keys"
+first_settings=/usr/share/nanokvm/first-settings
 legacy_dirs="kvmapp/kvm var/lib/tailscale var/lib/zerotier-one etc/netbird etc/nanokvm-rustdesk"
 
 depend() {
@@ -37,12 +41,13 @@ depend() {
 }
 
 # Copy what $1 has and $2 does not, keeping what $2 has (busybox cp -n
-# skips a whole directory that exists).
+# skips a whole directory that exists). $3 is a list of files to pass over.
 merge() {
     (cd "$1" && find . -mindepth 1 -type d) | while read -r p; do
         mkdir -p "$2/$p" || return 1
     done &&
     (cd "$1" && find . -mindepth 1 ! -type d) | while read -r p; do
+        [ -z "${3:-}" ] || ! grep -qxF "${p#./}" "$3" || continue
         [ -e "$2/$p" ] || [ -L "$2/$p" ] || cp -Pp "$1/$p" "$2/$p" || return 1
     done
 }
@@ -65,6 +70,7 @@ start() {
     mac=$(cat "$state/boot/eth.mac" 2> /dev/null)
     # The directory's name before /etc/nkos.
     [ -e "$state/etc/nkos" ] || [ ! -d "$state/etc/kvm" ] || mv "$state/etc/kvm" "$state/etc/nkos" || rc=1
+    new_settings || rc=1
     for f in $files $legacy_files; do
         [ -e "$state/files/$f" ] || [ -L "$state/files/$f" ] || continue
         mkdir -p "/${f%/*}" && cp -Pp "$state/files/$f" "/$f.nkos" && mv -f "/$f.nkos" "/$f" || rc=1
@@ -83,7 +89,14 @@ start() {
     else
         rc=1
     fi
-    bind etc/nkos || rc=1
+    bind etc/nkos "$first_settings" || rc=1
+    # A device without a name gets that of the other devices, kvm- and four
+    # digits. Here they come from the Ethernet address, as the USB serial
+    # number does; elsewhere from the chip's number.
+    case $(cat /etc/hostname 2> /dev/null) in
+        '' | localhost | nanokvm)
+            NANOKVM_ID_UID=/sys/class/net/eth0/address /usr/libexec/nanokvm/identity hostname || rc=1 ;;
+    esac
     import /boot/resolv.conf /etc/resolv.conf 644 || rc=1
     # The initramfs gave eth0 the address from before a restore or reset
     # (bringup/init.c), so the device would move to another one at a later
@@ -104,11 +117,24 @@ start() {
     eend $rc "some settings could not be restored"
 }
 
-# Bind $1 from the state, with what only the image has copied in.
+# The settings directory of a device that never had one. It appears complete:
+# after a power loss a part of it would pass for the user's choices. One that
+# was removed is a reset, which settings-boot does.
+new_settings() {
+    local new=$state/etc/nkos.first name
+    [ ! -e "$state/etc/nkos" ] && [ ! -e "$state/etc/nkos.old" ] && [ ! -e "$state/etc/nkos.next" ] &&
+        [ -z "$recovery" ] && [ ! -e /var/lib/nanokvm-recovery/copies ] || return 0
+    rm -rf "$new" && mkdir -p "$new/usb" &&
+        while read -r name; do : > "$new/$name" || return 1; done < "$first_settings" &&
+        sync && mv "$new" "$state/etc/nkos"
+}
+
+# Bind $1 from the state, with what only the image has copied in, except the
+# files that the list $2 names.
 bind() {
     mountpoint -q "/$1" && return 0
     mkdir -p "/$1" "$state/$1" &&
-        merge "/$1" "$state/$1" &&
+        merge "/$1" "$state/$1" "${2:-}" &&
         mount --bind "$state/$1" "/$1"
 }
 

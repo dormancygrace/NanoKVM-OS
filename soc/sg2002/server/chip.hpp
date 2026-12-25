@@ -15,6 +15,7 @@ inline constexpr std::string_view thermal_zones[] = {"nanokvm-cpu", "sg2002-cpu"
 inline constexpr std::string_view hwmon[] = {"nanokvm", "sg2002"};
 inline constexpr std::string_view packages[] = {"nanokvm-kmod", "nanokvm-bootloader", "nanokvm-musl",
                                                 "nanokvm-exfatprogs1", "nanokvm-tpu"};
+inline constexpr std::string_view services[] = {"nanokvm-storage", "nanokvm-modules", "nanokvm-board"};
 
 inline constexpr Chip chip{
 	// The TX FIFO allocation qualifies only six IN endpoints.
@@ -62,7 +63,8 @@ inline constexpr Chip chip{
 		.hwmon = hwmon,
 	},
 	.system = {
-		.service = "nanokvm-app",
+		.services = services,
+		.boot_image = "/boot/boot.sd",
 		.package_directory = "riscv64",
 		.packages = packages,
 		.ssh_state_service = "",

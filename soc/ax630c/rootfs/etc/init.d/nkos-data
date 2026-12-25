@@ -23,6 +23,20 @@ depend() {
     before nanokvm-usb nanokvm-app
 }
 
+# Why the chip came on: U-Boot passes COMM_ABORT_STATUS. The records that ask
+# for it survived in memory, so without a bit it was a restart too.
+boot_reason() {
+    local line value
+    read -r line < /proc/cmdline
+    value=${line#*boot_reason=}
+    value=${value%%[, ]*}
+    case $value in 0x | 0x*[!0-9a-fA-F]* | [!0]* | '') value=0 ;; esac
+    if [ $((value & 0x14)) -ne 0 ]; then echo watchdog # WDT2, WDT0
+    elif [ $((value & 0x02)) -ne 0 ]; then echo overheat
+    else echo restart
+    fi
+}
+
 # Whether the last mount on /data has nosuid, nodev and noexec.
 has_options() {
     awk '$2 == "/data" { o = "," $4 "," }
@@ -107,6 +121,10 @@ partitioned() {
 
 start() {
     local rc
+    # shellcheck source=firmware/alpine/compat/nanokvm-storage-common
+    . /usr/libexec/nanokvm/storage-common
+    collect_crash || ewarn "Could not keep the kernel crash log"
+    apk_indexes_in_ram
     if partitioned; then
         start_partition
         return

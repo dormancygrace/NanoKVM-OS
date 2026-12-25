@@ -12,10 +12,10 @@ Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
  drivers/crypto/axera/Kconfig             |   1 +
  drivers/crypto/axera/Makefile            |   2 +-
  drivers/crypto/axera/axera-eip130-aead.c | 371 +++++++++++++++++++++++++++++++
- drivers/crypto/axera/axera-eip130-user.c | 133 ++++++++---
+ drivers/crypto/axera/axera-eip130-user.c | 138 +++++++++---
  drivers/crypto/axera/axera-eip130.c      |   2 +
  drivers/crypto/axera/axera-eip130.h      |  23 ++
- 6 files changed, 504 insertions(+), 28 deletions(-)
+ 6 files changed, 507 insertions(+), 30 deletions(-)
 
 diff --git a/drivers/crypto/axera/Kconfig b/drivers/crypto/axera/Kconfig
 index 15a28a4..c02e13f 100644
@@ -415,7 +415,7 @@ index 0000000..0dd7199
 +	return err;
 +}
 diff --git a/drivers/crypto/axera/axera-eip130-user.c b/drivers/crypto/axera/axera-eip130-user.c
-index 8aaf96f..3fc4c5d 100644
+index 8aaf96f..c600c7d 100644
 --- a/drivers/crypto/axera/axera-eip130-user.c
 +++ b/drivers/crypto/axera/axera-eip130-user.c
 @@ -10,17 +10,18 @@
@@ -469,7 +469,19 @@ index 8aaf96f..3fc4c5d 100644
  	unsigned int recent;
  	u64 stat_submitted[HWCRYPTO_ALG_COUNT], stat_completed[HWCRYPTO_ALG_COUNT];
  	union {
-@@ -551,12 +543,40 @@ static void ax_gf_store(const u64 x[2], u8 *p)
+@@ -212,8 +204,9 @@ static int ax_finish(struct ax_user *u, u64 ns)
+ 		}
+ 	} else {
+ 		writel(AX_USER_IRQS, ce->regs + AIC_ENABLE_SET);
+-		finished = wait_for_completion_timeout(&u->done,
+-						       msecs_to_jiffies(TIMEOUT_MS));
++		/* As for a disk: the CPU's clock must not fall while its work is here. */
++		finished = wait_for_completion_io_timeout(&u->done,
++							  msecs_to_jiffies(TIMEOUT_MS));
+ 		if (!finished) {
+ 			writel(AX_USER_IRQS, ce->regs + AIC_ENABLE_CLR);
+ 			synchronize_irq(ce->irq);
+@@ -551,12 +544,40 @@ static void ax_gf_store(const u64 x[2], u8 *p)
  	put_unaligned_be64(x[1], p + 8);
  }
  
@@ -511,7 +523,7 @@ index 8aaf96f..3fc4c5d 100644
  
  	for (i = 0; i < 2; i++) {
  		k = &u->keys[u->recent ^ i];
-@@ -569,17 +589,7 @@ static struct ax_gcm_key *ax_gcm_key(struct ax_user *u, const u8 *key, u32 key_l
+@@ -569,17 +590,7 @@ static struct ax_gcm_key *ax_gcm_key(struct ax_user *u, const u8 *key, u32 key_l
  	}
  	u->recent ^= 1;
  	k = &u->keys[u->recent];
@@ -530,7 +542,7 @@ index 8aaf96f..3fc4c5d 100644
  }
  
  static void ax_gcm_tag(const struct ax_token *t, u8 *tag)
-@@ -703,6 +713,75 @@ clear:
+@@ -703,6 +714,75 @@ clear:
  	return err;
  }
  

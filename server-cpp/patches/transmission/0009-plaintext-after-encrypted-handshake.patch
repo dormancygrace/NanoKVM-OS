@@ -1,0 +1,36 @@
+From: Claude <noreply@anthropic.com>
+Subject: [PATCH] handshake: let the peer choose plaintext after an encrypted handshake
+
+TR_ENCRYPTION_PREFERRED offered only RC4 for the data, and took RC4 whenever
+a peer offered it. The handshake is still encrypted, a peer that insists on
+RC4 still gets it.
+
+diff --git a/libtransmission/handshake.cc b/libtransmission/handshake.cc
+index 4fa81d5..df43a3d 100644
+--- a/libtransmission/handshake.cc
++++ b/libtransmission/handshake.cc
+@@ -752,10 +752,10 @@ uint32_t tr_handshake::crypto_provide() const noexcept
+     switch (encryption_mode_)
+     {
+     case TR_ENCRYPTION_REQUIRED:
+-    case TR_ENCRYPTION_PREFERRED:
+         provide |= CryptoProvideRC4;
+         break;
+ 
++    case TR_ENCRYPTION_PREFERRED:
+     case TR_CLEAR_PREFERRED:
+         provide |= CryptoProvideRC4 | CryptoProvidePlaintext;
+         break;
+@@ -775,11 +775,8 @@ uint32_t tr_handshake::crypto_provide() const noexcept
+         choices[n_choices++] = CryptoProvideRC4;
+         break;
+ 
++    // The handshake is encrypted either way; RC4 for all of the data costs more CPU time than the rest of a download.
+     case TR_ENCRYPTION_PREFERRED:
+-        choices[n_choices++] = CryptoProvideRC4;
+-        choices[n_choices++] = CryptoProvidePlaintext;
+-        break;
+-
+     case TR_CLEAR_PREFERRED:
+         choices[n_choices++] = CryptoProvidePlaintext;
+         choices[n_choices++] = CryptoProvideRC4;

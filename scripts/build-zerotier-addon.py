@@ -251,10 +251,10 @@ def main():
             'CFLAGS=' + ' '.join(cflags), 'CXXFLAGS=' + ' '.join(cflags), 'LDFLAGS=' + ' '.join(ldflags),
             'ZT_NONFREE=0', 'ZT_SSO_SUPPORTED=0', 'ZT_OFFICIAL=0']
     with (work / 'build.log').open('w') as log:
-        subprocess.run(make + ['one'], cwd=tree, env=env, check=True, stdout=log, stderr=subprocess.STDOUT)
-        if args.selftest:
-            # The same objects as the agent, linked with selftest.o.
-            subprocess.run(make + ['selftest'], cwd=tree, env=env, check=True, stdout=log, stderr=subprocess.STDOUT)
+        # The self-test: the same objects as the agent, linked with selftest.o.
+        for target in ['one'] + (['selftest'] if args.selftest else []):
+            if subprocess.run(make + [target], cwd=tree, env=env, stdout=log, stderr=subprocess.STDOUT).returncode:
+                raise SystemExit((work / 'build.log').read_text()[-4000:] + f'\nmake {target} failed')
     binary = tree / 'zerotier-one'
     subprocess.run([strip, '--strip-unneeded', str(binary)], check=True)
     if args.pgo == 'use':

@@ -2,7 +2,6 @@
 // carry-less multiplication. The C906 has it in assembly (soc/sg2002/cpu/go-crypto-c906/gen_ghash_table.py).
 // 1392 bytes on a Cortex-A53: 7.9 us; ZeroTier's own bit-sliced multiplication 22.6; NEON polynomial products 9.8.
 #include <array>
-#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -28,7 +27,10 @@ uint64_t bigEndian(const uint8_t* in) noexcept
 {
 	uint64_t value;
 	std::memcpy(&value, in, sizeof(value));
-	return std::endian::native == std::endian::little ? __builtin_bswap64(value) : value;
+#if __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
+	value = __builtin_bswap64(value);
+#endif
+	return value;
 }
 
 }	// anonymous namespace

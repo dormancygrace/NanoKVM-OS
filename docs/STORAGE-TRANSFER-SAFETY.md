@@ -46,9 +46,11 @@ card. The first bytes of the file tell which of the three formats it is.
 
 - The 128 MiB reserve and the available space bound the unpacked size, whatever
   the file announces. The format check above runs on the unpacked image.
-- The decoder may take half of the memory available when it starts. An .xz or
-  .zst that asks for a larger window is refused before the memory is allocated,
-  with the size it needs. `xz -6` needs 9 MiB and `zstd -19` 8 MiB.
+- The decoder may take half of the memory available when it starts, or up to
+  66 MiB as long as 48 MiB remain available. The second rule admits what
+  `xz -9` makes: it needs 65 MiB, as do the official Raspberry Pi OS images. An
+  .xz or .zst that asks for a larger window is refused before the memory is
+  allocated. `xz -6` needs 9 MiB and `zstd -19` 8 MiB.
 - A SHA-256 is that of the packed file, as projects publish it.
 - A file that ends early or is damaged is refused. Data after the last gzip
   member is ignored, as gzip does (OpenWrt appends a signature there).

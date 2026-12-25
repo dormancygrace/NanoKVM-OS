@@ -107,6 +107,7 @@ gzip -c "$f/image" > "$f/image.gz"
 xz -T1 -c "$f/image" > "$f/image.xz"
 zstd -q -19 -c "$f/image" > "$f/image.zst"
 xz -T1 --lzma2=dict=256MiB -c "$f/image" > "$f/wide.xz"
+xz -T1 --lzma2=dict=64MiB -c "$f/image" > "$f/usual.xz"
 zstd -q --ultra -22 --long=28 -c < "$f/image" > "$f/wide.zst"
 
 # The agent's stand-in for agent_lifecycle_test.

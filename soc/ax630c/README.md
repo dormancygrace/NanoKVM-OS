@@ -473,8 +473,13 @@ The cores have no PMULL, and OpenSSL has a NEON version of GHASH, the
 authentication of AES-GCM, only for 32-bit Arm. `openssl-ghash-neon.patch`
 adds BoringSSL's for AArch64: 1216 bytes take 10.8 instead of 16.5 us, and
 the time no longer depends on the data, as that of the C table does.
+X25519 is C in OpenSSL for AArch64. `openssl-x25519-neon.patch` takes the
+functions of [s2n-bignum](https://github.com/awslabs/s2n-bignum), which are
+formally verified and take the same time for every key: a shared secret takes
+136 instead of 408 us, a public key 90 instead of 232 us.
+
 `test-openssl.c` checks the built library against published vectors under
-QEMU, with the C, NEON and PMULL implementations.
+QEMU, AES-GCM with the C, NEON and PMULL implementations.
 
 I build the pinned zlib-ng in compatibility mode for the server and the
 IPP helpers. Both cores support the NEON and CRC32 paths. The build omits

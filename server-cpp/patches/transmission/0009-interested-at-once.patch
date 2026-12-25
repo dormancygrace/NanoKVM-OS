@@ -6,10 +6,18 @@ one, up to ten seconds later, and sent nothing until then: every download began
 with ten idle seconds.
 
 diff --git a/libtransmission/peer-mgr.cc b/libtransmission/peer-mgr.cc
-index 2dd36d5..0e63b2c 100644
 --- a/libtransmission/peer-mgr.cc
 +++ b/libtransmission/peer-mgr.cc
-@@ -608,6 +608,7 @@ public:
+@@ -603,11 +603,16 @@ public:
+         case tr_peer_event::Type::ClientGotHave:
+             s->got_have.emit(s->tor, event.pieceIndex);
+             s->mark_all_upload_only_flag_dirty();
++            if (s->tor->piece_is_wanted(event.pieceIndex) && !s->tor->has_piece(event.pieceIndex))
++            {
++                s->update_interest_soon(msgs);
++            }
+             break;
+ 
          case tr_peer_event::Type::ClientGotHaveAll:
              s->got_have_all.emit(s->tor);
              s->mark_all_upload_only_flag_dirty();
@@ -17,7 +25,7 @@ index 2dd36d5..0e63b2c 100644
              break;
  
          case tr_peer_event::Type::ClientGotHaveNone:
-@@ -617,6 +618,7 @@ public:
+@@ -617,6 +622,7 @@ public:
          case tr_peer_event::Type::ClientGotBitfield:
              s->got_bitfield.emit(s->tor, msgs->has());
              s->mark_all_upload_only_flag_dirty();
@@ -25,7 +33,7 @@ index 2dd36d5..0e63b2c 100644
              break;
  
          case tr_peer_event::Type::ClientGotChoke:
-@@ -859,6 +861,7 @@ private:
+@@ -859,6 +865,7 @@ private:
  
      void on_torrent_started();
      void on_torrent_stopped();
@@ -33,7 +41,7 @@ index 2dd36d5..0e63b2c 100644
  
      // ---
  
-@@ -1702,6 +1705,15 @@ void tr_swarm::on_torrent_started()
+@@ -1702,6 +1709,15 @@ void tr_swarm::on_torrent_started()
      wishlist = std::make_unique<Wishlist>(wishlist_mediator);
  }
  

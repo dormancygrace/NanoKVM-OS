@@ -4,10 +4,48 @@ set -eu
 PATH=/usr/sbin:/usr/bin:/sbin:/bin
 export PATH
 fail() { echo "NanoKVM OS installation: $*" >&2; exit 1; }
-usage() { echo "Usage: sh install.sh BUNDLE --check|--yes"; exit 2; }
-[ "$#" = 2 ] || usage
+usage() {
+    echo "Usage: sh install.sh BUNDLE --check|--yes [--root-mib=N|max] [--data=erase|keep] [--data-mib=N|max] [--carry=network,ssh,usb,tailscale]"
+    exit 2
+}
+[ "$#" -ge 2 ] || usage
 bundle=$(cd "$1" && pwd) || fail "bundle directory is missing"
 case "$2" in --check|--yes) mode=$2 ;; *) usage ;; esac
+shift 2
+# Without options: the standard migration. install-stock.py --manual asks for them.
+data=erase
+root_mib=
+data_mib=
+carry=network,ssh,usb,tailscale
+for option in "$@"; do
+    case "$option" in
+        --data=erase|--data=keep) data=${option#*=} ;;
+        --root-mib=*) root_mib=${option#*=} ;;
+        --data-mib=*) data_mib=${option#*=} ;;
+        --carry=*) carry=${option#*=} ;;
+        *) usage ;;
+    esac
+done
+# With partition 3 in place nothing else can use the rest of the old root.
+[ -n "$root_mib" ] || case "$data" in keep) root_mib=max ;; *) root_mib=768 ;; esac
+sectors() {
+    case "$1" in
+        max) echo max ;;
+        ''|*[!0-9]*|0*|????????*) return 1 ;;
+        *) echo $(($1 * 2048)) ;;
+    esac
+}
+root_sectors=$(sectors "$root_mib") || fail "invalid root size: $root_mib"
+if [ "$data" = keep ]; then
+    [ -z "$data_mib" ] || fail "--data=keep leaves partition 3 as it is; a size needs --data=erase"
+    data_sectors=keep
+else
+    data_sectors=$(sectors "${data_mib:-max}") || fail "invalid data size: $data_mib"
+fi
+for group in $(echo "$carry" | tr , ' '); do
+    case "$group" in network|ssh|usb|tailscale) ;; *) fail "unknown settings group: $group" ;; esac
+done
+carries() { case ",$carry," in *",$1,"*) return 0 ;; esac; return 1; }
 [ "$(id -u)" = 0 ] || fail "run as root"
 [ "$(uname -m)" = riscv64 ] || fail "only SG2002 NanoKVM Cube/Lite/PCIe is supported"
 [ ! -e /etc/alpine-release ] || fail "NanoKVM OS is already installed; use package updates"
@@ -74,16 +112,20 @@ done
 # Do not override an unexplained read-only mount (for example, a filesystem error).
 [ "$data_readonly" = 0 ] || [ -n "$data_luns" ] ||
     fail "/data is read-only without a USB data disk; check its filesystem first"
-plan=$("$bundle/stock-layout" plan /dev/mmcblk0) || fail "unsupported SD layout"
-# Only the compiled helper emits these nine decimal integers, never shell code.
-# shellcheck disable=SC2086 # split into its nine values
+plan=$("$bundle/stock-layout" plan /dev/mmcblk0 "$root_sectors" "$data_sectors") || fail "unsupported SD layout"
+# Only the compiled helper emits these eleven decimal integers, never shell code.
+# shellcheck disable=SC2086 # split into its values
 set -- $plan
-[ "$#" = 9 ] || fail "invalid layout plan"
+[ "$#" = 11 ] || fail "invalid layout plan"
 for part in 1 2 3; do
     [ "$(cat /sys/class/block/mmcblk0p$part/start)" = "$1" ] &&
     [ "$(cat /sys/class/block/mmcblk0p$part/size)" = "$2" ] || fail "kernel and MBR partition geometry differ"
     shift 2
 done
+# From here on in sectors, also for "max".
+root_sectors=$3
+data_start=$4
+data_sectors=$5
 root_kib=$(cat "$bundle/rootfs-kib")
 case "$root_kib" in ''|*[!0-9]*) fail "invalid root size" ;; esac
 [ "$(( $3 / 2 ))" -ge "$((root_kib + 131072))" ] || fail "new root lacks 128 MiB of free headroom"
@@ -112,10 +154,28 @@ check_tailscale_state() {
     [ -f "$ts_state" ] && [ ! -L "$ts_state" ] && [ "$(wc -c <"$ts_state")" -le 1048576 ] ||
         fail "cannot carry over $ts_state; move it aside to migrate without Tailscale"
 }
-if [ -e "$ts_state" ] || [ -L "$ts_state" ]; then check_tailscale_state; fi
+has_tailscale() { carries tailscale && { [ -e "$ts_state" ] || [ -L "$ts_state" ]; }; }
+if has_tailscale; then check_tailscale_state; fi
 echo "Ready: build a 64 MiB boot and $(( $3 / 2048 )) MiB root inside old partition 2."
-echo "ALL FILES ON PARTITION 3 (/data) WILL BE ERASED: the new system recreates it after the root. Copy them off first."
-echo "The stock OS and installed applications will be replaced. Network and SSH access settings are retained."
+# Space no partition uses is shown too, except what the old boot leaves.
+row() { printf '  %-9s %11s %8s MiB\n' "$1" "$2" "$(( $3 / 2048 ))"; }
+unused() { [ "$2" -lt 2048 ] || row unused "$1" "$2"; }
+echo "New partitions:   sector     size"
+row "1 boot" "$1" 131072
+row "2 system" "$2" "$3"
+unused "$(( $2 + $3 ))" "$(( data_start - $2 - $3 ))"
+row "3 /data" "$data_start" "$data_sectors"
+unused "$(( data_start + data_sectors ))" "$(( $(cat /sys/class/block/mmcblk0/size) - data_start - data_sectors ))"
+[ "$(( data_start % 8192 ))" = 0 ] ||
+    echo "Partition 3 does not start on a 4 MiB boundary. It cannot be moved with its files; only erasing it aligns it."
+if [ "$data" = keep ]; then
+    echo "Partition 3 (/data) and its files stay in place. Copy anything irreplaceable off first all the same."
+else
+    echo "ALL FILES ON PARTITION 3 (/data) WILL BE ERASED: the new system recreates it after the root. Copy them off first."
+fi
+echo "The stock OS and installed applications will be replaced. Settings carried over: ${carry:-none}."
+carries network || echo "Network settings start fresh: Ethernet with DHCP, no Wi-Fi, possibly another MAC and IP address."
+carries ssh || echo "SSH starts turned off, with new host keys. Turn it on in the web interface."
 echo "The web login becomes admin/admin and requires a new password. Keep power connected."
 [ -z "$data_luns" ] || echo "Partition 3, shared as a USB disk, will be detached from the USB host."
 [ "$mode" = --yes ] || exit 0
@@ -176,9 +236,12 @@ cp /boot/boot.sd "$stage/stock-boot.sd" || fail "cannot retain stock boot for pr
 umask 077
 settings=$(mktemp -d /tmp/nanokvm-settings.XXXXXX)
 trap 'rm -f "$settings.paths" "$settings.tailscale"; rm -rf "$settings"; resume_screen; rmdir /run/nanokvm-stock-install.lock 2>/dev/null || true' EXIT
-paths='etc/hostname etc/kvm/wifi.ssid etc/kvm/wifi.pass root/.ssh/authorized_keys
+paths=
+! carries network || paths='etc/hostname etc/kvm/wifi.ssid etc/kvm/wifi.pass
 boot/eth.nodhcp boot/wifi.nodhcp boot/wifi.ssid boot/wifi.pass boot/hostname boot/hostname.prefix boot/hostname.suffix
-boot/eth.mac boot/eth.disabled boot/resolv.conf boot/usb.dev boot/usb.disk0
+boot/eth.mac boot/eth.disabled boot/resolv.conf'
+! carries ssh || paths="$paths root/.ssh/authorized_keys"
+! carries usb || paths="$paths"' boot/usb.dev boot/usb.disk0
 boot/usb.disk0.ro boot/usb.userdisk boot/usb.rndis0 boot/usb.ncm boot/usb.acm
 boot/usb.audio boot/usb.printer boot/disable_hid boot/usb.disable_keyboard boot/usb.disable_relative boot/usb.disable_absolute
 boot/usb.vid boot/usb.pid boot/usb.manufacturer boot/usb.product boot/usb.storage.vendor
@@ -192,7 +255,7 @@ for path in $paths; do
     cp -p "/$path" "$settings/$path"
 done
 for key in /etc/ssh/ssh_host_*; do
-    [ -e "$key" ] || continue
+    carries ssh && [ -e "$key" ] || continue
     case "${key##*/}" in ssh_host_rsa_key|ssh_host_rsa_key.pub|ssh_host_ecdsa_key|ssh_host_ecdsa_key.pub|ssh_host_ed25519_key|ssh_host_ed25519_key.pub) ;; *) continue ;; esac
     [ -f "$key" ] && [ ! -L "$key" ] && [ "$(wc -c <"$key")" -le 65536 ] || fail "invalid SSH host key"
     mkdir -p "$settings/etc/ssh"
@@ -202,7 +265,7 @@ done
 # rejoins its tailnet as the same node. NanoKVM OS has no Tailscale until it is
 # installed: when the node is connected now, the marker has the new system
 # install and start it on its first boot.
-if [ -e "$ts_state" ] || [ -L "$ts_state" ]; then
+if has_tailscale; then
     check_tailscale_state
     mkdir -p "$settings/var/lib/tailscale"
     cp -p "$ts_state" "$settings/var/lib/tailscale/"
@@ -224,8 +287,16 @@ if [ -e "$ts_state" ] || [ -L "$ts_state" ]; then
     fi
 fi
 umask 077
-awk -F: '$1=="root" {if (NF!=9 || ++n!=1) exit 1; print} END {if(n!=1) exit 1}' /etc/shadow >"$stage/root.shadow" || fail "cannot preserve root password"
-if [ -e /etc/kvm/ssh_stop ]; then echo off; else echo on; fi >"$stage/ssh-state"
+# root.shadow and ssh-state are there only when SSH access is carried over.
+transaction='mbr.old stock-boot.sd settings.tar options'
+if carries ssh; then
+    transaction="$transaction root.shadow ssh-state"
+    awk -F: '$1=="root" {if (NF!=9 || ++n!=1) exit 1; print} END {if(n!=1) exit 1}' /etc/shadow >"$stage/root.shadow" || fail "cannot preserve root password"
+    if [ -e /etc/kvm/ssh_stop ]; then echo off; else echo on; fi >"$stage/ssh-state"
+fi
+# The owner's choices, for recovery: the root size in sectors, what happens to
+# partition 3, its size, and the settings groups.
+printf '%s %s %s %s\n' "$root_sectors" "$data" "$data_sectors" ",$carry," >"$stage/options"
 # Only the recovery's OLED progress reads the board (checked above); it is
 # no part of the transaction, and without it the screen stays as it is.
 cp /etc/kvm/hw "$stage/board" || true
@@ -243,7 +314,7 @@ esac
 # reservations, as the override NanoKVM OS reads. Stock firmware takes an
 # empty eth.mac for none: it is not carried over.
 [ -s "$settings/boot/eth.mac" ] || rm -f "$settings/boot/eth.mac"
-if [ ! -e "$settings/boot/eth.mac" ]; then
+if carries network && [ ! -e "$settings/boot/eth.mac" ]; then
     eth_mac=$(cat /sys/class/net/eth0/address 2>/dev/null || true)
     case "$eth_mac" in
         ??:??:??:??:??:??)
@@ -262,12 +333,13 @@ if [ "$#" -gt 0 ]; then
 else
     dd if=/dev/zero of="$stage/settings.tar" bs=1024 count=1 2>/dev/null || fail "cannot create empty settings archive"
 fi
-(cd "$stage" && sha256sum mbr.old stock-boot.sd root.shadow ssh-state settings.tar >transaction.sha256)
+# shellcheck disable=SC2086 # the names of the files
+(cd "$stage" && sha256sum $transaction >transaction.sha256)
 # A single complete activation record: recovery never reads half-prepared data.
 printf 'prepared\n' >"$stage/status"
 sync
 (cd "$stage" && sha256sum -c transaction.sha256) || fail "staged settings failed readback"
-[ "$("$bundle/stock-layout" state /dev/mmcblk0 "$stage/mbr.old")" = stock ] || fail "partition table changed"
+[ "$("$bundle/stock-layout" state /dev/mmcblk0 "$stage/mbr.old" "$root_sectors")" = stock ] || fail "partition table changed"
 restore_boot() {
     [ "$replace_boot" = 1 ] || return 0
     rm -f /boot/.nanokvm-recovery.new

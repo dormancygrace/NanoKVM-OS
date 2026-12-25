@@ -6,7 +6,6 @@
 
 #include "common/gojson.hpp"
 #include "common/time.hpp"
-#include "device/soc.hpp"
 
 #include <glaze/glaze.hpp>
 
@@ -37,6 +36,7 @@ using namespace std::chrono_literals;
 using nkos::gojson::quote;
 
 const std::string state_dir = "/run/nanokvm-apk";
+const std::string app_service = "nanokvm-app";
 
 struct Stamp {
 	std::uint64_t inode = 0, device = 0;
@@ -311,7 +311,7 @@ Snapshot gather()
 				if ((pid > 1 && p.pid == pid) || (pid == 0 && !values["exec"].empty() && (p.exe == values["exec"] || p.arg0 == values["exec"])))
 					add_process(t, p);
 		}
-		if (name == nkos::soc::chip.system.service) {
+		if (name == app_service) {
 			push(t.paths, "/kvmapp/server/NanoKVM-Server");
 			t.trees = std::vector<std::string>{"/kvmapp/server/dl_lib", "/kvmapp/kvm_system", "/kvmapp/system/init.d",
 			                                   "/usr/share/nanokvm/edid"};
@@ -323,12 +323,12 @@ Snapshot gather()
 			for (const char *n : {"wifi-driver", "ethernet", "wifi"}) push(t.paths, std::string("/usr/libexec/nanokvm/") + n);
 			for (const auto &p : all)
 				if (p.name == "wpa_supplicant" || p.name == "udhcpc") add_process(t, p);
-		} else if (name == "nanokvm-policy" || name == "nkos-policy") {
+		} else if (name == "nanokvm-policy") {
 			for (const char *n : {"mss-clamp", "memory", "hwcrypto", "persistent-cron"})
 				push(t.paths, std::string("/usr/libexec/nanokvm/") + n);
 		} else if (name == "nanokvm-policy-late") {
 			push(t.paths, "/usr/libexec/nanokvm/persistent-cron");
-		} else if (name == "nanokvm-watchdog" || name == "nkos-watchdog") {
+		} else if (name == "nanokvm-watchdog") {
 			push(t.paths, "/usr/libexec/nanokvm/watchdog");
 			t.kind = "reboot";
 		} else if (name == "procfs") {
@@ -585,7 +585,7 @@ std::pair<std::vector<Target>, std::optional<std::vector<std::string>>> plan(con
 	const std::vector<Target> none;
 	const auto &targets = s.targets ? *s.targets : none;
 	for (const auto &t : targets)
-		if (t.name == nkos::soc::chip.system.service && running(t)) app_running = true;
+		if (t.name == app_service && running(t)) app_running = true;
 	for (const auto &t : targets) {
 		if (!changed(t)) continue;
 		if (retired_legacy(t)) {
@@ -607,9 +607,9 @@ std::pair<std::vector<Target>, std::optional<std::vector<std::string>>> plan(con
 			if (t.kind == "openvpn") app_needed = true;
 		}
 	}
-	if (app_needed && std::none_of(todo.begin(), todo.end(), [](const Target &t) { return t.name == nkos::soc::chip.system.service; }))
+	if (app_needed && std::none_of(todo.begin(), todo.end(), [](const Target &t) { return t.name == app_service; }))
 		for (const auto &t : targets)
-			if (t.name == nkos::soc::chip.system.service && running(t)) todo.push_back(t);
+			if (t.name == app_service && running(t)) todo.push_back(t);
 	return {todo, deferred};
 }
 
@@ -707,6 +707,19 @@ std::string wait_openrc(const std::string &name)
 		std::this_thread::sleep_for(200ms);
 	}
 	return "";
+}
+
+// A package's post-upgrade script that gives running services new names (soc/ax630c/packages/nanokvm-base) lists them
+// here, "OLD NEW" a line: the snapshot still has the old ones.
+void rename_services(Snapshot &s, const std::string &list)
+{
+	if (!s.targets) return;
+	for (const auto &line : split(list, '\n')) {
+		auto f = fields(line);
+		if (f.size() != 2) continue;
+		for (auto &t : *s.targets)
+			if (t.kind != "openvpn" && t.name == f[0]) t.name = f[1];
+	}
 }
 
 Report apply(const Snapshot &s)
@@ -900,9 +913,12 @@ std::string main_err(int argc, char **argv)
 		std::string error;
 		auto s = parse_snapshot(*b, error);
 		if (!s) return error;
+		const std::string renamed = state_dir + "/renamed";
+		rename_services(*s, read_file(renamed).value_or(""));
 		Report result = apply(*s);
 		if (auto e = write_json(state_dir + "/result.json", report_json(result)); !e.empty()) return e;
 		::unlink(path.c_str());
+		::unlink(renamed.c_str());
 		::unlink((state_dir + "/pending").c_str());
 		if (result.failed && !result.failed->empty()) {
 			std::string joined;

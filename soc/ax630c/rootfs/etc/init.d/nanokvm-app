@@ -13,8 +13,7 @@ respawn_max=0
 
 depend() {
     need net
-    provide nanokvm-app # what the RustDesk service needs
-    after nkos-watchdog nkos-usb nkos-video
+    after nanokvm-watchdog nanokvm-policy nanokvm-usb nkos-video
 }
 
 # The video settings are the device's: write the defaults where a setting is

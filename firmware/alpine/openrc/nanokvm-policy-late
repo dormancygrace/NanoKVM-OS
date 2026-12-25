@@ -2,7 +2,7 @@
 # shellcheck shell=sh disable=SC2034
 description="NanoKVM policy the server does not need at start"
 depend() {
-    need nanokvm-storage nanokvm-board
+    need localmount # and more in conf.d, as nanokvm-policy
     after nanokvm-app
     before crond
 }

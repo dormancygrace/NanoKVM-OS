@@ -100,7 +100,7 @@ jobs:
           docker run --rm -v "$PWD/site:/site" -v "$PWD/firmware/alpine/keys:/keys:ro" -v "$PWD:/repo:ro" \
             alpine:3.25 sh -euc '
               set -o pipefail
-              . /scripts/check.sh
+              . /repo/scripts/check.sh
               apk add --no-cache python3 openssl > /dev/null
               # Only a disposable test key is available in the assembly job.
               testkeys=$(mktemp -d)

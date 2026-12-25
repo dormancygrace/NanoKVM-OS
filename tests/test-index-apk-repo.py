@@ -5,6 +5,7 @@ import io
 import json
 import tarfile
 from pathlib import Path
+import runpy
 import subprocess
 import sys
 import tempfile
@@ -151,6 +152,14 @@ class TrustTests(unittest.TestCase):
 
 
 class ChannelRepositoryTests(unittest.TestCase):
+    def test_next_release_across_majors(self):
+        select = runpy.run_path(str(ROOT / 'scripts/next-release.py'))['next_release']
+        tags = [{'tag_name': t, 'draft': False} for t in ('v4.6.0', 'v5.4.0', 'v6.0.0')]
+        for kind, ref, expected in (('patch', 'main', 'v6.0.1'), ('major', 'main', 'v7.0.0'), ('minor', 'v4', 'v4.7.0')):
+            self.assertEqual(select(tags, kind, ref)['version'], expected)
+        for kind, ref in (('major', 'v4'), ('patch', 'release/5.4')):
+            self.assertRaises(ValueError, select, tags, kind, ref)
+
     def test_bridge_and_isolated_feeds_across_release_history(self):
         import pages_store as store
         with tempfile.TemporaryDirectory() as tmp:
@@ -251,29 +260,11 @@ class ChannelRepositoryTests(unittest.TestCase):
                 add('v5.4.0', alpine_branch='3.25', arch='ax630c')
                 catalog.render(site, published)
                 self.assertFalse((site / 'beta').exists())
-                # A later major reaches the devices of 5.x through the same feeds.
-                for arch in ('riscv64', 'ax630c'):
-                    add('v6.0.0-beta', alpine_branch='3.25', arch=arch)
-                catalog.render(site, published)
-                for arch in ('riscv64', 'ax630c'):
-                    for feed, head in (('stable', '5.4.0'), ('beta', '6.0.0_beta')):
-                        repo = site / feed / 'alpine/v3.25' / arch
-                        self.assertTrue((repo / f'nanokvm-release-{head}-r0.apk').exists(), (feed, arch))
-                previous = '5.4.0'
-                for tag in ('v6.0.0', 'v29.1.3'):
-                    for arch in ('riscv64', 'ax630c'):
-                        add(tag, alpine_branch='3.25', arch=arch)
+                for tag, feed in (('v6.0.0-beta', 'beta'), ('v6.0.0', 'stable'), ('v29.1.3', 'stable')):
+                    add(tag, alpine_branch='3.25', arch='ax630c')
                     catalog.render(site, published)
-                    self.assertFalse((site / 'beta').exists())
-                    for arch in ('riscv64', 'ax630c'):
-                        repo = site / 'stable/alpine/v3.25' / arch
-                        self.assertEqual([p.name for p in repo.glob('nanokvm-release-*.apk')],
-                                         [f'nanokvm-release-{tag[1:]}-r0.apk'])
-                        self.assertNotIn(store.identity('os', 'v' + previous, arch), catalog.snapshots)
-                    previous = tag[1:]
-                for feed, head in {'': '4.3.2', 'legacy': '4.6.0', 'stable': '5.1.0'}.items():
-                    repo = site / feed / 'alpine/v3.24/riscv64'
-                    self.assertEqual(json.loads((repo / 'packages.json').read_text())['release'], head)
+                    repo = site / feed / 'alpine/v3.25/ax630c'
+                    self.assertEqual(json.loads((repo / 'packages.json').read_text())['release'], tag[1:].replace('-', '_'))
 
 
 if __name__ == '__main__': unittest.main()

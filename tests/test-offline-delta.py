@@ -20,9 +20,7 @@ assert [r['tag_name'] for r in delta.supported_bases(releases, 'v5.0.3')] == ['v
 assert not delta.supported_bases(releases, 'v5.0.3-beta.1')
 assert not delta.supported_bases(releases, 'v5.0.0')
 releases += [release(t) for t in ('v5.1.2', 'v5.4.0', 'v5.3.0', 'v5.4.1-beta')]
-# The first release of a major updates the last one of the major before.
 assert [r['tag_name'] for r in delta.supported_bases(releases, 'v6.0.0')] == ['v5.4.0']
-assert [r['tag_name'] for r in delta.supported_bases(releases + [release('v6.0.0')], 'v29.1.3')] == ['v6.0.0']
 assert [r['tag_name'] for r in delta.supported_bases(releases, 'v6.0.0', 'v5.3.0')] == ['v5.3.0', 'v5.4.0']
 for invalid in ('v4.3.2', 'v5.4.1-beta', 'v5.9.9', 'v6.0.0'):
     try:

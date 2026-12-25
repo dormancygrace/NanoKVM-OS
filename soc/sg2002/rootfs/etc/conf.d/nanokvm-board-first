@@ -1,0 +1,3 @@
+# nanokvm-board fails only when the settings recovery failed: then the restored
+# configuration cannot be used, and this service stays stopped (docs/BOOT.md).
+rc_need="nanokvm-storage nanokvm-board"

@@ -411,14 +411,15 @@ Without the file `/init` goes on with the bring-up. If any of steps 2-4
 fails, it unmounts both file systems and does the same, so the board ends in
 slot A with the file gone; if it cannot unmount them, it resets. After the SSH policy succeeds, `nkos-boot-ok` creates
 `/media/stock/nkos/boot-once` again and sets the booted slot's BOOTABLE bit
-in `TOP_CHIPMODE_GLB_BACKUP0` (`nkos-boot-ok.c`). Only then `nkos-watchdog`
+in `TOP_CHIPMODE_GLB_BACKUP0` (`nkos-boot-ok.c`). Only then `nanokvm-watchdog`
 takes the watchdog over with busybox `watchdog` at a 60 s timeout; stopping
 it disarms the watchdog. The next reset, a `reboot` or a watchdog reset after
 a hang, boots the image again. When SSH is enabled, a failed daemon start prevents confirmation.
 An explicit SSH disable also survives a reboot and counts as a successful
 policy decision. Failure to confirm triggers a watchdog reset to A after
 60 seconds. Confirmation does not require a DHCP lease. Without an RTC, `swclock` starts the clock at the
-last shutdown time until chrony sets it.
+last shutdown time, and `nanokvm-clock` not before the installed release,
+until chrony sets it.
 
 To install it from the stock system, after writing slot B as above:
 
@@ -474,14 +475,27 @@ and libssl with the Alpine libraries. I keep Alpine's TLS configuration
 and install the shared libraries, engines and legacy provider in the
 `nanokvm-openssl3` package. The separate FIPS package is absent.
 
-The cores have no PMULL, and OpenSSL has a NEON version of GHASH, the
-authentication of AES-GCM, only for 32-bit Arm. `openssl-ghash-neon.patch`
-adds BoringSSL's for AArch64: 1216 bytes take 10.8 instead of 16.5 us, and
-the time no longer depends on the data, as that of the C table does.
-X25519 is C in OpenSSL for AArch64. `openssl-x25519-neon.patch` takes the
-functions of [s2n-bignum](https://github.com/awslabs/s2n-bignum), which are
-formally verified and take the same time for every key: a shared secret takes
-136 instead of 408 us, a public key 90 instead of 232 us.
+Assembly for these cores replaces C in three places:
+
+- The cores have no PMULL, and OpenSSL has a NEON version of GHASH, the
+  authentication of AES-GCM, only for 32-bit Arm. `openssl-ghash-neon.patch`
+  adds BoringSSL's for AArch64. Its time does not depend on the data, as that
+  of the C table does.
+- `openssl-x25519-neon.patch` takes X25519 of
+  [s2n-bignum](https://github.com/awslabs/s2n-bignum), which is formally
+  verified and takes the same time for every key.
+- `openssl-ml-kem-neon.patch` calls the ML-KEM arithmetic of
+  [mlkem-native](https://github.com/pq-code-package/mlkem-native), for the
+  other half of the key exchange X25519MLKEM768 of TLS 1.3. The key handling,
+  the checks and SHA-3 stay OpenSSL's.
+
+`openssl speed` on the Pro, one core at 1.2 GHz, before and after:
+
+| Operation | C | Assembly |
+|---|---|---|
+| AES-128-GCM, 1216 / 16384 bytes | 31.0 / 34.2 MB/s | 38.0 / 42.0 MB/s |
+| X25519 shared secret | 443 us | 136 us |
+| ML-KEM-768 key / encapsulation / decapsulation | 204 / 141 / 196 us | 149 / 59 / 81 us |
 
 `test-openssl.c` checks the built library against published vectors under
 QEMU, AES-GCM with the C, NEON and PMULL implementations.
@@ -700,10 +714,10 @@ are built for riscv64 only; on the Pro the server uses musl's.
 
 The image carries the server in `/kvmapp/server`, where the SG2002 system has
 it, with `libkvm.so` in `dl_lib` and the web UI in `web`. Three services
-start after `nkos-watchdog`. They do not delay boot confirmation or trigger
+start after `nanokvm-watchdog`. They do not delay boot confirmation or trigger
 a rollback on failure. The server can run without the USB gadget.
 
-- `nkos-usb` runs the USB gadget script of the SG2002 system
+- `nanokvm-usb` runs the USB gadget script of the SG2002 system
   (`kvmapp/system/init.d/usb-gadget`, also `/usr/libexec/nanokvm/usb-gadget`, where the
   server runs it when the USB settings change; the settings live in
   `/etc/nkos/usb`, which the image marks for the server with
@@ -767,7 +781,7 @@ a rollback on failure. The server can run without the USB gadget.
   the interpolation leaves images 26 to 35 dB below a 5 to 8 kHz tone.
   The LT6911D audio path needs a hardware test.
   It loads `hantro-vpu` after VIN to register JENC and VENC.
-- `nkos-server` runs the server under `supervise-daemon`, which restarts it
+- `nanokvm-app` runs the server under `supervise-daemon`, which restarts it
   when it exits. Before that it writes the video settings that are missing
   in `/kvmapp/kvm`: MJPEG over its own transport, 60 frames per second,
   quality 80, 4:2:0, the input's size. Direct and WebRTC are available
@@ -788,7 +802,7 @@ The bring-up `/init` gives eth0 its factory MAC address and leaves it down:
 runlevel, so eth0 gets the default qdisc (fq_codel) of the system settings.
 
 The USB network is the SG2002 system's too: while NCM or RNDIS is on,
-`nkos-usb` runs `firmware/alpine/compat/usb-network` after the gadget script,
+`nanokvm-usb` runs `firmware/alpine/compat/usb-network` after the gadget script,
 which gives usb0 its address and serves DHCP and DNS to the computer
 through `nkos-usb-internet` and dnsmasq; the `nanokvm-usb-internet` service
 watches it and shares the uplink when the USB settings ask for it. The
@@ -833,7 +847,7 @@ image runs no udev, so the SG2002's rule for interfaces added later is not
 installed; `wifi` applies the setting to `wlan0` itself.
 
 Scheduled tasks run as on the SG2002: `/etc/crontabs` links to
-`/etc/nkos/cron/crontabs` (kept with the settings), `nkos-policy` runs
+`/etc/nkos/cron/crontabs` (kept with the settings), `nanokvm-policy` runs
 `persistent-cron` for the spool link, and `crond` runs the tasks through
 `run-task`. The image also carries `nkos-totp-reset`, the UPS selector check
 in `/etc/conf.d/nut-upsd`, the AI agent's instructions and the video state
@@ -918,7 +932,7 @@ them when the USB settings turn them on.
 The system settings are the SG2002 system's: the `sysctl.d` files of
 `firmware/alpine/etc/sysctl.d` (queueing, TCP, panic after an oops,
 Ethernet and Wi-Fi on one subnet, hardening) and the sshd limits of
-`firmware/alpine/etc/ssh/sshd_config.d`. `nkos-policy` runs two scripts of
+`firmware/alpine/etc/ssh/sshd_config.d`. `nanokvm-policy` runs two scripts of
 that system at boot, before the server: `mss-clamp`, the TCP MSS clamp
 (an nftables table), and `memory`, the zram and file swap of
 `/etc/nkos/memory.conf`, which the server changes through

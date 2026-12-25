@@ -7,8 +7,8 @@
 description="HDMI receiver and capture drivers"
 
 depend() {
-    after nkos-watchdog
-    before nkos-server
+    after nanokvm-watchdog
+    before nanokvm-app
 }
 
 start() {

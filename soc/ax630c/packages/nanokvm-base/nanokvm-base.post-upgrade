@@ -9,5 +9,35 @@ sed -i '/^kernel\.unprivileged_bpf_disabled[[:space:]]*=/d' /usr/lib/sysctl.d/00
 rc-update add loopback boot > /dev/null
 # Updates on trial (added after 5.4.0).
 rc-update add nkos-safe-update default > /dev/null
+# Four services had names of their own up to 5.4.0. The links of the old names
+# stay in the runlevel: OpenRC passes over a service that is not installed, and
+# a return to an earlier release starts them again. Only the first upgrade adds
+# the new names, so that a service switched off later stays off.
+run=/run/openrc
+for service in nkos-server:nanokvm-app nkos-usb:nanokvm-usb nkos-policy:nanokvm-policy nkos-watchdog:nanokvm-watchdog; do
+    old=${service%:*}
+    new=${service#*:}
+    [ -L /etc/runlevels/boot/nanokvm-clock ] || [ ! -L "/etc/runlevels/default/$old" ] ||
+        rc-update add "$new" default > /dev/null
+    # What runs keeps running and gets its new name in OpenRC's records, so that
+    # nkos-apply-updates, or the shutdown, can stop it. They hold the path of
+    # its PID file.
+    [ -L "$run/started/$old" ] && [ ! -e "$run/started/$new" ] || continue
+    for record in daemons options; do
+        [ ! -d "$run/$record/$old" ] || mv "$run/$record/$old" "$run/$record/$new"
+    done
+    ln -s "/etc/init.d/$new" "$run/started/$new" && rm "$run/started/$old"
+    [ ! -d /run/nanokvm-apk ] || echo "$old $new" >> /run/nanokvm-apk/renamed
+done
+# An update on trial holds the watchdog itself. Its tool, still the earlier
+# release's, starts the daemon by its old name when the update is kept, and
+# rc-service looks among the started services first.
+if [ ! -e "$run/started/nkos-watchdog" ] && grep -qs nkos-watchdog /run/nkos-safe-update/tool; then
+    ln -sfn /etc/init.d/nanokvm-watchdog "$run/started/nkos-watchdog"
+fi
+# Services of the SG2002 system that the Pro did not have (after 5.4.0).
+rc-update add nanokvm-rescue default > /dev/null
+rc-update add nanokvm-policy-late default > /dev/null
+rc-update add nanokvm-clock boot > /dev/null
 # Keep an HID-only composition, which pre-upgrade noted.
 exec /usr/libexec/nanokvm/usb-restore

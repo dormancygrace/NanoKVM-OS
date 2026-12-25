@@ -46,21 +46,17 @@ base  link  /etc/rc.conf.d/nanokvm-module-lists/etc-modules-load.d -     /etc/mo
 base  link  /etc/rc.conf.d/nanokvm-module-lists/lib-modules-load.d -     /lib/modules-load.d
 base  link  /etc/rc.conf.d/nanokvm-module-lists/usr-lib-modules-load.d -     /usr/lib/modules-load.d
 base  link  /etc/rc.conf.d/nanokvm-module-lists/run-modules-load.d -     /run/modules-load.d
+base  file  /etc/conf.d/nanokvm-policy                    0644  soc/sg2002/rootfs/etc/conf.d/nanokvm-board-first
+base  file  /etc/conf.d/nanokvm-policy-late               0644  soc/sg2002/rootfs/etc/conf.d/nanokvm-board-first
+base  file  /etc/conf.d/nanokvm-usb                       0644  soc/sg2002/rootfs/etc/conf.d/nanokvm-board-first
 base  file  /etc/init.d/nanokvm-app                       0755  firmware/alpine/openrc/nanokvm-app
 base  file  /etc/init.d/nanokvm-board                     0755  firmware/alpine/openrc/nanokvm-board
-base  file  /etc/init.d/nanokvm-clock                     0755  firmware/alpine/openrc/nanokvm-clock
-base  file  /etc/init.d/nanokvm-policy                    0755  firmware/alpine/openrc/nanokvm-policy
-base  file  /etc/init.d/nanokvm-policy-late               0755  firmware/alpine/openrc/nanokvm-policy-late
-base  file  /etc/init.d/nanokvm-rescue                    0755  firmware/alpine/openrc/nanokvm-rescue
 base  file  /etc/init.d/nanokvm-storage                   0755  firmware/alpine/openrc/nanokvm-storage
-base  file  /etc/init.d/nanokvm-usb                       0755  firmware/alpine/openrc/nanokvm-usb
 base  file  /etc/init.d/nanokvm-watchdog                  0755  firmware/alpine/openrc/nanokvm-watchdog
 # Applies the per-interface IPv6 setting to Ethernet or Wi-Fi added after boot.
 base  file  /usr/lib/udev/rules.d/90-nanokvm-ipv6.rules    0644  server-cpp/data/network-scripts/90-nanokvm-ipv6.rules
-base  file  /usr/libexec/nanokvm/server-up                0755  firmware/alpine/compat/nanokvm-server-up
 base  file  /usr/libexec/nanokvm/console-policy           0755  firmware/alpine/compat/nanokvm-console-policy
 base  file  /usr/libexec/nanokvm/check-volume             0755  firmware/alpine/compat/nanokvm-check-volume
-base  file  /usr/libexec/nanokvm/usb-flags-migrate        0755  firmware/alpine/compat/nanokvm-usb-flags-migrate
 base  file  /usr/libexec/nanokvm/board-config             0755  firmware/alpine/compat/board-config
 base  file  /usr/libexec/nanokvm/watchdog                 0755  kvmapp/system/init.d/watchdog
 base  file  /usr/sbin/devmem                              0755  @tools/devmem

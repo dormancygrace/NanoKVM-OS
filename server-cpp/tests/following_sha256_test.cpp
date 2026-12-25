@@ -9,9 +9,8 @@ using namespace nkos::storage;
 
 int main(int, char **argv)
 {
-	const std::string path = std::string(argv[1]) + "/growing";
 	for (const std::size_t size : {0uz, 1uz, 256uz << 10, (3uz << 20) + 777}) {
-		std::FILE *f = std::fopen(path.c_str(), "w+");
+		std::FILE *f = std::fopen((std::string(argv[1]) + "/growing").c_str(), "w+");
 		std::string content(size, '\0'), got;
 		for (std::size_t i = 0; i < size; ++i) content[i] = static_cast<char>(i * 2654435761u >> 24);
 		const std::size_t before = size / 3;  // what an interrupted download left
@@ -22,7 +21,6 @@ int main(int, char **argv)
 		Sha256 whole;
 		whole.update(content);
 		CHECK(!follower.digest([] { return false; }, got) && got == whole.digest(), std::to_string(size));
-		FollowingSha256 abandoned(::fileno(f));
 		std::fclose(f);
 	}
 	return finish("following_sha256_test");

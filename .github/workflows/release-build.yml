@@ -58,7 +58,7 @@ jobs:
           {
             # The inputs of the packages, the root file system and the installers, and what the component table names.
             pro='^soc/ax630c/(?!(tests/|.*README[.]md$))|^parts/(?!.*[.]md$)'
-            pro+='|^platform/(?!lolcat/|.*[.]md$)|^server-cpp/(?!tests/)|^devices/|^web/|^firmware/(alpine|services|probes/edid120)/|^kvmapp/(system/|zeroclaw/instructions[.]md$)'
+            pro+='|^platform/(?!lolcat/|.*[.]md$)|^server-cpp/(?!tests/)|^devices/nanokvm-pro-|^web/|^firmware/(alpine|services|probes/edid120)/|^kvmapp/(system/|zeroclaw/instructions[.]md$)'
             pro+='|^addons/(rustdesk/(?!pgo/|tests/)|host-sensors/addon[.]json$)'
             pro+='|^[.]github/(actions/(components|firmware-runner|llvm-fetch)/|workflows/(release-build|release-images|pro-installer)[.]yml$)'
             pro+='|^scripts/((components|build-serial-console-disk|device-boards|package-versions|offline_delta|chips)[.]py|(build-alpine-packages|check|check-ec-key)[.]sh)$'

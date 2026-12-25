@@ -40,17 +40,19 @@ is `/etc/nkos/logs.json`.
 | | |
 |---|---|
 | Place | `/var/log/nanokvm-boots`, the lines sanitized as in the viewer |
-| Boots kept | the last three that were saved (`current`, `previous`, `older`) |
+| Boots kept | the current boot if saved and up to two earlier saved boots |
 | Size | at most 2 MiB a log and boot (18 MiB in all), rewritten from the newest 1 MiB when a file reaches 2 MiB |
 | Writes | one append to each log that has new lines, synced; nothing without new lines |
 
-- The logs are also saved when the setting is turned on, and when the server stops, so at a normal restart or shutdown.
+- The server checks the interval or total size once a minute. It also saves when the setting is turned on
+  and when the server stops, including at a normal restart or shutdown.
 - A log is saved earlier when its new lines would soon no longer fit: 320 KiB of the system log, 480 KiB of the
   application log or 80 KiB of the kernel log.
-- A power cut or a hang loses the lines that were not saved. With saving off nothing of an earlier boot is left but the
-  kernel crashes below and the [event log](EVENTS.md).
-- What was saved stays when the setting is turned off, and what releases up to 5.4 saved (once a minute, always) stays
-  after the update.
+- A power cut or a hang loses the lines that were not saved. With saving off, only the kernel crashes below and the
+  [event log](EVENTS.md) continue to be written to storage.
+- Turning saving off leaves the archive in place. On the next boot the last saved boot moves into the first of the
+  two history slots. Further boots without saving leave both slots alone. The archive from releases up to 5.4 remains
+  readable after the update.
 
 **Kernel crashes** are always kept on storage. A kernel oops panics and
 reboots after 10 s, before the logs could be saved. The kernel keeps the dump and its console

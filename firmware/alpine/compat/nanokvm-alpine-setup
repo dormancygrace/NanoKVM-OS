@@ -84,26 +84,26 @@ unset syslog_conf syslog_marker syslog_changed syslog_old
 # a start() of ours can drop it. The server runs this script after it installed Tailscale. Settings that already name a
 # log or a start() stay.
 tailscale_conf=/etc/conf.d/tailscale
-tailscale_marker='# NanoKVM: the log goes to syslog, in RAM'
 if [ -f "$tailscale_conf" ] &&
-    ! grep -qE '^[[:space:]]*((export[[:space:]]+)?(logfile|TAILSCALED_LOGFILE|output_logger|error_logger)=|start[[:space:]]*\(\))' "$tailscale_conf"; then
-    printf '\n%s\n' "$tailscale_marker" >> "$tailscale_conf"
+    ! grep -qE '^[[:space:]]*((export[[:space:]]+)?(logfile|TAILSCALED_LOGFILE|output_logger|error_logger)=|start[[:space:]]*\([[:space:]]*\))' "$tailscale_conf"; then
     cat >> "$tailscale_conf" << 'EOF'
-output_logger="logger -t tailscaled"
-error_logger="logger -t tailscaled"
+
+# NanoKVM: use syslog unless a log file was chosen after the update.
 start() {
-    unset output_log error_log
-    [ ! -s "$logfile" ] || : > "$logfile"
+    if [ "$logfile" = /var/log/tailscaled.log ] &&
+        ! grep -qE '^[[:space:]]*(export[[:space:]]+)?(logfile|TAILSCALED_LOGFILE)=' /etc/conf.d/tailscale; then
+        unset output_log error_log
+        : "${output_logger=logger -t tailscaled}" "${error_logger=logger -t tailscaled}"
+        [ ! -s "$logfile" ] || : > "$logfile"
+    fi
     default_start
 }
 EOF
+    # Reclaim the old log only when applying the default. A running daemon can
+    # keep writing until its next start without interrupting a remote update.
+    [ ! -s /var/log/tailscaled.log ] || : > /var/log/tailscaled.log
 fi
-# Free the card now. A tailscaled that runs keeps the file until its next start, which empties it again; restarting it here
-# could cut off whoever updates over it.
-if [ -s /var/log/tailscaled.log ] && grep -Fqx "$tailscale_marker" "$tailscale_conf" 2>/dev/null; then
-    : > /var/log/tailscaled.log
-fi
-unset tailscale_conf tailscale_marker
+unset tailscale_conf
 
 # One Chrony configuration (/etc/chrony.conf) for the daemon and the server's time settings. Releases up to 5.4 gave it
 # as an argument beside Alpine's file, which the service still checked.

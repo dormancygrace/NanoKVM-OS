@@ -252,7 +252,7 @@ bool save_log(const Log &log)
 		progress.pem = false;
 	}
 	bool pem = progress.pem;
-	auto clean = sanitize_tail(text, false, &pem);
+	auto clean = sanitize_batch(text, pem);
 	if (!clean.content.empty()) lines += clean.content + "\n";
 	if (old) lines = std::string(lines_after(old->content, lines));
 	if (!keeper.archive->write(log.source, lines, anew)) return false;

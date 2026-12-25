@@ -80,8 +80,13 @@ int main()
 	CHECK(lines_after("a\nb\n", "bb\nc\n") == "bb\nc\n" && lines_after("", "a\n") == "a\n");
 
 	bool pem = false;
-	CHECK(sanitize_tail("-----BEGIN KEY-----\n", false, &pem).lines == 1 && pem);
-	CHECK(sanitize_tail("c2hvcnQ=\n-----END KEY-----\nafter\n", false, &pem).content.find("c2hv") == std::string::npos && !pem);
+	CHECK(sanitize_batch("-----BEGIN KEY-----\n", pem).lines == 1 && pem);
+	CHECK(sanitize_batch("c2hvcnQ=\n-----END KEY-----\nafter\n", pem).content.find("c2hv") == std::string::npos && !pem);
+	std::string burst;
+	for (std::size_t i = 0; i <= max_lines; i++) burst += "short\n";
+	CHECK(sanitize_batch(burst, pem).content + "\n" == burst);
+	auto view = sanitize_tail(burst, false);
+	CHECK(view.truncated && view.lines == static_cast<int>(max_lines));
 	fs::remove_all(root);
 	return finish("log_store_test");
 }

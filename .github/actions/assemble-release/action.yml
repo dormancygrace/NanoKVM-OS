@@ -72,9 +72,9 @@ runs:
       run: |
         a=$OUT/assets pro=$OUT/pro
         rm -rf "$a" "$pro/assets"
-        # packages OUTPUT ARCH: the changed packages, the indexes and the lists.
+        # packages OUTPUT: the changed packages, the indexes and the lists.
         packages() {
-          repo=$1/release/apk/recipes/$2
+          repo=$(dirname "$1"/release/apk/recipes/*/packages.json)
           mkdir -p "$1/assets"
           python3 -c 'import json, sys
         for p in json.load(open(sys.argv[1]))["packages"].values():
@@ -83,7 +83,7 @@ runs:
           cp "$repo/APKINDEX.tar.gz" "$repo/Packages.adb" "$repo/packages.json" \
             "$1/release/installed-packages.txt" "$1/release/installed-licenses.txt" "$1/assets/"
         }
-        packages "$OUT" riscv64
+        packages "$OUT"
         [ "$IMAGE" != true ] || cp "$OUT"/release/image/*.img.zip "$OUT/release/image/build-manifest.json" "$a/"
         if [ -d "$OUT/release/stock-installer" ]; then
           cp "$OUT"/release/stock-installer/nanokvm_*.tar.gz "$a/"
@@ -92,10 +92,10 @@ runs:
           cp "$OUT/release/NanoKVM-OS-$NANOKVM_VERSION-offline.tar" "$a/"
         fi
         if [ -d "$pro" ]; then
-          packages "$pro" aarch64
+          packages "$pro"
           python3 scripts/release_assets.py "$pro/assets" "$NANOKVM_VERSION"
           if [ "$OFFLINE" = true ] && [ ! -f "$pro/offline-no-baseline" ]; then
-            cp "$pro/release/NanoKVM-OS-$NANOKVM_VERSION-ax630c-offline.tar" "$a/"
+            cp "$pro/release/NanoKVM-OS-$NANOKVM_VERSION"-*-offline.tar "$a/"
           fi
         fi
         args=()

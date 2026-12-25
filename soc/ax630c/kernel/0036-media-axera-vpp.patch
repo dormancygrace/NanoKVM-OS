@@ -310,7 +310,7 @@ diff --git a/arch/arm64/boot/dts/axera/ax630c-nanokvm-pro.dts b/arch/arm64/boot/
 +			reg = <0 0x04403000 0 0x1000>;
 +			interrupts = <GIC_SPI 103 IRQ_TYPE_LEVEL_HIGH>;
 +			assigned-clocks = <&mm_clk AX630C_CLK_VPP_SRC_SEL>, <&mm_clk AX630C_CLK_MM_GLB_SEL>;
-+			assigned-clock-parents = <&common_clk AX630C_EPLL_500M>, <&common_clk AX630C_CPLL_416M>;
++			assigned-clock-parents = <&common_clk AX630C_NPLL_533M>, <&common_clk AX630C_NPLL_533M>;
 +			clocks = <&mm_clk AX630C_CLK_VPP_EB>,
 +				 <&mm_clk AX630C_PCLK_VPP_EB>,
 +				 <&mm_clk AX630C_CLK_VPP_SCL0_EB>,

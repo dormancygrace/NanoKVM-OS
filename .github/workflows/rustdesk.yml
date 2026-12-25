@@ -28,6 +28,8 @@ on:
       - platform/sources.lock
       - firmware/alpine/packages/nanokvm-musl/*.symbols
       - scripts/addon_llvm.py
+      - scripts/chips.py
+      - soc/sg2002/chip.toml
       - soc/sg2002/addon_tools.py
       - soc/sg2002/cpu-profile.json
       - addons/rustdesk/**
@@ -73,7 +75,7 @@ jobs:
             git ls-files -s .github/workflows/rustdesk.yml .github/actions/llvm-sdk soc/sg2002/llvm/nanokvm_llvm.py \
               soc/sg2002/addon_tools.py scripts/addon_llvm.py addons/rustdesk firmware/alpine/packages/nanokvm-rustdesk scripts/addon_packages.py \
               scripts/pages_store.py scripts/check.sh scripts/build-rustdesk-addon.py scripts/next-addon-revision.py \
-              scripts/rust_profile_rename.py tests/test-rust-profile-rename.py
+              scripts/chips.py soc/sg2002/chip.toml scripts/rust_profile_rename.py tests/test-rust-profile-rename.py
           )
           git worktree add -q --detach "$RUNNER_TEMP/base" "$BASE"
           if [ "$(inputs "$RUNNER_TEMP/base")" = "$(inputs "$GITHUB_WORKSPACE")" ]; then build=false; else build=true; fi

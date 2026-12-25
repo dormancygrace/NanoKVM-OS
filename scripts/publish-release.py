@@ -7,6 +7,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 
+import chips
 from release_assets import digest, image_versions, newer_public_os, pro_names, public_checksum_name
 
 
@@ -75,7 +76,7 @@ def validate_public_names(version, names, *, require_versioned=False):
     installer = {'nanokvm_' + version.removeprefix('v').split('-', 1)[0] + '.tar.gz'} & set(names)
     if version.startswith('v5.'):
         installer |= set(pro_names(version)) & set(names)
-    offline = {f'NanoKVM-OS-{version}-offline.tar', f'NanoKVM-OS-{version}-ax630c-offline.tar'}
+    offline = {f'NanoKVM-OS-{version}-{chip.infix}offline.tar' for chip in chips.chips().values()}
     if '-beta' not in version:
         required.update(offline.intersection(names))
     if (len(names) != len(set(names)) or any(Path(n).name != n for n in names)

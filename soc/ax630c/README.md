@@ -476,6 +476,11 @@ functions of [s2n-bignum](https://github.com/awslabs/s2n-bignum), which are
 formally verified and take the same time for every key: a shared secret takes
 136 instead of 408 us, a public key 90 instead of 232 us.
 
+ML-KEM, the other half of the key exchange X25519MLKEM768 of TLS 1.3, is C
+in OpenSSL too. `openssl-ml-kem-neon.patch` calls the arithmetic of
+[mlkem-native](https://github.com/pq-code-package/mlkem-native) for AArch64;
+the key handling, the checks and SHA-3 stay OpenSSL's.
+
 `test-openssl.c` checks the built library against published vectors under
 QEMU, AES-GCM with the C, NEON and PMULL implementations.
 

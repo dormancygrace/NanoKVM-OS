@@ -1,0 +1,474 @@
+ML-KEM (key exchange X25519MLKEM768 of TLS 1.3) with the AArch64 assembly of
+mlkem-native, which build-openssl.sh copies to crypto/ml_kem/mlkem: the
+number-theoretic transform, the products, the encoding and compression and
+the sampling of the matrix. Its functions are formally verified and need only
+Armv8.0 with NEON; their time does not depend on secrets. The key handling,
+the checks of the input, the noise and SHA-3 stay OpenSSL's.
+
+diff --git a/crypto/ml_kem/build.info b/crypto/ml_kem/build.info
+index e2ea88b..bcaeee9 100644
+--- a/crypto/ml_kem/build.info
++++ b/crypto/ml_kem/build.info
+@@ -1,6 +1,24 @@
+ LIBS = ../../libcrypto
+ 
++$MLKEMASM=
++IF[{- !$disabled{asm} -}]
++  $MLKEMASM_aarch64=ml_kem_native.c ml_kem_native_asm.S
++  $MLKEMDEF_aarch64=ML_KEM_NATIVE_ASM
++
++  # Now that we have defined all the arch specific variables, use the
++  # appropriate one, and define the appropriate macros
++  IF[$MLKEMASM_{- $target{asm_arch} -}]
++    $MLKEMASM=$MLKEMASM_{- $target{asm_arch} -}
++    $MLKEMDEF=$MLKEMDEF_{- $target{asm_arch} -}
++  ENDIF
++ENDIF
++
+ IF[{- !$disabled{'ml-kem'} -}]
+-    SOURCE[../../libcrypto]=ml_kem.c
+-    SOURCE[../../providers/libfips.a]=ml_kem.c
++    SOURCE[../../libcrypto]=ml_kem.c $MLKEMASM
++    SOURCE[../../providers/libfips.a]=ml_kem.c $MLKEMASM
++    DEFINE[../../libcrypto]=$MLKEMDEF
++    DEFINE[../../providers/libfips.a]=$MLKEMDEF
++    INCLUDE[ml_kem.o]=.
++    INCLUDE[ml_kem_native.o]=.
++    INCLUDE[ml_kem_native_asm.o]=.
+ ENDIF
+diff --git a/crypto/ml_kem/ml_kem.c b/crypto/ml_kem/ml_kem.c
+index 6c3141c..604f2b4 100644
+--- a/crypto/ml_kem/ml_kem.c
++++ b/crypto/ml_kem/ml_kem.c
+@@ -113,6 +113,20 @@ DECLARE_ML_KEM_VARIANT_KEYDATA(1024);
+ #undef DECLARE_ML_KEM_VARIANT_KEYDATA
+ #undef DECLARE_ML_KEM_KEYDATA
+ 
++#if defined(ML_KEM_NATIVE_ASM)
++/*
++ * The constant-time AArch64 assembly of mlkem-native. Its coefficients are
++ * int16_t; every scalar here still has 0 <= c[i] < ML_KEM_PRIME on function
++ * entry and exit.
++ */
++#include "mlkem/src/common.h"
++#define NATIVE(s) ((int16_t *)(s)->c)
++#define NATIVE_CONST(s) ((const int16_t *)(s)->c)
++#define ML_KEM_MAX_RANK ML_KEM_1024_RANK
++/* A whole number of SHAKE128 blocks and of the assembly's 24-byte steps */
++#define NATIVE_SAMPLING_BUFSIZE (3 * 168)
++#endif
++
+ typedef __owur int (*CBD_FUNC)(scalar *out, uint8_t in[ML_KEM_RANDOM_BYTES + 1],
+     EVP_MD_CTX *mdctx, const ML_KEM_KEY *key);
+ static void scalar_encode(uint8_t *out, const scalar *s, int bits);
+@@ -761,6 +775,18 @@ static __owur int sample_scalar(scalar *out, EVP_MD_CTX *mdctx)
+     uint16_t d;
+     uint8_t b1, b2, b3;
+ 
++#if defined(ML_KEM_NATIVE_ASM)
++    /* Three blocks are enough for most scalars, the loop below adds the rest */
++    uint8_t blocks[NATIVE_SAMPLING_BUFSIZE];
++
++    if (!EVP_DigestSqueeze(mdctx, blocks, sizeof(blocks)))
++        return 0;
++    curr += mlk_rej_uniform_aarch64_asm(NATIVE(out), blocks, sizeof(blocks),
++        mlk_rej_uniform_table);
++    if (curr >= endout)
++        return 1;
++#endif
++
+     do {
+         if (!EVP_DigestSqueeze(mdctx, in = buf, sizeof(buf)))
+             return 0;
+@@ -812,6 +838,7 @@ static __owur uint16_t reduce(uint32_t x)
+     return reduce_once(remainder);
+ }
+ 
++#if !defined(ML_KEM_NATIVE_ASM)
+ /* Multiply a scalar by a constant. */
+ static void scalar_mult_const(scalar *s, uint16_t a)
+ {
+@@ -822,6 +849,7 @@ static void scalar_mult_const(scalar *s, uint16_t a)
+         *curr++ = tmp;
+     } while (curr < end);
+ }
++#endif
+ 
+ /*-
+  * FIPS 203, Section 4.3, Algorithm 9: "NTT".
+@@ -832,6 +860,14 @@ static void scalar_mult_const(scalar *s, uint16_t a)
+  * elements in GF(3329^2), with the coefficients of the elements being
+  * consecutive entries in |s->c|.
+  */
++#if defined(ML_KEM_NATIVE_ASM)
++static void scalar_ntt(scalar *s)
++{
++    mlk_ntt_aarch64_asm(NATIVE(s), mlk_aarch64_ntt_zetas_layer12345,
++        mlk_aarch64_ntt_zetas_layer67);
++    mlk_poly_reduce_aarch64_asm(NATIVE(s));
++}
++#else
+ static void scalar_ntt(scalar *s)
+ {
+     const uint16_t *roots = kNTTRoots;
+@@ -855,6 +891,7 @@ static void scalar_ntt(scalar *s)
+         } while ((curr = peer) < end);
+     } while ((offset >>= 1) >= 2);
+ }
++#endif
+ 
+ /*-
+  * FIPS 203, Section 4.3, Algorithm 10: "NTT^(-1)".
+@@ -864,6 +901,18 @@ static void scalar_ntt(scalar *s)
+  * iFFT to account for the fact that 3329 does not have a 512th root of unity,
+  * using the precomputed 128 roots of unity stored in InverseNTTRoots.
+  */
++#if defined(ML_KEM_NATIVE_ASM)
++/*
++ * The inverse transform of the assembly also multiplies by 2^16 mod q, which
++ * its products lack: the input is the unreduced result of native_product().
++ */
++static void scalar_inverse_ntt(scalar *s)
++{
++    mlk_intt_aarch64_asm(NATIVE(s), mlk_aarch64_invntt_zetas_layer12345,
++        mlk_aarch64_invntt_zetas_layer67);
++    mlk_poly_reduce_aarch64_asm(NATIVE(s));
++}
++#else
+ static void scalar_inverse_ntt(scalar *s)
+ {
+     const uint16_t *roots = kInverseNTTRoots;
+@@ -888,6 +937,7 @@ static void scalar_inverse_ntt(scalar *s)
+     } while ((offset <<= 1) < DEGREE);
+     scalar_mult_const(s, kInverseDegree);
+ }
++#endif
+ 
+ /* Addition updating the LHS scalar in-place. */
+ static void scalar_add(scalar *lhs, const scalar *rhs)
+@@ -907,6 +957,7 @@ static void scalar_sub(scalar *lhs, const scalar *rhs)
+         lhs->c[i] = reduce_once(lhs->c[i] - rhs->c[i] + kPrime);
+ }
+ 
++#if !defined(ML_KEM_NATIVE_ASM)
+ /*
+  * Multiplying two scalars in the number theoretically transformed state. Since
+  * 3329 does not have a 512th root of unity, this means we have to interpret
+@@ -954,6 +1005,7 @@ static ossl_inline void scalar_mult_add(scalar *out, const scalar *lhs,
+         *c1 = reduce(*c1 + l0 * r1 + l1 * r0);
+     } while (curr < end);
+ }
++#endif
+ 
+ /*-
+  * FIPS 203, Section 4.2.1, Algorithm 5: "ByteEncode_d", for 2<=d<=12.
+@@ -965,6 +1017,12 @@ static void scalar_encode(uint8_t *out, const scalar *s, int bits)
+     uint64_t accum = 0, element;
+     int used = 0;
+ 
++#if defined(ML_KEM_NATIVE_ASM)
++    if (bits == 12) {
++        mlk_poly_tobytes_aarch64_asm(out, NATIVE_CONST(s));
++        return;
++    }
++#endif
+     do {
+         element = *curr++;
+         if (used + bits < 64) {
+@@ -1052,6 +1110,19 @@ static void scalar_decode(scalar *out, const uint8_t *in, int bits)
+     } while (curr < end);
+ }
+ 
++#if defined(ML_KEM_NATIVE_ASM)
++static __owur int scalar_decode_12(scalar *out, const uint8_t in[3 * DEGREE / 2])
++{
++    uint16_t in_range = 0xffff;
++    int i;
++
++    mlk_poly_frombytes_aarch64_asm(NATIVE(out), in);
++    /* The top bit of c - q is set for every 12-bit c < q */
++    for (i = 0; i < DEGREE; i++)
++        in_range &= out->c[i] - kPrime;
++    return in_range >> 15;
++}
++#else
+ static __owur int scalar_decode_12(scalar *out, const uint8_t in[3 * DEGREE / 2])
+ {
+     int i;
+@@ -1069,6 +1140,7 @@ static __owur int scalar_decode_12(scalar *out, const uint8_t in[3 * DEGREE / 2]
+     }
+     return 1;
+ }
++#endif
+ 
+ /*-
+  * scalar_decode_decompress_add is a combination of decoding and decompression
+@@ -1194,6 +1266,57 @@ static void scalar_decompress(scalar *s, int bits)
+         s->c[i] = decompress(s->c[i], bits);
+ }
+ 
++/* Compresses the reduced scalar |s| to |bits| bits and encodes the result. */
++static void scalar_compress_encode(uint8_t *out, scalar *s, int bits)
++{
++#if defined(ML_KEM_NATIVE_ASM)
++    switch (bits) {
++    case 4:
++        mlk_poly_compress_d4_aarch64_asm(out, NATIVE(s));
++        return;
++    case 5:
++        mlk_poly_compress_d5_aarch64_asm(out, NATIVE(s),
++            mlk_aarch64_compress_d5_table);
++        return;
++    case 10:
++        mlk_poly_compress_d10_aarch64_asm(out, NATIVE(s));
++        return;
++    case 11:
++        mlk_poly_compress_d11_aarch64_asm(out, NATIVE(s));
++        return;
++    }
++#endif
++    scalar_compress(s, bits);
++    scalar_encode(out, s, bits);
++}
++
++/* The reverse of the above. */
++static void scalar_decode_decompress(scalar *out, const uint8_t *in, int bits)
++{
++#if defined(ML_KEM_NATIVE_ASM)
++    switch (bits) {
++    case 4:
++        mlk_poly_decompress_d4_aarch64_asm(NATIVE(out), in,
++            mlk_aarch64_decompress_d4_table);
++        return;
++    case 5:
++        mlk_poly_decompress_d5_aarch64_asm(NATIVE(out), in,
++            mlk_aarch64_decompress_d5_table);
++        return;
++    case 10:
++        mlk_poly_decompress_d10_aarch64_asm(NATIVE(out), in,
++            mlk_aarch64_decompress_d10_table);
++        return;
++    case 11:
++        mlk_poly_decompress_d11_aarch64_asm(NATIVE(out), in,
++            mlk_aarch64_decompress_d11_table);
++        return;
++    }
++#endif
++    scalar_decode(out, in, bits);
++    scalar_decompress(out, bits);
++}
++
+ /* Addition updating the LHS vector in-place. */
+ static void vector_add(scalar *lhs, const scalar *rhs, int rank)
+ {
+@@ -1230,8 +1353,7 @@ vector_decode_decompress_ntt(scalar *out, const uint8_t *in, int bits, int rank)
+     int stride = bits * DEGREE / 8;
+ 
+     for (; rank-- > 0; in += stride, ++out) {
+-        scalar_decode(out, in, bits);
+-        scalar_decompress(out, bits);
++        scalar_decode_decompress(out, in, bits);
+         scalar_ntt(out);
+     }
+ }
+@@ -1247,14 +1369,98 @@ static __owur int vector_decode_12(scalar *out, const uint8_t in[3 * DEGREE / 2]
+     return 1;
+ }
+ 
+-/* In-place compression of each scalar component */
+-static void vector_compress(scalar *a, int bits, int rank)
++/* Compression and encoding of each scalar component */
++static void vector_compress_encode(uint8_t *out, scalar *a, int bits, int rank)
+ {
+-    do {
+-        scalar_compress(a++, bits);
+-    } while (--rank > 0);
++    int stride = bits * DEGREE / 8;
++
++    for (; rank-- > 0; out += stride)
++        scalar_compress_encode(out, a++, bits);
++}
++
++#if defined(ML_KEM_NATIVE_ASM)
++typedef int16_t mulcache[DEGREE / 2];
++
++/* What native_product() needs of its |rhs|, as secret as that vector. */
++static void native_mulcache(mulcache *cache, const scalar *rhs, int rank)
++{
++    for (; rank-- > 0; ++rhs)
++        mlk_poly_mulcache_compute_aarch64_asm(*cache++, NATIVE_CONST(rhs),
++            mlk_aarch64_zetas_mulcache_native,
++            mlk_aarch64_zetas_mulcache_twisted_native);
++}
++
++/*
++ * The inner product divided by 2^16 mod q, not reduced. The output scalar must
++ * not overlap with the inputs.
++ */
++static void native_product(scalar *out, const scalar *lhs, const scalar *rhs,
++    mulcache *cache, int rank)
++{
++    switch (rank) {
++    case 2:
++        mlk_polyvec_basemul_acc_montgomery_cached_k2_aarch64_asm(NATIVE(out),
++            NATIVE_CONST(lhs), NATIVE_CONST(rhs), *cache);
++        break;
++    case 3:
++        mlk_polyvec_basemul_acc_montgomery_cached_k3_aarch64_asm(NATIVE(out),
++            NATIVE_CONST(lhs), NATIVE_CONST(rhs), *cache);
++        break;
++    case 4:
++        mlk_polyvec_basemul_acc_montgomery_cached_k4_aarch64_asm(NATIVE(out),
++            NATIVE_CONST(lhs), NATIVE_CONST(rhs), *cache);
++        break;
++    }
+ }
+ 
++/* The same as in C below, except that the caller may only pass the result to
++ * scalar_inverse_ntt(). */
++static void inner_product(scalar *out, const scalar *lhs, const scalar *rhs,
++    int rank)
++{
++    mulcache cache[ML_KEM_MAX_RANK];
++
++    native_mulcache(cache, rhs, rank);
++    native_product(out, lhs, rhs, cache, rank);
++    OPENSSL_cleanse(cache, rank * sizeof(cache[0]));
++}
++
++static void
++matrix_mult_intt(scalar *out, const scalar *m, const scalar *a, int rank)
++{
++    mulcache cache[ML_KEM_MAX_RANK];
++    int i;
++
++    native_mulcache(cache, a, rank);
++    for (i = rank; i-- > 0; ++out, m += rank) {
++        native_product(out, m, a, cache, rank);
++        scalar_inverse_ntt(out);
++    }
++    OPENSSL_cleanse(cache, rank * sizeof(cache[0]));
++}
++
++static void
++matrix_mult_transpose_add(scalar *out, const scalar *m, const scalar *a, int rank)
++{
++    mulcache cache[ML_KEM_MAX_RANK];
++    scalar column[ML_KEM_MAX_RANK], product;
++    int i, j;
++
++    native_mulcache(cache, a, rank);
++    for (i = 0; i < rank; i++, out++) {
++        for (j = 0; j < rank; j++)
++            column[j] = m[j * rank + i];
++        native_product(&product, column, a, cache, rank);
++        /* Multiply by 2^16, which the product lacks: -q < c[i] < q */
++        mlk_poly_tomont_aarch64_asm(NATIVE(&product));
++        for (j = 0; j < DEGREE; j++)
++            out->c[j] += product.c[j];
++        mlk_poly_reduce_aarch64_asm(NATIVE(out));
++    }
++    OPENSSL_cleanse(cache, rank * sizeof(cache[0]));
++    OPENSSL_cleanse(&product, sizeof(product));
++}
++#else
+ /* The output scalar must not overlap with the inputs */
+ static void inner_product(scalar *out, const scalar *lhs, const scalar *rhs,
+     int rank)
+@@ -1295,6 +1501,7 @@ matrix_mult_transpose_add(scalar *out, const scalar *m, const scalar *a, int ran
+             scalar_mult_add(out, (mr += rank), ++ar);
+     }
+ }
++#endif
+ 
+ /*-
+  * Expands the matrix from a seed for key generation and for encaps-CPA.
+@@ -1531,8 +1738,7 @@ static __owur int encrypt_cpa(uint8_t out[ML_KEM_SHARED_SECRET_BYTES],
+     if (!gencbd_vector(e1, cbd_2, &counter, r, rank, mdctx, key))
+         goto end;
+     vector_add(u, e1, rank);
+-    vector_compress(u, du, rank);
+-    vector_encode(out, u, du, rank);
++    vector_compress_encode(out, u, du, rank);
+ 
+     /* All done with |e1|, now free to reuse tmp[0] for FIPS 203 |e2| */
+     memcpy(input, r, ML_KEM_RANDOM_BYTES);
+@@ -1543,8 +1749,7 @@ static __owur int encrypt_cpa(uint8_t out[ML_KEM_SHARED_SECRET_BYTES],
+ 
+     /* Combine message with |v| */
+     scalar_decode_decompress_add(&v, message);
+-    scalar_compress(&v, dv);
+-    scalar_encode(out + vinfo->u_vector_bytes, &v, dv);
++    scalar_compress_encode(out + vinfo->u_vector_bytes, &v, dv);
+     ret = 1;
+ 
+ end:
+@@ -1567,8 +1772,7 @@ decrypt_cpa(uint8_t out[ML_KEM_SHARED_SECRET_BYTES],
+     int dv = vinfo->dv;
+ 
+     vector_decode_decompress_ntt(u, ctext, du, rank);
+-    scalar_decode(&v, ctext + vinfo->u_vector_bytes, dv);
+-    scalar_decompress(&v, dv);
++    scalar_decode_decompress(&v, ctext + vinfo->u_vector_bytes, dv);
+     inner_product(&mask, key->s, u, rank);
+     scalar_inverse_ntt(&mask);
+     scalar_sub(&v, &mask);
+diff --git a/crypto/ml_kem/ml_kem_native.c b/crypto/ml_kem/ml_kem_native.c
+new file mode 100644
+index 0000000..d4bdfef
+--- /dev/null
++++ b/crypto/ml_kem/ml_kem_native.c
+@@ -0,0 +1,17 @@
++/*
++ * The tables of the AArch64 assembly of mlkem-native, see
++ * mlkem_native_config.h.
++ *
++ * Licensed under the Apache License 2.0 (the "License").  You may not use
++ * this file except in compliance with the License.  You can obtain a copy
++ * in the file LICENSE in the source distribution or at
++ * https://www.openssl.org/source/license.html
++ */
++
++#include "mlkem/src/native/aarch64/src/aarch64_zetas.c"
++#include "mlkem/src/native/aarch64/src/compress_d5_table.c"
++#include "mlkem/src/native/aarch64/src/decompress_d10_table.c"
++#include "mlkem/src/native/aarch64/src/decompress_d11_table.c"
++#include "mlkem/src/native/aarch64/src/decompress_d4_table.c"
++#include "mlkem/src/native/aarch64/src/decompress_d5_table.c"
++#include "mlkem/src/native/aarch64/src/rej_uniform_table.c"
+diff --git a/crypto/ml_kem/ml_kem_native_asm.S b/crypto/ml_kem/ml_kem_native_asm.S
+new file mode 100644
+index 0000000..8fc9ff3
+--- /dev/null
++++ b/crypto/ml_kem/ml_kem_native_asm.S
+@@ -0,0 +1,2 @@
++/* The assembly of mlkem-native, see mlkem_native_config.h. */
++#include "mlkem/mlkem_native_asm.S"
+diff --git a/crypto/ml_kem/mlkem_native_config.h b/crypto/ml_kem/mlkem_native_config.h
+new file mode 100644
+index 0000000..d53888f
+--- /dev/null
++++ b/crypto/ml_kem/mlkem_native_config.h
+@@ -0,0 +1,22 @@
++/*
++ * The build of the AArch64 arithmetic of mlkem-native in mlkem/ for ml_kem.c:
++ * one copy of the functions for the three parameter sets, without its FIPS 202
++ * code. mlkem/src/common.h includes this file.
++ *
++ * Licensed under the Apache License 2.0 (the "License").  You may not use
++ * this file except in compliance with the License.  You can obtain a copy
++ * in the file LICENSE in the source distribution or at
++ * https://www.openssl.org/source/license.html
++ */
++
++#ifndef OSSL_CRYPTO_ML_KEM_MLKEM_NATIVE_CONFIG_H
++#define OSSL_CRYPTO_ML_KEM_MLKEM_NATIVE_CONFIG_H
++
++#define MLK_CONFIG_NAMESPACE_PREFIX ossl_mlkem_native
++/* The level does not matter: WITH_SHARED includes what every level needs. */
++#define MLK_CONFIG_PARAMETER_SET 768
++#define MLK_CONFIG_MULTILEVEL_WITH_SHARED
++#define MLK_CONFIG_USE_NATIVE_BACKEND_ARITH
++#define MLK_CONFIG_ARITH_BACKEND_FILE "native/meta.h"
++
++#endif

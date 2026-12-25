@@ -1,1 +1,1 @@
-timeout ${T:-150} qemu-system-aarch64 -M virt -cpu cortex-a53 -smp 4 -m 1024 -nographic -no-reboot -kernel ${1:-/tmp/kb/bt/arch/arm64/boot/Image} -initrd /tmp/kb/rd.cpio -append "console=ttyAMA0 rdinit=/init panic=-1" > ${2:-/tmp/kb/boot.log} 2>&1
+timeout ${T:-150} qemu-system-aarch64 -M virt -cpu cortex-a53 -smp 4 -m 1024 -nographic -no-reboot -kernel ${1:-/tmp/kb/bt/arch/arm64/boot/Image} -initrd /tmp/kb/rd.cpio -append "console=ttyAMA0 rdinit=/init panic=-1 $APPEND" > ${2:-/tmp/kb/boot.log} 2>&1

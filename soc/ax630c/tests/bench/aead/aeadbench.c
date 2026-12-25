@@ -1,76 +1,104 @@
 // SPDX-License-Identifier: GPL-2.0-only
-/* Times the AEADs that SMB 3.1.1 can use on a request of its size. Loading always fails with EAGAIN: it leaves nothing. */
+/* The AEADs of SMB 3.1.1: the engine's against the generic ones, results and time. Loading fails with EAGAIN: it leaves nothing. */
 #include <crypto/aead.h>
 #include <linux/ktime.h>
 #include <linux/module.h>
 #include <linux/scatterlist.h>
 #include <linux/slab.h>
-#include <linux/sched/cputime.h>
 
-static int sizes[] = {4096, 16384, 65536, 262144};
-static char *algs[] = {"ccm(aes)", "gcm(aes)"};
+static int seconds;	/* not 0: only opens messages of 1 MiB for so long, for the load of the CPU */
+module_param(seconds, int, 0);
+static int software;	/* and with the generic implementation */
+module_param(software, int, 0);
+static int which;	/* 0 GCM, 1 CCM */
+module_param(which, int, 0);
+static const char *const algs[] = {"gcm(aes)", "ccm(aes)"};
+#define MESSAGE SZ_1M
+static struct page *pages[2][MESSAGE / PAGE_SIZE];
+static u8 aad[2][32], tag[2][16], iv0[16];
 
-static int one(const char *name, int keylen, int size)
+static int crypt(struct crypto_aead *t, int set, int size, bool encrypt)
 {
-	struct crypto_aead *tfm = crypto_alloc_aead(name, 0, CRYPTO_ALG_ASYNC);
-	struct scatterlist *sg;
-	struct aead_request *req;
-	int pages = DIV_ROUND_UP(size, PAGE_SIZE), i, r = 0, rounds = 4000000 / size + 8;
-	u8 key[32] = {1, 2, 3}, iv[16] = {}, *aad;
-	u64 best[2] = {~0ull, ~0ull};
+	struct scatterlist *sg = kmalloc_array(DIV_ROUND_UP(size, PAGE_SIZE) + 2, sizeof(*sg), GFP_KERNEL);
+	struct aead_request *r = aead_request_alloc(t, GFP_KERNEL);
+	DECLARE_CRYPTO_WAIT(wait);
+	int i, n = DIV_ROUND_UP(size, PAGE_SIZE), e;
+	u8 iv[16];
 
-	if (IS_ERR(tfm)) {
-		pr_info("aeadbench %s: %ld\n", name, PTR_ERR(tfm));
-		return 0;
-	}
-	aad = kzalloc(64, GFP_KERNEL);
-	sg = kcalloc(pages + 2, sizeof(*sg), GFP_KERNEL);
-	req = aead_request_alloc(tfm, GFP_KERNEL);
-	sg_init_table(sg, pages + 2);
-	sg_set_buf(sg, aad, 32);
-	for (i = 0; i < pages; i++)
-		sg_set_page(sg + 1 + i, alloc_page(GFP_KERNEL | __GFP_ZERO), PAGE_SIZE, 0);
-	sg_set_buf(sg + pages + 1, aad + 32, 16);
-	r = crypto_aead_setkey(tfm, key, keylen) ?: crypto_aead_setauthsize(tfm, 16);
-	iv[0] = 3; /* CCM: a counter of four bytes */
-	for (i = 0; i < rounds * 2 && !r; i++) {
-		int decrypt = i >= rounds;
-		u64 t;
-
-		aead_request_set_callback(req, 0, NULL, NULL);
-		aead_request_set_ad(req, 32);
-		aead_request_set_crypt(req, sg, sg, size + (decrypt ? 16 : 0), iv);
-		if (decrypt) { /* make the text to open */
-			aead_request_set_crypt(req, sg, sg, size, iv);
-			r = crypto_aead_encrypt(req);
-			aead_request_set_crypt(req, sg, sg, size + 16, iv);
-		}
-		if (r)
-			break;
-		t = ktime_get_ns();
-		r = decrypt ? crypto_aead_decrypt(req) : crypto_aead_encrypt(req);
-		t = ktime_get_ns() - t;
-		best[decrypt] = min(best[decrypt], t);
-		cond_resched();
-	}
-	pr_info("aeadbench %s key %d size %d: seal %llu ns, open %llu ns, error %d, %s\n", name, keylen * 8, size,
-		best[0], best[1], r, crypto_tfm_alg_driver_name(crypto_aead_tfm(tfm)));
-	for (i = 0; i < pages; i++)
-		__free_page(sg_page(sg + 1 + i));
-	kfree(aad);
+	memcpy(iv, iv0, 16);
+	sg_init_table(sg, n + 2);
+	sg_set_buf(sg, aad[set], 32);
+	for (i = 0; i < n; i++)
+		sg_set_page(sg + 1 + i, pages[set][i], min_t(int, PAGE_SIZE, size - i * PAGE_SIZE), 0);
+	sg_set_buf(sg + n + 1, tag[set], 16);
+	aead_request_set_callback(r, CRYPTO_TFM_REQ_MAY_BACKLOG, crypto_req_done, &wait);
+	aead_request_set_ad(r, 32);
+	aead_request_set_crypt(r, sg, sg, size + (encrypt ? 0 : 16), iv);
+	e = crypto_wait_req(encrypt ? crypto_aead_encrypt(r) : crypto_aead_decrypt(r), &wait);
+	aead_request_free(r);
 	kfree(sg);
-	aead_request_free(req);
-	crypto_free_aead(tfm);
-	return 0;
+	return e;
+}
+
+static int differs(int size)
+{
+	int i, at;
+
+	for (i = 0, at = 0; at < size; i++, at += PAGE_SIZE)
+		if (memcmp(page_address(pages[0][i]), page_address(pages[1][i]), min_t(int, PAGE_SIZE, size - at)))
+			return 1;
+	return memcmp(tag[0], tag[1], 16);
 }
 
 static int __init bench_init(void)
 {
-	int a, s;
+	static const int sizes[] = {1024, 2048, 3000, 4096, 8192, 16384, 65536, 65616, 262144, 1048576};
+	static const u8 key[16] = "0123456789abcde";
+	int a, s, i, set, e[4], rounds;
 
-	for (a = 0; a < ARRAY_SIZE(algs); a++)
-		for (s = 0; s < ARRAY_SIZE(sizes); s++)
-			one(algs[a], 16, sizes[s]);
+	for (set = 0; set < 2; set++)
+		for (i = 0; i < MESSAGE / PAGE_SIZE; i++)
+			pages[set][i] = alloc_page(GFP_KERNEL | __GFP_ZERO);
+	iv0[0] = 3;
+	for (a = 0; a < 2; a++) {
+		struct crypto_aead *t[2] = { crypto_alloc_aead(algs[a], 0, 0), crypto_alloc_aead(algs[a], 0, CRYPTO_ALG_ASYNC) };
+
+		if (IS_ERR(t[0]) || IS_ERR(t[1])) { pr_info("aeadbench %s: %ld %ld\n", algs[a], PTR_ERR(t[0]), PTR_ERR(t[1])); continue; }
+		for (i = 0; i < 2; i++) { crypto_aead_setkey(t[i], key, 16); crypto_aead_setauthsize(t[i], 16); }
+		if (seconds) {
+			u64 end, from, bytes = 0;
+
+			if (a != which) goto next;
+			i = !!software;
+			e[0] = crypt(t[i], 0, MESSAGE, true); from = ktime_get_ns(); end = from + seconds * NSEC_PER_SEC;
+			while (!e[0] && ktime_get_ns() < end) { /* opened and sealed: both ways count */
+				e[0] = crypt(t[i], 0, MESSAGE, false) ?: crypt(t[i], 0, MESSAGE, true); bytes += 2 * MESSAGE; cond_resched();
+			}
+			pr_info("aeadbench %s %s: %llu MB/s, error %d\n", algs[a], crypto_aead_driver_name(t[i]), bytes * 1000 / (ktime_get_ns() - from), e[0]);
+			goto next;
+		}
+		pr_info("aeadbench %s: %s, %s\n", algs[a], crypto_aead_driver_name(t[0]), crypto_aead_driver_name(t[1]));
+		for (s = 0; s < ARRAY_SIZE(sizes); s++) {
+			u64 best[4] = {~0ull, ~0ull, ~0ull, ~0ull}, from; int wrong = 0;
+
+			rounds = 4 + 1000000 / sizes[s];
+			while (rounds--) {
+				for (i = 0; i < 4; i++) { /* engine seals, software seals, engine opens, software opens */
+					from = ktime_get_ns(); e[i] = crypt(t[i & 1], i & 1, sizes[s], i < 2); best[i] = min(best[i], ktime_get_ns() - from);
+					wrong += !!e[i];
+					if (i & 1) wrong += !!differs(sizes[s]);
+				}
+				(*(u32 *)page_address(pages[0][0]))++; (*(u32 *)page_address(pages[1][0]))++;
+				cond_resched();
+			}
+			pr_info("aeadbench %7d bytes: seal %8llu ns, software %8llu; open %8llu, software %8llu; %d wrong\n", sizes[s], best[0], best[1], best[2], best[3], wrong);
+		}
+next:
+		crypto_free_aead(t[0]); crypto_free_aead(t[1]);
+	}
+	for (set = 0; set < 2; set++)
+		for (i = 0; i < MESSAGE / PAGE_SIZE; i++)
+			__free_page(pages[set][i]);
 	return -EAGAIN;
 }
 module_init(bench_init);

@@ -120,8 +120,10 @@ const computerAgent = {
   fingerprint: '7F3A 91C2 04DE 5B68',
   status: { ...noComputerAgent, connected: true, system: 'windows' },
   approval: false,
-  version: '1.2.0',
+  version: '1.3.0',
   ours: true,
+  removable: true,
+  removal: '',
   settings: { clipboard: true, files: true, terminal: false }
 };
 const host = {
@@ -129,7 +131,7 @@ const host = {
   serial: { port: 'ttyGS0', state: 'idle' },
   network: { interface: 'usb0', addresses: [], path: '' },
   agent: { available: false, path: '', size: 0 },
-  agentVersion: '1.2.0',
+  agentVersion: '1.3.0',
   disk: { attached: false, stale: false, wanted: false },
   watchdog: { action: 'off', minutes: 5, armed: false, last: '' }
 };
@@ -305,6 +307,8 @@ function handle(path: string, body: Body) {
         if (typeof body[name] === 'boolean') computerAgent.settings[name] = body[name];
       return computerAgent;
     }
+    case '/api/vm/computer-agent/remove':
+      return Object.assign(computerAgent, { removal: 'asked' });
     case '/api/vm/host-sensors':
     case '/api/vm/host-sensors/view':
     case '/api/vm/host-sensors/watchdog': {

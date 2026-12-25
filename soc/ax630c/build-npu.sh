@@ -4,7 +4,8 @@ set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 out=$(realpath "${1:?server output directory}")
 sdk=$out/sdk
-source "$here/functions.sh"
+chip=ax630c
+source "$here/../../platform/chip/functions.sh"
 mkdir -p "$out/native"
 # The native C runtime submits compiled models directly to /dev/npu.
 . "$here/npu-source.sh"
@@ -20,7 +21,7 @@ mkdir -p "$ocr"
 patch --batch --fuzz=0 -o "$ocr/ocr.c" "$src/ocr.c" < "$here/rootfs/ocr-planar.patch"
 flags=(-O3 -Wall -Wextra -Werror -I"$src")
 "$out/sdk/cc" "${flags[@]}" -c "$ocr/ocr.c" -o "$ocr/ocr.o"
-"$out/sdk/cxx" "${flags[@]}" -I"$here/../sg2002/tpu/helpers" "$here/rootfs/nanokvm-ocr.cpp" \
+"$out/sdk/cxx" "${flags[@]}" -I"$here/../../parts/models" "$here/rootfs/nanokvm-ocr.cpp" \
     "$ocr/ocr.o" -L"$out/native" -laxnpu -lm -o "$out/native/nanokvm-ocr"
 "$out/sdk/cc" -O3 -Wall -Wextra -Werror -I"$src" "$here/rootfs/nanokvm-screen.c" \
     -L"$out/native" -laxnpu -lm -o "$out/native/nanokvm-screen"

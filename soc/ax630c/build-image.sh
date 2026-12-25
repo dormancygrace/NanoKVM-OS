@@ -10,7 +10,7 @@
 #               (it holds .ax630c-image)
 #   -b BOOT     output of build-boot.sh (spl.img, ddrinit.img, atf.img, optee.img)
 #   -u UBOOT    output of build-uboot.sh -k (uboot.img)
-#   -k KERNEL   output of build-kernel.sh -k (kernel.img, dtb.img)
+#   -k KERNEL   output of build-fit.sh (kernel.img, dtb.img)
 #   -r ROOTFS   output of build-rootfs.sh (rootfs.img)
 #   -f FDL      output of build-fdl.sh (fdl1.img, fdl2.img, eip.bin)
 #

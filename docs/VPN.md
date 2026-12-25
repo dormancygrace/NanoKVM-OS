@@ -60,7 +60,7 @@ network shows **Not authorized**. Leave removes the network from this device
 only. ZeroTier can run alongside the other VPNs; avoid overlapping routes.
 
 The add-on is ZeroTier One's agent (MPL-2.0), built from ZeroTier's release
-for musl and the C906, without ZeroTier's network controller, which is
+for each chip NanoKVM OS runs on, without ZeroTier's network controller, which is
 source-available and not part of the package. A controller is not needed
 to join networks. The identity and joined networks live in
 `/var/lib/zerotier-one`, the same place as other ZeroTier installations, so

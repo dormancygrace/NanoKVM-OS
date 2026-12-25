@@ -4,7 +4,7 @@ The Sipeed NanoKVM Pro is built on the Axera AX630C (two Cortex-A53 cores,
 1 GiB DDR, 32 GB eMMC). This directory holds the mainline kernel for it, a
 mainline U-Boot that replaces the stock one, and the tools to boot both from
 the stock loader chain. It supports HDMI capture and hardware JPEG, H.264 and H.265 encoding. The kernel
-carries a bring-up initramfs, which can switch to an Alpine root file system
+starts with a bring-up initramfs, which can switch to an Alpine root file system
 image kept on the stock root partition. The boot chain below U-Boot builds
 from Sipeed's SDK, and a full eMMC image replaces the stock system.
 
@@ -17,15 +17,18 @@ from Sipeed's SDK, and a full eMMC image replaces the stock system.
 | `uboot/` | Patches for U-Boot v2026.10, the board's defconfig among them |
 | `boot/` | Patches for the boot stages (TF-A) |
 | `components.toml` | The [components](../../platform/README.md#components) of the firmware: what each is made of, and so what a change rebuilds |
+| `musl/` | The string functions of the C library, from Arm's Optimized Routines |
 | `sources.lock` | The Arm GNU toolchain and the pinned paths of Sipeed's AX620E SDK |
 | `tools/axpack.py` | Packs a file into a GZIPD payload, signs it into an Axera boot image, and signs the first-stage loader and the download agents |
 | `tools/axp.py` | Packs and checks the AXDL bundle (`.axp`) |
-| `build-kernel.sh` | Builds the kernel, the dtb and both boot images |
+| `build-kernel.sh`, `kernel-make.sh` | Builds the kernel, its modules and the dtb |
+| `build-modules.sh` | Builds the Wi-Fi driver and adds its firmware |
+| `build-fit.sh`, `boot.its` | Packs the kernel with the initramfs, and the dtb, into the images of their partitions |
 | `build-uboot.sh` | Builds U-Boot and its `uboot` partition image |
 | `build-packages.sh` | Builds the APK packages, which also [update](update.md) an installed system |
 | `build-rootfs.sh` | Builds the root file system image from them |
-| `build-server.sh` | Builds NanoKVM-Server, the libraries linked into it and the printer's helpers for aarch64 |
-| `build-sysroot.sh`, `build-sdk.sh`, `build-zlib.sh`, `build-openssl.sh`, `build-native.sh`, `build-npu.sh`, `build-audio.sh`, `build-display.sh`, `build-tools.sh`, `build-rustdesk.sh`, `models/build.sh` | Build the other components of the packages |
+| `build.conf` | The settings of the shared build scripts ([`platform/chip`](../../platform/chip)) for these cores |
+| `build-musl.sh`, `build-npu.sh`, `build-display.sh`, `models/build.sh` | Build the components of the packages that only the Pro has |
 | `build-boot.sh` | Builds the first-stage loader, its DDR-init partition and TF-A |
 | `build-fdl.sh` | Builds the two download agents of the boot ROM's USB download mode |
 | `build-image.sh` | Assembles the full eMMC image and, with the agents, the AXDL bundle |
@@ -62,13 +65,20 @@ On top of them:
   failed watchdog probe cannot stop the counter that resets a hung board.
 - `0023` makes the VC8000E encoder probe fail cleanly (error codes, IRQs
   freed). The encoder is a module and not in the images yet.
-- `0024`-`0027` add the public EIP-130 engine: its clock gates, a binding,
-  a driver and the node. The driver registers AES ECB/CBC/CTR at priority
-  100, below any CPU implementation, so nothing uses them unless it asks for
-  `axera-eip130-*` by name, and the engine's TRNG as the hwrng. The engine
-  costs about 9 us per request (16 bytes: 11 us, 4 KiB: 44 us). It runs
-  firmware the boot chain loads; the driver never resets the engine, since
-  a reset drops that firmware.
+- `0024`-`0027` add the public EIP-130 engine: its clocks, a binding, a
+  driver and the node. The boot chain leaves the engine's bus clock on the
+  24 MHz crystal; the node sets 312 MHz, as the vendor kernel does. The
+  driver registers AES ECB/CBC/CTR at priority 100, below any CPU
+  implementation, so nothing uses them unless it asks for `axera-eip130-*`
+  by name, and the engine's TRNG as the hwrng. An empty request takes the
+  engine 5 us (60 us at 24 MHz), AES-128-CTR of 4 KiB 30 us, without the
+  driver. It runs firmware the boot chain loads.
+- `0063` gives programs the engine as `/dev/nanokvm-hwcrypto`, the device and
+  interface of the SG2002 (`platform/hwcrypto.h`). After a request without an
+  answer in 200 ms the driver fails it, resets the engine and loads the
+  firmware again, from `/lib/firmware/axera/ax630c-eip130.bin`
+  (`build-packages.sh` puts it there from the SDK); in the meantime programs
+  use the CPU.
 - `0028` programs the watchdog hardware for the 10 s heartbeat instead of
   the whole timeout. The watchdog core pings it until the timeout runs out,
   so the board resets at the timeout, not one more timeout later.
@@ -80,7 +90,9 @@ On top of them:
   caches and their shared 256 KiB L2.
 - `0032` ports [Hantro encoder support](https://github.com/cocoa-xu/linux-ax620e/tree/1bb2b6533480bc2e86201e014f05864a7a7db3b5/drivers/media/platform/verisilicon).
   The driver builds register values for each picture and writes them directly.
-- `0033` replaces the VCMD nodes with JENC and VENC.
+- `0033` replaces the VCMD nodes with JENC and VENC. VENC, JENC, the
+  VPP, the TDP, the GDC and the IVE run at 533 MHz, the rate the vendor's
+  modules set; reset and the boot chain leave them lower.
 - `0034` pads VIN buffers to a whole number of macroblock rows so the
   encoder can import a 1080-line frame with room for 1088 lines.
 - `0035` connects the AX620E NPU driver to CMA.
@@ -198,7 +210,7 @@ device controller and gadget, ext4. The rest is set as modules for the
 root file system (the HDMI receiver's management driver
 `CONFIG_LT6911_MANAGE`, video capture and encoder, the panel, the Wi-Fi and
 Bluetooth stacks, netfilter, WireGuard and others). `build-kernel.sh` builds
-them into `OUT/modules`. `build-packages.sh` includes them in the kernel package.
+them, `build-modules.sh` adds the Wi-Fi driver and makes the ID of the set (see [update.md](update.md)), and `build-packages.sh` includes them in the kernel package.
 
 The kernel targets the Cortex-A53 r0p4. With 4 KiB pages, 39-bit virtual
 addresses use three page-table levels. The kernel retains the workaround for
@@ -260,8 +272,8 @@ I also build receive packet steering for the two cores. The queue
 masks stay at zero unless configured through `rx-*/rps_cpus`.
 
 The board's SDIO Wi-Fi is an AIC8801, the chip of the SG2002 boards.
-`build-kernel.sh` builds the SG2002 system's driver for it: the pinned
-radxa-pkg/aic8800 source with `soc/sg2002/modules/aic8800/*.patch`, the same
+`build-modules.sh` builds the SG2002 system's driver for it: the pinned
+radxa-pkg/aic8800 source with `parts/aic8800/*.patch`, the same
 options, against this kernel. It adds the chip's firmware from the same
 source (in `aic8800_sdio/aic8800_and_aic8800D80`, where the driver looks for
 the AIC8801's) and the signed `regulatory.db` to `OUT/modules/lib/firmware`.
@@ -292,8 +304,11 @@ anywhere is reset at the latest about a minute after that.
 The stock chain is SPL, TF-A and U-Boot 2020.04 on two slots (A and B). For
 each slot U-Boot reads the kernel and the dtb raw from their partitions
 (`kernel`/`kernel_b`, `dtb`/`dtb_b`), decompresses them with the GZIPD
-hardware block and boots the Image. A partition holds an image in Axera's
-format:
+hardware block and boots the Image. Our U-Boot and kernel partition differ in one
+point: the partition holds a FIT with the Image and the initramfs (`boot.its`), as
+on the SG2002, so a change of the initramfs needs no new kernel. The dtb keeps its
+partition. The stock U-Boot does not start such a kernel, and our U-Boot starts no
+other. A partition holds an image in Axera's format:
 
 - a 1 KiB header: a word sum over words 2..253 at offset 0, the magic
   0x55543322, the capability word 0x54FAFE, the payload size, a word sum of
@@ -334,10 +349,10 @@ compare the output and the status (see U-Boot below).
 The stock system arms slot B for one boot; its SPL clears the request, so
 the boot after it is slot A again. This makes slot B a safe test slot:
 
-1. Save `kernel_b` and `dtb_b` (partitions 15 and 13; check the names in
+1. Save `kernel_b`, `dtb_b` and `uboot_b` (partitions 15, 13 and 6; check the names in
    `/sys/block/mmcblk0/mmcblk0p*/uevent`).
-2. Write `kernel.img` to `kernel_b` and `dtb.img` to `dtb_b`, then read
-   them back and compare.
+2. Write `kernel.img` to `kernel_b`, `dtb.img` to `dtb_b` and `uboot.img` to
+   `uboot_b`, which starts this kernel, then read them back and compare.
 3. `devmem 0x0239002C 32 0x1FFF000` (clear the bring-up milestone bits),
    `/etc/init.d/S99checkboot systemB`, check that `devmem 0x02390024`
    reads 0x38, then `reboot` in the foreground.
@@ -397,14 +412,15 @@ Without the file `/init` goes on with the bring-up. If any of steps 2-4
 fails, it unmounts both file systems and does the same, so the board ends in
 slot A with the file gone; if it cannot unmount them, it resets. After the SSH policy succeeds, `nkos-boot-ok` creates
 `/media/stock/nkos/boot-once` again and sets the booted slot's BOOTABLE bit
-in `TOP_CHIPMODE_GLB_BACKUP0` (`nkos-boot-ok.c`). Only then `nkos-watchdog`
+in `TOP_CHIPMODE_GLB_BACKUP0` (`nkos-boot-ok.c`). Only then `nanokvm-watchdog`
 takes the watchdog over with busybox `watchdog` at a 60 s timeout; stopping
 it disarms the watchdog. The next reset, a `reboot` or a watchdog reset after
 a hang, boots the image again. When SSH is enabled, a failed daemon start prevents confirmation.
 An explicit SSH disable also survives a reboot and counts as a successful
 policy decision. Failure to confirm triggers a watchdog reset to A after
 60 seconds. Confirmation does not require a DHCP lease. Without an RTC, `swclock` starts the clock at the
-last shutdown time until chrony sets it.
+last shutdown time, and `nanokvm-clock` not before the installed release,
+until chrony sets it.
 
 To install it from the stock system, after writing slot B as above:
 
@@ -460,12 +476,42 @@ and libssl with the Alpine libraries. I keep Alpine's TLS configuration
 and install the shared libraries, engines and legacy provider in the
 `nanokvm-openssl3` package. The separate FIPS package is absent.
 
+Assembly for these cores replaces C in three places:
+
+- The cores have no PMULL, and OpenSSL has a NEON version of GHASH, the
+  authentication of AES-GCM, only for 32-bit Arm. `openssl-ghash-neon.patch`
+  adds BoringSSL's for AArch64. Its time does not depend on the data, as that
+  of the C table does.
+- `openssl-x25519-neon.patch` takes X25519 of
+  [s2n-bignum](https://github.com/awslabs/s2n-bignum), which is formally
+  verified and takes the same time for every key.
+- `openssl-ml-kem-neon.patch` calls the ML-KEM arithmetic of
+  [mlkem-native](https://github.com/pq-code-package/mlkem-native), for the
+  other half of the key exchange X25519MLKEM768 of TLS 1.3. The key handling,
+  the checks and SHA-3 stay OpenSSL's.
+
+`openssl speed` on the Pro, one core at 1.2 GHz, before and after:
+
+| Operation | C | Assembly |
+|---|---|---|
+| AES-128-GCM, 1216 / 16384 bytes | 31.0 / 34.2 MB/s | 38.0 / 42.0 MB/s |
+| X25519 shared secret | 443 us | 136 us |
+| ML-KEM-768 key / encapsulation / decapsulation | 204 / 141 / 196 us | 149 / 59 / 81 us |
+
+`test-openssl.c` checks the built library against published vectors under
+QEMU, AES-GCM with the C, NEON and PMULL implementations.
+
 I build the pinned zlib-ng in compatibility mode for the server and the
 IPP helpers. Both cores support the NEON and CRC32 paths. The build omits
 DotProd and PMULL/EOR3 and checks the exported functions against Alpine
 zlib. The package `nanokvm-zlib` has the same shared library with its
 license. The compressed size can differ
 from Alpine zlib at the same compression level.
+
+The C library of the image is `nanokvm-musl`: the musl release of Alpine with
+its patches, and the string functions of Arm's Optimized Routines
+([musl/](musl/README.md)). The programs are linked with Alpine's `musl-dev`;
+the build checks that the library exports the same symbols.
 
 The software JPEG decoder requires libjpeg-turbo's NEON routines on
 AArch64. This setting does not affect the JENC hardware encoder.
@@ -508,7 +554,8 @@ AArch64. This setting does not affect the JENC hardware encoder.
 - The table shows native capture and encode throughput on a Pro Desk with
   LT6911UXC. Each run encoded 100 frames of a static text chart with no
   scaling or network transport. The HDMI source set each timing directly.
-  HDMI refresh and delivered frame rate can differ.
+  HDMI refresh and delivered frame rate can differ. The runs in this table
+  and in the two notes below it predate the 533 MHz clocks of `0033`.
 
   | HDMI input | MJPEG fps | H.264 fps | H.265 fps |
   | --- | ---: | ---: | ---: |
@@ -516,6 +563,22 @@ AArch64. This setting does not affect the JENC hardware encoder.
   | 2560×1440 at 60 Hz | 45.5 | 60.5 | 60.6 |
   | 3840×2160 at 30 Hz | 19.6 | 29.9 | 29.5 |
 
+- The encoders alone, at 312 MHz and at 533 MHz: 300 pictures from memory,
+  noise with moving windows, a fixed quantizer, one picture at a time. The
+  streams are equal byte for byte at both clocks.
+
+  | Picture | Codec | ms at 312 MHz | ms at 533 MHz | fps at 533 MHz |
+  | --- | --- | ---: | ---: | ---: |
+  | 2560×1440 | MJPEG | 18.6 | 11.0 | 91 |
+  | 2560×1440 | H.264 | 14.7 | 8.7 | 107 |
+  | 2560×1440 | H.265 | 14.3 | 9.5 | 108 |
+  | 3840×2160 | MJPEG | 41.1 | 24.5 | 41 |
+  | 3840×2160 | H.264 | 32.2 | 24.4 | 44 |
+  | 3840×2160 | H.265 | 31.1 | 20.7 | 51 |
+
+  With H.265 at full speed and the VPP, TDP, GDC and IVE working beside it,
+  the chip reached 72 °C after three minutes and was still warming slowly;
+  the kernel slows the CPU down at 80 °C.
 - With a 2560×1440 input at 60 Hz, short runs at 1920×1080 reached
   54 fps for JPEG and 60 fps for H.264 and H.265 with VPP. Scaling
   on the CPU gave 23–25 fps. All three reached 60 fps at 1280×720.
@@ -612,7 +675,7 @@ Select a region to reduce processing time.
 
 ### Screen Watch
 
-The server uses the same [screen classifier](../sg2002/tpu/models/screen)
+The server uses the same [screen classifier](../../parts/models/screen)
 as the SG2002. A 224×128 planar BGR thumbnail goes to the NPU. The
 classifier distinguishes a normal desktop, Windows stop screen, console,
 blank screen and firmware or installer. Screen Watch shares the inference
@@ -657,10 +720,10 @@ are built for riscv64 only; on the Pro the server uses musl's.
 
 The image carries the server in `/kvmapp/server`, where the SG2002 system has
 it, with `libkvm.so` in `dl_lib` and the web UI in `web`. Three services
-start after `nkos-watchdog`. They do not delay boot confirmation or trigger
+start after `nanokvm-watchdog`. They do not delay boot confirmation or trigger
 a rollback on failure. The server can run without the USB gadget.
 
-- `nkos-usb` runs the USB gadget script of the SG2002 system
+- `nanokvm-usb` runs the USB gadget script of the SG2002 system
   (`kvmapp/system/init.d/usb-gadget`, also `/usr/libexec/nanokvm/usb-gadget`, where the
   server runs it when the USB settings change; the settings live in
   `/etc/nkos/usb`, which the image marks for the server with
@@ -724,11 +787,10 @@ a rollback on failure. The server can run without the USB gadget.
   the interpolation leaves images 26 to 35 dB below a 5 to 8 kHz tone.
   The LT6911D audio path needs a hardware test.
   It loads `hantro-vpu` after VIN to register JENC and VENC.
-- `nkos-server` runs the server under `supervise-daemon`, which restarts it
-  when it exits. Before that it writes the video settings that are missing
-  in `/kvmapp/kvm`: MJPEG over its own transport, 60 frames per second,
-  quality 80, 4:2:0, the input's size. Direct and WebRTC are available
-  when VENC registers. The server serves the web UI on ports 80 (a redirect)
+- `nanokvm-app` is the service of the SG2002: its supervisor restarts the
+  server, keeps the last exits for the video recovery page, and the first
+  start writes the same default video settings. Direct and WebRTC are
+  available when VENC registers. The server serves the web UI on ports 80 (a redirect)
   and 443.
 
 Ethernet is the SG2002 system's too: its `nanokvm-network` service (the
@@ -745,7 +807,7 @@ The bring-up `/init` gives eth0 its factory MAC address and leaves it down:
 runlevel, so eth0 gets the default qdisc (fq_codel) of the system settings.
 
 The USB network is the SG2002 system's too: while NCM or RNDIS is on,
-`nkos-usb` runs `firmware/alpine/compat/usb-network` after the gadget script,
+`nanokvm-usb` runs `firmware/alpine/compat/usb-network` after the gadget script,
 which gives usb0 its address and serves DHCP and DNS to the computer
 through `nkos-usb-internet` and dnsmasq; the `nanokvm-usb-internet` service
 watches it and shares the uplink when the USB settings ask for it. The
@@ -755,17 +817,23 @@ BitTorrent helper for disk images.
 
 The image has the packages of the SG2002: `build-rootfs.sh` installs
 `nanokvm-release`, which brings the other `nanokvm-*` packages, and the
-network services beside it. OpenSSL with its command and zlib-ng are built
-here for these cores. `build-rustdesk.sh` builds RustDesk from
+network services beside it. OpenSSL with its command, zlib-ng and musl are
+built here for these cores. `build-rustdesk.sh` builds RustDesk from
 `addons/rustdesk`. The agents for the managed computer come from the SG2002's
 published package. LLDP, SNMP, UPS, OpenVPN and RustDesk stay off until you
-turn them on.
+turn them on. ZeroTier and ZeroClaw are installed from Settings, as on the
+SG2002: their add-on workflows build them for these cores with
+`addon_tools.py` and `rust-flags` and publish them in `addons/ax630c`.
 
 The device's settings outlive an image install: `nkos-state`, first in the
 boot runlevel, keeps them in `/media/stock/nkos/state` (mode 0700) on the
 stock system's partition. The settings directory `/etc/nkos`, `/boot`,
 `/var/lib/nanokvm` and the SSH logins in `/root/.ssh` are bound from there,
-after the files the image has and the state does not are copied in. Before
+after the files the image has and the state does not are copied in. A device
+without settings starts as every other one, with SSH and mDNS off, the first USB
+composition (`firmware/alpine/first-settings`) and the name `kvm-` with four
+digits; where there are settings, the image does not add these files, so SSH
+stays as it is. Before
 `/etc/nkos` is bound, `nkos-update settings-boot` applies a queued restore or
 reset and writes the settings that other programs read elsewhere (host name,
 time zone, SSH host keys, Tailscale, ZeroTier, NetBird, RustDesk) to their
@@ -788,14 +856,14 @@ image runs no udev, so the SG2002's rule for interfaces added later is not
 installed; `wifi` applies the setting to `wlan0` itself.
 
 Scheduled tasks run as on the SG2002: `/etc/crontabs` links to
-`/etc/nkos/cron/crontabs` (kept with the settings), `nkos-policy` runs
+`/etc/nkos/cron/crontabs` (kept with the settings), `nanokvm-policy` runs
 `persistent-cron` for the spool link, and `crond` runs the tasks through
 `run-task`. The image also carries `nkos-totp-reset`, the UPS selector check
 in `/etc/conf.d/nut-upsd`, the AI agent's instructions and the video state
 links in `/kvmapp/kvm`.
 
-The mini-display belongs to the SG2002's board service, `kvm_system`, built
-from its sources with `NKOS_PANEL_FB`. In place of the 128x64 one-bit pages
+The mini-display belongs to the board service `kvm_system`
+(`parts/kvm_system`), built with `NKOS_PANEL_FB`. In place of the 128x64 one-bit pages
 it shows colour pictures of the panel's 320x172 face (`/dev/fb0` is 172x320
 portrait, mounted turned: face pixel (x, y) is framebuffer row 319 - x,
 column y), and writes the framebuffer only where a picture changed. Display
@@ -865,7 +933,7 @@ the virtual drive) are the SG2002 system's too; `build-packages.sh` builds the
 helper disk with `scripts/build-serial-console-disk.py`.
 
 The USB printer, the webcam and the computer agent's interface are the SG2002
-system's: `build-server.sh` builds the IPP helpers (`nkos-ipp`,
+system's: `platform/chip/build-server.sh` builds the IPP helpers (`nkos-ipp`,
 `nkos-ipp-engine`) with `server-cpp/build-ipp.sh`, `build-native.sh` builds
 `nkos-uvc` and `nkos-agent`, and `usb-gadget` runs `usb-ipp`, `usb-uvc` and `usb-agent` for
 them when the USB settings turn them on.
@@ -873,7 +941,7 @@ them when the USB settings turn them on.
 The system settings are the SG2002 system's: the `sysctl.d` files of
 `firmware/alpine/etc/sysctl.d` (queueing, TCP, panic after an oops,
 Ethernet and Wi-Fi on one subnet, hardening) and the sshd limits of
-`firmware/alpine/etc/ssh/sshd_config.d`. `nkos-policy` runs two scripts of
+`firmware/alpine/etc/ssh/sshd_config.d`. `nanokvm-policy` runs two scripts of
 that system at boot, before the server: `mss-clamp`, the TCP MSS clamp
 (an nftables table), and `memory`, the zram and file swap of
 `/etc/nkos/memory.conf`, which the server changes through
@@ -882,7 +950,7 @@ that system at boot, before the server: `mss-clamp`, the TCP MSS clamp
 
 Wi-Fi is the SG2002 system's as well: `nanokvm-network` runs
 `kvmapp/system/init.d/wifi`, which loads the driver through
-`soc/sg2002/rootfs/kvmapp/system/init.d/wifi-driver` while Wi-Fi is on (udev
+`parts/aic8800/wifi-driver` while Wi-Fi is on (udev
 does not load it, `modprobe.d/nanokvm-wifi.conf`), joins the networks the
 server saves, or runs the access point. Both scripts are also in
 `/etc/init.d`, where the server runs them. The image adds wpa_supplicant,
@@ -959,7 +1027,7 @@ slot the SPL chose, the stock 4.19 kernel as well as the mainline one.
   the WDT0, WDT2 and thermal resets as the stock U-Boot does. `bootstock`
   reads the slot's dtb and kernel (the 1 KiB header gives the payload size,
   bounded by the partition), decodes them with `axgzip`, adds 4 KiB to the
-  dtb and boots the Image with the stock command line. The environment is
+  dtb and boots the kernel with the stock command line. The environment is
   built in and never read from or written to the eMMC. Autoboot waits 1 s
   for the string `stop` on the console; `reset` follows a failed boot.
 - `0027` enables hardware decoding for the Pro. Decoding the 13.8 MiB kernel
@@ -991,6 +1059,12 @@ slot the SPL chose, the stock 4.19 kernel as well as the mainline one.
   To reproduce the artwork, install librsvg (`rsvg-convert`), DejaVu
   Sans Bold and Pillow, then run `python3 display/boot-logo.py > logo.rgb565`
   from this directory and compare with `cmp logo.rgb565 display/boot-logo.rgb565`.
+
+- `0030` takes the kernel and the initramfs from the FIT in the kernel
+  partition. It decodes the partition to 0x4a000000 and starts it with
+  `bootm` and the dtb of the slot. GZIPD has checked the data, so the FIT
+  has no hashes. The patch also accepts a bare initramfs address, which
+  `tools/uart-rescue.py` uses.
 
 Repack older development images that lack the end token before switching
 to this U-Boot. GZIPD reports a size error for them even when the decoded
@@ -1033,7 +1107,7 @@ build directory outside the checkout. The local archive is
 name `5.4.0-pro-beta.3.tar` for this example.
 
 To reuse existing builds, run
-`soc/ax630c/build-slot-b.sh OUT BOOT UBOOT KERNEL ROOTFS` with the
+`soc/ax630c/build-slot-b.sh OUT BOOT UBOOT FIT ROOTFS` with the
 same signed build directories as the full image. See the [installation
 guide](slot-b.md) for requirements and rollback. The package keeps the
 factory SPL and DDR initialization. It carries a BL32 template with
@@ -1166,26 +1240,29 @@ download leaves the ROM's download mode available.
 
 ## Build
 
-`soc/sg2002/llvm/fetch WORK` builds nanokvm-llvm, the compiler of both
+`platform/llvm/fetch WORK` builds nanokvm-llvm, the compiler of both
 platforms, and fetches the LLVM SDK it is based on. nanokvm-llvm comes first
 on PATH; the SDK supplies the tools it does not rebuild.
 
 ```
-source soc/sg2002/llvm/release
+source platform/llvm/release
 export C906_ROOT="$WORK/c906/tool"
 export LLVM_ROOT="$WORK/compiler/LLVM-$LLVM_VERSION-Linux-X64"
 export PATH="$C906_ROOT/bin:$LLVM_ROOT/bin:$PATH"
 soc/ax630c/build-boot.sh -o BOOT
-soc/ax630c/build-kernel.sh -o KERNEL -s SYSROOT -k BOOT/sdk/tools/imgsign/private.pem
-soc/ax630c/build-uboot.sh -o UBOOT -k BOOT/sdk/tools/imgsign/private.pem
+soc/ax630c/build-kernel.sh -o OUT/kernel
+soc/ax630c/build-uboot.sh -o OUT/uboot -k BOOT/sdk/tools/imgsign/private.pem
+soc/ax630c/bringup/initramfs.sh SYSROOT OUT/initramfs
+soc/ax630c/build-modules.sh OUT
+soc/ax630c/build-fit.sh OUT BOOT/sdk/tools/imgsign/private.pem
 soc/ax630c/build-fdl.sh -o FDL
-soc/ax630c/build-image.sh -o IMAGE -b BOOT -u UBOOT -k KERNEL -r ROOTFS -f FDL
+soc/ax630c/build-image.sh -o IMAGE -b BOOT -u OUT/uboot -k OUT/fit -r ROOTFS -f FDL
 ```
 
 `build-boot.sh` fetches its inputs into `BOOT/downloads` and checks each
 path of the SDK by its Git object id; the SDK's key is then at
 `BOOT/sdk/tools/imgsign/private.pem`. `build-image.sh` takes the outputs of
-the other scripts (`build-kernel.sh` and `build-uboot.sh` with the key) and
+the other scripts and
 writes `nanokvm-pro-emmc.img.xz`. `build-fdl.sh` and `-f FDL` are optional:
 with them it also writes `nanokvm-pro.axp`. `build-fdl.sh` fetches the SDK's
 U-Boot tree (about 150 MB) and needs `bison` and `flex` besides
@@ -1197,9 +1274,8 @@ Install `binutils-aarch64-linux-gnu` on Debian or Ubuntu. U-Boot uses
 the external AArch64 assembler even when compiled with Clang.
 
 nanokvm-llvm and dtc come from PATH. OUT must be new, empty or an earlier output
-of the script: it deletes and rebuilds the kernel tree, the build and the
-initramfs below OUT, and refuses an OUT that overlaps SYSROOT, the key or the
-repository. `OUT/SHA256SUMS` lists the files of this run. The key must be
+of the script: it deletes and rebuilds the kernel tree and the build below OUT,
+and refuses an OUT that overlaps the repository. `OUT/SHA256SUMS` lists the files of this run. The key must be
 RSA-2048 with exponent 65537, as the image header describes it. The dtb is
 written 8-byte aligned (`dtc -a 8`), so the GZIPD output of `dtb.gz` is
 byte-identical to it and `sha256sum` compares them directly;
@@ -1292,4 +1368,4 @@ The daily upstream check follows the versions in [sources.lock](sources.lock)
 and the AArch64 Alpine branch in the shared source lock. The boot environment,
 server build and image use [the same package lists](alpine.sh) as the check.
 The upstream report shows available versions in main and community. The
-image inventory records the actual OpenSSL and zlib-ng packages built locally.
+image inventory records the actual OpenSSL, zlib-ng and musl packages built locally.

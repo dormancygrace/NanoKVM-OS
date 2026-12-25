@@ -3114,7 +3114,7 @@
       "allowed": "Co smí tato stránka používat",
       "clipboard": {
         "title": "Schránka",
-        "description": "Text oběma směry, až 64 KB, a jen na požádání: nic se nekopíruje samo."
+        "description": "Text do 16 MB a soubory, oběma směry. Schránka počítače se čte, jen když kopírujete ve vzdálené konzoli."
       },
       "files": {
         "title": "Soubory do počítače",
@@ -3134,7 +3134,20 @@
       "reconnect": "Znovu připojit USB",
       "reconnectConfirm": "Klávesnice, myš, síť USB a připojené obrazy se na okamžik odpojí od počítače.",
       "windowsHint": "Poklepejte na NanoKVM-OS-Agent-Setup-Windows.exe. Nabídne ovladač PawnIO, který potřebují senzory procesoru a desky.",
-      "linuxHint": "V terminálu spusťte sh NanoKVM-OS-Agent-Setup-Linux.sh jako uživatel plochy. Umí nainstalovat i samotné senzory, pro počítač bez plochy, a přihlašovací konzoli na sériovém portu USB."
+      "linuxHint": "V terminálu spusťte sh NanoKVM-OS-Agent-Setup-Linux.sh jako uživatel plochy. Umí nainstalovat i samotné senzory, pro počítač bez plochy, a přihlašovací konzoli na sériovém portu USB.",
+      "macosHint": "Poklepejte na NanoKVM-OS-Agent-Setup-macOS.command a zvolte v terminálu, co udělat. Pokud macOS stažený soubor neotevře, spusťte ho v Terminálu pomocí sh. Teploty a otáčky ventilátorů na Macu nejsou.",
+      "removal": {
+        "button": "Odebrat agenta",
+        "confirm": "Odebrat agenta z počítače?",
+        "text": "Schránka, soubory, terminál a senzory přes něj přestanou fungovat. Obraz, klávesnice a myš zůstanou. Instalátor ho kdykoli nainstaluje znovu.",
+        "windowsText": "Na obrazovce počítače se objeví okno s potvrzením a Windows si vyžádá práva správce. Schránka, soubory, terminál a senzory přestanou fungovat všem uživatelům počítače. Obraz, klávesnice a myš zůstanou.",
+        "asked": "Potvrďte odebrání na obrazovce počítače.",
+        "started": "Odebírání…",
+        "declined": "Odebrání bylo na počítači zrušeno.",
+        "failed": "Agenta se nepodařilo odebrat. Použijte jeho instalátor na počítači.",
+        "unconfirmed": "Odpojen během odebírání",
+        "unconfirmedHint": "Po zahájení odebírání se agent zastavil nebo ztratil spojení. Zda v počítači zůstal, ukáže jeho instalátor. Pokud ano, připojí se znovu sám, po restartu NanoKVM asi za půl minuty."
+      }
     },
     "externalSignIn": {
       "description": "Lidé se přihlašují účtem, který už mají jinde. Účty zařízení fungují dál a ověřují se jako první: s nimi se přihlásíte, i když adresář nebo poskytovatel neodpovídá.",
@@ -4090,21 +4103,22 @@
     "copiedThere": "Vaše schránka je v počítači",
     "copiedHere": "Schránka počítače je zkopírována",
     "ownClipboardEmpty": "Ve vaší schránce není žádný text.",
-    "truncated": "Text byl delší než 64 KB: zkopíroval se jen začátek.",
+    "truncated": "Text byl delší než {{limit}}: zkopíroval se jen začátek.",
     "copy": "Kopírovat",
     "close": "Zavřít",
-    "pasteTips": "Text projde schránkou počítače a nahradí její obsah. Jakýkoli jazyk a symboly, až 64 KB.",
+    "pasteTips": "Text projde schránkou počítače a nahradí její obsah. Jakýkoli jazyk a symboly, až {{limit}}.",
     "pasteTyping": "Napsat klávesnicí",
     "pasteFailed": "Počítač text nepřijal. Napište ho klávesnicí.",
     "terminalBusy": "Je otevřeno příliš mnoho terminálů počítače. Jeden zavřete a stiskněte Enter.",
     "terminalUnavailable": "Program v počítači není připojen, nebo je terminál v nastavení vypnutý. Stisknutím Enter to zkusíte znovu.",
     "terminalFailed": "Počítač nemohl otevřít terminál. Stisknutím Enter to zkusíte znovu.",
     "clipboardErrors": {
-      "empty": "Ve schránce počítače není žádný text.",
+      "empty": "Ve schránce počítače není nic, co by šlo zkopírovat.",
       "denied": "Počítač odmítl přístup ke schránce.",
       "failed": "Schránku se nepodařilo zkopírovat.",
       "unavailable": "Program v počítači není připojen.",
-      "toolong": "Text je delší než 64 KB."
+      "toolong": "Text je delší než {{limit}}.",
+      "busy": "Ještě probíhá jiný přenos. Zkuste to, až skončí."
     },
     "transfer": {
       "sending": "Odesílání souborů: {{done}} z {{count}}",
@@ -4118,8 +4132,34 @@
         "unavailable": "Program v počítači není připojen.",
         "invalid": "Počítač nepřijme soubor s takovým názvem.",
         "lost": "Spojení se ztratilo. Pošlete soubory znovu.",
-        "unreadable": "Soubor se v tomto prohlížeči nepodařilo přečíst."
-      }
+        "unreadable": "Soubor se v tomto prohlížeči nepodařilo přečíst.",
+        "space": "Na disku počítače není dost místa.",
+        "clipboard": "Počítač to nedokázal vložit do schránky."
+      },
+      "sendingText": "Odesílání textu",
+      "placed": "Ve schránce počítače",
+      "kept": "Neodesláno: v počítači se kopírovalo později",
+      "waiting": "Spojení se ztratilo. Přenos bude pokračovat, až se obnoví."
+    },
+    "limitShort": "64 KB",
+    "limitLong": "16 MB",
+    "pressPaste": "Hotovo. Vložte stisknutím {{keys}}.",
+    "keys": {
+      "shared": "{{copy}} a {{paste}} se společnou schránkou",
+      "sharedHint": "Co zkopírujete zde, lze vložit v počítači, a naopak. Také soubory.",
+      "converted": "Stisknout {{to}} místo {{from}}",
+      "convertedHintMac": "Kopírování, vyjmutí a vložení jako na vašem počítači. Vypněte, pokud potřebujete Ctrl+C v Terminálu na Macu.",
+      "convertedHintPc": "Kopírování, vyjmutí a vložení jako na vašem Macu. Vypněte, aby se Cmd posílal jako klávesa Windows."
+    },
+    "copiedFiles": {
+      "title": "Soubory zkopírované v počítači",
+      "more_one": "a {{count}} další",
+      "more_few": "a {{count}} další",
+      "more_many": "a {{count}} dalších",
+      "more_other": "a {{count}} dalších",
+      "download": "Stáhnout",
+      "asked": "Pokud se Mac zeptá, zda agent smí tyto soubory otevřít, povolte to na jeho obrazovce. Stahování pak bude pokračovat.",
+      "refused": "macOS nedovolí agentovi tyto soubory otevřít. Povolte to na Macu: Nastavení systému > Soukromí a zabezpečení > Soubory a složky."
     }
   },
   "firewall": {

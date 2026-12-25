@@ -7,7 +7,7 @@ NANOKVM_LLVM_SDK=$B sh "$repo/scripts/build-busybox-devmem.sh" "$t/devmem"
 cp "$t/devmem/devmem" "$t/devmem/busybox-LICENSE" "$img/tools/"
 unpack_git tinyalsa . "$t/tinyalsa"
 tiny=$t/tinyalsa
-"$B/bb-clang" -O2 -Wall -Wextra -Werror -static -I"$tiny/include" -I"$tiny/src" -I"$repo/soc/sg2002/modules/c906l" "$repo/soc/sg2002/support/usb-audio-capture/capture.c" "$tiny/src/"{pcm,pcm_hw,limits,snd_card_plugin}.c -lm -o "$t/usb-audio-capture"
+"$B/bb-clang" -O2 -Wall -Wextra -Werror -static -I"$tiny/include" -I"$tiny/src" -I"$repo/soc/sg2002/modules/c906l" "$repo/parts/usb-audio-capture/capture.c" "$tiny/src/"{pcm,pcm_hw,limits,snd_card_plugin}.c -lm -o "$t/usb-audio-capture"
 llvm-strip "$t/usb-audio-capture" -o "$img/tools/usb-audio-capture"
 cp "$tiny/LICENSE" "$img/tools/usb-audio/tinyalsa-LICENSE"
 lock tinyalsa >"$img/tools/usb-audio/SOURCE"

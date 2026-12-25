@@ -60,11 +60,20 @@ interfaces so that an upgrade cannot leave the server calling removed paths.
 For scripts and scheduled jobs that used the old numbered entry points,
 use the following commands as root.
 
-| Previous command under /etc/init.d | SG2002 | Pro |
-| --- | --- | --- |
-| `S95nanokvm restart` | `rc-service nanokvm-app restart` | `rc-service nkos-server restart` |
-| `S03usbdev restart` | `rc-service nanokvm-usb restart` | `rc-service nkos-usb restart` |
-| `S30eth restart` or `S30wifi restart` | `rc-service nanokvm-network restart` | `rc-service nanokvm-network restart` |
+| Previous command under /etc/init.d | Now |
+| --- | --- |
+| `S95nanokvm restart` | `rc-service nanokvm-app restart` |
+| `S03usbdev restart` | `rc-service nanokvm-usb restart` |
+| `S30eth restart` or `S30wifi restart` | `rc-service nanokvm-network restart` |
+
+On the Pro the first two were `nkos-server` and `nkos-usb` up to 5.4.0.
+
+A service has the same name on every device. Most are one file for all chips
+(`firmware/alpine/openrc`, listed in `platform/packages.list`), and a chip adds
+what has to start before them in `/etc/conf.d`. `nanokvm-watchdog` is a file of
+the chip: the boot loader of the Pro starts its watchdog, which the service then
+takes over. The `nkos-*` services of the Pro are for its two slots and its
+hardware.
 
 Restarting the network service affects both Ethernet and Wi-Fi and can
 disconnect a remote session. Restarting USB disconnects the gadget.

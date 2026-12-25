@@ -58,8 +58,9 @@ namespace NanoKvmSensors
                 if (args.Length == 2 && args[0] == "setup" && args[1] == "--console") return SetupInConsole();
                 if (args.Length == 3 && args[0] == "setup" && args[1] == "--pictures") return Pictures(args[2]);
                 // What nanokvm-agent.exe says when the user opens it, and its
-                // question.
+                // questions.
                 if (args.Length >= 1 && args[0] == "opened") return Opened(args.Skip(1).FirstOrDefault());
+                if (args.Length == 1 && args[0] == "remove") return AskRemoval();
                 if (args.Length >= 2 && args[0] == "approve") return Approve(args[1], args.Contains("--another"));
                 return Run(args);
             }
@@ -1006,7 +1007,7 @@ them the report is marked as limited.";
         // ---- start with Windows -----------------------------------------
 
         // UninstallAgent ends and deletes both tasks and removes the copies
-        // in Program Files (unless this is that copy running).
+        // in Program Files. The copy that runs this goes when it has ended.
         private static int UninstallAgent()
         {
             RemoveSensorsTask();
@@ -1016,7 +1017,21 @@ them the report is marked as limited.";
             {
                 try { Retry(() => File.Delete(copy)); } catch (Exception) { }
             }
+            else DeleteAfterEnd(copy);
             return File.Exists(UserAgentPath()) ? 1 : 0;
+        }
+
+        // DeleteAfterEnd leaves a command behind that deletes this program,
+        // which Windows does not while it runs, and its folder if that is empty.
+        private static void DeleteAfterEnd(string exe)
+        {
+            string system = Environment.SystemDirectory;
+            string command = "for /l %i in (1,1,60) do @if exist \"" + exe + "\" (del /f /q \"" + exe + "\" 2>nul & if exist \"" + exe + "\" \"" +
+                             Path.Combine(system, "ping.exe") + "\" -n 2 127.0.0.1 >nul)";
+            Process.Start(new ProcessStartInfo(Path.Combine(system, "cmd.exe"), "/d /s /c \"" + command + " & rd \"" + Path.GetDirectoryName(exe) + "\" 2>nul\"")
+            {
+                UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = system,
+            });
         }
 
         private static void RemoveSensorsTask()

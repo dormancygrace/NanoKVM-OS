@@ -120,6 +120,11 @@ accesses, as the kernel's copies do (`soc/sg2002/kernel` 0045, 0052).
 | `memset`, 31 / 1024 bytes | 77 / 273 ns | 44 / 240 ns |
 | `memcmp`, 200 bytes, equal | 1446 ns | 215 ns |
 
+This is the library of the SG2002. The NanoKVM Pro has the same musl with
+Alpine's patches as `/lib/ld-musl-aarch64.so.1`, with string functions of its
+own ([soc/ax630c/musl](../../../soc/ax630c/musl/README.md)); its version follows
+the OS release.
+
 curl spends 9% less CPU time on an HTTPS download (1120 ms against 1020 ms for
 32 MB over loopback). musl's libc-test gives the same 13 known failures with
 either library, and a test of every alignment, length up to 300 bytes and
@@ -274,11 +279,20 @@ although it has not changed.
   agent built from ZeroTier's release archive by
   `scripts/build-zerotier-addon.py`, and released by the ZeroTier add-on
   workflow (`.github/workflows/zerotier.yml`).
+- ZeroClaw: `firmware/alpine/packages/nanokvm-zeroclaw`, built from ZeroClaw's
+  release archive by `scripts/build-zeroclaw-addon.py`, and released by the
+  ZeroClaw add-on workflow (`.github/workflows/zeroclaw.yml`).
 - TPU models and the computer sensors' agents: a recipe `addons/NAME/addon.json`
   (version, minimum OS release, metadata, the models or the .NET program,
   files, lifecycle scripts, licenses), built by `scripts/build-addon.py` and
   released by the add-on release workflow (`.github/workflows/addon.yml`;
   Actions → Add-on release → Run workflow).
+
+ZeroTier and ZeroClaw are built for every chip in `CHIPS`
+(`scripts/addon_llvm.py`), all under one version, and each chip's package goes
+to the add-on repository of that chip. `soc/<chip>/addon_tools.py` has the
+compiler and its flags. The RustDesk add-on and the TPU models are the
+SG2002's: the Pro has RustDesk and its models in the OS packages.
 
 A package in `RETIRED` (`scripts/addon_packages.py`) is no longer built: an
 OS package carries its files, replaces it and provides its name at its own

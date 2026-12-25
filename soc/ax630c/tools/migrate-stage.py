@@ -206,8 +206,12 @@ def collect():
                 state.copy(key + '.pub', f'files/{key}.pub')
         for name in 'eth.nodhcp', 'hostname':
             state.copy('boot/' + name, 'boot/' + name)
-        if not re.search('^enabled', output('systemctl', 'is-enabled', 'ssh.service', 'ssh.socket'), re.M):
-            state.add('etc/nkos/ssh_stop', b'')
+        # As a new installation starts, except that SSH stays as it is.
+        ssh = re.search('^enabled', output('systemctl', 'is-enabled', 'ssh.service', 'ssh.socket'), re.M)
+        for name in (HERE / 'first-settings').read_text().split():
+            if name != 'ssh_stop' or not ssh:
+                state.add('etc/nkos/' + name, b'')
+        if not ssh:
             state.notes.append('SSH is off, as in the stock system.')
         wifi(state)
         tailscale(state)

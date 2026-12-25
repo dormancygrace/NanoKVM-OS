@@ -443,7 +443,7 @@ EXTRA_TIMINGS = {
     # CVT reduced blanking; CTA VIC 62 has a front porch beyond the DTD field.
     (1280, 720, 30): dict(width=1280, height=720, pixel_clock_hz=31_750_000, hblank=160,
                           vblank=14, hfront=48, hsync=32, vfront=3, vsync=5, flags=0x1A),
-    # CVT reduced blanking, as soc/sg2002/scripts/build-monitor-edids.py.
+    # CVT reduced blanking, as parts/edid/build-monitor-edids.py.
     (2560, 1440, 30): dict(width=2560, height=1440, pixel_clock_hz=120_750_000, hblank=160,
                            vblank=41, hfront=48, hsync=32, vfront=3, vsync=5, flags=0x1A),
 }

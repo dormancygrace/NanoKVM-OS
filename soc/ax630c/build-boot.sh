@@ -44,13 +44,14 @@ mkdir -p "$out"; touch "$out/$marker"
 outputs=(spl.img ddrinit.img atf.img optee.img)
 rm -f "${outputs[@]/#/$out/}" "$out/SHA256SUMS"
 
-source "$here/functions.sh"
+chip=ax630c
+source "$here/../../platform/chip/functions.sh"
 # OP-TEE writes its build time into the version string.
 export SOURCE_DATE_EPOCH=${uboot_epoch:?}
 fetch ax620e-sdk tf-a optee-os
 
 # The same compiler as the system.
-source "$repo/soc/sg2002/llvm/release"
+source "$repo/platform/llvm/release"
 for tool in clang ld.lld llvm-objcopy llvm-objdump llvm-nm llvm-ar llvm-readelf; do
     version=$("$tool" --version)
     [[ -n "$LLVM_VERSION" && " ${version//$'\n'/ } " == *" $LLVM_VERSION "* ]] ||
@@ -61,8 +62,7 @@ sdk=$out/sdk
 rm -rf "$sdk"; mkdir -p "$sdk"
 tar -xf "$dl/ax620e-sdk.tar" -C "$sdk"
 sdk_version=$(sed -n 's/^# SDK_VERSION=//p' "$here/sources.lock")
-[[ -n "$sdk_version" ]] && grep -Fxq "SDK_VERSION=$sdk_version" "$sdk/build/version.mak" ||
-    { echo "AX620E SDK version differs from sources.lock" >&2; exit 1; }
+check_present 'AX620E SDK version differs from sources.lock' -Fx "SDK_VERSION=${sdk_version:?}" "$sdk/build/version.mak"
 key=$sdk/tools/imgsign/private.pem
 project=AX630C_emmc_arm64_k419_sipeed_nanokvm
 jobs=$(nproc)

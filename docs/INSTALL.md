@@ -12,6 +12,11 @@ The [stock migration package and GitHub SSH installer](STOCK-INSTALL.md)
 replace stock firmware on the same card. A clean
 installation uses the full SD image below.
 
+> [!WARNING]
+> The migration **erases all files in `/data`**. Copy them off first, or keep them
+> with the [manual migration](STOCK-INSTALL.md#manual-migration), in releases
+> after 5.4.0.
+
 ## Fresh SD card
 
 1. Download the SD image ZIP (`SD-NanoKVM-OS-*.img.zip` in new releases) and `SHA256SUMS.<tag>` for the same release
@@ -28,8 +33,8 @@ installation uses the full SD image below.
    Until then, the web interface only allows the password change. For the
    administrator this also sets the Linux root password used by SSH.
    SSH is disabled by default; enable it in settings if needed.
-   mDNS is also disabled on fresh cards, and after a recovery that keeps no
-   settings; enable it in Settings → Network if needed. Package updates and
+   mDNS is also disabled on fresh cards, and after a reset or a recovery that
+   keeps no settings; enable it in Settings → Network if needed. Package updates and
    recovery with preserved settings keep the existing mDNS preference,
    whether enabled or disabled.
 

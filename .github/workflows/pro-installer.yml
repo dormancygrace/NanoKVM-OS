@@ -6,7 +6,7 @@ on:
   workflow_call:
     inputs:
       version:
-        description: the release tag; empty takes firmware/alpine/release.env
+        description: the release tag; empty takes the next patch release, for a build that publishes nothing
         type: string
         default: ''
       apk_version:
@@ -37,6 +37,17 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
+      # As release-images.yml does for a pull request. release.env can lag the published packages.
+      - name: Version of a check build
+        id: next
+        shell: bash
+        if: inputs.version == ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[]' > "$RUNNER_TEMP/release-list"
+          jq -s . "$RUNNER_TEMP/release-list" |
+            python3 scripts/next-release.py --pages --kind patch --ref main | tee -a "$GITHUB_OUTPUT"
       # rustup reads addons/rustdesk/rust-toolchain.toml.
       - name: Rust
         run: |
@@ -47,8 +58,8 @@ jobs:
       - uses: ./.github/actions/components
         env:
           NANOKVM_COLD_BUILD: ${{ inputs.cold_build }}
-          VERSION: ${{ inputs.version }}
-          APK_VERSION: ${{ inputs.apk_version }}
+          NANOKVM_VERSION: ${{ inputs.version || steps.next.outputs.version }}
+          NANOKVM_APK_VERSION: ${{ inputs.apk_version || steps.next.outputs.apk_version }}
           NANOKVM_CHANNEL: ${{ inputs.channel }}
           # A release keeps the unchanged packages of the newest tested set.
           NANOKVM_PREVIOUS: ${{ inputs.version && 'https://dormancygrace.github.io/NanoKVM-OS/beta/alpine/v3.25/ax630c' || '' }}
@@ -59,14 +70,12 @@ jobs:
           tools: true
           packages: binutils-aarch64-linux-gnu python3-cryptography python3-yaml e2fsprogs f2fs-tools bubblewrap
           run: |
-            source firmware/alpine/release.env
-            export NANOKVM_VERSION=${VERSION:-$NANOKVM_VERSION} NANOKVM_APK_VERSION=${APK_VERSION:-$NANOKVM_APK_VERSION}
             soc/ax630c/build-release.sh "$NK_OUT"
             cd "$NK_OUT/bundle"
             sha256sum -c ./*.sha256
             # Two builds of the same sources give the same files, except some of the OCR models that Pulsar2 compiles.
             cd "$NK_OUT"
-            find boot uboot kernel tools server -type f ! -name '*.log' ! -path 'server/s[dy]*/*' ! -path 'server/server/*' ! -path 'server/server-out/*/*' ! -path '*/include/*' -print0 | sort -z | xargs -0 sha256sum
+            find boot uboot fit modules tools server -type f ! -name '*.log' ! -path 'server/s[dy]*/*' ! -path 'server/server/*' ! -path 'server/server-out/*/*' ! -path '*/include/*' -print0 | sort -z | xargs -0 sha256sum
       - name: List the image packages
         run: |
           {

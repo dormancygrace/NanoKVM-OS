@@ -111,6 +111,7 @@ The key of a component is a hash of what its table entry declares, and the build
 | `run` or `steps` | The command (`{out}` is the output directory), or the scripts of the SoC's step directory |
 | `needs` | The components whose results it uses. A change of one rebuilds this one too |
 | `files` | Git path patterns of its inputs. Markdown files never count |
+| `where` | Files of a pattern that count only if a line of them matches the expression: the devices of one chip |
 | `lines` | Files of which only the lines matching an expression count, and are visible |
 | `pins` | Entries of the `sources.lock` files it downloads and uses |
 | `locked` | Entries it only reads, for example for a version |
@@ -189,19 +190,25 @@ The root file system uses official Alpine packages (`BUILD_PROFILE="stock"`), wi
 | `sources.lock` | The upstream inputs every platform shares: archives by SHA-256, Git trees by commit and tree id. Those only the SG2002 uses are in [`soc/sg2002/sources.lock`](../soc/sg2002/sources.lock), in the same format |
 | `components.toml`, `component.sh` | The [components](#components) every SoC shares: the web UI |
 | `build.sh` | The source fetch and the image steps (`packages`, `rootfs`, `image`, `stock-installer`, `hashes`) in the LLVM builder's `boardbuild` output, and the shared step functions; the SG2002 component steps (modules, boot chain, media libraries, TPU, board service, board firmware) are in [`soc/sg2002/build-steps.sh`](../soc/sg2002/build-steps.sh), which `soc/sg2002/llvm/base` runs |
-| `packages.list` | The core package payloads: each file, its mode and where it comes from. The files of one chip are in [`soc/sg2002/packages.list`](../soc/sg2002/packages.list) and [`soc/ax630c/packages.list`](../soc/ax630c/packages.list); `build.sh` reads the shared one and that of the chip and refuses a payload path listed twice |
-| `kernel/` | Patches for kernel.org Linux 7.4 that every platform can take: generic code, each applying to upstream Linux on its own. The build applies them first, then the SoC's patches and `config` from [`soc/sg2002/kernel/`](../soc/sg2002/kernel) |
+| `chip/` | The scripts that build the components of every chip but the SG2002, whose LLVM builder has them: Alpine's packages to build against, OpenSSL, zlib-ng, the server, the USB helpers, the capture library, RustDesk. Each takes the chip and reads its settings in `soc/<chip>/build.conf`. `stage-packages.sh` puts the results where the packages take them |
+| `boot/` | The boot image: one template, a device tree for each board, and `compose-fit`, which puts them together on the device |
+| `uboot/` | Patches for the pinned U-Boot that every chip takes |
+| `build-sd-image.py` | The card image, for the chips that start from a card; `soc/<chip>/image.sh` has its arguments |
+| `packages.list` | The core package payloads: each file, its mode and where it comes from. The files of one chip are in its `soc/<chip>/packages.list`; `build.sh` reads the shared one and that of the chip and refuses a payload path listed twice |
+| `kernel/` | Patches for kernel.org Linux 7.4 that every platform can take: generic code, each applying to upstream Linux on its own. The build applies them first, then the SoC's patches and `config` from its own directory, such as [`soc/sg2002/kernel/`](../soc/sg2002/kernel). `required.config` has the options the shared system needs of every chip's kernel (`scripts/check-kernel-configs.py`) |
 | `musl/` | Alpine's runtime patches for musl 1.2.6 and two fixes of our own; the C906 memory routines and the execution profile are in [`soc/sg2002/musl/`](../soc/sg2002/musl) |
 | `lolcat/` | Byte I/O and terminal-output fixes for lolcat 1.5, the rainbow SSH shell's filter (original 1.4 optimization: 15 times faster on the C906) |
 
 The build also uses these parts of the repository:
+- `firmware/alpine/compat/nanokvm-alpine-setup`: how every device uses Alpine's own services (the system log and `/tmp` in RAM, the boot order, what stops at shutdown); the `post-install` and `post-upgrade` of each chip's `nanokvm-base` run it;
 - `soc/sg2002/`: the SG2002 boot chain, out-of-tree modules, media libraries and the other SoC-only parts ([soc/sg2002/README.md](../soc/sg2002/README.md));
 - `soc/sg2002/llvm/`: the LLVM builder: its steps, the compiler checks and the audit;
+- `platform/llvm/`: the compilers every chip is built with: `fetch` downloads and builds them, `release` pins the LLVM release;
 - `soc/sg2002/boards/`: the board device trees and the board probe;
 - `soc/sg2002/sensor/patches/`: NanoKVM I2C/MIPI wiring and LT6911UXC/LT6911D identification; applied before compiling MMF;
 - `soc/sg2002/mpi/`: the MMF capture-size helper and compatibility headers;
 - `firmware/alpine/`: the APK recipes, OpenRC services and compatibility scripts, `release.env` with the version;
-- `server-cpp/`, `web/`, `soc/sg2002/support/` (including `nanokvm_update_edid/`), `kvmapp/`: the application;
+- `server-cpp/`, `web/`, `parts/`, `soc/sg2002/support/` (including `nanokvm_update_edid/`), `kvmapp/`: the application;
 - `scripts/`: the component builders the build calls.
 
 ## U-Boot console and uEnv.txt
@@ -237,6 +244,10 @@ paths for comparisons. For example, libc++ diagnostic strings can include
 the build directory. A compiler change also changes the reference hashes.
 The OpenSBI manifest includes the hash of `soc/sg2002/build-steps.sh`, which builds it.
 
+The build scripts and the workflows search with the functions of `scripts/check.sh` where a match decides whether the
+build goes on. Each check says what is wrong, and a search that itself fails stops the build. A plain `grep` in a
+condition takes such a failure for "not found".
+
 To check that a local build reproduces a full main build, download that run's hashes and compare:
 
 ```sh
@@ -244,7 +255,7 @@ gh run download RUN-ID -n outputs-sha256 -D ci
 scripts/compare-outputs.py --check ci/SHA256SUMS "$NK_OUT/boardbuild/images/SHA256SUMS"
 ```
 
-The build uses the [pinned LLVM release](../soc/sg2002/llvm/release) with upstream Clang and the C906 compiler of [nanokvm-llvm](https://github.com/dormancygrace/nanokvm-llvm) where the T-Head extensions are used. The kernel uses `-O2` with ThinLTO and `-mno-strict-align` (the C906 handles misaligned scalar accesses to normal RAM in hardware); the server `-Os` with full LTO and its recorded execution profile; OpenSSL `-Os`; the TPU runtime `-O3`; scalar `-O2` is the userspace default. [Component profiles](../docs/COMPONENT-BUILD-PROFILES.md) lists each.
+The build uses the [pinned LLVM release](../platform/llvm/release) with upstream Clang and the C906 compiler of [nanokvm-llvm](https://github.com/dormancygrace/nanokvm-llvm) where the T-Head extensions are used. The kernel uses `-O2` with ThinLTO and `-mno-strict-align` (the C906 handles misaligned scalar accesses to normal RAM in hardware); the server `-Os` with full LTO and its recorded execution profile; OpenSSL `-Os`; the TPU runtime `-O3`; scalar `-O2` is the userspace default. [Component profiles](../docs/COMPONENT-BUILD-PROFILES.md) lists each.
 
 On the SG2002, `riscv_hwprobe` reports fast misaligned scalar access and unsupported misaligned vector access. XTheadVector loads and stores require natural alignment for each element. Use byte elements for arbitrary packet or image addresses. The T-Head extension remains available through the vendor extension key.
 

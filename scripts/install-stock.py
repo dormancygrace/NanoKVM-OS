@@ -1,8 +1,14 @@
 #!/usr/bin/env python3
 """Download and run the NanoKVM OS stock installer over SSH (Python 3.8+).
 
-Default: download, verify, and check compatibility only. --yes authorizes the
-migration and reboot. An explicit --version vX.Y.Z selects a particular release.
+By default, only download, verify and check compatibility. Use --yes for an
+unattended migration and reboot, or confirm the plan in --manual mode.
+--check always stops before installation. --version vX.Y.Z selects a release.
+
+The standard migration makes a 768 MiB system partition and ERASES /data.
+--manual is a wizard: it asks for the sizes of the system partition and of /data,
+or keeps /data with its files, shows the plan and starts after a typed confirmation.
+--root-size, --data, --data-size and --without choose the same without questions.
 """
 import argparse
 import hashlib
@@ -132,13 +138,141 @@ def unpack(archive, destination, version):
     return root / 'migration'
 
 
+GROUPS = {
+    'network': 'Wi-Fi, addresses, DNS, hostname, MAC address',
+    'ssh': 'root password, host and authorized keys, on or off',
+    'usb': 'USB devices, identity and USB networking',
+    'tailscale': 'the identity of the node',
+}
+MIN_ROOT_MIB = 768
+MIN_DATA_MIB = 96
+ALIGN = 8192  # sectors: new partitions start and end on 4 MiB, as on an SD image
+
+
+def mib(text):
+    """MiB from "4096", "4096M" or "4G", rounded down to the 4 MiB alignment, or "max"."""
+    text = text.strip().lower()
+    if text == 'max':
+        return text
+    match = re.fullmatch(r'([0-9]{1,7}(?:\.[0-9]{1,3})?)(?: ?([mg])(?:i?b)?)?', text)
+    if match is None:
+        raise argparse.ArgumentTypeError('expected max or a size such as 4096 (MiB) or 4G')
+    return int(float(match.group(1)) * (1024 if match.group(2) == 'g' else 1)) // 4 * 4
+
+
+def ask(question, default, accept):
+    while True:
+        answer = input(f'{question} [{default}]: ').strip().lower() or default
+        try:
+            value = accept(answer)
+        except argparse.ArgumentTypeError as error:
+            print(f'  {error}')
+            continue
+        if value is not None:
+            return value
+        print('  Please choose one of the answers above.')
+
+
+def ask_size(question, default, least, most):
+    def accept(text):
+        size = mib(text)
+        if size == 'max':
+            return most
+        if not least <= size <= most:
+            raise argparse.ArgumentTypeError(f'expected {least} to {most} MiB')
+        if text != str(size):
+            print(f'  That is {size} MiB.')
+        return size
+    return ask(f'{question}: {least} to {most} MiB, a size such as 4G, or max', default, accept)
+
+
+def show(rows):
+    print('     partition         sector      size')
+    for name, start, size in rows:
+        print(f'     {name:<14} {start:>9} {size // 2048:>7} MiB')
+
+
+def ask_options():
+    """The wizard: the partitions and the settings, step by step."""
+    block = Path('/sys/class/block')
+    card = int((block / 'mmcblk0/size').read_text())
+    old = {}
+    for number in (1, 2, 3):
+        old[number] = [int((block / f'mmcblk0p{number}' / key).read_text()) for key in ('start', 'size')]
+    print(f'The card now, {card // 2048} MiB:')
+    show([('1 boot', *old[1]), ('2 stock system', *old[2]), ('3 /data', *old[3])])
+    try:
+        print(f'     /data holds {shutil.disk_usage("/data").used // 1024**2} MiB of files.')
+    except OSError:
+        pass
+    # As stock-layout plans it: a 64 MiB boot at a 4 MiB boundary in the old system partition, then the new one.
+    boot = -(-old[2][0] // ALIGN) * ALIGN
+    root = boot + 131072
+    largest_root = (sum(old[2]) - root) // ALIGN * 4
+    while True:
+        print('\nStep 1 of 4. The files in /data, partition 3\n'
+              '  keep   it stays where it is, with its files\n'
+              '  erase  ALL ITS FILES ARE LOST; you choose the size of a new one')
+        keep = ask('keep or erase', 'keep', {'keep': True, 'erase': False}.get)
+
+        print('\nStep 2 of 4. The size of the system partition, /')
+        if keep:
+            print('  What it does not take of the old system partition stays unused: /data cannot move or grow.')
+        root_mib = ask_size('Size of /', 'max' if keep else str(MIN_ROOT_MIB), MIN_ROOT_MIB, largest_root)
+        end = root + root_mib * 2048
+
+        print('\nStep 3 of 4. The size of /data')
+        if keep:
+            data, size = old[3]
+            data_mib = None
+            print(f'  It keeps its {size // 2048} MiB.')
+            if data % ALIGN:
+                print('  It does not start on a 4 MiB boundary, as new partitions do. Only erase can align it.')
+        else:
+            data = end
+            data_mib = ask_size('Size of /data', 'max', MIN_DATA_MIB, (card - data) // ALIGN * 4)
+            size = data_mib * 2048
+
+        print('\nStep 4 of 4. The settings to carry over')
+        yes_no = {'y': True, 'yes': True, 'n': False, 'no': False}
+        carry = [group for group, text in GROUPS.items() if ask(f'  {group} ({text}), y or n', 'y', yes_no.get)]
+
+        rows = [('1 boot', boot, 131072), ('2 system, /', root, root_mib * 2048), ('  unused', end, data - end),
+                ('3 /data', data, size), ('  unused', data + size, card - data - size)]
+        print('\nThe card after the migration:')
+        show([row for row in rows if row[2] >= 2048])
+        print('     /data: ' + ('kept with its files' if keep else 'NEW AND EMPTY, all files in it now are lost'))
+        print('     Settings carried over: ' + (', '.join(carry) or 'none'))
+        if ask('\nContinue with this? y, or n to choose again', 'y', yes_no.get):
+            return 'keep' if keep else 'erase', root_mib, data_mib, carry
+
+
+def confirm(erase):
+    # The word for losing /data is not the one for the migration.
+    word = 'erase data' if erase else 'migrate'
+    print('\nThe device restarts and there is no way back to stock without a card reader.')
+    return input(f'Type "{word}" to start, anything else to stop: ').strip().lower() == word
+
+
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--version', help='release tag, for example v3.7.0; default: latest stable')
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--check', action='store_true', help='compatibility check only (default)')
     mode.add_argument('--yes', action='store_true', help='replace stock OS and reboot after verification')
+    parser.add_argument('--manual', action='store_true', help='choose the partitions and settings step by step, then confirm the plan')
+    parser.add_argument('--root-size', type=mib, metavar='SIZE',
+                        help='system partition: 768 MiB or more, such as 2048 or 2G, or max; default: 768, or max with --data keep')
+    parser.add_argument('--data', choices=('erase', 'keep'), help='what happens to partition 3 and its files; default: erase')
+    parser.add_argument('--data-size', type=mib, metavar='SIZE',
+                        help='new /data: 96 MiB or more, or max; default: max, the rest of the card')
+    parser.add_argument('--without', action='append', choices=tuple(GROUPS), default=[],
+                        help='settings not to carry over; can be repeated')
     args = parser.parse_args()
+    if args.manual and (args.yes or args.data or args.root_size is not None or args.data_size is not None or args.without):
+        parser.error('--manual asks for the options and the confirmation itself; it combines only with --check and --version')
+    if args.data == 'keep' and args.data_size is not None:
+        parser.error('--data keep leaves partition 3 as it is; --data-size is for a new one')
     if os.geteuid() != 0:
         parser.error('run as root on the stock NanoKVM')
     if os.uname().machine != 'riscv64' or Path('/etc/alpine-release').exists():
@@ -151,6 +285,20 @@ def main():
     if match is None:
         parser.error('unsupported release tag')
     version = match.group(1)
+    options = []
+    if args.manual:
+        data, root, data_size, carry = ask_options()
+    else:
+        data, root, data_size = args.data, args.root_size, args.data_size
+        carry = [group for group in GROUPS if group not in args.without]
+    if data:
+        options.append('--data=' + data)
+    if root is not None:
+        options.append(f'--root-mib={root}')
+    if data_size is not None:
+        options.append(f'--data-mib={data_size}')
+    if len(carry) < len(GROUPS):
+        options.append('--carry=' + ','.join(carry))
     filename = 'nanokvm_' + version.split('-', 1)[0] + '.tar.gz'
     cache = Path('/root/.cache')
     cache.mkdir(mode=0o700, exist_ok=True)
@@ -170,15 +318,32 @@ def main():
         verify(archive, expected)
         payload = unpack(archive, work, version)
         archive.unlink()
-        subprocess.run(['sh', str(payload / 'install.sh'), str(payload), '--check'], check=True)
-        if not args.yes:
-            print('Check passed. Run again with --yes to install and reboot.')
+        subprocess.run(['sh', str(payload / 'install.sh'), str(payload), '--check', *options], check=True)
+        if args.manual and not args.check:
+            if not confirm(data == 'erase'):
+                print('Stopped. Nothing was changed.')
+                return
+        elif not args.yes:
+            # Repeat the checked release and choices, even if the latest release changes.
+            replay = ['--version', tag]
+            if data:
+                replay.extend(['--data', data])
+            if root is not None:
+                replay.extend(['--root-size', str(root)])
+            if data_size is not None:
+                replay.extend(['--data-size', str(data_size)])
+            for group in GROUPS:
+                if group not in carry:
+                    replay.extend(['--without', group])
+            print('Check passed. To install and reboot with these settings, run again with ' +
+                  ' '.join(replay + ['--yes']))
             return
         worker = work / 'run.sh'
-        worker.write_text('#!/bin/sh\nsh "$2/install.sh" "$2" --yes\nstatus=$?\nrm -rf -- "$1"\nexit "$status"\n')
+        worker.write_text('#!/bin/sh\nwork=$1\npayload=$2\nshift 2\n'
+                          'sh "$payload/install.sh" "$payload" --yes "$@"\nstatus=$?\nrm -rf -- "$work"\nexit "$status"\n')
         log_path = '/var/log/nanokvm-stock-install.log'
         with open(log_path, 'wb') as log, open(os.devnull, 'rb') as stdin:
-            subprocess.Popen(['sh', str(worker), str(work), str(payload)], stdin=stdin,
+            subprocess.Popen(['sh', str(worker), str(work), str(payload), *options], stdin=stdin,
                              stdout=log, stderr=subprocess.STDOUT, start_new_session=True, close_fds=True)
         detached = True
         print('Installation started; it survives an SSH disconnect. Log: ' + log_path)
@@ -190,5 +355,7 @@ def main():
 if __name__ == '__main__':
     try:
         main()
+    except (KeyboardInterrupt, EOFError):
+        raise SystemExit('\nStopped. Nothing was changed.')
     except (ValueError, OSError, KeyError, tarfile.TarError, subprocess.CalledProcessError) as error:
         raise SystemExit('NanoKVM OS installer: ' + str(error))

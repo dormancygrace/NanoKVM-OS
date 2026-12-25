@@ -4,8 +4,8 @@
 #   scripts/sign-release.sh -o OUTPUT (-e ECKEY | -d)
 #
 # The Release workflow's sign job runs this and no build tool, as it holds
-# the release key. OUTPUT/release/apk/recipes/riscv64 has the packages (aarch64
-# for the Pro, in an OUTPUT of its own), signed with the throwaway build key,
+# the release key. OUTPUT/release/apk/recipes/ARCH has the packages of one chip
+# (each has an OUTPUT of its own), signed with the throwaway build key,
 # and both indexes.
 #   - Reused packages (changed: false in packages.json) are files of an
 #     earlier release and must verify with a published key.
@@ -38,16 +38,17 @@ done
 [ -n "$out" ] && [ -n "$eckey$devkey" ] && { [ -z "$eckey" ] || [ -z "$devkey" ]; } || {
     echo "usage: $0 -o OUTPUT (-e ECKEY | -d)" >&2; exit 2; }
 version=${NANOKVM_VERSION:-$(sed -n 's/^NANOKVM_VERSION=//p' "$repo/firmware/alpine/release.env")}
-arch=riscv64 addons=$repo/firmware/alpine/etc/apk/repositories.d/nanokvm-addons.list
-bundle=$out/release/NanoKVM-OS-$version-offline.tar
-delta=()
-if [ -d "$out/release/apk/recipes/aarch64" ]; then
-    arch=aarch64 addons=$repo/soc/ax630c/rootfs/etc/apk/repositories.d/nanokvm-addons.list
-    bundle=$out/release/NanoKVM-OS-$version-ax630c-offline.tar
-    delta=(--chip ax630c)
-fi
-dir=$out/release/apk/recipes/$arch
-[ -f "$dir/packages.json" ] || { echo "$dir/packages.json is missing" >&2; exit 1; }
+manifests=("$out"/release/apk/recipes/*/packages.json)
+[ "${#manifests[@]}" = 1 ] && [ -f "${manifests[0]}" ] || { echo "$out/release/apk/recipes must have one packages.json" >&2; exit 1; }
+dir=${manifests[0]%/packages.json}
+# The chip whose packages these are (package-versions.py manifest).
+chip_facts=$(python3 "$here/chips.py" shell "$(python3 -c 'import json, sys
+print(json.load(open(sys.argv[1])).get("chip", "sg2002"))' "${manifests[0]}")")
+eval "$chip_facts"
+arch=$chip_arch addons=$repo/$chip_addons_list
+[ "${dir##*/}" = "$arch" ] || { echo "$dir: the packages of this chip are for $arch" >&2; exit 1; }
+bundle=$out/release/NanoKVM-OS-$version-${chip_infix}offline.tar
+delta=(--chip "$chip_feed")
 as_root() { if [ "$(id -u)" = 0 ]; then "$@"; else sudo "$@"; fi; }
 
 # The key, checked as platform/build.sh checks it.

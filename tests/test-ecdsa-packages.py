@@ -88,8 +88,11 @@ with tempfile.TemporaryDirectory() as directory:
     shutil.copy2(ROOT / 'firmware/alpine/release.env', fixture / 'firmware/alpine/release.env')
     (fixture / 'platform').mkdir()
     shutil.copy2(ROOT / 'platform/sources.lock', fixture / 'platform/sources.lock')
-    for filename in ('build-alpine-packages.sh', 'check-ec-key.sh', 'package-versions.py'):
+    for filename in ('build-alpine-packages.sh', 'check-ec-key.sh', 'check.sh', 'package-versions.py', 'chips.py'):
         shutil.copy2(ROOT / 'scripts' / filename, fixture / 'scripts' / filename)
+    for facts in ROOT.glob('soc/*/chip.toml'):
+        (fixture / 'soc' / facts.parent.name).mkdir(parents=True)
+        shutil.copy2(facts, fixture / 'soc' / facts.parent.name / 'chip.toml')
     for name in ('nanokvm-base', 'nanokvm-kernel', 'nanokvm-kmod', 'nanokvm-firmware'):
         recipe = fixture / 'firmware/alpine/packages' / name / 'APKBUILD'
         with recipe.open('a') as stream:

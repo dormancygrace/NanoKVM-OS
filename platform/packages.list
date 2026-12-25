@@ -45,10 +45,21 @@ base  file  /etc/ssh/sshd_config.d/10-nanokvm-limits.conf 0644  firmware/alpine/
 base  file  /etc/init.d/nanokvm-mdns                      0755  firmware/alpine/openrc/nanokvm-mdns
 base  file  /etc/init.d/nanokvm-network                   0755  firmware/alpine/openrc/nanokvm-network
 base  file  /etc/init.d/nanokvm-ssh                       0755  firmware/alpine/openrc/nanokvm-ssh
+base  file  /etc/init.d/nanokvm-clock                     0755  firmware/alpine/openrc/nanokvm-clock
+base  file  /etc/init.d/nanokvm-app                       0755  firmware/alpine/openrc/nanokvm-app
+base  file  /etc/init.d/nanokvm-policy                    0755  firmware/alpine/openrc/nanokvm-policy
+base  file  /etc/init.d/nanokvm-policy-late               0755  firmware/alpine/openrc/nanokvm-policy-late
+base  file  /etc/init.d/nanokvm-rescue                    0755  firmware/alpine/openrc/nanokvm-rescue
+base  file  /etc/init.d/nanokvm-usb                       0755  firmware/alpine/openrc/nanokvm-usb
 base  dir   /usr/libexec/nanokvm                          0700
 # The DHCPv6 client of an interface whose IPv6 address comes from DHCPv6.
 base  file  /usr/libexec/nanokvm/dhcpv6                   0755  server-cpp/data/network-scripts/nanokvm-dhcpv6
 base  file  /usr/libexec/nanokvm/dhcpv6-event             0755  server-cpp/data/network-scripts/nanokvm-dhcpv6-event
+base  file  /usr/libexec/nanokvm/alpine-setup             0755  firmware/alpine/compat/nanokvm-alpine-setup
+# The settings of a new installation, empty files below /etc/nkos: SSH and mDNS off, the USB flags of the first
+# composition. For the image, nkos-state, the migration from a stock system and the factory reset.
+base  file  /usr/share/nanokvm/first-settings             0644  firmware/alpine/first-settings
+base  file  /usr/libexec/nanokvm/check-volume             0755  firmware/alpine/compat/nanokvm-check-volume
 base  file  /usr/libexec/nanokvm/dev-archive              0755  firmware/alpine/compat/nanokvm-dev-archive
 base  file  /usr/libexec/nanokvm/run-task                 0755  firmware/alpine/compat/nanokvm-run-task
 # The webcam for the computer: usb-gadget runs usb-uvc, which runs nkos-uvc.
@@ -62,6 +73,9 @@ base  file  /usr/libexec/nanokvm/wpa-passphrase-compat    0755  firmware/alpine/
 base  file  /usr/libexec/nanokvm/import-ssh-config        0755  firmware/alpine/compat/nanokvm-import-ssh-config
 base  file  /usr/libexec/nanokvm/ipv6                     0755  server-cpp/data/network-scripts/ipv6
 base  file  /usr/libexec/nanokvm/usb-gadget               0755  kvmapp/system/init.d/usb-gadget
+base  file  /usr/libexec/nanokvm/server-up                0755  firmware/alpine/compat/nanokvm-server-up
+base  file  /usr/libexec/nanokvm/usb-flags-migrate        0755  firmware/alpine/compat/nanokvm-usb-flags-migrate
+base  file  /usr/libexec/nanokvm/storage-common           0644  firmware/alpine/compat/nanokvm-storage-common
 base  file  /usr/libexec/nanokvm/usb-restore              0755  firmware/alpine/compat/nanokvm-usb-restore
 base  file  /usr/libexec/nanokvm/usb-hid                  0755  kvmapp/system/init.d/usb-hid
 base  file  /usr/libexec/nanokvm/identity                 0755  firmware/alpine/compat/identity
@@ -77,6 +91,8 @@ base  file  /usr/sbin/nkos-update                         0755  @server/nkos-upd
 
 # nanokvm: server, native libraries and the board service (app payload)
 app   file  /usr/share/nanokvm/usb-flags-layout            0644  kvmapp/system/usb-flags-layout
+app   file  /usr/libexec/nanokvm/application              0755  kvmapp/system/init.d/application
+app   file  /kvmapp/system/init.d/nanokvm-server-supervisor 0755 kvmapp/system/init.d/nanokvm-server-supervisor
 app   file  /kvmapp/build-manifest.json                   0644  %build-manifest.json
 # The video settings in /kvmapp/kvm belong to the device: application writes
 # the missing defaults. A package-owned default left an .apk-new beside each

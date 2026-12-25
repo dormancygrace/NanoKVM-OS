@@ -31,7 +31,7 @@ new file mode 100644
 index 000000000..4d513f8ff
 --- /dev/null
 +++ b/arch/arm64/boot/dts/axera/ax630c-nanokvm-pro.dts
-@@ -0,0 +1,813 @@
+@@ -0,0 +1,811 @@
 +// SPDX-License-Identifier: GPL-2.0
 +/dts-v1/;
 +
@@ -495,17 +495,15 @@ index 000000000..4d513f8ff
 + * is 41.6 ms a frame and a hard 24 fps ceiling, which is why the board
 + * delivered 21-23 fps from a 30 fps source and lost every fourth frame.
 + *
-+ * cpll_312m is the next tap up (the mux also offers 375/416/500/533) and
-+ * buys 27.8 ms a frame -- 36 fps of encoder, enough for 4096x2400 as well
-+ * as 4096x2160, with the smallest step that clears the source rate.
-+ * Hardware-proven: 299 frames at 4096x2160 decoded with zero errors.
++ * npll_533m is the top tap and the rate the vendor's encoder module sets:
++ * 16.2 ms for that frame. At 2560x1440 a frame takes 7.4 ms, 12.5 at 312 MHz.
 + */
 +&venc {
 +	status = "okay";
 +	memory-region = <&venc_cmdbuf>, <&venc_framebuf>;
 +	memory-region-names = "cmdbuf", "framebuf";
 +	assigned-clocks = <&vpu_clk AX630C_CLK_VPU_GLB_SEL>;
-+	assigned-clock-parents = <&common_clk AX630C_CPLL_312M>;
++	assigned-clock-parents = <&common_clk AX630C_NPLL_533M>;
 +};
 +
 +/*

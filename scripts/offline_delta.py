@@ -12,6 +12,7 @@ import sys
 import tarfile
 import tempfile
 
+import chips
 from addon_packages import ADDONS, ARCHES
 from pages_store import a, inventory
 from release_assets import OS_TAG, pro_installer_name
@@ -24,7 +25,7 @@ KEYS = Path(__file__).resolve().parents[1] / 'firmware/alpine/keys'
 
 
 def bundle_name(tag, chip='riscv64'):
-    return f'NanoKVM-OS-{tag}-' + ('' if chip == 'riscv64' else chip + '-') + 'offline.tar'
+    return f'NanoKVM-OS-{tag}-' + chips.feeds()[chip].infix + 'offline.tar'
 
 
 def packages(data, tag):
@@ -226,7 +227,8 @@ def prepare(target, installed, output, chip='riscv64'):
                 states = signed_states(release, filename, Path(temp))
         # A clean SD image can have different providers from an upgraded system.
         if chip != 'riscv64':
-            if state := bootstrap_pro(release):
+            # The installer of the Pro is the only one of these chips.
+            if chip == 'ax630c' and (state := bootstrap_pro(release)):
                 states.append(state)
         elif not states or f'nanokvm_{tag[1:]}.tar.gz' in assets:
             states.append(bootstrap(release))

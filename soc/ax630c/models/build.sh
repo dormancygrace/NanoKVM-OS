@@ -5,7 +5,8 @@
 set -euo pipefail
 here=$(cd "$(dirname "$0")/.." && pwd)
 out=$(realpath "${1:?server output directory}")
-source "$here/functions.sh"
+chip=ax630c
+source "$here/../../platform/chip/functions.sh"
 models=$out/ocr/models
 mkdir -p "$models"
 tmp=$(mktemp -d "$out/pulsar.XXXXXXXX")
@@ -45,8 +46,8 @@ for name in cyr sure small; do
     cp "$dl/$model.onnx" "$tmp/work/$name.onnx"
     cp "$dl/$dict.yml" "$tmp/work/$name.yml"
 done
-cp "$here/../sg2002/tpu/models/latin_head.py" "$tmp/work/"
-cp "$here/models/prepare.py" "$here/../sg2002/tpu/models/screen/"{synth.py,screen.onnx} "$tmp/work/"
+cp "$here/../../parts/models/latin_head.py" "$tmp/work/"
+cp "$here/models/prepare.py" "$here/../../parts/models/screen/"{synth.py,screen.onnx} "$tmp/work/"
 fetch pulsar2
 tar xf "$(archive pulsar2)" -C "$tmp/image"
 cd "$tmp/image"

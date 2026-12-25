@@ -3917,7 +3917,7 @@
       "allowed": "What this page may use",
       "clipboard": {
         "title": "Clipboard",
-        "description": "Text both ways, up to 64 KB, and only when asked: nothing is copied by itself."
+        "description": "Text up to 16 MB and files, both ways. The computer's clipboard is read only when you copy in the remote console."
       },
       "files": {
         "title": "Files to the computer",
@@ -3937,7 +3937,20 @@
       "reconnect": "Reconnect USB",
       "reconnectConfirm": "The keyboard, mouse, USB network and mounted images disconnect from the computer for a moment.",
       "windowsHint": "Double-click NanoKVM-OS-Agent-Setup-Windows.exe. It offers the PawnIO driver, which processor and board sensors need.",
-      "linuxHint": "Run sh NanoKVM-OS-Agent-Setup-Linux.sh in a terminal as the user of the desktop. It can also install the sensors alone, on a computer without a desktop, and a login console on the USB serial port."
+      "linuxHint": "Run sh NanoKVM-OS-Agent-Setup-Linux.sh in a terminal as the user of the desktop. It can also install the sensors alone, on a computer without a desktop, and a login console on the USB serial port.",
+      "macosHint": "Double-click NanoKVM-OS-Agent-Setup-macOS.command and choose in the terminal. If macOS does not open a downloaded copy, run it in Terminal with sh. There are no temperatures and fan speeds on a Mac.",
+      "removal": {
+        "button": "Remove the agent",
+        "confirm": "Remove the agent from the computer?",
+        "text": "The clipboard, files, terminal and sensors stop working through it. The picture, keyboard and mouse stay. The setup installs it again at any time.",
+        "windowsText": "A window on the computer's screen asks to confirm it, and Windows asks for administrator rights. The clipboard, files, terminal and sensors stop working, for every user of the computer. The picture, keyboard and mouse stay.",
+        "asked": "Confirm the removal on the computer's screen.",
+        "started": "Removing…",
+        "declined": "The removal was cancelled on the computer.",
+        "failed": "The agent was not removed. Use its setup on the computer.",
+        "unconfirmed": "Disconnected during the removal",
+        "unconfirmedHint": "The agent stopped or lost the connection after its removal had started. Its setup on the computer shows whether it is still installed. If it is, it connects again by itself, after a restart of the NanoKVM in about half a minute."
+      }
     },
     "externalSignIn": {
       "description": "People sign in with the account they have elsewhere. The device's own accounts keep working and are asked first: they let you in when the directory or the provider is down.",
@@ -4374,21 +4387,22 @@
     "copiedThere": "Your clipboard is on the computer",
     "copiedHere": "The computer's clipboard is copied",
     "ownClipboardEmpty": "There is no text in your clipboard.",
-    "truncated": "The text was longer than 64 KB: only its beginning is copied.",
+    "truncated": "The text was longer than {{limit}}: only its beginning is copied.",
     "copy": "Copy",
     "close": "Close",
-    "pasteTips": "The text goes through the computer's clipboard and replaces what is in it. Any language and symbols, up to 64 KB.",
+    "pasteTips": "The text goes through the computer's clipboard and replaces what is in it. Any language and symbols, up to {{limit}}.",
     "pasteTyping": "Type it with the keyboard",
     "pasteFailed": "The computer did not take the text. Type it with the keyboard instead.",
     "terminalBusy": "Too many terminals of the computer are open. Close one, then press Enter.",
     "terminalUnavailable": "The program on the computer is not connected, or its terminal is off in Settings. Press Enter to try again.",
     "terminalFailed": "The computer could not open a terminal. Press Enter to try again.",
     "clipboardErrors": {
-      "empty": "There is no text in the computer's clipboard.",
+      "empty": "There is nothing in the computer's clipboard that can be copied.",
       "denied": "The computer refused access to its clipboard.",
       "failed": "The clipboard could not be copied.",
       "unavailable": "The program on the computer is not connected.",
-      "toolong": "The text is longer than 64 KB."
+      "toolong": "The text is longer than {{limit}}.",
+      "busy": "Another transfer is still going. Try again when it is done."
     },
     "transfer": {
       "sending": "Sending files: {{done}} of {{count}}",
@@ -4402,8 +4416,32 @@
         "unavailable": "The program on the computer is not connected.",
         "invalid": "The computer does not take a file with such a name.",
         "lost": "The connection was lost. Send the files again.",
-        "unreadable": "A file could not be read in this browser."
-      }
+        "unreadable": "A file could not be read in this browser.",
+        "space": "The computer's disk does not have enough room.",
+        "clipboard": "The computer could not put this into its clipboard."
+      },
+      "sendingText": "Sending the text",
+      "placed": "In the computer's clipboard",
+      "kept": "Not sent: something was copied on the computer later",
+      "waiting": "The connection was lost. Waiting to go on."
+    },
+    "limitShort": "64 KB",
+    "limitLong": "16 MB",
+    "pressPaste": "Ready. Press {{keys}} to paste.",
+    "keys": {
+      "shared": "{{copy}} and {{paste}} share the clipboard",
+      "sharedHint": "What you copy here can be pasted on the computer, and the other way round. Files too.",
+      "converted": "Press {{to}} for {{from}}",
+      "convertedHintMac": "Copy, cut and paste as on this computer. Turn it off if you need Ctrl+C in the Mac's Terminal.",
+      "convertedHintPc": "Copy, cut and paste as on this Mac. Turn it off to send Cmd as the Windows key."
+    },
+    "copiedFiles": {
+      "title": "Files copied on the computer",
+      "more_one": "and {{count}} more",
+      "more_other": "and {{count}} more",
+      "download": "Download",
+      "asked": "If the Mac asks whether the agent may open these files, allow it on its screen. The download goes on after that.",
+      "refused": "macOS does not let the agent open these files. Allow it on the Mac in System Settings > Privacy & Security > Files and Folders."
     }
   }
 }

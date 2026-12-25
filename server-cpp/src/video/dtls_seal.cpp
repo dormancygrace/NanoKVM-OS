@@ -23,7 +23,7 @@ namespace nkos::video::dtls_seal {
 
 namespace {
 
-// The driver's ABI (soc/sg2002/modules/hwcrypto/hwcrypto.h).
+// The driver's ABI (platform/hwcrypto.h).
 constexpr unsigned abi = 1;
 constexpr std::size_t batch_max = 16, batch_bytes = 65536, record_max = 4096;
 struct BatchRecord {

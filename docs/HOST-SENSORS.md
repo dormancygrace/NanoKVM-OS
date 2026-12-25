@@ -4,7 +4,7 @@ The NanoKVM can show what the computer it is plugged into is and how it is doing
 
 The package `nanokvm-host-sensors`, part of every NanoKVM OS, carries the agent; it is built and published on its own, so a new agent reaches devices with the next package update. The feature is off until a connection is chosen: until then nothing of it runs, the serial port stays free, the report address refuses and no helper disk image is written.
 
-The part of the agent that reads the sensors is `nanokvm-sensors`: a task of the system on Windows (64-bit, 10 and 11), and on Linux (any with `/sys/class/hwmon`) either a child of the desktop agent or a systemd service of its own, for a computer without a desktop.
+The part of the agent that reads the sensors is `nanokvm-sensors`: a task of the system on Windows (64-bit, 10 and 11), and on Linux (any with `/sys/class/hwmon`) either a child of the desktop agent or a systemd service of its own, for a computer without a desktop. On macOS the agent reads them itself.
 
 ## Setting up
 
@@ -56,6 +56,12 @@ What the computer is comes from the firmware (`/sys/class/dmi/id`: maker, model,
 - **USB serial:** the NanoKVM's `ttyACM` port, found by the USB IDs. A port that is the computer's login console (the [serial console helper](USB-COMPOSITION.md#linux-host-setup-the-console-helper) sets one up) is never used: the reports would be typed into its prompt. One port carries one thing, so a computer with the console on that port sends its sensors over the USB network. The NanoKVM sees it too: when the port answers with a login prompt it stops writing its `nanokvm-ready` line (which the console would take for a login name) and the page says to choose USB network.
 - **USB network:** the NanoKVM's adapter, found by its address prefix. A server usually configures no new adapter by itself; the agent then gives the adapter an address of the NanoKVM's own network, `10.X.Y.2/24`, where X and Y are the last two bytes of the adapter's address (the NanoKVM derives its network from the same bytes). That is an address on the NanoKVM's link and nothing else: no route, no DNS, gone with the adapter. A NanoKVM whose USB network prefix was changed needs DHCP on the adapter, or `--network URL`.
 
+## macOS
+
+The agent sends what macOS tells without administrator rights: the model, serial number and firmware, the processor with its cores, the memory, the system's version and the time since it started, the addresses; and as readings the processor's load (whole and by core), the load average, the memory and swap in use, the space of the disks (volumes of one APFS container count once), the traffic of the network adapters and a battery's charge. Temperatures, fans, voltages and power are not read: macOS has no public interface for them.
+
+The reports go over the agent's USB connection only, so choose **NanoKVM OS Agent** as the way they arrive.
+
 ## The driver
 
 The agent reads sensors with [LibreHardwareMonitorLib](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor). Graphics cards, memory, drives and network adapters are read through their vendors' and Windows' interfaces. Of the network adapters only the hardware ones that are up are reported (what `Get-NetAdapter -Physical` lists): not a VPN's adapter, a tunnel, a virtual switch or the NanoKVM's own adapter. What the computer is comes from the registry (maker, model, board, firmware, processor), WMI (serial number, cores) and those same adapters' addresses, at most 8; where Hyper-V has bridged a switch to a hardware adapter, the address is taken from the adapter the switch gives the computer. Two parts of one name (two drives of a model, two graphics cards of a kind) are told apart: the second is usually named `NAME #2`. The agent keeps the suffix within the report’s 96-character limit and skips a number already present in a hardware name. Processor and board sensors (temperatures, fans, voltages) need registers that only a kernel driver reaches: [PawnIO](https://pawnio.eu), signed, which the library uses and does not install. The agent carries PawnIO's installer, as LibreHardwareMonitor does, and `install` asks before running it (`--yes`: without asking, `--no-driver`: not at all).
@@ -84,7 +90,7 @@ The computer is not trusted. A report is one JSON object, a line on the serial p
 
 ## Building
 
-`scripts/build-addon.py --addon nanokvm-host-sensors --dotnet <dotnet>` builds the package: [NanoKVM OS Agent](COMPUTER-AGENT.md#source-and-licence) (Rust; `--agent DIR` takes a finished build), the Linux setup with it inside, and the Windows setup with the sensors (`addons/host-sensors/windows`, .NET Framework 4.7.2, one exe with its libraries inside) with the **latest** release of PawnIO's installer ([namazso/PawnIO.Setup](https://github.com/namazso/PawnIO.Setup)), whose version and SHA-256 are recorded in the package's `source.json`. `--pawnio FILE` uses a local copy instead.
+`scripts/build-addon.py --addon nanokvm-host-sensors --dotnet <dotnet>` builds the package: [NanoKVM OS Agent](COMPUTER-AGENT.md#source-and-licence) (Rust; `--agent DIR` takes a finished build), the Linux setup with it inside, the macOS setup when that directory has `nanokvm-agent-macos` (`agent/build-macos.sh` makes it, on a Mac only), and the Windows setup with the sensors (`addons/host-sensors/windows`, .NET Framework 4.7.2, one exe with its libraries inside) with the **latest** release of PawnIO's installer ([namazso/PawnIO.Setup](https://github.com/namazso/PawnIO.Setup)), whose version and SHA-256 are recorded in the package's `source.json`. `--pawnio FILE` uses a local copy instead.
 
 ## Host watchdog
 

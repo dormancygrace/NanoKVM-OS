@@ -8,7 +8,7 @@
 # The payload tree is prepared by the NanoKVM image staging step. It may either
 # contain package directories directly or below the profile directory:
 #   PAYLOAD_ROOT/stock/{keys,base,kernel,kmod,firmware,bootloader,app,web,zlib,openssl,exfatprogs,tpu,release}
-# NKOS_SOC=ax630c builds the packages of the Pro.
+# NKOS_SOC names the chip (soc/*/chip.toml).
 # Without keys/, nanokvm-keys holds firmware/alpine/keys; without release/,
 # a release marker is generated.
 #
@@ -65,6 +65,8 @@ pkg_version() { pkg_field "$1" 2; }
 pkg_changed() { [ "$(pkg_field "$1" 3)" = 1 ]; }
 pkg_revision() { pkg_field "$1" 4; }
 
+. "$ROOT/scripts/check.sh"
+
 command -v "$ABUILD" >/dev/null 2>&1 || {
 	echo "build-alpine-packages: abuild is required" >&2
 	exit 1
@@ -82,19 +84,14 @@ fi
 
 # The packages of the chip, each with its payload directory, in the order of the
 # build: nanokvm-release names the versions of the others.
-case ${NKOS_SOC:-sg2002} in
-	sg2002)
-		CARCH=riscv64
-		payloads="nanokvm-keys:keys nanokvm-base:base nanokvm-kernel:kernel nanokvm-kmod:kmod nanokvm-firmware:firmware \
-			nanokvm-bootloader:bootloader nanokvm:app nanokvm-web:web nanokvm-zlib:zlib nanokvm-musl:musl \
-			nanokvm-openssl3:openssl nanokvm-exfatprogs1:exfatprogs nanokvm-tpu:tpu nanokvm-release:release" ;;
-	ax630c)
-		CARCH=aarch64
-		payloads="nanokvm-keys:keys nanokvm-base:base nanokvm-kernel:kernel nanokvm-firmware:firmware \
-			nanokvm:app nanokvm-web:web nanokvm-zlib:zlib nanokvm-openssl3:openssl nanokvm-npu:npu \
-			nanokvm-rustdesk:rustdesk nanokvm-host-sensors:host-sensors nanokvm-release:release" ;;
-	*) echo "build-alpine-packages: unknown chip $NKOS_SOC" >&2; exit 2 ;;
-esac
+# platform/package-steps.sh passes them.
+if [ -z "${CHIP_PACKAGES:-}" ]; then
+	facts=$(python3 "$ROOT/scripts/chips.py" shell "${NKOS_SOC:-sg2002}") || exit 2
+	eval "$facts"
+	# shellcheck disable=SC2154 # set by chips.py
+	CARCH=$chip_arch CHIP_PACKAGES=$chip_packages CHIP_BASE_DEPENDS=$chip_base_depends CHIP_RELEASE_DEPENDS=$chip_release_depends
+fi
+payloads=$CHIP_PACKAGES
 packages=
 for entry in $payloads; do packages="$packages ${entry%%:*}"; done
 
@@ -121,7 +118,7 @@ make_release_payload() {
 	release_dir=$PROFILE_ROOT/release
 	if [ -d "$release_dir" ]; then
 		if [ "$(cat "$release_dir/etc/nanokvm-build-profile")" != "$PROFILE" ] ||
-		   ! grep -qxF "BUILD_PROFILE=\"$PROFILE\"" "$release_dir/etc/nanokvm-release"; then
+		   ! check_found -xF "BUILD_PROFILE=\"$PROFILE\"" "$release_dir/etc/nanokvm-release"; then
 			echo "build-alpine-packages: release metadata does not match $PROFILE; supply matching payloads or select their recorded profile" >&2
 			exit 1
 		fi
@@ -173,7 +170,7 @@ for entry in $payloads; do
 	archive_payload "${entry%%:*}" "$payload"
 done
 
-export CARCH REPODEST SRCDEST PKGVER
+export CARCH REPODEST SRCDEST PKGVER CHIP_BASE_DEPENDS CHIP_RELEASE_DEPENDS
 # The versions of the other packages, for the dependencies of
 # nanokvm-release: V_nanokvm_web for nanokvm-web, and so on.
 for pkg in $packages; do
@@ -219,7 +216,9 @@ prepare_recipe() {
 	# The shared recipes name the first chip. A package with a version of its own
 	# has the revision there too.
 	sed -i -e "s/^arch=\"riscv64\"$/arch=\"$CARCH\"/" -e "s/^pkgrel=.*/pkgrel=$PKGREL/" "$recipe_dir/APKBUILD"
-	[ "$CARCH" = riscv64 ] || sed -i '/^pkgdesc=/s/the C906/this chip/' "$recipe_dir/APKBUILD"
+	[ "$CARCH" = riscv64 ] || sed -i -e '/^pkgdesc=/s/the C906/this chip/' \
+		-e '/^pkgdesc="musl C library /s/with .*/with optimized memory and string functions"/' \
+		-e "/^provides=/s/libc\.musl-riscv64/libc.musl-$CARCH/" "$recipe_dir/APKBUILD"
 	# A source name without an URL is local to the APKBUILD directory. Keep the
 	# generated archive there so both `abuild checksum` and the actual build read
 	# the same bytes; SRCDEST remains the persistent archive cache/output.
@@ -231,14 +230,8 @@ prepare_recipe() {
 		export PKGVER
 		run_abuild checksum
 	)
-	if grep -q 'sha256sums=""' "$recipe_dir/APKBUILD"; then
-		echo "build-alpine-packages: abuild checksum produced no checksums for $pkg" >&2
-		exit 1
-	fi
-	if grep -R -n -E '(^|[[:space:]])SKIP([[:space:]]|$)' "$recipe_dir"; then
-		echo "build-alpine-packages: checksum generation left SKIP in $pkg" >&2
-		exit 1
-	fi
+	check_absent "build-alpine-packages: abuild checksum produced no checksums for $pkg" 'sha256sums=""' "$recipe_dir/APKBUILD"
+	check_absent "build-alpine-packages: checksum generation left SKIP in $pkg" -R -E '(^|[[:space:]])SKIP([[:space:]]|$)' "$recipe_dir"
 }
 
 for pkg in $packages; do
@@ -273,14 +266,14 @@ index=$(find "$REPODEST" -type f -name APKINDEX.tar.gz -print -quit)
 	echo "build-alpine-packages: abuild produced no APKINDEX.tar.gz" >&2
 	exit 1
 }
-tar -tzf "$index" >/dev/null || {
-	echo "build-alpine-packages: invalid APKINDEX.tar.gz: $index" >&2
-	exit 1
+signed() {
+	tar -tzf "$1" > "$WORK/files" || {
+		echo "build-alpine-packages: invalid archive: $1" >&2
+		exit 1
+	}
+	check_present "build-alpine-packages: no SHA-256 signature: $1" -E '(^|/)\.SIGN\.RSA256\.' "$WORK/files"
 }
-tar -tzf "$index" | grep -qE '(^|/)\.SIGN\.RSA256\.' || {
-	echo "build-alpine-packages: APKINDEX.tar.gz has no SHA-256 signature: $index" >&2
-	exit 1
-}
+signed "$index"
 verify_keys=$WORK/verify-keys
 mkdir -p "$verify_keys"
 cp "$PACKAGER_PUBKEY" "$verify_keys/"
@@ -292,10 +285,7 @@ set -- $packages
 	exit 1
 }
 find "$REPODEST" -type f -name '*.apk' -print | while IFS= read -r apk; do
-	if ! tar -tzf "$apk" | grep -qE '(^|/)\.SIGN\.RSA256\.'; then
-		echo "build-alpine-packages: APK without a SHA-256 signature: $apk" >&2
-		exit 1
-	fi
+	signed "$apk"
 done
 echo "verified APK index: $index ($apk_count packages)"
 echo "APK repository written below $REPODEST"

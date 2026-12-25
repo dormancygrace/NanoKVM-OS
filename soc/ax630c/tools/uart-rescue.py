@@ -23,6 +23,7 @@ import time
 PROMPT = b'ax630c# '
 AUTOBOOT = b'Press "stop" to stop autoboot'  # not the stock U-Boot, which any key may stop
 INITRD = 0x64000000
+FIT = 0x4a000000
 PARTS = ('blkdevparts=mmcblk0:768K(spl),512K(ddrinit),256K(atf),256K(atf_b),1536K(uboot),1536K(uboot_b),1M(env),'
          '6M(logo),6M(logo_b),1M(optee),1M(optee_b),1M(dtb),1M(dtb_b),64M(kernel),64M(kernel_b),128M(boot),-(rootfs)')
 READY = 'NKOS-RESCUE-READY'
@@ -50,7 +51,7 @@ def cpio(name, data):
 
 
 def ramdisk(data):
-    """The legacy image header: this U-Boot takes no bare archive."""
+    """The legacy image header: the U-Boot of a kernel with its initramfs inside takes no bare archive."""
     def header(crc):
         return struct.pack('>7I4B32s', 0x27051956, crc, 0, len(data), 0, 0, binascii.crc32(data),
                            5, 22, 3, 0, b'nkos-rescue')  # Linux, arm64, ramdisk, not compressed
@@ -124,32 +125,49 @@ def stop(port, seconds):
     port.command('true')
 
 
-def upload(port, data):
+def upload(port, data, at):
     data += bytes(-len(data) % 4)
     for i in range(0, len(data), 32):
-        words = [f'mw.l {INITRD + i + j:x} {int.from_bytes(data[i + j:i + j + 4], "little"):x}'
+        words = [f'mw.l {at + i + j:x} {int.from_bytes(data[i + j:i + j + 4], "little"):x}'
                  for j in range(0, len(data[i:i + 32]), 4)]
         port.command('; '.join(words))
-    out = port.command(f'crc32 {INITRD:x} {len(data):x}')
+    out = port.command(f'crc32 {at:x} {len(data):x}')
     if b'%08x' % binascii.crc32(data) not in out:
         sys.exit('\nThe upload is damaged. Nothing was started; run this again.')
     return len(data)
 
 
-def load_kernel(port, slot):
-    """What bootstock of this U-Boot does, up to the start of the kernel."""
+def load(port, lba, dst, most, blocks):
+    port.command(f'setenv lba ${{{lba}}}; setenv dst {dst}; setenv max {most}; setenv maxblks {blocks}')
+    if not succeeds(port, 'run axload'):
+        sys.exit('\nThis slot has no good kernel. Try the other one with --slot.')
+
+
+def succeeds(port, command):
+    out = port.command(f'if {command}; then echo load-ok; else echo load-bad; fi', 30)
+    return b'\nload-ok' in out.replace(b'\r', b'')
+
+
+def load_system(port, slot, init):
+    """What bootstock of U-Boot does, with init over the one of the slot; the command that starts the kernel."""
     if slot:
         port.command(f'setenv bootsystem {slot}')
     port.command('run bootslot')
     port.command('mmc dev 0')
-    for lba, dst, most, blocks in (('dlba', 'fdt_addr_r', '100000', '800'), ('klba', 'kernel_addr_r', '2000000', '20000')):
-        port.command(f'setenv lba ${{{lba}}}; setenv dst ${{{dst}}}; setenv max {most}; setenv maxblks {blocks}')
-        out = port.command('if run axload; then echo load-ok; else echo load-bad; fi', 30)
-        if b'\nload-ok' not in out.replace(b'\r', b''):
-            sys.exit('\nThis slot has no good kernel. Try the other one with --slot.')
+    load(port, 'dlba', '${fdt_addr_r}', '100000', '800')
+    load(port, 'klba', f'{FIT:x}', '2000000', '20000')
+    if succeeds(port, f'imxtract {FIT:x} ramdisk-1 {INITRD:x}'):
+        size = re.search(rb'\nsize=([0-9a-f]+)', port.command('echo size=${filesize}').replace(b'\r', b''))
+        end = INITRD + (int(size[1], 16) + 3 & ~3)
+        end += upload(port, init, end)
+        start = f'bootm {FIT:x} {INITRD:x}:{end - INITRD:x} ${{fdt_addr_r}}'
+    else:
+        # An older system: the partition holds the kernel alone, with its initramfs inside.
+        load(port, 'klba', '${kernel_addr_r}', '2000000', '20000')
+        start = f'booti ${{kernel_addr_r}} {INITRD:x}:{upload(port, ramdisk(init), INITRD):x} ${{fdt_addr_r}}'
     port.command('fdt addr ${fdt_addr_r}; fdt resize 1000')
     port.command('setenv bootargs mem=824M console=ttyS0,115200n8 earlycon=uart8250,mmio32,0x4880000 loglevel=4 ' + PARTS)
-    return '${kernel_addr_r}', '${fdt_addr_r}'
+    return start
 
 
 def arm_watchdog(port):
@@ -175,11 +193,10 @@ def main():
         return
     if args.keep_slot:
         port.command('if test "${bootsystem}" = B; then mw.l 0x02390028 20; else mw.l 0x02390028 10; fi')
-    kernel, fdt = load_kernel(port, args.slot)
-    size = upload(port, ramdisk(cpio('init', INIT.encode())))
+    start = load_system(port, args.slot, cpio('init', INIT.encode()))
     arm_watchdog(port)
     port.seen = b''
-    port.send(f'booti {kernel} {INITRD:x}:{size:x} {fdt}\r'.encode())
+    port.send(f'{start}\r'.encode())
     if port.wait(READY.encode() + rb'\s', 90) is None:
         sys.exit('\nThe rescue shell did not start.')
     port.send(b'\r')

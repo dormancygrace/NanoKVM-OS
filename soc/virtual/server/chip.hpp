@@ -25,6 +25,7 @@ inline constexpr Chip chip{
 		.watermark_region_driver = false,
 		.receiver_stock_edid = true,
 		.hdmi_audio = false,
+		.mjpeg_changes = false,
 	},
 	.vision = {
 		.bundled = false,
@@ -47,7 +48,8 @@ inline constexpr Chip chip{
 		.hwmon = std::span<const std::string_view>{},
 	},
 	.system = {
-		.service = "nanokvm-app",
+		.services = std::span<const std::string_view>{},
+		.boot_image = "",
 		.package_directory = "virtual",
 		.packages = std::span<const std::string_view>{},
 		.ssh_state_service = "",

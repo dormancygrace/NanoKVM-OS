@@ -1,0 +1,8 @@
+#!/bin/sh
+# The policy of the crypto engine (0063 in ../kernel). Its driver is built into
+# the kernel: without the device the programs use the CPU.
+case "$1" in
+    start|restart) [ ! -e /etc/nkos/disable_hardware_aes ] || rm -f /dev/nanokvm-hwcrypto ;;
+    stop) ;;
+    *) echo "Usage: $0 {start|stop|restart}" >&2; exit 1 ;;
+esac

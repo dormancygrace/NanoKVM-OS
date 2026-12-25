@@ -1,24 +1,42 @@
 name: LLVM SDK for the add-ons
 description: >
-  The pinned C906 compiler and the sdk component of the firmware (the musl
+  The pinned compiler and the sdk component of a chip's firmware (the musl
   sysroot, compiler-rt and libc++), for scripts/addon_llvm.py: sets LLVM_ROOT,
   C906_ROOT and NANOKVM_LLVM_SDK.
+inputs:
+  chip:
+    description: the directory of the chip in soc/
+    default: sg2002
 runs:
   using: composite
   steps:
+    - id: chip
+      shell: bash
+      env:
+        CHIP: ${{ inputs.chip }}
+      run: |
+        chip_facts=$(python3 scripts/chips.py shell "$CHIP")
+        eval "$chip_facts"
+        echo "sdk_executables=$chip_sdk_executables" >> "$GITHUB_OUTPUT"
+        echo "sdk_output=${chip_sdk_output:?}" >> "$GITHUB_OUTPUT"
+        echo "sdk_files=${chip_sdk_files:?}" >> "$GITHUB_OUTPUT"
     - uses: ./.github/actions/components
       with:
-        table: soc/sg2002/components.toml
+        table: soc/${{ inputs.chip }}/components.toml
         for: sdk
         # The firmware's output directory, so both share the component.
-        output: ${{ runner.temp }}/llvm/os
-        run: bash soc/sg2002/llvm/sdk
+        output: ${{ runner.temp }}/${{ steps.chip.outputs.sdk_output }}
+        run: python3 scripts/components.py "soc/$CHIP/components.toml" build --for sdk "$NK_OUT"
         compiler: 'true'
         tools: 'true'
+      env:
+        CHIP: ${{ inputs.chip }}
     - name: Verify the SDK
       shell: bash
+      env:
+        FILES: ${{ steps.chip.outputs.sdk_files }}
+        EXECUTABLES: ${{ steps.chip.outputs.sdk_executables }}
       run: |
-        test -f "$NK_OUT/sysroot/usr/lib/libclang_rt.builtins.a"
-        test -f "$NK_OUT/sysroot/usr/include/c++/v1/__config_site"
-        test -f "$NK_OUT/res/include/riscv_vector.h"
+        for file in $FILES; do test -f "$NK_OUT/$file"; test -s "$NK_OUT/$file"; done
+        for file in $EXECUTABLES; do test -f "$NK_OUT/$file"; test -x "$NK_OUT/$file"; done
         echo "NANOKVM_LLVM_SDK=$NK_OUT" >> "$GITHUB_ENV"

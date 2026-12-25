@@ -68,6 +68,7 @@
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/sysmacros.h>
+#include <sys/utsname.h>
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
@@ -1594,6 +1595,42 @@ static void nkos_uid_mac(int memfd)
 }
 
 /*
+ * NanoKVM OS: point /lib/modules/RELEASE to the modules this kernel partition
+ * was built with (rootfs/nkos-slots). The two slots can hold the same kernel
+ * with other modules, and each start uses those of its slot. If this fails,
+ * nkos-slots sees the link and does not keep a slot that is on trial.
+ */
+static void nkos_link_modules(void)
+{
+	static const char dir[] = NKOS_NEWROOT "/lib/modules/";
+	char id[32], target[48], now[48], path[256], tmp[64];
+	struct utsname u;
+	ssize_t n;
+
+	if (read_line("/modules.id", id, sizeof(id)) != 0 || uname(&u) != 0) {
+		kmsg("openkvm: nkos: WARNING no module set in the initramfs\n");
+		return;
+	}
+	snprintf(target, sizeof(target), ".sets/%s", id);
+	snprintf(path, sizeof(path), "%s%s", dir, target);
+	if (access(path, F_OK) != 0) {
+		kmsg("openkvm: nkos: WARNING the root has no modules of this slot\n");
+		return;
+	}
+	snprintf(path, sizeof(path), "%s%s", dir, u.release);
+	n = readlink(path, now, sizeof(now));
+	if (n == (ssize_t)strlen(target) && memcmp(now, target, (size_t)n) == 0)
+		return;
+	snprintf(tmp, sizeof(tmp), "%s.link", dir);
+	(void)unlink(tmp);
+	if (symlink(target, tmp) != 0 || rename(tmp, path) != 0) {
+		kmsg_hex("openkvm: nkos: WARNING cannot link the modules, errno: ",
+			 (uint32_t)errno);
+		(void)unlink(tmp);
+	}
+}
+
+/*
  * NanoKVM OS: boot the root file system image once.
  *
  * NKOS_ONCE on the vendor rootfs arms one boot of NKOS_IMAGE. This removes
@@ -1682,6 +1719,7 @@ static void boot_nkos_root(int memfd)
 		     "not booting it\n");
 		goto unmount;
 	}
+	nkos_link_modules();
 	/*
 	 * The MAC only: the image brings eth0 up after its sysctl settings,
 	 * so the interface gets their default qdisc.

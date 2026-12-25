@@ -9,6 +9,7 @@
 //
 // A chip starts as a copy of soc/virtual/server.
 
+#include <cstddef>
 #include <optional>
 #include <span>
 #include <string>
@@ -65,6 +66,7 @@ struct Video {
 	Answer<bool> receiver_stock_edid;    // the receiver keeps the stock system's EDID until a monitor is chosen
 	Answer<bool> hdmi_audio;             // the receiver has a sound card
 	Text hdmi_sound_card = "Lt6911UXC";  // its name in ALSA
+	Answer<bool> mjpeg_changes = true;   // the IVE driver finds the changed parts of a picture, for tiled MJPEG
 };
 
 // The recognizer of screen text and pictures.
@@ -85,7 +87,8 @@ struct Cpu {
 };
 
 struct System {
-	Text service;                        // the server's OpenRC service
+	List<std::string_view> services;     // the OpenRC services that prepare the device for the server (diagnostics)
+	Text boot_image;                     // the installed kernel image, with kernel.release beside it; "": none
 	Text package_directory;              // where our repository has its packages: chips of one architecture differ
 	List<std::string_view> packages;     // the OS packages only this chip has
 	Text ssh_state_service;              // the service that must have mounted the SSH state; "": it is on the root
@@ -93,6 +96,16 @@ struct System {
 	Text root_carrier;                   // where the file system with the root's image is mounted; "": a partition
 	Text shutdown_action;                // the inittab line standby leaves out, next to OpenRC's; "": none
 	Text unidentified_board;             // whose wiring to use when board_id() cannot tell; "": none
+	Answer<bool> smb_ccm = true;         // encrypted shares: offer AES-CCM alone, for an engine that does not do all of GCM
+	// Why the chip came on: "power", "restart", "watchdog" or "overheat"; "" when it cannot tell.
+	std::string (*boot_reason)() = [] { return std::string(); };
+};
+
+// The crypto engine behind /dev/nanokvm-hwcrypto.
+struct Crypto {
+	// Video and audio packets sent at once go to it from this size in all: with AES-CTR and HMAC-SHA1, with AES-GCM.
+	Answer<std::size_t> srtp_bytes = std::size_t(0), srtp_gcm_bytes = std::size_t(0);
+	Answer<bool> srtp_gcm = false;       // browsers are offered AES-GCM first: only where the engine makes it the cheaper
 };
 
 struct Chip {
@@ -101,6 +114,7 @@ struct Chip {
 	Vision vision;
 	Cpu cpu;
 	System system;
+	Crypto crypto = {};
 };
 
 // Which board this is: its name in devices/<model>/device.yaml. "" while unknown: it is asked again.

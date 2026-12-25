@@ -38,7 +38,7 @@ ENVIRONMENT = ('HOME', 'PATH', 'USER', 'JOBS', 'LLVM_ROOT', 'C906_ROOT', 'NK_DOW
                'NANOKVM_PNPM_STORE', 'CARGO_HOME', 'RUSTUP_HOME', 'HTTP_PROXY', 'HTTPS_PROXY', 'NO_PROXY',
                'http_proxy', 'https_proxy', 'no_proxy', 'SSL_CERT_FILE', 'SSL_CERT_DIR', 'CURL_CA_BUNDLE',
                'NODE_EXTRA_CA_CERTS')
-FIELDS = {'steps', 'run', 'needs', 'files', 'lines', 'pins', 'locked', 'env', 'env_files', 'version', 'keep', 'drop', 'for',
+FIELDS = {'steps', 'run', 'needs', 'files', 'where', 'lines', 'pins', 'locked', 'env', 'env_files', 'version', 'keep', 'drop', 'for',
           'external', 'portable', 'checked', 'at'}
 WARNINGS = 'soc/sg2002/llvm/check-warnings.py'
 
@@ -116,6 +116,12 @@ class Table:
         specs = list(component.get('files', []))
         if 'steps' in component:
             specs += self.step['files'] + [f'{self.step["directory"]}/{step}' for step in component['steps']]
+        # Whole files, of those a pattern finds only the ones with a matching line.
+        for spec, pattern in component.get('where', {}).items():
+            found = [path for path in self.listed(name, [spec]) if re.search(pattern, (REPO / path).read_text(), re.M)]
+            if not found:
+                fail(f'{name}: no {spec} has a line that matches {pattern}')
+            specs += found
         # Not Git's own exclusion: it drops everything when all pathspecs share a directory (Git 2.43).
         excluded = [spec.removeprefix(':(exclude)') for spec in specs if spec.startswith(':(exclude)')]
         paths = self.listed(name, [spec for spec in specs if not spec.startswith(':(exclude)')])

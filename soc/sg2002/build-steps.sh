@@ -18,11 +18,12 @@ modules() {
     osdrv_source
     unpack_git aic8800 src/SDIO/driver_fw/driver/aic8800 "$src/wifi"
     cp -r "$repo/soc/sg2002/modules/hwcrypto" "$src/aes"
+    cp "$repo/platform/hwcrypto.h" "$src/aes/"
     cp -r "$repo/soc/sg2002/modules/c906l" "$src/c906l"
     # The small core's program (the Opus encoder), embedded in nanokvm_c906l.
     cp "$B/c906l.bin" "$src/c906l/c906l.bin"
     cp -r "$repo/soc/sg2002/modules/cv181x-aximon" "$src/aximon"
-    apply_patches "$src/wifi" "$repo/soc/sg2002/modules/aic8800"
+    apply_patches "$src/wifi" "$repo/parts/aic8800"
     # OpenVPN's data channel offload, built here (not in the kernel tree) to take its execution profile; the kernel
     # keeps CONFIG_OVPN=m, which exports the symbols it uses, and its own ovpn.ko is left out of the image.
     cp -r "$ksrc/drivers/net/ovpn" "$src/ovpn"
@@ -82,7 +83,7 @@ uboot() {
     mkdir -p "$u/build" "$img"
     tar -xzf "$dl/v2026.10.tar.gz" -C "$u"
     mv "$u/u-boot-2026.10" "$u/src"
-    apply_patches "$u/src" "$repo/soc/sg2002/uboot"
+    apply_patches "$u/src" "$here/uboot" "$repo/soc/sg2002/uboot"
     cp "$repo/soc/sg2002/uboot/defconfig" "$u/build/.config"
     local boot_flags boot_isa boot_abi flag
     local boot_tools
@@ -217,10 +218,7 @@ initramfs() {
     # The initramfs has no /lib: every program must be static.
     for file in $(awk '$1 == "file" { print $3 }' "$i/initramfs.list"); do
         "${cross}readelf" -h "$file" > /dev/null 2>&1 || continue
-        if "${cross}readelf" -l "$file" | grep -q 'INTERP' || "${cross}readelf" -d "$file" | grep -q '(NEEDED)'; then
-            echo "initramfs program $file is not static" >&2
-            return 1
-        fi
+        "${cross}readelf" -l -d "$file" | check_absent "initramfs program $file is not static" -E 'INTERP|\(NEEDED\)'
     done
     # Every BusyBox link, and every applet /init calls as "busybox NAME", is an
     # applet of this BusyBox.
@@ -245,7 +243,8 @@ boot() {
     mkdir -p "$b" "$img/boot" "$img/dtb" "$img/boot-fit"
     # lz4: U-Boot unpacks it in 0.41 s against 0.79 s for zstd -19; the larger
     # image costs 0.09 s to read with the SD clock of #252.
-    "$host/lz4" -q -f -12 "$img/Image" "$b/Image.lz4"
+    # U-Boot takes independent blocks only; lz4 1.12 links them by default.
+    "$host/lz4" -q -f -12 -B7 -BI "$img/Image" "$b/Image.lz4"
     local cpp=(clang --target=riscv64-linux-gnu -E) mkimage=$out/uboot/build/tools/mkimage
     for profile in "${boards[@]}"; do
         "${cpp[@]}" -P -nostdinc -undef -D__DTS__ -x assembler-with-cpp \
@@ -276,8 +275,8 @@ boot() {
     # The package carries one FIT template and the device trees; compose-fit
     # rebuilds an image on the device and checks it against the hash of the
     # image built here.
-    python3 "$repo/soc/sg2002/boot/fit-layout.py" "$img/boot-fit" "$img/dtb" "$img/boot"
-    install -m 0644 "$repo/soc/sg2002/boot/compose-fit" "$img/boot/compose-fit"
+    python3 "$repo/platform/boot/fit-layout.py" "$img/boot-fit" "$img/dtb" "$img/boot"
+    install -m 0644 "$repo/platform/boot/compose-fit" "$img/boot/compose-fit"
     echo "$release" > "$img/boot/kernel.release"
 }
 
@@ -338,7 +337,7 @@ EOF
     # runtime finds its CPU functions in a table (model.cpp), so linking only
     # what is referenced keeps them.
     for helper in nanokvm-ocr nanokvm-screen; do
-        "$cxx" -std=gnu++17 -Wall -Wextra -pthread "${cpu_flags[@]}" -I"$inst/include" \
+        "$cxx" -std=gnu++17 -Wall -Wextra -pthread "${cpu_flags[@]}" -I"$inst/include" -I"$repo/parts/models" \
             -ffile-prefix-map="$repo"=. -ffile-prefix-map="$t"=tpu "$repo/soc/sg2002/tpu/helpers/$helper.cpp" \
             "$inst/lib/libcviruntime-static.a" "$inst/lib/libcvikernel-static.a" \
             "${runtime[@]}" -o "$t/$helper"

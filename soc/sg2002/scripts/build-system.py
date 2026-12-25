@@ -18,9 +18,9 @@ sdk = Toolchain()
 # The debug data records the compiler's working directory; -ffile-prefix-map
 # turns the repository into ./nanokvm-os, so the output does not depend on it.
 os.chdir(repo)
-main=repo/'soc/sg2002/support/kvm_system/main'
+main=repo/'parts/kvm_system'
 sources=sorted(main.rglob('*.c'))+sorted(main.rglob('*.cpp'))
-sources += [repo/'soc/sg2002/support/additional/kvm/src/vi_state_shared.cpp']
+sources += [repo/'parts/capture/vi_state_shared.cpp']
 flags=['-g','-Wall','-Wextra','-ffunction-sections','-fdata-sections',
        *target_flags(),
        '-DNANOKVM_OS','-Werror=return-type','-Werror=uninitialized','-Werror=sometimes-uninitialized']
@@ -28,7 +28,7 @@ output.mkdir(parents=True,exist_ok=True)
 sdk.record(output/'cpu-profile.json', flags)
 with tempfile.TemporaryDirectory(prefix='system-',dir=output) as directory:
     tmp=Path(directory)
-    includes=[main/'include',repo/'soc/sg2002/support/additional/kvm/include']
+    includes=[main/'include',repo/'parts/capture',repo/'parts/aic8800']
     includes += sorted(p for p in (main/'lib').iterdir() if p.is_dir())
     # Keep workstation paths out of assertion strings and debug data.
     path_flags = [f'-ffile-prefix-map={src}={name}' for src, name in [

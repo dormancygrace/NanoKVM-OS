@@ -23,6 +23,8 @@ on:
       - scripts/assemble-apk-repo.py
       - scripts/release_assets.py
       - scripts/addon_packages.py
+      - scripts/chips.py
+      - soc/*/chip.toml
   workflow_dispatch:
 
 permissions:

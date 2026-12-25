@@ -1,0 +1,93 @@
+From: Gleb Pesin <dormancygrace@gmail.com>
+Subject: A caller's SRTP profiles
+
+The device answers as the DTLS server and picks the first profile of its own list that the browser offers.
+Upstream lists AEAD_AES_256_GCM and AEAD_AES_128_GCM first, so browsers got AES-256-GCM, and the frame
+protector of patch 0001 never ran: every RTP packet was protected by libsrtp on its own and sent with its own
+system call, without the batch and UDP segmentation of patch 0003. SetSrtpProfiles gives the profiles that
+protector knows, in the order of what they cost on the device. Without a call only AES128_CM_HMAC_SHA1_80 is
+offered, the profile every WebRTC endpoint must support (RFC 8827, section 6.5).
+---
+--- a/include/rtc/srtpprotector.hpp
++++ b/include/rtc/srtpprotector.hpp
+@@ -32,6 +32,10 @@
+ 
+ RTC_CPP_EXPORT void SetSrtpProtectorFactory(SrtpProtectorFactory factory);
+ 
++// The SRTP profiles of the connections created from now on, in the order of preference, as OpenSSL names them, with a
++// colon between; without a call SRTP_AES128_CM_SHA1_80, which every WebRTC endpoint supports (RFC 8827, 6.5).
++RTC_CPP_EXPORT void SetSrtpProfiles(std::string list);
++
+ } // namespace rtc
+ 
+ #endif
+--- a/src/impl/dtlssrtptransport.hpp
++++ b/src/impl/dtlssrtptransport.hpp
+@@ -31,6 +31,7 @@
+ 	static void Init();
+ 	static void Cleanup();
+ 	static bool IsGcmSupported();
++	static std::string Profiles(); // rtc::SetSrtpProfiles
+ 
+ 	DtlsSrtpTransport(shared_ptr<IceTransport> lower, certificate_ptr certificate,
+ 	                  optional<size_t> mtu, CertificateFingerprint::Algorithm fingerprintAlgorithm,
+--- a/src/impl/dtlssrtptransport.cpp
++++ b/src/impl/dtlssrtptransport.cpp
+@@ -89,6 +89,7 @@
+ namespace {
+ std::mutex protectorFactoryMutex;
+ rtc::SrtpProtectorFactory protectorFactory;
++std::string srtpProfiles = "SRTP_AES128_CM_SHA1_80";
+ } // namespace
+ 
+ } // namespace rtc::impl
+@@ -98,10 +99,20 @@
+ 	std::lock_guard lock(impl::protectorFactoryMutex);
+ 	impl::protectorFactory = std::move(factory);
+ }
++
++void SetSrtpProfiles(std::string list) {
++	std::lock_guard lock(impl::protectorFactoryMutex);
++	impl::srtpProfiles = std::move(list);
++}
+ } // namespace rtc
+ 
+ namespace rtc::impl {
+ 
++std::string DtlsSrtpTransport::Profiles() {
++	std::lock_guard lock(protectorFactoryMutex);
++	return srtpProfiles;
++}
++
+ bool DtlsSrtpTransport::sendMediaBatch(message_vector &messages) {
+ 	if (!mProtector) {
+ 		bool ret = false;
+--- a/src/impl/dtlstransport.cpp
++++ b/src/impl/dtlstransport.cpp
+@@ -842,20 +842,14 @@
+ 		// See https://www.rfc-editor.org/rfc/rfc8827.html#section-6.5
+ 		// Warning: SSL_set_tlsext_use_srtp() returns 0 on success and 1 on error
+ #if RTC_ENABLE_MEDIA
+-		// Try to use GCM suite
+-		if (!DtlsSrtpTransport::IsGcmSupported() ||
+-		    SSL_set_tlsext_use_srtp(
+-		        mSsl, "SRTP_AEAD_AES_256_GCM:SRTP_AEAD_AES_128_GCM:SRTP_AES128_CM_SHA1_80")) {
+-			PLOG_WARNING << "AES-GCM for SRTP is not supported, falling back to default profile";
+-			if (SSL_set_tlsext_use_srtp(mSsl, "SRTP_AES128_CM_SHA1_80"))
+-				throw std::runtime_error("Failed to set SRTP profile: " +
+-				                         openssl::error_string(ERR_get_error()));
+-		}
++		// The DTLS server takes the first profile of its list that the browser offers.
++		const std::string profiles = DtlsSrtpTransport::Profiles();
+ #else
+-		if (SSL_set_tlsext_use_srtp(mSsl, "SRTP_AES128_CM_SHA1_80"))
+-			throw std::runtime_error("Failed to set SRTP profile: " +
+-			                         openssl::error_string(ERR_get_error()));
++		const std::string profiles = "SRTP_AES128_CM_SHA1_80";
+ #endif
++		if (SSL_set_tlsext_use_srtp(mSsl, profiles.c_str()))
++			throw std::runtime_error("Failed to set SRTP profiles: " +
++			                         openssl::error_string(ERR_get_error()));
+ 	} catch (...) {
+ 		if (mSsl)
+ 			SSL_free(mSsl);

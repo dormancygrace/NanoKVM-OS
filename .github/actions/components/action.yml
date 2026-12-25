@@ -41,7 +41,7 @@ runs:
         OUTPUT: ${{ inputs.output }}
       run: |
         # The paths are part of the component keys: the same in every workflow.
-        source soc/sg2002/llvm/release
+        source platform/llvm/release
         work=$RUNNER_TEMP/llvm
         {
           echo "JOBS=$(nproc)"
@@ -94,7 +94,7 @@ runs:
     - uses: ./.github/actions/llvm-fetch
       if: steps.restore.outputs.compiler == 'true' || inputs.compiler == 'true'
       with:
-        chip: ${{ startsWith(inputs.table, 'soc/ax630c/') && 'ax630c' || 'c906' }}
+        table: ${{ inputs.table }}
     - name: Cache firmware web dependencies
       if: contains(steps.restore.outputs.build, 'web')
       uses: actions/cache@v6

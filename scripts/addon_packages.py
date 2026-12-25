@@ -10,6 +10,8 @@ import json
 import re
 import subprocess
 
+import chips
+
 
 # Add-ons published apart from NanoKVM OS, with NAME-VERSION-rN version tags: RustDesk by the RustDesk add-on
 # workflow, ZeroTier by the ZeroTier add-on workflow (zerotier.yml), ZeroClaw by the ZeroClaw add-on workflow
@@ -45,7 +47,7 @@ def selected_builds(paths, changed_pins=()):
     """Add-on CI targets for repository paths and changed sources.lock entries."""
     selected = set()
     common = {'.github/workflows/addon.yml', 'scripts/build-addon.py',
-              'scripts/addon_packages.py', 'scripts/next-addon-revision.py', 'LICENSE'}
+              'scripts/addon_packages.py', 'scripts/next-addon-revision.py', 'scripts/check.sh', 'LICENSE'}
     calibration = {'det': 'ocr', 'latin': 'ocr-latin', 'latin-sure': 'ocr-latin',
                    'cyrillic': 'ocr-cyrillic', 'chinese': 'ocr-chinese',
                    'chinese-sure': 'ocr-chinese', 'screen': 'screen'}
@@ -60,12 +62,14 @@ def selected_builds(paths, changed_pins=()):
                 selected.add(name)
         elif path.startswith('soc/sg2002/tpu/models/calibration/') and path.endswith('.cali') and path.rsplit('/', 1)[1][:-5] in calibration:
             selected.add('nanokvm-model-' + calibration[path.rsplit('/', 1)[1][:-5]])
-        elif path.startswith('soc/sg2002/tpu/models/screen/'):
+        elif path.startswith(('soc/sg2002/tpu/models/screen/', 'parts/models/screen/')):
             selected.add('nanokvm-model-screen')
-        elif path == 'soc/sg2002/tpu/models/latin_head.py':
+        elif path == 'parts/models/latin_head.py':
             selected.add('nanokvm-model-ocr-latin')
         elif path == 'soc/sg2002/tpu/models/fold_affine.py':
             selected.add('nanokvm-model-ocr-cyrillic')
+        elif path == 'parts/models/LICENSE.PaddleOCR':
+            selected.update(name for name in MODEL_ADDONS if '-ocr' in name)
         elif path.startswith('soc/sg2002/tpu/models/') or path == 'soc/sg2002/tpu/helpers/cvimodel-dmabuf.c':
             selected.update(MODEL_ADDONS)
     if 'tpu-runtime' in changed_pins:
@@ -79,10 +83,10 @@ def addon(filename):
     return match[1] if match and filename.endswith('.apk') else None
 
 
-# The package directories, one per chip, and the APK architecture of the
+# The package directories, one per chip (soc/*/chip.toml), and the APK architecture of the
 # packages in each. The SG2002 keeps the name it had as the only one. Two chips
 # of one architecture have different packages under the same file names.
-ARCHES = {'riscv64': 'riscv64', 'ax630c': 'aarch64'}
+ARCHES = {chip.feed: chip.arch for chip in chips.chips().values()}
 
 
 def architecture(value):

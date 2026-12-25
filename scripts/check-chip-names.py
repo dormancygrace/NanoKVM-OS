@@ -2,7 +2,8 @@
 """The code all devices share names no chip or model and asks for no CPU.
 
 What differs between chips is a question in server-cpp/src/device/soc.hpp, answered in soc/<chip>/server. What
-differs between models is a field of devices/<model>/device.yaml. A check like "is this aarch64?" works until the
+differs between models is a field of devices/<model>/device.yaml. A chip takes no file from another chip's
+directory: what two of them need is in parts/. A check like "is this aarch64?" works until the
 second chip with that CPU. Comments may name both. `EXCEPTIONS` are the
 names from before this rule: remove one when its code has moved, and do not add any.
 """
@@ -16,6 +17,7 @@ CODE = re.compile(r'\.(c|cpp|h|hpp|inc|S|ts|tsx)$|CMakeLists\.txt$')
 # Instruction set extensions (__riscv_xtheadvector) are features of a CPU, not a chip.
 NAME = re.compile(r'sg2002|sg200x|cv18\dx|cvi[-_]|cvimodel|ax630c?|axera|axmodel|__aarch64__|__riscv\b'
                   r'|alpine_arch\b\)*\s*[=!]=|CMAKE_SYSTEM_PROCESSOR', re.I)
+OTHER_CHIP = re.compile(r'(?:\bsoc|\.\.)/([\w.-]+)')
 COMMENT = re.compile(r'''("(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\.|[^`\\])*`)|//[^\n]*|/\*.*?\*/''', re.S)
 CMAKE_COMMENT = re.compile(r'("(?:\\.|[^"\\])*")|#[^\n]*')
 
@@ -42,6 +44,34 @@ def without_comments(path, text):
     return pattern.sub(lambda m: m[1] or '\n' * m[0].count('\n'), text)
 
 
+def other_chips(path, line, chips):
+    """The directories of other chips that LINE of a file of soc/ or parts/ names."""
+    own = path.split('/')[1] if path.startswith('soc/') else None
+    return [m[0] for m in OTHER_CHIP.finditer(line) if m[1] in chips and m[1] != own]
+
+
+def borrowed():
+    """Lines of soc/ and parts/ that take a file from the directory of another chip."""
+    files = subprocess.run(['git', 'ls-files', '-z', '--', 'soc', 'parts'], capture_output=True, text=True, check=True).stdout.split('\0')
+    chips = {path.split('/')[1] for path in files if path.startswith('soc/') and path.count('/') >= 2}
+    for path in files:
+        if not path or path.endswith(('.md', '.patch')):
+            continue
+        try:
+            with open(path, encoding='utf-8') as f:
+                text = f.read()
+        except UnicodeDecodeError:
+            continue
+        code = CODE.search(path)
+        if code:
+            text = without_comments(path, text)
+        for number, line in enumerate(text.split('\n'), 1):
+            if not code and line.lstrip().startswith('# '):
+                continue
+            for name in other_chips(path, line, chips):
+                yield f'{path}:{number}: "{name}": what several chips need belongs in parts/'
+
+
 def main():
     files = subprocess.run(['git', 'ls-files', '-z', '--', *SHARED], capture_output=True, text=True, check=True).stdout
     found, failed = set(), False
@@ -59,6 +89,9 @@ def main():
     for path in sorted(EXCEPTIONS.keys() - found):
         failed = True
         print(f'{path}: names no chip any more: remove it from EXCEPTIONS in scripts/check-chip-names.py')
+    for problem in borrowed():
+        failed = True
+        print(problem)
     return failed
 
 

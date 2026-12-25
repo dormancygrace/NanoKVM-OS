@@ -27,20 +27,14 @@ NANOKVM_WERROR=0 "$CMAKE" -S "$src/libdatachannel" -B "$deps/ldc.build" -G Ninja
     -DNO_TESTS=ON -DCMAKE_POSITION_INDEPENDENT_CODE=ON -DOPENSSL_ROOT_DIR="$OPENSSL" -DOPENSSL_INCLUDE_DIR="$OPENSSL/include" \
     -DOPENSSL_SSL_LIBRARY="$OPENSSL/libssl.so" -DOPENSSL_CRYPTO_LIBRARY="$OPENSSL/libcrypto.so" > "$deps/ldc.log" 2>&1 \
     || { tail -30 "$deps/ldc.log" >&2; exit 1; }
-ninja -C "$deps/ldc.build" -j "$JOBS" install >> "$deps/ldc.log" 2>&1 || { grep -E "error|FAILED" "$deps/ldc.log" | head -20 >&2; exit 1; }
+ninja -C "$deps/ldc.build" -j "$JOBS" install >> "$deps/ldc.log" 2>&1 || check_log "$deps/ldc.log"
 mkdir -p "$deps/ldc/lib"
 find "$deps/ldc.build" -name '*.a' -exec cp {} "$deps/ldc/lib/" \;
 
 log libjpeg-turbo
 patches "$src/libjpeg-turbo" libjpeg-turbo
-# Require NEON on the Pro. The C906 has RVV 0.7.1, not the required 1.0.
-target=$("$NANOKVM_LLVM_SDK/bb-clang" -dumpmachine)
-jpeg_simd=OFF
-case $target in
-    aarch64-*) jpeg_simd=ON ;;
-esac
 NANOKVM_WERROR=0 "$CMAKE" -S "$src/libjpeg-turbo" -B "$deps/turbo.build" -G Ninja -DCMAKE_TOOLCHAIN_FILE="$toolchain" \
-    -DCMAKE_BUILD_TYPE=Release "-DCMAKE_C_FLAGS=$CFLAGS ${NKOS_OPT_TURBO:-}" -DWITH_SIMD="$jpeg_simd" -DREQUIRE_SIMD="$jpeg_simd" -DENABLE_SHARED=OFF -DWITH_TURBOJPEG=ON \
+    -DCMAKE_BUILD_TYPE=Release "-DCMAKE_C_FLAGS=$CFLAGS ${NKOS_OPT_TURBO:-}" -DWITH_SIMD="${JPEG_SIMD:-OFF}" -DREQUIRE_SIMD="${JPEG_SIMD:-OFF}" -DENABLE_SHARED=OFF -DWITH_TURBOJPEG=ON \
     -DCMAKE_POSITION_INDEPENDENT_CODE=ON -DCMAKE_INSTALL_PREFIX="$deps/turbo" > "$deps/turbo.log" 2>&1 \
     || { tail -20 "$deps/turbo.log" >&2; exit 1; }
 ninja -C "$deps/turbo.build" -j "$JOBS" install >> "$deps/turbo.log" 2>&1 || { tail -20 "$deps/turbo.log" >&2; exit 1; }

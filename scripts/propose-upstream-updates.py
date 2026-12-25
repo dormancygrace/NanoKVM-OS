@@ -12,7 +12,7 @@ import urllib.parse
 import urllib.request
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / 'soc/sg2002/llvm'))
+sys.path.insert(0, str(ROOT / 'platform/llvm'))
 from llvm_release import kernel_version_code, release_pins
 
 spec = importlib.util.spec_from_file_location('kernel_proposals', ROOT / 'scripts/propose-kernel-update.py')
@@ -222,7 +222,7 @@ def apkbuild_changes(source, result, root=ROOT):
     return {path: text}, dict(archive=url, sha512=checksum)
 
 
-LLVM_FETCH = 'soc/sg2002/llvm/fetch'
+LLVM_FETCH = 'platform/llvm/fetch'
 
 
 def llvm_kernel_config(config, version, revision):
@@ -307,7 +307,7 @@ def llvm_changes(source, result, root=ROOT):
         if assets.get(archive) != 'sha256:' + digest:
             raise ValueError('Missing or mismatched LLVM release digest for ' + archive)
     files = {LLVM_FETCH: text}
-    release_path = 'soc/sg2002/llvm/release'
+    release_path = 'platform/llvm/release'
     if (root / release_path).read_text() != lock:
         files[release_path] = lock
     # The SDK's clang --version embeds the commit behind the annotated release tag.
@@ -335,7 +335,7 @@ def pin_changes(source, result, root=ROOT):
         return llvm_changes(source, result, root)
     name = source['lock_entry']
     # The lock that pins it: the shared one or the SoC one.
-    lock_path, = [p for p in ('platform/sources.lock', 'soc/sg2002/sources.lock')
+    lock_path, = [p for p in ('platform/sources.lock', 'soc/sg2002/sources.lock', 'soc/ax630c/sources.lock')
                   if re.search(r'^' + re.escape(name) + r'[ \t]', (root / p).read_text(), re.MULTILINE)]
     original = (root / lock_path).read_text()
     matches = re.findall(r'^' + re.escape(name) + r'[ \t]+(.+)$', original, re.MULTILINE)

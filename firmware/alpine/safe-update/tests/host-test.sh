@@ -215,6 +215,9 @@ kernel; mkdir "$W/state/kernel-tried.new"; ( activate ) > /dev/null 2>&1; r=$?
 check "no record, no attempt" '[ "$r" != 0 ] && waits && [ "$(calls activate)" = 0 ]'
 kernel; echo 1.0-old > "$W/payload/kernel.release"; touch "$W/boot/boot.once"; ( cmd_boot ) > /dev/null 2>&1
 check "the new kernel runs without a record: checked first" 'waits && [ "$(calls activate)" = 0 ]'
+kernel; rm "$W/fip.bin" "$W/boot/fip.bin"; touch "$W/payload/boot.once"; ( activate ) > /dev/null 2>&1; r=$?
+check "a chip whose every bootloader knows boot.once needs none to compare" '[ "$r" = 0 ] && ran kernelonce'
+rm "$W/payload/boot.once"
 kernel; rm "$W/boot/fip.bin"; ( activate ) > /dev/null 2>&1; r=$?
 check "the bootloader on the card cannot be read: nothing written" '[ "$r" != 0 ] && waits && [ "$(calls activate)" = 0 ]'
 kernel; echo other > "$W/boot/fip.bin"; ( activate ) > /dev/null 2>&1

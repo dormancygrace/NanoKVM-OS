@@ -2,8 +2,9 @@
 //! the services exchange, their wire encoding (`codec`), and the USB link that
 //! carries them (`usb`). It is version 5 of the open IP-KVM OS Services
 //! protocol, so another KVM that speaks it can serve this agent, and the
-//! NanoKVM serves another program that does. A service of the NanoKVM's own,
-//! the sensors, is added to it: see docs/COMPUTER-AGENT.md.
+//! NanoKVM serves another program that does. Services of the NanoKVM's own,
+//! the sensors and the agent's removal, are added to it: see
+//! docs/COMPUTER-AGENT.md.
 
 pub mod codec;
 pub mod identity;
@@ -36,6 +37,9 @@ const FILE_SERVICE: u16 = 4;
 /// assigns: the computer's sensors. The KVM asks for it with
 /// `nanokvm_sensors` in session.config, so another KVM never sees it.
 const SENSORS_SERVICE: u16 = 0x4e01;
+/// Another one: the agent itself as a program on this computer. The KVM
+/// uses it only when session.info says `nanokvm_remove`.
+const AGENT_SERVICE: u16 = 0x4e02;
 
 const SESSION_HELLO: u16 = 1;
 const SESSION_READY: u16 = 2;
@@ -72,6 +76,32 @@ const FILE_CANCEL: u16 = 7;
 /// One report of the computer's sensors, as JSON (see docs/HOST-SENSORS.md).
 const SENSORS_REPORT: u16 = 1;
 
+/// Asks the agent to remove itself from the computer; without a payload.
+const AGENT_REMOVE: u16 = 1;
+/// How far the removal is: one byte (see `RemovalStatus`).
+const AGENT_REMOVAL_STATUS: u16 = 2;
+
+/// What the clipboard and files need beyond the protocol: long text, files
+/// put into the clipboard and taken from it, and a transfer that goes on
+/// after a break. The KVM uses it only when session.info says
+/// `nanokvm_exchange`.
+const EXCHANGE_SERVICE: u16 = 0x4e03;
+/// From the agent.
+const EXCHANGE_CHANGED: u16 = 1;
+const EXCHANGE_CONTENT: u16 = 2;
+const EXCHANGE_RESUME: u16 = 3;
+const EXCHANGE_PLACED: u16 = 4;
+const EXCHANGE_DATA: u16 = 5;
+const EXCHANGE_END: u16 = 6;
+const EXCHANGE_START: u16 = 7;
+/// From the KVM.
+const EXCHANGE_LOOK: u16 = 16;
+const EXCHANGE_BATCH: u16 = 17;
+const EXCHANGE_OPEN: u16 = 18;
+const EXCHANGE_CREDIT: u16 = 19;
+const EXCHANGE_STOP: u16 = 20;
+const EXCHANGE_PAUSE: u16 = 21;
+
 /// Every message starts with service, kind and payload length.
 const ENVELOPE_LEN: usize = 8;
 const MAX_CONTROL_PAYLOAD: usize = 64 << 10;
@@ -89,6 +119,10 @@ pub const TERMINAL_OUTPUT_CHUNK: usize = TRANSFER_CHUNK - 12;
 /// Shell output a terminal session may send beyond the credit the KVM
 /// returned: what the KVM holds for a browser that has not taken it yet.
 pub const TERMINAL_OUTPUT_WINDOW: usize = 128 << 10;
+/// The longest text that goes through the clipboard with the exchange.
+pub const LONG_TEXT: usize = 16 << 20;
+/// Data of one message that still fits one USB transfer.
+pub const STREAM_CHUNK: usize = TRANSFER_CHUNK - 12;
 /// file.chunk carries twelve fixed bytes before the data.
 pub const FILE_MAX_CHUNK: usize = MAX_CONTROL_PAYLOAD - 12;
 
@@ -241,8 +275,30 @@ pub struct DroppedFile {
     pub name: String,
 }
 
+/// Where the files of a batch go.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Target {
+    /// The user's Downloads folder.
+    Downloads,
+    /// The clipboard, as files that a file manager pastes.
+    Files,
+    /// The clipboard, as text: the one file is the text.
+    Text,
+}
+
+/// What the KVM says about the files of the next file.drop.
+#[derive(Clone, Debug, Eq, PartialEq, serde::Deserialize)]
+pub struct Batch {
+    pub id: u32,
+    /// Names the same files again after a break.
+    pub key: String,
+    pub target: Target,
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum FileRecord {
+    Batch(Batch),
     Drop {
         files: Vec<DroppedFile>,
     },
@@ -252,6 +308,10 @@ pub enum FileRecord {
         data: Vec<u8>,
     },
     Cancel {
+        transfer_id: u32,
+    },
+    /// The page that sends the file is gone, and may come back.
+    Pause {
         transfer_id: u32,
     },
 }
@@ -273,15 +333,102 @@ pub enum FileReply {
     },
 }
 
+/// How a batch for the clipboard ended.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Placed {
+    Ok = 0,
+    Failed = 1,
+    /// The disk has no room for the files.
+    NoSpace = 2,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum ExchangeReply {
+    /// Somebody at the computer copied something. Only that, not what.
+    Changed,
+    /// What the clipboard has now, as JSON (see `services::exchange`).
+    Content {
+        request_id: u32,
+        json: String,
+    },
+    /// The computer has the first `offset` bytes of this file already.
+    Resume {
+        transfer_id: u32,
+        offset: u64,
+    },
+    Placed {
+        batch: u32,
+        status: Placed,
+    },
+    /// Comes before the data of a stream whose length is known: it starts at
+    /// `offset`, or at 0 when what was read before is of another version.
+    /// `version` is 0 for a file that may still be changing.
+    Start {
+        stream: u32,
+        offset: u64,
+        size: u64,
+        version: u64,
+    },
+    Data {
+        stream: u32,
+        data: Vec<u8>,
+    },
+    End {
+        stream: u32,
+        ok: bool,
+    },
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum ExchangeRequest {
+    /// What is in the clipboard?
+    Look {
+        request_id: u32,
+    },
+    /// Sends what an answer offered, from `offset` if it still is `version`.
+    Open {
+        stream: u32,
+        offer: u32,
+        offset: u64,
+        version: u64,
+    },
+    /// The browser took this many bytes, or offers the first ones.
+    Credit {
+        stream: u32,
+        bytes: u32,
+    },
+    Stop {
+        stream: u32,
+    },
+}
+
+/// How far the removal is that the KVM asked for. After `Started` the
+/// session ends when the removal succeeds.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum RemovalStatus {
+    Started = 1,
+    /// Somebody at the computer has to agree.
+    #[cfg_attr(unix, allow(dead_code))]
+    Asked = 2,
+    #[cfg_attr(unix, allow(dead_code))]
+    Declined = 3,
+    Failed = 4,
+}
+
 /// One answer from the sender's services.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum ServiceReply {
-    SessionInfo,
+    SessionInfo {
+        /// The agent can remove itself (see `supervisor::removal`).
+        removable: bool,
+    },
     Clipboard(ClipboardReply),
     Terminal(TerminalReply),
     File(FileReply),
     /// A report of the computer's sensors.
     Sensors(String),
+    Exchange(ExchangeReply),
+    Removal(RemovalStatus),
 }
 
 /// A service registering itself with the KVM, or withdrawing. A service
@@ -345,6 +492,9 @@ pub enum ControlRecord {
         bytes: u32,
     },
     File(FileRecord),
+    Exchange(ExchangeRequest),
+    /// An administrator of the KVM removes the agent from this computer.
+    RemoveAgent,
 }
 
 impl ControlRecord {

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Report upstream changes without rewriting qualified source pins or executing downloads."""
 import argparse
+import chips
 from dependency_coverage import GHOSTTY_NEXT, validate_coverage, npm_sources
 from concurrent.futures import ThreadPoolExecutor
 import html
@@ -167,32 +168,43 @@ def recipe_dependencies(root, path):
     return packages
 
 
-PRO_ALPINE = 'soc/ax630c/alpine.sh'
-
-
-def pro_alpine_inputs(root):
+def chip_alpine_inputs(root, chip):
+    """The packages that the build of a chip takes from Alpine itself: soc/<chip>/alpine.sh and its own recipes."""
+    name, arch = re.escape(chip.facts.minirootfs), chip.arch
     branch = current_pin(root, dict(path='platform/sources.lock', pattern=(
-        r'^alpine-aarch64\s+\S*/alpine/v([0-9]+\.[0-9]+)/releases/aarch64/'
-        r'alpine-minirootfs-\1\.[0-9]+-aarch64\.tar\.gz\s')))
-    text = (root / PRO_ALPINE).read_text()
+        rf'^{name}\s+\S*/alpine/v([0-9]+\.[0-9]+)/releases/{arch}/'
+        rf'alpine-minirootfs-\1\.[0-9]+-{arch}\.tar\.gz\s')))
+    text = (root / 'soc' / chip.name / 'alpine.sh').read_text()
     groups = re.findall(r'^(\w+)_packages=\(([^()]*)\)$', text, re.M)
-    if sorted(k for k, _ in groups) != ['boot', 'server', 'service']:
-        raise ValueError('Expected one Pro boot, server and service package list')
-    packages = {'busybox', 'apk-tools', 'exfatprogs'} | recipe_dependencies(root, 'soc/ax630c/packages')
+    names = [group for group, _ in groups]
+    if not names or len(set(names)) != len(names) or not set(chip.alpine_groups).issubset(names):
+        raise ValueError(f'{chip.name}: check the package lists in alpine.sh, expected {chip.alpine_groups}')
+    packages = {'busybox', 'apk-tools'}
+    # What only this chip's nanokvm-release requires; a variable names one of our own packages.
+    packages |= {re.split(r'[<>=~]', item)[0] for item in chip.release_depends.split()
+                 if not item.startswith(('!', 'nanokvm'))}
+    if (root / 'soc' / chip.name / 'packages').is_dir():
+        packages |= recipe_dependencies(root, f'soc/{chip.name}/packages')
     for group, names in groups:
         if not names.split() or not all(re.fullmatch(r'[a-zA-Z0-9+_.-]+', n) for n in names.split()):
-            raise ValueError('Invalid Pro package list: ' + group)
+            raise ValueError('Invalid package list: ' + group)
         packages.update(names.split())
     return branch, packages
 
 
-def check_pro_alpine_inventory(root=ROOT):
-    try:
-        branch, packages = pro_alpine_inputs(root)
-        return alpine_packages(branch, 'aarch64', packages, PRO_ALPINE, 'Alpine Pro: ')
-    except Exception as error:
-        return [dict(name='Alpine Pro package inventory', path=PRO_ALPINE, current='?', latest='?',
-                     link='', status='error', detail=str(error))]
+def check_chip_alpine_inventories(root=ROOT):
+    rows = []
+    for chip in chips.chips(root).values():
+        path = f'soc/{chip.name}/alpine.sh'
+        if not chip.alpine_groups and not (root / path).is_file():
+            continue
+        try:
+            branch, packages = chip_alpine_inputs(root, chip)
+            rows += alpine_packages(branch, chip.arch, packages, path, f'Alpine {chip.name}: ')
+        except Exception as error:
+            rows.append(dict(name=f'Alpine package inventory of {chip.name}', path=path, current='?', latest='?',
+                             link='', status='error', detail=str(error)))
+    return rows
 
 
 def check_alpine_inventory(root=ROOT):
@@ -358,7 +370,7 @@ def render(results):
     def cell(value):
         return html.escape(str(value)).replace('|', '&#124;').replace('\n', ' ')
     lines = ['# Upstream dependency updates', '',
-             'Coverage audit for the selected cadence (tinyalsa: quarterly; other sources: daily): Dependabot handles manifest PRs; this report independently checks direct npm versions, native pins, patched references and Alpine package availability. Latest releases are shown even during Dependabot cooldown.', '',
+             'Coverage audit for the selected cadence (tinyalsa and Arm Optimized Routines: quarterly; other sources: daily): Dependabot handles manifest PRs; this report independently checks direct npm versions, native pins, patched references and Alpine package availability. Latest releases are shown even during Dependabot cooldown.', '',
              '| Component | Pinned | Upstream | Result | Pin file |',
              '|---|---|---|---|---|']
     for item in results:
@@ -396,9 +408,12 @@ def main():
     if len({source['name'] for source in sources}) != len(sources):
         raise ValueError('Duplicate source name')
     if args.inventory:
-        branch, packages = pro_alpine_inputs(ROOT)
-        for package in sorted(packages):
-            print("Alpine Pro:", package, branch, PRO_ALPINE)
+        for chip in chips.chips(ROOT).values():
+            path = f'soc/{chip.name}/alpine.sh'
+            if chip.alpine_groups or (ROOT / path).is_file():
+                branch, packages = chip_alpine_inputs(ROOT, chip)
+                for package in sorted(packages):
+                    print(f'Alpine {chip.name}:', package, branch, path)
         for source in sources:
             print(source['name'], current_pin(ROOT, source), source['path'])
             for name in source.get('submodules', {}):
@@ -409,7 +424,7 @@ def main():
         results = list(workers.map(check, sources))
     if args.cadence != 'quarterly':
         results += check_alpine_inventory()
-        results += check_pro_alpine_inventory()
+        results += check_chip_alpine_inventories()
     body = render(results)
     if args.output:
         args.output.write_text(body)

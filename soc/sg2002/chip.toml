@@ -1,0 +1,28 @@
+# What the package build, the repository and the releases need to know of this chip (scripts/chips.py).
+arch = "riscv64"
+# The extensions of the C906 that our programs use.
+qemu_cpu = "rv64,xtheadba=true,xtheadbb=true,xtheadbs=true,xtheadcmo=true,xtheadcondmov=true,xtheadfmemidx=true,xtheadmac=true,xtheadmemidx=true,xtheadmempair=true,xtheadsync=true"
+cpu = "thead-c906"
+compiler_check = "c906"
+sdk_output = "llvm/os"
+sdk_files = ["sysroot/usr/lib/libclang_rt.builtins.a", "sysroot/usr/include/c++/v1/__config_site", "res/include/riscv_vector.h"]
+# Devices in use read these addresses. The second is a copy for systems that know the older one.
+feed = "riscv64"
+addon_feeds = ["addons/riscv64", "addons/v3.24/riscv64"]
+addons_list = "firmware/alpine/etc/apk/repositories.d/nanokvm-addons.list"
+base_depends = "nanokvm-exfatprogs1"
+# Historic C906 packages provide an artificial i2c-tools revision at priority 100: migrate explicit i2c-tools world
+# entries to the Alpine package on upgrade. The screen model comes from the add-on repository, by name only.
+release_depends = "!nanokvm-exfatprogs !nanokvm-openssl !nanokvm-i2c-tools !i2c-tools=4.4-r100 nanokvm-exfatprogs1=${F_nanokvm_exfatprogs1:?} nanokvm-kmod=${F_nanokvm_kmod:?} nanokvm-bootloader>=${V_nanokvm_bootloader:-$pkgver}-r0 nanokvm-musl>=${F_nanokvm_musl:?} nanokvm-tpu>=${V_nanokvm_tpu:-$pkgver}-r0 nanokvm-model-screen"
+
+[packages]
+nanokvm-kmod = "kmod"
+nanokvm-bootloader = "bootloader"
+nanokvm-musl = "musl"
+nanokvm-exfatprogs1 = "exfatprogs"
+nanokvm-tpu = "tpu"
+
+# The files of this chip that each add-on is built from, besides addon_tools.py and the SDK.
+[addon_inputs]
+zerotier = ["scripts/nanokvm_cpu_profile.py", "soc/sg2002/cpu-profile.json", "soc/sg2002/llvm/nanokvm_llvm.py", "platform/hwcrypto.h", "soc/sg2002/cpu/go-crypto-c906/gen_ghash_table.py"]
+zeroclaw = ["scripts/nanokvm_cpu_profile.py", "soc/sg2002/cpu-profile.json", "soc/sg2002/llvm/nanokvm_llvm.py", "addons/rustdesk/.cargo/config.toml"]

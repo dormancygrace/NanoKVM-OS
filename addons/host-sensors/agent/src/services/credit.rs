@@ -21,10 +21,11 @@ pub struct Credit {
 }
 
 impl Credit {
-    /// The window offered when a transfer opens.
-    pub fn new() -> Self {
+    /// The window offered when a transfer opens, of which `received` bytes
+    /// arrived over an earlier connection.
+    pub fn after(received: u64) -> Self {
         Self {
-            granted: u64::from(WINDOW),
+            granted: received + u64::from(WINDOW),
             consumed: 0,
         }
     }
@@ -59,7 +60,7 @@ mod tests {
 
     #[test]
     fn credit_returns_whole_steps_of_written_bytes() {
-        let mut credit = Credit::new();
+        let mut credit = Credit::after(0);
         assert!(credit.covers(u64::from(WINDOW)));
         assert!(!credit.covers(u64::from(WINDOW) + 1));
         assert_eq!(credit.consume(STEP as usize / 2), None);

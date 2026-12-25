@@ -11,7 +11,7 @@
 #
 # Requires nanokvm-llvm and binutils-aarch64-linux-gnu on PATH. Outputs in OUT:
 #   u-boot.bin, uboot.gz (GZIPD payload), uboot.img (signed, with -k),
-#   SHA256SUMS (this run's outputs only).
+#   SHA256SUMS (this run's outputs only), and mkimage for build-fit.sh.
 set -eo pipefail
 
 usage() { sed -n 2,15p "$0"; exit 2; }
@@ -43,9 +43,10 @@ for input in ${key:+"$key"} "$repo"; do
     fi
 done
 mkdir -p "$out"; touch "$out/$marker"
-rm -f "$out"/{u-boot.bin,uboot.gz,uboot.img,SHA256SUMS}
+rm -f "$out"/{u-boot.bin,uboot.gz,uboot.img,mkimage,SHA256SUMS}
 
-source "$here/functions.sh"
+chip=ax630c
+source "$here/../../platform/chip/functions.sh"
 fetch u-boot
 src=$out/u-boot
 rm -rf "$src"; mkdir -p "$src"
@@ -67,7 +68,7 @@ make="make -C $src O=$build ARCH=arm CROSS_COMPILE=aarch64-linux-gnu- CC=clang
       STRIP=llvm-strip HOSTCC=clang KCFLAGS=-mtune=ax630c -j$(nproc)"
 $make ax630c_nanokvm_pro_defconfig >/dev/null
 $make
-cp "$build/u-boot.bin" "$out/u-boot.bin"
+cp "$build/u-boot.bin" "$build/tools/mkimage" "$out/"
 
 axpack=$here/tools/axpack.py
 outputs=(u-boot.bin uboot.gz)

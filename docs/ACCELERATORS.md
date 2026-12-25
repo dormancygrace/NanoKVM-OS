@@ -1,18 +1,47 @@
 # Accelerators
 
-The SG2002 has engines beside the CPU:
+Both chips have engines beside the CPU: [SG2002](#sg2002) (Cube, Lite, PCIe) and [AX630C](#ax630c) (Pro). A program uses an engine through the same interface on both where they have the same kind: [`/dev/nanokvm-hwcrypto`](#the-device-devnanokvm-hwcrypto) and the kernel's hardware random numbers.
+
+## SG2002
 
 | Engine | Purpose | Used by NanoKVM OS |
 |---|---|---|
+| VI, MIPI RX | HDMI capture | every picture |
+| VENC, JPEG | H.265, H.264; JPEG encoding and decoding | every viewer; the USB camera's MJPEG |
+| VPSS | scaling, color conversion | sizes below the input's, the watermark, tiled MJPEG |
 | [IVE](#ive) | image comparisons, filters, DMA copies | MJPEG changed-tiles detection |
 | [TPU](#tpu) | neural networks | on-screen text reading, screen-crash classifier |
-| [DWA, RGN](#dwa-and-rgn) | dewarp and rotation; overlays | not used |
+| [DWA, RGN](#dwa-and-rgn) | dewarp and rotation; overlays | DWA not used; RGN draws the watermark |
 | [AXI monitors](#ddr-bandwidth) | DDR traffic per port | on demand (`/proc/ddr_bandwidth`) |
 | [TRNG](#random-numbers) | random numbers | U-Boot, to seed Linux |
 | [Small core](#small-core) | Opus audio encoding | USB speaker audio |
 | [CryptoDMA](#cryptodma) | AES, SHA-1, SHA-256 | kernel crypto API, WebRTC SRTP and DTLS, OpenSSL |
+| System DMA | memory copies for the slow peripherals | not used: none of them moves enough data |
 
-Performance figures on this page are for a 1920 × 1080 input at 90 Hz.
+Performance figures of the SG2002 on this page are for a 1920 × 1080 input at 90 Hz.
+
+## AX630C
+
+| Engine | Purpose | Used by NanoKVM OS |
+|---|---|---|
+| VIN, CSI-2 | HDMI capture | every picture |
+| JENC, VENC | JPEG; H.264 and H.265 | every viewer |
+| VPP | scaling, YUYV to NV12 | sizes below the input's |
+| TDP | overlays, conversion to BGR | watermark, pictures for the NPU |
+| NPU | neural networks | on-screen text reading, screen-crash classifier |
+| [EIP-130](#eip-130) | AES, SHA-1, SHA-256, random numbers | the programs' AES and SHA; the kernel's random numbers |
+| eMMC command queue | several requests in flight | storage |
+| GDC | geometric correction | driver ready, no user |
+| IVE | histogram, threshold | driver ready, no user: tiled MJPEG needs block differences, which the driver does not offer |
+| VDEC | H.264 decoding | driver ready, no user |
+| E907 | a small 32-bit RISC-V core | not used: it has no FPU for the audio encoder, which runs on the big cores with NEON |
+| Peripheral DMA | transfers of the serial ports, HDMI sound | both |
+| AXI DMA, DW DMA | memory copies | not used: video is passed on without a copy |
+| GZIPD | gzip decompression | the boot loader, for the kernel; Linux has no driver |
+| DPU, DSI, LVDS | a display of its own | not used: the screen of the Desk is on SPI |
+| Bus monitor, bandwidth limiter | DDR traffic per port | not used |
+
+[soc/ax630c/README.md](../soc/ax630c/README.md) describes the drivers and their measurements. The rest of this page is about the SG2002 where it does not name the AX630C.
 
 ## Loading
 
@@ -176,7 +205,7 @@ A request qualifies when every range starts on a 16-byte boundary and is a whole
 
 ### The device: `/dev/nanokvm-hwcrypto`
 
-User-space programs use the misc device `/dev/nanokvm-hwcrypto` (mode 0600) with the ioctls of `soc/sg2002/modules/hwcrypto/hwcrypto.h` (ABI version 1). Buffers are passed as user-space virtual addresses.
+User-space programs use the misc device `/dev/nanokvm-hwcrypto` (mode 0600) with the ioctls of `platform/hwcrypto.h` (ABI version 1). Buffers are passed as user-space virtual addresses.
 
 | ioctl | Purpose |
 |---|---|
@@ -184,7 +213,7 @@ User-space programs use the misc device `/dev/nanokvm-hwcrypto` (mode 0600) with
 | `HWCRYPTO_RUN` | one AES (ECB, CBC, CTR) or SHA-1/SHA-256 request; hashes take whole 64-byte blocks and the caller pads |
 | `HWCRYPTO_GCM` | AES-CTR on the engine with GHASH on the CPU; the caller keeps associated data, partial blocks, lengths and the tag |
 | `HWCRYPTO_GCM_BATCH` | seal up to 16 whole messages with one key in one call |
-| `HWCRYPTO_CTR_SHA1` | up to 64 messages: AES-128-CTR over a range, then SHA-1 over the message, in one engine start |
+| `HWCRYPTO_CTR_SHA1` | up to 64 messages: AES-128-CTR over a range, then SHA-1 over the message, in one request |
 
 **`HWCRYPTO_GCM`.** The caller passes the key, the hash key H, the GHASH accumulator and the counter block; length is a nonzero multiple of 16. Below 8 KiB the driver works in 4 KiB chunks on a kernel copy. If a chunk after the first fails, the call succeeds with the completed prefix in `length` (except in the in-place case above). The driver keeps the GHASH tables of the last two hash keys, so a TLS connection (one key per direction) builds them once. OpenSSL uses it for AES-GCM updates from 4 KiB (16 KiB records: 46 to 64 MB/s).
 
@@ -230,6 +259,62 @@ A descriptor does not continue the counter or chaining of the descriptor before 
 - an unknown algorithm selection.
 
 The driver never issues these. The engine has no SM3, MD5, SHA-224, SHA-384/512, CRC or AES modes beyond ECB, CBC and CTR.
+
+## EIP-130
+
+The AX630C's crypto engine: AES (ECB, CBC, CTR, GCM; 128-, 192- and 256-bit keys), SHA-1, SHA-256 and random numbers. The CPU of the Pro has no AES or SHA instructions, so the engine is the only hardware for them. Its driver, `axera-eip130`, is built into the kernel. It offers [`/dev/nanokvm-hwcrypto`](#the-device-devnanokvm-hwcrypto) with the same ioctls as the SG2002, the kernel's random numbers (`/dev/hwrng`), and `axera-eip130-*` skciphers with a priority below the CPU's.
+
+**Waiting.** A request that the engine needs less than 15 µs for is waited for in a loop; a longer one sleeps until the interrupt, whose handler hands the engine the next piece. Sleeping costs 6 µs more from start to end and leaves the CPU to others: `/sys/module/axera_eip130_user/parameters/spin_ns` sets the limit.
+
+**From which size it pays.** Time per request in µs on a Desk-B at the highest CPU clock, against OpenSSL on the CPU, which is busy for all of its time:
+
+| Request | CPU | Engine, waiting in a loop | Engine, sleeping | of that, CPU busy |
+|---|---:|---:|---:|---:|
+| AES-128-CTR, 256 bytes | 7.6 | 7.9 | 14.1 | 12.4 |
+| AES-128-CTR, 1 KiB | 18.9 | 14.2 | 20.4 | 13.4 |
+| AES-128-CTR, 16 KiB | 244.8 | 129.6 | 136.0 | 32.0 |
+| AES-128-GCM, 256 bytes | 11.8 | 12.0 | 18.3 | 15.8 |
+| AES-128-GCM, 1 KiB | 34.2 | 18.4 | 24.7 | 16.8 |
+| AES-128-GCM, 16 KiB | 483.2 | 136.4 | 143.7 | 35.1 |
+| SHA-1, 1 KiB | 6.9 | 10.0 | 15.8 | 12.4 |
+| SHA-1, 4 KiB | 27.1 | 23.6 | 29.7 | 13.7 |
+| SHA-256, 512 bytes | 6.6 | 7.6 | 13.5 | 12.5 |
+| SHA-256, 1 KiB | 13.1 | 9.4 | 15.3 | 12.7 |
+| SHA-256, 16 KiB | 204.8 | 65.7 | 72.2 | 19.8 |
+| 16 video packets of 1216 bytes, one call | 603.2 | 295.0 | 295.0 | 129.1 |
+| 16 DTLS records of 1200 bytes, one call | 650.6 | 219.4 | 225.6 | 89.1 |
+
+So AES pays from 512 bytes, SHA-256 from 1 KiB and SHA-1 from 4 KiB. One WebRTC packet with AES-CTR and HMAC-SHA1 pays from about 1000 bytes, 16 packets in one call from 160 bytes each and DTLS records at any size: one of 96 bytes takes 8.6 µs against 8.7. The server gives the engine the packets it sends at once when they are 960 bytes or more in all (`crypto.srtp_bytes` in `soc/ax630c/server/chip.hpp`), so a lone audio packet stays on the CPU. OpenSSL (`soc/ax630c/crypto/hwcrypto_limits.h`) has its own work around each request, so its sizes are larger: AES-GCM from 640 bytes, CBC and ECB from 768, CTR and SHA-256 from 1 KiB, SHA-1 from 8 KiB.
+
+**WebRTC.** The Pro offers browsers AES-GCM before AES-CTR with HMAC-SHA1 (`crypto.srtp_gcm`), the SG2002 offers only the second. A browser without AES-GCM gets the second on both. The EIP-130 does a whole GCM packet; the SG2002's engine has no GHASH, and one on its CPU makes GCM the dearer of the two. Time per packet in µs, whole and with the CPU busy, for packets sent together:
+
+| Packets | AES-CTR and HMAC-SHA1, CPU | the same, engine | AES-GCM, CPU | AES-GCM, engine |
+|---|---:|---:|---:|---:|
+| 16 of 1216 bytes | 28.0 | 18.5, CPU 8.0 | 23.3 | 14.3, CPU 5.2 |
+| 1 of 1216 bytes | 28.1 | 25.9 | 23.5 | 17.6 |
+| 1 of 320 bytes | 10.4 | 15.0 | 11.1 | 10.6 |
+| 1 of 172 bytes (audio) | 6.9 | 12.8 | 7.4 | 9.2 |
+
+The engine gets packets sent together of 320 bytes or more in all with AES-GCM (`crypto.srtp_gcm_bytes`) and of 960 with AES-CTR and HMAC-SHA1.
+
+With H.264 encoding of 2560 × 1440 at 60 fps beside it a request takes 3 to 7 % longer, and the video loses no picture.
+
+**In the kernel.** `gcm(aes)` and `ccm(aes)` of the engine encrypt SMB 3.1.1 shares. They take a message in pieces of 16 KiB (`aead_piece`), so that video packets get their turn in between: pieces of 64 KiB would be 6 % faster and hold the engine for up to 1 ms. Messages of less than 2 KiB (`aead_min`), and of less than 4 KiB when AES-GCM is opened, stay on the CPU, which is sooner done with them. Time per message with a 128-bit key on a Desk-B, engine against CPU:
+
+| Message | AES-GCM, seal | AES-GCM, open | AES-CCM, seal | AES-CCM, open |
+|---|---:|---:|---:|---:|
+| 2 KiB | 46 µs, CPU 50 | 64 µs, CPU 50 | 58 µs, CPU 77 | 60 µs, CPU 77 |
+| 4 KiB | 62 µs, CPU 95 | 93 µs, CPU 95 | 87 µs, CPU 148 | 89 µs, CPU 148 |
+| 64 KiB | 0.59 ms, CPU 1.47 | 1.03 ms, CPU 1.46 | 1.01 ms, CPU 2.28 | 1.02 ms, CPU 2.28 |
+| 1 MiB | 9.8 ms, CPU 23.6 | 16.9 ms, CPU 23.6 | 16.5 ms, CPU 36.5 | 16.7 ms, CPU 36.5 |
+
+Opened and sealed in turn, messages of 1 MiB pass at 78 MB/s with AES-GCM and 63 MB/s with AES-CCM, and one of the two cores is busy for a fifth of the time; the CPU alone does 44 and 28 MB/s and is busy for all of it.
+
+**Failures.** Results are written only after the engine has finished, so a request that fails with `EIO` leaves the caller's data unchanged. `EFAULT` can come after part of the results, and `HWCRYPTO_GCM` and `HWCRYPTO_CTR_SHA1` succeed with a shorter `length` or `count` when a later part fails (`platform/hwcrypto.h`).
+
+An engine that stops answering is taken out of use; the driver then resets it and loads its firmware again from `/lib/firmware/axera/ax630c-eip130.bin`, which is in the image (at boot the engine already has it from the boot chain). In the failures provoked on a Desk-B this took about 26 ms. If the file is missing, the reload fails or it is the ninth failure since the boot, the engine stays out of use until the next boot: the kernel log says `engine out of use until the next boot`, and `poisoned` in `HWCRYPTO_INFO` stays 1.
+
+A program that met the failure does not come back to the engine by itself: OpenSSL, the WebRTC packets and the DTLS records of the server stay on the CPU until the program restarts, also when the kernel log says `engine reset, its firmware loaded again`. The file `/etc/nkos/disable_hardware_aes` takes the device away from the programs, as on the SG2002.
 
 ## Small core
 

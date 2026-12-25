@@ -91,8 +91,10 @@ constexpr std::string_view marker = "# Written by NanoKVM OS ";
 
 // Defaults that a program or the first boot needs as files.
 constexpr const char *hosts = "127.0.0.1 localhost nanokvm\n::1 localhost\n";
+// As firmware/alpine/etc/chrony.conf.
 constexpr const char *chrony =
-	"pool pool.ntp.org iburst\ndriftfile /var/lib/chrony/drift\nmakestep 1.0 3\nrtcsync\nport 0\ncmdport 0\nbindcmdaddress /run/chrony/chronyd.sock\n";
+	"server 0.pool.ntp.org iburst\nserver 1.pool.ntp.org iburst\nserver 2.pool.ntp.org iburst\nserver 3.pool.ntp.org iburst\n\n"
+	"driftfile /var/lib/chrony/drift\nmakestep 1.0 3\nrtcsync\nport 0\ncmdport 0\nbindcmdaddress /run/chrony/chronyd.sock\n";
 
 bool exists(const std::string &path)
 {
@@ -286,8 +288,14 @@ std::vector<File> Engine::fresh(const std::string &crontab, Error &error) const
 	const std::string zone = root + "/usr/share/zoneinfo/UTC";
 	auto utc = osupdate::files::read(zone, err);
 	if (!utc) return error = osupdate::files::read_error(zone, err), std::vector<File>{};
+	// As a new installation starts: SSH and mDNS off, the first USB composition.
+	const std::string list = root + "/usr/share/nanokvm/first-settings";
+	auto first = osupdate::files::read(list, err);
+	if (!first) return error = osupdate::files::read_error(list, err), std::vector<File>{};
 	error.clear();
-	return {{"ssh_stop", "", 0600},
+	std::vector<File> files;
+	for (const auto &name : gostr::fields(*first)) files.push_back({name, "", 0600});
+	files.insert(files.end(), {
 	        // The marker of where the USB flags are (nanokvm-usb-flags-migrate), not a setting.
 	        {"usb/.layout-v1", "1\n", 0600},
 	        {"cron/crontabs/root", crontab, 0600},
@@ -297,7 +305,8 @@ std::vector<File> Engine::fresh(const std::string &crontab, Error &error) const
 	        {"system/etc/timezone", "UTC\n", 0644},
 	        {"system/etc/localtime", *utc, 0644},
 	        {"system/etc/chrony.conf", chrony, 0644},
-	        {"system/etc/shadow", "!\n", 0600}};
+	        {"system/etc/shadow", "!\n", 0600}});
+	return files;
 }
 
 Error Engine::layout(bool server_stopped) const

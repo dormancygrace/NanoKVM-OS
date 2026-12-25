@@ -1613,7 +1613,7 @@ loop40:
 	sqxtun2 v21.16b, v16.8h
 	sqxtun v22.8b, v5.8h
 	sqxtun2 v22.16b, v4.8h
-	st3 { v20.16b, v21.16b, v22.16b }, [x5], #48
+	st3 { v20.16b, v21.16b, v22.16b }, [x2]
 	subs x0,x0,#1
 	b.ne 1b
 	ldp d8,d9,[sp,#0]
@@ -1671,7 +1671,7 @@ loop41:
 	sqxtun2 v21.16b, v16.8h
 	sqxtun v22.8b, v5.8h
 	sqxtun2 v22.16b, v4.8h
-	st3 { v20.16b, v21.16b, v22.16b }, [x5], #48
+	st3 { v20.16b, v21.16b, v22.16b }, [x2]
 	ldr q4, [x1, #16]
 	subs x0,x0,#1
 	b.ne 1b
@@ -1730,7 +1730,7 @@ loop42:
 	sqxtun2 v21.16b, v16.8h
 	sqxtun v22.8b, v5.8h
 	sqxtun2 v22.16b, v4.8h
-	st3 { v20.16b, v21.16b, v22.16b }, [x5], #48
+	st3 { v20.16b, v21.16b, v22.16b }, [x2]
 	ldr q4, [x1, #16]
 	ldr q6, [x1, #16]
 	subs x0,x0,#1
@@ -1790,7 +1790,7 @@ loop43:
 	sqxtun2 v21.16b, v16.8h
 	sqxtun v22.8b, v5.8h
 	sqxtun2 v22.16b, v4.8h
-	st3 { v20.16b, v21.16b, v22.16b }, [x5], #48
+	st3 { v20.16b, v21.16b, v22.16b }, [x2]
 	ldr q4, [x1, #16]
 	ldr q6, [x1, #16]
 	uaddw v5.8h, v0.8h, v4.8b
@@ -1851,7 +1851,7 @@ loop44:
 	sqxtun2 v21.16b, v16.8h
 	sqxtun v22.8b, v5.8h
 	sqxtun2 v22.16b, v4.8h
-	st3 { v20.16b, v21.16b, v22.16b }, [x5], #48
+	st3 { v20.16b, v21.16b, v22.16b }, [x2]
 	ldr q4, [x1, #16]
 	ldr q6, [x1, #16]
 	uaddw v5.8h, v0.8h, v4.8b
@@ -1913,7 +1913,7 @@ loop45:
 	sqxtun2 v21.16b, v16.8h
 	sqxtun v22.8b, v5.8h
 	sqxtun2 v22.16b, v4.8h
-	st3 { v20.16b, v21.16b, v22.16b }, [x5], #48
+	st3 { v20.16b, v21.16b, v22.16b }, [x2]
 	ldr q4, [x1, #16]
 	ldr q6, [x1, #16]
 	uaddw v5.8h, v0.8h, v4.8b
@@ -1976,7 +1976,7 @@ loop46:
 	sqxtun2 v21.16b, v16.8h
 	sqxtun v22.8b, v5.8h
 	sqxtun2 v22.16b, v4.8h
-	st3 { v20.16b, v21.16b, v22.16b }, [x5], #48
+	st3 { v20.16b, v21.16b, v22.16b }, [x2]
 	ldr q4, [x1, #16]
 	ldr q6, [x1, #16]
 	uaddw v5.8h, v0.8h, v4.8b
@@ -2040,7 +2040,7 @@ loop47:
 	sqxtun2 v21.16b, v16.8h
 	sqxtun v22.8b, v5.8h
 	sqxtun2 v22.16b, v4.8h
-	st3 { v20.16b, v21.16b, v22.16b }, [x5], #48
+	st3 { v20.16b, v21.16b, v22.16b }, [x2]
 	ldr q4, [x1, #16]
 	ldr q6, [x1, #16]
 	uaddw v5.8h, v0.8h, v4.8b
@@ -2105,7 +2105,7 @@ loop48:
 	sqxtun2 v21.16b, v16.8h
 	sqxtun v22.8b, v5.8h
 	sqxtun2 v22.16b, v4.8h
-	st3 { v20.16b, v21.16b, v22.16b }, [x5], #48
+	st3 { v20.16b, v21.16b, v22.16b }, [x2]
 	ldr q4, [x1, #16]
 	ldr q6, [x1, #16]
 	uaddw v5.8h, v0.8h, v4.8b
@@ -2171,7 +2171,7 @@ loop49:
 	sqxtun2 v21.16b, v16.8h
 	sqxtun v22.8b, v5.8h
 	sqxtun2 v22.16b, v4.8h
-	st3 { v20.16b, v21.16b, v22.16b }, [x5], #48
+	st3 { v20.16b, v21.16b, v22.16b }, [x2]
 	ldr q4, [x1, #16]
 	ldr q6, [x1, #16]
 	uaddw v5.8h, v0.8h, v4.8b
@@ -2238,7 +2238,7 @@ loop50:
 	sqxtun2 v21.16b, v16.8h
 	sqxtun v22.8b, v5.8h
 	sqxtun2 v22.16b, v4.8h
-	st3 { v20.16b, v21.16b, v22.16b }, [x5], #48
+	st3 { v20.16b, v21.16b, v22.16b }, [x2]
 	ldr q4, [x1, #16]
 	ldr q6, [x1, #16]
 	uaddw v5.8h, v0.8h, v4.8b
@@ -2306,7 +2306,7 @@ loop51:
 	sqxtun2 v21.16b, v16.8h
 	sqxtun v22.8b, v5.8h
 	sqxtun2 v22.16b, v4.8h
-	st3 { v20.16b, v21.16b, v22.16b }, [x5], #48
+	st3 { v20.16b, v21.16b, v22.16b }, [x2]
 	ldr q4, [x1, #16]
 	ldr q6, [x1, #16]
 	uaddw v5.8h, v0.8h, v4.8b
@@ -2375,7 +2375,7 @@ loop52:
 	sqxtun2 v21.16b, v16.8h
 	sqxtun v22.8b, v5.8h
 	sqxtun2 v22.16b, v4.8h
-	st3 { v20.16b, v21.16b, v22.16b }, [x5], #48
+	st3 { v20.16b, v21.16b, v22.16b }, [x2]
 	ldr q4, [x1, #16]
 	ldr q6, [x1, #16]
 	uaddw v5.8h, v0.8h, v4.8b
@@ -2445,7 +2445,7 @@ loop53:
 	sqxtun2 v21.16b, v16.8h
 	sqxtun v22.8b, v5.8h
 	sqxtun2 v22.16b, v4.8h
-	st3 { v20.16b, v21.16b, v22.16b }, [x5], #48
+	st3 { v20.16b, v21.16b, v22.16b }, [x2]
 	ldr q4, [x1, #16]
 	ldr q6, [x1, #16]
 	uaddw v5.8h, v0.8h, v4.8b
@@ -2516,7 +2516,7 @@ loop54:
 	sqxtun2 v21.16b, v16.8h
 	sqxtun v22.8b, v5.8h
 	sqxtun2 v22.16b, v4.8h
-	st3 { v20.16b, v21.16b, v22.16b }, [x5], #48
+	st3 { v20.16b, v21.16b, v22.16b }, [x2]
 	ldr q4, [x1, #16]
 	ldr q6, [x1, #16]
 	uaddw v5.8h, v0.8h, v4.8b
@@ -13866,7 +13866,7 @@ loop232:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ld3 { v5.16b, v6.16b, v7.16b }, [x5], #48
+	ld3 { v5.16b, v6.16b, v7.16b }, [x1]
 	subs x0,x0,#1
 	b.ne 1b
 	ldp d8,d9,[sp,#0]
@@ -13885,7 +13885,7 @@ loop233:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ld3 { v5.16b, v6.16b, v7.16b }, [x5], #48
+	ld3 { v5.16b, v6.16b, v7.16b }, [x1]
 	ushll2 v3.8h, v6.16b, #0x0
 	subs x0,x0,#1
 	b.ne 1b
@@ -13905,7 +13905,7 @@ loop234:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ld3 { v5.16b, v6.16b, v7.16b }, [x5], #48
+	ld3 { v5.16b, v6.16b, v7.16b }, [x1]
 	ushll2 v3.8h, v6.16b, #0x0
 	ushll v1.8h, v7.8b, #0x0
 	subs x0,x0,#1
@@ -13926,7 +13926,7 @@ loop235:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ld3 { v5.16b, v6.16b, v7.16b }, [x5], #48
+	ld3 { v5.16b, v6.16b, v7.16b }, [x1]
 	ushll2 v3.8h, v6.16b, #0x0
 	ushll v1.8h, v7.8b, #0x0
 	ushll2 v19.8h, v5.16b, #0x0
@@ -13948,7 +13948,7 @@ loop236:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ld3 { v5.16b, v6.16b, v7.16b }, [x5], #48
+	ld3 { v5.16b, v6.16b, v7.16b }, [x1]
 	ushll2 v3.8h, v6.16b, #0x0
 	ushll v1.8h, v7.8b, #0x0
 	ushll2 v19.8h, v5.16b, #0x0
@@ -13971,7 +13971,7 @@ loop237:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ld3 { v5.16b, v6.16b, v7.16b }, [x5], #48
+	ld3 { v5.16b, v6.16b, v7.16b }, [x1]
 	ushll2 v3.8h, v6.16b, #0x0
 	ushll v1.8h, v7.8b, #0x0
 	ushll2 v19.8h, v5.16b, #0x0
@@ -13995,7 +13995,7 @@ loop238:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ld3 { v5.16b, v6.16b, v7.16b }, [x5], #48
+	ld3 { v5.16b, v6.16b, v7.16b }, [x1]
 	ushll2 v3.8h, v6.16b, #0x0
 	ushll v1.8h, v7.8b, #0x0
 	ushll2 v19.8h, v5.16b, #0x0
@@ -14020,7 +14020,7 @@ loop239:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ld3 { v5.16b, v6.16b, v7.16b }, [x5], #48
+	ld3 { v5.16b, v6.16b, v7.16b }, [x1]
 	ushll2 v3.8h, v6.16b, #0x0
 	ushll v1.8h, v7.8b, #0x0
 	ushll2 v19.8h, v5.16b, #0x0
@@ -14046,7 +14046,7 @@ loop240:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ld3 { v5.16b, v6.16b, v7.16b }, [x5], #48
+	ld3 { v5.16b, v6.16b, v7.16b }, [x1]
 	ushll2 v3.8h, v6.16b, #0x0
 	ushll v1.8h, v7.8b, #0x0
 	ushll2 v19.8h, v5.16b, #0x0
@@ -14073,7 +14073,7 @@ loop241:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ld3 { v5.16b, v6.16b, v7.16b }, [x5], #48
+	ld3 { v5.16b, v6.16b, v7.16b }, [x1]
 	ushll2 v3.8h, v6.16b, #0x0
 	ushll v1.8h, v7.8b, #0x0
 	ushll2 v19.8h, v5.16b, #0x0
@@ -14101,7 +14101,7 @@ loop242:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ld3 { v5.16b, v6.16b, v7.16b }, [x5], #48
+	ld3 { v5.16b, v6.16b, v7.16b }, [x1]
 	ushll2 v3.8h, v6.16b, #0x0
 	ushll v1.8h, v7.8b, #0x0
 	ushll2 v19.8h, v5.16b, #0x0
@@ -14130,7 +14130,7 @@ loop243:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ld3 { v5.16b, v6.16b, v7.16b }, [x5], #48
+	ld3 { v5.16b, v6.16b, v7.16b }, [x1]
 	ushll2 v3.8h, v6.16b, #0x0
 	ushll v1.8h, v7.8b, #0x0
 	ushll2 v19.8h, v5.16b, #0x0
@@ -14160,7 +14160,7 @@ loop244:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ld3 { v5.16b, v6.16b, v7.16b }, [x5], #48
+	ld3 { v5.16b, v6.16b, v7.16b }, [x1]
 	ushll2 v3.8h, v6.16b, #0x0
 	ushll v1.8h, v7.8b, #0x0
 	ushll2 v19.8h, v5.16b, #0x0
@@ -14191,7 +14191,7 @@ loop245:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ld3 { v5.16b, v6.16b, v7.16b }, [x5], #48
+	ld3 { v5.16b, v6.16b, v7.16b }, [x1]
 	ushll2 v3.8h, v6.16b, #0x0
 	ushll v1.8h, v7.8b, #0x0
 	ushll2 v19.8h, v5.16b, #0x0
@@ -14223,7 +14223,7 @@ loop246:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ld3 { v5.16b, v6.16b, v7.16b }, [x5], #48
+	ld3 { v5.16b, v6.16b, v7.16b }, [x1]
 	ushll2 v3.8h, v6.16b, #0x0
 	ushll v1.8h, v7.8b, #0x0
 	ushll2 v19.8h, v5.16b, #0x0
@@ -14256,7 +14256,7 @@ loop247:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ld3 { v5.16b, v6.16b, v7.16b }, [x5], #48
+	ld3 { v5.16b, v6.16b, v7.16b }, [x1]
 	ushll2 v3.8h, v6.16b, #0x0
 	ushll v1.8h, v7.8b, #0x0
 	ushll2 v19.8h, v5.16b, #0x0
@@ -14290,7 +14290,7 @@ loop248:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ld3 { v5.16b, v6.16b, v7.16b }, [x5], #48
+	ld3 { v5.16b, v6.16b, v7.16b }, [x1]
 	ushll2 v3.8h, v6.16b, #0x0
 	ushll v1.8h, v7.8b, #0x0
 	ushll2 v19.8h, v5.16b, #0x0
@@ -14325,7 +14325,7 @@ loop249:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ld3 { v5.16b, v6.16b, v7.16b }, [x5], #48
+	ld3 { v5.16b, v6.16b, v7.16b }, [x1]
 	ushll2 v3.8h, v6.16b, #0x0
 	ushll v1.8h, v7.8b, #0x0
 	ushll2 v19.8h, v5.16b, #0x0
@@ -14361,7 +14361,7 @@ loop250:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ld3 { v5.16b, v6.16b, v7.16b }, [x5], #48
+	ld3 { v5.16b, v6.16b, v7.16b }, [x1]
 	ushll2 v3.8h, v6.16b, #0x0
 	ushll v1.8h, v7.8b, #0x0
 	ushll2 v19.8h, v5.16b, #0x0
@@ -14398,7 +14398,7 @@ loop251:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ld3 { v5.16b, v6.16b, v7.16b }, [x5], #48
+	ld3 { v5.16b, v6.16b, v7.16b }, [x1]
 	ushll2 v3.8h, v6.16b, #0x0
 	ushll v1.8h, v7.8b, #0x0
 	ushll2 v19.8h, v5.16b, #0x0
@@ -14436,7 +14436,7 @@ loop252:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ld3 { v5.16b, v6.16b, v7.16b }, [x5], #48
+	ld3 { v5.16b, v6.16b, v7.16b }, [x1]
 	ushll2 v3.8h, v6.16b, #0x0
 	ushll v1.8h, v7.8b, #0x0
 	ushll2 v19.8h, v5.16b, #0x0
@@ -14475,7 +14475,7 @@ loop253:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ld3 { v5.16b, v6.16b, v7.16b }, [x5], #48
+	ld3 { v5.16b, v6.16b, v7.16b }, [x1]
 	ushll2 v3.8h, v6.16b, #0x0
 	ushll v1.8h, v7.8b, #0x0
 	ushll2 v19.8h, v5.16b, #0x0
@@ -14515,7 +14515,7 @@ loop254:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ld3 { v5.16b, v6.16b, v7.16b }, [x5], #48
+	ld3 { v5.16b, v6.16b, v7.16b }, [x1]
 	ushll2 v3.8h, v6.16b, #0x0
 	ushll v1.8h, v7.8b, #0x0
 	ushll2 v19.8h, v5.16b, #0x0
@@ -14556,7 +14556,7 @@ loop255:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ld3 { v5.16b, v6.16b, v7.16b }, [x5], #48
+	ld3 { v5.16b, v6.16b, v7.16b }, [x1]
 	ushll2 v3.8h, v6.16b, #0x0
 	ushll v1.8h, v7.8b, #0x0
 	ushll2 v19.8h, v5.16b, #0x0
@@ -14598,7 +14598,7 @@ loop256:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ld3 { v5.16b, v6.16b, v7.16b }, [x5], #48
+	ld3 { v5.16b, v6.16b, v7.16b }, [x1]
 	ushll2 v3.8h, v6.16b, #0x0
 	ushll v1.8h, v7.8b, #0x0
 	ushll2 v19.8h, v5.16b, #0x0
@@ -14641,7 +14641,7 @@ loop257:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ld3 { v5.16b, v6.16b, v7.16b }, [x5], #48
+	ld3 { v5.16b, v6.16b, v7.16b }, [x1]
 	ushll2 v3.8h, v6.16b, #0x0
 	ushll v1.8h, v7.8b, #0x0
 	ushll2 v19.8h, v5.16b, #0x0
@@ -14685,7 +14685,7 @@ loop258:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ld3 { v5.16b, v6.16b, v7.16b }, [x5], #48
+	ld3 { v5.16b, v6.16b, v7.16b }, [x1]
 	ushll2 v3.8h, v6.16b, #0x0
 	ushll v1.8h, v7.8b, #0x0
 	ushll2 v19.8h, v5.16b, #0x0
@@ -14730,7 +14730,7 @@ loop259:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ld3 { v5.16b, v6.16b, v7.16b }, [x5], #48
+	ld3 { v5.16b, v6.16b, v7.16b }, [x1]
 	ushll2 v3.8h, v6.16b, #0x0
 	ushll v1.8h, v7.8b, #0x0
 	ushll2 v19.8h, v5.16b, #0x0
@@ -14776,7 +14776,7 @@ loop260:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ld3 { v5.16b, v6.16b, v7.16b }, [x5], #48
+	ld3 { v5.16b, v6.16b, v7.16b }, [x1]
 	ushll2 v3.8h, v6.16b, #0x0
 	ushll v1.8h, v7.8b, #0x0
 	ushll2 v19.8h, v5.16b, #0x0
@@ -14823,7 +14823,7 @@ loop261:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ld3 { v5.16b, v6.16b, v7.16b }, [x5], #48
+	ld3 { v5.16b, v6.16b, v7.16b }, [x1]
 	ushll2 v3.8h, v6.16b, #0x0
 	ushll v1.8h, v7.8b, #0x0
 	ushll2 v19.8h, v5.16b, #0x0
@@ -14871,7 +14871,7 @@ loop262:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ld3 { v5.16b, v6.16b, v7.16b }, [x5], #48
+	ld3 { v5.16b, v6.16b, v7.16b }, [x1]
 	ushll2 v3.8h, v6.16b, #0x0
 	ushll v1.8h, v7.8b, #0x0
 	ushll2 v19.8h, v5.16b, #0x0
@@ -14920,7 +14920,7 @@ loop263:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ld3 { v5.16b, v6.16b, v7.16b }, [x5], #48
+	ld3 { v5.16b, v6.16b, v7.16b }, [x1]
 	ushll2 v3.8h, v6.16b, #0x0
 	ushll v1.8h, v7.8b, #0x0
 	ushll2 v19.8h, v5.16b, #0x0
@@ -14970,7 +14970,7 @@ loop264:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ld3 { v5.16b, v6.16b, v7.16b }, [x5], #48
+	ld3 { v5.16b, v6.16b, v7.16b }, [x1]
 	ushll2 v3.8h, v6.16b, #0x0
 	ushll v1.8h, v7.8b, #0x0
 	ushll2 v19.8h, v5.16b, #0x0
@@ -15021,7 +15021,7 @@ loop265:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ld3 { v5.16b, v6.16b, v7.16b }, [x5], #48
+	ld3 { v5.16b, v6.16b, v7.16b }, [x1]
 	ushll2 v3.8h, v6.16b, #0x0
 	ushll v1.8h, v7.8b, #0x0
 	ushll2 v19.8h, v5.16b, #0x0
@@ -15073,7 +15073,7 @@ loop266:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ld3 { v5.16b, v6.16b, v7.16b }, [x5], #48
+	ld3 { v5.16b, v6.16b, v7.16b }, [x1]
 	ushll2 v3.8h, v6.16b, #0x0
 	ushll v1.8h, v7.8b, #0x0
 	ushll2 v19.8h, v5.16b, #0x0
@@ -15126,7 +15126,7 @@ loop267:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ld3 { v5.16b, v6.16b, v7.16b }, [x5], #48
+	ld3 { v5.16b, v6.16b, v7.16b }, [x1]
 	ushll2 v3.8h, v6.16b, #0x0
 	ushll v1.8h, v7.8b, #0x0
 	ushll2 v19.8h, v5.16b, #0x0
@@ -15180,7 +15180,7 @@ loop268:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ld3 { v5.16b, v6.16b, v7.16b }, [x5], #48
+	ld3 { v5.16b, v6.16b, v7.16b }, [x1]
 	ushll2 v3.8h, v6.16b, #0x0
 	ushll v1.8h, v7.8b, #0x0
 	ushll2 v19.8h, v5.16b, #0x0
@@ -15235,7 +15235,7 @@ loop269:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ld3 { v5.16b, v6.16b, v7.16b }, [x5], #48
+	ld3 { v5.16b, v6.16b, v7.16b }, [x1]
 	ushll2 v3.8h, v6.16b, #0x0
 	ushll v1.8h, v7.8b, #0x0
 	ushll2 v19.8h, v5.16b, #0x0
@@ -15291,7 +15291,7 @@ loop270:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ld3 { v5.16b, v6.16b, v7.16b }, [x5], #48
+	ld3 { v5.16b, v6.16b, v7.16b }, [x1]
 	ushll2 v3.8h, v6.16b, #0x0
 	ushll v1.8h, v7.8b, #0x0
 	ushll2 v19.8h, v5.16b, #0x0
@@ -15348,7 +15348,7 @@ loop271:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ld3 { v5.16b, v6.16b, v7.16b }, [x5], #48
+	ld3 { v5.16b, v6.16b, v7.16b }, [x1]
 	ushll2 v3.8h, v6.16b, #0x0
 	ushll v1.8h, v7.8b, #0x0
 	ushll2 v19.8h, v5.16b, #0x0
@@ -15406,7 +15406,7 @@ loop272:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ld3 { v5.16b, v6.16b, v7.16b }, [x5], #48
+	ld3 { v5.16b, v6.16b, v7.16b }, [x1]
 	ushll2 v3.8h, v6.16b, #0x0
 	ushll v1.8h, v7.8b, #0x0
 	ushll2 v19.8h, v5.16b, #0x0
@@ -15465,7 +15465,7 @@ loop273:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ld3 { v5.16b, v6.16b, v7.16b }, [x5], #48
+	ld3 { v5.16b, v6.16b, v7.16b }, [x1]
 	ushll2 v3.8h, v6.16b, #0x0
 	ushll v1.8h, v7.8b, #0x0
 	ushll2 v19.8h, v5.16b, #0x0
@@ -15525,7 +15525,7 @@ loop274:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ld3 { v5.16b, v6.16b, v7.16b }, [x5], #48
+	ld3 { v5.16b, v6.16b, v7.16b }, [x1]
 	ushll2 v3.8h, v6.16b, #0x0
 	ushll v1.8h, v7.8b, #0x0
 	ushll2 v19.8h, v5.16b, #0x0
@@ -15586,7 +15586,7 @@ loop275:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ld3 { v5.16b, v6.16b, v7.16b }, [x5], #48
+	ld3 { v5.16b, v6.16b, v7.16b }, [x1]
 	ushll2 v3.8h, v6.16b, #0x0
 	ushll v1.8h, v7.8b, #0x0
 	ushll2 v19.8h, v5.16b, #0x0
@@ -15648,7 +15648,7 @@ loop276:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ld3 { v5.16b, v6.16b, v7.16b }, [x5], #48
+	ld3 { v5.16b, v6.16b, v7.16b }, [x1]
 	ushll2 v3.8h, v6.16b, #0x0
 	ushll v1.8h, v7.8b, #0x0
 	ushll2 v19.8h, v5.16b, #0x0
@@ -15711,7 +15711,7 @@ loop277:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ld3 { v5.16b, v6.16b, v7.16b }, [x5], #48
+	ld3 { v5.16b, v6.16b, v7.16b }, [x1]
 	ushll2 v3.8h, v6.16b, #0x0
 	ushll v1.8h, v7.8b, #0x0
 	ushll2 v19.8h, v5.16b, #0x0
@@ -15775,7 +15775,7 @@ loop278:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ld3 { v5.16b, v6.16b, v7.16b }, [x5], #48
+	ld3 { v5.16b, v6.16b, v7.16b }, [x1]
 	ushll2 v3.8h, v6.16b, #0x0
 	ushll v1.8h, v7.8b, #0x0
 	ushll2 v19.8h, v5.16b, #0x0
@@ -15840,7 +15840,7 @@ loop279:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ld3 { v5.16b, v6.16b, v7.16b }, [x5], #48
+	ld3 { v5.16b, v6.16b, v7.16b }, [x1]
 	ushll2 v3.8h, v6.16b, #0x0
 	ushll v1.8h, v7.8b, #0x0
 	ushll2 v19.8h, v5.16b, #0x0
@@ -15906,7 +15906,7 @@ loop280:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ld3 { v5.16b, v6.16b, v7.16b }, [x5], #48
+	ld3 { v5.16b, v6.16b, v7.16b }, [x1]
 	ushll2 v3.8h, v6.16b, #0x0
 	ushll v1.8h, v7.8b, #0x0
 	ushll2 v19.8h, v5.16b, #0x0
@@ -15973,7 +15973,7 @@ loop281:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ld3 { v5.16b, v6.16b, v7.16b }, [x5], #48
+	ld3 { v5.16b, v6.16b, v7.16b }, [x1]
 	ushll2 v3.8h, v6.16b, #0x0
 	ushll v1.8h, v7.8b, #0x0
 	ushll2 v19.8h, v5.16b, #0x0
@@ -16041,7 +16041,7 @@ loop282:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ld3 { v5.16b, v6.16b, v7.16b }, [x5], #48
+	ld3 { v5.16b, v6.16b, v7.16b }, [x1]
 	ushll2 v3.8h, v6.16b, #0x0
 	ushll v1.8h, v7.8b, #0x0
 	ushll2 v19.8h, v5.16b, #0x0
@@ -16110,7 +16110,7 @@ loop283:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ld3 { v5.16b, v6.16b, v7.16b }, [x5], #48
+	ld3 { v5.16b, v6.16b, v7.16b }, [x1]
 	ushll2 v3.8h, v6.16b, #0x0
 	ushll v1.8h, v7.8b, #0x0
 	ushll2 v19.8h, v5.16b, #0x0
@@ -16180,7 +16180,7 @@ loop284:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ld3 { v5.16b, v6.16b, v7.16b }, [x5], #48
+	ld3 { v5.16b, v6.16b, v7.16b }, [x1]
 	ushll2 v3.8h, v6.16b, #0x0
 	ushll v1.8h, v7.8b, #0x0
 	ushll2 v19.8h, v5.16b, #0x0
@@ -16251,7 +16251,7 @@ loop285:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ld3 { v5.16b, v6.16b, v7.16b }, [x5], #48
+	ld3 { v5.16b, v6.16b, v7.16b }, [x1]
 	ushll2 v3.8h, v6.16b, #0x0
 	ushll v1.8h, v7.8b, #0x0
 	ushll2 v19.8h, v5.16b, #0x0
@@ -16323,7 +16323,7 @@ loop286:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ld3 { v5.16b, v6.16b, v7.16b }, [x5], #48
+	ld3 { v5.16b, v6.16b, v7.16b }, [x1]
 	ushll2 v3.8h, v6.16b, #0x0
 	ushll v1.8h, v7.8b, #0x0
 	ushll2 v19.8h, v5.16b, #0x0
@@ -16396,7 +16396,7 @@ loop287:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ld3 { v5.16b, v6.16b, v7.16b }, [x5], #48
+	ld3 { v5.16b, v6.16b, v7.16b }, [x1]
 	ushll2 v3.8h, v6.16b, #0x0
 	ushll v1.8h, v7.8b, #0x0
 	ushll2 v19.8h, v5.16b, #0x0
@@ -16470,7 +16470,7 @@ loop288:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ld3 { v5.16b, v6.16b, v7.16b }, [x5], #48
+	ld3 { v5.16b, v6.16b, v7.16b }, [x1]
 	ushll2 v3.8h, v6.16b, #0x0
 	ushll v1.8h, v7.8b, #0x0
 	ushll2 v19.8h, v5.16b, #0x0
@@ -16545,7 +16545,7 @@ loop289:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ld3 { v5.16b, v6.16b, v7.16b }, [x5], #48
+	ld3 { v5.16b, v6.16b, v7.16b }, [x1]
 	ushll2 v3.8h, v6.16b, #0x0
 	ushll v1.8h, v7.8b, #0x0
 	ushll2 v19.8h, v5.16b, #0x0
@@ -16621,7 +16621,7 @@ loop290:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ld3 { v5.16b, v6.16b, v7.16b }, [x5], #48
+	ld3 { v5.16b, v6.16b, v7.16b }, [x1]
 	ushll2 v3.8h, v6.16b, #0x0
 	ushll v1.8h, v7.8b, #0x0
 	ushll2 v19.8h, v5.16b, #0x0
@@ -16698,7 +16698,7 @@ loop291:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ld3 { v5.16b, v6.16b, v7.16b }, [x5], #48
+	ld3 { v5.16b, v6.16b, v7.16b }, [x1]
 	ushll2 v3.8h, v6.16b, #0x0
 	ushll v1.8h, v7.8b, #0x0
 	ushll2 v19.8h, v5.16b, #0x0
@@ -16776,7 +16776,7 @@ loop292:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ld3 { v5.16b, v6.16b, v7.16b }, [x5], #48
+	ld3 { v5.16b, v6.16b, v7.16b }, [x1]
 	ushll2 v3.8h, v6.16b, #0x0
 	ushll v1.8h, v7.8b, #0x0
 	ushll2 v19.8h, v5.16b, #0x0
@@ -16855,7 +16855,7 @@ loop293:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ld3 { v5.16b, v6.16b, v7.16b }, [x5], #48
+	ld3 { v5.16b, v6.16b, v7.16b }, [x1]
 	ushll2 v3.8h, v6.16b, #0x0
 	ushll v1.8h, v7.8b, #0x0
 	ushll2 v19.8h, v5.16b, #0x0
@@ -16935,7 +16935,7 @@ loop294:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ld3 { v5.16b, v6.16b, v7.16b }, [x5], #48
+	ld3 { v5.16b, v6.16b, v7.16b }, [x1]
 	ushll2 v3.8h, v6.16b, #0x0
 	ushll v1.8h, v7.8b, #0x0
 	ushll2 v19.8h, v5.16b, #0x0
@@ -17016,7 +17016,7 @@ loop295:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ld3 { v5.16b, v6.16b, v7.16b }, [x5], #48
+	ld3 { v5.16b, v6.16b, v7.16b }, [x1]
 	ushll2 v3.8h, v6.16b, #0x0
 	ushll v1.8h, v7.8b, #0x0
 	ushll2 v19.8h, v5.16b, #0x0
@@ -17098,7 +17098,7 @@ loop296:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ld3 { v5.16b, v6.16b, v7.16b }, [x5], #48
+	ld3 { v5.16b, v6.16b, v7.16b }, [x1]
 	ushll2 v3.8h, v6.16b, #0x0
 	ushll v1.8h, v7.8b, #0x0
 	ushll2 v19.8h, v5.16b, #0x0
@@ -17181,7 +17181,7 @@ loop297:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ld3 { v5.16b, v6.16b, v7.16b }, [x5], #48
+	ld3 { v5.16b, v6.16b, v7.16b }, [x1]
 	ushll2 v3.8h, v6.16b, #0x0
 	ushll v1.8h, v7.8b, #0x0
 	ushll2 v19.8h, v5.16b, #0x0
@@ -17265,7 +17265,7 @@ loop298:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ld3 { v5.16b, v6.16b, v7.16b }, [x5], #48
+	ld3 { v5.16b, v6.16b, v7.16b }, [x1]
 	ushll2 v3.8h, v6.16b, #0x0
 	ushll v1.8h, v7.8b, #0x0
 	ushll2 v19.8h, v5.16b, #0x0
@@ -17350,7 +17350,7 @@ loop299:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ld3 { v5.16b, v6.16b, v7.16b }, [x5], #48
+	ld3 { v5.16b, v6.16b, v7.16b }, [x1]
 	ushll2 v3.8h, v6.16b, #0x0
 	ushll v1.8h, v7.8b, #0x0
 	ushll2 v19.8h, v5.16b, #0x0
@@ -17436,7 +17436,7 @@ loop300:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ld3 { v5.16b, v6.16b, v7.16b }, [x5], #48
+	ld3 { v5.16b, v6.16b, v7.16b }, [x1]
 	ushll2 v3.8h, v6.16b, #0x0
 	ushll v1.8h, v7.8b, #0x0
 	ushll2 v19.8h, v5.16b, #0x0
@@ -17523,7 +17523,7 @@ loop301:
 	stp d14,d15,[sp,#48]
 	.balign 16
 1:
-	ld3 { v5.16b, v6.16b, v7.16b }, [x5], #48
+	ld3 { v5.16b, v6.16b, v7.16b }, [x1]
 	ushll2 v3.8h, v6.16b, #0x0
 	ushll v1.8h, v7.8b, #0x0
 	ushll2 v19.8h, v5.16b, #0x0
@@ -21022,7 +21022,7 @@ loop386:
 	sqxtun v23.8b, v7.8h
 	uaddw2 v4.8h, v5.8h, v4.16b
 	sqxtun2 v23.16b, v4.8h
-	st3 { v21.16b, v22.16b, v23.16b }, [x5], #48
+	st3 { v21.16b, v22.16b, v23.16b }, [x2]
 	subs x0,x0,#1
 	b.ne 1b
 	ldp d8,d9,[sp,#0]
@@ -21080,7 +21080,7 @@ loop387:
 	sqxtun v23.8b, v7.8h
 	uaddw2 v4.8h, v5.8h, v4.16b
 	sqxtun2 v23.16b, v4.8h
-	st3 { v21.16b, v22.16b, v23.16b }, [x5], #48
+	st3 { v21.16b, v22.16b, v23.16b }, [x2]
 	ldr q6, [x1, #16]
 	subs x0,x0,#1
 	b.ne 1b
@@ -21139,7 +21139,7 @@ loop388:
 	sqxtun v23.8b, v7.8h
 	uaddw2 v4.8h, v5.8h, v4.16b
 	sqxtun2 v23.16b, v4.8h
-	st3 { v21.16b, v22.16b, v23.16b }, [x5], #48
+	st3 { v21.16b, v22.16b, v23.16b }, [x2]
 	ldr q6, [x1, #16]
 	ldr q5, [x1, #16]
 	subs x0,x0,#1
@@ -21199,7 +21199,7 @@ loop389:
 	sqxtun v23.8b, v7.8h
 	uaddw2 v4.8h, v5.8h, v4.16b
 	sqxtun2 v23.16b, v4.8h
-	st3 { v21.16b, v22.16b, v23.16b }, [x5], #48
+	st3 { v21.16b, v22.16b, v23.16b }, [x2]
 	ldr q6, [x1, #16]
 	ldr q5, [x1, #16]
 	ldr q4, [x1, #16]
@@ -21260,7 +21260,7 @@ loop390:
 	sqxtun v23.8b, v7.8h
 	uaddw2 v4.8h, v5.8h, v4.16b
 	sqxtun2 v23.16b, v4.8h
-	st3 { v21.16b, v22.16b, v23.16b }, [x5], #48
+	st3 { v21.16b, v22.16b, v23.16b }, [x2]
 	ldr q6, [x1, #16]
 	ldr q5, [x1, #16]
 	ldr q4, [x1, #16]
@@ -21322,7 +21322,7 @@ loop391:
 	sqxtun v23.8b, v7.8h
 	uaddw2 v4.8h, v5.8h, v4.16b
 	sqxtun2 v23.16b, v4.8h
-	st3 { v21.16b, v22.16b, v23.16b }, [x5], #48
+	st3 { v21.16b, v22.16b, v23.16b }, [x2]
 	ldr q6, [x1, #16]
 	ldr q5, [x1, #16]
 	ldr q4, [x1, #16]
@@ -21385,7 +21385,7 @@ loop392:
 	sqxtun v23.8b, v7.8h
 	uaddw2 v4.8h, v5.8h, v4.16b
 	sqxtun2 v23.16b, v4.8h
-	st3 { v21.16b, v22.16b, v23.16b }, [x5], #48
+	st3 { v21.16b, v22.16b, v23.16b }, [x2]
 	ldr q6, [x1, #16]
 	ldr q5, [x1, #16]
 	ldr q4, [x1, #16]
@@ -21449,7 +21449,7 @@ loop393:
 	sqxtun v23.8b, v7.8h
 	uaddw2 v4.8h, v5.8h, v4.16b
 	sqxtun2 v23.16b, v4.8h
-	st3 { v21.16b, v22.16b, v23.16b }, [x5], #48
+	st3 { v21.16b, v22.16b, v23.16b }, [x2]
 	ldr q6, [x1, #16]
 	ldr q5, [x1, #16]
 	ldr q4, [x1, #16]
@@ -21514,7 +21514,7 @@ loop394:
 	sqxtun v23.8b, v7.8h
 	uaddw2 v4.8h, v5.8h, v4.16b
 	sqxtun2 v23.16b, v4.8h
-	st3 { v21.16b, v22.16b, v23.16b }, [x5], #48
+	st3 { v21.16b, v22.16b, v23.16b }, [x2]
 	ldr q6, [x1, #16]
 	ldr q5, [x1, #16]
 	ldr q4, [x1, #16]
@@ -21580,7 +21580,7 @@ loop395:
 	sqxtun v23.8b, v7.8h
 	uaddw2 v4.8h, v5.8h, v4.16b
 	sqxtun2 v23.16b, v4.8h
-	st3 { v21.16b, v22.16b, v23.16b }, [x5], #48
+	st3 { v21.16b, v22.16b, v23.16b }, [x2]
 	ldr q6, [x1, #16]
 	ldr q5, [x1, #16]
 	ldr q4, [x1, #16]
@@ -21647,7 +21647,7 @@ loop396:
 	sqxtun v23.8b, v7.8h
 	uaddw2 v4.8h, v5.8h, v4.16b
 	sqxtun2 v23.16b, v4.8h
-	st3 { v21.16b, v22.16b, v23.16b }, [x5], #48
+	st3 { v21.16b, v22.16b, v23.16b }, [x2]
 	ldr q6, [x1, #16]
 	ldr q5, [x1, #16]
 	ldr q4, [x1, #16]
@@ -21715,7 +21715,7 @@ loop397:
 	sqxtun v23.8b, v7.8h
 	uaddw2 v4.8h, v5.8h, v4.16b
 	sqxtun2 v23.16b, v4.8h
-	st3 { v21.16b, v22.16b, v23.16b }, [x5], #48
+	st3 { v21.16b, v22.16b, v23.16b }, [x2]
 	ldr q6, [x1, #16]
 	ldr q5, [x1, #16]
 	ldr q4, [x1, #16]
@@ -21784,7 +21784,7 @@ loop398:
 	sqxtun v23.8b, v7.8h
 	uaddw2 v4.8h, v5.8h, v4.16b
 	sqxtun2 v23.16b, v4.8h
-	st3 { v21.16b, v22.16b, v23.16b }, [x5], #48
+	st3 { v21.16b, v22.16b, v23.16b }, [x2]
 	ldr q6, [x1, #16]
 	ldr q5, [x1, #16]
 	ldr q4, [x1, #16]
@@ -21854,7 +21854,7 @@ loop399:
 	sqxtun v23.8b, v7.8h
 	uaddw2 v4.8h, v5.8h, v4.16b
 	sqxtun2 v23.16b, v4.8h
-	st3 { v21.16b, v22.16b, v23.16b }, [x5], #48
+	st3 { v21.16b, v22.16b, v23.16b }, [x2]
 	ldr q6, [x1, #16]
 	ldr q5, [x1, #16]
 	ldr q4, [x1, #16]
@@ -21925,7 +21925,7 @@ loop400:
 	sqxtun v23.8b, v7.8h
 	uaddw2 v4.8h, v5.8h, v4.16b
 	sqxtun2 v23.16b, v4.8h
-	st3 { v21.16b, v22.16b, v23.16b }, [x5], #48
+	st3 { v21.16b, v22.16b, v23.16b }, [x2]
 	ldr q6, [x1, #16]
 	ldr q5, [x1, #16]
 	ldr q4, [x1, #16]
@@ -33025,7 +33025,7 @@ loop574:
 	.balign 16
 1:
 	ldr q0, [x1]
-	ld3 { v1.16b, v2.16b, v3.16b }, [x5], #48
+	ld3 { v1.16b, v2.16b, v3.16b }, [x1]
 	subs x0,x0,#1
 	b.ne 1b
 	ldp d8,d9,[sp,#0]
@@ -33045,7 +33045,7 @@ loop575:
 	.balign 16
 1:
 	ldr q0, [x1]
-	ld3 { v1.16b, v2.16b, v3.16b }, [x5], #48
+	ld3 { v1.16b, v2.16b, v3.16b }, [x1]
 	ushll v4.8h, v1.8b, #0x0
 	subs x0,x0,#1
 	b.ne 1b
@@ -33066,7 +33066,7 @@ loop576:
 	.balign 16
 1:
 	ldr q0, [x1]
-	ld3 { v1.16b, v2.16b, v3.16b }, [x5], #48
+	ld3 { v1.16b, v2.16b, v3.16b }, [x1]
 	ushll v4.8h, v1.8b, #0x0
 	ushll2 v7.8h, v1.16b, #0x0
 	subs x0,x0,#1
@@ -33088,7 +33088,7 @@ loop577:
 	.balign 16
 1:
 	ldr q0, [x1]
-	ld3 { v1.16b, v2.16b, v3.16b }, [x5], #48
+	ld3 { v1.16b, v2.16b, v3.16b }, [x1]
 	ushll v4.8h, v1.8b, #0x0
 	ushll2 v7.8h, v1.16b, #0x0
 	ushll2 v1.8h, v3.16b, #0x0
@@ -33111,7 +33111,7 @@ loop578:
 	.balign 16
 1:
 	ldr q0, [x1]
-	ld3 { v1.16b, v2.16b, v3.16b }, [x5], #48
+	ld3 { v1.16b, v2.16b, v3.16b }, [x1]
 	ushll v4.8h, v1.8b, #0x0
 	ushll2 v7.8h, v1.16b, #0x0
 	ushll2 v1.8h, v3.16b, #0x0
@@ -33135,7 +33135,7 @@ loop579:
 	.balign 16
 1:
 	ldr q0, [x1]
-	ld3 { v1.16b, v2.16b, v3.16b }, [x5], #48
+	ld3 { v1.16b, v2.16b, v3.16b }, [x1]
 	ushll v4.8h, v1.8b, #0x0
 	ushll2 v7.8h, v1.16b, #0x0
 	ushll2 v1.8h, v3.16b, #0x0
@@ -33160,7 +33160,7 @@ loop580:
 	.balign 16
 1:
 	ldr q0, [x1]
-	ld3 { v1.16b, v2.16b, v3.16b }, [x5], #48
+	ld3 { v1.16b, v2.16b, v3.16b }, [x1]
 	ushll v4.8h, v1.8b, #0x0
 	ushll2 v7.8h, v1.16b, #0x0
 	ushll2 v1.8h, v3.16b, #0x0
@@ -33186,7 +33186,7 @@ loop581:
 	.balign 16
 1:
 	ldr q0, [x1]
-	ld3 { v1.16b, v2.16b, v3.16b }, [x5], #48
+	ld3 { v1.16b, v2.16b, v3.16b }, [x1]
 	ushll v4.8h, v1.8b, #0x0
 	ushll2 v7.8h, v1.16b, #0x0
 	ushll2 v1.8h, v3.16b, #0x0
@@ -33213,7 +33213,7 @@ loop582:
 	.balign 16
 1:
 	ldr q0, [x1]
-	ld3 { v1.16b, v2.16b, v3.16b }, [x5], #48
+	ld3 { v1.16b, v2.16b, v3.16b }, [x1]
 	ushll v4.8h, v1.8b, #0x0
 	ushll2 v7.8h, v1.16b, #0x0
 	ushll2 v1.8h, v3.16b, #0x0
@@ -33241,7 +33241,7 @@ loop583:
 	.balign 16
 1:
 	ldr q0, [x1]
-	ld3 { v1.16b, v2.16b, v3.16b }, [x5], #48
+	ld3 { v1.16b, v2.16b, v3.16b }, [x1]
 	ushll v4.8h, v1.8b, #0x0
 	ushll2 v7.8h, v1.16b, #0x0
 	ushll2 v1.8h, v3.16b, #0x0
@@ -33270,7 +33270,7 @@ loop584:
 	.balign 16
 1:
 	ldr q0, [x1]
-	ld3 { v1.16b, v2.16b, v3.16b }, [x5], #48
+	ld3 { v1.16b, v2.16b, v3.16b }, [x1]
 	ushll v4.8h, v1.8b, #0x0
 	ushll2 v7.8h, v1.16b, #0x0
 	ushll2 v1.8h, v3.16b, #0x0
@@ -33300,7 +33300,7 @@ loop585:
 	.balign 16
 1:
 	ldr q0, [x1]
-	ld3 { v1.16b, v2.16b, v3.16b }, [x5], #48
+	ld3 { v1.16b, v2.16b, v3.16b }, [x1]
 	ushll v4.8h, v1.8b, #0x0
 	ushll2 v7.8h, v1.16b, #0x0
 	ushll2 v1.8h, v3.16b, #0x0
@@ -33331,7 +33331,7 @@ loop586:
 	.balign 16
 1:
 	ldr q0, [x1]
-	ld3 { v1.16b, v2.16b, v3.16b }, [x5], #48
+	ld3 { v1.16b, v2.16b, v3.16b }, [x1]
 	ushll v4.8h, v1.8b, #0x0
 	ushll2 v7.8h, v1.16b, #0x0
 	ushll2 v1.8h, v3.16b, #0x0
@@ -33363,7 +33363,7 @@ loop587:
 	.balign 16
 1:
 	ldr q0, [x1]
-	ld3 { v1.16b, v2.16b, v3.16b }, [x5], #48
+	ld3 { v1.16b, v2.16b, v3.16b }, [x1]
 	ushll v4.8h, v1.8b, #0x0
 	ushll2 v7.8h, v1.16b, #0x0
 	ushll2 v1.8h, v3.16b, #0x0
@@ -33396,7 +33396,7 @@ loop588:
 	.balign 16
 1:
 	ldr q0, [x1]
-	ld3 { v1.16b, v2.16b, v3.16b }, [x5], #48
+	ld3 { v1.16b, v2.16b, v3.16b }, [x1]
 	ushll v4.8h, v1.8b, #0x0
 	ushll2 v7.8h, v1.16b, #0x0
 	ushll2 v1.8h, v3.16b, #0x0
@@ -33430,7 +33430,7 @@ loop589:
 	.balign 16
 1:
 	ldr q0, [x1]
-	ld3 { v1.16b, v2.16b, v3.16b }, [x5], #48
+	ld3 { v1.16b, v2.16b, v3.16b }, [x1]
 	ushll v4.8h, v1.8b, #0x0
 	ushll2 v7.8h, v1.16b, #0x0
 	ushll2 v1.8h, v3.16b, #0x0
@@ -33465,7 +33465,7 @@ loop590:
 	.balign 16
 1:
 	ldr q0, [x1]
-	ld3 { v1.16b, v2.16b, v3.16b }, [x5], #48
+	ld3 { v1.16b, v2.16b, v3.16b }, [x1]
 	ushll v4.8h, v1.8b, #0x0
 	ushll2 v7.8h, v1.16b, #0x0
 	ushll2 v1.8h, v3.16b, #0x0
@@ -33501,7 +33501,7 @@ loop591:
 	.balign 16
 1:
 	ldr q0, [x1]
-	ld3 { v1.16b, v2.16b, v3.16b }, [x5], #48
+	ld3 { v1.16b, v2.16b, v3.16b }, [x1]
 	ushll v4.8h, v1.8b, #0x0
 	ushll2 v7.8h, v1.16b, #0x0
 	ushll2 v1.8h, v3.16b, #0x0
@@ -33538,7 +33538,7 @@ loop592:
 	.balign 16
 1:
 	ldr q0, [x1]
-	ld3 { v1.16b, v2.16b, v3.16b }, [x5], #48
+	ld3 { v1.16b, v2.16b, v3.16b }, [x1]
 	ushll v4.8h, v1.8b, #0x0
 	ushll2 v7.8h, v1.16b, #0x0
 	ushll2 v1.8h, v3.16b, #0x0
@@ -33576,7 +33576,7 @@ loop593:
 	.balign 16
 1:
 	ldr q0, [x1]
-	ld3 { v1.16b, v2.16b, v3.16b }, [x5], #48
+	ld3 { v1.16b, v2.16b, v3.16b }, [x1]
 	ushll v4.8h, v1.8b, #0x0
 	ushll2 v7.8h, v1.16b, #0x0
 	ushll2 v1.8h, v3.16b, #0x0
@@ -33615,7 +33615,7 @@ loop594:
 	.balign 16
 1:
 	ldr q0, [x1]
-	ld3 { v1.16b, v2.16b, v3.16b }, [x5], #48
+	ld3 { v1.16b, v2.16b, v3.16b }, [x1]
 	ushll v4.8h, v1.8b, #0x0
 	ushll2 v7.8h, v1.16b, #0x0
 	ushll2 v1.8h, v3.16b, #0x0
@@ -33655,7 +33655,7 @@ loop595:
 	.balign 16
 1:
 	ldr q0, [x1]
-	ld3 { v1.16b, v2.16b, v3.16b }, [x5], #48
+	ld3 { v1.16b, v2.16b, v3.16b }, [x1]
 	ushll v4.8h, v1.8b, #0x0
 	ushll2 v7.8h, v1.16b, #0x0
 	ushll2 v1.8h, v3.16b, #0x0
@@ -33696,7 +33696,7 @@ loop596:
 	.balign 16
 1:
 	ldr q0, [x1]
-	ld3 { v1.16b, v2.16b, v3.16b }, [x5], #48
+	ld3 { v1.16b, v2.16b, v3.16b }, [x1]
 	ushll v4.8h, v1.8b, #0x0
 	ushll2 v7.8h, v1.16b, #0x0
 	ushll2 v1.8h, v3.16b, #0x0
@@ -33738,7 +33738,7 @@ loop597:
 	.balign 16
 1:
 	ldr q0, [x1]
-	ld3 { v1.16b, v2.16b, v3.16b }, [x5], #48
+	ld3 { v1.16b, v2.16b, v3.16b }, [x1]
 	ushll v4.8h, v1.8b, #0x0
 	ushll2 v7.8h, v1.16b, #0x0
 	ushll2 v1.8h, v3.16b, #0x0
@@ -33781,7 +33781,7 @@ loop598:
 	.balign 16
 1:
 	ldr q0, [x1]
-	ld3 { v1.16b, v2.16b, v3.16b }, [x5], #48
+	ld3 { v1.16b, v2.16b, v3.16b }, [x1]
 	ushll v4.8h, v1.8b, #0x0
 	ushll2 v7.8h, v1.16b, #0x0
 	ushll2 v1.8h, v3.16b, #0x0
@@ -33825,7 +33825,7 @@ loop599:
 	.balign 16
 1:
 	ldr q0, [x1]
-	ld3 { v1.16b, v2.16b, v3.16b }, [x5], #48
+	ld3 { v1.16b, v2.16b, v3.16b }, [x1]
 	ushll v4.8h, v1.8b, #0x0
 	ushll2 v7.8h, v1.16b, #0x0
 	ushll2 v1.8h, v3.16b, #0x0
@@ -33870,7 +33870,7 @@ loop600:
 	.balign 16
 1:
 	ldr q0, [x1]
-	ld3 { v1.16b, v2.16b, v3.16b }, [x5], #48
+	ld3 { v1.16b, v2.16b, v3.16b }, [x1]
 	ushll v4.8h, v1.8b, #0x0
 	ushll2 v7.8h, v1.16b, #0x0
 	ushll2 v1.8h, v3.16b, #0x0
@@ -33916,7 +33916,7 @@ loop601:
 	.balign 16
 1:
 	ldr q0, [x1]
-	ld3 { v1.16b, v2.16b, v3.16b }, [x5], #48
+	ld3 { v1.16b, v2.16b, v3.16b }, [x1]
 	ushll v4.8h, v1.8b, #0x0
 	ushll2 v7.8h, v1.16b, #0x0
 	ushll2 v1.8h, v3.16b, #0x0
@@ -33963,7 +33963,7 @@ loop602:
 	.balign 16
 1:
 	ldr q0, [x1]
-	ld3 { v1.16b, v2.16b, v3.16b }, [x5], #48
+	ld3 { v1.16b, v2.16b, v3.16b }, [x1]
 	ushll v4.8h, v1.8b, #0x0
 	ushll2 v7.8h, v1.16b, #0x0
 	ushll2 v1.8h, v3.16b, #0x0
@@ -34011,7 +34011,7 @@ loop603:
 	.balign 16
 1:
 	ldr q0, [x1]
-	ld3 { v1.16b, v2.16b, v3.16b }, [x5], #48
+	ld3 { v1.16b, v2.16b, v3.16b }, [x1]
 	ushll v4.8h, v1.8b, #0x0
 	ushll2 v7.8h, v1.16b, #0x0
 	ushll2 v1.8h, v3.16b, #0x0
@@ -34060,7 +34060,7 @@ loop604:
 	.balign 16
 1:
 	ldr q0, [x1]
-	ld3 { v1.16b, v2.16b, v3.16b }, [x5], #48
+	ld3 { v1.16b, v2.16b, v3.16b }, [x1]
 	ushll v4.8h, v1.8b, #0x0
 	ushll2 v7.8h, v1.16b, #0x0
 	ushll2 v1.8h, v3.16b, #0x0
@@ -34110,7 +34110,7 @@ loop605:
 	.balign 16
 1:
 	ldr q0, [x1]
-	ld3 { v1.16b, v2.16b, v3.16b }, [x5], #48
+	ld3 { v1.16b, v2.16b, v3.16b }, [x1]
 	ushll v4.8h, v1.8b, #0x0
 	ushll2 v7.8h, v1.16b, #0x0
 	ushll2 v1.8h, v3.16b, #0x0
@@ -34161,7 +34161,7 @@ loop606:
 	.balign 16
 1:
 	ldr q0, [x1]
-	ld3 { v1.16b, v2.16b, v3.16b }, [x5], #48
+	ld3 { v1.16b, v2.16b, v3.16b }, [x1]
 	ushll v4.8h, v1.8b, #0x0
 	ushll2 v7.8h, v1.16b, #0x0
 	ushll2 v1.8h, v3.16b, #0x0
@@ -34213,7 +34213,7 @@ loop607:
 	.balign 16
 1:
 	ldr q0, [x1]
-	ld3 { v1.16b, v2.16b, v3.16b }, [x5], #48
+	ld3 { v1.16b, v2.16b, v3.16b }, [x1]
 	ushll v4.8h, v1.8b, #0x0
 	ushll2 v7.8h, v1.16b, #0x0
 	ushll2 v1.8h, v3.16b, #0x0
@@ -34266,7 +34266,7 @@ loop608:
 	.balign 16
 1:
 	ldr q0, [x1]
-	ld3 { v1.16b, v2.16b, v3.16b }, [x5], #48
+	ld3 { v1.16b, v2.16b, v3.16b }, [x1]
 	ushll v4.8h, v1.8b, #0x0
 	ushll2 v7.8h, v1.16b, #0x0
 	ushll2 v1.8h, v3.16b, #0x0
@@ -34320,7 +34320,7 @@ loop609:
 	.balign 16
 1:
 	ldr q0, [x1]
-	ld3 { v1.16b, v2.16b, v3.16b }, [x5], #48
+	ld3 { v1.16b, v2.16b, v3.16b }, [x1]
 	ushll v4.8h, v1.8b, #0x0
 	ushll2 v7.8h, v1.16b, #0x0
 	ushll2 v1.8h, v3.16b, #0x0
@@ -34375,7 +34375,7 @@ loop610:
 	.balign 16
 1:
 	ldr q0, [x1]
-	ld3 { v1.16b, v2.16b, v3.16b }, [x5], #48
+	ld3 { v1.16b, v2.16b, v3.16b }, [x1]
 	ushll v4.8h, v1.8b, #0x0
 	ushll2 v7.8h, v1.16b, #0x0
 	ushll2 v1.8h, v3.16b, #0x0
@@ -34431,7 +34431,7 @@ loop611:
 	.balign 16
 1:
 	ldr q0, [x1]
-	ld3 { v1.16b, v2.16b, v3.16b }, [x5], #48
+	ld3 { v1.16b, v2.16b, v3.16b }, [x1]
 	ushll v4.8h, v1.8b, #0x0
 	ushll2 v7.8h, v1.16b, #0x0
 	ushll2 v1.8h, v3.16b, #0x0
@@ -34488,7 +34488,7 @@ loop612:
 	.balign 16
 1:
 	ldr q0, [x1]
-	ld3 { v1.16b, v2.16b, v3.16b }, [x5], #48
+	ld3 { v1.16b, v2.16b, v3.16b }, [x1]
 	ushll v4.8h, v1.8b, #0x0
 	ushll2 v7.8h, v1.16b, #0x0
 	ushll2 v1.8h, v3.16b, #0x0
@@ -34546,7 +34546,7 @@ loop613:
 	.balign 16
 1:
 	ldr q0, [x1]
-	ld3 { v1.16b, v2.16b, v3.16b }, [x5], #48
+	ld3 { v1.16b, v2.16b, v3.16b }, [x1]
 	ushll v4.8h, v1.8b, #0x0
 	ushll2 v7.8h, v1.16b, #0x0
 	ushll2 v1.8h, v3.16b, #0x0
@@ -34605,7 +34605,7 @@ loop614:
 	.balign 16
 1:
 	ldr q0, [x1]
-	ld3 { v1.16b, v2.16b, v3.16b }, [x5], #48
+	ld3 { v1.16b, v2.16b, v3.16b }, [x1]
 	ushll v4.8h, v1.8b, #0x0
 	ushll2 v7.8h, v1.16b, #0x0
 	ushll2 v1.8h, v3.16b, #0x0
@@ -34665,7 +34665,7 @@ loop615:
 	.balign 16
 1:
 	ldr q0, [x1]
-	ld3 { v1.16b, v2.16b, v3.16b }, [x5], #48
+	ld3 { v1.16b, v2.16b, v3.16b }, [x1]
 	ushll v4.8h, v1.8b, #0x0
 	ushll2 v7.8h, v1.16b, #0x0
 	ushll2 v1.8h, v3.16b, #0x0
@@ -34726,7 +34726,7 @@ loop616:
 	.balign 16
 1:
 	ldr q0, [x1]
-	ld3 { v1.16b, v2.16b, v3.16b }, [x5], #48
+	ld3 { v1.16b, v2.16b, v3.16b }, [x1]
 	ushll v4.8h, v1.8b, #0x0
 	ushll2 v7.8h, v1.16b, #0x0
 	ushll2 v1.8h, v3.16b, #0x0
@@ -34788,7 +34788,7 @@ loop617:
 	.balign 16
 1:
 	ldr q0, [x1]
-	ld3 { v1.16b, v2.16b, v3.16b }, [x5], #48
+	ld3 { v1.16b, v2.16b, v3.16b }, [x1]
 	ushll v4.8h, v1.8b, #0x0
 	ushll2 v7.8h, v1.16b, #0x0
 	ushll2 v1.8h, v3.16b, #0x0
@@ -34851,7 +34851,7 @@ loop618:
 	.balign 16
 1:
 	ldr q0, [x1]
-	ld3 { v1.16b, v2.16b, v3.16b }, [x5], #48
+	ld3 { v1.16b, v2.16b, v3.16b }, [x1]
 	ushll v4.8h, v1.8b, #0x0
 	ushll2 v7.8h, v1.16b, #0x0
 	ushll2 v1.8h, v3.16b, #0x0
@@ -34915,7 +34915,7 @@ loop619:
 	.balign 16
 1:
 	ldr q0, [x1]
-	ld3 { v1.16b, v2.16b, v3.16b }, [x5], #48
+	ld3 { v1.16b, v2.16b, v3.16b }, [x1]
 	ushll v4.8h, v1.8b, #0x0
 	ushll2 v7.8h, v1.16b, #0x0
 	ushll2 v1.8h, v3.16b, #0x0
@@ -34980,7 +34980,7 @@ loop620:
 	.balign 16
 1:
 	ldr q0, [x1]
-	ld3 { v1.16b, v2.16b, v3.16b }, [x5], #48
+	ld3 { v1.16b, v2.16b, v3.16b }, [x1]
 	ushll v4.8h, v1.8b, #0x0
 	ushll2 v7.8h, v1.16b, #0x0
 	ushll2 v1.8h, v3.16b, #0x0
@@ -35046,7 +35046,7 @@ loop621:
 	.balign 16
 1:
 	ldr q0, [x1]
-	ld3 { v1.16b, v2.16b, v3.16b }, [x5], #48
+	ld3 { v1.16b, v2.16b, v3.16b }, [x1]
 	ushll v4.8h, v1.8b, #0x0
 	ushll2 v7.8h, v1.16b, #0x0
 	ushll2 v1.8h, v3.16b, #0x0
@@ -35113,7 +35113,7 @@ loop622:
 	.balign 16
 1:
 	ldr q0, [x1]
-	ld3 { v1.16b, v2.16b, v3.16b }, [x5], #48
+	ld3 { v1.16b, v2.16b, v3.16b }, [x1]
 	ushll v4.8h, v1.8b, #0x0
 	ushll2 v7.8h, v1.16b, #0x0
 	ushll2 v1.8h, v3.16b, #0x0
@@ -35181,7 +35181,7 @@ loop623:
 	.balign 16
 1:
 	ldr q0, [x1]
-	ld3 { v1.16b, v2.16b, v3.16b }, [x5], #48
+	ld3 { v1.16b, v2.16b, v3.16b }, [x1]
 	ushll v4.8h, v1.8b, #0x0
 	ushll2 v7.8h, v1.16b, #0x0
 	ushll2 v1.8h, v3.16b, #0x0
@@ -35250,7 +35250,7 @@ loop624:
 	.balign 16
 1:
 	ldr q0, [x1]
-	ld3 { v1.16b, v2.16b, v3.16b }, [x5], #48
+	ld3 { v1.16b, v2.16b, v3.16b }, [x1]
 	ushll v4.8h, v1.8b, #0x0
 	ushll2 v7.8h, v1.16b, #0x0
 	ushll2 v1.8h, v3.16b, #0x0
@@ -35320,7 +35320,7 @@ loop625:
 	.balign 16
 1:
 	ldr q0, [x1]
-	ld3 { v1.16b, v2.16b, v3.16b }, [x5], #48
+	ld3 { v1.16b, v2.16b, v3.16b }, [x1]
 	ushll v4.8h, v1.8b, #0x0
 	ushll2 v7.8h, v1.16b, #0x0
 	ushll2 v1.8h, v3.16b, #0x0
@@ -35391,7 +35391,7 @@ loop626:
 	.balign 16
 1:
 	ldr q0, [x1]
-	ld3 { v1.16b, v2.16b, v3.16b }, [x5], #48
+	ld3 { v1.16b, v2.16b, v3.16b }, [x1]
 	ushll v4.8h, v1.8b, #0x0
 	ushll2 v7.8h, v1.16b, #0x0
 	ushll2 v1.8h, v3.16b, #0x0
@@ -35463,7 +35463,7 @@ loop627:
 	.balign 16
 1:
 	ldr q0, [x1]
-	ld3 { v1.16b, v2.16b, v3.16b }, [x5], #48
+	ld3 { v1.16b, v2.16b, v3.16b }, [x1]
 	ushll v4.8h, v1.8b, #0x0
 	ushll2 v7.8h, v1.16b, #0x0
 	ushll2 v1.8h, v3.16b, #0x0
@@ -35536,7 +35536,7 @@ loop628:
 	.balign 16
 1:
 	ldr q0, [x1]
-	ld3 { v1.16b, v2.16b, v3.16b }, [x5], #48
+	ld3 { v1.16b, v2.16b, v3.16b }, [x1]
 	ushll v4.8h, v1.8b, #0x0
 	ushll2 v7.8h, v1.16b, #0x0
 	ushll2 v1.8h, v3.16b, #0x0
@@ -35610,7 +35610,7 @@ loop629:
 	.balign 16
 1:
 	ldr q0, [x1]
-	ld3 { v1.16b, v2.16b, v3.16b }, [x5], #48
+	ld3 { v1.16b, v2.16b, v3.16b }, [x1]
 	ushll v4.8h, v1.8b, #0x0
 	ushll2 v7.8h, v1.16b, #0x0
 	ushll2 v1.8h, v3.16b, #0x0
@@ -35685,7 +35685,7 @@ loop630:
 	.balign 16
 1:
 	ldr q0, [x1]
-	ld3 { v1.16b, v2.16b, v3.16b }, [x5], #48
+	ld3 { v1.16b, v2.16b, v3.16b }, [x1]
 	ushll v4.8h, v1.8b, #0x0
 	ushll2 v7.8h, v1.16b, #0x0
 	ushll2 v1.8h, v3.16b, #0x0
@@ -35761,7 +35761,7 @@ loop631:
 	.balign 16
 1:
 	ldr q0, [x1]
-	ld3 { v1.16b, v2.16b, v3.16b }, [x5], #48
+	ld3 { v1.16b, v2.16b, v3.16b }, [x1]
 	ushll v4.8h, v1.8b, #0x0
 	ushll2 v7.8h, v1.16b, #0x0
 	ushll2 v1.8h, v3.16b, #0x0
@@ -35838,7 +35838,7 @@ loop632:
 	.balign 16
 1:
 	ldr q0, [x1]
-	ld3 { v1.16b, v2.16b, v3.16b }, [x5], #48
+	ld3 { v1.16b, v2.16b, v3.16b }, [x1]
 	ushll v4.8h, v1.8b, #0x0
 	ushll2 v7.8h, v1.16b, #0x0
 	ushll2 v1.8h, v3.16b, #0x0
@@ -35916,7 +35916,7 @@ loop633:
 	.balign 16
 1:
 	ldr q0, [x1]
-	ld3 { v1.16b, v2.16b, v3.16b }, [x5], #48
+	ld3 { v1.16b, v2.16b, v3.16b }, [x1]
 	ushll v4.8h, v1.8b, #0x0
 	ushll2 v7.8h, v1.16b, #0x0
 	ushll2 v1.8h, v3.16b, #0x0
@@ -35995,7 +35995,7 @@ loop634:
 	.balign 16
 1:
 	ldr q0, [x1]
-	ld3 { v1.16b, v2.16b, v3.16b }, [x5], #48
+	ld3 { v1.16b, v2.16b, v3.16b }, [x1]
 	ushll v4.8h, v1.8b, #0x0
 	ushll2 v7.8h, v1.16b, #0x0
 	ushll2 v1.8h, v3.16b, #0x0
@@ -36075,7 +36075,7 @@ loop635:
 	.balign 16
 1:
 	ldr q0, [x1]
-	ld3 { v1.16b, v2.16b, v3.16b }, [x5], #48
+	ld3 { v1.16b, v2.16b, v3.16b }, [x1]
 	ushll v4.8h, v1.8b, #0x0
 	ushll2 v7.8h, v1.16b, #0x0
 	ushll2 v1.8h, v3.16b, #0x0
@@ -36156,7 +36156,7 @@ loop636:
 	.balign 16
 1:
 	ldr q0, [x1]
-	ld3 { v1.16b, v2.16b, v3.16b }, [x5], #48
+	ld3 { v1.16b, v2.16b, v3.16b }, [x1]
 	ushll v4.8h, v1.8b, #0x0
 	ushll2 v7.8h, v1.16b, #0x0
 	ushll2 v1.8h, v3.16b, #0x0
@@ -36238,7 +36238,7 @@ loop637:
 	.balign 16
 1:
 	ldr q0, [x1]
-	ld3 { v1.16b, v2.16b, v3.16b }, [x5], #48
+	ld3 { v1.16b, v2.16b, v3.16b }, [x1]
 	ushll v4.8h, v1.8b, #0x0
 	ushll2 v7.8h, v1.16b, #0x0
 	ushll2 v1.8h, v3.16b, #0x0
@@ -36321,7 +36321,7 @@ loop638:
 	.balign 16
 1:
 	ldr q0, [x1]
-	ld3 { v1.16b, v2.16b, v3.16b }, [x5], #48
+	ld3 { v1.16b, v2.16b, v3.16b }, [x1]
 	ushll v4.8h, v1.8b, #0x0
 	ushll2 v7.8h, v1.16b, #0x0
 	ushll2 v1.8h, v3.16b, #0x0
@@ -36405,7 +36405,7 @@ loop639:
 	.balign 16
 1:
 	ldr q0, [x1]
-	ld3 { v1.16b, v2.16b, v3.16b }, [x5], #48
+	ld3 { v1.16b, v2.16b, v3.16b }, [x1]
 	ushll v4.8h, v1.8b, #0x0
 	ushll2 v7.8h, v1.16b, #0x0
 	ushll2 v1.8h, v3.16b, #0x0
@@ -36490,7 +36490,7 @@ loop640:
 	.balign 16
 1:
 	ldr q0, [x1]
-	ld3 { v1.16b, v2.16b, v3.16b }, [x5], #48
+	ld3 { v1.16b, v2.16b, v3.16b }, [x1]
 	ushll v4.8h, v1.8b, #0x0
 	ushll2 v7.8h, v1.16b, #0x0
 	ushll2 v1.8h, v3.16b, #0x0
@@ -36576,7 +36576,7 @@ loop641:
 	.balign 16
 1:
 	ldr q0, [x1]
-	ld3 { v1.16b, v2.16b, v3.16b }, [x5], #48
+	ld3 { v1.16b, v2.16b, v3.16b }, [x1]
 	ushll v4.8h, v1.8b, #0x0
 	ushll2 v7.8h, v1.16b, #0x0
 	ushll2 v1.8h, v3.16b, #0x0
@@ -36663,7 +36663,7 @@ loop642:
 	.balign 16
 1:
 	ldr q0, [x1]
-	ld3 { v1.16b, v2.16b, v3.16b }, [x5], #48
+	ld3 { v1.16b, v2.16b, v3.16b }, [x1]
 	ushll v4.8h, v1.8b, #0x0
 	ushll2 v7.8h, v1.16b, #0x0
 	ushll2 v1.8h, v3.16b, #0x0

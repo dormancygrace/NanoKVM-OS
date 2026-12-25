@@ -84,6 +84,20 @@ bool remove_slot(const std::string &path)
 
 } // namespace
 
+std::string_view lines_after(std::string_view saved, std::string_view lines)
+{
+	if (saved.ends_with('\n')) saved.remove_suffix(1);
+	auto last = saved.substr(saved.rfind('\n') + 1);  // npos + 1 is 0
+	if (last.empty()) return lines;
+	for (std::size_t at = 0; at < lines.size();) {
+		auto end = std::min(lines.find('\n', at), lines.size());
+		auto next = std::min(end + 1, lines.size());
+		if (lines.substr(at, end - at) == last) return lines.substr(next);
+		at = next;
+	}
+	return lines;
+}
+
 std::optional<std::string> Archive::boot_of(const std::string &slot, std::int64_t &started_at) const
 {
 	auto text = is_directory(dir + "/" + slot) ? tail(dir + "/" + slot + "/boot.json", 4096) : std::nullopt;

@@ -237,21 +237,24 @@ std::int64_t boot_started_ms()
 bool save_log(const Log &log)
 {
 	auto &progress = keeper.state.progress[log.source];
-	// Also when the file is of this boot but not of this store: an earlier release wrote it.
-	bool anew = progress.saved == 0 || !keeper.archive->has(log.source);
-	if (anew) progress = {};
+	bool first = progress.saved == 0 || !keeper.archive->has(log.source);
+	if (first) progress = {};
+	// An earlier release saved this boot too when the server was updated without a reboot. Its lines stay.
+	auto old = first ? keeper.archive->read("current", log.source) : std::nullopt;
+	bool anew = first && !old;
 	std::uint64_t from = progress.saved;
 	std::string text = log.store->read(from);
 	text.resize(text.rfind('\n') + 1);  // npos + 1 is 0
 	if (text.empty()) return true;
 	std::string lines;
-	if (from > progress.saved && !anew) {
+	if (from > progress.saved && !first) {
 		lines = "[nanokvm] lines are missing here: they were dropped before a save\n";
 		progress.pem = false;
 	}
 	bool pem = progress.pem;
 	auto clean = sanitize_tail(text, false, &pem);
 	if (!clean.content.empty()) lines += clean.content + "\n";
+	if (old) lines = std::string(lines_after(old->content, lines));
 	if (!keeper.archive->write(log.source, lines, anew)) return false;
 	progress = {from + text.size(), pem};
 	return true;
@@ -461,17 +464,30 @@ void init()
 	std::lock_guard lock(keeper.mutex);
 	if (auto text = read_small(state_file); text && glz::read<glz::opts{.error_on_unknown_keys = false}>(keeper.state, *text))
 		keeper.state = {};
-	for (auto &log : all_logs) log.store = new Store(store_dir, log.source, log.limit);
+	bool rotated = true;
+	if (!boot.empty()) {
+		keeper.archive = std::make_unique<Archive>(archive_dir, boot);
+		rotated = keeper.archive->rotate();
+	}
+	for (auto &log : all_logs) {
+		auto *store = new Store(store_dir, log.source, log.limit);
+		// The first start after an update from a release that kept this log only on the card.
+		if (&log == &application_log && store->end() == 0 && keeper.archive && rotated)
+			if (auto old = keeper.archive->read("current", log.source)) {
+				store->append(old->content);
+				keeper.state.progress[log.source] = {store->end(), false};
+				keep_state();
+			}
+		log.store = store;
+	}
 	log::set_sink(write_application);
+	if (!rotated) log::warn("cannot move the saved logs in {}", archive_dir);
 	if (auto text = read_small(settings_file)) {
 		Saving saving;
 		if (glz::read<glz::opts{.error_on_unknown_keys = false}>(saving, *text) || !valid(saving))
 			log::warn("{} is not valid: the logs are not saved", settings_file);
 		else keeper.saving = saving;
 	}
-	if (boot.empty()) return;
-	keeper.archive = std::make_unique<Archive>(archive_dir, boot);
-	if (!keeper.archive->rotate()) log::warn("cannot move the saved logs in {}", archive_dir);
 }
 
 void start()

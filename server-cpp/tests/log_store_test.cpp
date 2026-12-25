@@ -76,6 +76,9 @@ int main()
 	auto size = fs::file_size(dir + "/current/system.log");
 	CHECK(size <= Archive::kept + 201 && size > Archive::kept && archive.read("current", "system")->content.ends_with("z\n"));
 
+	CHECK(lines_after("a\nb\n", "a\nb\nc\n") == "c\n" && lines_after("a\nb\n", "b\n").empty());
+	CHECK(lines_after("a\nb\n", "bb\nc\n") == "bb\nc\n" && lines_after("", "a\n") == "a\n");
+
 	bool pem = false;
 	CHECK(sanitize_tail("-----BEGIN KEY-----\n", false, &pem).lines == 1 && pem);
 	CHECK(sanitize_tail("c2hvcnQ=\n-----END KEY-----\nafter\n", false, &pem).content.find("c2hv") == std::string::npos && !pem);

@@ -22,6 +22,9 @@ struct SavedLog {
 	std::int64_t saved_at = 0;
 };
 
+// What of lines comes after the last line of saved; all of it when that line is not there.
+std::string_view lines_after(std::string_view saved, std::string_view lines);
+
 // Not for several threads at once.
 class Archive {
 public:

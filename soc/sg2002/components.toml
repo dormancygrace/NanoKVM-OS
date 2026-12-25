@@ -277,7 +277,7 @@ files = [
     ":(exclude)server-cpp/build-transmission.sh", ":(exclude)server-cpp/build-unpack.sh",
     ":(exclude)server-cpp/generate-lws-header-table.sh",
 ]
-where = { "devices/*/device.yaml" = "^soc: sg2002$" }
+where = { "devices/*/device.yaml" = '^soc: +sg2002(?: +#.*)?[ \t]*$' }
 locked = ["linux"]
 env = ["PGO", "SERVER_OPT", "SERVER_LTO", "TORRENT_OPT", "WEBRTC_OPT", "JPEG_OPT"]
 env_files = ["PGO_PROFILE"]

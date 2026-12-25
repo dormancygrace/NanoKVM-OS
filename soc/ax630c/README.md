@@ -818,7 +818,7 @@ BitTorrent helper for disk images.
 The image has the packages of the SG2002: `build-rootfs.sh` installs
 `nanokvm-release`, which brings the other `nanokvm-*` packages, and the
 network services beside it. OpenSSL with its command, zlib-ng and musl are
-built here for these cores. `build-rustdesk.sh` builds RustDesk from
+built here for these cores. `platform/chip/build-rustdesk.sh` builds RustDesk from
 `addons/rustdesk`. The agents for the managed computer come from the SG2002's
 published package. LLDP, SNMP, UPS, OpenVPN and RustDesk stay off until you
 turn them on. ZeroTier and ZeroClaw are installed from Settings, as on the
@@ -929,12 +929,12 @@ no touch navigation or controller firmware update.
 
 The developer archive (`dev-archive`) and the headless-Linux console helper
 (its script and the read-only disk `usb-gadget` attaches with USB serial and
-the virtual drive) are the SG2002 system's too; `build-packages.sh` builds the
+the virtual drive) are the SG2002 system's too; `platform/chip/stage-packages.sh` builds the
 helper disk with `scripts/build-serial-console-disk.py`.
 
 The USB printer, the webcam and the computer agent's interface are the SG2002
 system's: `platform/chip/build-server.sh` builds the IPP helpers (`nkos-ipp`,
-`nkos-ipp-engine`) with `server-cpp/build-ipp.sh`, `build-native.sh` builds
+`nkos-ipp-engine`) with `server-cpp/build-ipp.sh`, `platform/chip/build-native.sh` builds
 `nkos-uvc` and `nkos-agent`, and `usb-gadget` runs `usb-ipp`, `usb-uvc` and `usb-agent` for
 them when the USB settings turn them on.
 

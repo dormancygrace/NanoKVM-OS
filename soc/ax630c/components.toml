@@ -257,7 +257,7 @@ files = [
     ":(exclude)server-cpp/build-libwebsockets.sh", ":(exclude)server-cpp/build-transmission.sh",
     ":(exclude)server-cpp/build-unpack.sh", ":(exclude)server-cpp/generate-lws-header-table.sh",
 ]
-where = { "devices/*/device.yaml" = "^soc: ax630c$" }
+where = { "devices/*/device.yaml" = '^soc: +ax630c(?: +#.*)?[ \t]*$' }
 keep = ["server/server-out/NanoKVM-Server", "server/server-out/nkos-*"]
 for = ["image"]
 

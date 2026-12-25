@@ -5,14 +5,11 @@ set -euo pipefail
 # The other chips' files.
 others=()
 for dir in soc/*/; do [ "$dir" = soc/sg2002/ ] || others+=(":(exclude)$dir**"); done
-# And the devices with another chip: those that name it in both commits.
-for device in devices/*/; do
-    for commit in "$1" "$2"; do
-        soc=$(git show "$commit:${device}device.yaml" 2>/dev/null | sed -n 's/^soc: *//p') || true
-        case $soc in sg2002) continue 2 ;; esac
-    done
-    others+=(":(exclude)$device**")
-done
+# The server consumes only the descriptions of its own boards.
+. scripts/check.sh
+chips=$(bash scripts/changed-device-chips.sh "$1" "$2")
+if check_found -x sg2002 <<< "$chips"; then exit 1; fi
+others+=(':(exclude,glob)devices/*/device.yaml')
 # Markdown such as kvmapp/zeroclaw/instructions.md is part of the app payload.
 git diff --quiet "$1" "$2" -- . \
     ':(exclude)docs/**' ':(exclude)docs-site/**' ':(exclude)tests/**' \

@@ -70,7 +70,7 @@ cp "$ssl/apps/openssl" "$tls/usr/bin/"
 cp "$ssl"/lib{crypto,ssl}.so.3 "$tls/usr/lib/"
 cp "$ssl"/engines/{afalg,capi,loader_attic,padlock}.so "$tls/usr/lib/engines-3/"
 cp "$ssl/providers/legacy.so" "$tls/usr/lib/ossl-modules/"
-cp "$ssl/LICENSE.txt" "$tls/usr/share/licenses/nanokvm-openssl3/"
+cp "$ssl"/LICENSE* "$tls/usr/share/licenses/nanokvm-openssl3/"
 # What the shared recipe says it provides.
 ver=$(awk -F= '/^(MAJOR|MINOR|PATCH)=/ {v[$1]=$2} END {print v["MAJOR"] "." v["MINOR"] "." v["PATCH"]}' "$ssl/VERSION.dat")
 check_present "nanokvm-openssl3 does not provide libcrypto3 $ver" "^provides=.* libcrypto3=$ver-r100 " "$repo/firmware/alpine/packages/nanokvm-openssl3/APKBUILD"

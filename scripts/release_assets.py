@@ -3,6 +3,8 @@ import hashlib
 import re
 from pathlib import Path
 
+import chips
+
 OS_TAG = re.compile(r'v(\d+)\.(\d+)\.(\d+)(-beta(?:\.([1-9]\d*))?)?')
 STORAGE_PREFIX = 'os-packages-'
 STORAGE_MARKER = re.compile(r'<!-- nanokvm-package-storage: ([^\s]+) -->')
@@ -10,7 +12,9 @@ TECHNICAL = {'APKINDEX.tar.gz', 'Packages.adb', 'packages.json', 'addons.json',
              'build-manifest.json', 'installed-packages.txt', 'installed-licenses.txt'}
 # addons.json is accepted for old builds, not produced by current OS releases.
 REQUIRED = TECHNICAL - {'build-manifest.json', 'addons.json'}
-OFFLINE_BUNDLE = re.compile(r'NanoKVM-OS-(' + OS_TAG.pattern + r')(-ax630c)?-offline\.tar')
+# The chips whose archive names them; the first one's does not.
+FEEDS = [chip.feed for chip in chips.chips().values() if chip.infix]
+OFFLINE_BUNDLE = re.compile(r'NanoKVM-OS-(' + OS_TAG.pattern + r')(-(?:' + '|'.join(FEEDS) + r'))?-offline\.tar')
 STOCK_INSTALLER = re.compile(r'nanokvm_\d+\.\d+\.\d+\.tar\.gz')
 
 

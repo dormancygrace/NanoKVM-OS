@@ -24,6 +24,8 @@ on:
       - scripts/assemble-apk-repo.py
       - scripts/release_assets.py
       - scripts/addon_packages.py
+      - scripts/chips.py
+      - soc/*/chip.toml
       - scripts/index-apk-repo.py
       - scripts/check-ec-key.sh
       - scripts/check.sh
@@ -95,27 +97,27 @@ jobs:
       # repositories.d (nanokvm-base).
       - name: Check with apk
         run: |
-          docker run --rm -v "$PWD/site:/site" -v "$PWD/firmware/alpine/keys:/keys:ro" -v "$PWD/scripts:/scripts:ro" \
+          docker run --rm -v "$PWD/site:/site" -v "$PWD/firmware/alpine/keys:/keys:ro" -v "$PWD:/repo:ro" \
             alpine:3.25 sh -euc '
               set -o pipefail
-              . /scripts/check.sh
+              . /repo/scripts/check.sh
               apk add --no-cache python3 openssl > /dev/null
               # Only a disposable test key is available in the assembly job.
               testkeys=$(mktemp -d)
               openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out "$testkeys/test.key"
               openssl pkey -in "$testkeys/test.key" -pubout -out "$testkeys/test.pub"
               for addonrepo in $(find /site/addons -name addons.json -exec dirname {} \;); do
-                python3 /scripts/index-apk-repo.py --repo "$addonrepo" --keys /keys --addons
+                python3 /repo/scripts/index-apk-repo.py --repo "$addonrepo" --keys /keys --addons
                 apk --allow-untrusted --sign-key "$testkeys/test.key" adbsign --reset-signatures "$addonrepo/Packages.pending.adb"
                 apk --keys-dir "$testkeys" verify "$addonrepo/Packages.pending.adb"
               done
               for repo in /site/alpine/v*/* /site/*/alpine/v*/*; do
-                arch=$(basename "$repo")
-                feed=$arch
-                case "$feed" in riscv64) ;; ax630c) arch=aarch64 ;; *) exit 1 ;; esac
+                feed=$(basename "$repo")
+                arch=$(python3 -B /repo/scripts/chips.py feeds | awk -v feed="$feed" '"'"'$1 == feed { print $2 }'"'"')
+                [ -n "$arch" ]
                 branch=$(basename "$(dirname "$repo")")
                 apk --keys-dir /keys verify "$repo/Packages.adb"
-                python3 /scripts/index-apk-repo.py --repo "$repo" --keys /keys
+                python3 /repo/scripts/index-apk-repo.py --repo "$repo" --keys /keys
                 apk --allow-untrusted --sign-key "$testkeys/test.key" adbsign --reset-signatures "$repo/Packages.pending.adb"
                 apk --keys-dir "$testkeys" verify "$repo/Packages.pending.adb"
                 root=$(mktemp -d)
@@ -150,8 +152,8 @@ jobs:
                   apk --root "$root" --arch "$arch" $os_only fetch --stdout i2c-tools | cmp - "$repo"/i2c-tools-*.apk
                 fi
                 # On a line of its own: a failure inside a for list would not stop the check.
-                addons=$(cd /scripts && python3 -c "import addon_packages; print(*addon_packages.ADDONS)")
-                base=$(cd /scripts && python3 -c "import addon_packages; print(*addon_packages.BASE)")
+                addons=$(cd /repo/scripts && python3 -c "import addon_packages; print(*addon_packages.ADDONS)")
+                base=$(cd /repo/scripts && python3 -c "import addon_packages; print(*addon_packages.BASE)")
                 for addon in $addons; do
                   # The OS index offers no add-on but those nanokvm-release depends on.
                   case " $base " in

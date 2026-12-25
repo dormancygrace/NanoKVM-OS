@@ -70,6 +70,7 @@ class Device:
         (pack / 'ROOTPART').write_text(''.join(
             f'{f.name} {f.stat().st_size} {digest(f)}\n' for f in (pack / 'root.img', pack / 'root.img.gz')))
         (pack / 'shadow').write_text('root:x:1:0:99999:7:::\nsshd:!:1:0:99999:7:::\n')
+        (pack / 'first-settings').write_bytes((HERE.parent.parent / 'firmware/alpine/first-settings').read_bytes())
         (pack / 'migrate-stage.py').write_bytes((HERE / 'tools/migrate-stage.py').read_bytes())
         for part in 7, 8, 9, 16, *self.slots, *self.slots.values():
             self.p(part).write_bytes(noise.randbytes(MIB if part != 9 else 6 * MIB))
@@ -134,6 +135,7 @@ class Device:
             assert (state / 'files/etc/shadow').read_text().startswith('root:$6$salt$hash:1:0:')
             assert (state / 'files/etc/shadow').stat().st_mode & 0o777 == 0o600
             assert (state / 'etc/nkos/wifi.pass').read_text() == 'se cret'
+            assert (state / 'etc/nkos/mdns_disabled').is_file() and (state / 'etc/nkos/usb/usb.disk0').is_file()
             assert (state / 'root-ssh').stat().st_mode & 0o777 == 0o700
             assert digest(self.t / 'mnt/nkos/rootfs.img') == digest(self.t / 'fs/nkos/rootfs.img')
         finally:

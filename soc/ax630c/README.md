@@ -829,7 +829,11 @@ The device's settings outlive an image install: `nkos-state`, first in the
 boot runlevel, keeps them in `/media/stock/nkos/state` (mode 0700) on the
 stock system's partition. The settings directory `/etc/nkos`, `/boot`,
 `/var/lib/nanokvm` and the SSH logins in `/root/.ssh` are bound from there,
-after the files the image has and the state does not are copied in. Before
+after the files the image has and the state does not are copied in. A device
+without settings starts as every other one, with SSH and mDNS off, the first USB
+composition (`firmware/alpine/first-settings`) and the name `kvm-` with four
+digits; where there are settings, the image does not add these files, so SSH
+stays as it is. Before
 `/etc/nkos` is bound, `nkos-update settings-boot` applies a queued restore or
 reset and writes the settings that other programs read elsewhere (host name,
 time zone, SSH host keys, Tailscale, ZeroTier, NetBird, RustDesk) to their

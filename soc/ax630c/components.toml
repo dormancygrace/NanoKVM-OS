@@ -117,7 +117,10 @@ for = ["sdk"]
 [openssl]
 run = "bash soc/ax630c/build-openssl.sh {out}/server"
 needs = ["compiler", "sdk"]
-files = ["soc/ax630c/build-openssl.sh", "soc/ax630c/functions.sh", "soc/ax630c/openssl-*.patch", "soc/ax630c/test-openssl.c"]
+files = [
+    "soc/ax630c/build-openssl.sh", "soc/ax630c/functions.sh", "soc/ax630c/openssl-*.patch", "soc/ax630c/test-openssl.c",
+    "platform/openssl/hwcrypto.patch", "platform/hwcrypto.h", "soc/ax630c/crypto/hwcrypto_limits.h",
+]
 pins = ["openssl", "s2n-bignum", "mlkem-native"]
 keep = [
     "server/openssl/include/**", "server/openssl/lib*.so*", "server/openssl/lib*.a", "server/openssl/engines/*.so",

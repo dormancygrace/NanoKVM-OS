@@ -46,6 +46,21 @@
       "report_only": "Qualify the AX630C port and boot chain together."
     },
     {
+      "name": "Arm Optimized Routines (Pro)",
+      "path": "soc/ax630c/sources.lock",
+      "pattern": "^arm-optimized-routines\\s+\\S+\\s+([0-9a-f]{40})",
+      "kind": "github-commit",
+      "repo": "ARM-software/optimized-routines",
+      "branch": null,
+      "lock_entry": "arm-optimized-routines",
+      "pull_request": {
+        "id": "arm-optimized-routines",
+        "mode": "git-pin",
+        "note": "The string functions of the Pro's C library. The build runs soc/ax630c/musl/test-strings.c; measure changed functions on the device (soc/ax630c/musl/README.md)."
+      },
+      "cadence": "quarterly"
+    },
+    {
       "name": "Axera NPU (Pro)",
       "path": "soc/ax630c/sources.lock",
       "pattern": "^axera-npu\\s+\\S*/v([0-9.]+)\\.tar\\.gz",

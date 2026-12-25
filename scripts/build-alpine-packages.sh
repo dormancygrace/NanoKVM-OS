@@ -93,7 +93,7 @@ case ${NKOS_SOC:-sg2002} in
 	ax630c)
 		CARCH=aarch64
 		payloads="nanokvm-keys:keys nanokvm-base:base nanokvm-kernel:kernel nanokvm-firmware:firmware \
-			nanokvm:app nanokvm-web:web nanokvm-zlib:zlib nanokvm-openssl3:openssl nanokvm-npu:npu \
+			nanokvm:app nanokvm-web:web nanokvm-zlib:zlib nanokvm-musl:musl nanokvm-openssl3:openssl nanokvm-npu:npu \
 			nanokvm-rustdesk:rustdesk nanokvm-host-sensors:host-sensors nanokvm-release:release" ;;
 	*) echo "build-alpine-packages: unknown chip $NKOS_SOC" >&2; exit 2 ;;
 esac
@@ -221,7 +221,8 @@ prepare_recipe() {
 	# The shared recipes name the first chip. A package with a version of its own
 	# has the revision there too.
 	sed -i -e "s/^arch=\"riscv64\"$/arch=\"$CARCH\"/" -e "s/^pkgrel=.*/pkgrel=$PKGREL/" "$recipe_dir/APKBUILD"
-	[ "$CARCH" = riscv64 ] || sed -i '/^pkgdesc=/s/the C906/this chip/' "$recipe_dir/APKBUILD"
+	[ "$CARCH" = riscv64 ] || sed -i -e '/^pkgdesc=/s/the C906/this chip/' \
+		-e "/^provides=/s/libc\.musl-riscv64/libc.musl-$CARCH/" "$recipe_dir/APKBUILD"
 	# A source name without an URL is local to the APKBUILD directory. Keep the
 	# generated archive there so both `abuild checksum` and the actual build read
 	# the same bytes; SRCDEST remains the persistent archive cache/output.

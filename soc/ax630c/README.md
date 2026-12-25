@@ -17,6 +17,7 @@ from Sipeed's SDK, and a full eMMC image replaces the stock system.
 | `uboot/` | Patches for U-Boot v2026.10, the board's defconfig among them |
 | `boot/` | Patches for the boot stages (TF-A) |
 | `components.toml` | The [components](../../platform/README.md#components) of the firmware: what each is made of, and so what a change rebuilds |
+| `musl/` | The string functions of the C library, from Arm's Optimized Routines |
 | `sources.lock` | The Arm GNU toolchain and the pinned paths of Sipeed's AX620E SDK |
 | `tools/axpack.py` | Packs a file into a GZIPD payload, signs it into an Axera boot image, and signs the first-stage loader and the download agents |
 | `tools/axp.py` | Packs and checks the AXDL bundle (`.axp`) |
@@ -27,7 +28,7 @@ from Sipeed's SDK, and a full eMMC image replaces the stock system.
 | `build-packages.sh` | Builds the APK packages, which also [update](update.md) an installed system |
 | `build-rootfs.sh` | Builds the root file system image from them |
 | `build-server.sh` | Builds NanoKVM-Server, the libraries linked into it and the printer's helpers for aarch64 |
-| `build-sysroot.sh`, `build-sdk.sh`, `build-zlib.sh`, `build-openssl.sh`, `build-native.sh`, `build-npu.sh`, `build-audio.sh`, `build-display.sh`, `build-tools.sh`, `build-rustdesk.sh`, `models/build.sh` | Build the other components of the packages |
+| `build-sysroot.sh`, `build-sdk.sh`, `build-zlib.sh`, `build-musl.sh`, `build-openssl.sh`, `build-native.sh`, `build-npu.sh`, `build-audio.sh`, `build-display.sh`, `build-tools.sh`, `build-rustdesk.sh`, `models/build.sh` | Build the other components of the packages |
 | `build-boot.sh` | Builds the first-stage loader, its DDR-init partition and TF-A |
 | `build-fdl.sh` | Builds the two download agents of the boot ROM's USB download mode |
 | `build-image.sh` | Assembles the full eMMC image and, with the agents, the AXDL bundle |
@@ -474,6 +475,11 @@ zlib. The package `nanokvm-zlib` has the same shared library with its
 license. The compressed size can differ
 from Alpine zlib at the same compression level.
 
+The C library of the image is `nanokvm-musl`: the musl release of Alpine with
+its patches, and the string functions of Arm's Optimized Routines
+([musl/](musl/README.md)). The programs are linked with Alpine's `musl-dev`;
+the build checks that the library exports the same symbols.
+
 The software JPEG decoder requires libjpeg-turbo's NEON routines on
 AArch64. This setting does not affect the JENC hardware encoder.
 
@@ -762,8 +768,8 @@ BitTorrent helper for disk images.
 
 The image has the packages of the SG2002: `build-rootfs.sh` installs
 `nanokvm-release`, which brings the other `nanokvm-*` packages, and the
-network services beside it. OpenSSL with its command and zlib-ng are built
-here for these cores. `build-rustdesk.sh` builds RustDesk from
+network services beside it. OpenSSL with its command, zlib-ng and musl are
+built here for these cores. `build-rustdesk.sh` builds RustDesk from
 `addons/rustdesk`. The agents for the managed computer come from the SG2002's
 published package. LLDP, SNMP, UPS, OpenVPN and RustDesk stay off until you
 turn them on. ZeroTier and ZeroClaw are installed from Settings, as on the
@@ -1309,4 +1315,4 @@ The daily upstream check follows the versions in [sources.lock](sources.lock)
 and the AArch64 Alpine branch in the shared source lock. The boot environment,
 server build and image use [the same package lists](alpine.sh) as the check.
 The upstream report shows available versions in main and community. The
-image inventory records the actual OpenSSL and zlib-ng packages built locally.
+image inventory records the actual OpenSSL, zlib-ng and musl packages built locally.

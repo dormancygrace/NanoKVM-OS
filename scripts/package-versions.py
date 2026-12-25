@@ -52,6 +52,7 @@ CHIPS = {
         'nanokvm': 'app',
         'nanokvm-web': 'web',
         'nanokvm-zlib': 'zlib',
+        'nanokvm-musl': 'musl',
         'nanokvm-openssl3': 'openssl',
         'nanokvm-npu': 'npu',
         'nanokvm-rustdesk': 'rustdesk',

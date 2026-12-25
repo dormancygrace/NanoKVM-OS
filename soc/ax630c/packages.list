@@ -10,6 +10,12 @@ kernel tree /usr/lib/nanokvm/boot                         0644  @boot
 firmware tree /lib/firmware                               0644  @firmware
 firmware tree /usr/share/nanokvm/edid                     0644  @edid
 
+# nanokvm-musl: musl, the C library and dynamic linker, in place of Alpine's musl
+musl  file  /lib/ld-musl-aarch64.so.1                     0755  @tools/musl/ld-musl-aarch64.so.1
+musl  link  /lib/libc.musl-aarch64.so.1                   -     ld-musl-aarch64.so.1
+musl  file  /usr/share/licenses/nanokvm-musl/COPYRIGHT    0644  @tools/musl/COPYRIGHT
+musl  file  /usr/share/licenses/nanokvm-musl/LICENSE.arm-optimized-routines 0644 @tools/musl/LICENSE.arm-optimized-routines
+
 # nanokvm-npu: the NPU runtime, the text and screen recognition and its models
 npu   file  /usr/lib/libaxnpu.so                          0755  @native/libaxnpu.so
 npu   file  /usr/bin/axrun                                0755  @native/axrun

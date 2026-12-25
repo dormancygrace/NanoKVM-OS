@@ -8,6 +8,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <sys/stat.h>
+#include <unistd.h>
 
 namespace nkos::soc {
 
@@ -50,7 +51,7 @@ std::string hdmi_receiver()
 }
 
 // COMM_ABORT_STATUS, which U-Boot passes on the command line. No bit is a power-on, but a loader that does not read
-// the register passes the same: unknown.
+// the register passes the same: unknown. A restart of the stock system shows as a watchdog reset (bringup/init.c).
 std::string boot_reason()
 {
 	const std::string line = fs::read_file("/proc/cmdline").value_or("");
@@ -58,7 +59,7 @@ std::string boot_reason()
 	auto at = line.find(key);
 	if (at == std::string::npos) return "";
 	auto value = std::strtoul(line.c_str() + at + key.size(), nullptr, 0);
-	if (value & 0x14) return "watchdog";  // WDT2, WDT0
+	if (value & 0x14) return ::access("/dev/nkos-from-stock", F_OK) == 0 ? "restart" : "watchdog";  // WDT2, WDT0
 	if (value & 0x02) return "overheat";
 	if (value & 0x01) return "restart";
 	return "";

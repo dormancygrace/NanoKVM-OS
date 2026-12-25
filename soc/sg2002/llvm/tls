@@ -4,7 +4,8 @@ cd "$B"
 export PATH=$B:$PATH CC=bb-clang CXX=cxx LD=ld.lld AR=llvm-ar RANLIB=llvm-ranlib NM=llvm-nm STRIP=llvm-strip OBJCOPY=llvm-objcopy
 if ! test -e openssl-3.5.10/prepared;then
  tar xf "$dl/openssl-3.5.10.tar.gz"
- for patch in "$repo"/soc/sg2002/crypto/openssl-c906/*.patch;do patch -d openssl-3.5.10 -p1 --batch --fuzz=0 <"$patch";done;touch openssl-3.5.10/prepared
+ for patch in "$repo"/{platform/openssl/hwcrypto,soc/sg2002/crypto/openssl-c906/*}.patch;do patch -d openssl-3.5.10 -p1 --batch --fuzz=0 <"$patch";done
+ cp "$repo"/{platform/hwcrypto.h,soc/sg2002/crypto/hwcrypto_limits.h} openssl-3.5.10/include/crypto/;touch openssl-3.5.10/prepared
 fi
 cd openssl-3.5.10
 # -Os from the CPU profile: its assembly does the bulk work at any level; smaller code saves 0.4-0.9 MB of RSS

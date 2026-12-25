@@ -1,0 +1,784 @@
+# AES, SHA-1 and SHA-256 of OpenSSL on the chip's crypto engine through
+# /dev/nanokvm-hwcrypto. The build adds include/crypto/hwcrypto.h
+# (platform/hwcrypto.h) and include/crypto/hwcrypto_limits.h: from which size
+# the engine of this chip is worth it.
+--- a/crypto/build.info
++++ b/crypto/build.info
+@@ -143,3 +143,8 @@
+ IF[{- $config{target} =~ /^(?:Cygwin|mingw|VC-|BC-)/ -}]
+   SHARED_SOURCE[../libcrypto]=dllmain.c
+ ENDIF
++
++# NanoKVM direct DMA access is private to the normal provider.
++IF[{- $target{asm_arch} =~ /^(riscv64|aarch64)$/ -}]
++  SOURCE[../libcrypto]=hwcrypto.c hwcrypto_cipher.c
++ENDIF
+--- /dev/null
++++ b/crypto/hwcrypto.c
+@@ -0,0 +1,133 @@
++/* SPDX-License-Identifier: Apache-2.0 */
++#define _GNU_SOURCE
++#include <errno.h>
++#include <fcntl.h>
++#include <stdatomic.h>
++#include <stdint.h>
++#include <string.h>
++#include <sys/ioctl.h>
++#include <unistd.h>
++#include <openssl/crypto.h>
++#include "crypto/hwcrypto_transport.h"
++
++_Static_assert(sizeof(struct hwcrypto_request) == 144, "SG2002 request ABI");
++_Static_assert(sizeof(struct hwcrypto_gcm_request) == 128, "SG2002 GCM ABI");
++
++/* The module ships in the same image as this library: no ABI, capability or
++ * device-type probe. The driver keeps no per-open state and serialises every
++ * RUN under one mutex, so a process shares one close-on-exec descriptor across
++ * threads. The owner pid is kept with it: a forked child (an OpenSSH preauth
++ * sandbox, say) drops the inherited descriptor and opens its own.
++ */
++static _Atomic int failed;
++static _Atomic int no_gcm;                 /* the driver has no HWCRYPTO_GCM */
++static _Atomic uint64_t shared;            /* pid << 32 | (fd + 1); 0: none */
++
++static void fault(int error)
++{
++    /* EIO/ETIMEDOUT: the driver poisoned the engine until reboot. Absence or
++     * permission (a non-root or sandboxed process) holds for the process.
++     * Interrupted, faulting or resource-limited calls retry on a later one. */
++    if (error == EIO || error == ETIMEDOUT || error == ENOENT || error == ENODEV
++        || error == ENXIO || error == EACCES || error == EPERM
++        || error == EINVAL || error == EMSGSIZE)
++        atomic_store_explicit(&failed, 1, memory_order_relaxed);
++}
++int ossl_hwcrypto_begin(unsigned int algorithm)
++{
++    uint64_t pid, current, mine;
++    int fd;
++
++    (void)algorithm;
++    if (atomic_load_explicit(&failed, memory_order_relaxed))
++        return -1;
++    pid = (uint32_t)getpid();
++    current = atomic_load_explicit(&shared, memory_order_acquire);
++    if (current != 0 && current >> 32 == pid)
++        return (int)(uint32_t)current - 1;
++    /* Inherited across fork: this copy of the descriptor is the child's own. */
++    if (current != 0 && atomic_compare_exchange_strong(&shared, &current, 0))
++        close((int)(uint32_t)current - 1);
++    fd = open("/dev/nanokvm-hwcrypto", O_RDWR | O_CLOEXEC);
++    if (fd < 0) {
++        fault(errno);
++        return -1;
++    }
++    mine = pid << 32 | (uint32_t)(fd + 1);
++    current = 0;
++    if (atomic_compare_exchange_strong(&shared, &current, mine))
++        return fd;
++    close(fd);                              /* another thread opened first */
++    return current >> 32 == pid ? (int)(uint32_t)current - 1 : -1;
++}
++static int run(int fd, unsigned long command, void *request)
++{
++    uint64_t current;
++    int error;
++
++    if (atomic_load_explicit(&failed, memory_order_relaxed))
++        return 0;
++    /* On any error the driver copies nothing back into the request. */
++    if (ioctl(fd, command, request) == 0)
++        return 1;
++    error = errno;
++    if (error == ENOTTY && command == HWCRYPTO_GCM) {
++        /* The module of the running kernel is from before HWCRYPTO_GCM: after
++         * an update, until the reboot. The callers keep the AES-CTR path. */
++        atomic_store_explicit(&no_gcm, 1, memory_order_relaxed);
++        return 0;
++    }
++    if (error == EBADF || error == ENOTTY) {
++        /* The application closed the descriptor (closefrom, daemonising).
++         * Forget it without closing: the number may now be another file. */
++        current = atomic_load_explicit(&shared, memory_order_relaxed);
++        if ((uint32_t)current == (uint32_t)(fd + 1))
++            atomic_compare_exchange_strong(&shared, &current, 0);
++        return 0;
++    }
++    fault(error);
++    return 0;
++}
++/* In place, the driver could write the output before a late failure; keep the
++ * input intact for the software fallback. Off the SHA and out-of-place paths.
++ * A request above the scratch goes to the driver as it is: a caller that
++ * makes one fails its operation if the engine is lost in it
++ * (ossl_hwcrypto_cipher()). */
++static __attribute__((noinline)) int run_in_place(
++    int fd, struct hwcrypto_request *request)
++{
++    unsigned char scratch[HWCRYPTO_OUT_MAX];
++    uint64_t output = request->output;
++    size_t capacity = request->output_length;
++    int ok;
++
++    request->output = (uintptr_t)scratch;
++    ok = run(fd, HWCRYPTO_RUN, request);
++    request->output = output;
++    if (ok)
++        memcpy((void *)(uintptr_t)output, scratch, request->output_length);
++    OPENSSL_cleanse(scratch, capacity < sizeof(scratch) ? capacity : sizeof(scratch));
++    return ok;
++}
++int ossl_hwcrypto_run(int fd, struct hwcrypto_request *request)
++{
++    if (request->algorithm == HWCRYPTO_ALG_SHA1
++        || request->algorithm == HWCRYPTO_ALG_SHA256
++        || request->input != request->output
++        || request->length > HWCRYPTO_MAX)
++        return run(fd, HWCRYPTO_RUN, request);
++    return run_in_place(fd, request);
++}
++/* The driver writes a chunk's output only after the engine finished it and
++ * reports the completed prefix: in place needs no scratch. */
++int ossl_hwcrypto_run_gcm(int fd, struct hwcrypto_gcm_request *request)
++{
++    if (atomic_load_explicit(&no_gcm, memory_order_relaxed))
++        return 0;
++    return run(fd, HWCRYPTO_GCM, request);
++}
++void ossl_hwcrypto_end(int fd)
++{
++    (void)fd;                               /* the process keeps it */
++}
++
+--- /dev/null
++++ b/crypto/hwcrypto_cipher.c
+@@ -0,0 +1,136 @@
++/* SPDX-License-Identifier: Apache-2.0 */
++#include <errno.h>
++#include <stdint.h>
++#include <string.h>
++#include <openssl/crypto.h>
++#include "crypto/hwcrypto_transport.h"
++
++/* Advance just the chosen suffix. GCM uses 32 bits; ordinary CTR uses 128. */
++static void increment(unsigned char *iv, unsigned int bytes, unsigned int blocks)
++{
++    for (unsigned int i = bytes; i != 0 && blocks != 0; --i) {
++        blocks += iv[i-1];
++        iv[i-1] = (unsigned char)blocks;
++        blocks >>= 8;
++    }
++}
++
++size_t ossl_hwcrypto_cipher(unsigned int algorithm, unsigned int mode, int enc,
++    const unsigned char *key, size_t keylen, unsigned char *iv,
++    unsigned int counter_bytes, const unsigned char *in, unsigned char *out,
++    size_t len, size_t minimum, size_t continuation_minimum, size_t maximum)
++{
++    struct hwcrypto_request r;
++    unsigned char saved_iv[16];
++    const unsigned int block = 16;
++    size_t done = 0;
++    int fd;
++
++    if (len < minimum || minimum == 0 || minimum > HWCRYPTO_MAX
++        || continuation_minimum < block || continuation_minimum > minimum
++        || maximum < HWCRYPTO_MAX
++        || algorithm != HWCRYPTO_ALG_AES
++        || mode > HWCRYPTO_MODE_CTR || keylen > sizeof(r.key)
++        || (mode != HWCRYPTO_MODE_ECB && iv == NULL)
++        || (mode == HWCRYPTO_MODE_CTR && counter_bytes != 4 && counter_bytes != block))
++        return 0;
++    fd = ossl_hwcrypto_begin(algorithm);
++    if (fd < 0)
++        return 0;
++    memset(&r, 0, sizeof(r));
++    r.version = HWCRYPTO_ABI;
++    r.algorithm = algorithm;
++    r.mode = mode;
++    r.encrypt = mode == HWCRYPTO_MODE_CTR ? 1 : enc != 0;
++    r.key_length = (unsigned int)keylen;
++    memcpy(r.key, key, keylen);
++    /* Only the first submission pays descriptor acquisition. A later RUN
++     * still has a fixed cost, so the caller supplies a separate tail floor. */
++    while (len - done >= (done ? continuation_minimum : minimum)) {
++        size_t chunk = len - done;
++        if (chunk > maximum)
++            chunk = maximum;
++        chunk -= chunk % block;
++        if (mode == HWCRYPTO_MODE_CTR) {
++            uint32_t counter = (uint32_t)iv[block-4] << 24
++                | (uint32_t)iv[block-3] << 16 | (uint32_t)iv[block-2] << 8 | iv[block-1];
++            uint64_t remaining = (UINT64_C(1) << 32) - counter;
++            if (chunk / block > remaining)
++                chunk = (size_t)remaining * block;
++        }
++        if (chunk == 0)
++            break;
++        r.length = r.output_length = (unsigned int)chunk;
++        r.input = (uintptr_t)(in + done);
++        r.output = (uintptr_t)(out + done);
++        if (mode != HWCRYPTO_MODE_ECB)
++            memcpy(r.iv, iv, block);
++        if (mode == HWCRYPTO_MODE_CBC && !enc)
++            memcpy(saved_iv, in + done + chunk - block, block);
++        errno = 0;
++        if (!ossl_hwcrypto_run(fd, &r)) {
++            /* In place above the scratch of ossl_hwcrypto_run() a driver
++             * that works on the caller's pages has written part of the
++             * output when its engine is lost: software cannot take over. */
++            if (in == out && chunk > HWCRYPTO_MAX
++                && (errno == EIO || errno == ETIMEDOUT))
++                done = OSSL_HWCRYPTO_LOST;
++            break;
++        }
++        if (mode == HWCRYPTO_MODE_CBC)
++            memcpy(iv, enc ? out + done + chunk - block : saved_iv, block);
++        else if (mode == HWCRYPTO_MODE_CTR)
++            increment(iv + block - counter_bytes, counter_bytes, (unsigned int)(chunk / block));
++        done += chunk;
++    }
++    ossl_hwcrypto_end(fd);
++    OPENSSL_cleanse(&r, sizeof(r));
++    OPENSSL_cleanse(saved_iv, sizeof(saved_iv));
++    return done;
++}
++
++size_t ossl_hwcrypto_gcm(int enc, const unsigned char *key, size_t keylen,
++    const unsigned char h[16], unsigned char xi[16], unsigned char ctr[16],
++    const unsigned char *in, unsigned char *out, size_t len)
++{
++    struct hwcrypto_gcm_request r;
++    size_t done = 0;
++    int fd;
++
++    if (keylen > sizeof(r.key))
++        return 0;
++    fd = ossl_hwcrypto_begin(HWCRYPTO_ALG_AES);
++    if (fd < 0)
++        return 0;
++    memset(&r, 0, sizeof(r));
++    len -= len % 16;
++    while (len - done != 0) {
++        /* The kernel splits a call into engine chunks itself. */
++        size_t chunk = len - done < (1u << 30) ? len - done : (1u << 30);
++        r.version = HWCRYPTO_ABI;
++        r.encrypt = enc != 0;
++        r.key_length = (unsigned int)keylen;
++        r.length = (unsigned int)chunk;
++        memcpy(r.key, key, keylen);
++        memcpy(r.h, h, 16);
++        memcpy(r.xi, xi, 16);
++        memcpy(r.ctr, ctr, 16);
++        r.input = (uintptr_t)(in + done);
++        r.output = (uintptr_t)(out + done);
++        errno = 0;
++        if (!ossl_hwcrypto_run_gcm(fd, &r)) {
++            /* As in ossl_hwcrypto_cipher(). */
++            if (in == out && (errno == EIO || errno == ETIMEDOUT))
++                done = OSSL_HWCRYPTO_LOST;
++            break;
++        }
++        memcpy(xi, r.xi, 16);
++        memcpy(ctr, r.ctr, 16);
++        done += r.length;
++        if (r.length != chunk)
++            break;
++    }
++    ossl_hwcrypto_end(fd);
++    OPENSSL_cleanse(&r, sizeof(r));
++    return done;
++}
+--- a/crypto/sha/build.info
++++ b/crypto/sha/build.info
+@@ -182,3 +182,7 @@
+ GENERATE[keccak1600p8-ppc.S]=asm/keccak1600p8-ppc.pl
+ 
+ GENERATE[sha1-thumb.S]=asm/sha1-thumb.pl
++
++IF[{- $target{asm_arch} =~ /^(riscv64|aarch64)$/ -}]
++  SOURCE[../../libcrypto]=sha256_hwcrypto.c sha1_hwcrypto.c
++ENDIF
+--- /dev/null
++++ b/crypto/sha/sha1_hwcrypto.c
+@@ -0,0 +1,51 @@
++/* SPDX-License-Identifier: Apache-2.0 */
++/* SHA-1 compression only. OpenSSL owns buffering, padding and length. */
++#include <stdint.h>
++#include <openssl/crypto.h>
++#include <openssl/sha.h>
++#include "crypto/hwcrypto_transport.h"
++
++/* Requests of at most 64 KiB, as for SHA-256 (sha256_hwcrypto.c). */
++#define DMA_BLOCKS (65536 / SHA_CBLOCK)
++#define START_BLOCKS HWCRYPTO_SHA1_START_BLOCKS
++#define CONTINUE_BLOCKS HWCRYPTO_SHA_CONTINUE_BLOCKS
++
++size_t ossl_sha1_hwcrypto(SHA_CTX *ctx, const unsigned char *in, size_t blocks)
++{
++    struct hwcrypto_request r = {
++        .version = HWCRYPTO_ABI, .algorithm = HWCRYPTO_ALG_SHA1
++    };
++    uint32_t state[5] = { ctx->h0, ctx->h1, ctx->h2, ctx->h3, ctx->h4 };
++    size_t completed = 0;
++    int fd;
++
++    if (blocks < START_BLOCKS)
++        return 0;
++    fd = ossl_hwcrypto_begin(HWCRYPTO_ALG_SHA1);
++    if (fd < 0)
++        return 0;
++    for (unsigned int i = 0; i < 5; ++i)
++        for (unsigned int j = 0; j < 4; ++j)
++            r.state[4*i+j] = (unsigned char)(state[i] >> (24-8*j));
++    while (blocks - completed >= (completed ? CONTINUE_BLOCKS : START_BLOCKS)) {
++        size_t n = blocks - completed < DMA_BLOCKS ? blocks - completed : DMA_BLOCKS;
++        r.length = (uint32_t)(n * SHA_CBLOCK);
++        r.input = (uintptr_t)(in + completed * SHA_CBLOCK);
++        if (!ossl_hwcrypto_run(fd, &r))
++            break;
++        completed += n;
++    }
++    ossl_hwcrypto_end(fd);
++    /* Commit only completed chunks: the caller hashes the rest in software
++     * from this exact chaining state. */
++    if (completed != 0) {
++        for (unsigned int i = 0; i < 5; ++i)
++            state[i] = (uint32_t)r.state[4*i] << 24
++                | (uint32_t)r.state[4*i+1] << 16
++                | (uint32_t)r.state[4*i+2] << 8 | r.state[4*i+3];
++        ctx->h0 = state[0]; ctx->h1 = state[1]; ctx->h2 = state[2];
++        ctx->h3 = state[3]; ctx->h4 = state[4];
++    }
++    OPENSSL_cleanse(&r, sizeof(r));
++    return completed;
++}
+--- a/crypto/sha/sha256.c
++++ b/crypto/sha/sha256.c
+@@ -11,6 +11,7 @@
+  * SHA256 low level APIs are deprecated for public use, but still ok for
+  * internal use.
+  */
++#include "crypto/hwcrypto_limits.h"
+ #include "internal/deprecated.h"
+ 
+ #include <openssl/opensslconf.h>
+@@ -122,7 +123,14 @@
+ #define HASH_UPDATE SHA256_Update
+ #define HASH_TRANSFORM SHA256_Transform
+ #define HASH_FINAL SHA256_Final
+-#define HASH_BLOCK_DATA_ORDER sha256_block_data_order
++#if defined(OSSL_HWCRYPTO) && !defined(__riscv)
++/* Whole blocks go to the crypto engine first (sha256_hwcrypto.c); on RISC-V
++ * sha_riscv.c does it. */
++# define SHA256_HWCRYPTO
++# define HASH_BLOCK_DATA_ORDER sha256_block_data_order_hwcrypto
++#else
++# define HASH_BLOCK_DATA_ORDER sha256_block_data_order
++#endif
+ #ifndef SHA256_ASM
+ static
+ #else
+@@ -132,6 +140,17 @@
+ #endif /* SHA256_ASM */
+     void sha256_block_data_order(SHA256_CTX *ctx, const void *in, size_t num);
+ 
++#ifdef SHA256_HWCRYPTO
++size_t ossl_sha256_hwcrypto(SHA256_CTX *ctx, const unsigned char *in, size_t blocks);
++static void sha256_block_data_order_hwcrypto(SHA256_CTX *ctx, const void *in, size_t num)
++{
++    size_t done = num >= HWCRYPTO_SHA256_START_BLOCKS ? ossl_sha256_hwcrypto(ctx, in, num) : 0;
++
++    if (done != num)
++        sha256_block_data_order(ctx, (const unsigned char *)in + done * SHA256_CBLOCK, num - done);
++}
++#endif
++
+ #include "crypto/md32_common.h"
+ 
+ #if !defined(SHA256_ASM) || defined(INCLUDE_C_SHA256)
+--- /dev/null
++++ b/crypto/sha/sha256_hwcrypto.c
+@@ -0,0 +1,49 @@
++/* SPDX-License-Identifier: Apache-2.0 */
++/* SHA-256 compression only. OpenSSL owns buffering, padding and length. */
++#include <stdint.h>
++#include <openssl/crypto.h>
++#include <openssl/sha.h>
++#include "crypto/hwcrypto_transport.h"
++
++/* Requests of at most 64 KiB, the driver's buffers (one request of 64 KiB
++ * takes less than half the time of sixteen of 4 KiB). */
++#define DMA_BLOCKS (65536 / SHA256_CBLOCK)
++#define START_BLOCKS HWCRYPTO_SHA256_START_BLOCKS
++#define CONTINUE_BLOCKS HWCRYPTO_SHA_CONTINUE_BLOCKS
++
++size_t ossl_sha256_hwcrypto(SHA256_CTX *ctx, const unsigned char *in, size_t blocks)
++{
++    struct hwcrypto_request r = {
++        .version = HWCRYPTO_ABI, .algorithm = HWCRYPTO_ALG_SHA256
++    };
++    size_t completed = 0;
++    int fd;
++
++    if (blocks < START_BLOCKS)
++        return 0;
++    fd = ossl_hwcrypto_begin(HWCRYPTO_ALG_SHA256);
++    if (fd < 0)
++        return 0;
++    for (unsigned int i = 0; i < 8; ++i)
++        for (unsigned int j = 0; j < 4; ++j)
++            r.state[4*i+j] = (unsigned char)(ctx->h[i] >> (24-8*j));
++    while (blocks - completed >= (completed ? CONTINUE_BLOCKS : START_BLOCKS)) {
++        size_t n = blocks - completed < DMA_BLOCKS ? blocks - completed : DMA_BLOCKS;
++        r.length = (uint32_t)(n * SHA256_CBLOCK);
++        r.input = (uintptr_t)(in + completed * SHA256_CBLOCK);
++        if (!ossl_hwcrypto_run(fd, &r))
++            break;
++        completed += n;
++    }
++    ossl_hwcrypto_end(fd);
++    /* Commit only completed chunks. The caller hashes the rest in software,
++     * starting from this exact chaining state, including after a late fault.
++     */
++    if (completed != 0)
++        for (unsigned int i = 0; i < 8; ++i)
++            ctx->h[i] = (uint32_t)r.state[4*i] << 24
++                | (uint32_t)r.state[4*i+1] << 16
++                | (uint32_t)r.state[4*i+2] << 8 | r.state[4*i+3];
++    OPENSSL_cleanse(&r, sizeof(r));
++    return completed;
++}
+--- a/crypto/sha/sha_local.h
++++ b/crypto/sha/sha_local.h
+@@ -7,6 +7,7 @@
+  * https://www.openssl.org/source/license.html
+  */
+ 
++#include "crypto/hwcrypto_limits.h"
+ #include <stdlib.h>
+ #include <string.h>
+ 
+@@ -38,7 +39,13 @@
+ #define HASH_TRANSFORM SHA1_Transform
+ #define HASH_FINAL SHA1_Final
+ #define HASH_INIT SHA1_Init
+-#define HASH_BLOCK_DATA_ORDER sha1_block_data_order
++#ifdef OSSL_HWCRYPTO
++/* Whole blocks go to the crypto engine first (sha1_hwcrypto.c). */
++# define SHA1_HWCRYPTO
++# define HASH_BLOCK_DATA_ORDER sha1_block_data_order_hwcrypto
++#else
++# define HASH_BLOCK_DATA_ORDER sha1_block_data_order
++#endif
+ #define Xupdate(a, ix, ia, ib, ic, id) ((a) = (ia ^ ib ^ ic ^ id), \
+     ix = (a) = ROTATE((a), 1))
+ 
+@@ -48,8 +55,26 @@
+ void sha1_block_data_order(SHA_CTX *c, const void *p, size_t num);
+ #endif
+ 
++#ifdef SHA1_HWCRYPTO
++size_t ossl_sha1_hwcrypto(SHA_CTX *ctx, const unsigned char *in, size_t blocks);
++static void sha1_block_data_order_hwcrypto(SHA_CTX *c, const void *p, size_t num)
++{
++    size_t done = num >= HWCRYPTO_SHA1_START_BLOCKS ? ossl_sha1_hwcrypto(c, p, num) : 0;
++
++    if (done != num)
++        sha1_block_data_order(c, (const unsigned char *)p + done * SHA_CBLOCK,
++            num - done);
++}
++#endif
++
+ #include "crypto/md32_common.h"
+ 
++#ifdef SHA1_HWCRYPTO
++/* The C code below is sha1_block_data_order itself. */
++# undef HASH_BLOCK_DATA_ORDER
++# define HASH_BLOCK_DATA_ORDER sha1_block_data_order
++#endif
++
+ #define INIT_DATA_h0 0x67452301UL
+ #define INIT_DATA_h1 0xefcdab89UL
+ #define INIT_DATA_h2 0x98badcfeUL
+--- /dev/null
++++ b/include/crypto/hwcrypto_transport.h
+@@ -0,0 +1,33 @@
++/* SPDX-License-Identifier: Apache-2.0 */
++#ifndef OSSL_NANOKVM_HWCRYPTO_TRANSPORT_H
++#define OSSL_NANOKVM_HWCRYPTO_TRANSPORT_H
++#include <stddef.h>
++#include "crypto/hwcrypto.h"
++#include "crypto/hwcrypto_limits.h"
++/* begin() returns the process descriptor, shared by threads and kept by
++ * end(). No shared request, key, buffer or userspace mutex. */
++int ossl_hwcrypto_begin(unsigned int algorithm);
++int ossl_hwcrypto_run(int fd, struct hwcrypto_request *request);
++void ossl_hwcrypto_end(int fd);
++/* AES only: returns a whole-block prefix; advances IV only on success.
++ * minimum includes session setup; continuation_minimum includes only RUN;
++ * maximum is the longest RUN (at least HWCRYPTO_MAX).
++ * The caller resumes its original software operation over the remainder,
++ * unless the result is OSSL_HWCRYPTO_LOST: the engine was lost in a request
++ * made in place, the output is partly written and the operation has failed.
++ * That takes a RUN above HWCRYPTO_MAX; with maximum HWCRYPTO_MAX it cannot
++ * happen.
++ */
++#define OSSL_HWCRYPTO_LOST ((size_t)-1)
++size_t ossl_hwcrypto_cipher(unsigned int algorithm, unsigned int mode, int enc,
++    const unsigned char *key, size_t keylen, unsigned char *iv,
++    unsigned int counter_bytes, const unsigned char *in, unsigned char *out,
++    size_t len, size_t minimum, size_t continuation_minimum, size_t maximum);
++int ossl_hwcrypto_run_gcm(int fd, struct hwcrypto_gcm_request *request);
++/* AES-GCM whole blocks (HWCRYPTO_GCM): returns the prefix done, with the GHASH
++ * accumulator xi and counter block ctr (GCM byte order) advanced over it, or
++ * OSSL_HWCRYPTO_LOST. */
++size_t ossl_hwcrypto_gcm(int enc, const unsigned char *key, size_t keylen,
++    const unsigned char h[16], unsigned char xi[16], unsigned char ctr[16],
++    const unsigned char *in, unsigned char *out, size_t len);
++#endif
+--- a/providers/implementations/ciphers/cipher_aes.h
++++ b/providers/implementations/ciphers/cipher_aes.h
+@@ -7,6 +7,7 @@
+  * https://www.openssl.org/source/license.html
+  */
+ 
++#include "crypto/hwcrypto_limits.h"
+ #include <openssl/aes.h>
+ #include "prov/ciphercommon.h"
+ #include "crypto/aes_platform.h"
+@@ -21,6 +22,9 @@
+     /* Platform specific data */
+     union {
+         int dummy;
++#ifdef OSSL_HWCRYPTO
++        struct { unsigned char key[32]; } hwcrypto;
++#endif
+ #if defined(OPENSSL_CPUID_OBJ) && defined(__s390__)
+         struct {
+             union {
+--- a/providers/implementations/ciphers/cipher_aes_gcm.h
++++ b/providers/implementations/ciphers/cipher_aes_gcm.h
+@@ -7,6 +7,7 @@
+  * https://www.openssl.org/source/license.html
+  */
+ 
++#include "crypto/hwcrypto_limits.h"
+ #include <openssl/aes.h>
+ #include "prov/ciphercommon.h"
+ #include "prov/ciphercommon_gcm.h"
+@@ -22,6 +23,9 @@
+     /* Platform specific data */
+     union {
+         int dummy;
++#ifdef OSSL_HWCRYPTO
++        struct { unsigned char key[32]; } hwcrypto;
++#endif
+ #if defined(OPENSSL_CPUID_OBJ) && defined(__s390__)
+         struct {
+             union {
+--- a/providers/implementations/ciphers/cipher_aes_gcm_hw.c
++++ b/providers/implementations/ciphers/cipher_aes_gcm_hw.c
+@@ -17,6 +17,10 @@
+ 
+ #include "cipher_aes_gcm.h"
+ 
++#ifdef OSSL_HWCRYPTO
++#include "cipher_aes_gcm_hwcrypto.inc"
++#endif
++
+ static int aes_gcm_initkey(PROV_GCM_CTX *ctx, const unsigned char *key,
+     size_t keylen)
+ {
+@@ -55,12 +59,27 @@
+         GCM_HW_SET_KEY_CTR_FN(ks, AES_set_encrypt_key, AES_encrypt, NULL);
+ #endif /* AES_CTR_ASM */
+     }
++#ifdef OSSL_HWCRYPTO
++    memcpy(actx->plat.hwcrypto.key, key, keylen);
++#ifdef __riscv
++    ctx->ctr = aes_hwcrypto_gcm_ctr;
++#endif
++#endif
+     return 1;
+ }
+ 
+ static int generic_aes_gcm_cipher_update(PROV_GCM_CTX *ctx, const unsigned char *in,
+     size_t len, unsigned char *out)
+ {
++#ifdef OSSL_HWCRYPTO
++    size_t hw = aes_hwcrypto_gcm_bulk(ctx, in, out, len);
++
++    if (hw == OSSL_HWCRYPTO_LOST)
++        return 0;
++    in += hw;
++    out += hw;
++    len -= hw;
++#endif
+     if (ctx->enc) {
+         if (ctx->ctr != NULL) {
+ #if defined(AES_GCM_ASM)
+--- /dev/null
++++ b/providers/implementations/ciphers/cipher_aes_gcm_hwcrypto.inc
+@@ -0,0 +1,82 @@
++/* SPDX-License-Identifier: Apache-2.0 */
++#include <stddef.h>
++#include <stdint.h>
++#include "crypto/hwcrypto_transport.h"
++/* What stays below HWCRYPTO_AES_GCM_MIN: with a bit-sliced AES-CTR (AArch64's
++ * bsaes) the software path is the faster one, the C906 has none. */
++#ifdef __riscv
++static void aes_hwcrypto_gcm_ctr(const unsigned char *in, unsigned char *out,
++    size_t blocks, const void *key, const unsigned char ivec[16])
++{
++    const PROV_AES_GCM_CTX *a = (const PROV_AES_GCM_CTX *)
++        ((const unsigned char *)key - offsetof(PROV_AES_GCM_CTX, ks.ks));
++    unsigned char iv[16];
++    union { unsigned char c[16]; uint64_t u[2]; } stream;
++    uint32_t counter;
++    size_t n = 0;
++    memcpy(iv, ivec, sizeof(iv));
++    if (blocks >= HWCRYPTO_AES_CTR_MIN / 16)
++        n = ossl_hwcrypto_cipher(HWCRYPTO_ALG_AES, HWCRYPTO_MODE_CTR, 1,
++        a->plat.hwcrypto.key, a->base.keylen, iv, 4, in, out, blocks * 16,
++        HWCRYPTO_AES_CTR_MIN, HWCRYPTO_AES_CONTINUE_MIN, HWCRYPTO_MAX);
++    in += n; out += n; blocks -= n / 16;
++    /* Every GCM record comes here. Below the DMA threshold (or after a DMA
++     * failure) XOR whole 64-bit words; the C906 loads misaligned words in
++     * hardware. The big-endian 32-bit counter stays in a register. */
++    memcpy(&counter, iv + 12, sizeof(counter));
++    counter = __builtin_bswap32(counter);
++    while (blocks-- != 0) {
++        uint64_t x[2];
++        uint32_t be;
++        AES_encrypt(iv, stream.c, key);
++        memcpy(x, in, sizeof(x));
++        x[0] ^= stream.u[0];
++        x[1] ^= stream.u[1];
++        memcpy(out, x, sizeof(x));
++        be = __builtin_bswap32(++counter);
++        memcpy(iv + 12, &be, sizeof(be));
++        in += 16; out += 16;
++    }
++    OPENSSL_cleanse(&stream, sizeof(stream));
++    OPENSSL_cleanse(iv, sizeof(iv));
++}
++#endif
++
++/* The whole blocks of an update through HWCRYPTO_GCM, where the driver runs
++ * the engine's AES-CTR and GHASH at the same time. As for
++ * AES_GCM_ASM, CRYPTO_gcm128 first finishes the associated data and any
++ * partial block, and keeps the lengths, the last partial block and the tag.
++ * Returns the prefix of in done; the caller's usual path does the rest.
++ */
++static size_t aes_hwcrypto_gcm_bulk(PROV_GCM_CTX *ctx, const unsigned char *in,
++    unsigned char *out, size_t len)
++{
++    const PROV_AES_GCM_CTX *a = (const PROV_AES_GCM_CTX *)ctx;
++    GCM128_CONTEXT *g = &ctx->gcm;
++    unsigned char h[16];
++    size_t res, bulk;
++    int i;
++
++    if (len < HWCRYPTO_AES_GCM_MIN)
++        return 0;
++    res = (16 - g->mres) % 16;
++    if ((ctx->enc ? CRYPTO_gcm128_encrypt_ctr32 : CRYPTO_gcm128_decrypt_ctr32)(
++            g, in, out, res, ctx->ctr))
++        return 0;
++    bulk = (len - res) & ~(size_t)15;
++    /* Over the message limit: CRYPTO_gcm128 refuses the rest. */
++    if (bulk > (((uint64_t)1 << 36) - 32) - g->len.u[1])
++        return res;
++    /* H is kept in host order. */
++    for (i = 0; i < 8; i++) {
++        h[i] = (unsigned char)(g->H.u[0] >> (56 - 8 * i));
++        h[8 + i] = (unsigned char)(g->H.u[1] >> (56 - 8 * i));
++    }
++    bulk = ossl_hwcrypto_gcm(ctx->enc, a->plat.hwcrypto.key, ctx->keylen, h,
++        g->Xi.c, g->Yi.c, in + res, out + res, bulk);
++    OPENSSL_cleanse(h, sizeof(h));
++    if (bulk == OSSL_HWCRYPTO_LOST)
++        return bulk;
++    g->len.u[1] += bulk;
++    return res + bulk;
++}
+--- a/providers/implementations/ciphers/cipher_aes_hw.c
++++ b/providers/implementations/ciphers/cipher_aes_hw.c
+@@ -122,15 +122,24 @@
+         return 0;
+     }
+ 
++#ifdef OSSL_HWCRYPTO
++    memcpy(adat->plat.hwcrypto.key, key, keylen);
++#endif
+     return 1;
+ }
+ 
++#ifdef OSSL_HWCRYPTO
++#include "cipher_aes_hwcrypto.inc"
++#else
++#define AES_GENERIC_CIPHER(mode) ossl_cipher_hw_generic_##mode
++#endif
++
+ IMPLEMENT_CIPHER_HW_COPYCTX(cipher_hw_aes_copyctx, PROV_AES_CTX)
+ 
+ #define PROV_CIPHER_HW_aes_mode(mode)                   \
+     static const PROV_CIPHER_HW aes_##mode = {          \
+         cipher_hw_aes_initkey,                          \
+-        ossl_cipher_hw_generic_##mode,                  \
++        AES_GENERIC_CIPHER(mode),                  \
+         cipher_hw_aes_copyctx                           \
+     };                                                  \
+     PROV_CIPHER_HW_declare(mode)                        \
+--- /dev/null
++++ b/providers/implementations/ciphers/cipher_aes_hwcrypto.inc
+@@ -0,0 +1,49 @@
++/* SPDX-License-Identifier: Apache-2.0 */
++#include "crypto/hwcrypto_transport.h"
++static size_t aes_hwcrypto_prefix(PROV_CIPHER_CTX *ctx, unsigned int mode,
++    unsigned char *out, const unsigned char *in, size_t len)
++{
++    PROV_AES_CTX *a = (PROV_AES_CTX *)ctx;
++    size_t minimum = mode == HWCRYPTO_MODE_CTR
++        ? HWCRYPTO_AES_CTR_MIN : HWCRYPTO_AES_BLOCK_MIN;
++    if (len < minimum)
++        return 0;
++    return ossl_hwcrypto_cipher(HWCRYPTO_ALG_AES, mode, ctx->enc,
++        a->plat.hwcrypto.key, ctx->keylen, ctx->iv, 16, in, out, len,
++        minimum, HWCRYPTO_AES_CONTINUE_MIN, HWCRYPTO_AES_RUN_MAX);
++}
++static int cipher_hwcrypto_aes_cbc(PROV_CIPHER_CTX *ctx, unsigned char *out,
++    const unsigned char *in, size_t len)
++{
++    size_t n = aes_hwcrypto_prefix(ctx, HWCRYPTO_MODE_CBC, out, in, len);
++    if (n == OSSL_HWCRYPTO_LOST) return 0;
++    return n == len || ossl_cipher_hw_generic_cbc(ctx, out + n, in + n, len - n);
++}
++static int cipher_hwcrypto_aes_ecb(PROV_CIPHER_CTX *ctx, unsigned char *out,
++    const unsigned char *in, size_t len)
++{
++    size_t n = aes_hwcrypto_prefix(ctx, HWCRYPTO_MODE_ECB, out, in, len);
++    if (n == OSSL_HWCRYPTO_LOST) return 0;
++    return n == len || ossl_cipher_hw_generic_ecb(ctx, out + n, in + n, len - n);
++}
++static int cipher_hwcrypto_aes_ctr(PROV_CIPHER_CTX *ctx, unsigned char *out,
++    const unsigned char *in, size_t len)
++{
++    size_t n;
++    if (len == 0) return 1;
++    if (ctx->num >= 16) return ossl_cipher_hw_generic_ctr(ctx, out, in, len);
++    if (ctx->num != 0) {
++        n = 16 - ctx->num;
++        if (n > len) n = len;
++        if (!ossl_cipher_hw_generic_ctr(ctx, out, in, n)) return 0;
++        out += n; in += n; len -= n;
++    }
++    n = aes_hwcrypto_prefix(ctx, HWCRYPTO_MODE_CTR, out, in, len);
++    if (n == OSSL_HWCRYPTO_LOST) return 0;
++    return n == len || ossl_cipher_hw_generic_ctr(ctx, out + n, in + n, len - n);
++}
++#define cipher_hwcrypto_aes_ofb128 ossl_cipher_hw_generic_ofb128
++#define cipher_hwcrypto_aes_cfb128 ossl_cipher_hw_generic_cfb128
++#define cipher_hwcrypto_aes_cfb1 ossl_cipher_hw_generic_cfb1
++#define cipher_hwcrypto_aes_cfb8 ossl_cipher_hw_generic_cfb8
++#define AES_GENERIC_CIPHER(mode) cipher_hwcrypto_aes_##mode

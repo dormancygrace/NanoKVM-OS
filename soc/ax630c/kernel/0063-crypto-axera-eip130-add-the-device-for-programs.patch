@@ -128,7 +128,7 @@ index 0000000..8aaf96f
 +#define GCM_WHOLE	(3U << 13)	/* hash key and E(J0) from the engine */
 +#define GCM_TAG_16	(16U << 24)
 +
-+static unsigned int spin_ns = 15000;
++static unsigned int spin_ns = 30000;
 +module_param(spin_ns, uint, 0644);
 +MODULE_PARM_DESC(spin_ns, "wait in a loop for requests expected to take less");
 +

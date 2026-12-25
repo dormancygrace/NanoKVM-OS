@@ -1,0 +1,85 @@
+Subject: Take a burst of new HTTP/2 streams, and refuse only those over the limit
+
+A browser may open streams before it has read our SETTINGS; Chrome assumes a
+limit of 100. The 25th of a burst ended the connection with PROTOCOL_ERROR, and
+every request on it was lost. The limit is 100 now, as RFC 9113 6.5.2
+recommends at least. A stream over it gets REFUSED_STREAM, which tells the peer
+to send the request again (5.1.2, 8.7); the others go on. The queue of
+protocol frames had room for 50, fewer than the window updates of such a burst.
+
+diff --git a/lib/sansio/h2/http2.c b/lib/sansio/h2/http2.c
+--- a/lib/sansio/h2/http2.c
++++ b/lib/sansio/h2/http2.c
+@@ -666,8 +666,10 @@
+ 		return;
+ 	}
+ 
++	/* a burst of new streams queues a window and perhaps a reset for each */
+ 	if (pps->type != LWS_H2_PPS_GOAWAY &&
+-	    lws_dll2_count(&h2n->pps_owner) >= 50) {
++	    lws_dll2_count(&h2n->pps_owner) >=
++		50 + 2 * h2n->our_set.s[H2SET_MAX_CONCURRENT_STREAMS]) {
+ 		lwsl_warn("%s: too many pending protocol sends (%u), dropping conn\n",
+ 			  __func__, (unsigned int)lws_dll2_count(&h2n->pps_owner));
+ 		lws_free(pps);
+@@ -1566,6 +1568,8 @@
+  * connection window needs anything for DATA it sends meanwhile, and the
+  * straggling DATA handling does that.
+  *
++ * A stream over our limit has no h2n->swsi yet: it is refused the same way.
++ *
+  * Nonzero only if the connection is failing anyway.
+  */
+ static int
+@@ -1575,7 +1579,8 @@
+ 	struct lws_h2_protocol_send *pps;
+ 	struct lws *swsi = h2n->swsi;
+ 
+-	lwsl_wsi_notice(swsi, "no ah for new stream, refusing it");
++	if (swsi)
++		lwsl_wsi_notice(swsi, "no ah for new stream, refusing it");
+ 
+ 	pps = lws_h2_new_pps(LWS_H2_PPS_RST_STREAM);
+ 	if (!pps)
+@@ -1588,7 +1593,14 @@
+ 	 * Not lws_h2_rst_stream(): that ignores the rest of the frame, but
+ 	 * the block in it must still be decoded
+ 	 */
+-	lws_close_free_wsi(swsi, LWS_CLOSE_STATUS_NOSTATUS, "h2 no ah");
++	if (swsi)
++		lws_close_free_wsi(swsi, LWS_CLOSE_STATUS_NOSTATUS, "h2 no ah");
++	else {
++		h2n->highest_sid_opened = h2n->sid;
++		if (h2n->sid >= h2n->highest_sid)
++			h2n->highest_sid = h2n->sid + 2;
++		lws_h2_sid_closed(h2n, h2n->sid);
++	}
+ 	h2n->swsi = NULL;
+ 
+ 	if (lws_h2_hpack_sink_start(nwsi)) {
+@@ -2118,9 +2130,11 @@
+ 			/* no more children allowed by parent */
+ 			if (lws_wsi_mux_child_count(wsi) + 1 >
+ 			    wsi->h2.h2n->our_set.s[H2SET_MAX_CONCURRENT_STREAMS]) {
+-				return lws_h2_goaway(wsi, H2_ERR_PROTOCOL_ERROR,
+-				"Another stream not allowed");
++				if (h2n->sid <= h2n->highest_sid_opened)
++					return lws_h2_goaway(wsi, H2_ERR_PROTOCOL_ERROR,
++							     "Bad sid");
+ 
++				return lws_h2_refuse_stream(wsi);
+ 			}
+ 
+ 			/*
+diff --git a/lib/sansio/h2/ops-h2.c b/lib/sansio/h2/ops-h2.c
+--- a/lib/sansio/h2/ops-h2.c
++++ b/lib/sansio/h2/ops-h2.c
+@@ -72,7 +72,7 @@
+ 	 * Can't pass h2spec with less than 4096 here...
+ 	 */
+ 	/* H2SET_ENABLE_PUSH */				   0,
+-	/* H2SET_MAX_CONCURRENT_STREAMS */		  24,
++	/* H2SET_MAX_CONCURRENT_STREAMS */		 100,
+ 	/* H2SET_INITIAL_WINDOW_SIZE */		           0,
+ 	/*< This is managed by explicit WINDOW_UPDATE.  Because otherwise no
+ 	 * way to precisely control it when we do want to.

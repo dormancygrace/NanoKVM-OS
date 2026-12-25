@@ -25,6 +25,9 @@ arm-optimized-routines  https://github.com/ARM-software/optimized-routines.git  
 # X25519 for OpenSSL (openssl-x25519-neon.patch), under Apache-2.0. The repository has no releases.
 s2n-bignum  https://github.com/awslabs/s2n-bignum.git  59d970d6b7a74f285de47c4258327b0d6ce1d380 LICENSE=7a5168f979da29652127a9442074eb54958757c6 include/_internal_s2n_bignum_arm.h=49a1d966d33dca48b40f0f277293e3e6d3e6eabd arm/curve25519/curve25519_x25519_byte.S=fd13d1e77f26c4a77afff2f285559457ec3d281e arm/curve25519/curve25519_x25519base_byte.S=c535fe191676e9ddae4dbea33259ec53a5ed09e8
 
+# ML-KEM arithmetic for OpenSSL (openssl-ml-kem-neon.patch), v2.1.0, under Apache-2.0.
+mlkem-native  https://github.com/pq-code-package/mlkem-native.git  4d69d6b0358e678e3a694ea1bb8404a41770f68e LICENSE=79c71b1fdcc53cc17b1df99a0f4d4d48121ac174 mlkem/mlkem_native_asm.S=ec588327885ba961b0ebfffd2d0a33f729c3af8a mlkem/src=a01c41e16ca1c002921d4d2f40d98920cf2427c0
+
 # GPL-2.0-only kernel driver and Apache-2.0 C runtime.
 axera-npu  https://github.com/cocoa-xu/axera_npu/archive/refs/tags/v0.2.0.tar.gz  c9a84ee758240b7ad7b778536f0dcbf2faec93c38b8c037de07ad9979efa2681
 

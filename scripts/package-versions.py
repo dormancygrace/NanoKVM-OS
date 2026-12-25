@@ -6,7 +6,7 @@ the same: its payload tree and its recipe directory. Most changed packages get t
 release's APK version. nanokvm-release always changes, since it carries the
 release version. nanokvm-kernel and nanokvm-kmod change together,
 with the upstream Linux version. OpenSSL, exfatprogs and musl also follow their upstream versions.
-On the Pro (--chip ax630c) every package follows the release, except one whose
+For another chip than the SG2002 (--chip) every package follows the release, except one whose
 payload comes with a version of its own (PAYLOAD.version): it keeps the
 published file until that version changes.
 
@@ -24,42 +24,12 @@ import stat
 import sys
 from pathlib import Path
 
-# Package name: its payload directory (None: no payload, a metapackage).
-PACKAGES = {
-    'nanokvm-keys': 'keys',
-    'nanokvm-base': 'base',
-    'nanokvm-kernel': 'kernel',
-    'nanokvm-kmod': 'kmod',
-    'nanokvm-firmware': 'firmware',
-    'nanokvm-bootloader': 'bootloader',
-    'nanokvm': 'app',
-    'nanokvm-web': 'web',
-    'nanokvm-zlib': 'zlib',
-    'nanokvm-musl': 'musl',
-    'nanokvm-openssl3': 'openssl',
-    'nanokvm-exfatprogs1': 'exfatprogs',
-    'nanokvm-tpu': 'tpu',
-    'nanokvm-release': 'release',
-}
-# The packages of the other chips.
-CHIPS = {
-    'sg2002': PACKAGES,
-    'ax630c': {
-        'nanokvm-keys': 'keys',
-        'nanokvm-base': 'base',
-        'nanokvm-kernel': 'kernel',
-        'nanokvm-firmware': 'firmware',
-        'nanokvm': 'app',
-        'nanokvm-web': 'web',
-        'nanokvm-zlib': 'zlib',
-        'nanokvm-musl': 'musl',
-        'nanokvm-openssl3': 'openssl',
-        'nanokvm-npu': 'npu',
-        'nanokvm-rustdesk': 'rustdesk',
-        'nanokvm-host-sensors': 'host-sensors',
-        'nanokvm-release': 'release',
-    },
-}
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import chips  # noqa: E402
+
+# The packages of each chip, with the payload directory of each.
+CHIPS = {name: chip.all_packages for name, chip in chips.chips().items()}
+PACKAGES = CHIPS[chips.FIRST]
 KERNEL = ('nanokvm-kernel', 'nanokvm-kmod')
 ALWAYS = {'nanokvm-release'}
 ROOT = Path(__file__).resolve().parents[1]
@@ -275,7 +245,7 @@ def write_reused(args):
 
 
 def alpine_branch(chip='sg2002'):
-    name = 'alpine ' if chip == 'sg2002' else 'alpine-aarch64 '
+    name = chips.chips()[chip].facts.minirootfs + ' '
     source = next(line.split()[1] for line in SOURCE_LOCK.read_text().splitlines()
                   if line.startswith(name))
     return re.search(r'/alpine/v([0-9]+[.][0-9]+)/releases/', source)[1]
@@ -294,7 +264,7 @@ def write_manifest(args):
     manifest = {'release': versions['release'], 'alpine_branch': alpine_branch(chip),
                 'component_revision_scheme': 'recipe', 'packages': packages}
     if chip != 'sg2002':
-        manifest.update(chip=chip, arch=chip)
+        manifest.update(chip=chip, arch=chips.chips()[chip].feed)
     (repo / 'packages.json').write_text(json.dumps(manifest, indent=2) + '\n')
 
 

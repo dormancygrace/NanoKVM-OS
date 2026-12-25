@@ -1,0 +1,23 @@
+Subject: [PATCH] Packet: send Salsa20/12 with Poly1305 from an ARM CPU without AES instructions
+
+ZeroTier sends AES-GMAC-SIV to every peer of protocol 12 or later. In C it takes
+4.6 times as long as the older cipher on a Cortex-A53 without AES
+instructions. The receiver goes by the cipher in the packet's header, so the
+sender is free to choose; what others send stays theirs to choose.
+
+--- a/node/Packet.cpp
++++ b/node/Packet.cpp
+@@ -1086,6 +1086,13 @@
+ 
+ 	this->setExtendedArmor(extendedArmor);
+ 
++#ifdef ZT_ARCH_ARM_HAS_NEON
++	// Without AES instructions Salsa20/12 with Poly1305 is 4.6 times as fast (Cortex-A53, 1400 bytes: 117 against
++	// 25 MB/s). Every peer decrypts both.
++	if (! AES::accelerated())
++		aesKeys = nullptr;
++#endif
++
+ 	if ((aesKeys) && (encryptPayload)) {
+ 		setCipher(ZT_PROTO_CIPHER_SUITE__AES_GMAC_SIV);
+ 

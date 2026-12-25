@@ -288,7 +288,11 @@ So AES pays from 512 bytes, SHA-256 from 1 KiB and SHA-1 from 4 KiB. One WebRTC 
 
 With H.264 encoding of 2560 × 1440 at 60 fps beside it a request takes 3 to 7 % longer, and the video loses no picture.
 
-**Failures.** The output is written only after the engine has finished, so a failed request leaves the caller's data unchanged. An engine that stops answering is taken out of use, reset and given its firmware again, about 26 ms; until then callers work on the CPU. The firmware for that, `/lib/firmware/axera/ax630c-eip130.bin`, is in the image; at boot the engine already has it from the boot chain. The file `/etc/nkos/disable_hardware_aes` takes the device away from the programs, as on the SG2002.
+**Failures.** Results are written only after the engine has finished, so a request that fails with `EIO` leaves the caller's data unchanged. `EFAULT` can come after part of the results, and `HWCRYPTO_GCM` and `HWCRYPTO_CTR_SHA1` succeed with a shorter `length` or `count` when a later part fails (`platform/hwcrypto.h`).
+
+An engine that stops answering is taken out of use; the driver then resets it and loads its firmware again from `/lib/firmware/axera/ax630c-eip130.bin`, which is in the image (at boot the engine already has it from the boot chain). In the failures provoked on a Desk-B this took about 26 ms. If the file is missing, the reload fails or it is the ninth failure since the boot, the engine stays out of use until the next boot: the kernel log says `engine out of use until the next boot`, and `poisoned` in `HWCRYPTO_INFO` stays 1.
+
+A program that met the failure does not come back to the engine by itself: OpenSSL, the WebRTC packets and the DTLS records of the server stay on the CPU until the program restarts, also when the kernel log says `engine reset, its firmware loaded again`. The file `/etc/nkos/disable_hardware_aes` takes the device away from the programs, as on the SG2002.
 
 ## Small core
 

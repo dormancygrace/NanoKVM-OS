@@ -15,13 +15,13 @@ must outlive a request without an answer.
 
 Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
 ---
- arch/arm64/boot/dts/axera/ax630c.dtsi    |   6 +
- drivers/crypto/axera/Kconfig             |   4 +-
- drivers/crypto/axera/Makefile            |   2 +-
- drivers/crypto/axera/axera-eip130-user.c | 1030 +++++++++++++++++++++++++++++++
- drivers/crypto/axera/axera-eip130.c      | 277 ++++++---
- drivers/crypto/axera/axera-eip130.h      |  72 +++
- 6 files changed, 1246 insertions(+), 95 deletions(-)
+ arch/arm64/boot/dts/axera/ax630c.dtsi    |    6 +
+ drivers/crypto/axera/Kconfig             |    4 +-
+ drivers/crypto/axera/Makefile            |    2 +-
+ drivers/crypto/axera/axera-eip130-user.c | 1073 ++++++++++++++++++++++++++++++
+ drivers/crypto/axera/axera-eip130.c      |  304 ++++++---
+ drivers/crypto/axera/axera-eip130.h      |   73 ++
+ 6 files changed, 1361 insertions(+), 101 deletions(-)
 
 diff --git a/arch/arm64/boot/dts/axera/ax630c.dtsi b/arch/arm64/boot/dts/axera/ax630c.dtsi
 index 17f0e99..91af4c1 100644
@@ -66,10 +66,10 @@ index c434797..3c89dae 100644
 +obj-$(CONFIG_CRYPTO_DEV_AXERA_EIP130) += axera-eip130.o axera-eip130-user.o
 diff --git a/drivers/crypto/axera/axera-eip130-user.c b/drivers/crypto/axera/axera-eip130-user.c
 new file mode 100644
-index 0000000..20f60f0
+index 0000000..165f0ac
 --- /dev/null
 +++ b/drivers/crypto/axera/axera-eip130-user.c
-@@ -0,0 +1,1030 @@
+@@ -0,0 +1,1073 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
 + * /dev/nanokvm-hwcrypto on the AX630C: the interface of hwcrypto.h, the same
@@ -81,8 +81,15 @@ index 0000000..20f60f0
 + * is done. A list the engine finishes sooner than a sleep and a wake-up cost
 + * is waited for in a loop instead (spin_ns).
 + *
-+ * The engine only ever works on this driver's buffers, one for its input and
-+ * one for its output. Results go to the caller after the whole list is done.
++ * The engine only ever works on this driver's buffers, one for its input, one
++ * for its output and one for a text that nobody needs. Results go to the
++ * caller after the whole list is done.
++ *
++ * Ownership: between requests the CPU owns the input and the output. A request
++ * hands the ranges it uses to the device before the token that uses them and
++ * takes them back in ax_to_cpu() once the engine has answered, also when it
++ * rejected a token. When the answer never came, they stay with the device
++ * until its reset. The third buffer is always the device's.
 + */
 +#include <crypto/aes.h>
 +#include <crypto/utils.h>
@@ -149,8 +156,9 @@ index 0000000..20f60f0
 +	u16 sequence;
 +	bool ordered;		/* each token needs the one before it */
 +	int error;
-+	u8 *in, *out;
-+	dma_addr_t in_dma, out_dma;
++	u8 *in, *out;		/* DMA_TO_DEVICE, DMA_BIDIRECTIONAL */
++	u8 *discard;		/* DMA_FROM_DEVICE, never read */
++	dma_addr_t in_dma, out_dma, discard_dma;
 +	struct ax_gcm_key keys[2];
 +	unsigned int recent;
 +	u64 stat_submitted[HWCRYPTO_ALG_COUNT], stat_completed[HWCRYPTO_ALG_COUNT];
@@ -402,7 +410,7 @@ index 0000000..20f60f0
 +	if (in)
 +		dma_sync_single_for_device(u->ce->dev, u->in_dma, in, DMA_TO_DEVICE);
 +	if (out)
-+		dma_sync_single_for_device(u->ce->dev, u->out_dma, out, DMA_FROM_DEVICE);
++		dma_sync_single_for_device(u->ce->dev, u->out_dma, out, DMA_BIDIRECTIONAL);
 +}
 +
 +static void ax_aad_to_device(struct ax_user *u, unsigned int blocks)
@@ -411,9 +419,14 @@ index 0000000..20f60f0
 +				   DMA_TO_DEVICE);
 +}
 +
++/* The engine is done with the tokens: take back the input and out bytes of the output. */
 +static void ax_to_cpu(struct ax_user *u, u32 out)
 +{
-+	dma_sync_single_for_cpu(u->ce->dev, u->out_dma, out, DMA_FROM_DEVICE);
++	if (READ_ONCE(u->ce->poisoned))
++		return;		/* ax_user_reset() does it */
++	dma_sync_single_for_cpu(u->ce->dev, u->in_dma, BUFFER_SIZE, DMA_TO_DEVICE);
++	if (out)
++		dma_sync_single_for_cpu(u->ce->dev, u->out_dma, out, DMA_BIDIRECTIONAL);
 +}
 +
 +/*
@@ -522,13 +535,13 @@ index 0000000..20f60f0
 +	u->stat_submitted[r.algorithm]++;
 +	ax_to_device(u, size, hash ? 0 : size);
 +	err = ax_run(u, count, hash ? ax_hash_ns(size) : ax_aes_ns(r.key_length, size));
++	ax_to_cpu(u, hash ? 0 : size);
 +	if (err)
 +		goto clean;
 +	u->stat_completed[r.algorithm]++;
 +	if (hash) {
 +		ax_hash_result(&u->tokens[0], r.state);
 +	} else {
-+		ax_to_cpu(u, size);
 +		r.output_length = r.length;
 +		if (copy_to_user(u64_to_user_ptr(r.output), u->out, r.length))
 +			err = -EFAULT;
@@ -651,7 +664,8 @@ index 0000000..20f60f0
 + * two multiplications and one AES block, not a hash over the text.
 + *
 + * To decrypt, the engine runs CTR over the piece and then encrypts the text
-+ * again for the tag: twice the engine's time, no more of the CPU's.
++ * again for the tag, from the output to the discarded buffer: twice the
++ * engine's time, no more of the CPU's.
 + */
 +static int ax_gcm_piece(struct ax_user *u, const struct ax_gcm_key *k, bool encrypt,
 +			u8 *xi, u8 *ctr, u32 length)
@@ -670,18 +684,19 @@ index 0000000..20f60f0
 +	t = ax_gcm_token(u, count - 1, k->key, k->key_length, j0, 0, length, 0, 16);
 +	if (!encrypt) {
 +		ax_aes_token(u, 0, AES_CTR | AES_ENCRYPT, k->key, k->key_length, ctr, 0, length);
-+		/* From the text to where the same ciphertext is already. */
-+		swap(t->words[3], t->words[6]);
-+		swap(t->words[4], t->words[7]);
++		t->words[3] = t->words[6];
++		t->words[4] = t->words[7];
++		t->words[6] = lower_32_bits(u->discard_dma);
++		t->words[7] = upper_32_bits(u->discard_dma);
 +	}
 +	ax_aad_to_device(u, 1);
 +	ax_to_device(u, length, length);
 +	u->ordered = true;
 +	err = ax_run(u, count, count * ax_aes_ns(k->key_length, length));
 +	u->ordered = false;
++	ax_to_cpu(u, length);
 +	if (err)
 +		return err;
-+	ax_to_cpu(u, length);
 +	ax_gcm_tag(t, tag);
 +	aes_encrypt(&k->aes, ej0, j0);
 +	crypto_xor(tag, ej0, 16);
@@ -806,10 +821,10 @@ index 0000000..20f60f0
 +	ax_aad_to_device(u, q.count);
 +	ax_to_device(u, offset, offset);
 +	err = ax_run(u, q.count, ns);
++	ax_to_cpu(u, offset);
 +	if (err)
 +		goto clean;
 +	u->stat_completed[HWCRYPTO_ALG_AES]++;
-+	ax_to_cpu(u, offset);
 +	for (i = 0, offset = 0; i < q.count; i++) {
 +		const struct hwcrypto_gcm_batch_record *r = &u->records[i];
 +		u8 tag[16];
@@ -899,13 +914,13 @@ index 0000000..20f60f0
 +		at += p->length;
 +	}
 +	err = ax_finish(u, ax_aes_ns(16, stream));
++	ax_to_cpu(u, stream);
 +	if (!err && *end == first)
 +		err = -EFAULT;
 +	if (!err)
 +		err = ax_begin(u);
 +	if (err)
 +		return err;
-+	ax_to_cpu(u, stream);
 +
 +	for (i = first, at = text, stream = 0; i < *end; i++) {
 +		const struct hwcrypto_ctr_sha1_packet *p = &u->packets[i];
@@ -920,6 +935,7 @@ index 0000000..20f60f0
 +		at += p->length;
 +	}
 +	err = ax_finish(u, ns);
++	ax_to_cpu(u, 0);
 +	if (err)
 +		return err;
 +
@@ -1043,13 +1059,31 @@ index 0000000..20f60f0
 +		free_pages_exact(p, BUFFER_SIZE);
 +		return NULL;
 +	}
-+	dma_sync_single_for_cpu(ce->dev, *dma, BUFFER_SIZE, dir);
 +	return p;
++}
++
++static void ax_free_buffer(struct ax_dev *ce, u8 *p, enum dma_data_direction dir,
++			   dma_addr_t dma)
++{
++	if (!p)
++		return;
++	dma_unmap_single(ce->dev, dma, BUFFER_SIZE, dir);
++	free_pages_exact(p, BUFFER_SIZE);
++}
++
++static void ax_take_buffers(struct ax_user *u)
++{
++	dma_sync_single_for_cpu(u->ce->dev, u->in_dma, BUFFER_SIZE, DMA_TO_DEVICE);
++	dma_sync_single_for_cpu(u->ce->dev, u->out_dma, BUFFER_SIZE, DMA_BIDIRECTIONAL);
 +}
 +
 +/*
 + * The buffers and the device live as long as the system: the driver is
 + * built in and can not be unbound (suppress_bind_attrs).
++ *
++ * A recovery may be waiting already, after a TRNG that gave no answer.
++ * ax_user_lock() and ax_user_unlock() of one recovery have to see the same
++ * ce->user, so it changes only under ce->lock, also when it is withdrawn.
 + */
 +int ax_user_init(struct ax_dev *ce)
 +{
@@ -1062,33 +1096,35 @@ index 0000000..20f60f0
 +	u->ce = ce;
 +	mutex_init(&u->lock);
 +	init_completion(&u->done);
-+	err = -ENOMEM;
 +	u->in = ax_buffer(ce, DMA_TO_DEVICE, &u->in_dma);
-+	if (!u->in)
++	u->out = ax_buffer(ce, DMA_BIDIRECTIONAL, &u->out_dma);
++	u->discard = ax_buffer(ce, DMA_FROM_DEVICE, &u->discard_dma);
++	if (!u->in || !u->out || !u->discard) {
++		err = -ENOMEM;
 +		goto free;
-+	u->out = ax_buffer(ce, DMA_FROM_DEVICE, &u->out_dma);
-+	if (!u->out)
-+		goto free_in;
-+	ce->user = u;
++	}
++	ax_take_buffers(u);
 +	u->misc = (struct miscdevice) {
 +		.minor = MISC_DYNAMIC_MINOR, .name = "nanokvm-hwcrypto",
 +		.fops = &ax_fops, .mode = 0600, .parent = ce->dev,
 +	};
++	mutex_lock(&ce->lock);
++	ce->user = u;
 +	err = misc_register(&u->misc);
++	if (err)
++		ce->user = NULL;
++	mutex_unlock(&ce->lock);
 +	if (!err)
 +		return 0;
-+	ce->user = NULL;
-+	dma_unmap_single(ce->dev, u->out_dma, BUFFER_SIZE, DMA_FROM_DEVICE);
-+	free_pages_exact(u->out, BUFFER_SIZE);
-+free_in:
-+	dma_unmap_single(ce->dev, u->in_dma, BUFFER_SIZE, DMA_TO_DEVICE);
-+	free_pages_exact(u->in, BUFFER_SIZE);
 +free:
++	ax_free_buffer(ce, u->discard, DMA_FROM_DEVICE, u->discard_dma);
++	ax_free_buffer(ce, u->out, DMA_BIDIRECTIONAL, u->out_dma);
++	ax_free_buffer(ce, u->in, DMA_TO_DEVICE, u->in_dma);
 +	kfree(u);
 +	return err;
 +}
 +
-+/* Around a reset of the engine and at shutdown: no request runs. */
++/* Around a reset of the engine and at shutdown: no request runs. With ce->lock held. */
 +void ax_user_lock(struct ax_dev *ce)
 +{
 +	if (ce->user)
@@ -1100,8 +1136,15 @@ index 0000000..20f60f0
 +	if (ce->user)
 +		mutex_unlock(&ce->user->lock);
 +}
++
++/* The engine has been reset and uses no memory any more. Between lock and unlock. */
++void ax_user_reset(struct ax_dev *ce)
++{
++	if (ce->user)
++		ax_take_buffers(ce->user);
++}
 diff --git a/drivers/crypto/axera/axera-eip130.c b/drivers/crypto/axera/axera-eip130.c
-index 41cbb50..80b2e11 100644
+index 41cbb50..fa2f666 100644
 --- a/drivers/crypto/axera/axera-eip130.c
 +++ b/drivers/crypto/axera/axera-eip130.c
 @@ -7,12 +7,17 @@
@@ -1363,7 +1406,7 @@ index 41cbb50..80b2e11 100644
  	return 0;
  }
  
-@@ -475,7 +493,87 @@ static void ax_unlink(struct ax_dev *ce)
+@@ -475,7 +493,99 @@ static void ax_unlink(struct ax_dev *ce)
  	readl(ce->regs + AIC_ENABLE);
  	synchronize_irq(ce->irq);
  	if (!ce->poisoned)
@@ -1415,6 +1458,15 @@ index 41cbb50..80b2e11 100644
 +	return err ? err : ax_link(ce);
 +}
 +
++/* The CPU owns the buffers: after the mapping, and after a reset ended the engine's DMA. */
++static void ax_take_buffers(struct ax_dev *ce)
++{
++	dma_sync_single_for_cpu(ce->dev, ce->input_dma, BUFFER_SIZE,
++				DMA_TO_DEVICE);
++	dma_sync_single_for_cpu(ce->dev, ce->output_dma, BUFFER_SIZE,
++				DMA_BIDIRECTIONAL);
++}
++
 +static void ax_recover(struct work_struct *work)
 +{
 +	struct ax_dev *ce = container_of(work, struct ax_dev, recovery);
@@ -1424,7 +1476,8 @@ index 41cbb50..80b2e11 100644
 +	/* Whoever met the failure has returned to its caller first. */
 +	mutex_lock(&ce->lock);
 +	ax_user_lock(ce);
-+	if (ce->stopped)
++	/* Both users of the engine may have asked: one reset is enough. */
++	if (ce->stopped || !ce->poisoned)
 +		goto unlock;
 +	synchronize_irq(ce->irq);
 +	if (ce->recoveries >= MAX_RECOVERIES) {
@@ -1443,6 +1496,8 @@ index 41cbb50..80b2e11 100644
 +		dev_err(ce->dev, "engine out of use until the next boot (%d)\n", err);
 +	} else {
 +		ce->rng_configured = false;
++		ax_take_buffers(ce);
++		ax_user_reset(ce);
 +		WRITE_ONCE(ce->poisoned, false);
 +		dev_warn(ce->dev, "engine reset, its firmware loaded again\n");
 +	}
@@ -1452,7 +1507,20 @@ index 41cbb50..80b2e11 100644
  }
  
  /*
-@@ -566,6 +664,16 @@ static int ax_probe(struct platform_device *pdev)
+@@ -520,11 +630,7 @@ static int ax_alloc_buffers(struct ax_dev *ce)
+ 	if (dma_mapping_error(ce->dev, ce->output_dma))
+ 		return -ENOMEM;
+ 	ce->output_mapped = true;
+-	/* Mapping hands the buffers to the device; the CPU owns them at rest. */
+-	dma_sync_single_for_cpu(ce->dev, ce->input_dma, BUFFER_SIZE,
+-				DMA_TO_DEVICE);
+-	dma_sync_single_for_cpu(ce->dev, ce->output_dma, BUFFER_SIZE,
+-				DMA_BIDIRECTIONAL);
++	ax_take_buffers(ce);
+ 	return 0;
+ }
+ 
+@@ -566,6 +672,16 @@ static int ax_probe(struct platform_device *pdev)
  		return err;
  	init_completion(&ce->done);
  	mutex_init(&ce->lock);
@@ -1469,7 +1537,7 @@ index 41cbb50..80b2e11 100644
  
  	/* Clocks before the first register access: a gated engine hangs the
  	 * bus. The resets are left alone: a reset drops the firmware. */
-@@ -611,8 +719,11 @@ static int ax_probe(struct platform_device *pdev)
+@@ -611,8 +727,11 @@ static int ax_probe(struct platform_device *pdev)
  	}
  	if (err)
  		dev_warn(dev, "TRNG unavailable (%d)\n", err);
@@ -1483,7 +1551,16 @@ index 41cbb50..80b2e11 100644
  	return 0;
  
  unregister:
-@@ -626,30 +737,17 @@ unlink:
+@@ -622,34 +741,26 @@ unregister:
+ engine:
+ 	crypto_engine_exit(ce->engine);
+ unlink:
++	/*
++	 * The algorithms are gone, but one of their requests may have left a
++	 * recovery behind. The worker takes ce->lock: not under it.
++	 */
++	disable_work_sync(&ce->recovery);
+ 	ax_unlink(ce);
  	return dev_err_probe(dev, err, "EIP-130 initialization\n");
  }
  
@@ -1518,7 +1595,7 @@ index 41cbb50..80b2e11 100644
  	mutex_unlock(&ce->lock);
  }
  
-@@ -657,11 +755,9 @@ static const struct of_device_id ax_of_match[] = {
+@@ -657,11 +768,9 @@ static const struct of_device_id ax_of_match[] = {
  	{ .compatible = "axera,ax630c-eip130" },
  	{}
  };
@@ -1530,7 +1607,7 @@ index 41cbb50..80b2e11 100644
  	.shutdown = ax_shutdown,
  	.driver = {
  		.name = "axera-eip130",
-@@ -669,7 +765,4 @@ static struct platform_driver ax_driver = {
+@@ -669,7 +778,4 @@ static struct platform_driver ax_driver = {
  		.suppress_bind_attrs = true,
  	},
  };
@@ -1541,10 +1618,10 @@ index 41cbb50..80b2e11 100644
 +builtin_platform_driver(ax_driver);
 diff --git a/drivers/crypto/axera/axera-eip130.h b/drivers/crypto/axera/axera-eip130.h
 new file mode 100644
-index 0000000..5ae595f
+index 0000000..7df7411
 --- /dev/null
 +++ b/drivers/crypto/axera/axera-eip130.h
-@@ -0,0 +1,72 @@
+@@ -0,0 +1,73 @@
 +/* SPDX-License-Identifier: GPL-2.0-only */
 +#ifndef AXERA_EIP130_H
 +#define AXERA_EIP130_H
@@ -1599,11 +1676,11 @@ index 0000000..5ae595f
 +	u32 result_status;
 +	u8 *input, *output;
 +	dma_addr_t input_dma, output_dma;
-+	struct ax_user *user;
++	struct ax_user *user;		/* changes under lock */
 +	struct reset_control_bulk_data resets[5];
 +	struct work_struct recovery;
 +	unsigned int recoveries;
-+	bool stopped;		/* shut down: no recovery */
++	bool stopped;			/* shut down: no recovery */
 +};
 +
 +void ax_poison(struct ax_dev *ce);
@@ -1614,6 +1691,7 @@ index 0000000..5ae595f
 +int ax_user_init(struct ax_dev *ce);
 +void ax_user_lock(struct ax_dev *ce);
 +void ax_user_unlock(struct ax_dev *ce);
++void ax_user_reset(struct ax_dev *ce);
 +void ax_user_irq(struct ax_dev *ce);
 +
 +#endif

@@ -18,10 +18,10 @@ Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
  arch/arm64/boot/dts/axera/ax630c.dtsi    |    6 +
  drivers/crypto/axera/Kconfig             |    4 +-
  drivers/crypto/axera/Makefile            |    2 +-
- drivers/crypto/axera/axera-eip130-user.c | 1073 ++++++++++++++++++++++++++++++
- drivers/crypto/axera/axera-eip130.c      |  304 ++++++---
- drivers/crypto/axera/axera-eip130.h      |   73 ++
- 6 files changed, 1361 insertions(+), 101 deletions(-)
+ drivers/crypto/axera/axera-eip130-user.c | 1084 ++++++++++++++++++++++++++++++
+ drivers/crypto/axera/axera-eip130.c      |  328 ++++++---
+ drivers/crypto/axera/axera-eip130.h      |   74 ++
+ 6 files changed, 1388 insertions(+), 110 deletions(-)
 
 diff --git a/arch/arm64/boot/dts/axera/ax630c.dtsi b/arch/arm64/boot/dts/axera/ax630c.dtsi
 index 17f0e99..91af4c1 100644
@@ -66,10 +66,10 @@ index c434797..3c89dae 100644
 +obj-$(CONFIG_CRYPTO_DEV_AXERA_EIP130) += axera-eip130.o axera-eip130-user.o
 diff --git a/drivers/crypto/axera/axera-eip130-user.c b/drivers/crypto/axera/axera-eip130-user.c
 new file mode 100644
-index 0000000..165f0ac
+index 0000000..8aaf96f
 --- /dev/null
 +++ b/drivers/crypto/axera/axera-eip130-user.c
-@@ -0,0 +1,1073 @@
+@@ -0,0 +1,1084 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
 + * /dev/nanokvm-hwcrypto on the AX630C: the interface of hwcrypto.h, the same
@@ -88,8 +88,9 @@ index 0000000..165f0ac
 + * Ownership: between requests the CPU owns the input and the output. A request
 + * hands the ranges it uses to the device before the token that uses them and
 + * takes them back in ax_to_cpu() once the engine has answered, also when it
-+ * rejected a token. When the answer never came, they stay with the device
-+ * until its reset. The third buffer is always the device's.
++ * rejected a token. When the answer never came (lost), the request fails and
++ * they stay with the device until its reset. The third buffer is always the
++ * device's.
 + */
 +#include <crypto/aes.h>
 +#include <crypto/utils.h>
@@ -156,6 +157,7 @@ index 0000000..165f0ac
 +	u16 sequence;
 +	bool ordered;		/* each token needs the one before it */
 +	int error;
++	bool lost;		/* a token has no answer: the engine may use the buffers */
 +	u8 *in, *out;		/* DMA_TO_DEVICE, DMA_BIDIRECTIONAL */
 +	u8 *discard;		/* DMA_FROM_DEVICE, never read */
 +	dma_addr_t in_dma, out_dma, discard_dma;
@@ -208,8 +210,9 @@ index 0000000..165f0ac
 +			t->result[i + 1] = upper_32_bits(two);
 +		}
 +		writel(MBOX_OUT(box), regs + MBOX_CTRL);
-+		if ((t->result[0] & 0xffff) != (u16)(u->sequence + n) ||
-+		    t->result[0] & FATAL_ERROR)
++		if ((t->result[0] & 0xffff) != (u16)(u->sequence + n))
++			u->lost = true;		/* the answer to another token */
++		if (t->result[0] & FATAL_ERROR)
 +			u->error = -EIO;
 +		u->completed++;
 +		if (u->submitted < u->count &&
@@ -260,8 +263,8 @@ index 0000000..165f0ac
 +
 +/*
 + * Wait for the tokens, which the engine needs about ns more for. Any failure
-+ * that leaves the engine's state unknown takes it out of use, and the buffers
-+ * stay with it until its reset.
++ * that leaves the engine's state unknown takes it out of use. Without an answer
++ * to every token the buffers stay with it until its reset, and this fails.
 + */
 +static int ax_finish(struct ax_user *u, u64 ns)
 +{
@@ -293,6 +296,9 @@ index 0000000..165f0ac
 +		dev_err(ce->dev, "no result for %u of %u tokens: mailbox %08x module %08x\n",
 +			count - u->completed, count, readl(ce->regs + MBOX_CTRL),
 +			readl(ce->regs + MODULE_STATUS));
++		u->lost = true;
++	}
++	if (u->lost) {
 +		ax_poison(ce);
 +		return -EIO;
 +	}
@@ -419,11 +425,14 @@ index 0000000..165f0ac
 +				   DMA_TO_DEVICE);
 +}
 +
-+/* The engine is done with the tokens: take back the input and out bytes of the output. */
++/*
++ * The engine has answered all of the tokens: take back the input and out bytes
++ * of the output. That holds also when mailbox 2 has just poisoned the engine.
++ */
 +static void ax_to_cpu(struct ax_user *u, u32 out)
 +{
-+	if (READ_ONCE(u->ce->poisoned))
-+		return;		/* ax_user_reset() does it */
++	if (u->lost)
++		return;		/* the request fails; ax_user_reset() does it */
 +	dma_sync_single_for_cpu(u->ce->dev, u->in_dma, BUFFER_SIZE, DMA_TO_DEVICE);
 +	if (out)
 +		dma_sync_single_for_cpu(u->ce->dev, u->out_dma, out, DMA_BIDIRECTIONAL);
@@ -1015,7 +1024,7 @@ index 0000000..165f0ac
 +	};
 +
 +	mutex_lock(&u->lock);
-+	info.poisoned = u->ce->poisoned;
++	info.poisoned = READ_ONCE(u->ce->poisoned);
 +	memcpy(info.submitted, u->stat_submitted, sizeof(info.submitted));
 +	memcpy(info.completed, u->stat_completed, sizeof(info.completed));
 +	mutex_unlock(&u->lock);
@@ -1140,11 +1149,13 @@ index 0000000..165f0ac
 +/* The engine has been reset and uses no memory any more. Between lock and unlock. */
 +void ax_user_reset(struct ax_dev *ce)
 +{
-+	if (ce->user)
-+		ax_take_buffers(ce->user);
++	if (!ce->user)
++		return;
++	ax_take_buffers(ce->user);
++	ce->user->lost = false;
 +}
 diff --git a/drivers/crypto/axera/axera-eip130.c b/drivers/crypto/axera/axera-eip130.c
-index 41cbb50..fa2f666 100644
+index 41cbb50..4b6e254 100644
 --- a/drivers/crypto/axera/axera-eip130.c
 +++ b/drivers/crypto/axera/axera-eip130.c
 @@ -7,12 +7,17 @@
@@ -1260,7 +1271,7 @@ index 41cbb50..fa2f666 100644
  struct ax_ctx {
  	struct ax_dev *dev;
  	u8 key[AES_MAX_KEY_SIZE];
-@@ -123,18 +103,42 @@ static irqreturn_t ax_irq(int irq, void *data)
+@@ -123,27 +103,54 @@ static irqreturn_t ax_irq(int irq, void *data)
  {
  	struct ax_dev *ce = data;
  
@@ -1287,8 +1298,11 @@ index 41cbb50..fa2f666 100644
  }
  
 +/*
-+ * The engine gave no answer. Nobody uses it any more and it keeps the
-+ * buffers, until the worker has reset it.
++ * The engine gave no answer. Nobody uses it any more, until the worker has
++ * reset it. Kernel and programs come here under locks of their own, so either
++ * can find it poisoned right after an answer to itself. Whose buffers the
++ * engine may still use is therefore not to be seen here, but in ce->lost and
++ * u->lost: those of a user whose own token was not answered.
 + */
 +void ax_poison(struct ax_dev *ce)
 +{
@@ -1308,16 +1322,18 @@ index 41cbb50..fa2f666 100644
  /* Called with ce->lock held. */
  static int ax_exchange(struct ax_dev *ce, u32 token[TOKEN_WORDS])
  {
-@@ -143,7 +147,7 @@ static int ax_exchange(struct ax_dev *ce, u32 token[TOKEN_WORDS])
+ 	u32 status;
+ 	u16 seq;
  
- 	if (ce->poisoned)
+-	if (ce->poisoned)
++	if (READ_ONCE(ce->poisoned))
  		return -EIO;
 -	if (readl(ce->regs + MBOX_CTRL) & (MBOX_INPUT | MBOX_OUTPUT)) {
 +	if (readl(ce->regs + MBOX_CTRL) & (MBOX_IN(MAILBOX) | MBOX_OUT(MAILBOX))) {
  		dev_err(ce->dev, "mailbox busy before submit\n");
  		goto poison;
  	}
-@@ -153,8 +157,8 @@ static int ax_exchange(struct ax_dev *ce, u32 token[TOKEN_WORDS])
+@@ -153,8 +160,8 @@ static int ax_exchange(struct ax_dev *ce, u32 token[TOKEN_WORDS])
  	token[1] = OFFICER_ID;
  	/* The buffers' cache maintenance completes before the doorbell. */
  	dma_wmb();
@@ -1328,7 +1344,7 @@ index 41cbb50..fa2f666 100644
  	if (!wait_for_completion_timeout(&ce->done, msecs_to_jiffies(100))) {
  		dev_err(ce->dev, "no result: mailbox %08x irq %08x module %08x\n",
  			readl(ce->regs + MBOX_CTRL), readl(ce->regs + AIC_RAW),
-@@ -172,22 +176,19 @@ static int ax_exchange(struct ax_dev *ce, u32 token[TOKEN_WORDS])
+@@ -172,22 +179,21 @@ static int ax_exchange(struct ax_dev *ce, u32 token[TOKEN_WORDS])
  	if (status & FATAL_ERROR) {
  		dev_err_ratelimited(ce->dev, "token rejected: %08x\n",
  				    status & ~0xffff);
@@ -1342,6 +1358,7 @@ index 41cbb50..fa2f666 100644
 -	WRITE_ONCE(ce->poisoned, true);
 -	writel(0, ce->regs + AIC_ENABLE);
 -	dev_err(ce->dev, "engine disabled until reboot\n");
++	ce->lost = true;
 +	ax_poison(ce);
  	return -EIO;
  }
@@ -1350,11 +1367,58 @@ index 41cbb50..fa2f666 100644
   * Hand bytes [0, len) of the buffers to the engine, run the token and take
   * them back. The CPU owns both buffers before and after, unless the engine
 - * did not answer: then they stay with it. Called with ce->lock held.
-+ * did not answer: then they stay with it until its reset. Called with ce->lock held.
++ * did not answer: then this fails, and they stay with it until its reset.
++ * Called with ce->lock held.
   */
  static int ax_transact(struct ax_dev *ce, u32 token[TOKEN_WORDS],
  		       size_t in_len, size_t out_len)
-@@ -441,7 +442,7 @@ out:
+@@ -200,7 +206,7 @@ static int ax_transact(struct ax_dev *ce, u32 token[TOKEN_WORDS],
+ 	dma_sync_single_for_device(ce->dev, ce->output_dma, out_len,
+ 				   DMA_BIDIRECTIONAL);
+ 	err = ax_exchange(ce, token);
+-	if (ce->poisoned)
++	if (ce->lost)
+ 		return err;
+ 	if (in_len)
+ 		dma_sync_single_for_cpu(ce->dev, ce->input_dma, in_len,
+@@ -234,7 +240,7 @@ static int ax_do_cipher(struct crypto_engine *engine, void *areq)
+ 	int err = 0;
+ 
+ 	mutex_lock(&ce->lock);
+-	if (ce->poisoned) {
++	if (READ_ONCE(ce->poisoned)) {
+ 		err = -EIO;
+ 		goto finish;
+ 	}
+@@ -289,8 +295,8 @@ static int ax_do_cipher(struct crypto_engine *engine, void *areq)
+ 	memzero_explicit(token, sizeof(token));
+ 	memzero_explicit(iv, sizeof(iv));
+ 	memzero_explicit(next_iv, sizeof(next_iv));
+-	/* A poisoned engine may still DMA into the buffers: leave them. */
+-	if (!ce->poisoned) {
++	/* The engine may still answer and write: leave it the buffers. */
++	if (!ce->lost) {
+ 		memzero_explicit(ce->input, dirty);
+ 		memzero_explicit(ce->output, dirty);
+ 	}
+@@ -418,7 +424,7 @@ static int ax_rng_read(struct hwrng *rng, void *data, size_t max, bool wait)
+ 	if (!wait)
+ 		return 0;
+ 	mutex_lock(&ce->lock);
+-	if (ce->poisoned) {
++	if (READ_ONCE(ce->poisoned)) {
+ 		err = -EIO;
+ 		goto out;
+ 	}
+@@ -434,14 +440,14 @@ static int ax_rng_read(struct hwrng *rng, void *data, size_t max, bool wait)
+ 		memcpy(data, ce->output, size);
+ 		err = size;
+ 	}
+-	if (!ce->poisoned)
++	if (!ce->lost)
+ 		memzero_explicit(ce->output, size);
+ out:
+ 	mutex_unlock(&ce->lock);
  	return err;
  }
  
@@ -1363,7 +1427,7 @@ index 41cbb50..fa2f666 100644
  {
  	u32 status;
  	int err;
-@@ -455,17 +456,34 @@ static int ax_link(struct ax_dev *ce)
+@@ -455,17 +461,34 @@ static int ax_link(struct ax_dev *ce)
  		dev_err(ce->dev, "no accepted firmware (status %08x)\n", status);
  		return -ENODEV;
  	}
@@ -1406,11 +1470,13 @@ index 41cbb50..fa2f666 100644
  	return 0;
  }
  
-@@ -475,7 +493,99 @@ static void ax_unlink(struct ax_dev *ce)
+@@ -474,8 +497,101 @@ static void ax_unlink(struct ax_dev *ce)
+ 	writel(0, ce->regs + AIC_ENABLE);
  	readl(ce->regs + AIC_ENABLE);
  	synchronize_irq(ce->irq);
- 	if (!ce->poisoned)
+-	if (!ce->poisoned)
 -		writel(MBOX_UNLINK, ce->regs + MBOX_CTRL);
++	if (!READ_ONCE(ce->poisoned))
 +		writel(MBOX_UNLINK(MAILBOX) | MBOX_UNLINK(3) | MBOX_UNLINK(4),
 +		       ce->regs + MBOX_CTRL);
 +}
@@ -1477,7 +1543,7 @@ index 41cbb50..fa2f666 100644
 +	mutex_lock(&ce->lock);
 +	ax_user_lock(ce);
 +	/* Both users of the engine may have asked: one reset is enough. */
-+	if (ce->stopped || !ce->poisoned)
++	if (ce->stopped || !READ_ONCE(ce->poisoned))
 +		goto unlock;
 +	synchronize_irq(ce->irq);
 +	if (ce->recoveries >= MAX_RECOVERIES) {
@@ -1497,6 +1563,7 @@ index 41cbb50..fa2f666 100644
 +	} else {
 +		ce->rng_configured = false;
 +		ax_take_buffers(ce);
++		ce->lost = false;
 +		ax_user_reset(ce);
 +		WRITE_ONCE(ce->poisoned, false);
 +		dev_warn(ce->dev, "engine reset, its firmware loaded again\n");
@@ -1507,7 +1574,16 @@ index 41cbb50..fa2f666 100644
  }
  
  /*
-@@ -520,11 +630,7 @@ static int ax_alloc_buffers(struct ax_dev *ce)
+@@ -486,7 +602,7 @@ static void ax_free_buffers(void *data)
+ {
+ 	struct ax_dev *ce = data;
+ 
+-	if (ce->poisoned)
++	if (READ_ONCE(ce->poisoned))
+ 		return;
+ 	if (ce->output_mapped)
+ 		dma_unmap_single(ce->dev, ce->output_dma, BUFFER_SIZE,
+@@ -520,11 +636,7 @@ static int ax_alloc_buffers(struct ax_dev *ce)
  	if (dma_mapping_error(ce->dev, ce->output_dma))
  		return -ENOMEM;
  	ce->output_mapped = true;
@@ -1520,7 +1596,7 @@ index 41cbb50..fa2f666 100644
  	return 0;
  }
  
-@@ -566,6 +672,16 @@ static int ax_probe(struct platform_device *pdev)
+@@ -566,6 +678,16 @@ static int ax_probe(struct platform_device *pdev)
  		return err;
  	init_completion(&ce->done);
  	mutex_init(&ce->lock);
@@ -1537,7 +1613,7 @@ index 41cbb50..fa2f666 100644
  
  	/* Clocks before the first register access: a gated engine hangs the
  	 * bus. The resets are left alone: a reset drops the firmware. */
-@@ -611,8 +727,11 @@ static int ax_probe(struct platform_device *pdev)
+@@ -611,8 +733,11 @@ static int ax_probe(struct platform_device *pdev)
  	}
  	if (err)
  		dev_warn(dev, "TRNG unavailable (%d)\n", err);
@@ -1551,7 +1627,7 @@ index 41cbb50..fa2f666 100644
  	return 0;
  
  unregister:
-@@ -622,34 +741,26 @@ unregister:
+@@ -622,34 +747,26 @@ unregister:
  engine:
  	crypto_engine_exit(ce->engine);
  unlink:
@@ -1595,7 +1671,7 @@ index 41cbb50..fa2f666 100644
  	mutex_unlock(&ce->lock);
  }
  
-@@ -657,11 +768,9 @@ static const struct of_device_id ax_of_match[] = {
+@@ -657,11 +774,9 @@ static const struct of_device_id ax_of_match[] = {
  	{ .compatible = "axera,ax630c-eip130" },
  	{}
  };
@@ -1607,7 +1683,7 @@ index 41cbb50..fa2f666 100644
  	.shutdown = ax_shutdown,
  	.driver = {
  		.name = "axera-eip130",
-@@ -669,7 +778,4 @@ static struct platform_driver ax_driver = {
+@@ -669,7 +784,4 @@ static struct platform_driver ax_driver = {
  		.suppress_bind_attrs = true,
  	},
  };
@@ -1618,10 +1694,10 @@ index 41cbb50..fa2f666 100644
 +builtin_platform_driver(ax_driver);
 diff --git a/drivers/crypto/axera/axera-eip130.h b/drivers/crypto/axera/axera-eip130.h
 new file mode 100644
-index 0000000..7df7411
+index 0000000..16fddb0
 --- /dev/null
 +++ b/drivers/crypto/axera/axera-eip130.h
-@@ -0,0 +1,73 @@
+@@ -0,0 +1,74 @@
 +/* SPDX-License-Identifier: GPL-2.0-only */
 +#ifndef AXERA_EIP130_H
 +#define AXERA_EIP130_H
@@ -1670,7 +1746,8 @@ index 0000000..7df7411
 +	int irq;
 +	u16 sequence;
 +	bool input_mapped, output_mapped;
-+	bool poisoned;
++	bool poisoned;			/* out of use until its reset; under either lock */
++	bool lost;			/* under lock: a token of mailbox 2 has no answer */
 +	bool rng_configured;
 +	bool rng_registered;
 +	u32 result_status;

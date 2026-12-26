@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import clsx from 'clsx';
 import { ImageIcon, SparklesIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -87,7 +88,8 @@ function isThoughtMessage(raw: unknown): boolean {
   return (payload as Record<string, unknown>).kind === 'thought';
 }
 
-export const Message = ({ message }: MessageProps) => {
+// Memoised: the chat renders again with every status poll, its messages seldom change.
+export const Message = memo(({ message }: MessageProps) => {
   const { t } = useTranslation();
 
   if (message.kind === 'status') {
@@ -185,4 +187,4 @@ export const Message = ({ message }: MessageProps) => {
       </div>
     </div>
   );
-};
+});

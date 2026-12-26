@@ -30,7 +30,7 @@ Switch between four virtual computers and explore the settings right in your bro
 >
 > Special thanks to [@WiesiDeluxe](https://github.com/WiesiDeluxe), [@KWottrich](https://github.com/KWottrich) and [@vlw](https://github.com/vlw) for making this possible. 💚
 >
-> 🚧 [Development progress](PRO_STATUS.md) · [Join the discussion](https://github.com/dormancygrace/NanoKVM-OS/discussions/1336) · [Support development](https://github.com/sponsors/dormancygrace)
+> 🔎 [Pro hardware support](PRO_STATUS.md) · [Join the discussion](https://github.com/dormancygrace/NanoKVM-OS/discussions/1336) · [Support development](https://github.com/sponsors/dormancygrace)
 
 ## ✨ What is NanoKVM OS?
 
@@ -109,7 +109,7 @@ Start with a KVM, network, serial console, headless server, RustDesk or keyboard
 
 ## 🔌 Compatible devices
 
-The stable SD image detects Cube, Lite and PCIe (SG2002) automatically. Pro Desk (AX630C) uses a separate installer.
+The stable SD image detects Cube, Lite and PCIe (SG2002) automatically. Pro Desk (AX630C) has its own eMMC installer and SD image.
 
 | Device | HDMI receiver | ATX / Display | Notes |
 | --- | --- | --- | --- |

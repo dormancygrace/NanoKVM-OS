@@ -85,7 +85,7 @@ Error start_offline(const UpdateLock &lock);
 // ---- Updates on trial (trial.cpp) ----
 
 struct TrialStatus {
-	bool enabled = true;
+	bool enabled = false;
 	std::string unavailable;     // why updates cannot run on trial here: unsupported, watchdog, space
 	// none, applying (packages are being installed), waiting (for an administrator to keep it), keeping, undoing
 	std::string state = "none";

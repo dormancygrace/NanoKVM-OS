@@ -71,11 +71,27 @@ Completed component transactions refresh affected services through
 separate apply command is required. `nanokvm-bootloader` also updates the bootloader on the SD card. It verifies the written file and
 keeps `/boot/fip.prev` for recovery; see [bootloader updates](BOOT.md#updating-fipbin).
 
+## A new kernel
+
+The restart after an update tries a new kernel once. If it does not start, or the web
+interface or the network does not come up on it within 5 minutes, the device
+returns to the previous kernel, and the Updates page says so. The rest of the
+update stays. A kernel that hangs early without a message needs the power to be
+switched off and on.
+
+On the SG2002 boards this needs the packaged bootloader on the card. If bootloader
+updates are disabled and the bootloader on the card differs from the packaged one, a
+new kernel replaces the old one at once. So does a rebuilt kernel of the same
+release. If a bootloader update fails, the new kernel waits: the next restart
+installs the bootloader first.
+
 ## Undoing an update
 
-On the SG2002 boards, and on a Pro
-[installed with a version after 5.4](../soc/ax630c/update.md#undo-an-update),
-the Updates page installs updates **on trial**: from the repositories, from a
+An update is installed for good. To be able to undo one, turn on
+**Advanced → Install updates on trial** first. This works on the SG2002 boards, and on a Pro
+[installed with a version after 5.4](../soc/ax630c/update.md#undo-an-update).
+
+The Updates page then installs updates **on trial**: from the repositories, from a
 file, and back to Stable. The new version runs right
 away. Check that everything works and press **Keep update** in the notice or on
 the Updates page. The device restarts and returns to the version from before
@@ -92,16 +108,10 @@ including settings changed since then. On a Pro the settings stay. The data
 partition stays as it is. A new kernel or bootloader is written only once the
 update is kept.
 
-The next restart tries a new kernel once. If it does not start, or the web
-interface or the network does not come up on it within 5 minutes, the device
-returns to the previous kernel, and the Updates page says so. The rest of the
-update stays. A kernel that hangs early without a message needs the power to be
-switched off and on.
-
 A trial needs at least 30% of free space on the system partition and the
 hardware watchdog. Without them the update is installed directly, and the page
-says so before the installation. **Advanced → Install updates on trial** turns
-trials off; this is stored as `/etc/nkos/update-trial.disabled`. While an update
+says so before the installation. The setting is stored as
+`/etc/nkos/update-trial.enabled`. While an update
 waits, other package operations are refused.
 
 `apk upgrade` in a shell installs directly. For a trial over SSH, run

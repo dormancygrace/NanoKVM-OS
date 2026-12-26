@@ -35,9 +35,13 @@ installed, matches the card (a `boot.sd` with no records is the image the
 device booted from). A damaged `boot.sd` therefore never replaces a good
 `boot.prev`, and a wrong installed image is replaced by a copy of
 `boot.prev`. A transaction that leaves the image unchanged writes nothing. `boot.prev`
-keeps the previous kernel. An update on trial leaves its modules on the root;
-one installed directly removes them, and the system booted from `boot.prev`
-then starts without the drivers that need them.
+keeps the previous kernel. An update leaves the modules of the running kernel on
+the root, which is the one that `boot.prev` gets: apk would remove them with the
+package, so its commit hook links them aside first (`nkos-safe-update keep`), and
+without that copy the transaction does not start. From a release up to 5.4.0,
+whose hook does not do this, `nanokvm-kmod.pre-upgrade` keeps them. The package
+trigger puts them back. While a new kernel waits for its start or after it has
+failed, `boot.prev` is still an older one, whose modules are gone.
 
 An update on trial (`firmware/alpine/safe-update`) runs on a root mounted
 with F2FS `checkpoint=disable`, which a reboot rolls back; `/boot` is not
@@ -121,8 +125,9 @@ Whoever arms a trial writes `boot.once` completely, then creates
 `boot.arm`, and removes `boot.once` from Linux afterwards; without
 `boot.arm` a leftover `boot.once` is never booted.
 
-A kernel update that was kept (docs/UPDATES.md) is tried this way when its
-release differs from the running one. `activate-kernel once` writes the files.
+A new kernel is tried this way when its release differs from the running one:
+from the package trigger (`nkos-safe-update kernel`), or once an update on
+trial is kept (docs/UPDATES.md). `activate-kernel once` writes the files.
 On the boot that follows, `nkos-safe-update` waits until the server listens and
 the default route is back, then installs the image as `boot.sd`. If that does
 not happen within 5 minutes, it reboots into the previous kernel. A power loss

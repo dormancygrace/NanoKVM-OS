@@ -4,7 +4,7 @@
 the root is exactly as it was before the update. An update that leaves a remote unit running but unreachable
 undoes itself.
 
-NanoKVM-Server uses it for every update it installs: from the repositories, from a file, and back to Stable
+NanoKVM-Server uses it for the updates it installs when **Install updates on trial** is on; it is off by default
 ([docs/UPDATES.md](../../../docs/UPDATES.md#undoing-an-update)). It is part of `nanokvm-base`. It needs no
 second root and no repartitioning. On the Pro the root is F2FS in a loop device ([Pro](#pro)).
 
@@ -74,11 +74,17 @@ trial rolls back.
 `/boot` is FAT and doesn't roll back, so nothing writes it during a trial. While
 `/run/nanokvm/defer-kernel-activation` exists on a root with checkpointing disabled, `activate-kernel` and
 `activate-bootloader` leave `/boot` alone and note it ([docs/BOOT.md](../../../docs/BOOT.md)).
-- The trial therefore runs the new packages on the old kernel. `begin` links its modules aside, and they come back
+- The trial therefore runs the new packages on the old kernel. `begin` links its modules aside, or refuses, and they come back
   before the services restart, because apk removes them with the old `nanokvm-kmod`. They stay after a
   confirm, for `boot.prev`, until an update keeps the modules of a newer kernel.
 - `applied` lists the skipped activations in `activate`, on the root and inside the trial. `confirm` runs them after
   the commit. One that fails or is interrupted stays listed, and every boot tries it again.
+- A release may lose only some of its modules: an update was cut off, or another package owns a module there. The missing
+  files come back from the copy, at boot too. The copy stays until nothing is missing, and no transaction starts before that.
+- Without a trial the trigger of the kernel package runs `nkos-safe-update kernel`. It does the same at once: the modules
+  come back (the apk commit hook linked them aside, or stopped the transaction), and the kernel is tried as follows.
+  From a release up to 5.4.0 `nanokvm-kmod.pre-upgrade` links or renames them. If both failed, the trigger fails.
+- A bootloader that can't be installed holds the kernel back. Both stay listed, and the next boot starts with the bootloader.
 - A kernel of another release than the running one goes to `boot.once` instead of `boot.sd`, and the next reboot
   tries it once ([docs/BOOT.md](../../../docs/BOOT.md)). `kernel-tried` is on the root before anything is written to
   `/boot`, so a kernel that was armed is always checked.

@@ -40,7 +40,7 @@ printf '#!/bin/sh\necho default\n' > "$T/bin/ip"
 chmod 755 "$T/bin"/* "$T/libexec"/*
 export NKOS_SU_PATH="$T/bin" NKOS_SU_LIB=1 NKOS_SU_STATE="$W/state" NKOS_SU_RUN="$W/run" \
 	NKOS_SU_LOCK="$W/os-update/lock" NKOS_SU_WDT="$W/wdt" NKOS_SU_DEFER="$W/defer/flag" NKOS_SU_LIBEXEC="$T/libexec" \
-	NKOS_SU_PAYLOAD="$W/payload" NKOS_SU_MODULES="$W/modules" NKOS_SU_BOOT="$W/boot" NKOS_SU_BOOTLOADER="$W/fip.bin" NKOS_SU_KERNEL_MAX=10 NKOS_SU_TOOL="$T/bin/uname"
+	NKOS_SU_PAYLOAD="$W/payload" NKOS_SU_MODULES="$W/modules" NKOS_SU_APKDB="$W/apkdb" NKOS_SU_BOOT="$W/boot" NKOS_SU_BOOTLOADER="$W/fip.bin" NKOS_SU_KERNEL_MAX=10 NKOS_SU_TOOL="$T/bin/uname"
 # shellcheck source=/dev/null
 . "$HERE/nkos-safe-update"
 NOW=1000
@@ -135,6 +135,9 @@ reset; trial m3; mkdir -p "$W/modules/1.0-old" "$W/modules/2.0-new"; touch "$W/m
 keep_modules; new_kernel; restore_modules
 check "back to the kernel kept before: its directory is the package's again" '[ -d "$W/modules/2.0-new" ] && [ ! -e "$W/modules/2.0-new/$KEPT" ] && [ -e "$W/modules/1.0-old/$KEPT" ]'
 
+reset; mkdir -p "$W/modules/1.0-old" "$W/modules/$KEPT/1.0-old"; touch "$W/modules/1.0-old/a.ko"; cp() { return 1; }
+check "modules that cannot be kept: reported, the copy before stays" '! keep_modules && [ -d "$W/modules/$KEPT/1.0-old" ] && [ ! -e "$W/modules/$KEPT.new" ]'; unset -f cp
+
 # --- applied ----------------------------------------------------------------------------------------------
 reset; trial a1; touch "$W/defer/kernel-activation-deferred" "$W/defer/bootloader-activation-deferred"
 ( cmd_applied ) > /dev/null 2>&1
@@ -222,6 +225,30 @@ kernel; rm "$W/boot/fip.bin"; ( activate ) > /dev/null 2>&1; r=$?
 check "the bootloader on the card cannot be read: nothing written" '[ "$r" != 0 ] && waits && [ "$(calls activate)" = 0 ]'
 kernel; echo other > "$W/boot/fip.bin"; ( activate ) > /dev/null 2>&1
 check "another bootloader on the card: installed as before" 'ran kernel && [ ! -e "$W/state/kernel-tried" ]'
+keep_ko() { mkdir -p "$W/modules/$1"; : > "$W/modules/$1/a.ko"; }
+kernel; keep_ko 2.0-new; keep_ko "$KEPT/1.0-old"
+( uname() { echo 2.0-new; }; mv() { return 1; }; ! keep_modules && [ -e "$W/modules/$KEPT/1.0-old/a.ko" ] && unset -f mv && keep_modules &&
+	 [ -e "$W/modules/1.0-old/a.ko" ] && [ -e "$W/modules/$KEPT/2.0-new/a.ko" ] ) > /dev/null 2>&1; kept=$?
+check "the only copy of another kernel's modules is put back before it is replaced" '[ "$kept" = 0 ]'
+depmod() { : > "$W/modules/$1/modules.dep"; }
+both() { [ -e "$W/modules/1.0-old/a.ko" ] && [ -e "$W/modules/1.0-old/b.ko" ]; }
+part() { kernel; keep_ko 1.0-old; echo > "$W/modules/1.0-old/b.ko"; keep_modules; rm "$W/modules/1.0-old/b.ko"; }
+part; ( cmd_kernel ) > /dev/null 2>&1
+check "one module of the previous kernel left: the others come back" 'both'
+part; echo 1.0-old > "$W/payload/kernel.release"; printf 'P:nanokvm-kmod\nF:lib/modules/1.0-old\nR:a.ko\nR:b.ko\n' > "$W/apkdb"
+( cp() { return 1; }; ! keep_modules && [ -e "$W/modules/$KEPT/1.0-old/b.ko" ] ) > /dev/null 2>&1; r=$?; keep_modules
+check "an interrupted update: the copy stays until every module is back" '[ "$r" = 0 ] && both'
+sed -i '$d' "$W/apkdb"; rm "$W/modules/1.0-old/b.ko"; keep_modules
+check "a rebuilt package without a module: it does not come back" '! both && [ ! -e "$W/modules/$KEPT/1.0-old/b.ko" ]'
+kernel; rm "$W/state/activate"; echo 1.0-old > "$W/state/kernel-failed"; keep_ko "$KEPT-1.0-old"
+( cmd_kernel ) > /dev/null 2>&1; r=$?
+check "installed without a trial: the bootloader first, the kernel is tried all the same, modules back" '[ "$r" = 0 ] && [ "$(tr "\n" " " < "$W/activate.calls")" = "bootloader kernelonce " ] && waits && [ -e "$W/modules/1.0-old/a.ko" ]'
+kernel; echo old > "$W/boot/fip.bin"; touch "$W/activate.bootloader.fails"; keep_ko "$KEPT/1.0-old"; ( cmd_kernel ) > /dev/null 2>&1; r=$?
+check "a bootloader that cannot be installed: the kernel waits for it" '[ "$r" != 0 ] && ran bootloader && [ "$(cat "$W/state/activate")" = " bootloader kernel" ]'
+kernel; ( cmd_kernel ) > /dev/null 2>&1; r=$?
+check "the running kernel's modules are gone: tried, but not reported as a success" '[ "$r" != 0 ] && [ "$(tail -1 "$W/activate.calls")" = kernelonce ]'
+kernel; trial k1; ( cmd_kernel ) > /dev/null 2>&1
+check "installed on trial: left to the activator" 'ran kernel && [ ! -e "$W/state/kernel-tried" ]'
 sleep() { NOW=$((NOW + ${1%.*})); }
 kernel earlier-boot; echo 1.0-old > "$W/payload/kernel.release"; touch "$W/server.up"
 ( check_kernel ) 9>> "$W/os-update/lock" > /dev/null 2>&1; r=$?

@@ -21,6 +21,8 @@ std::optional<std::string> new_secret();
 std::string uri(const std::string &issuer, const std::string &account, const std::string &secret);
 // The step of code for secret at now, after last_step; 0 when it does not match.
 std::int64_t match(const std::string &secret, const std::string &code, std::time_t now, std::int64_t last_step);
+// Whether code has the form of an app's code, not of a recovery code.
+bool app_code(const std::string &code);
 // Recovery codes as shown ("xxxx-xxxx-xxxx") and their hashes; false on a random source failure.
 bool new_recovery_codes(std::vector<std::string> &codes, std::vector<std::string> &hashes);
 

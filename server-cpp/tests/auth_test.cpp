@@ -239,6 +239,15 @@ void lockout_tests()
 	// An IPv6 client is its /64.
 	CHECK(auth::login_key("2001:db8:1:2::5") == "2001:db8:1:2::/64" && auth::login_key("2001:db8:1:2:ffff::1") == "2001:db8:1:2::/64");
 	CHECK(auth::login_key("192.0.2.1") == "192.0.2.1" && auth::login_key("::ffff:192.0.2.1") == "::ffff:192.0.2.1");
+	// Wrong app codes count for the account, from wherever they come.
+	for (int i = 0; i < 9; i++) auth::record_wrong_app_code("admin");
+	CHECK(!auth::too_many_wrong_app_codes("admin"));
+	auth::record_wrong_app_code("admin");
+	CHECK(auth::too_many_wrong_app_codes("admin") && !auth::too_many_wrong_app_codes("ann"));
+	// Where a second factor was given stays known, for the last 16 clients.
+	for (int i = 0; i < 17; i++) auth::note_second_factor("admin", std::to_string(i));
+	CHECK(!auth::gave_second_factor("admin", "0") && auth::gave_second_factor("admin", "1") && !auth::gave_second_factor("ann", "1"));
+	CHECK(auth::totp::app_code(" 123 456") && !auth::totp::app_code("abcd-efgh-2345"));
 	// A table full of active lockouts refuses new clients and keeps every lockout (unlocked records are evicted).
 	for (int i = 0; i < 3000; i++) fail("locked-" + std::to_string(i), "", 5);
 	auto refused = auth::check_login_attempt("192.0.2.200");

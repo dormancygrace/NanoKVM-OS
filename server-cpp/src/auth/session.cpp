@@ -2,6 +2,7 @@
 
 #include "api/response.hpp"
 #include "auth/api_tokens.hpp"
+#include "auth/brute_force.hpp"
 #include "auth/sign_ins.hpp"
 #include "auth/store.hpp"
 #include "common/base64.hpp"
@@ -934,6 +935,14 @@ std::vector<SignInInfo> list_sign_ins(const http::Request &request)
 		out.push_back(std::move(info));
 	}
 	return out;
+}
+
+bool signed_in_from(const std::string &username, std::uint64_t token_version, const std::string &client)
+{
+	auto now = std::time(nullptr);
+	return std::ranges::any_of(sign_ins.list(), [&](const SignIn &s) {
+		return s.username == username && s.token_version == token_version && s.expires > now && login_key(s.address) == client;
+	});
 }
 
 namespace {

@@ -31,4 +31,13 @@ std::optional<Refusal> record_login_failure(const std::string &key, const std::s
 // A successful login of username clears the record, unless other accounts failed from that client.
 void clear_login_attempt(const std::string &key, const std::string &username);
 
+// Wrong codes from an authenticator app, counted for the account over all clients: somebody with the password and many
+// addresses would otherwise have as many tries. Ten in an hour are too many. It takes the password to count here.
+void record_wrong_app_code(const std::string &username);
+bool too_many_wrong_app_codes(const std::string &username);
+// The clients that finished a sign-in of username with a second factor, the last 16 since the start of the server. They
+// stay known after a sign-out or a change of the password, which end the sign-ins themselves.
+void note_second_factor(const std::string &username, const std::string &key);
+bool gave_second_factor(const std::string &username, const std::string &key);
+
 } // namespace nkos::auth

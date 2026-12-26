@@ -6,6 +6,7 @@
 #include "common/loop.hpp"
 #include "config/config.hpp"
 
+#include <algorithm>
 #include <arpa/inet.h>
 #include <chrono>
 #include <cstring>
@@ -35,7 +36,15 @@ const char *const saturation_message = "Too many failed login attempts, please t
 const char *const in_flight_message = "Another login attempt is in progress, please try again";
 const char *const locked_message = "Account locked due to too many failed attempts, please try again later";
 
+constexpr size_t max_wrong_app_codes = 10;
+constexpr auto app_code_window = std::chrono::hours(1);
+constexpr size_t max_second_factor_clients = 16;
+
 std::map<std::string, Attempt> attempts;
+// By account, the oldest first.
+std::map<std::string, std::deque<std::chrono::steady_clock::time_point>> wrong_app_codes;
+// By account, the latest last.
+std::map<std::string, std::deque<std::string>> second_factor_clients;
 std::set<std::string> in_flight;
 struct Waiter {
 	std::string key;
@@ -200,6 +209,38 @@ void clear_login_attempt(const std::string &key, const std::string &username)
 	auto it = attempts.find(key);
 	if (it != attempts.end() && (it->second.other_failures || (it->second.failures > 0 && it->second.failed_user != username))) return;
 	attempts.erase(key);
+}
+
+void record_wrong_app_code(const std::string &username)
+{
+	if (config::get().security.login_lockout_duration <= 0 || too_many_wrong_app_codes(username)) return;
+	auto &codes = wrong_app_codes[username];
+	codes.push_back(std::chrono::steady_clock::now());
+	if (codes.size() >= max_wrong_app_codes)
+		log::warn("{} wrong codes for {} in an hour: from new addresses only a recovery code is accepted for now", codes.size(), username);
+}
+
+bool too_many_wrong_app_codes(const std::string &username)
+{
+	auto it = wrong_app_codes.find(username);
+	if (it == wrong_app_codes.end()) return false;
+	auto now = std::chrono::steady_clock::now();
+	while (!it->second.empty() && now - it->second.front() >= app_code_window) it->second.pop_front();
+	return it->second.size() >= max_wrong_app_codes;
+}
+
+void note_second_factor(const std::string &username, const std::string &key)
+{
+	auto &clients = second_factor_clients[username];
+	std::erase(clients, key);
+	clients.push_back(key);
+	if (clients.size() > max_second_factor_clients) clients.pop_front();
+}
+
+bool gave_second_factor(const std::string &username, const std::string &key)
+{
+	auto it = second_factor_clients.find(username);
+	return it != second_factor_clients.end() && std::ranges::find(it->second, key) != it->second.end();
 }
 
 } // namespace nkos::auth

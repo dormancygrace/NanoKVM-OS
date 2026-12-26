@@ -147,6 +147,7 @@ std::optional<std::string> open_session(Call &call, const User &user)
 void finish_login(const std::shared_ptr<Call> &call, const User &user)
 {
 	clear_login_attempt(call->client, user.username);
+	if (user.totp) note_second_factor(user.username, call->client);
 	auto token = open_session(*call, user);
 	if (!token) return fail(call, 0ms, -1, "Failed to sign session token");
 	if (call->return_token) api::ok(call->response, LoginRsp{*token});
@@ -242,8 +243,20 @@ bool clock_plausible()
 	return g.tm_year + 1900 >= 2025;
 }
 
-void second_factor_failed(const std::shared_ptr<Call> &call, const std::string &username)
+// Refuses an app code while the account has had too many wrong ones. Who is signed in from this client already is not
+// affected, so that somebody who only knows the password cannot keep the owner out.
+bool app_code_refused(const std::shared_ptr<Call> &call, const std::string &username, std::uint64_t token_version, const std::string &otp)
 {
+	if (!totp::app_code(otp) || !too_many_wrong_app_codes(username) || gave_second_factor(username, call->client) ||
+	    signed_in_from(username, token_version, call->client))
+		return false;
+	fail(call, 2 * penalty, -5, "too many wrong codes for this account; use a recovery code or try again later");
+	return true;
+}
+
+void second_factor_failed(const std::shared_ptr<Call> &call, const std::string &username, const std::string &otp)
+{
+	if (totp::app_code(otp)) record_wrong_app_code(username);
 	if (auto refused = record_login_failure(call->client, username)) return fail(call, 2 * penalty, refused->code, refused->message);
 	if (!clock_plausible()) return fail(call, 2 * penalty, -7, clock_error);
 	fail(call, 2 * penalty, -2, totp::invalid_code);
@@ -262,12 +275,13 @@ struct ChallengeRsp {
 void require_second_factor(const std::shared_ptr<Call> &call, const User &user, const std::string &otp)
 {
 	if (!otp.empty()) {
+		if (app_code_refused(call, user.username, user.token_version, otp)) return;
 		bool recovery = false;
 		int left = 0;
 		std::string error;
 		auto verified = totp::verify(user.username, user.token_version, otp, std::time(nullptr), recovery, left, error);
 		if (!verified && error == totp::account_changed) return login_failed(call, user.username);
-		if (!verified) return second_factor_failed(call, user.username);
+		if (!verified) return second_factor_failed(call, user.username, otp);
 		log_recovery(verified->username, recovery, left);
 		return finish_login(call, *verified);
 	}
@@ -300,6 +314,7 @@ void login_totp(Request &req, Response &res)
 		call->holds_slot = true;
 		auto c = take_challenge(id, call->client);
 		if (!c) return fail(call, 2 * penalty, -8, "the login expired; sign in again");
+		if (app_code_refused(call, c->username, c->token_version, otp)) return;
 		bool recovery = false;
 		int left = 0;
 		std::string error;
@@ -308,7 +323,7 @@ void login_totp(Request &req, Response &res)
 			challenges.erase(id);
 			return fail(call, 0ms, -8, "the login expired; sign in again");
 		}
-		if (!user) return second_factor_failed(call, c->username);
+		if (!user) return second_factor_failed(call, c->username, otp);
 		challenges.erase(id);
 		log_recovery(user->username, recovery, left);
 		finish_login(call, *user);
@@ -851,7 +866,7 @@ void check_credentials(Request &req, Response &res, bool otp_required, bool requ
 			auto verified = totp::verify(username, account->token_version, code, std::time(nullptr), recovery, left, verify_error);
 			if (!verified && verify_error == totp::account_changed) return fail(call, 0ms, -3, "current password is incorrect");
 			if (!verified && verify_error == totp::not_enabled) return fail(call, 0ms, -5, totp::not_enabled);
-			if (!verified) return second_factor_failed(call, username);
+			if (!verified) return second_factor_failed(call, username, code);
 			log_recovery(username, recovery, left);
 			release_slot(call);
 			done(call, username);

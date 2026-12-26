@@ -1193,7 +1193,7 @@ new file mode 100644
 index 0000000..647551d
 --- /dev/null
 +++ b/drivers/media/platform/verisilicon/hantro_vc8000e_h264_enc.c
-@@ -0,0 +1,753 @@
+@@ -0,0 +1,767 @@
 +// SPDX-License-Identifier: GPL-2.0
 +/*
 + * Hantro VPU codec driver
@@ -1291,7 +1291,7 @@ index 0000000..647551d
 +
 +	rec_buf = kzalloc(sizeof(*rec_buf), GFP_KERNEL);
 +	if (!rec_buf)
-+		goto error;
++		return -ENOMEM;
 +
 +	rec_buf->luma.size = ctx->src_fmt.width * ctx->src_fmt.height;
 +	rec_buf->luma.cpu = dma_alloc_coherent(dev, rec_buf->luma.size,
@@ -1304,29 +1304,37 @@ index 0000000..647551d
 +						 &rec_buf->chroma.dma,
 +						 GFP_KERNEL);
 +	if (!rec_buf->chroma.cpu)
-+		goto error;
++		goto error_luma;
 +
 +	rec_buf->luma_4n.size = width_mbs * 4 * height_mbs * 4;
 +	rec_buf->luma_4n.cpu = dma_alloc_coherent(dev, rec_buf->luma_4n.size,
 +						  &rec_buf->luma_4n.dma,
 +						  GFP_KERNEL);
 +	if (!rec_buf->luma_4n.cpu)
-+		goto error;
++		goto error_chroma;
 +
 +	rec_buf->colctbs.size = DIV_ROUND_UP(width_mbs * height_mbs, 2);
 +	rec_buf->colctbs.cpu = dma_alloc_coherent(dev, rec_buf->colctbs.size,
 +						  &rec_buf->colctbs.dma,
 +						  GFP_KERNEL);
 +	if (!rec_buf->colctbs.cpu)
-+		goto error;
++		goto error_luma_4n;
 +
 +	buffer->private_data = rec_buf;
 +
 +	return 0;
 +
++error_luma_4n:
++	dma_free_coherent(dev, rec_buf->luma_4n.size, rec_buf->luma_4n.cpu,
++			  rec_buf->luma_4n.dma);
++error_chroma:
++	dma_free_coherent(dev, rec_buf->chroma.size, rec_buf->chroma.cpu,
++			  rec_buf->chroma.dma);
++error_luma:
++	dma_free_coherent(dev, rec_buf->luma.size, rec_buf->luma.cpu,
++			  rec_buf->luma.dma);
 +error:
-+	if (rec_buf)
-+		kfree(rec_buf);
++	kfree(rec_buf);
 +
 +	return -ENOMEM;
 +}
@@ -1372,6 +1380,7 @@ index 0000000..647551d
 +	struct hantro_aux_buf *nal_tbl = &h264_ctx->nal_tbl;
 +	struct v4l2_h264_enc *enc = &h264_ctx->enc;
 +	struct device *dev = ctx->dev->dev;
++	int ret;
 +
 +	nal_tbl->size = ALIGN(MB_HEIGHT(ctx->src_fmt.height), 8);
 +	nal_tbl->cpu = dma_alloc_coherent(dev, nal_tbl->size,
@@ -1388,7 +1397,12 @@ index 0000000..647551d
 +	enc->flags = V4L2_H264_ENC_FLAG_INTER_PRED |
 +		     V4L2_H264_ENC_FLAG_HW_SLICE_HEADER;
 +
-+	return v4l2_h264_enc_init(enc);
++	ret = v4l2_h264_enc_init(enc);
++	if (ret)
++		dma_free_coherent(dev, nal_tbl->size, nal_tbl->cpu,
++				  nal_tbl->dma);
++
++	return ret;
 +}
 +
 +void hantro_vc8000e_h264_enc_exit(struct hantro_ctx *ctx)

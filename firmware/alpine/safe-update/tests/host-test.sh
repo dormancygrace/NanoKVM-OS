@@ -225,10 +225,11 @@ kernel; rm "$W/boot/fip.bin"; ( activate ) > /dev/null 2>&1; r=$?
 check "the bootloader on the card cannot be read: nothing written" '[ "$r" != 0 ] && waits && [ "$(calls activate)" = 0 ]'
 kernel; echo other > "$W/boot/fip.bin"; ( activate ) > /dev/null 2>&1
 check "another bootloader on the card: installed as before" 'ran kernel && [ ! -e "$W/state/kernel-tried" ]'
-kernel; rm "$W/state/activate"; echo 1.0-old > "$W/state/kernel-failed"; mkdir -p "$W/modules/$KEPT/1.0-old"
+keep_ko() { mkdir -p "$W/modules/$1"; : > "$W/modules/$1/a.ko"; }
+kernel; rm "$W/state/activate"; echo 1.0-old > "$W/state/kernel-failed"; keep_ko "$KEPT-1.0-old"
 ( cmd_kernel ) > /dev/null 2>&1; r=$?
-check "installed without a trial: the bootloader first, the kernel is tried all the same, modules back" '[ "$r" = 0 ] && [ "$(tr "\n" " " < "$W/activate.calls")" = "bootloader kernelonce " ] && waits && [ -d "$W/modules/1.0-old" ]'
-kernel; echo old > "$W/boot/fip.bin"; touch "$W/activate.bootloader.fails"; mkdir -p "$W/modules/$KEPT/1.0-old"; ( cmd_kernel ) > /dev/null 2>&1; r=$?
+check "installed without a trial: the bootloader first, the kernel is tried all the same, modules back" '[ "$r" = 0 ] && [ "$(tr "\n" " " < "$W/activate.calls")" = "bootloader kernelonce " ] && waits && [ -e "$W/modules/1.0-old/a.ko" ]'
+kernel; echo old > "$W/boot/fip.bin"; touch "$W/activate.bootloader.fails"; keep_ko "$KEPT/1.0-old"; ( cmd_kernel ) > /dev/null 2>&1; r=$?
 check "a bootloader that cannot be installed: the kernel waits for it" '[ "$r" != 0 ] && ran bootloader && [ "$(cat "$W/state/activate")" = " bootloader kernel" ]'
 kernel; ( cmd_kernel ) > /dev/null 2>&1; r=$?
 check "the running kernel's modules are gone: tried, but not reported as a success" '[ "$r" != 0 ] && [ "$(tail -1 "$W/activate.calls")" = kernelonce ]'

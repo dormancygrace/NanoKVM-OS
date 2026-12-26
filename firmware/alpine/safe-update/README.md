@@ -81,7 +81,7 @@ trial rolls back.
   the commit. One that fails or is interrupted stays listed, and every boot tries it again.
 - Without a trial the trigger of the kernel package runs `nkos-safe-update kernel`. It does the same at once: the modules
   come back (the apk commit hook linked them aside, or stopped the transaction), and the kernel is tried as follows.
-  From a release up to 5.4.0 `nanokvm-kmod.pre-upgrade` keeps them. If that failed, the trigger fails.
+  From a release up to 5.4.0 `nanokvm-kmod.pre-upgrade` links or renames them. If both failed, the trigger fails.
 - A bootloader that can't be installed holds the kernel back. Both stay listed, and the next boot starts with the bootloader.
 - A kernel of another release than the running one goes to `boot.once` instead of `boot.sd`, and the next reboot
   tries it once ([docs/BOOT.md](../../../docs/BOOT.md)). `kernel-tried` is on the root before anything is written to

@@ -191,26 +191,31 @@ keep_modules() {
 	return 1
 }
 
+has_modules() { [ -n "$(find "$1" -name '*.ko*' 2> /dev/null | head -n 1)" ]; }
+
 # Puts them back when the transaction brought another kernel: activate-kernel calls this from the
 # package trigger, before the services restart, and "applied" makes sure. The kernel kept before goes.
-# Fails when the running kernel has no modules after that.
+# Fails when the running kernel has no modules after that. nanokvm-kmod.pre-upgrade may have moved them to $kept-RELEASE.
 restore_modules() {
 	rel=$(uname -r) kept=$MODULES/$KEPT
 	new=$(cat "$PAYLOAD/kernel.release" 2> /dev/null) || return 0
 	[ ! -L "$MODULES/$rel" ] || return 0
 	rm -f "$MODULES/$new/$KEPT"
-	if [ -d "$kept/$rel" ] && { [ "$new" != "$rel" ] || [ ! -d "$MODULES/$rel" ]; }; then
+	from=$kept/$rel
+	has_modules "$from" || from=$kept-$rel
+	if has_modules "$from" && { [ "$new" != "$rel" ] || [ ! -d "$MODULES/$rel" ]; }; then
 		for old in "$MODULES"/*/"$KEPT"; do
 			[ ! -e "$old" ] || rm -rf "${old%/*}"
 		done
-		rm -rf "${MODULES:?}/$rel"
-		mv "$kept/$rel" "$MODULES/$rel" && { [ "$new" = "$rel" ] || : > "$MODULES/$rel/$KEPT"; }
+		rm -rf "${MODULES:?}/$rel" && mv "$from" "$MODULES/$rel" &&
+			{ [ "$new" = "$rel" ] || : > "$MODULES/$rel/$KEPT"; }
 	fi
 	if [ "$new" != "$rel" ] && [ ! -e "$MODULES/$rel/$KEPT" ]; then
 		log "the modules of the running kernel $rel are missing"
 		return 1
 	fi
-	rm -rf "$kept"
+	rm -rf "$kept" "$kept"-* 2> /dev/null
+	return 0
 }
 
 # Whether the next boot can try the installed kernel once. 0: yes. 1: no, it is installed at once: it has the release
@@ -289,7 +294,7 @@ cmd_kernel() {
 	[ -e "$BOOTLOADER" ] && parts="bootloader kernel" || parts=kernel
 	echo "$parts" > "$STATE/activate" || die "cannot write $STATE/activate"
 	activate || return 1
-	[ -z "$missing" ] || die "the kernel is installed, but the one before has lost its modules"
+	[ -z "$missing" ] || die "the kernel is installed, but the one before has no modules"
 }
 
 kernel_failed() {
@@ -489,6 +494,8 @@ cmd_boot() {
 		fi
 		rm -f "$STATE/pending" "$STATE/applied"; sync
 	fi
+	# The previous kernel, when its modules could not be put back during the update.
+	[ -d "$MODULES/$(uname -r)" ] || restore_modules
 	# boot.once is there until its kernel is installed: also without a record, this may be the boot that tries it.
 	if [ "$(cat "$PAYLOAD/kernel.release" 2> /dev/null)" = "$(uname -r)" ] && grep -qsw kernel "$STATE/activate" &&
 		{ [ -e "$STATE/kernel-tried" ] || [ -e "$BOOT/boot.once" ]; }; then

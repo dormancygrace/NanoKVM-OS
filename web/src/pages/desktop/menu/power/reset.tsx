@@ -4,6 +4,7 @@ import { RotateCcwIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
 import { setGpio } from '@/api/vm.ts';
+import { showRequestError } from '@/lib/show-request-error.ts';
 import { themeAtom } from '@/jotai/settings.ts';
 import { MenuRow } from '@/components/ui/menu.tsx';
 
@@ -24,6 +25,7 @@ export const Reset = ({ isLoading, setIsLoading }: ResetProps) => {
 
     setGpio('reset', 800)
       .then((rsp) => reportGpioResult(rsp, t))
+      .catch((err) => showRequestError(err))
       .finally(() => {
         setIsLoading(false);
       });

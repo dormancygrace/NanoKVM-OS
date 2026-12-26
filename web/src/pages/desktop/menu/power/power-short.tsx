@@ -4,6 +4,7 @@ import { PowerIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
 import * as api from '@/api/vm.ts';
+import { showRequestError } from '@/lib/show-request-error.ts';
 import { themeAtom } from '@/jotai/settings.ts';
 import { MenuRow } from '@/components/ui/menu.tsx';
 
@@ -25,6 +26,7 @@ export const PowerShort = ({ isLoading, setIsLoading }: PowerShortProps) => {
     api
       .setGpio('power', 800)
       .then((rsp) => reportGpioResult(rsp, t))
+      .catch((err) => showRequestError(err))
       .finally(() => {
         setIsLoading(false);
       });

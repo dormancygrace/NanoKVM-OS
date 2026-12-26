@@ -169,6 +169,8 @@ Error create_user_disk(int size_mib)
 		return Error::of("mkfs.vfat: " + why + ": " + go::trim_space(r.output));
 	}
 	if (::chmod(tmp.c_str(), 0644) != 0) return Error::path("chmod", tmp, errno);
+	// The file system is on the card before it takes the place of the previous disk.
+	if (auto e = sync_file(tmp)) return e;
 	return go::rename(tmp, user_disk_image);
 }
 
@@ -1035,6 +1037,25 @@ std::optional<std::function<void()>> lock_user_disk_for_composition(std::string 
 		return std::nullopt;
 	}
 	return std::function<void()>(unlock_disk);
+}
+
+// What a crash or a power cut left of create_user_disk().
+void cleanup_user_disk()
+{
+	constexpr std::string_view prefix = ".user-disk-";
+	std::vector<std::string> names;
+	DIR *d = ::opendir(user_disk_dir.c_str());
+	if (!d) return;
+	while (dirent *e = ::readdir(d)) names.push_back(e->d_name);
+	::closedir(d);
+	for (const auto &name : names) {
+		if (!name.starts_with(prefix) || name.size() == prefix.size() || name.find_first_not_of("0123456789", prefix.size()) != std::string::npos)
+			continue;
+		const std::string path = go::join(user_disk_dir, name);
+		struct stat st{};
+		if (::lstat(path.c_str(), &st) == 0 && S_ISREG(st.st_mode) && ::unlink(path.c_str()) != 0)
+			log::warn("Cannot remove interrupted user disk {}: {}", name, go::errno_text(errno));
+	}
 }
 
 std::string user_disk_image_path() { return user_disk_image; }

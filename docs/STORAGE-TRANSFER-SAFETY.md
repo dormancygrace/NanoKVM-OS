@@ -69,7 +69,9 @@ children, removing regular files with the exact reserved numeric names
 .nanokvm-upload-N and .nanokvm-download-N. It skips symbolic links,
 directories, unrelated similarly named files and a partial download referenced
 by valid resume metadata and with a valid partial size. Cleanup completes
-before new transfers or automatic resumption start.
+before new transfers or automatic resumption start. In .nanokvm of the data
+directory it removes .user-disk-N, what an interrupted creation of the USB file
+disk left.
 
 A crash can leave a checkpoint for automatic ETag/Range-validated resumption;
 a completed failed or cancelled attempt cleans up its temporary file.

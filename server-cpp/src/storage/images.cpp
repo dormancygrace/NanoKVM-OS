@@ -22,6 +22,7 @@ void add_data_file_routes(http::Router &router);
 void add_download_routes(http::Router &router);
 void cleanup_remote();
 void cleanup_netboot();
+void cleanup_user_disk();
 
 std::optional<int> request_drive(const http::Request &req)
 {
@@ -210,6 +211,7 @@ void cleanup_at_start()
 {
 	cleanup_netboot();
 	cleanup_remote();
+	cleanup_user_disk();
 }
 
 // --- For the other families ---

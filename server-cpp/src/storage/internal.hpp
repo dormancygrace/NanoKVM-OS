@@ -159,6 +159,7 @@ Error mounted_image(std::string &image, int drive = 0);
 Error image_unused(const std::string &path, int except_drive = -1);
 Error check_image_unused(const std::string &path);
 // The rename of a finished transfer; canceled is asked under the gadget lock (the commit point).
+Error sync_file(const std::string &path);
 Error install_image(const std::function<bool()> &canceled, const std::string &temp, const std::string &dest);
 Error remove_image(const std::string &path);
 

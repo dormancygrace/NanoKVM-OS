@@ -1627,6 +1627,8 @@ void download_torrent_image(const std::shared_ptr<Context> &ctx, const std::shar
 	for (std::size_t i = 0; !err && i < complete.size(); i++)
 		err = validate_uploaded_image(complete[i].second, complete[i].first);
 	for (std::size_t i = 0; !err && i < complete.size(); i++) {
+		// The helper does not sync: the bytes are on the card before the rename publishes the name.
+		if ((err = sync_file(complete[i].second))) break;
 		err = install([ctx] { return ctx->canceled(); }, complete[i].second, complete[i].first);
 		if (err && ctx->canceled()) err = Error::of("context canceled", "canceled");
 		else if (err) err = Error::of("install downloaded image " + complete[i].first + " failed: " + err.text, err.tag);

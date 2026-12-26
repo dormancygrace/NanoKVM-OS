@@ -385,6 +385,8 @@ Error prepare(const Config &request, std::unique_ptr<Prepared> &result)
 	// Discover the ELF closure and reserve RAM before copying any payload.
 	std::map<std::string, bool> planned;
 	if (Error e = stage_elf("/bin/busybox", "/", "", planned); !e.empty()) return failed(e);
+	// Our own udhcpc (CVE-2026-88833), run in place of busybox's below.
+	if (Error e = stage_elf("/usr/libexec/nanokvm/udhcpc", "/", "", planned); !e.empty()) return failed(e);
 	std::string wifi_config;
 	if (c.wifi) {
 		if (Error e = stage_elf("/sbin/wpa_supplicant", "/", "", planned); !e.empty()) return failed(e);
@@ -409,6 +411,7 @@ Error prepare(const Config &request, std::unique_ptr<Prepared> &result)
 	if (Error e = copy_file(helper, std::string(root) + "/init", 0700); !e.empty()) return failed(e);
 	std::map<std::string, bool> seen;
 	if (Error e = stage_elf("/bin/busybox", "/", root, seen); !e.empty()) return failed(e);
+	if (Error e = stage_elf("/usr/libexec/nanokvm/udhcpc", "/", root, seen); !e.empty()) return failed(e);
 	if (c.wifi) {
 		if (Error e = stage_elf("/sbin/wpa_supplicant", "/", root, seen); !e.empty()) return failed(e);
 		if (Error e = write_file(std::string(root) + "/wpa.conf", wifi_config, 0600); !e.empty()) return failed(e);

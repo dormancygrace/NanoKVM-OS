@@ -28,15 +28,15 @@ bb_make() {
         STRIP=llvm-strip OBJDUMP=llvm-objdump OBJCOPY=llvm-objcopy RANLIB=llvm-ranlib "$@"
 }
 bb_make -C "$src" O="$bld" allnoconfig
+# Dynamic, like the SG2002 udhcpc and the devmem applet: the running system
+# and the standby RAM root both provide musl, and standby stages it cleanly.
 sed -i \
     -e 's/^# CONFIG_UDHCPC is not set$/CONFIG_UDHCPC=y/' \
-    -e 's/^# CONFIG_STATIC is not set$/CONFIG_STATIC=y/' \
     -e 's/^CONFIG_SH_IS_ASH=y$/# CONFIG_SH_IS_ASH is not set/' \
     -e 's/^# CONFIG_SH_IS_NONE is not set$/CONFIG_SH_IS_NONE=y/' \
     "$bld/.config"
 bb_make -C "$src" O="$bld" oldconfig </dev/null >/dev/null
 grep -qx 'CONFIG_UDHCPC=y' "$bld/.config"
-grep -qx 'CONFIG_STATIC=y' "$bld/.config"
 bb_make -C "$src" O="$bld" -j "$(nproc)" \
     HOSTCFLAGS="-Wall -Wstrict-prototypes -O2 -fomit-frame-pointer -Wno-unused-result" \
     busybox

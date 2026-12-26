@@ -513,8 +513,9 @@ Error start_network(const Config &c, const std::function<void(const Error &)> &f
 		if (!c.gateway.empty()) return busybox({"ip", "route", "replace", "default", "via", c.gateway, "dev", c.interface});
 		return "";
 	}
-	std::vector<std::string> args{"/bin/busybox", "udhcpc", "-f", "-B", "-i", c.interface, "-r", c.address, "-s", "/init",
-	                              "-p", "/run/udhcpc.pid", "-t", "5", "-T", "2", "-A", "5"};
+	// Our own udhcpc (CVE-2026-88833), staged into the RAM root, not busybox's.
+	std::vector<std::string> args{"/usr/libexec/nanokvm/udhcpc", "-f", "-B", "-i", c.interface, "-r", c.address,
+	                              "-s", "/init", "-p", "/run/udhcpc.pid", "-t", "5", "-T", "2", "-A", "5"};
 	if (!c.hostname.empty()) {
 		args.push_back("-x");
 		args.push_back("hostname:" + c.hostname);

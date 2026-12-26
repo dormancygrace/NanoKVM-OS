@@ -1,12 +1,15 @@
 #!/bin/sh
-# apk removes the modules of the running kernel with the package before. It runs
-# until the restart, and again when the new one does not work: nkos-safe-update
-# puts them back from here (restore_modules).
+# apk removes the modules of the running kernel with the package before.
+# nkos-safe-update puts them back (restore_modules): the kernel runs until the
+# restart, and again when the new one does not work. The commit hook has linked
+# them aside, except the one of a release up to 5.4.0. A failure here does not
+# stop apk, so moving them is the second way.
 [ -f /run/openrc/softlevel ] || exit 0
-modules=/lib/modules
 rel=$(uname -r)
-[ -d "$modules/$rel" ] || exit 0
-rm -rf "$modules/.nanokvm-kept"
-mkdir "$modules/.nanokvm-kept" && cp -al "$modules/$rel" "$modules/.nanokvm-kept/" ||
-    echo "The modules of the running kernel could not be kept." >&2
-exit 0
+kept=/lib/modules/.nanokvm-kept
+[ -d "/lib/modules/$rel" ] && [ ! -d "$kept/$rel" ] || exit 0
+if rm -rf "$kept" "$kept.new" && mkdir "$kept.new" && cp -al "/lib/modules/$rel" "$kept.new/" && mv "$kept.new" "$kept"; then exit 0; fi
+rm -rf "$kept.new"
+mkdir -p "$kept" && mv "/lib/modules/$rel" "$kept/" && exit 0
+echo "The modules of the running kernel could not be kept." >&2
+exit 1

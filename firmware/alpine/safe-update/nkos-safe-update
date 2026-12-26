@@ -175,28 +175,42 @@ guard() {
 
 # ---- The kernel ----
 
-# The files of the running kernel's modules, linked aside: apk removes them with the old package.
+# The files of $1, to compare it with a directory of hard links to them.
+files() { ( cd "$1" 2> /dev/null && find . -type f -exec stat -c '%i %n' {} + | sort ); }
+
+# Links the modules of the running kernel aside, because apk removes them with the old package: all of them or none.
+# The commit hook does this before every transaction. On the Pro they are a link to files that apk leaves alone.
 keep_modules() {
-	rel=$(uname -r)
-	rm -rf "${MODULES:?}/$KEPT"
-	[ ! -d "$MODULES/$rel" ] || { mkdir -p "$MODULES/$KEPT" && cp -al "$MODULES/$rel" "$MODULES/$KEPT/"; }
+	rel=$(uname -r) kept=$MODULES/$KEPT
+	[ -d "$MODULES/$rel" ] && [ ! -L "$MODULES/$rel" ] || return 0
+	[ "$(files "$MODULES/$rel")" != "$(files "$kept/$rel")" ] || return 0
+	rm -rf "$kept.new"
+	mkdir "$kept.new" && cp -al "$MODULES/$rel" "$kept.new/" &&
+		[ "$(files "$MODULES/$rel")" = "$(files "$kept.new/$rel")" ] && rm -rf "$kept" && mv "$kept.new" "$kept" && return 0
+	rm -rf "$kept.new"
+	return 1
 }
 
 # Puts them back when the transaction brought another kernel: activate-kernel calls this from the
 # package trigger, before the services restart, and "applied" makes sure. The kernel kept before goes.
+# Fails when the running kernel has no modules after that.
 restore_modules() {
-	rel=$(uname -r)
-	new=$(cat "$PAYLOAD/kernel.release" 2> /dev/null)
+	rel=$(uname -r) kept=$MODULES/$KEPT
+	new=$(cat "$PAYLOAD/kernel.release" 2> /dev/null) || return 0
+	[ ! -L "$MODULES/$rel" ] || return 0
 	rm -f "$MODULES/$new/$KEPT"
-	if [ -n "$new" ] && [ "$new" != "$rel" ] && [ -d "$MODULES/$KEPT/$rel" ]; then
+	if [ -d "$kept/$rel" ] && { [ "$new" != "$rel" ] || [ ! -d "$MODULES/$rel" ]; }; then
 		for old in "$MODULES"/*/"$KEPT"; do
 			[ ! -e "$old" ] || rm -rf "${old%/*}"
 		done
 		rm -rf "${MODULES:?}/$rel"
-		mv "$MODULES/$KEPT/$rel" "$MODULES/$rel" && : > "$MODULES/$rel/$KEPT" ||
-			log "the modules of the running kernel $rel could not be kept"
+		mv "$kept/$rel" "$MODULES/$rel" && { [ "$new" = "$rel" ] || : > "$MODULES/$rel/$KEPT"; }
 	fi
-	rm -rf "${MODULES:?}/$KEPT"
+	if [ "$new" != "$rel" ] && [ ! -e "$MODULES/$rel/$KEPT" ]; then
+		log "the modules of the running kernel $rel are missing"
+		return 1
+	fi
+	rm -rf "$kept"
 }
 
 # Whether the next boot can try the installed kernel once. 0: yes. 1: no, it is installed at once: it has the release
@@ -243,6 +257,8 @@ activate() {
 	left='' failed=''
 	read -r parts < "$STATE/activate"
 	for part in $parts; do
+		# A kernel is tried with the bootloader it came with: it waits for that one.
+		[ -z "$failed" ] || { left="$left $part"; continue; }
 		once=1
 		if [ "$part" = kernel ]; then can_try_kernel; once=$?; fi
 		if [ "$once" = 0 ]; then
@@ -266,12 +282,14 @@ activate() {
 cmd_kernel() {
 	if [ -e "$DEFER" ] && cp_disabled; then exec "$LIBEXEC/activate-kernel"; fi   # leaves it to "confirm"
 	mkdir -p "$STATE" || die "cannot create $STATE"
-	restore_modules
+	missing=
+	restore_modules || missing=1
 	rm -f "$STATE/kernel-tried" "$STATE/kernel-failed"
 	# The bootloader first, whichever trigger apk runs first: can_try_kernel looks at the one on the card.
 	[ -e "$BOOTLOADER" ] && parts="bootloader kernel" || parts=kernel
 	echo "$parts" > "$STATE/activate" || die "cannot write $STATE/activate"
-	activate
+	activate || return 1
+	[ -z "$missing" ] || die "the kernel is installed, but the one before has lost its modules"
 }
 
 kernel_failed() {
@@ -322,7 +340,8 @@ cmd_begin() {
 	flock -n 9 2> /dev/null || die "begin needs the update lock on descriptor 9"
 	preflight
 	mkdir -p "$STATE" "$RUN" "$DEFERRED" && chmod 0700 "$RUN" && rm -rf "${RUN:?}"/* || die "cannot create $STATE"
-	rm -f "$STATE/last" "$STATE/applied" "$STATE/kernel-failed" "$DEFERRED"/*-activation-deferred
+	rm -f "$STATE/last" "$STATE/applied" "$DEFERRED"/*-activation-deferred
+	keep_modules || die "the modules of the running kernel cannot be kept; nothing changed"
 
 	id=$(date +%Y%m%d-%H%M%S)-$$
 	put deadline $(( $(up) + APPLY_MAX ))
@@ -352,7 +371,7 @@ cmd_begin() {
 		i=$((i + 1)); sleep 1
 	done
 	: > "$DEFER"
-	keep_modules || log "the modules of the running kernel could not be kept"
+	rm -f "$STATE/kernel-failed"                # comes back with a rollback
 	# The update may bring a version of this tool that differs, or none.
 	cp "$0" "$RUN/tool"
 	log "trial $id: nothing is permanent until the update is kept"
@@ -361,7 +380,7 @@ cmd_begin() {
 cmd_applied() {
 	[ -e "$STATE/pending" ] && cp_disabled || die "no trial is running"
 	[ ! -e "$STATE/applied" ] || die "the update is already applied"
-	restore_modules
+	restore_modules || die "the update cannot be kept"
 	# What an earlier update left to do stays on the list. A new kernel gets an attempt of its own.
 	parts=
 	for part in bootloader kernel; do
@@ -503,6 +522,7 @@ case "${1:-}" in
 	start) shift; cmd_start "$@" ;;
 	begin) shift; cmd_begin "$@" ;;
 	applied) cmd_applied ;;
+	keep) keep_modules ;;
 	modules) restore_modules ;;
 	kernel) cmd_kernel ;;
 	failed) cmd_failed ;;

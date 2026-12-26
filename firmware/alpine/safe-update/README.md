@@ -74,13 +74,15 @@ trial rolls back.
 `/boot` is FAT and doesn't roll back, so nothing writes it during a trial. While
 `/run/nanokvm/defer-kernel-activation` exists on a root with checkpointing disabled, `activate-kernel` and
 `activate-bootloader` leave `/boot` alone and note it ([docs/BOOT.md](../../../docs/BOOT.md)).
-- The trial therefore runs the new packages on the old kernel. `begin` links its modules aside, and they come back
+- The trial therefore runs the new packages on the old kernel. `begin` links its modules aside, or refuses, and they come back
   before the services restart, because apk removes them with the old `nanokvm-kmod`. They stay after a
   confirm, for `boot.prev`, until an update keeps the modules of a newer kernel.
 - `applied` lists the skipped activations in `activate`, on the root and inside the trial. `confirm` runs them after
   the commit. One that fails or is interrupted stays listed, and every boot tries it again.
 - Without a trial the trigger of the kernel package runs `nkos-safe-update kernel`. It does the same at once: the modules
-  come back (`nanokvm-kmod.pre-upgrade` linked them aside), and the kernel is tried as follows.
+  come back (the apk commit hook linked them aside, or stopped the transaction), and the kernel is tried as follows.
+  From a release up to 5.4.0 `nanokvm-kmod.pre-upgrade` keeps them. If that failed, the trigger fails.
+- A bootloader that can't be installed holds the kernel back. Both stay listed, and the next boot starts with the bootloader.
 - A kernel of another release than the running one goes to `boot.once` instead of `boot.sd`, and the next reboot
   tries it once ([docs/BOOT.md](../../../docs/BOOT.md)). `kernel-tried` is on the root before anything is written to
   `/boot`, so a kernel that was armed is always checked.

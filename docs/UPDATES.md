@@ -79,8 +79,11 @@ returns to the previous kernel, and the Updates page says so. The rest of the
 update stays. A kernel that hangs early without a message needs the power to be
 switched off and on.
 
-On the SG2002 boards this needs the bootloader of the installed version: with
-bootloader updates turned off, a new kernel replaces the old one at once.
+On the SG2002 boards this needs the packaged bootloader on the card. If bootloader
+updates are disabled and the bootloader on the card differs from the packaged one, a
+new kernel replaces the old one at once. So does a rebuilt kernel of the same
+release. If a bootloader update fails, the new kernel waits: the next restart
+installs the bootloader first.
 
 ## Undoing an update
 

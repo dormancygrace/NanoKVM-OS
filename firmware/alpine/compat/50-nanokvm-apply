@@ -14,5 +14,10 @@ if [ "${1:-}" = post-commit ]; then
         echo "* NanoKVM: could not keep the OpenRC dependency cache" >&2
     fi
 fi
+# The way back from a new kernel needs the modules of the running one. A hook that fails here stops the transaction.
+if [ "${1:-}" = pre-commit ] && [ -x /usr/sbin/nkos-safe-update ] && ! /usr/sbin/nkos-safe-update keep; then
+    echo "* NanoKVM: could not keep the modules of the running kernel; nothing was changed. Is the system partition full?" >&2
+    exit 1
+fi
 [ -x /usr/sbin/nkos-apply-updates ] || exit 0
 exec /usr/sbin/nkos-apply-updates "$@"

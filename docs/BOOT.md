@@ -35,9 +35,13 @@ installed, matches the card (a `boot.sd` with no records is the image the
 device booted from). A damaged `boot.sd` therefore never replaces a good
 `boot.prev`, and a wrong installed image is replaced by a copy of
 `boot.prev`. A transaction that leaves the image unchanged writes nothing. `boot.prev`
-keeps the previous kernel, and an update leaves its modules on the root: apk
-would remove them with the package, so `nanokvm-kmod.pre-upgrade` links them
-aside and `nkos-safe-update` puts them back.
+keeps the previous kernel. An update leaves the modules of the running kernel on
+the root, which is the one that `boot.prev` gets: apk would remove them with the
+package, so its commit hook links them aside first (`nkos-safe-update keep`), and
+without that copy the transaction does not start. From a release up to 5.4.0,
+whose hook does not do this, `nanokvm-kmod.pre-upgrade` keeps them. The package
+trigger puts them back. While a new kernel waits for its start or after it has
+failed, `boot.prev` is still an older one, whose modules are gone.
 
 An update on trial (`firmware/alpine/safe-update`) runs on a root mounted
 with F2FS `checkpoint=disable`, which a reboot rolls back; `/boot` is not

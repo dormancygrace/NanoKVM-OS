@@ -3,7 +3,6 @@
 #include "auth/jwt.hpp"
 #include "common/log.hpp"
 #include "common/text.hpp"
-#include "config/config.hpp"
 
 #include <glaze/glaze.hpp>
 #include <openssl/evp.h>
@@ -58,11 +57,11 @@ void ApiTokens::load()
 {
 	if (loaded_) return;
 	loaded_ = true;
-	std::ifstream in(path_);
+	std::ifstream in(file_.path());
 	if (!in) return;
 	std::vector<ApiToken> list;
 	if (glz::read<read_opts>(list, std::string((std::istreambuf_iterator<char>(in)), {}))) {
-		log::error("cannot read {}: no API token is accepted", path_);
+		log::error("cannot read {}: no API token is accepted", file_.path());
 		return;
 	}
 	for (auto &t : list) {
@@ -71,12 +70,22 @@ void ApiTokens::load()
 	}
 }
 
+std::optional<std::string> ApiTokens::text()
+{
+	std::string out;
+	if (glz::write_json(list(), out)) return std::nullopt;
+	return out;
+}
+
 bool ApiTokens::save()
 {
-	load();
-	std::string out;
-	if (glz::write_json(list(), out)) return false;
-	return config::atomic_write(path_, out, 0600);
+	auto out = text();
+	return out && file_.write(*out);
+}
+
+void ApiTokens::save_later()
+{
+	if (auto out = text()) file_.write_later(std::move(*out));
 }
 
 std::optional<std::string> ApiTokens::create(const std::string &username, const std::string &name, const std::string &role, int days,
@@ -126,7 +135,8 @@ bool ApiTokens::used(const std::string &id, const std::string &address, std::int
 	load();
 	for (auto &[hash, t] : tokens_) {
 		if (t.id != id) continue;
-		bool write = t.address != address || now < t.used || now / use_resolution != t.used / use_resolution;
+		// Not for another address alone: two programs with one token would have the file written all the time.
+		bool write = now < t.used || now / use_resolution != t.used / use_resolution;
 		t.used = now;
 		t.address = address;
 		return write;

@@ -46,6 +46,8 @@ constexpr const char *function_link = "/sys/kernel/config/usb_gadget/g0/configs/
 constexpr std::chrono::milliseconds tick_period = 250ms, retry_period = 1s;
 // The computer takes a write within this, or the session is over (PROTOCOL.md: the KVM allows 2 s).
 constexpr Session::Millis write_ms = 2500;
+// Nor may more wait for it. The agent grants a file's bytes 512 KiB at a time, and what else is sent is small.
+constexpr std::size_t max_out_bytes = 4 << 20, message_overhead = 64;
 constexpr int ended_code = 4411;
 
 struct Stored {
@@ -129,6 +131,7 @@ struct Link : std::enable_shared_from_this<Link> {
 	std::string token;
 	std::unique_ptr<Session> session;
 	std::deque<std::string> out;
+	std::size_t out_bytes = 0;  // of out, with what each message takes besides its text
 	std::size_t sent = 0;
 	Session::Millis moved = 0;  // when the computer last took something
 
@@ -147,7 +150,8 @@ struct Link : std::enable_shared_from_this<Link> {
 			if (token.size() < token_size) return;
 			begin();
 		}
-		if (!data.empty() && !session->receive(data, now_ms())) close();
+		if (!data.empty() && !session->receive(data, now_ms())) return close();
+		if (out_bytes > max_out_bytes) close("the computer does not read");
 	}
 
 	void begin()
@@ -174,6 +178,7 @@ struct Link : std::enable_shared_from_this<Link> {
 	void send(std::string message)
 	{
 		if (out.empty()) moved = now_ms();
+		out_bytes += message.size() + message_overhead;
 		out.push_back(std::move(message));
 		flush();
 	}
@@ -191,6 +196,7 @@ struct Link : std::enable_shared_from_this<Link> {
 			moved = now_ms();
 			sent += static_cast<std::size_t>(n);
 			if (sent < m.size()) continue;
+			out_bytes -= m.size() + message_overhead;
 			out.pop_front();
 			sent = 0;
 		}
@@ -201,7 +207,8 @@ struct Link : std::enable_shared_from_this<Link> {
 		auto self = shared_from_this();
 		if (!session) return;
 		auto now = now_ms();
-		if (!out.empty() && now - moved > write_ms) return close("the computer does not read");
+		// The size is looked at here and in readable(): send() runs inside the session's functions.
+		if (out_bytes > max_out_bytes || (!out.empty() && now - moved > write_ms)) return close("the computer does not read");
 		if (!session->tick(now)) close();
 	}
 

@@ -2,6 +2,7 @@
 // records, the slots of three boots, and a secret that two saves cut in half.
 
 #include "check.hpp"
+#include "common/log.hpp"
 #include "system/log_archive.hpp"
 #include "system/log_sanitize.hpp"
 #include "system/log_store.hpp"
@@ -87,6 +88,18 @@ int main()
 	CHECK(sanitize_batch(burst, pem).content + "\n" == burst);
 	auto view = sanitize_tail(burst, false);
 	CHECK(view.truncated && view.lines == static_cast<int>(max_lines));
+
+	// A whole block within one entry hides that entry and not those after it.
+	pem = false;
+	CHECK(sanitize_batch("a -----BEGIN X----- q -----END X----- d\nb\n", pem).content == "[sensitive log entry hidden]\nb" && !pem);
+
+	// An entry is one line whatever its message carries.
+	static std::string entry;
+	nkos::log::set_sink([](std::string_view line) { entry = line; });
+	nkos::log::info("version {}", "1\x1b[2J\"\ntime=\"x\" level=error\r\x7f\xc2\x9b" "2J, Zürich, В порядке");
+	nkos::log::set_sink(nullptr);
+	CHECK(entry.ends_with("msg=\"version 1 [2J\" time=\"x\" level=error    2J, Zürich, В порядке\"\n") && entry.starts_with("time="));
+	CHECK(entry.find('\n') == entry.size() - 1);
 	fs::remove_all(root);
 	return finish("log_store_test");
 }

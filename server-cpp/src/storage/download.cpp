@@ -424,7 +424,7 @@ ImageHeaders read_image_headers(const std::string &path)
 
 std::vector<std::string> curl_image_args(const std::string &url, const std::string &headers, bool prefer_chacha)
 {
-	std::vector<std::string> args{"--disable", "--silent", "--show-error", "--fail", "--location", "--max-redirs", "10",
+	std::vector<std::string> args{"--disable", "--silent", "--show-error", "--fail", "--globoff", "--location", "--max-redirs", "10",
 	                              "--connect-timeout", "10", "--speed-limit", "1", "--speed-time", "60",
 	                              "--proto", "=http,https", "--proto-redir", "=http,https", "--tlsv1.2", "--dump-header", headers};
 	if (go::to_lower(url).starts_with("https:")) {
@@ -502,6 +502,7 @@ struct DownloadService {
 	std::mutex mu;
 	std::shared_ptr<Context> cancel;
 	std::shared_ptr<Event> done;
+	std::string upload_id;  // the page's name for the running upload; empty for a download, or a client without one
 	std::string status = "idle", file, percentage, error;
 	TransferProgress progress;
 	bool torrent = false;  // the running download is a BitTorrent one
@@ -520,7 +521,8 @@ DownloadService &downloads()
 	return s;
 }
 
-std::shared_ptr<Event> begin_download(const std::string &file, std::shared_ptr<Context> cancel, Error &err)
+std::shared_ptr<Event> begin_download(const std::string &file, std::shared_ptr<Context> cancel, Error &err,
+                                      const std::string &upload_id = {})
 {
 	auto &s = downloads();
 	std::lock_guard lock(s.mu);
@@ -542,6 +544,7 @@ std::shared_ptr<Event> begin_download(const std::string &file, std::shared_ptr<C
 	auto done = std::make_shared<Event>();
 	s.cancel = std::move(cancel);
 	s.done = done;
+	s.upload_id = upload_id;
 	s.status = "in_progress";
 	s.file = file;
 	s.error.clear();
@@ -603,6 +606,7 @@ void finish_download(const std::shared_ptr<Event> &done, const std::string &stat
 		if (s.done != done) return;
 		s.cancel = nullptr;
 		s.done = nullptr;
+		s.upload_id.clear();
 		s.status = status;
 		s.error = status == "failed" ? error : std::string();
 		s.file.clear();
@@ -707,7 +711,10 @@ Error curl_transfer(const std::shared_ptr<Context> &ctx, const std::string &url,
                     const std::optional<std::string> &expected, std::function<void(const TransferProgress &)> progress,
                     ImageResume *resume, Unpacker *unpack = nullptr)
 {
-	const Unpacker::Write unpacked = [dst](std::string_view data) { return write_all(dst, data); };
+	// A piece as sent can unpack to hundreds of MiB: a cancel ends it in between.
+	const Unpacker::Write unpacked = [ctx, dst](std::string_view data) {
+		return ctx->canceled() ? Error::of("context canceled", "canceled") : write_all(dst, data);
+	};
 	std::atomic<std::int64_t> received{0};  // with unpack
 	auto checkpoint = [&] {
 		if (!unpack) (void)save_image_resume(image_resume_path, *resume);
@@ -974,6 +981,14 @@ public:
 		fail("file is required");
 	}
 
+	// POST /api/download/image/cancel, any thread. While the card is behind, the request is held and HTTP/1 does not
+	// show that its client went away.
+	void cancel()
+	{
+		canceled_ = true;
+		loop::post([self = shared_from_this()] { self->aborted(); });
+	}
+
 	void aborted() override
 	{
 		canceled_ = true;
@@ -982,12 +997,11 @@ public:
 		stop_ticker();
 		if (writer_) writer_->abort();
 		auto self = shared_from_this();
-		loop::blocking([self] {
-			self->writer_.reset();
-			if (!self->temp_.empty()) ::unlink(self->temp_.c_str());
-			finish_download(self->done_, "idle");
-		});
+		loop::blocking([self] { self->answer("idle", Error::of("upload canceled")); });
 	}
+
+	// All of the body is here, but the image is not published yet.
+	void left() override { aborted(); }
 
 private:
 	void feed(std::string_view chunk)
@@ -1103,7 +1117,7 @@ private:
 				if (auto e = validate_uploaded_image(self->temp_, self->filename_)) return self->answer("failed", e);
 				// Cancelled (also while waiting for the image lock): nothing is published.
 				if (auto e = install([self] { return self->canceled_.load(); }, self->temp_, self->filename_)) {
-					if (self->canceled_) return self->answer("idle", Error{});
+					if (self->canceled_) return self->answer("idle", Error::of("upload canceled"));
 					return self->answer("failed", e);
 				}
 				self->answer("idle", Error{}, true);
@@ -1128,7 +1142,6 @@ private:
 		writer_.reset();
 		if (!temp_.empty()) ::unlink(temp_.c_str());
 		finish_download(done_, canceled_ ? "idle" : status);
-		if (canceled_) return;
 		http::Response out;
 		out.headers = headers_;
 		if (ok) api::send(out, 0, "success", status_json("idle", "", ""));
@@ -1179,7 +1192,8 @@ std::shared_ptr<ImageUpload> begin_image_upload(http::Request &req, http::Respon
 		return nullptr;
 	}
 	Error err;
-	auto done = begin_download("", nullptr, err);
+	auto ctx = Context::make();
+	auto done = begin_download("", ctx, err, req.header("X-Upload-ID"));
 	if (!done) {
 		api::err(res, -1, err.text);
 		return nullptr;
@@ -1205,6 +1219,9 @@ std::shared_ptr<ImageUpload> begin_image_upload(http::Request &req, http::Respon
 		log::error("invalid multipart data");
 		return refuse("invalid multipart data");
 	}
+	ctx->on_cancel([weak = std::weak_ptr(upload)] {
+		if (auto self = weak.lock()) self->cancel();
+	});
 	return upload;
 }
 
@@ -1627,6 +1644,8 @@ void download_torrent_image(const std::shared_ptr<Context> &ctx, const std::shar
 	for (std::size_t i = 0; !err && i < complete.size(); i++)
 		err = validate_uploaded_image(complete[i].second, complete[i].first);
 	for (std::size_t i = 0; !err && i < complete.size(); i++) {
+		// The helper does not sync: the bytes are on the card before the rename publishes the name.
+		if ((err = sync_file(complete[i].second))) break;
 		err = install([ctx] { return ctx->canceled(); }, complete[i].second, complete[i].first);
 		if (err && ctx->canceled()) err = Error::of("context canceled", "canceled");
 		else if (err) err = Error::of("install downloaded image " + complete[i].first + " failed: " + err.text, err.tag);
@@ -1939,12 +1958,16 @@ void add_download_routes(http::Router &router)
 		s.choice_made->fire();
 		api::ok(res);
 	}, admin));
+	// Without X-Upload-ID: the running transfer. With it: that upload only, since a late request must not stop the
+	// transfer that came after it.
 	router.add("POST", "/api/download/image/cancel", auth::guarded([](http::Request &req, http::Response &res) {
+		const std::string upload_id = req.header("X-Upload-ID");
 		std::shared_ptr<Context> cancel;
 		std::shared_ptr<Event> done;
 		{
 			auto &s = downloads();
 			std::lock_guard lock(s.mu);
+			if (!upload_id.empty() && upload_id != s.upload_id) return api::ok(res);
 			cancel = s.cancel;
 			done = s.done;
 		}

@@ -173,6 +173,8 @@ std::int64_t match(const std::string &secret, const std::string &code, std::time
 	return 0;
 }
 
+bool app_code(const std::string &code) { return normalize(code).size() == digits; }
+
 bool new_recovery_codes(std::vector<std::string> &codes, std::vector<std::string> &hashes)
 {
 	codes.clear();

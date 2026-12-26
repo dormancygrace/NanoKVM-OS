@@ -3,6 +3,8 @@
 // API tokens for programs: made by an account, with a name, a role no higher than the account's and an optional last
 // day. A token is "nkt_" and 43 characters; /etc/nkos/api-tokens.json (0600) keeps its SHA-256 only. Loop thread only.
 
+#include "auth/record_file.hpp"
+
 #include <cstdint>
 #include <map>
 #include <optional>
@@ -33,13 +35,13 @@ std::optional<std::string> validate_api_token_name(const std::string &name);  //
 
 class ApiTokens {
 public:
-	explicit ApiTokens(std::string path) : path_(std::move(path)) {}
+	explicit ApiTokens(std::string path) : file_(std::move(path)) {}
 
 	// The new token's text, given once. days 0: no last day. nullopt with error on failure.
 	std::optional<std::string> create(const std::string &username, const std::string &name, const std::string &role, int days,
 	                                  std::int64_t now, std::string &error);
 	// The token of this text, not expired. used() marks its use and returns true when the file should be written: the
-	// time of use is kept to the hour.
+	// time of use is kept to the hour, and the address is written with it.
 	std::optional<ApiToken> find(std::string_view text, std::int64_t now);
 	std::optional<ApiToken> get(const std::string &id, std::int64_t now);
 	bool used(const std::string &id, const std::string &address, std::int64_t now);
@@ -50,11 +52,14 @@ public:
 	bool rename_user(const std::string &from, const std::string &to);
 	bool remove_user(const std::string &username);
 	bool save();
+	// The same off the loop thread, for what a power loss may take.
+	void save_later();
 
 private:
 	void load();
+	std::optional<std::string> text();
 
-	std::string path_;
+	RecordFile file_;
 	bool loaded_ = false;
 	std::map<std::string, ApiToken> tokens_;  // by hash
 };

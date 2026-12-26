@@ -4,13 +4,13 @@ Each web account can add a second factor to its password: a time-based one-time 
 
 ## Turning it on
 
-**Settings → Account → Two-factor authentication → Set up** shows a QR code and the key it holds. After the app shows its first code, entering it turns the second factor on and shows ten recovery codes once, to download or copy. Each recovery code signs in once instead of an app code.
+**Settings → Account → Two-factor authentication → Set up** asks for the password unless it was [confirmed](#confirming-the-password-for-actions-that-act-as-root) a moment ago, and shows a QR code and the key it holds. After the app shows its first code, entering it turns the second factor on and shows ten recovery codes once, to download or copy. Each recovery code signs in once instead of an app code.
 
 Codes are six digits, change every 30 seconds and use HMAC-SHA1, the defaults of every authenticator app. A code is accepted one step (30 s) early or late, and never twice: the step of the last accepted code is kept with the account.
 
 ## Signing in
 
-After a correct password the sign-in page asks for the code. The password check returns code `-6` with a `challenge`; `POST /api/auth/login/totp` with `{challenge, otp}` finishes the sign-in within five minutes, from the same address, with at most five codes. Wrong codes count toward the same lockout as wrong passwords, also across new challenges. A browser whose address changes between the two steps gets code `-8` and signs in again.
+After a correct password the sign-in page asks for the code. The password check returns code `-6` with a `challenge`; `POST /api/auth/login/totp` with `{challenge, otp}` finishes the sign-in within five minutes, from the same address, with at most five codes. Wrong codes count toward the same lockout as wrong passwords, also across new challenges. After ten wrong app codes for an account within an hour, whatever addresses they came from, new addresses get code `-5` for further app codes; a recovery code still signs in there, and an address from which the account is signed in, or has signed in with a second factor since the server started (the last 16), takes app codes as before. A browser whose address changes between the two steps gets code `-8` and signs in again.
 
 Scripts that sign in with one request send the code with the password: `POST /api/auth/login` with `otp` next to `username` and `password` (and the `X-NanoKVM-Return-Token: true` header for a bearer token). An account used by scripts that cannot produce codes is better left without a second factor.
 
@@ -36,6 +36,7 @@ lasts five minutes for that session:
   scheduled tasks;
 - creating, changing and deleting accounts, setting their passwords and
   resetting their second factor;
+- setting up two-factor authentication, which could shut the owner out;
 - turning SSH on, including when root keeps its current password;
 - installing or removing a custom TLS certificate.
 
@@ -56,7 +57,7 @@ The secret, the last accepted step and SHA-256 hashes of the unused recovery cod
 | `POST /api/auth/login` | anyone | `username`, `password`, optional `otp` | `-6` with `challenge` when a code is needed |
 | `POST /api/auth/login/totp` | anyone | `challenge`, `otp` | the session, as a login |
 | `GET /api/auth/account` | signed in | | `totpEnabled`, `recoveryCodesLeft` |
-| `POST /api/auth/totp/setup` | signed in | | `secret`, `uri` (otpauth) for ten minutes |
+| `POST /api/auth/totp/setup` | signed in, after a confirmation | | `secret`, `uri` (otpauth) for ten minutes |
 | `POST /api/auth/totp/enable` | signed in | `otp` | `recoveryCodes` |
 | `POST /api/auth/totp/recovery-codes` | signed in | `password`, `otp` | new `recoveryCodes` |
 | `POST /api/auth/totp/disable` | signed in | `password`, `otp` | |

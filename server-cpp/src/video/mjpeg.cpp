@@ -46,6 +46,7 @@ constexpr auto duplicate_refresh = 5s;
 constexpr auto write_timeout = 5s;
 constexpr int next_to_video_fps = 30;
 constexpr std::uint16_t max_tiles = 24;
+constexpr long long max_detect_pause = 60;  // seconds; the page asks for 10
 constexpr std::size_t tiled_queue = 8;
 constexpr std::size_t tiles_header = 8, tiles_record = 12, whole_headroom = tiles_header + tiles_record;
 constexpr std::uint8_t frame_detect_interval = 60;
@@ -648,7 +649,7 @@ void add_routes(http::Router &router)
 		if (!params || !ok) return api::err(res, -1, "invalid parameters");
 		// Nothing to pause, and restoring would enable it against the saved choice.
 		if (!frame_detect_enabled()) return api::ok(res);
-		auto pause = std::chrono::seconds(duration.value_or(0) > 0 ? *duration : 10);
+		auto pause = std::chrono::seconds(duration.value_or(0) > 0 ? std::min(*duration, max_detect_pause) : 10);
 		vision::set_frame_detect(0);
 		res.pending = true;
 		loop::after(std::chrono::duration_cast<std::chrono::milliseconds>(pause), [id = req.id] {

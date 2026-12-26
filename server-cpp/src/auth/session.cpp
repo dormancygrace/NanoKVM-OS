@@ -2,6 +2,7 @@
 
 #include "api/response.hpp"
 #include "auth/api_tokens.hpp"
+#include "auth/brute_force.hpp"
 #include "auth/sign_ins.hpp"
 #include "auth/store.hpp"
 #include "common/base64.hpp"
@@ -228,31 +229,31 @@ std::vector<std::function<void(const std::string &)>> revoke_hooks;
 // --- list of sign-ins --------------------------------------------------------------------------------------------
 
 SignIns sign_ins{sign_ins_file};
-bool sign_ins_unsaved = false;
+bool sign_ins_waiting = false;
 
 // Sign-ins come in bursts (a page's first requests): one write for them.
 void save_sign_ins_soon()
 {
-	if (sign_ins_unsaved) return;
-	sign_ins_unsaved = true;
+	if (sign_ins_waiting) return;
+	sign_ins_waiting = true;
 	loop::after(std::chrono::seconds(5), [] {
-		sign_ins_unsaved = false;
-		if (!sign_ins.save(std::time(nullptr))) log::warn("cannot write {}", sign_ins_file);
+		sign_ins_waiting = false;
+		sign_ins.save_later(std::time(nullptr));
 	});
 }
 
 // --- API tokens --------------------------------------------------------------------------------------------------
 
 ApiTokens api_tokens{api_tokens_file};
-bool api_tokens_unsaved = false;
+bool api_tokens_waiting = false;
 
 void save_api_tokens_soon()
 {
-	if (api_tokens_unsaved) return;
-	api_tokens_unsaved = true;
+	if (api_tokens_waiting) return;
+	api_tokens_waiting = true;
 	loop::after(std::chrono::seconds(5), [] {
-		api_tokens_unsaved = false;
-		if (!api_tokens.save()) log::warn("cannot write {}", api_tokens_file);
+		api_tokens_waiting = false;
+		api_tokens.save_later();
 	});
 }
 
@@ -476,7 +477,7 @@ bool passes(const Guard &guard, http::Request &req, http::Response &res)
 		res.json(403, "{\"code\":-10,\"msg\":\"password change required\"}");
 		return false;
 	}
-	if (!role_passes(guard, req.auth->role)) {
+	if (!role_passes(guard, req.auth->role) || (guard.no_api_token && !req.auth->api_token.empty())) {
 		api::plain_json(res, 403, "forbidden");
 		return false;
 	}
@@ -934,6 +935,14 @@ std::vector<SignInInfo> list_sign_ins(const http::Request &request)
 		out.push_back(std::move(info));
 	}
 	return out;
+}
+
+bool signed_in_from(const std::string &username, std::uint64_t token_version, const std::string &client)
+{
+	auto now = std::time(nullptr);
+	return std::ranges::any_of(sign_ins.list(), [&](const SignIn &s) {
+		return s.username == username && s.token_version == token_version && s.expires > now && login_key(s.address) == client;
+	});
 }
 
 namespace {

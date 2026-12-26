@@ -27,7 +27,7 @@ The factory address is 192.168.1.10, TCP port 5000. The switch has no DHCP; its 
 | `AA BB 03 10 00 EE` | which port is active? |
 | `AA BB 03 11 <n> EE` | the answer: port n, counted from **0** |
 
-Every exchange opens a connection of its own and closes it, so the maker's program can be used beside this. The switch is asked every 4 seconds, which is how a use of its own buttons is learnt. After a command it is asked until it names the channel, for 5 seconds at most. The answer to a command itself is not used, because sources do not say what it counts from.
+Every exchange opens a connection of its own and closes it, so the maker's program can be used beside this. The switch is asked every 4 seconds, which is how a use of its own buttons is learnt. On a port above the number of channels in the setting, the input is stopped until it is back on one of them. After a command it is asked until it names the channel, for 5 seconds at most. The answer to a command itself is not used, because sources do not say what it counts from.
 
 The frames were taken from the published command list of the 8-port model and compared with how other projects use them.
 

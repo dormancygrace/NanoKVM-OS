@@ -59,6 +59,10 @@ card. The first bytes of the file tell which of the three formats it is.
 - A lost connection continues the download with a range request. A restart of
   the server does not continue it, since the decoder's state is gone.
 - The decoder runs at nice 10 on the transfer's own thread.
+- Cancel ends the unpacking at once. An upload can be cancelled until its answer,
+  also when the browser has sent all of it. A closed page does the same as soon as
+  the server sees its connection closed. The page names each upload, so a cancel
+  that arrives late does not stop the transfer that came after it.
 
 bzip2 and archives (.zip, .7z, .tar) are not unpacked.
 
@@ -69,7 +73,9 @@ children, removing regular files with the exact reserved numeric names
 .nanokvm-upload-N and .nanokvm-download-N. It skips symbolic links,
 directories, unrelated similarly named files and a partial download referenced
 by valid resume metadata and with a valid partial size. Cleanup completes
-before new transfers or automatic resumption start.
+before new transfers or automatic resumption start. In .nanokvm of the data
+directory it removes .user-disk-N, what an interrupted creation of the USB file
+disk left.
 
 A crash can leave a checkpoint for automatic ETag/Range-validated resumption;
 a completed failed or cancelled attempt cleans up its temporary file.

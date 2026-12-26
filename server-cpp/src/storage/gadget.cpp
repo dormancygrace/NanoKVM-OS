@@ -684,6 +684,16 @@ Error check_image_unused(const std::string &path)
 	return image_unused(path);
 }
 
+Error sync_file(const std::string &path)
+{
+	int fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC);
+	if (fd < 0) return Error::path("open", path, errno);
+	Error err;
+	if (::fsync(fd) != 0) err = Error::path("sync", path, errno);
+	::close(fd);
+	return err;
+}
+
 Error install_image(const std::function<bool()> &canceled, const std::string &temp, const std::string &dest)
 {
 	{

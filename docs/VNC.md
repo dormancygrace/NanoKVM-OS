@@ -41,4 +41,4 @@ A viewer gets the keyboard and the mouse with its first key press or mouse movem
 
 ## Inside
 
-`server-cpp/src/vnc`: `rfb` (the protocol's pieces, tested by `tests/vnc_rfb_test.cpp`), `vnc` (settings, and the connections on a thread of their own), `viewer` (each viewer's picture and input on the loop thread), `link` (the queue between the two). Settings: `/etc/nkos/vnc.json` (on/off, port, password, layout; mode 0600), part of the settings backup and not of a clone. API: `GET` and `POST /api/vnc` (administrators). At most 16 connections; 120 s to sign in; a connection that takes no data for 20 s is closed.
+`server-cpp/src/vnc`: `rfb` (the protocol's pieces, tested by `tests/vnc_rfb_test.cpp`), `vnc` (settings, and the connections on a thread of their own), `viewer` (each viewer's picture and input on the loop thread), `link` (the queue between the two). Settings: `/etc/nkos/vnc.json` (on/off, port, password, layout; mode 0600), part of the settings backup and not of a clone. API: `GET` and `POST /api/vnc` (administrators). At most 16 connections, 4 of them from one address and not signed in; 120 s to sign in; a connection that takes no data for 20 s is closed.

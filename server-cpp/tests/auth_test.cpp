@@ -155,6 +155,13 @@ void store_tests(const std::string &dir)
 	CHECK(s.create("alice", "correct-horse", "user", e), e);
 	e.clear();
 	CHECK(!s.authenticate("alice", "wrong-password", e) && e.empty(), "a wrong password is a refusal, not an error");
+	auto cpu = [&](const char *name) {
+		std::clock_t begun = std::clock();
+		s.authenticate(name, "wrong-password", e);
+		return std::clock() - begun;
+	};
+	CHECK(cpu("nobody") > cpu("alice") / 4, "an unknown name is refused as slowly as a wrong password");
+	e.clear();
 	auto alice = s.get("alice", e);
 	CHECK(alice && s.validate_token("alice", alice->token_version, e));
 	CHECK(s.set_password("alice", "new-password", {}, {}, e), e);
@@ -232,6 +239,15 @@ void lockout_tests()
 	// An IPv6 client is its /64.
 	CHECK(auth::login_key("2001:db8:1:2::5") == "2001:db8:1:2::/64" && auth::login_key("2001:db8:1:2:ffff::1") == "2001:db8:1:2::/64");
 	CHECK(auth::login_key("192.0.2.1") == "192.0.2.1" && auth::login_key("::ffff:192.0.2.1") == "::ffff:192.0.2.1");
+	// Wrong app codes count for the account, from wherever they come.
+	for (int i = 0; i < 9; i++) auth::record_wrong_app_code("admin");
+	CHECK(!auth::too_many_wrong_app_codes("admin"));
+	auth::record_wrong_app_code("admin");
+	CHECK(auth::too_many_wrong_app_codes("admin") && !auth::too_many_wrong_app_codes("ann"));
+	// Where a second factor was given stays known, for the last 16 clients.
+	for (int i = 0; i < 17; i++) auth::note_second_factor("admin", std::to_string(i));
+	CHECK(!auth::gave_second_factor("admin", "0") && auth::gave_second_factor("admin", "1") && !auth::gave_second_factor("ann", "1"));
+	CHECK(auth::totp::app_code(" 123 456") && !auth::totp::app_code("abcd-efgh-2345"));
 	// A table full of active lockouts refuses new clients and keeps every lockout (unlocked records are evicted).
 	for (int i = 0; i < 3000; i++) fail("locked-" + std::to_string(i), "", 5);
 	auto refused = auth::check_login_attempt("192.0.2.200");
@@ -453,6 +469,13 @@ void sign_in_tests(const std::string &dir)
 		CHECK(s.ended(numbered(501, 1)) && !s.ended(numbered(502, s.generation("admin", 7))), "the generation goes on");
 		CHECK(s.forget_user("admin") && s.generation("admin", 7) == 0, "the account's own revocation takes over");
 	}
+	{
+		auth::SignIns s(path);
+		int writes = 0;
+		for (int i = 0; i < 7200; i += 5)
+			if (s.used(kept, i % 2 ? "192.0.2.1" : "2001:db8::1", agent, now + i)) writes++, s.save_later(now + i);
+		CHECK(writes == 2 && auth::SignIns(path).get("m0"), "two addresses in turn are written hourly");
+	}
 	std::ofstream(path) << "{broken";
 	CHECK(auth::SignIns(path).list().empty(), "a damaged file");
 }
@@ -478,6 +501,7 @@ void api_token_tests(const std::string &dir)
 		CHECK(!t.find(other, now) && !t.find(text.substr(0, 46), now) && !t.find("", now) && !t.find(found->hash, now), "another text");
 		CHECK(!t.find(text, now + 30 * 86400) && !t.get(id, now + 30 * 86400), "past its last day");
 		CHECK(t.used(id, "192.0.2.1", now + 5) && !t.used(id, "192.0.2.1", now + 10) && t.used(id, "192.0.2.1", now + 3700), "the use is written hourly");
+		CHECK(!t.used(id, "192.0.2.2", now + 3705) && t.get(id, now)->address == "192.0.2.2", "another address waits for it");
 		struct stat st{};
 		CHECK(::stat(path.c_str(), &st) == 0 && (st.st_mode & 0777) == 0600, "file mode");
 		std::ifstream in(path);

@@ -6,10 +6,12 @@
 #include "common/image.hpp"
 #include "common/loop.hpp"
 #include "config/config.hpp"
+#include "recovery/recovery.hpp"
 
 #include <glaze/glaze.hpp>
 #include <openssl/evp.h>
 
+#include <algorithm>
 #include <cerrno>
 #include <format>
 #include <fstream>
@@ -142,13 +144,15 @@ void status(http::Response &res)
 
 void image(http::Request &req, http::Response &res, const char *name)
 {
-	auto data = read_file(std::string(dir) + "/" + name);
-	if (!data) {
+	const std::string path = std::string(dir) + "/" + name;
+	struct stat st{};
+	if (::stat(path.c_str(), &st) != 0) {
 		res.status = 404;
 		res.done = true;
 		return;
 	}
-	std::string etag = "\"" + sha256_hex(*data) + "\"";
+	// Asked for with every page, by anyone, on the loop: neither hashed nor read when the browser has it.
+	std::string etag = std::format("\"{:x}-{:x}-{:x}\"", st.st_mtim.tv_sec, st.st_mtim.tv_nsec, st.st_size);
 	res.set_header("Cache-Control", "no-cache");
 	res.set_header("ETag", etag);
 	res.set_header("X-Content-Type-Options", "nosniff");
@@ -159,7 +163,7 @@ void image(http::Request &req, http::Response &res, const char *name)
 	}
 	res.status = 200;
 	res.content_type = "image/png";
-	res.body = std::move(*data);
+	res.file = path;
 	res.done = true;
 }
 
@@ -180,8 +184,30 @@ void remove(http::Response &res, const char *name, bool favicon)
 	status(res);
 }
 
+// The picture at half its size, each pixel the mean of four.
+image::Rgba halve(const image::Rgba &in)
+{
+	image::Rgba out{std::max(in.width / 2, 1), std::max(in.height / 2, 1), {}};
+	out.pixels.resize(static_cast<std::size_t>(out.width) * out.height * 4);
+	for (int y = 0; y < out.height; y++)
+		for (int x = 0; x < out.width; x++) {
+			unsigned sum[3] = {}, alpha = 0;
+			for (int i = 0; i < 4; i++) {
+				const int row = std::min(2 * y + i / 2, in.height - 1), column = std::min(2 * x + i % 2, in.width - 1);
+				const unsigned char *p = &in.pixels[(static_cast<std::size_t>(row) * in.width + column) * 4];
+				for (int c = 0; c < 3; c++) sum[c] += p[c] * p[3];  // a transparent pixel has no colour to give
+				alpha += p[3];
+			}
+			unsigned char *p = &out.pixels[(static_cast<std::size_t>(y) * out.width + x) * 4];
+			for (int c = 0; c < 3; c++) p[c] = static_cast<unsigned char>(alpha ? (sum[c] + alpha / 2) / alpha : 0);
+			p[3] = static_cast<unsigned char>((alpha + 2) / 4);
+		}
+	return out;
+}
+
 // A PNG or JPEG of at most 1024 x 1024, made a fresh PNG (no metadata, no other chunks) off the loop; saved and
-// answered on the loop, where the other branding changes run.
+// answered on the loop, where the other branding changes run. A photo becomes a PNG larger than a settings backup
+// takes: it is made smaller until it fits.
 void upload(http::Request &req, http::Response &res, const char *name, bool favicon)
 {
 	if (req.body.size() > (2u << 20)) return api::err(res, -1, "Logo must be at most 2 MiB");
@@ -190,7 +216,8 @@ void upload(http::Request &req, http::Response &res, const char *name, bool favi
 		std::optional<std::string> png;
 		if (auto size = image::size(body); size && size->width >= 1 && size->height >= 1 && size->width <= 1024 &&
 		                                     size->height <= 1024)
-			if (auto decoded = image::decode(body, 1024, 1024)) png = image::encode_png(*decoded);
+			if (auto decoded = image::decode(body, 1024, 1024))
+				while ((png = image::encode_png(*decoded)) && png->size() > recovery::max_file) decoded = halve(*decoded);
 		loop::post([id, png = std::move(png), name, favicon] {
 			http::Response out;
 			if (!png) {

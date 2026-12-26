@@ -7,6 +7,7 @@
 // /etc/nkos/sign-ins.json (0600). Loop thread only.
 
 #include "auth/jwt.hpp"
+#include "auth/record_file.hpp"
 
 #include <cstdint>
 #include <functional>
@@ -42,10 +43,10 @@ struct OthersEnded {
 
 class SignIns {
 public:
-	explicit SignIns(std::string path) : path_(std::move(path)) {}
+	explicit SignIns(std::string path) : file_(std::move(path)) {}
 
-	// The token was used. Returns true when the file should be written soon: the sign-in is new or its address
-	// changed. A token without an id is not listed.
+	// The token was used. Returns true when the file should be written soon: the sign-in is new, or an address changed
+	// and the last writing is an hour ago. A token without an id is not listed.
 	bool used(const Token &token, const std::string &address, const std::function<std::string()> &user_agent, std::int64_t now);
 	bool ended(const Token &token);
 	std::optional<SignIn> get(const std::string &id);
@@ -62,13 +63,18 @@ public:
 	// The account's tokens were revoked together (its token version changed). Returns true when something was stored.
 	bool forget_user(const std::string &username);
 	bool save(std::int64_t now);
+	// The same off the loop thread, for what a power loss may take.
+	void save_later(std::int64_t now);
 
 private:
 	void load();
+	std::optional<std::string> text(std::int64_t now);
 	void prune(std::int64_t now);
 
-	std::string path_;
+	RecordFile file_;
 	bool loaded_ = false;
+	bool moved_ = false;        // an address changed since the last writing
+	std::int64_t written_ = 0;  // seconds
 	std::map<std::string, SignIn> sign_ins_;
 	std::map<std::string, std::int64_t> ended_;  // id, when its token expires
 	std::map<std::string, OthersEnded> others_ended_;  // by account

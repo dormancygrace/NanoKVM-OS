@@ -709,6 +709,13 @@ void answer(std::uint64_t id, const std::vector<std::pair<std::string, std::stri
 	http::complete(id, std::move(out));
 }
 
+void refuse(std::uint64_t id, const std::vector<std::pair<std::string, std::string>> &headers, const auth::Refusal &refusal,
+            const char *what, const std::string &username, const std::string &remote)
+{
+	log::info("SSH key {} denied: user=\"{}\" remote=\"{}\"", what, username, remote);
+	answer(id, headers, refusal.code, refusal.code == -3 ? "auth.invalidCurrentPassword" : refusal.message);
+}
+
 } // namespace
 
 void add_routes(http::Router &router)
@@ -757,24 +764,23 @@ void add_routes(http::Router &router)
 		if (req.body.size() > 4096 || glz::read_json(input, req.body))
 			return res.json(200, R"({"code":-1,"msg":"sshKeys.removeFailed","data":null})");
 		res.pending = true;
-		loop::work([id = req.id, headers = res.headers, username = req.auth->username, remote = req.peer,
-		            input = std::move(input)] {
-			std::string error;
-			auto user = auth::external::check_password(username, input.password).user;
-			if (!user || user->role != "admin") {
-				log::info("SSH key removal denied: user=\"{}\" remote=\"{}\"", username, remote);
-				return answer(id, headers, -3, "auth.invalidCurrentPassword");
-			}
-			auto outcome = remove_key("/root", input.fingerprint, error, policy_path);
-			if (outcome == Outcome::last_key) return answer(id, headers, -4, "sshKeys.lastKey");
-			if (outcome != Outcome::ok) {
-				if (outcome == Outcome::failed) log::error("SSH key removal failed: {}", error);
-				return answer(id, headers, -2, "sshKeys.removeFailed");
-			}
-			log::info("SSH key removed: user=\"{}\" remote=\"{}\" fingerprint={}", username, remote, input.fingerprint);
-			answer(id, headers, 0, "success");
+		auth::external::confirm_password(req.auth->username, auth::login_key(auth::client_address(req)), input.password,
+		                                 [id = req.id, headers = res.headers, username = req.auth->username, remote = req.peer,
+		                                  fingerprint = input.fingerprint](std::optional<auth::Refusal> refused) {
+			if (refused) return refuse(id, headers, *refused, "removal", username, remote);
+			loop::work([id, headers, username, remote, fingerprint] {
+				std::string error;
+				auto outcome = remove_key("/root", fingerprint, error, policy_path);
+				if (outcome == Outcome::last_key) return answer(id, headers, -4, "sshKeys.lastKey");
+				if (outcome != Outcome::ok) {
+					if (outcome == Outcome::failed) log::error("SSH key removal failed: {}", error);
+					return answer(id, headers, -2, "sshKeys.removeFailed");
+				}
+				log::info("SSH key removed: user=\"{}\" remote=\"{}\" fingerprint={}", username, remote, fingerprint);
+				answer(id, headers, 0, "success");
+			});
 		});
-	}, auth::Guard{{"admin"}}));
+	}, auth::Guard{.roles = {"admin"}, .no_api_token = true}));
 
 	router.add("POST", "/api/vm/ssh/keys/import", auth::guarded([](http::Request &req, http::Response &res) {
 		// {"keys": "...", "password": "..."}; JSON field names match without regard to case, as encoding/json does.
@@ -801,29 +807,27 @@ void add_routes(http::Router &router)
 			return;
 		}
 		res.pending = true;
-		loop::work([id = req.id, headers = res.headers, username = req.auth->username, remote = req.peer,
-		            keys = keys.value_or(""), password = password.value_or("")] {
-			std::string error;
-			auto user = auth::external::check_password(username, password).user;
-			if (!user || user->role != "admin") {
-				log::info("SSH key import denied: user=\"{}\" remote=\"{}\"", username, remote);
-				return answer(id, headers, -3, "auth.invalidCurrentPassword");
-			}
-			Result result;
-			std::string failure;
-			Outcome outcome = import_keys("/root", keys, result, failure);
-			std::string fps = "[";
-			for (size_t i = 0; i < result.fingerprints.size(); i++) fps += (i ? " " : "") + result.fingerprints[i];
-			log::info("SSH key import: user=\"{}\" remote=\"{}\" added={} skipped={} fingerprints={}] success={}", username, remote,
-			          result.added, result.skipped, fps, outcome == Outcome::ok);
-			if (outcome == Outcome::invalid) return answer(id, headers, -1, "sshKeys.invalid");
-			if (outcome == Outcome::failed) {
-				log::error("SSH key import failed: {}", failure);
-				return answer(id, headers, -2, "sshKeys.failed");
-			}
-			answer(id, headers, 0, "success", result_json(result));
+		auth::external::confirm_password(req.auth->username, auth::login_key(auth::client_address(req)), password.value_or(""),
+		                                 [id = req.id, headers = res.headers, username = req.auth->username, remote = req.peer,
+		                                  keys = keys.value_or("")](std::optional<auth::Refusal> refused) {
+			if (refused) return refuse(id, headers, *refused, "import", username, remote);
+			loop::work([id, headers, username, remote, keys] {
+				Result result;
+				std::string failure;
+				Outcome outcome = import_keys("/root", keys, result, failure);
+				std::string fps = "[";
+				for (size_t i = 0; i < result.fingerprints.size(); i++) fps += (i ? " " : "") + result.fingerprints[i];
+				log::info("SSH key import: user=\"{}\" remote=\"{}\" added={} skipped={} fingerprints={}] success={}", username, remote,
+				          result.added, result.skipped, fps, outcome == Outcome::ok);
+				if (outcome == Outcome::invalid) return answer(id, headers, -1, "sshKeys.invalid");
+				if (outcome == Outcome::failed) {
+					log::error("SSH key import failed: {}", failure);
+					return answer(id, headers, -2, "sshKeys.failed");
+				}
+				answer(id, headers, 0, "success", result_json(result));
+			});
 		});
-	}, auth::Guard{{"admin"}}));
+	}, auth::Guard{.roles = {"admin"}, .no_api_token = true}));
 }
 
 } // namespace nkos::system::ssh_keys

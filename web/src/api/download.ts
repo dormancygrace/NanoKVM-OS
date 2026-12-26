@@ -29,8 +29,13 @@ export async function checkImageUpload(file: File) {
   if (result.code !== 0) throw new Error(result.msg);
 }
 
-export function cancelDownloadImage() {
-  return http.post('/api/download/image/cancel');
+// uploadId: cancel only the upload sent with this X-Upload-ID; nothing happens when it is over.
+export function cancelDownloadImage(uploadId?: string) {
+  return http.post(
+    '/api/download/image/cancel',
+    undefined,
+    uploadId ? { headers: { 'X-Upload-ID': uploadId } } : undefined
+  );
 }
 
 export function statusImage() {

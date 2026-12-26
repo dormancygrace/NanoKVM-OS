@@ -32,6 +32,7 @@ struct Guard {
 	bool recent_auth = false;        // RequireRecentAuth
 	bool stream = false;             // a WebSocket or stream route (idle rechecks)
 	bool viewer = false;             // with empty roles: viewers pass too (watching and the own account only)
+	bool no_api_token = false;       // the request itself carries the password of the person
 };
 
 // A guard for the routes a viewer needs: the picture, the host's state and the own account.
@@ -101,6 +102,8 @@ struct SignInInfo {
 void note_sign_in(const std::string &jwt, const std::string &address, const std::string &user_agent);
 // Those of the request's account, or of every account for an administrator.
 std::vector<SignInInfo> list_sign_ins(const http::Request &request);
+// Whether the account is signed in from client (login_key of an address), by the last address of each sign-in.
+bool signed_in_from(const std::string &username, std::uint64_t token_version, const std::string &client);
 // Ends one of the listed sign-ins: its token is refused and its connections close. Returns the error's text.
 std::optional<std::string> end_sign_in(const http::Request &request, const std::string &id);
 // The same for every sign-in of the request's account but the request's own, listed or not.

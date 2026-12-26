@@ -3,6 +3,7 @@ import { Alert, Button, Form, Input, message, Modal, QRCode } from 'antd';
 import { useTranslation } from 'react-i18next';
 
 import * as api from '@/api/auth.ts';
+import { isHandledRequestError } from '@/lib/request-error.ts';
 import { SettingRow, SettingsSection } from '@/components/ui/settings.tsx';
 
 type Status = { enabled: boolean; left: number };
@@ -61,8 +62,9 @@ export const TwoFactor = () => {
       const rsp = await api.totpSetup();
       if (rsp.code !== 0 || !rsp.data) throw new Error(rsp.msg);
       setSetup(rsp.data);
-    } catch {
-      messageApi.error(t('settings.account.totp.failed'));
+    } catch (error) {
+      // Not when the password was asked for and not given.
+      if (!isHandledRequestError(error)) messageApi.error(t('settings.account.totp.failed'));
     } finally {
       setBusy(false);
     }

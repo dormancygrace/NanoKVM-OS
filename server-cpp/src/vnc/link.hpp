@@ -62,6 +62,8 @@ struct Link {
 	std::atomic<bool> due{false}, behind{false};
 	// Set by the viewer: it let pictures go because nobody asked for them; the next request needs a new start.
 	std::atomic<bool> paused{false};
+	// Set by the VNC thread, cleared by the loop thread: what the client sent is not handled yet.
+	std::atomic<bool> busy{false};
 	// The computer's keyboard LEDs as RFB has them (bit 0 Scroll, 1 Num, 2 Caps); -1: not known.
 	std::atomic<int> leds{-1};
 

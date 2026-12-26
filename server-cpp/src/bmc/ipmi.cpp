@@ -8,6 +8,7 @@
 #include <openssl/hmac.h>
 #include <openssl/rand.h>
 
+#include <algorithm>
 #include <format>
 #include <thread>
 
@@ -22,6 +23,8 @@ constexpr std::uint8_t payload_ipmi = 0x00, payload_open_request = 0x10, payload
                        payload_sol = 0x01, payload_encrypted = 0x80, payload_authenticated = 0x40;
 constexpr std::uint8_t priv_admin = 4;
 constexpr std::size_t max_sessions = 8;
+// Logins left halfway, of all clients and of one.
+constexpr std::size_t max_pending = 32, max_pending_per_client = 8;
 constexpr std::int64_t second = 1'000'000'000;
 constexpr std::int64_t session_timeout = 60 * second;
 constexpr std::int64_t pending_timeout = 10 * second;
@@ -454,6 +457,11 @@ Bytes Server::pre_session_message(const Bytes &p)
 	return pre_session(payload_ipmi, msg);
 }
 
+std::size_t Server::active_sessions() const
+{
+	return static_cast<std::size_t>(std::ranges::count_if(sessions_, [](const auto &s) { return s.second.active; }));
+}
+
 Bytes Server::open_session(const Bytes &p, const std::string &addr)
 {
 	if (p.size() < 32) return {};
@@ -472,14 +480,22 @@ Bytes Server::open_session(const Bytes &p, const std::string &addr)
 	}
 	std::uint8_t max_priv = p[1] & 0x0F;
 	if (max_priv == 0 || max_priv > priv_admin) max_priv = priv_admin;
-	if (sessions_.size() >= max_sessions) {
-		// A login left halfway makes room, so that unfinished logins cannot lock others out; established sessions stay.
-		auto oldest = sessions_.end();
-		for (auto it = sessions_.begin(); it != sessions_.end(); ++it)
-			if (!it->second.active && (oldest == sessions_.end() || it->second.last_used < oldest->second.last_used)) oldest = it;
-		if (oldest == sessions_.end()) return fail(status_no_resources);
-		sessions_.erase(oldest);
+	if (active_sessions() >= max_sessions) return fail(status_no_resources);
+	// A login left halfway makes room, one of the same client first, so that a client that leaves many does not end
+	// the logins of the others; established sessions stay.
+	const std::string client = client_key(addr);
+	auto oldest = sessions_.end(), own = sessions_.end();
+	std::size_t pending = 0, pending_own = 0;
+	for (auto it = sessions_.begin(); it != sessions_.end(); ++it) {
+		if (it->second.active) continue;
+		pending++;
+		if (oldest == sessions_.end() || it->second.last_used < oldest->second.last_used) oldest = it;
+		if (client_key(it->second.addr) != client) continue;
+		pending_own++;
+		if (own == sessions_.end() || it->second.last_used < own->second.last_used) own = it;
 	}
+	if (pending_own >= max_pending_per_client) sessions_.erase(own);
+	else if (pending >= max_pending) sessions_.erase(oldest);
 	Session se;
 	se.managed_id = new_id();
 	se.console_id = console_id;
@@ -569,6 +585,12 @@ Bytes Server::rakp3(const Bytes &p, const std::string &addr)
 		sessions_.erase(it);
 		record_failure(addr);
 		Bytes reply = {tag, status_invalid_integrity, 0, 0};
+		append(reply, console);
+		return pre_session(payload_rakp4, reply);
+	}
+	if (active_sessions() >= max_sessions) {
+		sessions_.erase(it);
+		Bytes reply = {tag, status_no_resources, 0, 0};
 		append(reply, console);
 		return pre_session(payload_rakp4, reply);
 	}

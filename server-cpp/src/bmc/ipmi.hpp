@@ -149,6 +149,7 @@ private:
 	void expire_every(std::int64_t interval);
 	void expire();
 	std::uint32_t new_id();
+	std::size_t active_sessions() const;
 	void event(const Event &e);
 	void logf(const std::string &message);
 

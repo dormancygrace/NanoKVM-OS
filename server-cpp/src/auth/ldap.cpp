@@ -29,6 +29,8 @@ constexpr char ca_bundle[] = "/etc/ssl/certs/ca-certificates.crt";
 constexpr std::size_t max_message = 4u << 20;
 constexpr std::size_t max_groups = 4096;
 constexpr int max_filter_depth = 16;
+// For one address of a name that has more of them.
+constexpr auto address_wait = std::chrono::seconds(3);
 
 // --- BER -----------------------------------------------------------------------------------------------------------
 
@@ -370,9 +372,11 @@ private:
 	std::string in_;
 	Clock::time_point deadline_;
 
-	bool wait(int fd, short events)
+	bool wait(int fd, short events) { return wait(fd, events, deadline_); }
+
+	bool wait(int fd, short events, Clock::time_point until)
 	{
-		auto left = std::chrono::duration_cast<std::chrono::milliseconds>(deadline_ - Clock::now()).count();
+		auto left = std::chrono::duration_cast<std::chrono::milliseconds>(until - Clock::now()).count();
 		if (left > 0) {
 			pollfd p{fd, events, 0};
 			if (::poll(&p, 1, static_cast<int>(left)) == 1) return true;
@@ -398,9 +402,10 @@ private:
 			}
 			int rc = ::connect(s, a->ai_addr, a->ai_addrlen), code = errno;
 			if (rc != 0 && code == EINPROGRESS) {
-				if (!wait(s, POLLOUT)) {
+				// A silent address leaves time for the others of the name.
+				if (!wait(s, POLLOUT, a->ai_next ? std::min(deadline_, Clock::now() + address_wait) : deadline_)) {
 					::close(s);
-					return false;
+					continue;
 				}
 				socklen_t length = sizeof code;
 				rc = getsockopt(s, SOL_SOCKET, SO_ERROR, &code, &length) == 0 && code == 0 ? 0 : -1;
@@ -682,14 +687,15 @@ Answer check(const Settings &s, const std::string &username, const std::string &
 		if (listed->code != 0) return failed("search for groups: " + describe(*listed));
 		for (auto &group : groups) answer.groups.push_back(std::move(group.dn));
 	}
-	if (!own) {
-		if (answer.dn.empty()) return failed("the person's entry has no name");
-		auto bound = connection.bind(answer.dn, password);
-		if (!bound) return failed(connection.error);
-		if (refuses(bound->code)) return wrong(describe(*bound));
-		if (bound->code != 0) return failed("sign-in: " + describe(*bound));
-	}
+	if (answer.dn.empty()) return failed("the person's entry has no name");
 	answer.kind = Answer::Kind::ok;
+	// Also after a sign-in with the own name: the directory may take that name for somebody else than the filter does.
+	// Not when it was this very entry: a password with a one-time code in it is taken once.
+	if (own && comparable(replaced(s.bindDn, "{username}", username)) == comparable(answer.dn)) return answer;
+	auto bound = connection.bind(answer.dn, password);
+	if (!bound) return failed(connection.error);
+	if (refuses(bound->code)) return wrong(describe(*bound));
+	if (bound->code != 0) return failed("sign-in: " + describe(*bound));
 	return answer;
 }
 

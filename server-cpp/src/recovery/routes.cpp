@@ -6,6 +6,7 @@
 #include "common/base64.hpp"
 #include "common/gojson.hpp"
 #include "common/log.hpp"
+#include "common/loop.hpp"
 #include "common/process.hpp"
 #include "http/accept.hpp"
 #include "network/util.hpp"
@@ -15,6 +16,7 @@
 
 #include <atomic>
 #include <chrono>
+#include <memory>
 #include <thread>
 
 namespace nkos::recovery {
@@ -43,15 +45,10 @@ bool read_request(const Form &form, const std::string &body, Request &req)
 	return true;
 }
 
-void handle(const std::string &action, const std::string &username, const Form &form, const std::string &body, http::Response &out)
+// Once the password is confirmed.
+void handle(const std::string &action, const Form &form, const Request &req, http::Response &out)
 {
-	// http.MaxBytesReader: the base64 of the largest archive plus room for the rest of the request.
-	constexpr std::size_t body_limit = max_archive * 4 / 3 + (64 << 10);
-	Request req;
-	if (body.size() > body_limit || !read_request(form, body, req)) return reply(out, "", "invalid or excessive recovery request");
 	std::string error;
-	auto user = auth::external::check_password(username, req.password).user;
-	if (!user || user->role != "admin") return reply(out, "", "current administrator password is required");
 	if (action == "reboot" && live().pending()) return reply(out, "", reboot());
 	auto lock = osupdate::lock(error);
 	if (!lock) return reply(out, "", error);
@@ -128,15 +125,38 @@ void add_routes(http::Router &router)
 		bool expected = false;
 		if (!busy.compare_exchange_strong(expected, true)) return reply(res, "", "another recovery request is running");
 		res.pending = true;
-		std::thread([id = req.id, headers = res.headers, action = req.param("action"), username = req.auth ? req.auth->username : "",
-		             form = Form{req.header("content-type"), req.header("accept")}, body = std::move(req.body)] {
-			http::Response out;
-			out.headers = headers;
-			handle(action, username, form, body, out);
+		auto finish = [id = req.id, headers = res.headers](http::Response &out) {
+			out.headers.insert(out.headers.begin(), headers.begin(), headers.end());
 			busy.store(false);
 			http::complete(id, std::move(out));
+		};
+		std::thread([finish, action = req.param("action"), username = req.auth ? req.auth->username : "",
+		             client = auth::login_key(auth::client_address(req)), form = Form{req.header("content-type"), req.header("accept")},
+		             body = std::move(req.body)] {
+			// http.MaxBytesReader: the base64 of the largest archive plus room for the rest of the request.
+			constexpr std::size_t body_limit = max_archive * 4 / 3 + (64 << 10);
+			auto request = std::make_shared<Request>();
+			if (body.size() > body_limit || !read_request(form, body, *request)) {
+				http::Response out;
+				reply(out, "", "invalid or excessive recovery request");
+				return finish(out);
+			}
+			loop::post([=] {
+				auth::external::confirm_password(username, client, request->password, [=](std::optional<auth::Refusal> refused) {
+					if (refused) {
+						http::Response out;
+						reply(out, "", refused->code == -3 ? "current administrator password is required" : refused->message);
+						return finish(out);
+					}
+					std::thread([=] {
+						http::Response out;
+						handle(action, form, *request, out);
+						finish(out);
+					}).detach();
+				});
+			});
 		}).detach();
-	}, admin));
+	}, auth::Guard{.roles = {"admin"}, .no_api_token = true}));
 }
 
 } // namespace nkos::recovery

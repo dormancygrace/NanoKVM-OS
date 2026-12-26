@@ -273,6 +273,24 @@ void directory()
 		Directory d(usual);
 		CHECK(ldap::check(to(d.port), "boris", "right").kind == Kind::wrong);
 	}
+	// The own name for the search: the entry that the filter finds must take the password too.
+	for (bool same : {true, false}) {
+		Directory d([&](int id, int tag, const std::string &request) {
+			bool other = !same && tag == 0x60 && request.find(person) != std::string::npos;
+			return other ? message(id, result(0x61, 49)) : usual(id, tag, request);
+		});
+		auto s = to(d.port);
+		s.bindDn = "{username}@corp";
+		CHECK(ldap::check(s, "anna", "right").kind == (same ? Kind::ok : Kind::wrong), "the own name");
+	}
+	// A password with a one-time code in it: the directory takes it once.
+	{
+		int binds = 0;
+		Directory d([&](int id, int tag, const std::string &request) { return tag == 0x60 && binds++ ? message(id, result(0x61, 49)) : usual(id, tag, request); });
+		auto s = to(d.port);
+		s.bindDn = "cn={username}, DC=x";
+		CHECK(ldap::check(s, "anna", "right").kind == Kind::ok, "the own entry, once");
+	}
 	// No password is a bind that succeeds without one: the directory is not even asked.
 	CHECK(ldap::check(to(1), "anna", "").kind == Kind::wrong);
 	{

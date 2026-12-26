@@ -229,7 +229,7 @@ std::optional<TrialRecord> parse_trial_record(const std::string &data, std::stri
 bool trial_path_allowed(const std::string &path)
 {
 	if (path == paths.firewall_file) return true;
-	for (const auto &files : {ethernet_trial_files(), wifi_ap_trial_files()})
+	for (const auto &files : {ethernet_trial_files(), wifi_ap_trial_files(), wifi_standards_paths()})
 		if (std::find(files.begin(), files.end(), path) != files.end()) return true;
 	return false;
 }

@@ -426,6 +426,9 @@ public:
 	}
 
 private:
+	// The computer that boots needs one connection at a time, with a short request.
+	static constexpr std::size_t max_conns = 16, max_head = 16 << 10;
+
 	struct Conn {
 		int fd;
 		std::string in;
@@ -448,7 +451,7 @@ private:
 	{
 		for (;;) {
 			auto end = c.in.find("\r\n\r\n");
-			if (end == std::string::npos) return c.in.size() <= (1u << 20);
+			if (end == std::string::npos) return c.in.size() <= max_head;
 			std::string head = c.in.substr(0, end);
 			c.in.erase(0, end + 4);
 			c.reading = !c.in.empty();
@@ -507,7 +510,7 @@ private:
 	void run()
 	{
 		for (;;) {
-			std::vector<pollfd> fds{{wake_[0], POLLIN, 0}, {listener_, POLLIN, 0}};
+			std::vector<pollfd> fds{{wake_[0], POLLIN, 0}, {listener_, static_cast<short>(conns_.size() < max_conns ? POLLIN : 0), 0}};
 			for (auto &c : conns_) fds.push_back({c.fd, POLLIN, 0});
 			if (::poll(fds.data(), fds.size(), 1000) < 0 && errno != EINTR) return;
 			if (fds[0].revents) return;

@@ -41,7 +41,8 @@ shows the entry, its groups and the role.
 | Filter for the person | `(uid={username})` | `(&(objectClass=user)(sAMAccountName={username}))` |
 | Attribute with the groups | `memberOf` | `memberOf` |
 
-With `{username}` in the account for the search, the person's own name and password are used for it.
+With `{username}` in the account for the search, the person's own name and password are used for it. The
+entry that the filter finds must then take the same password.
 Where a directory has no `memberOf`, a filter finds the groups: `(member={dn})`, or `(memberUid={username})`
 for POSIX groups. In Active Directory `(member:1.2.840.113556.1.4.1941:={dn})` also finds the groups a
 group is in.
@@ -80,7 +81,8 @@ An account from LDAP can add the device's [second factor](TWO-FACTOR.md).
 | Microsoft Entra ID | `https://login.microsoftonline.com/<tenant>/v2.0` | turn the groups claim on; the groups come as object IDs |
 | Google | `https://accounts.google.com` | none, so everyone who can use the client gets the role of **Everyone else**: only for a client whose audience is *Internal*, limited to your organization; use the claim `email` for the name |
 
-A claim that is not in the ID token is looked for in the user information.
+A claim that is not in the ID token is looked for in the user information. When the provider does not give
+that information, the sign-in fails and the account stays as it is.
 
 The password and the second factor are the provider's business, so such an account has neither here.
 Where the device asks to [confirm the password](TWO-FACTOR.md#confirming-the-password-for-actions-that-act-as-root),

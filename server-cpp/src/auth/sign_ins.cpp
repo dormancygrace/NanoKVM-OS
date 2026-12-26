@@ -1,7 +1,6 @@
 #include "auth/sign_ins.hpp"
 
 #include "common/log.hpp"
-#include "config/config.hpp"
 
 #include <glaze/glaze.hpp>
 
@@ -15,6 +14,7 @@ namespace {
 
 constexpr glz::opts read_opts{.error_on_unknown_keys = false};
 constexpr size_t max_user_agent = 256;
+constexpr std::int64_t address_interval = 3600;
 
 struct File {
 	std::vector<SignIn> signIns;
@@ -28,11 +28,11 @@ void SignIns::load()
 {
 	if (loaded_) return;
 	loaded_ = true;
-	std::ifstream in(path_);
+	std::ifstream in(file_.path());
 	if (!in) return;
 	File file;
 	if (glz::read<read_opts>(file, std::string((std::istreambuf_iterator<char>(in)), {}))) {
-		log::error("cannot read {}: the list of sign-ins starts empty", path_);
+		log::error("cannot read {}: the list of sign-ins starts empty", file_.path());
 		return;
 	}
 	for (auto &s : file.signIns) {
@@ -58,9 +58,12 @@ bool SignIns::used(const Token &token, const std::string &address, const std::fu
 	auto it = sign_ins_.find(token.id);
 	if (it != sign_ins_.end()) {
 		it->second.seen = now;
-		if (it->second.address == address) return false;
-		it->second.address = address;
-		return true;
+		if (it->second.address != address) {
+			it->second.address = address;
+			moved_ = true;
+		}
+		// A program with two ways to the device changes its address with every request.
+		return moved_ && (now < written_ || now - written_ >= address_interval);
 	}
 	SignIn s{token.id, token.username, token.token_version, token.issued, token.expires, now, address, user_agent()};
 	if (s.user_agent.size() > max_user_agent) s.user_agent.resize(max_user_agent);
@@ -129,14 +132,27 @@ bool SignIns::forget_user(const std::string &username)
 	return others_ended_.erase(username) + listed != 0;
 }
 
-bool SignIns::save(std::int64_t now)
+std::optional<std::string> SignIns::text(std::int64_t now)
 {
 	load();
 	prune(now);
 	File file{list(), ended_, others_ended_};
 	std::string out;
-	if (glz::write_json(file, out)) return false;
-	return config::atomic_write(path_, out, 0600);
+	if (glz::write_json(file, out)) return std::nullopt;
+	moved_ = false;
+	written_ = now;
+	return out;
+}
+
+bool SignIns::save(std::int64_t now)
+{
+	auto out = text(now);
+	return out && file_.write(*out);
+}
+
+void SignIns::save_later(std::int64_t now)
+{
+	if (auto out = text(now)) file_.write_later(std::move(*out));
 }
 
 } // namespace nkos::auth

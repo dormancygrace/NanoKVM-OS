@@ -519,6 +519,8 @@ std::optional<std::string> store_name(std::int64_t format, const std::string &p)
 
 bool known_to_format_1(const std::string &name)
 {
+	// Only development versions between 5.4.0 and format 2 put it into an archive.
+	if (name == "mouse-jiggler.json") return false;
 	return in_format_1(name.starts_with("system/") ? name.substr(7) : "etc/kvm/" + name);
 }
 

@@ -68,7 +68,9 @@ export const SshKeyList = () => {
               ? 'sshKeys.lastKey'
               : rsp.code === -3
                 ? 'auth.invalidCurrentPassword'
-                : 'sshKeys.removeFailed'
+                : rsp.code === -5
+                  ? 'auth.locked'
+                  : 'sshKeys.removeFailed'
           )
         );
         return;

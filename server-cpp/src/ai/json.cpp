@@ -583,7 +583,8 @@ void write(std::string &out, const Value &v, bool html, std::string_view indent,
 	switch (v.kind) {
 	case Value::Kind::null: out += "null"; break;
 	case Value::Kind::boolean: out += v.b ? "true" : "false"; break;
-	case Value::Kind::number: out += float_json(v.num); break;
+	// parse() takes a number beyond double (1e999) as an infinity, which JSON cannot say.
+	case Value::Kind::number: out += std::isfinite(v.num) ? float_json(v.num) : "null"; break;
 	case Value::Kind::string: out += quote(v.str, html); break;
 	case Value::Kind::array:
 		if (v.arr.empty()) {

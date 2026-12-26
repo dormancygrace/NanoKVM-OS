@@ -52,6 +52,13 @@ void write(Level level, std::string_view message)
 	int n = std::snprintf(head, sizeof head, "time=\"%s.%03ldZ\" level=%s msg=\"", stamp, ts.tv_nsec / 1000000, label(level));
 	std::string line(head, static_cast<std::size_t>(n));
 	line.append(message);
+	// Messages carry text of others (a program's output, a peer's version): no control character of it, C1 included,
+	// starts a line that looks like an entry of its own or reaches the terminal of who reads the log.
+	for (auto i = static_cast<std::size_t>(n); i < line.size(); i++) {
+		auto byte = [&](std::size_t at) { return at < line.size() ? static_cast<unsigned char>(line[at]) : 0; };
+		if (byte(i) < 0x20 || byte(i) == 0x7f) line[i] = ' ';
+		else if (byte(i) == 0xc2 && byte(i + 1) >= 0x80 && byte(i + 1) <= 0x9f) line[i] = line[i + 1] = ' ';
+	}
 	line += "\"\n";
 	std::fwrite(line.data(), 1, line.size(), stdout);
 	std::fflush(stdout);

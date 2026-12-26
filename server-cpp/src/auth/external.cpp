@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <chrono>
 #include <fstream>
 #include <mutex>
 #include <sstream>
@@ -190,6 +191,31 @@ void check_password(const std::string &username, const std::string &password, st
 	// The worker hashes passwords one at a time; a directory that does not answer must not hold up the others.
 	if (ask_directory(username)) loop::blocking(std::move(job));
 	else loop::work(std::move(job));
+}
+
+void confirm_password(const std::string &username, const std::string &client, const std::string &password,
+                      std::function<void(std::optional<Refusal>)> done)
+{
+	const Refusal wrong{-3, "current password is incorrect"};
+	if (password.empty()) return done(wrong);
+	begin_login_attempt(client, [=, done = std::move(done)](std::optional<Refusal> refused) {
+		if (refused) return loop::after(std::chrono::seconds(3), [done, refused] { done(refused); });
+		check_password(username, password, [=](const Check &check) {
+			if (check.user && check.user->role == "admin") {
+				release_login(client);
+				return done(std::nullopt);
+			}
+			Refusal refusal = wrong;
+			if (!check.error.empty()) refusal = {-2, "authentication unavailable"};
+			else if (check.refusal == Check::Refusal::unavailable) refusal = {-12, "the directory does not answer"};
+			else if (check.user || check.refusal == Check::Refusal::no_access) refusal = {-13, "the account has no access to this device"};
+			else if (auto full = record_login_failure(client, username)) refusal = *full;
+			loop::after(std::chrono::seconds(2), [client, done, refusal] {
+				done(refusal);
+				release_login(client);
+			});
+		});
+	});
 }
 
 void lost_access(const std::string &username, const std::string &mark)

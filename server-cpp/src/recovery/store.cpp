@@ -16,6 +16,7 @@
 
 #include <algorithm>
 #include <cerrno>
+#include <cstdio>
 #include <filesystem>
 #include <map>
 #include <set>
@@ -352,9 +353,22 @@ Error Engine::layout(bool server_stopped) const
 	const std::string program = dir + "/acme/bin", programs = root + "/var/lib/nanokvm/acme";
 	if (is_dir(program)) {
 		if (auto e = osupdate::files::mkdir_all(programs, 0700); !e.empty()) return e;
-		// acme.sh is downloaded again when it cannot move, as across file systems.
-		if (exists(programs + "/bin") || ::rename(program.c_str(), (programs + "/bin").c_str()) != 0)
-			if (auto e = remove_tree(program); !e.empty()) return e;
+		if (!exists(programs + "/bin") && ::rename(program.c_str(), (programs + "/bin").c_str()) != 0) {
+			// Another mount, as on the Pro: a copy, on the disk before it gets the name.
+			const std::string next = programs + "/bin.staging";
+			std::error_code ec;
+			stdfs::remove_all(next, ec);
+			stdfs::copy(program, next, stdfs::copy_options::recursive | stdfs::copy_options::copy_symlinks, ec);
+			if (!ec) {
+				::sync();
+				stdfs::rename(next, programs + "/bin", ec);
+			}
+			if (ec) {
+				std::fprintf(stderr, "acme.sh could not be moved (%s); install it again\n", ec.message().c_str());
+				stdfs::remove_all(next, ec);
+			}
+		}
+		if (auto e = remove_tree(program); !e.empty()) return e;
 	}
 	for (const char *name : {"acme/bin.staging", "acme/bin.old", "video-memory-mode"})
 		if (auto e = remove_tree(dir + "/" + name); !e.empty()) return e;

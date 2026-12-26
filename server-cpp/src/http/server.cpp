@@ -236,7 +236,10 @@ void forget(Pss *pss)
 		stream->wsi_ = nullptr;
 		if (stream->on_close) stream->on_close();
 	}
-	if (pss->session->sink && !pss->session->sink_ended) pss->session->sink->aborted();
+	if (auto &sink = pss->session->sink) {
+		if (!pss->session->sink_ended) sink->aborted();
+		else if (pss->session->response.pending) sink->left();
+	}
 	open_requests.erase(pss->session->request.id);
 	delete pss->session;
 	pss->session = nullptr;
@@ -802,6 +805,9 @@ int callback(lws *wsi, enum lws_callback_reasons reason, void *user, void *in, s
 int fd_callback(lws *wsi, enum lws_callback_reasons reason, void *user, void *in, size_t len)
 {
 	switch (reason) {
+	case LWS_CALLBACK_FILTER_PROTOCOL_CONNECTION:
+		// Network connections use the other protocol.
+		return 1;
 	case LWS_CALLBACK_RAW_RX_FILE: {
 		// A copy: the callback may end its own watch.
 		if (auto *w = watched_of(wsi)) {

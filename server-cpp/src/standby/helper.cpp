@@ -716,16 +716,6 @@ std::string http_date()
 	return buf;
 }
 
-// The mux's cleanPath.
-std::string clean_path(const std::string &p)
-{
-	if (p.empty()) return "/";
-	std::string q = p[0] == '/' ? p : "/" + p;
-	std::string np = go::clean(q);
-	if (q.back() == '/' && np != "/") np += "/";
-	return np;
-}
-
 struct Conn {
 	int fd = -1;
 	SSL *ssl = nullptr;
@@ -977,35 +967,20 @@ private:
 				left -= take;
 			}
 		}
-		std::string raw_query;
-		std::string path = target;
-		if (auto q = path.find('?'); q != std::string::npos) {
-			raw_query = path.substr(q + 1);
-			path.resize(q);
-		}
 		auto url = go::parse_url(target);
 		if (!url || target.empty() || target[0] != '/') {
 			simple(c, 400, "400 Bad Request", start);
 			return false;
 		}
-		path = url->path;
-		Reply r;
-		if (std::string clean = clean_path(path); clean != path && method != "CONNECT") {
-			std::string location = clean + (raw_query.empty() ? "" : "?" + raw_query);
-			r.status = 301;
-			r.headers.emplace_back("Location", location);
-			if (method == "GET" || method == "HEAD") r.headers.emplace_back("Content-Type", "text/html; charset=utf-8");
-			if (method == "GET") r.body = "<a href=\"" + location + "\">Moved Permanently</a>.\n\n";
-		} else {
-			HttpIn in{method, path, first("authorization"), first("origin"), first("sec-fetch-site"), first("host"), c.ssl != nullptr};
-			r = handle(config_, state_, in);
-			if (r.restart_first) {
-				std::thread([this] {
-					// Let the reply leave the socket before restarting.
-					sleep_for(std::chrono::milliseconds(250));
-					if (Error e = restart_(); !e.empty()) state_.restart_failed(e);
-				}).detach();
-			}
+		// The page's few addresses are matched as they are; there is no redirect from other spellings of them.
+		HttpIn in{method, url->path, first("authorization"), first("origin"), first("sec-fetch-site"), first("host"), c.ssl != nullptr};
+		Reply r = handle(config_, state_, in);
+		if (r.restart_first) {
+			std::thread([this] {
+				// Let the reply leave the socket before restarting.
+				sleep_for(std::chrono::milliseconds(250));
+				if (Error e = restart_(); !e.empty()) state_.restart_failed(e);
+			}).detach();
 		}
 		return write(c, r, method == "HEAD", keep, start) && keep;
 	}

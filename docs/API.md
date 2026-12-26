@@ -21,7 +21,7 @@ A program that knows only a user name and a password can send the token as the p
 
 A token belongs to the account that made it and never has more rights than that account: a viewer's token stays a viewer's. It stops working when the account is disabled or deleted, and when it is deleted itself, which also closes the streams it has open. It keeps working after a change of the account's password. The sign-out after inactivity does not apply to it.
 
-No token can use the routes that ask people to confirm their password: the terminal, uploading and running scripts, SSH keys, the firewall and accounts. Nor can it make other tokens. The device refuses such a request with HTTP 401 or 403.
+No token can use the routes that ask people to confirm their password: the terminal, uploading and running scripts, importing and removing SSH keys, backup and restore of the settings, the firewall and accounts. Nor can it make other tokens. The device refuses such a request with HTTP 401 or 403.
 
 Send tokens over HTTPS only: over HTTP anyone on the way can read them. There can be 64 tokens. They are in `/etc/nkos/api-tokens.json`, which settings backups carry with the accounts.
 

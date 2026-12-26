@@ -169,6 +169,15 @@ He even accepted that I might brick his Pro. Possibly more than once. 😄 His p
 
 ## 🤝 Join the community
 
+![GitHub star goals for Homebrew and Community Scripts](.github/assets/stars.svg)
+
+If NanoKVM OS helps you, consider giving it a star. We're working towards two submission milestones.
+
+- **225 stars** for submitting the macOS agent to [Homebrew](https://docs.brew.sh/Package-Acceptance-Policy#notability) ourselves.
+- **1,000 stars** for submitting our [Proxmox VE USB serial setup script](https://github.com/dormancygrace/NanoKVM-OS/discussions/994) to [Community Scripts via DevScripts](https://github.com/community-scripts/DevScripts/blob/main/.github/pull_request_template.md). They also require the project to be at least six months old.
+
+**Other ways to help**
+
 - **Test on real hardware.** [Report what works](https://github.com/dormancygrace/NanoKVM-OS/issues/new?template=hardware_compatibility.yml) on your Cube, Lite or PCIe, even if you tried just one feature. [Report bugs](https://github.com/dormancygrace/NanoKVM-OS/issues/new/choose) with steps to reproduce and remove private data from logs.
 - **Share ideas and vote** in [Discussions](https://github.com/dormancygrace/NanoKVM-OS/discussions) or chat on [Discord](https://discord.gg/xzNUTF53E).
 - **Contribute** [code](CONTRIBUTING.md), [documentation and screenshots](docs/README.md) via pull requests, or [translations on Weblate](https://hosted.weblate.org/engage/nanokvm-os/).

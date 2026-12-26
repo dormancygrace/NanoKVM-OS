@@ -4,7 +4,7 @@ const service = { installed: false, enabled: false, running: false, foreign: fal
 const ports = [{ device: '/dev/ttyS1', present: true, owner: '', hold: '', external: '' }];
 const notice = { enabled: false, state: 'never', updates: [] };
 const trial = {
-  enabled: true,
+  enabled: false,
   unavailable: 'unsupported',
   state: 'none',
   remaining: 0,

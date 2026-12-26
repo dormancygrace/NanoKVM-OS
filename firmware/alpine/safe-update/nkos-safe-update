@@ -261,6 +261,19 @@ activate() {
 	return 1
 }
 
+# From the trigger of the kernel package, so for every way to install it. The kernel is tried by one boot, whether the
+# packages are on trial or not.
+cmd_kernel() {
+	if [ -e "$DEFER" ] && cp_disabled; then exec "$LIBEXEC/activate-kernel"; fi   # leaves it to "confirm"
+	mkdir -p "$STATE" || die "cannot create $STATE"
+	restore_modules
+	rm -f "$STATE/kernel-tried" "$STATE/kernel-failed"
+	# The bootloader first, whichever trigger apk runs first: can_try_kernel looks at the one on the card.
+	[ -e "$BOOTLOADER" ] && parts="bootloader kernel" || parts=kernel
+	echo "$parts" > "$STATE/activate" || die "cannot write $STATE/activate"
+	activate
+}
+
 kernel_failed() {
 	cat "$PAYLOAD/kernel.release" > "$STATE/kernel-failed"
 	rm -f "$STATE/kernel-tried" "$BOOT/boot.once"
@@ -491,6 +504,7 @@ case "${1:-}" in
 	begin) shift; cmd_begin "$@" ;;
 	applied) cmd_applied ;;
 	modules) restore_modules ;;
+	kernel) cmd_kernel ;;
 	failed) cmd_failed ;;
 	confirm) cmd_confirm ;;
 	rollback) cmd_rollback ;;

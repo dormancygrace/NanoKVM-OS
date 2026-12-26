@@ -4,7 +4,7 @@
 the root is exactly as it was before the update. An update that leaves a remote unit running but unreachable
 undoes itself.
 
-NanoKVM-Server uses it for every update it installs: from the repositories, from a file, and back to Stable
+NanoKVM-Server uses it for the updates it installs when **Install updates on trial** is on; it is off by default
 ([docs/UPDATES.md](../../../docs/UPDATES.md#undoing-an-update)). It is part of `nanokvm-base`. It needs no
 second root and no repartitioning. On the Pro the root is F2FS in a loop device ([Pro](#pro)).
 
@@ -79,6 +79,8 @@ trial rolls back.
   confirm, for `boot.prev`, until an update keeps the modules of a newer kernel.
 - `applied` lists the skipped activations in `activate`, on the root and inside the trial. `confirm` runs them after
   the commit. One that fails or is interrupted stays listed, and every boot tries it again.
+- Without a trial the trigger of the kernel package runs `nkos-safe-update kernel`. It does the same at once: the modules
+  come back (`nanokvm-kmod.pre-upgrade` linked them aside), and the kernel is tried as follows.
 - A kernel of another release than the running one goes to `boot.once` instead of `boot.sd`, and the next reboot
   tries it once ([docs/BOOT.md](../../../docs/BOOT.md)). `kernel-tried` is on the root before anything is written to
   `/boot`, so a kernel that was armed is always checked.

@@ -28,7 +28,7 @@ namespace {
 constexpr const char *tool = "/usr/sbin/nkos-safe-update";
 // The tool's copy that started the trial also ends it, whichever version the update installed.
 constexpr const char *running_tool = "/run/nkos-safe-update/tool";
-constexpr const char *disabled_path = "/etc/nkos/update-trial.disabled";
+constexpr const char *enabled_path = "/etc/nkos/update-trial.enabled";  // off without it
 constexpr std::string_view root_devices[] = {"/dev/mmcblk0p2", "/dev/loop0", "/dev/root"};  // as nkos-safe-update's ROOTDEV
 constexpr unsigned min_free_percent = 30;  // the tool's preflight: SPARE + 10
 constexpr int tool_lock_fd = 9;
@@ -137,7 +137,7 @@ TrialStatus get_trial()
 		const auto result = files::read(std::string(carrier) + "/nkos/update-result").value_or("");
 		if (result.starts_with("failed ")) s.failed_kernel = gostr::trim_space(result.substr(7));
 	}
-	s.enabled = !files::exists(disabled_path);
+	s.enabled = files::exists(enabled_path);
 	s.unavailable = unavailable();
 	return s;
 }
@@ -152,9 +152,9 @@ std::string to_json(const TrialStatus &s)
 
 Error set_trial_enabled(bool enabled)
 {
-	if (!enabled) return write_atomic(disabled_path, "", 0644);
-	int e = files::remove(disabled_path);
-	return e && e != ENOENT ? oserr::path_error("remove", disabled_path, e) : "";
+	if (enabled) return write_atomic(enabled_path, "", 0644);
+	int e = files::remove(enabled_path);
+	return e && e != ENOENT ? oserr::path_error("remove", enabled_path, e) : "";
 }
 
 Error end_trial(bool keep)

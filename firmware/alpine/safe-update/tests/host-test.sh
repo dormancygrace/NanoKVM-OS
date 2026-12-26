@@ -222,6 +222,11 @@ kernel; rm "$W/boot/fip.bin"; ( activate ) > /dev/null 2>&1; r=$?
 check "the bootloader on the card cannot be read: nothing written" '[ "$r" != 0 ] && waits && [ "$(calls activate)" = 0 ]'
 kernel; echo other > "$W/boot/fip.bin"; ( activate ) > /dev/null 2>&1
 check "another bootloader on the card: installed as before" 'ran kernel && [ ! -e "$W/state/kernel-tried" ]'
+kernel; rm "$W/state/activate"; echo 1.0-old > "$W/state/kernel-failed"; mkdir -p "$W/modules/$KEPT/1.0-old"
+( cmd_kernel ) > /dev/null 2>&1; r=$?
+check "installed without a trial: the bootloader first, the kernel is tried all the same, modules back" '[ "$r" = 0 ] && [ "$(tr "\n" " " < "$W/activate.calls")" = "bootloader kernelonce " ] && waits && [ -d "$W/modules/1.0-old" ]'
+kernel; trial k1; ( cmd_kernel ) > /dev/null 2>&1
+check "installed on trial: left to the activator" 'ran kernel && [ ! -e "$W/state/kernel-tried" ]'
 sleep() { NOW=$((NOW + ${1%.*})); }
 kernel earlier-boot; echo 1.0-old > "$W/payload/kernel.release"; touch "$W/server.up"
 ( check_kernel ) 9>> "$W/os-update/lock" > /dev/null 2>&1; r=$?

@@ -15,7 +15,7 @@ Versions up to 5.4.0 Beta 3 have no packages. Install those again with the [migr
 
 ## Undo an update
 
-A device installed with a version after 5.4 gets updates **on trial**, as the SG2002 boards do: until you press **Keep update**, any restart or power cut brings back the previous version, and after 15 minutes without an answer the device restarts by itself. See [Undoing an update](../../docs/UPDATES.md#undoing-an-update).
+With **Advanced → Install updates on trial** turned on, a device installed with a version after 5.4 gets updates **on trial**, as the SG2002 boards do: until you press **Keep update**, any restart or power cut brings back the previous version, and after 15 minutes without an answer the device restarts by itself. See [Undoing an update](../../docs/UPDATES.md#undoing-an-update).
 
 - A new kernel is prepared only after **Keep update**, and its own check follows at the next restart (below).
 - Your settings are not part of the trial. They are on the partition beside the root file system, so changes you make during the 15 minutes stay after an undo.

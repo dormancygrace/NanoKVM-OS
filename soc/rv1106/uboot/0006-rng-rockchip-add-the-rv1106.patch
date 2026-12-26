@@ -1,0 +1,30 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 22:40:53 +0000
+Subject: [PATCH] rng: rockchip: add the RV1106
+
+The RV1106 and RV1103 have the TRNG of the RK3588.
+
+Not run on hardware yet.
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01VK6fRBA8QpT971MxqMuXPw
+---
+ drivers/rng/rockchip_rng.c | 4 ++++
+ 1 file changed, 4 insertions(+)
+
+diff --git a/drivers/rng/rockchip_rng.c b/drivers/rng/rockchip_rng.c
+index 8cf750e0..3bb21a64 100644
+--- a/drivers/rng/rockchip_rng.c
++++ b/drivers/rng/rockchip_rng.c
+@@ -393,6 +393,10 @@ static const struct udevice_id rockchip_rng_match[] = {
+ 		.compatible = "rockchip,rk3588-rng",
+ 		.data = (ulong)&rk_trngv1_soc_data,
+ 	},
++	{
++		.compatible = "rockchip,rv1106-rng",
++		.data = (ulong)&rk_trngv1_soc_data,
++	},
+ 	{
+ 		.compatible = "rockchip,rk3576-rng",
+ 		.data = (ulong)&rkrng_soc_data,

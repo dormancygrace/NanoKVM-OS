@@ -1,0 +1,9 @@
+# Inputs specific to the Luckfox PicoKVM Lite boot chain, in the format of
+# platform/sources.lock.
+
+# Rockchip's DDR initialisation binary for the RV1106, the release the board
+# ships with (ddr-v1.15-306b9977f5), from Luckfox's SDK. build-uboot.sh puts it
+# in front of the SPL as the TPL. Rockchip publishes no source for it; its
+# licence is that of Rockchip's rkbin. It is downloaded at build time and is
+# not part of this repository.
+rv1106-ddr  https://raw.githubusercontent.com/luckfox-eng29/luckfox-pico/e03baf41a3fdcfa9918b9da770f05807434e2e0b/sysdrv/source/uboot/rkbin/bin/rv11/rv1106_ddr_924MHz_v1.15.bin  79691e4456e27d143e1d2a01c142246b84d146b015d8868be2794765d08832da

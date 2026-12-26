@@ -1,0 +1,178 @@
+# The components of the PicoKVM Lite firmware (platform/README.md, "Components"): what each is made of, and so what a
+# change rebuilds. build-release.sh makes the packages, the root file system and the card image from them.
+
+[table]
+locks = ["platform/sources.lock", "soc/rv1106/sources.lock"]
+skeleton = "bash platform/chip/skeleton.sh rv1106"
+path = ["{base}/bin", "{C906_ROOT}/bin", "{LLVM_ROOT}/bin"]
+include = { "platform/components.toml" = "server" }
+
+# nanokvm-llvm compiles and links; LLVM's release has the tools it does not rebuild (platform/llvm/fetch).
+[compiler]
+external = true
+files = ["platform/llvm/release"]
+lines = { "platform/llvm/fetch" = "^backend=" }
+
+# Alpine's packages for the small programs.
+[sysroot]
+run = "bash platform/chip/build-sysroot.sh rv1106 boot {out}/sysroot"
+version = "bash platform/chip/build-sysroot.sh rv1106 boot"
+files = ["platform/chip/build-sysroot.sh"]
+lines = { "soc/rv1106/chip.toml" = "^arch = ", "soc/rv1106/alpine.sh" = "^(boot_packages|alpine_|\\[\\[ \\$alpine)" }
+locked = ["alpine-armv7"]
+portable = true
+for = ["image"]
+
+# Rockchip's program for the memory controller, the SPL and U-Boot.
+[uboot]
+run = "bash soc/rv1106/build-uboot.sh -o {out}/uboot"
+needs = ["compiler"]
+files = [
+    "soc/rv1106/build-uboot.sh", "platform/chip/functions.sh", "platform/uboot", "soc/rv1106/uboot",
+    "soc/rv1106/kernel/*dts*.patch",
+]
+pins = ["u-boot", "rv1106-ddr"]
+keep = ["uboot/*.img", "uboot/u-boot-rockchip.bin", "uboot/SHA256SUMS"]
+for = ["image"]
+
+# Linux, the boot image of its package and the modules.
+[kernel]
+run = "bash soc/rv1106/build-kernel.sh -o {out}/kernel"
+needs = ["compiler"]
+files = [
+    "soc/rv1106/build-kernel.sh", "platform/chip/functions.sh", "soc/rv1106/kernel", "soc/rv1106/tools/mkfit.py",
+    "platform/kernel/*.patch", "platform/boot",
+]
+pins = ["linux"]
+keep = [
+    "kernel/zImage", "kernel/Image", "kernel/*.dtb", "kernel/boot.img", "kernel/kernel.release", "kernel/SHA256SUMS",
+    "kernel/boot/**", "kernel/modules/**",
+]
+for = ["image"]
+
+# The small static programs of nanokvm-base.
+[tools]
+run = "bash platform/chip/build-tools.sh rv1106 {out}/tools {out}/sysroot"
+needs = ["compiler", "sysroot"]
+files = [
+    "platform/chip/build-tools.sh", "soc/rv1106/userspace-target.sh", "soc/rv1106/rootfs/nanokvm_update_edid.c",
+]
+lines = { "soc/rv1106/build.conf" = "^base_tools=" }
+for = ["image"]
+
+# The compiler wrappers and Alpine's packages the server and its helpers are built against.
+[sdk]
+run = "bash platform/chip/build-sdk.sh rv1106 {out}/server"
+version = "bash platform/chip/build-sysroot.sh rv1106 server"
+needs = ["compiler"]
+files = ["platform/chip/build-sdk.sh", "platform/chip/build-sysroot.sh", "soc/rv1106/userspace-target.sh"]
+lines = { "soc/rv1106/chip.toml" = "^arch = ", "soc/rv1106/alpine.sh" = "^(server_packages|    llvm-libunwind-dev|alpine_|\\[\\[ \\$alpine)" }
+locked = ["alpine-armv7"]
+for = ["sdk"]
+
+[openssl]
+run = "bash platform/chip/build-openssl.sh rv1106 {out}/server"
+needs = ["compiler", "sdk"]
+files = ["platform/chip/build-openssl.sh", "platform/chip/functions.sh", "platform/chip/openssl-musl.patch"]
+lines = { "soc/rv1106/build.conf" = "^openssl_target=" }
+pins = ["openssl"]
+keep = [
+    "server/openssl/include/**", "server/openssl/lib*.so*", "server/openssl/lib*.a", "server/openssl/engines/*.so",
+    "server/openssl/providers/*.so", "server/openssl/apps/openssl", "server/openssl/apps/*.cnf",
+    "server/openssl/VERSION.dat", "server/openssl/LICENSE*",
+]
+for = ["image"]
+
+[zlib]
+run = "bash platform/chip/build-zlib.sh rv1106 {out}/server"
+needs = ["compiler", "sdk"]
+files = ["platform/chip/build-zlib.sh", "platform/chip/functions.sh"]
+lines = { "soc/rv1106/build.conf" = "^zlib_options=" }
+pins = ["zlib-ng"]
+keep = ["server/zlib/*.h", "server/zlib/libz*", "server/zlib-src/LICENSE.md"]
+for = ["image"]
+
+# The capture library and the webcam helper.
+[native]
+run = "bash platform/chip/build-native.sh rv1106 {out}/server"
+needs = ["compiler", "sdk"]
+files = [
+    "platform/chip/build-native.sh", "soc/rv1106/rootfs/kvm_rv1106.c",
+    "parts/capture/kvm_vision.h", "firmware/services/nkos-agent.c",
+    "firmware/services/nkos-uvc.c",
+]
+lines = { "soc/rv1106/build.conf" = "^kvm_sources=" }
+keep = ["server/native/**"]
+for = ["image"]
+
+[audio]
+run = "bash platform/chip/build-audio.sh rv1106 {out}/server"
+needs = ["compiler", "sdk"]
+files = [
+    "platform/chip/build-audio.sh", "platform/chip/functions.sh", "parts/usb-audio-capture/capture.c",
+]
+pins = ["opus", "tinyalsa"]
+keep = ["server/native/**"]
+for = ["image"]
+
+# The USB printer.
+[ipp]
+run = "bash platform/chip/build-server.sh rv1106 {out}/server ipp"
+needs = ["compiler", "sdk", "zlib"]
+files = [
+    "platform/chip/build-server.sh", "platform/chip/functions.sh", "server-cpp/build-ipp.sh", "server-cpp/ipp",
+    "server-cpp/patches/cups", "server-cpp/src/usb/print_delivery.h",
+]
+pins = ["cups"]
+keep = ["server/ipp/**"]
+for = ["image"]
+
+# The libraries linked into the server, and the sources of those compiled with it.
+[server-libs]
+run = "bash platform/chip/build-server.sh rv1106 {out}/server libs"
+needs = ["compiler", "sdk", "openssl", "zlib"]
+files = [
+    "platform/chip/build-server.sh", "platform/chip/functions.sh", "server-cpp/build-common.sh", "server-cpp/build-libs.sh",
+    "server-cpp/build-libwebsockets.sh", "server-cpp/build-transmission.sh", "server-cpp/build-unpack.sh",
+    "server-cpp/generate-lws-header-table.sh", "scripts/check.sh", "server-cpp/profile-fit.py",
+    "server-cpp/patches", ":(exclude)server-cpp/patches/cups",
+]
+pins = [
+    "libwebsockets", "glaze", "rapidyaml", "libjpeg-turbo", "libspng", "xz", "zstd", "live555", "curl",
+    "transmission", "libdatachannel", "libjuice", "libsrtp", "usrsctp", "plog",
+]
+keep = [
+    "server/server/src/rapidyaml.hpp", "server/server/src/glaze/include/**", "server/server/src/libspng/**",
+    "server/server/src/live555/**", "server/server/src/curl/include/**", "server/server/src/transmission/**",
+    "server/server-out/**",
+]
+drop = ["**/*.o", "server/server-out/deps/*.build/**/*.a"]
+
+[server]
+run = "bash platform/chip/build-server.sh rv1106 {out}/server server"
+needs = ["compiler", "sdk", "openssl", "zlib", "server-libs"]
+files = [
+    "platform/chip/build-server.sh", "platform/chip/functions.sh", "scripts/check.sh", "soc/rv1106/server",
+    "parts/capture/kvm_vision.h",
+    "parts/aic8800/aic_sdio.hpp", "scripts/device-boards.py",
+    "server-cpp", ":(exclude)server-cpp/tests", ":(exclude)server-cpp/patches", ":(exclude)server-cpp/ipp",
+    ":(exclude)server-cpp/profile", ":(exclude)server-cpp/build-ipp.sh", ":(exclude)server-cpp/build-libs.sh",
+    ":(exclude)server-cpp/build-libwebsockets.sh", ":(exclude)server-cpp/build-transmission.sh",
+    ":(exclude)server-cpp/build-unpack.sh", ":(exclude)server-cpp/generate-lws-header-table.sh",
+]
+where = { "devices/*/device.yaml" = "^soc: rv1106$" }
+keep = ["server/server-out/NanoKVM-Server", "server/server-out/nkos-*"]
+for = ["image"]
+
+# The remote desktop endpoint, with the Rust compiler that addons/rustdesk/rust-toolchain.toml names.
+[rustdesk]
+run = "bash platform/chip/build-rustdesk.sh rv1106 {out}/server"
+needs = ["compiler", "sdk"]
+files = [
+    "platform/chip/build-rustdesk.sh", "soc/rv1106/rust-flags", "scripts/check.sh", "addons/rustdesk",
+    ":(exclude)addons/rustdesk/pgo", ":(exclude)addons/rustdesk/tests",
+    "firmware/alpine/packages/nanokvm-rustdesk/nanokvm-rustdesk.initd",
+]
+lines = { "soc/rv1106/build.conf" = "^rust_target=" }
+keep = ["server/rustdesk/**", "server/rustdesk.version"]
+for = ["image"]

@@ -704,6 +704,16 @@
       "arch": "armv7"
     },
     {
+      "name": "RV1106 memory setup program",
+      "path": "soc/rv1106/sources.lock",
+      "pattern": "^rv1106-ddr\\s+\\S*/rv1106_ddr_924MHz_v([0-9.]+)\\.bin",
+      "kind": "index",
+      "url": "https://api.github.com/repos/luckfox-eng29/luckfox-pico/contents/sysdrv/source/uboot/rkbin/bin/rv11?ref=kvm-develop",
+      "upstream_pattern": "\"name\": ?\"rv1106_ddr_924MHz_v([0-9.]+)\\.bin\"",
+      "lock_entry": "rv1106-ddr",
+      "report_only": "Rockchip publishes no source: compare what it leaves in the PMU GRF and start a board with it."
+    },
+    {
       "name": "RustDesk protocol reference",
       "path": "addons/rustdesk/upstream.json",
       "pattern": "\"rustdesk_version\":\\s*\"([0-9.]+)\"",

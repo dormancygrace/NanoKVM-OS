@@ -1,0 +1,302 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 23:45:06 +0000
+Subject: [PATCH] misc: rockchip: add the decompression engine
+
+Rockchip SoCs such as the RV1106 have a block that unpacks a gzip, zlib
+or LZ4 stream from memory to memory. This driver gives it to gunzip() for
+streams of 64 KiB and more whose length is known: it flushes the cache
+over source and destination, lets the block run, and takes the result
+only if the block reports completion and the length the stream ends
+with. Otherwise gunzip() unpacks with the CPU.
+
+The registers and their order are those of the driver in Rockchip's
+U-Boot. The Luckfox PicoKVM Lite gets the node and the driver, and room
+for a kernel of 32 MiB in bootm.
+
+Not tested on hardware.
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01VK6fRBA8QpT971MxqMuXPw
+---
+ arch/arm/dts/rv1106-u-boot.dtsi       |  14 ++
+ configs/picokvm-lite-rv1106_defconfig |   3 +
+ drivers/misc/Kconfig                  |  11 ++
+ drivers/misc/Makefile                 |   1 +
+ drivers/misc/rockchip-decompress.c    | 187 ++++++++++++++++++++++++++
+ 5 files changed, 216 insertions(+)
+ create mode 100644 drivers/misc/rockchip-decompress.c
+
+diff --git a/arch/arm/dts/rv1106-u-boot.dtsi b/arch/arm/dts/rv1106-u-boot.dtsi
+index a940e0af..ee3c2786 100644
+--- a/arch/arm/dts/rv1106-u-boot.dtsi
++++ b/arch/arm/dts/rv1106-u-boot.dtsi
+@@ -79,6 +79,20 @@
+ 	bootph-some-ram;
+ };
+ 
++/ {
++	/*
++	 * Only U-Boot has a driver for it: Linux has neither a driver nor a
++	 * binding, so the node is not in the kernel's device tree.
++	 */
++	decompress@ff520000 {
++		compatible = "rockchip,hw-decompress";
++		reg = <0xff520000 0x1000>;
++		clocks = <&cru ACLK_DECOM>, <&cru DCLK_DECOM>, <&cru PCLK_DECOM>;
++		clock-names = "aclk", "dclk", "pclk";
++		resets = <&cru SRST_D_DECOM>;
++	};
++};
++
+ &pinctrl {
+ 	bootph-all;
+ };
+diff --git a/configs/picokvm-lite-rv1106_defconfig b/configs/picokvm-lite-rv1106_defconfig
+index 76d3ce5e..7835bbf8 100644
+--- a/configs/picokvm-lite-rv1106_defconfig
++++ b/configs/picokvm-lite-rv1106_defconfig
+@@ -4,6 +4,7 @@ CONFIG_COUNTER_FREQUENCY=24000000
+ CONFIG_ARCH_ROCKCHIP=y
+ CONFIG_DEFAULT_DEVICE_TREE="rv1106g3-luckfox-picokvm-lite"
+ CONFIG_ROCKCHIP_RV1106=y
++CONFIG_SYS_BOOTM_LEN=0x2000000
+ CONFIG_SYS_LOAD_ADDR=0x02008000
+ CONFIG_DEBUG_UART_BASE=0xff4c0000
+ CONFIG_DEBUG_UART_CLOCK=24000000
+@@ -21,6 +22,8 @@ CONFIG_CMD_RNG=y
+ CONFIG_OF_SPL_REMOVE_PROPS="clock-names interrupt-parent assigned-clocks assigned-clock-rates assigned-clock-parents"
+ CONFIG_NO_NET=y
+ CONFIG_ROCKCHIP_GPIO=y
++CONFIG_MISC=y
++CONFIG_ROCKCHIP_DECOMPRESS=y
+ CONFIG_MMC_DW=y
+ CONFIG_MMC_DW_ROCKCHIP=y
+ CONFIG_DM_RNG=y
+diff --git a/drivers/misc/Kconfig b/drivers/misc/Kconfig
+index 44415f24..4be5f4ab 100644
+--- a/drivers/misc/Kconfig
++++ b/drivers/misc/Kconfig
+@@ -102,6 +102,17 @@ config ROCKCHIP_EFUSE
+ 	  or through child-nodes that are generated based on the e-fuse map
+ 	  retrieved from the DTS.
+ 
++config ROCKCHIP_DECOMPRESS
++	bool "Rockchip decompression engine"
++	depends on MISC && ARCH_ROCKCHIP && GZIP
++	depends on DM_RESET && CLK
++	help
++	  The block of Rockchip SoCs such as the RV1106 that unpacks a gzip
++	  stream from memory to memory. With this, gunzip() lets it unpack
++	  what is large enough to be worth it, such as a kernel, and unpacks
++	  with the CPU when the block reports a fault or a length other than
++	  the one the stream ends with.
++
+ config ROCKCHIP_OTP
+ 	bool "Rockchip OTP Support"
+ 	depends on MISC
+diff --git a/drivers/misc/Makefile b/drivers/misc/Makefile
+index e2170212..016a2a4a 100644
+--- a/drivers/misc/Makefile
++++ b/drivers/misc/Makefile
+@@ -67,6 +67,7 @@ obj-$(CONFIG_SANDBOX) += qfw_sandbox.o
+ endif
+ obj-$(CONFIG_QCOM_GENI) += qcom_geni.o
+ obj-$(CONFIG_$(PHASE_)ROCKCHIP_EFUSE) += rockchip-efuse.o
++obj-$(CONFIG_ROCKCHIP_DECOMPRESS) += rockchip-decompress.o
+ obj-$(CONFIG_$(PHASE_)ROCKCHIP_OTP) += rockchip-otp.o
+ obj-$(CONFIG_$(PHASE_)ROCKCHIP_IODOMAIN) += rockchip-io-domain.o
+ obj-$(CONFIG_SANDBOX) += syscon_sandbox.o misc_sandbox.o
+diff --git a/drivers/misc/rockchip-decompress.c b/drivers/misc/rockchip-decompress.c
+new file mode 100644
+index 00000000..8fb95262
+--- /dev/null
++++ b/drivers/misc/rockchip-decompress.c
+@@ -0,0 +1,187 @@
++// SPDX-License-Identifier: GPL-2.0+
++/*
++ * The decompression engine of Rockchip SoCs: it unpacks one gzip, zlib or
++ * LZ4 stream from memory to memory by itself. This driver unpacks gzip for
++ * gunzip().
++ *
++ * The registers and their order are those of the driver in Rockchip's
++ * U-Boot (drivers/misc/rockchip_decompress.c, Copyright (C) 2019 Rockchip
++ * Electronics Co., Ltd).
++ */
++
++#include <clk.h>
++#include <cpu_func.h>
++#include <dm.h>
++#include <gzip.h>
++#include <log.h>
++#include <reset.h>
++#include <time.h>
++#include <asm/cache.h>
++#include <asm/io.h>
++#include <linux/bitops.h>
++#include <linux/delay.h>
++#include <linux/kernel.h>
++
++#define DECOM_CTRL		0x00
++#define DECOM_CTRL_DEFLATE	BIT(0)
++#define DECOM_CTRL_GZIP		BIT(4)
++#define DECOM_ENR		0x04
++#define DECOM_RADDR		0x08
++#define DECOM_WADDR		0x0c
++#define DECOM_STAT		0x24
++#define DECOM_STAT_COMPLETE	BIT(0)
++#define DECOM_ISR		0x28
++/* It stopped: at the end of the stream, or at the fault the other bits name */
++#define DECOM_ISR_STOP		BIT(0)
++#define DECOM_IEN		0x2c
++#define DECOM_IEN_ALL		GENMASK(19, 0)
++/* What it wrote */
++#define DECOM_TSIZEL		0x34
++#define DECOM_TSIZEH		0x38
++/* The most it may write */
++#define DECOM_LMTSL		0x50
++#define DECOM_LMTSH		0x54
++
++#define DECOM_CLK_HZ		400000000
++/* Less than this the CPU has unpacked before the engine is set up */
++#define DECOM_MIN_SIZE		SZ_64K
++/* A megabyte takes it a few milliseconds */
++#define DECOM_TIMEOUT_MS	3000
++
++struct rockchip_decom_priv {
++	void __iomem *base;
++	struct reset_ctl reset;
++};
++
++static void rockchip_decom_flush(void *start, ulong size)
++{
++	ulong from = rounddown((ulong)start, ARCH_DMA_MINALIGN);
++	ulong to = roundup((ulong)start + size, ARCH_DMA_MINALIGN);
++
++	flush_dcache_range(from, to);
++}
++
++static int rockchip_decom_gunzip(struct udevice *dev, void *dst, int dstlen,
++				 unsigned char *src, unsigned long *lenp)
++{
++	struct rockchip_decom_priv *priv = dev_get_priv(dev);
++	const unsigned char *tail = src + *lenp - 4;
++	u32 size, status, done = 0;
++	ulong start;
++	int ret = 0;
++
++	reset_assert(&priv->reset);
++	udelay(10);
++	reset_deassert(&priv->reset);
++
++	/*
++	 * The engine reads and writes memory behind the cache: what the cache
++	 * holds of the source goes to memory first, and nothing of the
++	 * destination may stay in it. Whole cache lines are written back and
++	 * dropped, never just dropped: they may hold a neighbour's data.
++	 */
++	rockchip_decom_flush(src, *lenp);
++	rockchip_decom_flush(dst, dstlen);
++
++	writel(readl(priv->base + DECOM_ISR), priv->base + DECOM_ISR);
++	writel(DECOM_CTRL_DEFLATE | DECOM_CTRL_GZIP, priv->base + DECOM_CTRL);
++	writel((ulong)src, priv->base + DECOM_RADDR);
++	writel((ulong)dst, priv->base + DECOM_WADDR);
++	writel(dstlen, priv->base + DECOM_LMTSL);
++	writel(0, priv->base + DECOM_LMTSH);
++	/* Nothing takes the interrupt: the bits only show in the status */
++	writel(DECOM_IEN_ALL, priv->base + DECOM_IEN);
++	writel(1, priv->base + DECOM_ENR);
++
++	start = get_timer(0);
++	for (;;) {
++		status = readl(priv->base + DECOM_ISR);
++		done = readl(priv->base + DECOM_STAT) & DECOM_STAT_COMPLETE;
++		if (done || (status & DECOM_ISR_STOP))
++			break;
++		if (get_timer(start) > DECOM_TIMEOUT_MS) {
++			ret = -ETIMEDOUT;
++			break;
++		}
++	}
++	size = readl(priv->base + DECOM_TSIZEL);
++	if (!ret && (!done || readl(priv->base + DECOM_TSIZEH)))
++		ret = -EIO;
++
++	writel(0, priv->base + DECOM_ENR);
++	writel(0, priv->base + DECOM_IEN);
++	writel(readl(priv->base + DECOM_ISR), priv->base + DECOM_ISR);
++	/* Whatever it was doing, it does not go on into what comes next */
++	reset_assert(&priv->reset);
++	udelay(10);
++	reset_deassert(&priv->reset);
++	rockchip_decom_flush(dst, dstlen);
++
++	if (ret) {
++		log_warning("decompress: status %#x after %lu ms (%d)\n",
++			    status, get_timer(start), ret);
++		return ret;
++	}
++	/* The stream ends with the length of what was packed */
++	if (size > dstlen || size != (tail[0] | tail[1] << 8 | tail[2] << 16 |
++				      (u32)tail[3] << 24)) {
++		log_warning("decompress: %u bytes are not what was packed\n",
++			    size);
++		return -EIO;
++	}
++	*lenp = size;
++	return 0;
++}
++
++/*
++ * Replaces the weak one of lib/gunzip.c. An error makes gunzip() unpack
++ * with the CPU, over whatever the engine wrote.
++ */
++int gunzip_hw(void *dst, int dstlen, unsigned char *src, unsigned long *lenp)
++{
++	struct udevice *dev;
++
++	/*
++	 * The engine is not told where the source ends, so without that the
++	 * length it reports cannot be checked against the one in the stream.
++	 */
++	if (dstlen <= 0 || *lenp < DECOM_MIN_SIZE || *lenp > SZ_1G)
++		return -ENOSYS;
++	if (uclass_get_device_by_driver(UCLASS_MISC,
++					DM_DRIVER_GET(rockchip_decompress),
++					&dev))
++		return -ENODEV;
++	return rockchip_decom_gunzip(dev, dst, dstlen, src, lenp);
++}
++
++static int rockchip_decom_probe(struct udevice *dev)
++{
++	struct rockchip_decom_priv *priv = dev_get_priv(dev);
++	struct clk clk;
++	int ret;
++
++	priv->base = dev_read_addr_ptr(dev);
++	if (!priv->base)
++		return -EINVAL;
++	ret = reset_get_by_index(dev, 0, &priv->reset);
++	if (ret)
++		return ret;
++	ret = clk_get_by_name(dev, "dclk", &clk);
++	if (ret)
++		return ret;
++	ret = clk_set_rate(&clk, DECOM_CLK_HZ);
++	return ret < 0 ? ret : 0;
++}
++
++static const struct udevice_id rockchip_decom_ids[] = {
++	{ .compatible = "rockchip,hw-decompress" },
++	{ }
++};
++
++U_BOOT_DRIVER(rockchip_decompress) = {
++	.name = "rockchip_decompress",
++	.id = UCLASS_MISC,
++	.of_match = rockchip_decom_ids,
++	.probe = rockchip_decom_probe,
++	.priv_auto = sizeof(struct rockchip_decom_priv),
++};

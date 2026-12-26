@@ -1,0 +1,39 @@
+#!/sbin/openrc-run
+
+description="NanoKVM RV1106 capture and encoder modules and the monitor profile"
+
+depend() {
+    need nanokvm-storage
+    before nanokvm-board nanokvm-network nanokvm-app
+}
+
+# The bridge keeps its EDID in RAM: without one it holds hot-plug detect low
+# and the source sends nothing. So the saved monitor profile, or the default
+# one of the image, is installed at every boot. The bridge probes on I2C and
+# joins the capture device asynchronously.
+install_edid() {
+    local tries=0
+    until /usr/sbin/nanokvm_update_edid --boot 2> /dev/null; do
+        tries=$((tries + 1))
+        [ "$tries" -lt 20 ] || return 1
+        sleep 0.25
+    done
+}
+
+start() {
+    ebegin "Loading NanoKVM media modules"
+    # The cipher engine first: a user of AES-GCM (OpenVPN's kernel data
+    # channel, kernel TLS) takes the implementation registered when it starts.
+    # The kernel tests every algorithm as the driver registers it, which takes
+    # a moment, so the boot does not wait.
+    modprobe -q rk3_crypto > /dev/null 2>&1 &
+    # The CSI-2 D-PHY and host, the VICAP, the TC358743 bridge and the encoder.
+    modprobe -a phy-rockchip-inno-csidphy dw-mipi-csi2rx rockchip-cif tc358743 rockchip-vepu540c || return 1
+    # The scaler. Without it every stream has the size of the HDMI input.
+    modprobe -q rockchip-rga
+    # The HDMI sound: the I2S controller, the receiver that stands for the
+    # bridge, and the card of the two.
+    modprobe -q -a snd-soc-rockchip-i2s-tdm snd-soc-spdif-rx snd-soc-simple-card
+    install_edid || ewarn "Could not install the monitor profile"
+    eend 0
+}

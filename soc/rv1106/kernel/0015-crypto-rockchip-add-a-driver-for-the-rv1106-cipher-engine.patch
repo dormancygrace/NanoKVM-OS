@@ -1,0 +1,1690 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 21:58:15 +0000
+Subject: [PATCH] crypto: rockchip: add a driver for the RV1106 cipher engine
+
+The RV1106 and the RV1103 have the third generation of Rockchip's
+cipher engine. It takes its work as a linked list of descriptors, each
+naming a piece of the source and of the destination, and raises one
+interrupt when the list is done.
+
+Add a driver that offers AES in the ECB, CBC, CTR, XTS and GCM modes and
+the MD5, SHA-1, SHA-224 and SHA-256 digests with HMAC for MD5, SHA-1 and
+SHA-256. The capability registers of the block decide which of them are
+registered. A request whose buffers the block can address runs in place;
+any other one goes through a bounce buffer of 64 KiB. Digests go to the
+block as whole messages only, the piecewise interface uses the software
+implementation, as do XTS messages that need ciphertext stealing or do
+not fit the bounce buffer, HMAC keys longer than a block and key lengths
+the block lacks.
+
+GCM takes the associated data through a buffer of one page and wants
+both associated data and text; a message without one of them, or with a
+text that fits neither the block's addressing nor the bounce buffer,
+goes to software as well.
+
+The register layout and the order of the writes follow Rockchip's
+driver in their Linux 5.10 tree.
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01VK6fRBA8QpT971MxqMuXPw
+---
+ drivers/crypto/Kconfig               |   28 +
+ drivers/crypto/Makefile              |    2 +-
+ drivers/crypto/rockchip/Makefile     |    2 +
+ drivers/crypto/rockchip/rk3_crypto.c | 1584 ++++++++++++++++++++++++++
+ 4 files changed, 1615 insertions(+), 1 deletion(-)
+ create mode 100644 drivers/crypto/rockchip/rk3_crypto.c
+
+diff --git a/drivers/crypto/Kconfig b/drivers/crypto/Kconfig
+index 0189dfdcb..183055426 100644
+--- a/drivers/crypto/Kconfig
++++ b/drivers/crypto/Kconfig
+@@ -682,6 +682,34 @@ config CRYPTO_DEV_ROCKCHIP_DEBUG
+ 	  This will create /sys/kernel/debug/rk3288_crypto/stats for displaying
+ 	  the number of requests per algorithm and other internal stats.
+ 
++config CRYPTO_DEV_ROCKCHIP_V3
++	tristate "Rockchip cipher engine, third generation"
++	depends on OF && (ARCH_ROCKCHIP || COMPILE_TEST)
++	depends on PM
++	depends on HAS_DMA && HAS_IOMEM
++	select CRYPTO_AEAD
++	select CRYPTO_AES
++	select CRYPTO_CBC
++	select CRYPTO_CTR
++	select CRYPTO_ECB
++	select CRYPTO_ENGINE
++	select CRYPTO_GCM
++	select CRYPTO_HASH
++	select CRYPTO_HMAC
++	select CRYPTO_MD5
++	select CRYPTO_SHA1
++	select CRYPTO_SHA256
++	select CRYPTO_SKCIPHER
++	select CRYPTO_XTS
++	help
++	  The cipher engine of the Rockchip RV1106 and RV1103. The driver
++	  offers AES in the ECB, CBC, CTR, XTS and GCM modes and the MD5, SHA-1,
++	  SHA-224 and SHA-256 digests with their HMACs. Requests the block
++	  cannot run go to the software implementations.
++
++	  To compile this driver as a module, choose M here: the module
++	  will be called rk3_crypto.
++
+ config CRYPTO_DEV_TEGRA
+ 	tristate "Enable Tegra Security Engine"
+ 	depends on TEGRA_HOST1X
+diff --git a/drivers/crypto/Makefile b/drivers/crypto/Makefile
+index 2c33b83f3..a82e07002 100644
+--- a/drivers/crypto/Makefile
++++ b/drivers/crypto/Makefile
+@@ -27,7 +27,7 @@ obj-$(CONFIG_CRYPTO_DEV_PADLOCK_AES) += padlock-aes.o
+ obj-$(CONFIG_CRYPTO_DEV_PADLOCK_SHA) += padlock-sha.o
+ obj-$(CONFIG_CRYPTO_DEV_PPC4XX) += amcc/
+ obj-$(CONFIG_CRYPTO_DEV_QCE) += qce/
+-obj-$(CONFIG_CRYPTO_DEV_ROCKCHIP) += rockchip/
++obj-y += rockchip/
+ obj-$(CONFIG_CRYPTO_DEV_S5P) += s5p-sss.o
+ obj-$(CONFIG_CRYPTO_DEV_SA2UL) += sa2ul.o
+ obj-$(CONFIG_CRYPTO_DEV_SAHARA) += sahara.o
+diff --git a/drivers/crypto/rockchip/Makefile b/drivers/crypto/rockchip/Makefile
+index 785277aca..a1d92abf7 100644
+--- a/drivers/crypto/rockchip/Makefile
++++ b/drivers/crypto/rockchip/Makefile
+@@ -3,3 +3,5 @@ obj-$(CONFIG_CRYPTO_DEV_ROCKCHIP) += rk_crypto.o
+ rk_crypto-objs := rk3288_crypto.o \
+ 		  rk3288_crypto_skcipher.o \
+ 		  rk3288_crypto_ahash.o
++
++obj-$(CONFIG_CRYPTO_DEV_ROCKCHIP_V3) += rk3_crypto.o
+diff --git a/drivers/crypto/rockchip/rk3_crypto.c b/drivers/crypto/rockchip/rk3_crypto.c
+new file mode 100644
+index 000000000..c34804d6f
+--- /dev/null
++++ b/drivers/crypto/rockchip/rk3_crypto.c
+@@ -0,0 +1,1584 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/*
++ * Rockchip cipher engine, third generation (RV1106, RV1103)
++ *
++ * The block reads its work from a linked list of descriptors in memory:
++ * each one names a piece of the source, a piece of the destination and
++ * what the piece is. It raises one interrupt when the list is done.
++ *
++ * This driver gives the kernel AES (ECB, CBC, CTR, XTS, GCM) and the MD5,
++ * SHA-1, SHA-224 and SHA-256 digests with their HMACs. A request whose
++ * buffers the block can address is run in place; any other one goes
++ * through one bounce buffer. What the block cannot do at all goes to
++ * the software implementation.
++ *
++ * The register layout and the order of the writes follow Rockchip's
++ * driver for Linux 5.10 (drivers/crypto/rockchip/rk_crypto_v3*.c).
++ */
++
++#include <crypto/aes.h>
++#include <crypto/engine.h>
++#include <crypto/gcm.h>
++#include <crypto/internal/aead.h>
++#include <crypto/internal/hash.h>
++#include <crypto/internal/skcipher.h>
++#include <crypto/md5.h>
++#include <crypto/scatterwalk.h>
++#include <crypto/sha1.h>
++#include <crypto/sha2.h>
++#include <crypto/xts.h>
++#include <linux/clk.h>
++#include <linux/completion.h>
++#include <linux/delay.h>
++#include <linux/dma-mapping.h>
++#include <linux/interrupt.h>
++#include <linux/io.h>
++#include <linux/iopoll.h>
++#include <linux/module.h>
++#include <linux/of.h>
++#include <linux/platform_device.h>
++#include <linux/pm_runtime.h>
++#include <linux/reset.h>
++#include <linux/unaligned.h>
++
++#define RK3_RST_CTL			0x0004
++#define RK3_RST_CORE			BIT(0)
++#define RK3_DMA_INT_EN			0x0008
++#define RK3_DMA_INT_ST			0x000c
++#define RK3_INT_LIST_DONE		BIT(0)
++#define RK3_INT_DST_ITEM_DONE		BIT(1)
++#define RK3_INT_SRC_ITEM_DONE		BIT(2)
++#define RK3_INT_ALL			GENMASK(6, 0)
++#define RK3_DMA_CTL			0x0010
++#define RK3_DMA_START			BIT(0)
++#define RK3_DMA_RESTART			BIT(1)
++#define RK3_DMA_LLI_ADDR		0x0014
++#define RK3_DMA_ST			0x0018
++#define RK3_FIFO_CTL			0x0040
++#define RK3_FIFO_CTL_DEFAULT		0x00030003
++#define RK3_BC_CTL			0x0044
++#define RK3_BC_ENABLE			BIT(0)
++#define RK3_BC_DECRYPT			BIT(1)
++#define RK3_BC_KEY_128			(0 << 2)
++#define RK3_BC_KEY_192			(1 << 2)
++#define RK3_BC_KEY_256			(2 << 2)
++#define RK3_BC_ECB			(0 << 4)
++#define RK3_BC_CBC			(1 << 4)
++#define RK3_BC_CTR			(3 << 4)
++#define RK3_BC_XTS			(6 << 4)
++#define RK3_BC_GCM			(8 << 4)
++#define RK3_BC_MODE_MASK		GENMASK(7, 4)
++#define RK3_BC_AES			(0 << 8)
++#define RK3_HASH_CTL			0x0048
++#define RK3_HASH_ENABLE			BIT(0)
++#define RK3_HASH_HW_PAD			BIT(2)
++#define RK3_HASH_HMAC			BIT(3)
++#define RK3_HASH_SHA1			(0 << 4)
++#define RK3_HASH_MD5			(1 << 4)
++#define RK3_HASH_SHA256			(2 << 4)
++#define RK3_HASH_SHA224			(3 << 4)
++#define RK3_CH0_IV			0x0100
++#define RK3_CH0_KEY			0x0180
++#define RK3_CH4_KEY			0x01c0
++#define RK3_CH0_PC_LEN			0x0280
++#define RK3_CH0_AAD_LEN			0x02c0
++#define RK3_CH0_IV_LEN			0x0300
++#define RK3_CH0_TAG			0x0320
++#define RK3_HASH_DOUT			0x03a0
++#define RK3_HASH_DOUT_WORDS		16
++#define RK3_TAG_VALID			0x03e0
++#define RK3_CH0_TAG_VALID		BIT(0)
++#define RK3_HASH_VALID			0x03e4
++#define RK3_HASH_IS_VALID		BIT(0)
++#define RK3_MID_VALID_SWITCH		0x0630
++#define RK3_MID_VALID_ENABLE		BIT(0)
++#define RK3_AES_VERSION			0x0680
++#define RK3_AES_ECB			BIT(0)
++#define RK3_AES_CBC			BIT(1)
++#define RK3_AES_CTR			BIT(3)
++#define RK3_AES_XTS			BIT(6)
++#define RK3_AES_GCM			BIT(8)
++#define RK3_AES_128			BIT(16)
++#define RK3_AES_192			BIT(17)
++#define RK3_AES_256			BIT(18)
++#define RK3_HASH_VERSION		0x068c
++#define RK3_HAS_SHA1			BIT(0)
++#define RK3_HAS_SHA224			BIT(1)
++#define RK3_HAS_SHA256			BIT(2)
++#define RK3_HAS_MD5			BIT(7)
++#define RK3_HMAC_VERSION		0x0690
++#define RK3_HAS_HMAC_SHA1		BIT(0)
++#define RK3_HAS_HMAC_SHA256		BIT(1)
++#define RK3_HAS_HMAC_MD5		BIT(3)
++#define RK3_CRYPTO_VERSION		0x06f0
++
++/* The upper half of a control register selects the bits a write changes. */
++#define RK3_MASK_ALL			GENMASK(31, 16)
++#define RK3_SET(bits)			((bits) | (bits) << 16)
++#define RK3_CLEAR(bits)			((bits) << 16)
++
++#define RK3_LLI_CTRL_LAST		BIT(0)
++#define RK3_LLI_CTRL_PAUSE		BIT(1)
++#define RK3_LLI_CTRL_DST_DONE		BIT(9)
++#define RK3_LLI_CTRL_SRC_DONE		BIT(10)
++#define RK3_LLI_USER_CIPHER_START	BIT(0)
++#define RK3_LLI_USER_STRING_START	BIT(1)
++#define RK3_LLI_USER_STRING_LAST	BIT(2)
++#define RK3_LLI_USER_STRING_AAD		BIT(3)
++
++/* All pieces but the last one of a list must be a multiple of this. */
++#define RK3_PIECE_ALIGN			64
++#define RK3_BUF_SIZE			SZ_64K
++#define RK3_HMAC_KEY_SIZE		64
++/* The associated data of a GCM message goes through a buffer of its own. */
++#define RK3_AAD_SIZE			PAGE_SIZE
++#define RK3_TIMEOUT_MS			5000
++
++struct rk3_lli {
++	__le32 src_addr;
++	__le32 src_len;
++	__le32 dst_addr;
++	__le32 dst_len;
++	__le32 user;
++	__le32 reserved;
++	__le32 ctrl;
++	__le32 next;
++};
++
++#define RK3_LLI_MAX	(PAGE_SIZE / sizeof(struct rk3_lli))
++
++struct rk3_dev {
++	struct device *dev;
++	void __iomem *base;
++	struct clk_bulk_data *clks;
++	int num_clks;
++	struct reset_control *rst;
++	struct crypto_engine *engine;
++	struct completion done;
++	u32 status;
++	u32 aes_caps;
++	struct rk3_lli *lli;
++	dma_addr_t lli_dma;
++	u8 *buf;
++	u8 *aad;
++};
++
++struct rk3_alg {
++	u32 type;
++	u32 mode;
++	u32 cap;
++	bool hmac;
++	bool registered;
++	union {
++		struct skcipher_engine_alg skcipher;
++		struct aead_engine_alg aead;
++		struct ahash_engine_alg hash;
++	} alg;
++};
++
++struct rk3_cipher_ctx {
++	u8 key[AES_MAX_KEY_SIZE * 2];
++	unsigned int keylen;
++	bool fb_only;
++	struct crypto_skcipher *fb;
++};
++
++struct rk3_cipher_rctx {
++	bool enc;
++	struct skcipher_request fb_req;
++};
++
++struct rk3_aead_ctx {
++	u8 key[AES_MAX_KEY_SIZE];
++	unsigned int keylen;
++	bool fb_only;
++	struct crypto_aead *fb;
++};
++
++/* One run of the block cipher: what goes into the registers. */
++struct rk3_bc {
++	const u8 *key;
++	unsigned int keylen;
++	u32 mode;
++	bool enc;
++	const u8 *iv;
++	unsigned int ivlen;
++	/* GCM: descriptor 0 holds the associated data, the text follows. */
++	unsigned int aadlen;
++	unsigned int textlen;
++	u8 *tag;
++};
++
++struct rk3_hash_ctx {
++	u8 key[RK3_HMAC_KEY_SIZE];
++	bool fb_only;
++	struct crypto_ahash *fb;
++};
++
++struct rk3_aead_rctx {
++	bool enc;
++	struct aead_request fb_req;
++};
++
++struct rk3_hash_rctx {
++	struct ahash_request fb_req;
++};
++
++/* The SoC has one cipher engine. */
++static struct rk3_dev *rk3_main;
++
++static void rk3_write_be(struct rk3_dev *rk, u32 reg, const u8 *data,
++			 unsigned int len)
++{
++	unsigned int i;
++
++	for (i = 0; i < len; i += 4)
++		writel(get_unaligned_be32(data + i), rk->base + reg + i);
++}
++
++static void rk3_reset(struct rk3_dev *rk, u32 ctl_reg)
++{
++	u32 val;
++
++	writel(0, rk->base + RK3_DMA_INT_EN);
++	writel(RK3_SET(RK3_RST_CORE), rk->base + RK3_RST_CTL);
++	/* The bit clears itself, usually within 20 clock cycles. */
++	if (readl_poll_timeout(rk->base + RK3_RST_CTL, val, !val, 10, 1000))
++		dev_warn_ratelimited(rk->dev, "reset did not finish\n");
++
++	writel(RK3_MASK_ALL, rk->base + ctl_reg);
++	writel(readl(rk->base + RK3_DMA_INT_ST), rk->base + RK3_DMA_INT_ST);
++}
++
++static irqreturn_t rk3_irq(int irq, void *data)
++{
++	struct rk3_dev *rk = data;
++	u32 status = readl(rk->base + RK3_DMA_INT_ST);
++
++	if (!status)
++		return IRQ_NONE;
++
++	writel(0, rk->base + RK3_DMA_INT_EN);
++	writel(status, rk->base + RK3_DMA_INT_ST);
++	rk->status = status;
++	complete(&rk->done);
++
++	return IRQ_HANDLED;
++}
++
++/* Run the list that is in place and wait for the one expected interrupt. */
++static int rk3_run(struct rk3_dev *rk, u32 cmd, u32 expect)
++{
++	reinit_completion(&rk->done);
++	rk->status = 0;
++	dma_wmb();
++	writel(RK3_INT_ALL, rk->base + RK3_DMA_INT_EN);
++	writel(RK3_SET(cmd), rk->base + RK3_DMA_CTL);
++
++	if (!wait_for_completion_timeout(&rk->done,
++					 msecs_to_jiffies(RK3_TIMEOUT_MS))) {
++		writel(0, rk->base + RK3_DMA_INT_EN);
++		dev_err_ratelimited(rk->dev, "timeout, DMA state %#x\n",
++				    readl(rk->base + RK3_DMA_ST));
++		return -ETIMEDOUT;
++	}
++
++	if ((rk->status & RK3_INT_ALL) != expect) {
++		dev_err_ratelimited(rk->dev, "DMA status %#x, expected %#x\n",
++				    rk->status, expect);
++		return -EIO;
++	}
++
++	return 0;
++}
++
++/*
++ * Can the block work on the lists as they are? It needs word aligned
++ * addresses and pieces of whole 64 bytes, the last one aside, and a
++ * destination cut in the same pieces as the source.
++ */
++static bool rk3_sg_direct(struct scatterlist *src, struct scatterlist *dst,
++			  unsigned int len, unsigned int max,
++			  unsigned int *nents)
++{
++	unsigned int n = 0, piece;
++
++	while (len) {
++		if (!src || !IS_ALIGNED(src->offset, sizeof(u32)))
++			return false;
++		piece = min(src->length, len);
++		if (!piece)
++			return false;
++		if (dst) {
++			if (!IS_ALIGNED(dst->offset, sizeof(u32)) ||
++			    min(dst->length, len) != piece)
++				return false;
++			dst = sg_next(dst);
++			if (!dst && piece < len)
++				return false;
++		}
++		if (piece < len && !IS_ALIGNED(piece, RK3_PIECE_ALIGN))
++			return false;
++		if (++n > max)
++			return false;
++		len -= piece;
++		src = sg_next(src);
++	}
++
++	*nents = n;
++	return n > 0;
++}
++
++static void rk3_lli_fill(struct rk3_dev *rk, unsigned int first,
++			 struct scatterlist *src, struct scatterlist *dst,
++			 unsigned int nents, unsigned int len)
++{
++	struct rk3_lli *lli = &rk->lli[first];
++	unsigned int i, piece;
++
++	memset(lli, 0, nents * sizeof(*lli));
++	for (i = 0; i < nents; i++, lli++) {
++		piece = min(sg_dma_len(src), len);
++		lli->src_addr = cpu_to_le32(sg_dma_address(src));
++		lli->src_len = cpu_to_le32(piece);
++		if (dst) {
++			lli->dst_addr = cpu_to_le32(sg_dma_address(dst));
++			lli->dst_len = cpu_to_le32(piece);
++			dst = sg_next(dst);
++		}
++		if (i + 1 < nents)
++			lli->next = cpu_to_le32(rk->lli_dma +
++						(first + i + 1) * sizeof(*lli));
++		len -= piece;
++		src = sg_next(src);
++	}
++}
++
++static void rk3_lli_single(struct rk3_dev *rk, unsigned int index,
++			   dma_addr_t addr, unsigned int len, bool with_dst)
++{
++	struct rk3_lli *lli = &rk->lli[index];
++
++	memset(lli, 0, sizeof(*lli));
++	lli->src_addr = cpu_to_le32(addr);
++	lli->src_len = cpu_to_le32(len);
++	if (with_dst) {
++		lli->dst_addr = cpu_to_le32(addr);
++		lli->dst_len = cpu_to_le32(len);
++	}
++}
++
++/* Block ciphers */
++
++static struct rk3_alg *rk3_cipher_alg(struct crypto_skcipher *tfm)
++{
++	return container_of(crypto_skcipher_alg(tfm), struct rk3_alg,
++			    alg.skcipher.base);
++}
++
++static int rk3_cipher_setkey(struct crypto_skcipher *tfm, const u8 *key,
++			     unsigned int keylen)
++{
++	struct rk3_cipher_ctx *ctx = crypto_skcipher_ctx(tfm);
++	struct rk3_alg *alg = rk3_cipher_alg(tfm);
++	unsigned int aes_len = keylen;
++	u32 need;
++	int err;
++
++	if (alg->mode == RK3_BC_XTS) {
++		err = xts_verify_key(tfm, key, keylen);
++		if (err)
++			return err;
++		aes_len = keylen / 2;
++	}
++
++	err = aes_check_keylen(aes_len);
++	if (err)
++		return err;
++
++	switch (aes_len) {
++	case AES_KEYSIZE_128:
++		need = RK3_AES_128;
++		break;
++	case AES_KEYSIZE_192:
++		need = RK3_AES_192;
++		break;
++	default:
++		need = RK3_AES_256;
++		break;
++	}
++
++	/* The block has no XTS with 192 bit keys. */
++	ctx->fb_only = !(rk3_main->aes_caps & need) ||
++		       (alg->mode == RK3_BC_XTS && aes_len == AES_KEYSIZE_192);
++	memcpy(ctx->key, key, keylen);
++	ctx->keylen = keylen;
++
++	crypto_skcipher_clear_flags(ctx->fb, CRYPTO_TFM_REQ_MASK);
++	crypto_skcipher_set_flags(ctx->fb, crypto_skcipher_get_flags(tfm) &
++					   CRYPTO_TFM_REQ_MASK);
++
++	return crypto_skcipher_setkey(ctx->fb, key, keylen);
++}
++
++static int rk3_cipher_fallback(struct skcipher_request *req, bool enc)
++{
++	struct crypto_skcipher *tfm = crypto_skcipher_reqtfm(req);
++	struct rk3_cipher_ctx *ctx = crypto_skcipher_ctx(tfm);
++	struct rk3_cipher_rctx *rctx = skcipher_request_ctx(req);
++
++	skcipher_request_set_tfm(&rctx->fb_req, ctx->fb);
++	skcipher_request_set_callback(&rctx->fb_req, req->base.flags,
++				      req->base.complete, req->base.data);
++	skcipher_request_set_crypt(&rctx->fb_req, req->src, req->dst,
++				   req->cryptlen, req->iv);
++
++	return enc ? crypto_skcipher_encrypt(&rctx->fb_req) :
++		     crypto_skcipher_decrypt(&rctx->fb_req);
++}
++
++static int rk3_cipher_crypt(struct skcipher_request *req, bool enc)
++{
++	struct crypto_skcipher *tfm = crypto_skcipher_reqtfm(req);
++	struct rk3_cipher_ctx *ctx = crypto_skcipher_ctx(tfm);
++	struct rk3_cipher_rctx *rctx = skcipher_request_ctx(req);
++	u32 mode = rk3_cipher_alg(tfm)->mode;
++
++	if (mode == RK3_BC_XTS) {
++		if (req->cryptlen < AES_BLOCK_SIZE)
++			return -EINVAL;
++		/*
++		 * The block must see an XTS message in one piece, and
++		 * the stealing of a short last block is left to software.
++		 */
++		if (req->cryptlen > RK3_BUF_SIZE ||
++		    !IS_ALIGNED(req->cryptlen, AES_BLOCK_SIZE))
++			return rk3_cipher_fallback(req, enc);
++	} else {
++		if (mode != RK3_BC_CTR &&
++		    !IS_ALIGNED(req->cryptlen, AES_BLOCK_SIZE))
++			return -EINVAL;
++		if (!req->cryptlen)
++			return 0;
++	}
++
++	if (ctx->fb_only)
++		return rk3_cipher_fallback(req, enc);
++
++	rctx->enc = enc;
++
++	return crypto_transfer_skcipher_request_to_engine(rk3_main->engine,
++							  req);
++}
++
++static int rk3_cipher_encrypt(struct skcipher_request *req)
++{
++	return rk3_cipher_crypt(req, true);
++}
++
++static int rk3_cipher_decrypt(struct skcipher_request *req)
++{
++	return rk3_cipher_crypt(req, false);
++}
++
++/*
++ * Run @nents descriptors of text as one message. They start at the first
++ * descriptor, or at the second one after the associated data of GCM.
++ */
++static int rk3_bc_hw(struct rk3_dev *rk, const struct rk3_bc *bc,
++		     unsigned int nents)
++{
++	bool gcm = bc->mode == RK3_BC_GCM;
++	struct rk3_lli *head = &rk->lli[gcm], *tail = &head[nents - 1];
++	unsigned int keylen = bc->keylen;
++	u32 ctl = RK3_BC_AES | bc->mode | RK3_BC_ENABLE, val;
++	int err;
++
++	rk3_reset(rk, RK3_BC_CTL);
++	writel(RK3_CLEAR(RK3_BC_ENABLE), rk->base + RK3_BC_CTL);
++
++	if (bc->mode == RK3_BC_XTS) {
++		keylen /= 2;
++		rk3_write_be(rk, RK3_CH0_KEY, bc->key, keylen);
++		rk3_write_be(rk, RK3_CH4_KEY, bc->key + keylen, keylen);
++	} else {
++		rk3_write_be(rk, RK3_CH0_KEY, bc->key, keylen);
++	}
++
++	if (bc->ivlen) {
++		rk3_write_be(rk, RK3_CH0_IV, bc->iv, bc->ivlen);
++		writel(bc->ivlen, rk->base + RK3_CH0_IV_LEN);
++	}
++
++	if (keylen == AES_KEYSIZE_192)
++		ctl |= RK3_BC_KEY_192;
++	else if (keylen == AES_KEYSIZE_256)
++		ctl |= RK3_BC_KEY_256;
++	if (!bc->enc)
++		ctl |= RK3_BC_DECRYPT;
++
++	writel(RK3_FIFO_CTL_DEFAULT, rk->base + RK3_FIFO_CTL);
++	writel(ctl | RK3_MASK_ALL, rk->base + RK3_BC_CTL);
++
++	if (gcm) {
++		rk->lli->user = cpu_to_le32(RK3_LLI_USER_CIPHER_START |
++					    RK3_LLI_USER_STRING_START |
++					    RK3_LLI_USER_STRING_LAST |
++					    RK3_LLI_USER_STRING_AAD);
++		rk->lli->next = cpu_to_le32(rk->lli_dma + sizeof(*head));
++		head->user |= cpu_to_le32(RK3_LLI_USER_STRING_START);
++		writel(bc->textlen, rk->base + RK3_CH0_PC_LEN);
++		writel(0, rk->base + RK3_CH0_PC_LEN + 4);
++		writel(bc->aadlen, rk->base + RK3_CH0_AAD_LEN);
++		writel(0, rk->base + RK3_CH0_AAD_LEN + 4);
++	} else {
++		head->user |= cpu_to_le32(RK3_LLI_USER_STRING_START |
++					  RK3_LLI_USER_CIPHER_START);
++	}
++	tail->user |= cpu_to_le32(RK3_LLI_USER_STRING_LAST);
++	tail->ctrl = cpu_to_le32(RK3_LLI_CTRL_DST_DONE | RK3_LLI_CTRL_LAST);
++
++	writel(rk->lli_dma, rk->base + RK3_DMA_LLI_ADDR);
++	err = rk3_run(rk, RK3_DMA_START, RK3_INT_DST_ITEM_DONE);
++
++	if (!err && gcm)
++		err = readl_poll_timeout(rk->base + RK3_TAG_VALID, val,
++					 val & RK3_CH0_TAG_VALID, 10, 100000);
++	if (!err && gcm) {
++		for (val = 0; val < AES_BLOCK_SIZE; val += 4)
++			put_unaligned_be32(readl(rk->base + RK3_CH0_TAG + val),
++					   bc->tag + val);
++	}
++
++	writel(0, rk->base + RK3_DMA_INT_EN);
++	writel(RK3_MASK_ALL, rk->base + RK3_BC_CTL);
++
++	return err;
++}
++
++/*
++ * Run the text on its own buffers. -EAGAIN says that they could not be
++ * mapped the way the block needs them and that nothing was done.
++ */
++static int rk3_bc_direct(struct rk3_dev *rk, const struct rk3_bc *bc,
++			 struct scatterlist *src, struct scatterlist *dst,
++			 unsigned int nents, unsigned int len)
++{
++	bool in_place = src == dst;
++	int mapped, err = -EAGAIN;
++
++	mapped = dma_map_sg(rk->dev, src, nents,
++			    in_place ? DMA_BIDIRECTIONAL : DMA_TO_DEVICE);
++	if (!mapped)
++		return -EAGAIN;
++	if (mapped != nents)
++		goto unmap_src;
++
++	if (!in_place) {
++		mapped = dma_map_sg(rk->dev, dst, nents, DMA_FROM_DEVICE);
++		if (!mapped)
++			goto unmap_src;
++		if (mapped != nents)
++			goto unmap_dst;
++	}
++
++	rk3_lli_fill(rk, bc->mode == RK3_BC_GCM, src, dst, nents, len);
++	err = rk3_bc_hw(rk, bc, nents);
++
++unmap_dst:
++	if (!in_place)
++		dma_unmap_sg(rk->dev, dst, nents, DMA_FROM_DEVICE);
++unmap_src:
++	dma_unmap_sg(rk->dev, src, nents,
++		     in_place ? DMA_BIDIRECTIONAL : DMA_TO_DEVICE);
++
++	return err;
++}
++
++static void rk3_ctr_add(u8 *iv, unsigned int blocks)
++{
++	u64 hi = get_unaligned_be64(iv);
++	u64 lo = get_unaligned_be64(iv + 8);
++
++	if (lo + blocks < lo)
++		hi++;
++	put_unaligned_be64(hi, iv);
++	put_unaligned_be64(lo + blocks, iv + 8);
++}
++
++/* Run the request through the bounce buffer, one buffer at a time. */
++static int rk3_cipher_bounce(struct rk3_dev *rk, struct skcipher_request *req,
++			     struct rk3_bc *bc)
++{
++	struct rk3_cipher_rctx *rctx = skcipher_request_ctx(req);
++	u8 iv[AES_BLOCK_SIZE], next_iv[AES_BLOCK_SIZE];
++	u32 mode = bc->mode;
++	unsigned int done = 0, len, hw_len;
++	dma_addr_t addr;
++	int err;
++
++	if (mode != RK3_BC_ECB)
++		memcpy(iv, req->iv, AES_BLOCK_SIZE);
++	bc->iv = iv;
++
++	while (done < req->cryptlen) {
++		len = min(req->cryptlen - done, RK3_BUF_SIZE);
++		/* The block works on whole blocks, CTR included. */
++		hw_len = round_up(len, AES_BLOCK_SIZE);
++
++		scatterwalk_map_and_copy(rk->buf, req->src, done, len, 0);
++		memset(rk->buf + len, 0, hw_len - len);
++		if (mode == RK3_BC_CBC && !rctx->enc)
++			memcpy(next_iv, rk->buf + len - AES_BLOCK_SIZE,
++			       AES_BLOCK_SIZE);
++
++		addr = dma_map_single(rk->dev, rk->buf, hw_len,
++				      DMA_BIDIRECTIONAL);
++		if (dma_mapping_error(rk->dev, addr))
++			return -ENOMEM;
++
++		rk3_lli_single(rk, 0, addr, hw_len, true);
++		err = rk3_bc_hw(rk, bc, 1);
++		dma_unmap_single(rk->dev, addr, hw_len, DMA_BIDIRECTIONAL);
++		if (err)
++			return err;
++
++		scatterwalk_map_and_copy(rk->buf, req->dst, done, len, 1);
++
++		if (mode == RK3_BC_CTR)
++			rk3_ctr_add(iv, hw_len / AES_BLOCK_SIZE);
++		else if (mode == RK3_BC_CBC && rctx->enc)
++			memcpy(iv, rk->buf + len - AES_BLOCK_SIZE,
++			       AES_BLOCK_SIZE);
++		else if (mode == RK3_BC_CBC)
++			memcpy(iv, next_iv, AES_BLOCK_SIZE);
++
++		done += len;
++	}
++
++	return 0;
++}
++
++static int rk3_cipher_run(struct crypto_engine *engine, void *areq)
++{
++	struct skcipher_request *req =
++		container_of(areq, struct skcipher_request, base);
++	struct crypto_skcipher *tfm = crypto_skcipher_reqtfm(req);
++	struct rk3_cipher_ctx *ctx = crypto_skcipher_ctx(tfm);
++	struct rk3_cipher_rctx *rctx = skcipher_request_ctx(req);
++	u32 mode = rk3_cipher_alg(tfm)->mode;
++	struct rk3_dev *rk = rk3_main;
++	struct rk3_bc bc = {
++		.key = ctx->key,
++		.keylen = ctx->keylen,
++		.mode = mode,
++		.enc = rctx->enc,
++		.iv = req->iv,
++		.ivlen = mode == RK3_BC_ECB ? 0 : AES_BLOCK_SIZE,
++	};
++	u8 last[AES_BLOCK_SIZE];
++	unsigned int nents;
++	int err;
++
++	err = pm_runtime_resume_and_get(rk->dev);
++	if (err)
++		goto finalize;
++
++	/* The last block of the ciphertext is the IV of what follows. */
++	if (mode == RK3_BC_CBC && !rctx->enc)
++		scatterwalk_map_and_copy(last, req->src,
++					 req->cryptlen - AES_BLOCK_SIZE,
++					 AES_BLOCK_SIZE, 0);
++
++	err = -EAGAIN;
++	if (mode != RK3_BC_XTS &&
++	    IS_ALIGNED(req->cryptlen, AES_BLOCK_SIZE) &&
++	    rk3_sg_direct(req->src, req->dst, req->cryptlen, RK3_LLI_MAX,
++			  &nents))
++		err = rk3_bc_direct(rk, &bc, req->src, req->dst, nents,
++				    req->cryptlen);
++	if (err == -EAGAIN)
++		err = rk3_cipher_bounce(rk, req, &bc);
++
++	if (!err && mode == RK3_BC_CBC) {
++		if (rctx->enc)
++			scatterwalk_map_and_copy(req->iv, req->dst,
++						 req->cryptlen - AES_BLOCK_SIZE,
++						 AES_BLOCK_SIZE, 0);
++		else
++			memcpy(req->iv, last, AES_BLOCK_SIZE);
++	} else if (!err && mode == RK3_BC_CTR) {
++		rk3_ctr_add(req->iv,
++			    DIV_ROUND_UP(req->cryptlen, AES_BLOCK_SIZE));
++	}
++
++	pm_runtime_put_autosuspend(rk->dev);
++
++finalize:
++	local_bh_disable();
++	crypto_finalize_skcipher_request(engine, req, err);
++	local_bh_enable();
++
++	return 0;
++}
++
++static int rk3_cipher_init_tfm(struct crypto_skcipher *tfm)
++{
++	struct rk3_cipher_ctx *ctx = crypto_skcipher_ctx(tfm);
++	const char *name = crypto_tfm_alg_name(&tfm->base);
++
++	ctx->fb = crypto_alloc_skcipher(name, 0, CRYPTO_ALG_NEED_FALLBACK);
++	if (IS_ERR(ctx->fb))
++		return PTR_ERR(ctx->fb);
++
++	crypto_skcipher_set_reqsize(tfm, sizeof(struct rk3_cipher_rctx) +
++					 crypto_skcipher_reqsize(ctx->fb));
++
++	return 0;
++}
++
++static void rk3_cipher_exit_tfm(struct crypto_skcipher *tfm)
++{
++	struct rk3_cipher_ctx *ctx = crypto_skcipher_ctx(tfm);
++
++	memzero_explicit(ctx->key, sizeof(ctx->key));
++	crypto_free_skcipher(ctx->fb);
++}
++
++/* AES-GCM */
++
++static int rk3_aead_setkey(struct crypto_aead *tfm, const u8 *key,
++			   unsigned int keylen)
++{
++	struct rk3_aead_ctx *ctx = crypto_aead_ctx(tfm);
++	u32 need;
++	int err;
++
++	err = aes_check_keylen(keylen);
++	if (err)
++		return err;
++
++	switch (keylen) {
++	case AES_KEYSIZE_128:
++		need = RK3_AES_128;
++		break;
++	case AES_KEYSIZE_192:
++		need = RK3_AES_192;
++		break;
++	default:
++		need = RK3_AES_256;
++		break;
++	}
++
++	ctx->fb_only = !(rk3_main->aes_caps & need);
++	memcpy(ctx->key, key, keylen);
++	ctx->keylen = keylen;
++
++	crypto_aead_clear_flags(ctx->fb, CRYPTO_TFM_REQ_MASK);
++	crypto_aead_set_flags(ctx->fb, crypto_aead_get_flags(tfm) &
++				       CRYPTO_TFM_REQ_MASK);
++
++	return crypto_aead_setkey(ctx->fb, key, keylen);
++}
++
++static int rk3_aead_setauthsize(struct crypto_aead *tfm, unsigned int authsize)
++{
++	struct rk3_aead_ctx *ctx = crypto_aead_ctx(tfm);
++	int err;
++
++	err = crypto_gcm_check_authsize(authsize);
++	if (err)
++		return err;
++
++	return crypto_aead_setauthsize(ctx->fb, authsize);
++}
++
++static int rk3_aead_fallback(struct aead_request *req, bool enc)
++{
++	struct crypto_aead *tfm = crypto_aead_reqtfm(req);
++	struct rk3_aead_ctx *ctx = crypto_aead_ctx(tfm);
++	struct rk3_aead_rctx *rctx = aead_request_ctx(req);
++
++	aead_request_set_tfm(&rctx->fb_req, ctx->fb);
++	aead_request_set_callback(&rctx->fb_req, req->base.flags,
++				  req->base.complete, req->base.data);
++	aead_request_set_crypt(&rctx->fb_req, req->src, req->dst,
++			       req->cryptlen, req->iv);
++	aead_request_set_ad(&rctx->fb_req, req->assoclen);
++
++	return enc ? crypto_aead_encrypt(&rctx->fb_req) :
++		     crypto_aead_decrypt(&rctx->fb_req);
++}
++
++static int rk3_aead_crypt(struct aead_request *req, bool enc)
++{
++	struct crypto_aead *tfm = crypto_aead_reqtfm(req);
++	struct rk3_aead_ctx *ctx = crypto_aead_ctx(tfm);
++	struct rk3_aead_rctx *rctx = aead_request_ctx(req);
++	unsigned int authsize = crypto_aead_authsize(tfm);
++	struct scatterlist src_tmp[2], dst_tmp[2], *src, *dst;
++	unsigned int textlen = req->cryptlen, nents;
++
++	if (!enc) {
++		if (textlen < authsize)
++			return -EINVAL;
++		textlen -= authsize;
++	}
++
++	/*
++	 * The block wants both associated data and text. The associated
++	 * data must fit its buffer, and a text the block cannot take in
++	 * place must fit the bounce buffer: GCM cannot be cut in two.
++	 */
++	if (ctx->fb_only || !req->assoclen || !textlen ||
++	    req->assoclen > RK3_AAD_SIZE)
++		return rk3_aead_fallback(req, enc);
++
++	if (textlen > RK3_BUF_SIZE) {
++		src = scatterwalk_ffwd(src_tmp, req->src, req->assoclen);
++		dst = req->src == req->dst ? src :
++		      scatterwalk_ffwd(dst_tmp, req->dst, req->assoclen);
++		if (!rk3_sg_direct(src, dst, textlen, RK3_LLI_MAX - 1, &nents))
++			return rk3_aead_fallback(req, enc);
++	}
++
++	rctx->enc = enc;
++
++	return crypto_transfer_aead_request_to_engine(rk3_main->engine, req);
++}
++
++static int rk3_aead_encrypt(struct aead_request *req)
++{
++	return rk3_aead_crypt(req, true);
++}
++
++static int rk3_aead_decrypt(struct aead_request *req)
++{
++	return rk3_aead_crypt(req, false);
++}
++
++static int rk3_aead_bounce(struct rk3_dev *rk, struct aead_request *req,
++			   const struct rk3_bc *bc)
++{
++	dma_addr_t addr;
++	int err;
++
++	if (bc->textlen > RK3_BUF_SIZE)
++		return -ENOMEM;
++
++	scatterwalk_map_and_copy(rk->buf, req->src, req->assoclen,
++				 bc->textlen, 0);
++	addr = dma_map_single(rk->dev, rk->buf, bc->textlen,
++			      DMA_BIDIRECTIONAL);
++	if (dma_mapping_error(rk->dev, addr))
++		return -ENOMEM;
++
++	rk3_lli_single(rk, 1, addr, bc->textlen, true);
++	err = rk3_bc_hw(rk, bc, 1);
++	dma_unmap_single(rk->dev, addr, bc->textlen, DMA_BIDIRECTIONAL);
++	if (!err)
++		scatterwalk_map_and_copy(rk->buf, req->dst, req->assoclen,
++					 bc->textlen, 1);
++
++	return err;
++}
++
++static int rk3_aead_run(struct crypto_engine *engine, void *areq)
++{
++	struct aead_request *req =
++		container_of(areq, struct aead_request, base);
++	struct crypto_aead *tfm = crypto_aead_reqtfm(req);
++	struct rk3_aead_ctx *ctx = crypto_aead_ctx(tfm);
++	struct rk3_aead_rctx *rctx = aead_request_ctx(req);
++	unsigned int authsize = crypto_aead_authsize(tfm);
++	struct scatterlist src_tmp[2], dst_tmp[2], *src, *dst;
++	u8 tag[AES_BLOCK_SIZE], given[AES_BLOCK_SIZE];
++	struct rk3_dev *rk = rk3_main;
++	struct rk3_bc bc = {
++		.key = ctx->key,
++		.keylen = ctx->keylen,
++		.mode = RK3_BC_GCM,
++		.enc = rctx->enc,
++		.iv = req->iv,
++		.ivlen = GCM_AES_IV_SIZE,
++		.aadlen = req->assoclen,
++		.textlen = req->cryptlen - (rctx->enc ? 0 : authsize),
++		.tag = tag,
++	};
++	unsigned int nents;
++	dma_addr_t aad;
++	int err;
++
++	err = pm_runtime_resume_and_get(rk->dev);
++	if (err)
++		goto finalize;
++
++	scatterwalk_map_and_copy(rk->aad, req->src, 0, req->assoclen, 0);
++	aad = dma_map_single(rk->dev, rk->aad, req->assoclen, DMA_TO_DEVICE);
++	if (dma_mapping_error(rk->dev, aad)) {
++		err = -ENOMEM;
++		goto put;
++	}
++
++	src = scatterwalk_ffwd(src_tmp, req->src, req->assoclen);
++	dst = req->src == req->dst ? src :
++	      scatterwalk_ffwd(dst_tmp, req->dst, req->assoclen);
++
++	err = -EAGAIN;
++	if (rk3_sg_direct(src, dst, bc.textlen, RK3_LLI_MAX - 1, &nents)) {
++		rk3_lli_single(rk, 0, aad, req->assoclen, false);
++		err = rk3_bc_direct(rk, &bc, src, dst, nents, bc.textlen);
++	}
++	if (err == -EAGAIN) {
++		rk3_lli_single(rk, 0, aad, req->assoclen, false);
++		err = rk3_aead_bounce(rk, req, &bc);
++	}
++
++	dma_unmap_single(rk->dev, aad, req->assoclen, DMA_TO_DEVICE);
++
++	if (!err && rctx->enc) {
++		scatterwalk_map_and_copy(tag, req->dst,
++					 req->assoclen + bc.textlen, authsize,
++					 1);
++	} else if (!err) {
++		scatterwalk_map_and_copy(given, req->src,
++					 req->assoclen + bc.textlen, authsize,
++					 0);
++		if (crypto_memneq(given, tag, authsize))
++			err = -EBADMSG;
++	}
++	memzero_explicit(tag, sizeof(tag));
++
++put:
++	pm_runtime_put_autosuspend(rk->dev);
++
++finalize:
++	local_bh_disable();
++	crypto_finalize_aead_request(engine, req, err);
++	local_bh_enable();
++
++	return 0;
++}
++
++static int rk3_aead_init_tfm(struct crypto_aead *tfm)
++{
++	struct rk3_aead_ctx *ctx = crypto_aead_ctx(tfm);
++
++	ctx->fb = crypto_alloc_aead(crypto_tfm_alg_name(&tfm->base), 0,
++				    CRYPTO_ALG_NEED_FALLBACK);
++	if (IS_ERR(ctx->fb))
++		return PTR_ERR(ctx->fb);
++
++	crypto_aead_set_reqsize(tfm, sizeof(struct rk3_aead_rctx) +
++				     crypto_aead_reqsize(ctx->fb));
++
++	return 0;
++}
++
++static void rk3_aead_exit_tfm(struct crypto_aead *tfm)
++{
++	struct rk3_aead_ctx *ctx = crypto_aead_ctx(tfm);
++
++	memzero_explicit(ctx->key, sizeof(ctx->key));
++	crypto_free_aead(ctx->fb);
++}
++
++/* Digests */
++
++static struct rk3_alg *rk3_hash_alg(struct crypto_ahash *tfm)
++{
++	return container_of(crypto_ahash_alg(tfm), struct rk3_alg,
++			    alg.hash.base);
++}
++
++static void rk3_hash_fb_prepare(struct ahash_request *req)
++{
++	struct rk3_hash_ctx *ctx = crypto_ahash_ctx(crypto_ahash_reqtfm(req));
++	struct rk3_hash_rctx *rctx = ahash_request_ctx(req);
++
++	ahash_request_set_tfm(&rctx->fb_req, ctx->fb);
++	ahash_request_set_callback(&rctx->fb_req,
++				   req->base.flags & CRYPTO_TFM_REQ_MAY_SLEEP,
++				   req->base.complete, req->base.data);
++	ahash_request_set_crypt(&rctx->fb_req, req->src, req->result,
++				req->nbytes);
++}
++
++/* Only whole messages go to the block; pieces are hashed in software. */
++static int rk3_hash_init(struct ahash_request *req)
++{
++	struct rk3_hash_rctx *rctx = ahash_request_ctx(req);
++
++	rk3_hash_fb_prepare(req);
++	return crypto_ahash_init(&rctx->fb_req);
++}
++
++static int rk3_hash_update(struct ahash_request *req)
++{
++	struct rk3_hash_rctx *rctx = ahash_request_ctx(req);
++
++	rk3_hash_fb_prepare(req);
++	return crypto_ahash_update(&rctx->fb_req);
++}
++
++static int rk3_hash_final(struct ahash_request *req)
++{
++	struct rk3_hash_rctx *rctx = ahash_request_ctx(req);
++
++	rk3_hash_fb_prepare(req);
++	return crypto_ahash_final(&rctx->fb_req);
++}
++
++static int rk3_hash_finup(struct ahash_request *req)
++{
++	struct rk3_hash_rctx *rctx = ahash_request_ctx(req);
++
++	rk3_hash_fb_prepare(req);
++	return crypto_ahash_finup(&rctx->fb_req);
++}
++
++static int rk3_hash_import(struct ahash_request *req, const void *in)
++{
++	struct rk3_hash_rctx *rctx = ahash_request_ctx(req);
++
++	rk3_hash_fb_prepare(req);
++	return crypto_ahash_import(&rctx->fb_req, in);
++}
++
++static int rk3_hash_export(struct ahash_request *req, void *out)
++{
++	struct rk3_hash_rctx *rctx = ahash_request_ctx(req);
++
++	rk3_hash_fb_prepare(req);
++	return crypto_ahash_export(&rctx->fb_req, out);
++}
++
++static int rk3_hash_digest(struct ahash_request *req)
++{
++	struct rk3_hash_ctx *ctx = crypto_ahash_ctx(crypto_ahash_reqtfm(req));
++	struct rk3_hash_rctx *rctx = ahash_request_ctx(req);
++
++	/* The block cannot hash an empty message. */
++	if (!req->nbytes || ctx->fb_only) {
++		rk3_hash_fb_prepare(req);
++		return crypto_ahash_digest(&rctx->fb_req);
++	}
++
++	return crypto_transfer_hash_request_to_engine(rk3_main->engine, req);
++}
++
++static int rk3_hash_setkey(struct crypto_ahash *tfm, const u8 *key,
++			   unsigned int keylen)
++{
++	struct rk3_hash_ctx *ctx = crypto_ahash_ctx(tfm);
++
++	/* A longer key would have to be hashed first; software does it. */
++	ctx->fb_only = keylen > RK3_HMAC_KEY_SIZE;
++	memzero_explicit(ctx->key, sizeof(ctx->key));
++	if (!ctx->fb_only)
++		memcpy(ctx->key, key, keylen);
++
++	crypto_ahash_clear_flags(ctx->fb, CRYPTO_TFM_REQ_MASK);
++	crypto_ahash_set_flags(ctx->fb, crypto_ahash_get_flags(tfm) &
++					CRYPTO_TFM_REQ_MASK);
++
++	return crypto_ahash_setkey(ctx->fb, key, keylen);
++}
++
++/* Hash the first @nents descriptors as the next part of the message. */
++static int rk3_hash_hw(struct rk3_dev *rk, unsigned int nents, bool first,
++		       bool last)
++{
++	struct rk3_lli *head = rk->lli, *tail = &rk->lli[nents - 1];
++
++	tail->ctrl = cpu_to_le32(RK3_LLI_CTRL_SRC_DONE |
++				 (last ? RK3_LLI_CTRL_LAST :
++					 RK3_LLI_CTRL_PAUSE));
++	if (last)
++		tail->user |= cpu_to_le32(RK3_LLI_USER_STRING_LAST);
++
++	if (first) {
++		head->user |= cpu_to_le32(RK3_LLI_USER_CIPHER_START |
++					  RK3_LLI_USER_STRING_START);
++		writel(rk->lli_dma, rk->base + RK3_DMA_LLI_ADDR);
++		writel(RK3_SET(RK3_HASH_ENABLE), rk->base + RK3_HASH_CTL);
++	}
++
++	return rk3_run(rk, first ? RK3_DMA_START : RK3_DMA_RESTART,
++		       RK3_INT_SRC_ITEM_DONE);
++}
++
++static int rk3_hash_bounce(struct rk3_dev *rk, struct ahash_request *req)
++{
++	unsigned int done = 0, len;
++	dma_addr_t addr;
++	int err;
++
++	while (done < req->nbytes) {
++		len = min(req->nbytes - done, RK3_BUF_SIZE);
++		scatterwalk_map_and_copy(rk->buf, req->src, done, len, 0);
++
++		addr = dma_map_single(rk->dev, rk->buf, len, DMA_TO_DEVICE);
++		if (dma_mapping_error(rk->dev, addr))
++			return -ENOMEM;
++
++		rk3_lli_single(rk, 0, addr, len, false);
++		err = rk3_hash_hw(rk, 1, !done, done + len == req->nbytes);
++		dma_unmap_single(rk->dev, addr, len, DMA_TO_DEVICE);
++		if (err)
++			return err;
++
++		done += len;
++	}
++
++	return 0;
++}
++
++static int rk3_hash_run(struct crypto_engine *engine, void *areq)
++{
++	struct ahash_request *req =
++		container_of(areq, struct ahash_request, base);
++	struct crypto_ahash *tfm = crypto_ahash_reqtfm(req);
++	struct rk3_hash_ctx *ctx = crypto_ahash_ctx(tfm);
++	struct rk3_alg *alg = rk3_hash_alg(tfm);
++	struct rk3_dev *rk = rk3_main;
++	unsigned int nents, i;
++	int mapped, err;
++	u32 val;
++
++	err = pm_runtime_resume_and_get(rk->dev);
++	if (err)
++		goto finalize;
++
++	rk3_reset(rk, RK3_HASH_CTL);
++	for (i = 0; i < RK3_HASH_DOUT_WORDS; i++)
++		writel(0, rk->base + RK3_HASH_DOUT + i * 4);
++	/* The message is hashed in one go; no state is carried over. */
++	writel(RK3_CLEAR(RK3_MID_VALID_ENABLE),
++	       rk->base + RK3_MID_VALID_SWITCH);
++
++	val = alg->mode | RK3_HASH_HW_PAD;
++	if (alg->hmac) {
++		val |= RK3_HASH_HMAC;
++		rk3_write_be(rk, RK3_CH0_KEY, ctx->key, sizeof(ctx->key));
++	}
++	writel(val | RK3_MASK_ALL, rk->base + RK3_HASH_CTL);
++	writel(RK3_FIFO_CTL_DEFAULT, rk->base + RK3_FIFO_CTL);
++
++	err = -EAGAIN;
++	if (rk3_sg_direct(req->src, NULL, req->nbytes, RK3_LLI_MAX, &nents)) {
++		mapped = dma_map_sg(rk->dev, req->src, nents, DMA_TO_DEVICE);
++		if (mapped == nents) {
++			rk3_lli_fill(rk, 0, req->src, NULL, nents, req->nbytes);
++			err = rk3_hash_hw(rk, nents, true, true);
++		}
++		if (mapped)
++			dma_unmap_sg(rk->dev, req->src, nents, DMA_TO_DEVICE);
++	}
++	if (err == -EAGAIN)
++		err = rk3_hash_bounce(rk, req);
++
++	if (!err)
++		err = readl_poll_timeout(rk->base + RK3_HASH_VALID, val,
++					 val & RK3_HASH_IS_VALID, 10, 100000);
++	if (!err) {
++		for (i = 0; i < crypto_ahash_digestsize(tfm); i += 4)
++			put_unaligned_be32(readl(rk->base + RK3_HASH_DOUT + i),
++					   req->result + i);
++		writel(RK3_HASH_IS_VALID, rk->base + RK3_HASH_VALID);
++	}
++
++	writel(0, rk->base + RK3_DMA_INT_EN);
++	writel(RK3_MASK_ALL, rk->base + RK3_HASH_CTL);
++	if (alg->hmac)
++		for (i = 0; i < sizeof(ctx->key); i += 4)
++			writel(0, rk->base + RK3_CH0_KEY + i);
++
++	pm_runtime_put_autosuspend(rk->dev);
++
++finalize:
++	local_bh_disable();
++	crypto_finalize_hash_request(engine, req, err);
++	local_bh_enable();
++
++	return 0;
++}
++
++static int rk3_hash_init_tfm(struct crypto_ahash *tfm)
++{
++	struct rk3_hash_ctx *ctx = crypto_ahash_ctx(tfm);
++	const char *name = crypto_ahash_alg_name(tfm);
++
++	ctx->fb = crypto_alloc_ahash(name, 0, CRYPTO_ALG_NEED_FALLBACK);
++	if (IS_ERR(ctx->fb))
++		return PTR_ERR(ctx->fb);
++
++	/* The state that is exported and imported is the software one. */
++	if (crypto_ahash_statesize(ctx->fb) > HASH_MAX_STATESIZE) {
++		crypto_free_ahash(ctx->fb);
++		return -EINVAL;
++	}
++	crypto_ahash_set_statesize(tfm, crypto_ahash_statesize(ctx->fb));
++	crypto_ahash_set_reqsize(tfm, sizeof(struct rk3_hash_rctx) +
++				      crypto_ahash_reqsize(ctx->fb));
++
++	return 0;
++}
++
++static void rk3_hash_exit_tfm(struct crypto_ahash *tfm)
++{
++	struct rk3_hash_ctx *ctx = crypto_ahash_ctx(tfm);
++
++	memzero_explicit(ctx->key, sizeof(ctx->key));
++	crypto_free_ahash(ctx->fb);
++}
++
++#define RK3_CIPHER(_name, _mode, _cap, _blocksize, _keymul, _ivsize)	\
++{									\
++	.type = CRYPTO_ALG_TYPE_SKCIPHER,				\
++	.mode = _mode,							\
++	.cap = _cap,							\
++	.alg.skcipher.base = {						\
++		.base.cra_name = _name,					\
++		.base.cra_driver_name = _name "-rk3",			\
++		.base.cra_priority = 300,				\
++		.base.cra_flags = CRYPTO_ALG_ASYNC |			\
++				  CRYPTO_ALG_NEED_FALLBACK |		\
++				  CRYPTO_ALG_KERN_DRIVER_ONLY,		\
++		.base.cra_blocksize = _blocksize,			\
++		.base.cra_ctxsize = sizeof(struct rk3_cipher_ctx),	\
++		.base.cra_module = THIS_MODULE,				\
++		.init = rk3_cipher_init_tfm,				\
++		.exit = rk3_cipher_exit_tfm,				\
++		.min_keysize = AES_MIN_KEY_SIZE * (_keymul),		\
++		.max_keysize = AES_MAX_KEY_SIZE * (_keymul),		\
++		.ivsize = _ivsize,					\
++		.chunksize = AES_BLOCK_SIZE,				\
++		.setkey = rk3_cipher_setkey,				\
++		.encrypt = rk3_cipher_encrypt,				\
++		.decrypt = rk3_cipher_decrypt,				\
++	},								\
++	.alg.skcipher.op.do_one_request = rk3_cipher_run,		\
++}
++
++#define RK3_HASH(_name, _driver, _mode, _cap, _hmac, _digest, _block)	\
++{									\
++	.type = CRYPTO_ALG_TYPE_AHASH,					\
++	.mode = _mode,							\
++	.cap = _cap,							\
++	.hmac = _hmac,							\
++	.alg.hash.base = {						\
++		.init = rk3_hash_init,					\
++		.update = rk3_hash_update,				\
++		.final = rk3_hash_final,				\
++		.finup = rk3_hash_finup,				\
++		.digest = rk3_hash_digest,				\
++		.export = rk3_hash_export,				\
++		.import = rk3_hash_import,				\
++		.setkey = (_hmac) ? rk3_hash_setkey : NULL,		\
++		.init_tfm = rk3_hash_init_tfm,				\
++		.exit_tfm = rk3_hash_exit_tfm,				\
++		.halg.digestsize = _digest,				\
++		.halg.statesize = HASH_MAX_STATESIZE,			\
++		.halg.base.cra_name = _name,				\
++		.halg.base.cra_driver_name = _driver "-rk3",		\
++		.halg.base.cra_priority = 300,				\
++		.halg.base.cra_flags = CRYPTO_ALG_ASYNC |		\
++				       CRYPTO_ALG_NEED_FALLBACK |	\
++				       CRYPTO_ALG_KERN_DRIVER_ONLY,	\
++		.halg.base.cra_blocksize = _block,			\
++		.halg.base.cra_ctxsize = sizeof(struct rk3_hash_ctx),	\
++		.halg.base.cra_module = THIS_MODULE,			\
++	},								\
++	.alg.hash.op.do_one_request = rk3_hash_run,			\
++}
++
++#define RK3_GCM()							\
++{									\
++	.type = CRYPTO_ALG_TYPE_AEAD,					\
++	.mode = RK3_BC_GCM,						\
++	.cap = RK3_AES_GCM,						\
++	.alg.aead.base = {						\
++		.base.cra_name = "gcm(aes)",				\
++		.base.cra_driver_name = "gcm(aes)-rk3",			\
++		.base.cra_priority = 300,				\
++		.base.cra_flags = CRYPTO_ALG_ASYNC |			\
++				  CRYPTO_ALG_NEED_FALLBACK |		\
++				  CRYPTO_ALG_KERN_DRIVER_ONLY,		\
++		.base.cra_blocksize = 1,				\
++		.base.cra_ctxsize = sizeof(struct rk3_aead_ctx),	\
++		.base.cra_module = THIS_MODULE,				\
++		.init = rk3_aead_init_tfm,				\
++		.exit = rk3_aead_exit_tfm,				\
++		.ivsize = GCM_AES_IV_SIZE,				\
++		.chunksize = AES_BLOCK_SIZE,				\
++		.maxauthsize = AES_BLOCK_SIZE,				\
++		.setkey = rk3_aead_setkey,				\
++		.setauthsize = rk3_aead_setauthsize,			\
++		.encrypt = rk3_aead_encrypt,				\
++		.decrypt = rk3_aead_decrypt,				\
++	},								\
++	.alg.aead.op.do_one_request = rk3_aead_run,			\
++}
++
++static struct rk3_alg rk3_algs[] = {
++	RK3_CIPHER("ecb(aes)", RK3_BC_ECB, RK3_AES_ECB, AES_BLOCK_SIZE, 1, 0),
++	RK3_CIPHER("cbc(aes)", RK3_BC_CBC, RK3_AES_CBC, AES_BLOCK_SIZE, 1,
++		   AES_BLOCK_SIZE),
++	RK3_CIPHER("ctr(aes)", RK3_BC_CTR, RK3_AES_CTR, 1, 1, AES_BLOCK_SIZE),
++	RK3_CIPHER("xts(aes)", RK3_BC_XTS, RK3_AES_XTS, AES_BLOCK_SIZE, 2,
++		   AES_BLOCK_SIZE),
++	RK3_GCM(),
++	RK3_HASH("md5", "md5", RK3_HASH_MD5, RK3_HAS_MD5, false,
++		 MD5_DIGEST_SIZE, MD5_HMAC_BLOCK_SIZE),
++	RK3_HASH("sha1", "sha1", RK3_HASH_SHA1, RK3_HAS_SHA1, false,
++		 SHA1_DIGEST_SIZE, SHA1_BLOCK_SIZE),
++	RK3_HASH("sha224", "sha224", RK3_HASH_SHA224, RK3_HAS_SHA224, false,
++		 SHA224_DIGEST_SIZE, SHA224_BLOCK_SIZE),
++	RK3_HASH("sha256", "sha256", RK3_HASH_SHA256, RK3_HAS_SHA256, false,
++		 SHA256_DIGEST_SIZE, SHA256_BLOCK_SIZE),
++	RK3_HASH("hmac(md5)", "hmac-md5", RK3_HASH_MD5, RK3_HAS_HMAC_MD5, true,
++		 MD5_DIGEST_SIZE, MD5_HMAC_BLOCK_SIZE),
++	RK3_HASH("hmac(sha1)", "hmac-sha1", RK3_HASH_SHA1, RK3_HAS_HMAC_SHA1,
++		 true, SHA1_DIGEST_SIZE, SHA1_BLOCK_SIZE),
++	RK3_HASH("hmac(sha256)", "hmac-sha256", RK3_HASH_SHA256,
++		 RK3_HAS_HMAC_SHA256, true, SHA256_DIGEST_SIZE,
++		 SHA256_BLOCK_SIZE),
++};
++
++static void rk3_unregister_algs(void)
++{
++	struct rk3_alg *alg;
++	unsigned int i;
++
++	for (i = 0; i < ARRAY_SIZE(rk3_algs); i++) {
++		alg = &rk3_algs[i];
++		if (!alg->registered)
++			continue;
++		if (alg->type == CRYPTO_ALG_TYPE_SKCIPHER)
++			crypto_engine_unregister_skcipher(&alg->alg.skcipher);
++		else if (alg->type == CRYPTO_ALG_TYPE_AEAD)
++			crypto_engine_unregister_aead(&alg->alg.aead);
++		else
++			crypto_engine_unregister_ahash(&alg->alg.hash);
++		alg->registered = false;
++	}
++}
++
++/* Offer what the block says it has. */
++static int rk3_register_algs(struct rk3_dev *rk, u32 hash_caps, u32 hmac_caps)
++{
++	struct rk3_alg *alg;
++	unsigned int i;
++	u32 caps;
++	int err;
++
++	for (i = 0; i < ARRAY_SIZE(rk3_algs); i++) {
++		alg = &rk3_algs[i];
++		if (alg->type != CRYPTO_ALG_TYPE_AHASH)
++			caps = rk->aes_caps;
++		else
++			caps = alg->hmac ? hmac_caps : hash_caps;
++		if (!(caps & alg->cap))
++			continue;
++
++		if (alg->type == CRYPTO_ALG_TYPE_SKCIPHER)
++			err = crypto_engine_register_skcipher(&alg->alg.skcipher);
++		else if (alg->type == CRYPTO_ALG_TYPE_AEAD)
++			err = crypto_engine_register_aead(&alg->alg.aead);
++		else
++			err = crypto_engine_register_ahash(&alg->alg.hash);
++		if (err) {
++			rk3_unregister_algs();
++			return err;
++		}
++		alg->registered = true;
++	}
++
++	return 0;
++}
++
++static void rk3_free_buf(void *data)
++{
++	free_pages((unsigned long)data, get_order(RK3_BUF_SIZE));
++}
++
++static void rk3_free_aad(void *data)
++{
++	free_page((unsigned long)data);
++}
++
++static int rk3_runtime_suspend(struct device *dev)
++{
++	struct rk3_dev *rk = dev_get_drvdata(dev);
++
++	clk_bulk_disable_unprepare(rk->num_clks, rk->clks);
++	return 0;
++}
++
++static int rk3_runtime_resume(struct device *dev)
++{
++	struct rk3_dev *rk = dev_get_drvdata(dev);
++
++	return clk_bulk_prepare_enable(rk->num_clks, rk->clks);
++}
++
++static int rk3_probe(struct platform_device *pdev)
++{
++	struct device *dev = &pdev->dev;
++	u32 hash_caps, hmac_caps, version;
++	struct rk3_dev *rk;
++	int irq, err;
++
++	if (rk3_main)
++		return -EBUSY;
++
++	rk = devm_kzalloc(dev, sizeof(*rk), GFP_KERNEL);
++	if (!rk)
++		return -ENOMEM;
++
++	rk->dev = dev;
++	init_completion(&rk->done);
++	platform_set_drvdata(pdev, rk);
++
++	rk->base = devm_platform_ioremap_resource(pdev, 0);
++	if (IS_ERR(rk->base))
++		return PTR_ERR(rk->base);
++
++	rk->num_clks = devm_clk_bulk_get_all(dev, &rk->clks);
++	if (rk->num_clks < 0)
++		return dev_err_probe(dev, rk->num_clks, "no clocks\n");
++
++	rk->rst = devm_reset_control_array_get_optional_exclusive(dev);
++	if (IS_ERR(rk->rst))
++		return dev_err_probe(dev, PTR_ERR(rk->rst), "no reset\n");
++
++	irq = platform_get_irq(pdev, 0);
++	if (irq < 0)
++		return irq;
++
++	err = dma_set_mask_and_coherent(dev, DMA_BIT_MASK(32));
++	if (err)
++		return err;
++
++	rk->lli = dmam_alloc_coherent(dev, PAGE_SIZE, &rk->lli_dma,
++				      GFP_KERNEL);
++	if (!rk->lli)
++		return -ENOMEM;
++
++	rk->buf = (u8 *)__get_free_pages(GFP_KERNEL,
++					 get_order(RK3_BUF_SIZE));
++	if (!rk->buf)
++		return -ENOMEM;
++	err = devm_add_action_or_reset(dev, rk3_free_buf, rk->buf);
++	if (err)
++		return err;
++
++	rk->aad = (u8 *)__get_free_page(GFP_KERNEL);
++	if (!rk->aad)
++		return -ENOMEM;
++	err = devm_add_action_or_reset(dev, rk3_free_aad, rk->aad);
++	if (err)
++		return err;
++
++	err = clk_bulk_prepare_enable(rk->num_clks, rk->clks);
++	if (err)
++		return err;
++
++	reset_control_assert(rk->rst);
++	usleep_range(10, 20);
++	reset_control_deassert(rk->rst);
++
++	writel(0, rk->base + RK3_DMA_INT_EN);
++	version = readl(rk->base + RK3_CRYPTO_VERSION);
++	rk->aes_caps = readl(rk->base + RK3_AES_VERSION);
++	hash_caps = readl(rk->base + RK3_HASH_VERSION);
++	hmac_caps = readl(rk->base + RK3_HMAC_VERSION);
++
++	err = devm_request_irq(dev, irq, rk3_irq, 0, dev_name(dev), rk);
++	if (err)
++		goto disable_clks;
++
++	pm_runtime_set_autosuspend_delay(dev, 2000);
++	pm_runtime_use_autosuspend(dev);
++	pm_runtime_set_active(dev);
++	pm_runtime_enable(dev);
++
++	rk->engine = crypto_engine_alloc_init(dev, true);
++	if (!rk->engine) {
++		err = -ENOMEM;
++		goto disable_pm;
++	}
++
++	err = crypto_engine_start(rk->engine);
++	if (err)
++		goto exit_engine;
++
++	rk3_main = rk;
++	err = rk3_register_algs(rk, hash_caps, hmac_caps);
++	if (err)
++		goto clear_main;
++
++	dev_info(dev, "version %#x, AES %#x, hash %#x, HMAC %#x\n",
++		 version, rk->aes_caps, hash_caps, hmac_caps);
++
++	/* Probe held no reference; let the clocks stop until there is work. */
++	pm_request_autosuspend(dev);
++
++	return 0;
++
++clear_main:
++	rk3_main = NULL;
++exit_engine:
++	crypto_engine_exit(rk->engine);
++disable_pm:
++	pm_runtime_disable(dev);
++	pm_runtime_dont_use_autosuspend(dev);
++	pm_runtime_set_suspended(dev);
++disable_clks:
++	clk_bulk_disable_unprepare(rk->num_clks, rk->clks);
++	return err;
++}
++
++static void rk3_remove(struct platform_device *pdev)
++{
++	struct rk3_dev *rk = platform_get_drvdata(pdev);
++	struct device *dev = &pdev->dev;
++
++	rk3_unregister_algs();
++	crypto_engine_exit(rk->engine);
++	rk3_main = NULL;
++
++	pm_runtime_get_sync(dev);
++	pm_runtime_disable(dev);
++	pm_runtime_dont_use_autosuspend(dev);
++	pm_runtime_put_noidle(dev);
++	pm_runtime_set_suspended(dev);
++	clk_bulk_disable_unprepare(rk->num_clks, rk->clks);
++}
++
++static const struct dev_pm_ops rk3_pm_ops = {
++	SYSTEM_SLEEP_PM_OPS(pm_runtime_force_suspend, pm_runtime_force_resume)
++	RUNTIME_PM_OPS(rk3_runtime_suspend, rk3_runtime_resume, NULL)
++};
++
++static const struct of_device_id rk3_of_match[] = {
++	{ .compatible = "rockchip,rv1106-crypto" },
++	{ }
++};
++MODULE_DEVICE_TABLE(of, rk3_of_match);
++
++static struct platform_driver rk3_driver = {
++	.probe = rk3_probe,
++	.remove = rk3_remove,
++	.driver = {
++		.name = "rk3-crypto",
++		.of_match_table = rk3_of_match,
++		.pm = pm_ptr(&rk3_pm_ops),
++		.suppress_bind_attrs = true,
++	},
++};
++module_platform_driver(rk3_driver);
++
++MODULE_DESCRIPTION("Rockchip cipher engine, third generation");
++MODULE_LICENSE("GPL");

@@ -1,0 +1,174 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 22:39:17 +0000
+Subject: [PATCH] thermal: rockchip: add the RV1106
+
+One channel with the registers of the RK3588's sensor, a conversion
+table of its own and a start-up sequence that goes through the VO block
+of the GRF. The table and the sequence are those of Rockchip's driver in
+their Linux 5.10 tree.
+
+The sensor's own clock is optional and stays on while the driver is
+bound.
+
+Not run on hardware yet.
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01VK6fRBA8QpT971MxqMuXPw
+---
+ drivers/thermal/rockchip_thermal.c | 86 ++++++++++++++++++++++++++++++
+ 1 file changed, 86 insertions(+)
+
+diff --git a/drivers/thermal/rockchip_thermal.c b/drivers/thermal/rockchip_thermal.c
+index 5e3270396..1413e7c0c 100644
+--- a/drivers/thermal/rockchip_thermal.c
++++ b/drivers/thermal/rockchip_thermal.c
+@@ -210,6 +210,8 @@ struct rockchip_thermal_data {
+ #define TSADCV2_AUTO_PERIOD_HT			0x6c
+ #define TSADCV3_AUTO_PERIOD			0x154
+ #define TSADCV3_AUTO_PERIOD_HT			0x158
++#define TSADCV9_Q_MAX				0x210
++#define TSADCV9_FLOW_CON			0x218
+ 
+ #define TSADCV2_AUTO_EN				BIT(0)
+ #define TSADCV2_AUTO_EN_MASK			BIT(16)
+@@ -246,6 +248,15 @@ struct rockchip_thermal_data {
+ #define TSADCV6_AUTO_PERIOD_TIME		5000 /* 2.5ms */
+ #define TSADCV6_AUTO_PERIOD_HT_TIME		5000 /* 2.5ms */
+ 
++#define TSADCV9_AUTO_SRC				(0x10001 << 0)
++#define TSADCV9_PD_MODE				(0x10001 << 4)
++#define TSADCV9_Q_MAX_VAL			(0xffff0400 << 0)
++
++/* In the VO block of the RV1106's GRF */
++#define RV1106_VOGRF_TSADC_CON			0xc
++#define RV1106_VOGRF_TSADC_TSEN			(0x10001 << 8)
++#define RV1106_VOGRF_TSADC_ANA			(0xff0007 << 0)
++
+ #define TSADCV2_USER_INTER_PD_SOC		0x340 /* 13 clocks */
+ #define TSADCV5_USER_INTER_PD_SOC		0xfc0 /* 97us, at least 90us */
+ 
+@@ -275,6 +286,7 @@ struct rockchip_thermal_data {
+ #define GRF_CON_TSADC_CH_INV			(0x10001 << 1)
+ 
+ 
++#define RK_MIN_TEMP				(-60000)
+ #define RK_MAX_TEMP				(180000)
+ 
+ /**
+@@ -292,6 +304,17 @@ struct tsadc_table {
+ 	int temp;
+ };
+ 
++static const struct tsadc_table rv1106_code_table[] = {
++	{0, RK_MIN_TEMP},
++	{363, RK_MIN_TEMP},
++	{396, -40000},
++	{504, 25000},
++	{605, 85000},
++	{673, 125000},
++	{758, RK_MAX_TEMP},
++	{TSADCV2_DATA_MASK, RK_MAX_TEMP},
++};
++
+ static const struct tsadc_table rv1108_table[] = {
+ 	{0, -40000},
+ 	{374, -40000},
+@@ -863,6 +886,35 @@ static void rk_tsadcv8_initialize(struct regmap *grf, void __iomem *regs,
+ 			       regs + TSADCV2_AUTO_CON);
+ }
+ 
++static void rk_tsadcv9_initialize(struct regmap *grf, void __iomem *regs,
++				  enum tshut_polarity tshut_polarity)
++{
++	regmap_write(grf, RV1106_VOGRF_TSADC_CON, RV1106_VOGRF_TSADC_TSEN);
++	udelay(10);
++	regmap_write(grf, RV1106_VOGRF_TSADC_CON, RV1106_VOGRF_TSADC_ANA);
++	udelay(100);
++
++	writel_relaxed(TSADCV2_AUTO_PERIOD_TIME, regs + TSADCV3_AUTO_PERIOD);
++	writel_relaxed(TSADCV2_AUTO_PERIOD_TIME,
++		       regs + TSADCV3_AUTO_PERIOD_HT);
++	writel_relaxed(TSADCV2_HIGHT_INT_DEBOUNCE_COUNT,
++		       regs + TSADCV3_HIGHT_INT_DEBOUNCE);
++	writel_relaxed(TSADCV2_HIGHT_TSHUT_DEBOUNCE_COUNT,
++		       regs + TSADCV3_HIGHT_TSHUT_DEBOUNCE);
++	writel_relaxed(TSADCV9_AUTO_SRC, regs + TSADCV2_INT_PD);
++	writel_relaxed(TSADCV9_PD_MODE, regs + TSADCV9_FLOW_CON);
++	writel_relaxed(TSADCV9_Q_MAX_VAL, regs + TSADCV9_Q_MAX);
++	if (tshut_polarity == TSHUT_HIGH_ACTIVE)
++		writel_relaxed(TSADCV2_AUTO_TSHUT_POLARITY_HIGH |
++			       TSADCV2_AUTO_TSHUT_POLARITY_MASK,
++			       regs + TSADCV2_AUTO_CON);
++	else
++		writel_relaxed(TSADCV2_AUTO_TSHUT_POLARITY_MASK,
++			       regs + TSADCV2_AUTO_CON);
++	writel_relaxed(TSADCV3_AUTO_Q_SEL_EN | (TSADCV3_AUTO_Q_SEL_EN << 16),
++		       regs + TSADCV2_AUTO_CON);
++}
++
+ static void rk_tsadcv2_irq_ack(void __iomem *regs)
+ {
+ 	u32 val;
+@@ -1120,6 +1172,29 @@ static const struct rockchip_tsadc_chip px30_tsadc_data = {
+ 	},
+ };
+ 
++static const struct rockchip_tsadc_chip rv1106_tsadc_data = {
++	/* one sensor, next to the CPU */
++	.chn_offset = 0,
++	.chn_num = 1,
++	.grf_required = true,
++	.tshut_mode = TSHUT_MODE_CRU, /* default TSHUT via CRU */
++	.tshut_polarity = TSHUT_LOW_ACTIVE, /* default TSHUT LOW ACTIVE */
++	.tshut_temp = 95000,
++	.initialize = rk_tsadcv9_initialize,
++	.irq_ack = rk_tsadcv4_irq_ack,
++	.control = rk_tsadcv4_control,
++	.get_temp = rk_tsadcv4_get_temp,
++	.set_alarm_temp = rk_tsadcv3_alarm_temp,
++	.set_tshut_temp = rk_tsadcv3_tshut_temp,
++	.set_tshut_mode = rk_tsadcv4_tshut_mode,
++	.table = {
++		.id = rv1106_code_table,
++		.length = ARRAY_SIZE(rv1106_code_table),
++		.data_mask = TSADCV2_DATA_MASK,
++		.mode = ADC_INCREMENT,
++	},
++};
++
+ static const struct rockchip_tsadc_chip rv1108_tsadc_data = {
+ 	/* cpu */
+ 	.chn_offset = 0,
+@@ -1355,6 +1430,10 @@ static const struct of_device_id of_rockchip_thermal_match[] = {
+ 	{	.compatible = "rockchip,px30-tsadc",
+ 		.data = (void *)&px30_tsadc_data,
+ 	},
++	{
++		.compatible = "rockchip,rv1106-tsadc",
++		.data = (void *)&rv1106_tsadc_data,
++	},
+ 	{
+ 		.compatible = "rockchip,rv1108-tsadc",
+ 		.data = (void *)&rv1108_tsadc_data,
+@@ -1697,6 +1776,7 @@ static int rockchip_thermal_probe(struct platform_device *pdev)
+ 	int i;
+ 	int error;
+ 	u32 chn;
++	struct clk *tsen;
+ 
+ 	irq = platform_get_irq(pdev, 0);
+ 	if (irq < 0)
+@@ -1736,6 +1816,12 @@ static int rockchip_thermal_probe(struct platform_device *pdev)
+ 		return dev_err_probe(&pdev->dev, PTR_ERR(thermal->pclk),
+ 				     "failed to get apb_pclk clock.\n");
+ 
++	/* The sensor itself has a clock of its own on some SoCs. */
++	tsen = devm_clk_get_optional_enabled(&pdev->dev, "tsen");
++	if (IS_ERR(tsen))
++		return dev_err_probe(&pdev->dev, PTR_ERR(tsen),
++				     "failed to get tsen clock.\n");
++
+ 	rockchip_thermal_reset_controller(thermal->reset);
+ 
+ 	error = rockchip_configure_from_dt(&pdev->dev, np, thermal);

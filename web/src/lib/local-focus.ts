@@ -51,9 +51,13 @@ export function watchLocalFocus(doc: FocusDocument) {
   // with the keyboard (Tab, or a dialog that gives the focus back).
   let keyboard = false;
   let focused: Element | null = null;
+  // A control that does not own its keys and was left as the active element:
+  // the window lost the focus, and brings it back to the control by itself.
+  let kept: Element | null = null;
 
   const onKeyDown = () => {
     keyboard = true;
+    kept = null;
   };
   const onPointerDown = () => {
     keyboard = false;
@@ -61,9 +65,11 @@ export function watchLocalFocus(doc: FocusDocument) {
   };
   const onFocusIn = () => {
     const element = doc.activeElement;
-    focused = keyboard && element?.closest(CONTROL) ? element : null;
+    focused = keyboard && element !== kept && element?.closest(CONTROL) ? element : null;
+    kept = null;
   };
   const onFocusOut = () => {
+    kept = focused ? null : doc.activeElement;
     focused = null;
   };
 

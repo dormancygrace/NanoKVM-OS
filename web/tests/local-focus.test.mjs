@@ -62,6 +62,20 @@ test('a control focused by a click does not take the keys', () => {
   focus.dispose();
 });
 
+test('a window that gets the focus back leaves its control as it was', () => {
+  for (const reached of [false, true]) {
+    const doc = new FakeDocument();
+    const focus = watchLocalFocus(doc);
+    if (reached) doc.press();
+    doc.focus(button);
+    if (!reached) doc.press(); // typing for the host
+    doc.dispatchEvent(new Event('focusout'));
+    doc.dispatchEvent(new Event('focusin'));
+    assert.equal(focus.active(), reached);
+    focus.dispose();
+  }
+});
+
 test('using the pointer returns the keys to the host', () => {
   const doc = new FakeDocument();
   const focus = watchLocalFocus(doc);

@@ -1,14 +1,47 @@
 #!/sbin/openrc-run
-# shellcheck shell=sh disable=SC2034
+# shellcheck shell=sh disable=SC2034,SC3043
 description="Boot this system again after the next reset"
 # The init of the initramfs removed the boot marker before switching here and
 # the loader forgot the slot: a boot that does not get this far returns to the
-# stock system. Require successful SSH startup unless explicitly disabled.
-# nanokvm-watchdog takes the watchdog over after this. An update that is being
-# tried stays unconfirmed here; nkos-slots confirms it when it works.
-depend() { need nanokvm-ssh; }
+# stock system. nanokvm-watchdog takes the watchdog over after this. An update
+# that is being tried stays unconfirmed here; nkos-slots confirms it when it
+# works.
+: "${NKOS_DIR:=/media/stock/nkos}"
+: "${NKOS_SERVER_WAIT:=180}"
+
+depend() {
+    use nanokvm-ssh
+    after nanokvm-ssh
+}
+
+confirm() {
+    : > "$NKOS_DIR/boot-once" && sync && /usr/sbin/nkos-slots confirm > /dev/null
+}
+
+# SSH is on and does not start (a mistake in sshd_config): the web server
+# confirms the boot, and without it the stock system comes back.
+wait_for_server() {
+    local n=0 up=0
+    while [ "$n" -lt "$NKOS_SERVER_WAIT" ]; do
+        if /usr/libexec/nanokvm/server-up; then up=$((up + 1)); else up=0; fi
+        [ "$up" -lt 5 ] || { confirm; return; }
+        sleep 1
+        n=$((n + 1))
+    done
+    logger -p daemon.warning -t nkos-boot-ok "neither SSH nor the web server started; returning to the stock system"
+    reboot
+}
+
 start() {
     ebegin "Arming the next boot"
-    : > /media/stock/nkos/boot-once && sync && /usr/sbin/nkos-slots confirm > /dev/null
-    eend $?
+    # With the whole eMMC (carrier) there is no other system to return to.
+    if service_started nanokvm-ssh || [ -e "$NKOS_DIR/carrier" ]; then
+        confirm
+        eend $?
+    else
+        ewarn "SSH did not start; waiting for the web server to confirm this boot"
+        # In the background: the server starts after this.
+        (wait_for_server) < /dev/null > /dev/null 2>&1 &
+        eend 0
+    fi
 }

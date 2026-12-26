@@ -1,16 +1,16 @@
 # NanoKVM Pro — Development status
 
-![Status: public beta 3](https://img.shields.io/badge/status-Beta%203-yellow)
+![Status: stable](https://img.shields.io/badge/status-Stable-green)
 ![Architecture: ARM64](https://img.shields.io/badge/architecture-ARM64-blue)
 ![SoC: AX630C](https://img.shields.io/badge/SoC-AX630C-blue)
 ![Linux 7.4](https://img.shields.io/badge/Linux-7.4-green)
 
 > [!WARNING]
-> The Pro port is experimental. I tested the installer on one **Pro Desk with AX630C and LT6911UXC**. Use a test device with physical access and a recovery image. Never flash an SG2002 image on a Pro.
+> NanoKVM Pro is stable as of 6.0.0. The [SD image](soc/ax630c/sd-card.md) has not been tested on hardware. I tested the installer on one **Pro Desk with AX630C and LT6911UXC**. Use a device with physical access and a recovery image. Never flash an SG2002 image on a Pro.
 
 ## Trying NanoKVM OS from the factory system
 
-1. Download **`5.4.0-pro-beta.3.tar`** and **`SHA256SUMS.v5.4.0`** from [v5.4.0](https://github.com/dormancygrace/NanoKVM-OS/releases/tag/v5.4.0). The Pro installer is **Beta 3**. It cannot update an earlier beta in place.
+1. Download **`NanoKVM-Pro-v6.0.0-slot-B.tar`** and **`SHA256SUMS.v6.0.0`** from [v6.0.0](https://github.com/dormancygrace/NanoKVM-OS/releases/tag/v6.0.0). It cannot update an earlier beta in place.
 2. Connect wired Ethernet and sign in to the factory system as root over SSH. Follow the [checksum, preflight and installation steps](soc/ax630c/slot-b.md#before-installation). This is a first install. It requires the factory partition layout, no existing `/nkos` and at least 1.25 GiB free after extraction.
 3. The installer replaces five boot components in **slot B** and writes `/nkos/rootfs.img` on the factory filesystem. It adds a startup service to the factory filesystem and preserves the boot partitions of **slot A**, the SPL and the partition layout. Reboot only after the installer confirms success.
 4. Look up the Pro in your router's DHCP leases and open its address over HTTPS. The wired MAC address and root login carry over. The SSH host key changes. The web interface starts with fresh settings and its own login (`admin` / `admin`). Change the password on first sign-in.
@@ -134,7 +134,7 @@ The checklist tracks individual milestones on this Pro Desk. A check covers only
 - [ ] Internal integration testing
 - [ ] Community testing
 - [x] [Public beta](https://github.com/dormancygrace/NanoKVM-OS/releases/tag/v5.4.0)
-- [ ] First stable release
+- [x] [First stable release](https://github.com/dormancygrace/NanoKVM-OS/releases/tag/v6.0.0)
 
 ## 📊 Early performance measurements
 

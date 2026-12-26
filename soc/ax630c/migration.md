@@ -1,7 +1,7 @@
 # Migrating a NanoKVM Pro from the stock system
 
 > [!WARNING]
-> The package has migrated one Pro Desk with an LT6911UXC, in about four minutes. I tested it over SSH, not through the page of the stock system, and I tested power cuts only in an emulator. Use a test device with physical access and a copy of Sipeed's `.axp` recovery image.
+> The package has migrated one Pro Desk with an LT6911UXC, in about four minutes. I tested it over SSH, not through the page of the stock system, and I tested power cuts only in an emulator. Keep physical access and a copy of Sipeed's `.axp` recovery image.
 
 The package `nanokvm_pro_<version>.tar.gz` replaces Sipeed's system on the eMMC with NanoKVM OS. It rewrites both boot slots and formats the root partition. The result is the [full eMMC image](README.md#full-emmc-image) with your settings, installed from the running stock system without opening the case. To keep the stock system beside NanoKVM OS, use the [slot B installer](slot-b.md) instead.
 
@@ -37,7 +37,7 @@ The package refuses anything else before it writes.
 
 This needs stock application 1.2.16 or newer. Older versions take the package over SSH.
 
-1. Download `nanokvm_pro_<version>.tar.gz` and check it against the `SHA256SUMS` file of the release.
+1. Download `nanokvm_pro_<version>.tar.gz` and check it against the `SHA256SUMS.<tag>` file of the release.
 2. Delete the disk images on the device.
 3. Upload the package as a manual application update and confirm it. A refusal shows its reason in the update dialog, and in `/var/log/nanokvm-migration.log`.
 4. The page loses its connection when the device restarts. Wait a few minutes and open `https://DEVICE-IP/`.

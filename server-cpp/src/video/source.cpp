@@ -81,7 +81,8 @@ int lag_viewers()
 {
 	for (auto &s : subscribers)
 		if (!s.subscriber->reports_lag()) return 0;
-	return hdmi::viewers_of("direct") + hdmi::viewers_of("rtsp") + hdmi::viewers_of("webrtc") +
+	// The RTSP clients share one subscriber, which reports for all of them.
+	return hdmi::viewers_of("direct") + std::min(hdmi::viewers_of("rtsp"), 1) + hdmi::viewers_of("webrtc") +
 	       hdmi::viewers_of("vnc");
 }
 

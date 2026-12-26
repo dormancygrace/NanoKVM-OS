@@ -78,7 +78,7 @@ def pro_names(tag):
     """Public Pro downloads. The factory slot B installer was only for the 5.4 betas."""
     if not is_current(tag):
         raise ValueError(f'Pro downloads require a release after 4.x: {tag}')
-    return f'nanokvm_pro_{tag[1:]}.tar.gz', f'SD-NanoKVM-Pro-{tag}.img.xz'
+    return f'nanokvm_pro_{tag[1:]}.tar.gz', f'Pro-SD-NanoKVM-OS-{tag}.img.xz'
 
 
 def digest(path):

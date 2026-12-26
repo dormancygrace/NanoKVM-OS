@@ -13,7 +13,7 @@ uses it for the filename and original-installation metadata.
 | GitHub release checksums | `SHA256SUMS.v4.0.0` | `SHA256SUMS.v4.0.0-beta.2` |
 | Stock migration package | `nanokvm_4.0.0.tar.gz` | `nanokvm_4.0.0.tar.gz` (for `v4.0.0-beta.2`) |
 | [Pro stock migration package](../soc/ax630c/migration.md) | `nanokvm_pro_6.0.0.tar.gz` | `nanokvm_pro_6.0.0-beta.2.tar.gz` |
-| [Pro SD card image](../soc/ax630c/sd-card.md) | `SD-NanoKVM-Pro-v6.0.0.img.xz` | `SD-NanoKVM-Pro-v6.0.0-beta.2.img.xz` |
+| [Pro SD card image](../soc/ax630c/sd-card.md) | `Pro-SD-NanoKVM-OS-v6.0.0.img.xz` | `Pro-SD-NanoKVM-OS-v6.0.0-beta.2.img.xz` |
 
 One release has one version for all devices. Every release after 4.x, `packages_only` included, also publishes the
 [packages of the Pro](../soc/ax630c/update.md), in `alpine/v3.25/ax630c`.

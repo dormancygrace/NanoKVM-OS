@@ -6,10 +6,10 @@ This has not run on a board yet. I checked the image without one, and in an emul
 
 ## Make the card
 
-The card needs 1 GB or more, and everything on it is erased. The image takes 892 MB. The system has about 180 MB free on every card, and `/data` gets what is left of the card, only about 50 MB on one of 1 GB. Write `SD-NanoKVM-Pro-<version>.img.xz` with Etcher, Rufus or, on Linux:
+The card needs 1 GB or more, and everything on it is erased. The image takes 892 MB. The system has about 180 MB free on every card, and `/data` gets what is left of the card, only about 50 MB on one of 1 GB. Write `Pro-SD-NanoKVM-OS-<version>.img.xz` with Etcher, Rufus or, on Linux:
 
 ```sh
-xz -dc SD-NanoKVM-Pro-v6.0.0.img.xz | sudo dd of=/dev/sdX bs=4M conv=fsync status=progress
+xz -dc Pro-SD-NanoKVM-OS-v6.0.0.img.xz | sudo dd of=/dev/sdX bs=4M conv=fsync status=progress
 ```
 
 A computer then shows one small volume, `NANOKVM`, with the file `boot.bin`. Leave both as they are.

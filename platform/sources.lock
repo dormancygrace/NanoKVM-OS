@@ -40,8 +40,9 @@ zstd       https://github.com/facebook/zstd/releases/download/v1.6.0/zstd-1.6.0.
 curl       https://curl.se/download/curl-8.24.0.tar.xz        fc2186817a3966cc99567da5d7284bcd5ed0538d654a634f666ebeeeebe4b174
 # Image downloads by BitTorrent (nkos-torrent): Transmission's release archive, with its bundled libraries.
 transmission https://github.com/transmission/transmission/releases/download/4.1.5/transmission-4.1.5.tar.xz 187b86e72850fad36d0cc29ec8a7e7983668c497c674c09247be881efe386105
-# RTSP server: live555 (live.com keeps only the latest archive; VideoLAN's contrib mirror keeps each release).
-live555    https://download.videolan.org/pub/contrib/live555/live.2026.06.24.tar.gz b22182db20fe554be886f74c453f6b900e471de9585a401b0b60228aebc27ef7
+# RTSP server: live555 2026.12.26. live555.com keeps only the latest archive, so the source is a Git mirror that imports
+# each release. This is its 2026.12.25; server-cpp/patches/live555/0006 makes the code that of the 2026.12.26 archive.
+live555    https://github.com/greenjava/live555.git          6714d6804d1b9eddd8086823c4c7d031d05d4a3c  .=7467bd0f708894d28dc9ddce3fc54c2177f92494
 # musl 1.2.6 with Alpine runtime patches through r7, and memory and string routines in soc/sg2002/musl and soc/ax630c/musl.
 musl       https://musl.libc.org/releases/musl-1.2.6.tar.gz d585fd3b613c66151fc3249e8ed44f77020cb5e6c1e635a616d3f9f82460512a
 openssl https://github.com/openssl/openssl/releases/download/openssl-3.5.10/openssl-3.5.10.tar.gz 809c73022dfbda5dc7c6c6908cb838d59cbbace61c02f4e6b5cbf0b3c456ca03

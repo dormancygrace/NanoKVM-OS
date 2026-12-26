@@ -261,15 +261,15 @@ prepare_server() {
     local src=$out/server/src name file dep
     rm -rf "$src"
     mkdir -p "$src"
-    for name in libwebsockets glaze rapidyaml libjpeg-turbo libspng xz zstd live555 curl transmission; do
+    for name in libwebsockets glaze rapidyaml libjpeg-turbo libspng xz zstd curl transmission; do
         file=$(lock "$name" | awk '{ print $2 }')
         file=$dl/${file##*/}
         case $name in
             rapidyaml) cp "$file" "$src/rapidyaml.hpp" ;;
-            live555) tar -xf "$file" -C "$src" && mv "$src/live" "$src/live555" ;;
             *) tar -xf "$file" -C "$src" && mv "$src/$name"-* "$src/$name" ;;
         esac
     done
+    unpack_git live555 . "$src/live555"
     unpack_git libdatachannel . "$src/libdatachannel"
     for dep in libjuice libsrtp usrsctp plog; do
         rm -rf "${src:?}/libdatachannel/deps/$dep"

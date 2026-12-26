@@ -226,6 +226,10 @@ check "the bootloader on the card cannot be read: nothing written" '[ "$r" != 0 
 kernel; echo other > "$W/boot/fip.bin"; ( activate ) > /dev/null 2>&1
 check "another bootloader on the card: installed as before" 'ran kernel && [ ! -e "$W/state/kernel-tried" ]'
 keep_ko() { mkdir -p "$W/modules/$1"; : > "$W/modules/$1/a.ko"; }
+kernel; keep_ko 2.0-new; keep_ko "$KEPT/1.0-old"
+( uname() { echo 2.0-new; }; mv() { return 1; }; ! keep_modules && [ -e "$W/modules/$KEPT/1.0-old/a.ko" ] && unset -f mv && keep_modules &&
+	 [ -e "$W/modules/1.0-old/a.ko" ] && [ -e "$W/modules/$KEPT/2.0-new/a.ko" ] ) > /dev/null 2>&1; kept=$?
+check "the only copy of another kernel's modules is put back before it is replaced" '[ "$kept" = 0 ]'
 kernel; rm "$W/state/activate"; echo 1.0-old > "$W/state/kernel-failed"; keep_ko "$KEPT-1.0-old"
 ( cmd_kernel ) > /dev/null 2>&1; r=$?
 check "installed without a trial: the bootloader first, the kernel is tried all the same, modules back" '[ "$r" = 0 ] && [ "$(tr "\n" " " < "$W/activate.calls")" = "bootloader kernelonce " ] && waits && [ -e "$W/modules/1.0-old/a.ko" ]'

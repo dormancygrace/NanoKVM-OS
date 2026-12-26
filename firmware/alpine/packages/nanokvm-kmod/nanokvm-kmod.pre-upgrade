@@ -7,9 +7,10 @@
 [ -f /run/openrc/softlevel ] || exit 0
 rel=$(uname -r)
 kept=/lib/modules/.nanokvm-kept
-# Kept already, by the hook or by an attempt that was not finished.
+# Kept already, by the hook or by an attempt that was not finished. A copy of another
+# release in $kept may be its only one: it stays.
 [ -d "/lib/modules/$rel" ] && [ ! -d "$kept/$rel" ] && [ ! -d "$kept-$rel" ] || exit 0
-if rm -rf "$kept" "$kept.new" && mkdir "$kept.new" && cp -al "/lib/modules/$rel" "$kept.new/" && mv "$kept.new" "$kept"; then exit 0; fi
+if [ ! -e "$kept" ] && rm -rf "$kept.new" && mkdir "$kept.new" && cp -al "/lib/modules/$rel" "$kept.new/" && mv "$kept.new" "$kept"; then exit 0; fi
 rm -rf "$kept.new"
 mv "/lib/modules/$rel" "$kept-$rel" && exit 0
 echo "The modules of the running kernel could not be kept." >&2

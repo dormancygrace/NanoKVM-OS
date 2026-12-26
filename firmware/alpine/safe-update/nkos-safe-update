@@ -178,11 +178,35 @@ guard() {
 # The files of $1, to compare it with a directory of hard links to them.
 files() { ( cd "$1" 2> /dev/null && find . -type f -exec stat -c '%i %n' {} + | sort ); }
 
+has_modules() { [ -n "$(find "$1/" -name '*.ko*' 2> /dev/null | head -n 1)" ]; }
+
+# Puts the modules of every release back that has them only in a copy: in $KEPT, or in $KEPT-RELEASE when
+# nanokvm-kmod.pre-upgrade had to move them. Such a copy is the only one, so nothing replaces it until this worked.
+recover_modules() {
+	failed=0
+	for from in "$MODULES/$KEPT"/* "$MODULES/$KEPT"-*; do
+		[ ! -L "$from" ] && has_modules "$from" || continue
+		old=${from##*/}
+		old=${old#"$KEPT"-}
+		! has_modules "$MODULES/$old" || continue
+		if rm -rf "${MODULES:?}/$old" && mv "$from" "$MODULES/$old"; then
+			[ "$old" = "$(cat "$PAYLOAD/kernel.release" 2> /dev/null)" ] || : > "$MODULES/$old/$KEPT"
+		else
+			log "the modules of kernel $old could not be put back"
+			failed=1
+		fi
+	done
+	rmdir "$MODULES/$KEPT" 2> /dev/null
+	return "$failed"
+}
+
 # Links the modules of the running kernel aside, because apk removes them with the old package: all of them or none.
 # The commit hook does this before every transaction. On the Pro they are a link to files that apk leaves alone.
 keep_modules() {
 	rel=$(uname -r) kept=$MODULES/$KEPT
-	[ -d "$MODULES/$rel" ] && [ ! -L "$MODULES/$rel" ] || return 0
+	[ ! -L "$MODULES/$rel" ] || return 0
+	recover_modules || return 1
+	[ -d "$MODULES/$rel" ] || return 0
 	[ "$(files "$MODULES/$rel")" != "$(files "$kept/$rel")" ] || return 0
 	rm -rf "$kept.new"
 	mkdir "$kept.new" && cp -al "$MODULES/$rel" "$kept.new/" &&
@@ -191,30 +215,25 @@ keep_modules() {
 	return 1
 }
 
-has_modules() { [ -n "$(find "$1" -name '*.ko*' 2> /dev/null | head -n 1)" ]; }
-
 # Puts them back when the transaction brought another kernel: activate-kernel calls this from the
 # package trigger, before the services restart, and "applied" makes sure. The kernel kept before goes.
-# Fails when the running kernel has no modules after that. nanokvm-kmod.pre-upgrade may have moved them to $kept-RELEASE.
+# Fails when the running kernel has no modules after that.
 restore_modules() {
-	rel=$(uname -r) kept=$MODULES/$KEPT
+	rel=$(uname -r)
 	new=$(cat "$PAYLOAD/kernel.release" 2> /dev/null) || return 0
 	[ ! -L "$MODULES/$rel" ] || return 0
 	rm -f "$MODULES/$new/$KEPT"
-	from=$kept/$rel
-	has_modules "$from" || from=$kept-$rel
-	if has_modules "$from" && { [ "$new" != "$rel" ] || [ ! -d "$MODULES/$rel" ]; }; then
-		for old in "$MODULES"/*/"$KEPT"; do
-			[ ! -e "$old" ] || rm -rf "${old%/*}"
-		done
-		rm -rf "${MODULES:?}/$rel" && mv "$from" "$MODULES/$rel" &&
-			{ [ "$new" = "$rel" ] || : > "$MODULES/$rel/$KEPT"; }
-	fi
-	if [ "$new" != "$rel" ] && [ ! -e "$MODULES/$rel/$KEPT" ]; then
+	recover_modules || return 1
+	if [ "$new" != "$rel" ] && ! has_modules "$MODULES/$rel"; then
 		log "the modules of the running kernel $rel are missing"
 		return 1
 	fi
-	rm -rf "$kept" "$kept"-* 2> /dev/null
+	if [ -e "$MODULES/$rel/$KEPT" ]; then
+		for old in "$MODULES"/*/"$KEPT"; do
+			[ "$old" = "$MODULES/$rel/$KEPT" ] || [ ! -e "$old" ] || rm -rf "${old%/*}"
+		done
+	fi
+	rm -rf "${MODULES:?}/$KEPT" "$MODULES/$KEPT"-* 2> /dev/null
 	return 0
 }
 
@@ -494,8 +513,8 @@ cmd_boot() {
 		fi
 		rm -f "$STATE/pending" "$STATE/applied"; sync
 	fi
-	# The previous kernel, when its modules could not be put back during the update.
-	[ -d "$MODULES/$(uname -r)" ] || restore_modules
+	# Those of the previous kernel, when the update could not put them back: before a new one is confirmed.
+	recover_modules
 	# boot.once is there until its kernel is installed: also without a record, this may be the boot that tries it.
 	if [ "$(cat "$PAYLOAD/kernel.release" 2> /dev/null)" = "$(uname -r)" ] && grep -qsw kernel "$STATE/activate" &&
 		{ [ -e "$STATE/kernel-tried" ] || [ -e "$BOOT/boot.once" ]; }; then

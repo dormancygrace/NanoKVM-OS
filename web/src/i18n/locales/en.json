@@ -3158,6 +3158,7 @@
       "keepUsers": "Keep users, passwords and authorized SSH keys",
       "keepApps": "Keep all installed apps, including APK packages",
       "resetHint": "App settings are reset even when apps are kept. The installed OS version and personal files remain. Network settings are reset: connect by Ethernet/DHCP afterwards.",
+      "resetHistory": "The event log, ZeroClaw chats and print jobs are always deleted, even when apps are kept. A settings backup does not contain them.",
       "resetUsers": "Without Keep users, web login returns to admin / admin with a required password change. Root password login is locked and SSH is disabled.",
       "preview": "Preview changes",
       "cancel": "Cancel",

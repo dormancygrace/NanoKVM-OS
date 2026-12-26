@@ -430,7 +430,6 @@ std::optional<std::string> change_root_password(const std::string &password)
 		log::error("failed to change root password");
 		return std::string("exit status " + std::to_string(WIFEXITED(status) ? WEXITSTATUS(status) : -1));
 	}
-	note_root_password();
 	return std::nullopt;
 }
 
@@ -443,7 +442,10 @@ std::optional<User> change_user_password(const std::string &username, const std:
 	if (!user) return std::nullopt;
 	std::function<std::optional<std::string>()> after;
 	if (user->system_account && user->role == "admin" && user->enabled) after = [password] { return change_root_password(password); };
-	return store().set_password(username, password, expect, after, error);
+	auto changed = store().set_password(username, password, expect, after, error);
+	// Outside the store's lock: every request of a session waits for that, on the loop thread.
+	if (changed && after) note_root_password();
+	return changed;
 }
 
 struct ChangePasswordRsp {

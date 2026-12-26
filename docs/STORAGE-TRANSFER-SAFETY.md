@@ -59,6 +59,9 @@ card. The first bytes of the file tell which of the three formats it is.
 - A lost connection continues the download with a range request. A restart of
   the server does not continue it, since the decoder's state is gone.
 - The decoder runs at nice 10 on the transfer's own thread.
+- Cancel ends the unpacking at once. An upload can be cancelled until its answer,
+  also when the browser has sent all of it. A closed page does the same as soon as
+  the server sees its connection closed.
 
 bzip2 and archives (.zip, .7z, .tar) are not unpacked.
 

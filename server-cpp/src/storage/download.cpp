@@ -707,7 +707,10 @@ Error curl_transfer(const std::shared_ptr<Context> &ctx, const std::string &url,
                     const std::optional<std::string> &expected, std::function<void(const TransferProgress &)> progress,
                     ImageResume *resume, Unpacker *unpack = nullptr)
 {
-	const Unpacker::Write unpacked = [dst](std::string_view data) { return write_all(dst, data); };
+	// A piece as sent can unpack to hundreds of MiB: a cancel ends it in between.
+	const Unpacker::Write unpacked = [ctx, dst](std::string_view data) {
+		return ctx->canceled() ? Error::of("context canceled", "canceled") : write_all(dst, data);
+	};
 	std::atomic<std::int64_t> received{0};  // with unpack
 	auto checkpoint = [&] {
 		if (!unpack) (void)save_image_resume(image_resume_path, *resume);
@@ -974,6 +977,14 @@ public:
 		fail("file is required");
 	}
 
+	// POST /api/download/image/cancel, any thread. While the card is behind, the request is held and HTTP/1 does not
+	// show that its client went away.
+	void cancel()
+	{
+		canceled_ = true;
+		loop::post([self = shared_from_this()] { self->aborted(); });
+	}
+
 	void aborted() override
 	{
 		canceled_ = true;
@@ -982,12 +993,11 @@ public:
 		stop_ticker();
 		if (writer_) writer_->abort();
 		auto self = shared_from_this();
-		loop::blocking([self] {
-			self->writer_.reset();
-			if (!self->temp_.empty()) ::unlink(self->temp_.c_str());
-			finish_download(self->done_, "idle");
-		});
+		loop::blocking([self] { self->answer("idle", Error::of("upload canceled")); });
 	}
+
+	// All of the body is here, but the image is not published yet.
+	void left() override { aborted(); }
 
 private:
 	void feed(std::string_view chunk)
@@ -1103,7 +1113,7 @@ private:
 				if (auto e = validate_uploaded_image(self->temp_, self->filename_)) return self->answer("failed", e);
 				// Cancelled (also while waiting for the image lock): nothing is published.
 				if (auto e = install([self] { return self->canceled_.load(); }, self->temp_, self->filename_)) {
-					if (self->canceled_) return self->answer("idle", Error{});
+					if (self->canceled_) return self->answer("idle", Error::of("upload canceled"));
 					return self->answer("failed", e);
 				}
 				self->answer("idle", Error{}, true);
@@ -1128,7 +1138,6 @@ private:
 		writer_.reset();
 		if (!temp_.empty()) ::unlink(temp_.c_str());
 		finish_download(done_, canceled_ ? "idle" : status);
-		if (canceled_) return;
 		http::Response out;
 		out.headers = headers_;
 		if (ok) api::send(out, 0, "success", status_json("idle", "", ""));
@@ -1179,7 +1188,8 @@ std::shared_ptr<ImageUpload> begin_image_upload(http::Request &req, http::Respon
 		return nullptr;
 	}
 	Error err;
-	auto done = begin_download("", nullptr, err);
+	auto ctx = Context::make();
+	auto done = begin_download("", ctx, err);
 	if (!done) {
 		api::err(res, -1, err.text);
 		return nullptr;
@@ -1205,6 +1215,9 @@ std::shared_ptr<ImageUpload> begin_image_upload(http::Request &req, http::Respon
 		log::error("invalid multipart data");
 		return refuse("invalid multipart data");
 	}
+	ctx->on_cancel([weak = std::weak_ptr(upload)] {
+		if (auto self = weak.lock()) self->cancel();
+	});
 	return upload;
 }
 

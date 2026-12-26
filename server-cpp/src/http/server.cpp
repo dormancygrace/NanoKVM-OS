@@ -236,7 +236,10 @@ void forget(Pss *pss)
 		stream->wsi_ = nullptr;
 		if (stream->on_close) stream->on_close();
 	}
-	if (pss->session->sink && !pss->session->sink_ended) pss->session->sink->aborted();
+	if (auto &sink = pss->session->sink) {
+		if (!pss->session->sink_ended) sink->aborted();
+		else if (pss->session->response.pending) sink->left();
+	}
 	open_requests.erase(pss->session->request.id);
 	delete pss->session;
 	pss->session = nullptr;

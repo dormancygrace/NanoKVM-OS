@@ -411,6 +411,12 @@ export const DownloadImage = ({
       });
   }
 
+  function cancelUpload() {
+    // The server may not see the closed connection while it writes what it has.
+    cancelDownloadImage().catch(() => {});
+    localUpload?.abort();
+  }
+
   async function startTorrentFile(file: File) {
     if (file.size > maxTorrentFile) {
       setStatus('failed');
@@ -721,7 +727,7 @@ export const DownloadImage = ({
             </span>
             <span className="tabular-nums">{percentLabel}</span>
             {localUpload && (
-              <Button danger size="small" onClick={() => localUpload?.abort()}>
+              <Button danger size="small" onClick={cancelUpload}>
                 {t('download.cancel')}
               </Button>
             )}

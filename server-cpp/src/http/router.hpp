@@ -146,12 +146,14 @@ void defer(Request &request, Response &res, std::function<void(Response &)> fn);
 std::string url_decode(std::string_view s);
 
 // A request body taken as it arrives (http/upload.hpp): data() for each piece on the loop thread, then end() once it
-// is all in; the answer is given with complete(request.id). aborted() when the client went away before end().
+// is all in; the answer is given with complete(request.id). aborted() when the client went away before end(),
+// left() when it did after end() and before the answer.
 struct BodySink {
 	virtual ~BodySink() = default;
 	virtual void data(std::string_view chunk) = 0;
 	virtual void end(Request &request) = 0;
 	virtual void aborted() {}
+	virtual void left() {}
 };
 using UploadRoute = std::function<std::shared_ptr<BodySink>(Request &, Response &)>;
 

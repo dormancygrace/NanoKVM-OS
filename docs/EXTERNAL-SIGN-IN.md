@@ -41,7 +41,8 @@ shows the entry, its groups and the role.
 | Filter for the person | `(uid={username})` | `(&(objectClass=user)(sAMAccountName={username}))` |
 | Attribute with the groups | `memberOf` | `memberOf` |
 
-With `{username}` in the account for the search, the person's own name and password are used for it.
+With `{username}` in the account for the search, the person's own name and password are used for it. The
+entry that the filter finds must then take the same password.
 Where a directory has no `memberOf`, a filter finds the groups: `(member={dn})`, or `(memberUid={username})`
 for POSIX groups. In Active Directory `(member:1.2.840.113556.1.4.1941:={dn})` also finds the groups a
 group is in.

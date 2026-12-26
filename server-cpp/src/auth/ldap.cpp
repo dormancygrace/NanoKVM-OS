@@ -682,14 +682,15 @@ Answer check(const Settings &s, const std::string &username, const std::string &
 		if (listed->code != 0) return failed("search for groups: " + describe(*listed));
 		for (auto &group : groups) answer.groups.push_back(std::move(group.dn));
 	}
-	if (!own) {
-		if (answer.dn.empty()) return failed("the person's entry has no name");
-		auto bound = connection.bind(answer.dn, password);
-		if (!bound) return failed(connection.error);
-		if (refuses(bound->code)) return wrong(describe(*bound));
-		if (bound->code != 0) return failed("sign-in: " + describe(*bound));
-	}
+	if (answer.dn.empty()) return failed("the person's entry has no name");
 	answer.kind = Answer::Kind::ok;
+	// Also after a sign-in with the own name: the directory may take that name for somebody else than the filter does.
+	// Not when it was this very entry: a password with a one-time code in it is taken once.
+	if (own && comparable(replaced(s.bindDn, "{username}", username)) == comparable(answer.dn)) return answer;
+	auto bound = connection.bind(answer.dn, password);
+	if (!bound) return failed(connection.error);
+	if (refuses(bound->code)) return wrong(describe(*bound));
+	if (bound->code != 0) return failed("sign-in: " + describe(*bound));
 	return answer;
 }
 

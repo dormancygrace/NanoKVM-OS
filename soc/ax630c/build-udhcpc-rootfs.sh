@@ -20,6 +20,13 @@ tar -xjf "$(archive busybox)" -C "$work"
 src=$work/busybox-$VERSION
 # The same dhcpc.c fix the bring-up initramfs carries.
 patch -s --fuzz=0 -p1 -d "$src" < "$here/bringup/udhcpc.patch"
+# Keep the DHCP log lines Alpine's client wrote: FEATURE_SYSLOG is a hidden,
+# auto-selected symbol, so allnoconfig leaves it off and udhcpc's -S then only
+# calls openlog(). Select it from udhcpc (FEATURE_SYSLOG_INFO, enabled below,
+# is what carries the info-level "obtained lease" lines).
+cs=$src/networking/udhcp/Config.src
+awk '{print} /^\tbool "udhcpc \(24 kb\)"$/{print "\tselect FEATURE_SYSLOG"}' "$cs" > "$cs.new"
+mv "$cs.new" "$cs"
 
 bld=$work/build
 mkdir "$bld"
@@ -35,6 +42,7 @@ sed -i \
     -e 's|^CONFIG_UDHCPC_DEFAULT_SCRIPT=""$|CONFIG_UDHCPC_DEFAULT_SCRIPT="/usr/share/udhcpc/default.script"|' \
     -e 's/^# CONFIG_FEATURE_UDHCPC_SANITIZEOPT is not set$/CONFIG_FEATURE_UDHCPC_SANITIZEOPT=y/' \
     -e 's/^# CONFIG_FEATURE_UDHCP_RFC3397 is not set$/CONFIG_FEATURE_UDHCP_RFC3397=y/' \
+    -e 's/^# CONFIG_FEATURE_SYSLOG_INFO is not set$/CONFIG_FEATURE_SYSLOG_INFO=y/' \
     -e 's/^CONFIG_SH_IS_ASH=y$/# CONFIG_SH_IS_ASH is not set/' \
     -e 's/^# CONFIG_SH_IS_NONE is not set$/CONFIG_SH_IS_NONE=y/' \
     "$bld/.config"
@@ -42,6 +50,9 @@ bb_make -C "$src" O="$bld" oldconfig </dev/null >/dev/null
 grep -qx 'CONFIG_UDHCPC=y' "$bld/.config"
 # The running services rely on the Alpine lease hook without passing -s.
 grep -qxF 'CONFIG_UDHCPC_DEFAULT_SCRIPT="/usr/share/udhcpc/default.script"' "$bld/.config"
+# udhcpc must log to syslog, like Alpine's client did (info level included).
+grep -qx 'CONFIG_FEATURE_SYSLOG=y' "$bld/.config"
+grep -qx 'CONFIG_FEATURE_SYSLOG_INFO=y' "$bld/.config"
 bb_make -C "$src" O="$bld" -j "$(nproc)" \
     HOSTCFLAGS="-Wall -Wstrict-prototypes -O2 -fomit-frame-pointer -Wno-unused-result" \
     busybox

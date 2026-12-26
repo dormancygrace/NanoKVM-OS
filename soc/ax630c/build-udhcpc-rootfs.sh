@@ -1,0 +1,47 @@
+#!/bin/bash
+# build-udhcpc-rootfs.sh CHIP OUT: our own BusyBox udhcpc for the running
+# system, as OUT/native/nanokvm-udhcpc, from the pinned source with the udhcpc
+# fix (CVE-2026-88833). Only the udhcpc applet; Alpine's BusyBox is untouched.
+# The DHCP clients (init.d/ethernet, init.d/wifi) run it through NANOKVM_UDHCPC.
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+chip=$1 out=$(realpath "${2:?server output directory}")
+sdk=$out/sdk
+source "$here/../../platform/chip/functions.sh"
+
+export SOURCE_DATE_EPOCH=1672704000
+fetch busybox
+VERSION=1.38.0
+mkdir -p "$out/native"
+
+work=$(mktemp -d "$out/.udhcpc.XXXXXX")
+trap 'rm -rf "$work"' EXIT HUP INT TERM
+tar -xjf "$(archive busybox)" -C "$work"
+src=$work/busybox-$VERSION
+# The same dhcpc.c fix the bring-up initramfs carries.
+patch -s --fuzz=0 -p1 -d "$src" < "$here/bringup/udhcpc.patch"
+
+bld=$work/build
+mkdir "$bld"
+bb_make() {
+    make -s ARCH=arm64 HOSTCC=clang CC="$sdk/bb-clang" LD=ld.lld AR=llvm-ar NM=llvm-nm \
+        STRIP=llvm-strip OBJDUMP=llvm-objdump OBJCOPY=llvm-objcopy RANLIB=llvm-ranlib "$@"
+}
+bb_make -C "$src" O="$bld" allnoconfig
+sed -i \
+    -e 's/^# CONFIG_UDHCPC is not set$/CONFIG_UDHCPC=y/' \
+    -e 's/^# CONFIG_STATIC is not set$/CONFIG_STATIC=y/' \
+    -e 's/^CONFIG_SH_IS_ASH=y$/# CONFIG_SH_IS_ASH is not set/' \
+    -e 's/^# CONFIG_SH_IS_NONE is not set$/CONFIG_SH_IS_NONE=y/' \
+    "$bld/.config"
+bb_make -C "$src" O="$bld" oldconfig </dev/null >/dev/null
+grep -qx 'CONFIG_UDHCPC=y' "$bld/.config"
+grep -qx 'CONFIG_STATIC=y' "$bld/.config"
+bb_make -C "$src" O="$bld" -j "$(nproc)" \
+    HOSTCFLAGS="-Wall -Wstrict-prototypes -O2 -fomit-frame-pointer -Wno-unused-result" \
+    busybox
+grep -q '"udhcpc"' "$bld/include/applet_tables.h"
+llvm-readelf -h "$bld/busybox" | grep -q 'Machine:.*AArch64'
+llvm-strip "$bld/busybox"
+install -D -m 0755 "$bld/busybox" "$out/native/nanokvm-udhcpc"
+sha256sum "$out/native/nanokvm-udhcpc"

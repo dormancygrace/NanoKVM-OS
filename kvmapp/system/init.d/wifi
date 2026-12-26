@@ -11,7 +11,7 @@
 : "${NANOKVM_WPA_PASSPHRASE:=wpa_passphrase}"
 : "${NANOKVM_WPA_SUPPLICANT:=wpa_supplicant}"
 : "${NANOKVM_WPA_CLI:=wpa_cli}"
-: "${NANOKVM_UDHCPC:=udhcpc}"
+: "${NANOKVM_UDHCPC:=/usr/libexec/nanokvm/udhcpc}"
 : "${NANOKVM_HOSTAPD:=hostapd}"
 : "${NANOKVM_UDHCPD:=udhcpd}"
 : "${NANOKVM_IFCONFIG:=ifconfig}"

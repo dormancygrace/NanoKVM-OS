@@ -49,12 +49,12 @@ std::uint64_t memory_limit()
 	return std::max(available / 2, std::min(available - std::min(available, reserve), usual_window));
 }
 
-// The limit after the memory that can be given up for a window of this size was.
+// Memory may have recovered since the decoder was opened. Allow for reporting lag only when freeing memory.
 std::uint64_t make_room(std::uint64_t window)
 {
-	const std::uint64_t available = available_memory(), needed = window + reserve + drift;
+	const std::uint64_t available = available_memory(), needed = window + reserve;
 	if (free_memory && available && window > small_window && window <= usual_window && available < needed)
-		free_memory(needed - available);
+		free_memory(needed - available + drift);
 	return memory_limit();
 }
 

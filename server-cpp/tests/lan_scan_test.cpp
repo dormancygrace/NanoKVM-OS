@@ -21,6 +21,23 @@ std::string netbios_answer(const std::vector<std::tuple<std::string, char, bool>
 	return m;
 }
 
+// An mDNS answer that names services from..to with port and address each.
+std::string services_answer(int from, int to)
+{
+	auto u16 = [](int v) { return std::string{static_cast<char>(v >> 8), static_cast<char>(v)}; };
+	std::string m = u16(0) + u16(0x8400) + u16(0) + u16(3 * (to - from)) + u16(0) + u16(0);
+	auto record = [&](int type, const std::string &data) { m += u16(type) + u16(1) + u16(0) + u16(60) + u16(static_cast<int>(data.size())) + data; };
+	const std::string domain("\x08" "_nanokvm" "\x04" "_tcp" "\x05" "local" "\0", 21);
+	for (int i = from; i < to; i++) {
+		const std::string label = "kvm" + std::to_string(1000 + i), name = static_cast<char>(label.size()) + label;
+		const std::string host = name + std::string("\x05" "local" "\0", 7);
+		m += domain, record(12, name + domain);
+		m += name + domain, record(33, u16(0) + u16(0) + u16(443) + host);
+		m += host, record(1, std::string{10, 0, static_cast<char>(i >> 8), static_cast<char>(i)});
+	}
+	return m;
+}
+
 } // namespace
 
 int main()
@@ -55,5 +72,16 @@ int main()
 
 	CHECK(lan_scan_json({"192.168.1.0/24", {{"02:00:00:00:00:01", {"192.168.1.5"}, "nas"}}}) ==
 	      R"({"network":"192.168.1.0/24","hosts":[{"mac":"02:00:00:00:00:01","addresses":["192.168.1.5"],"name":"nas"}]})", "JSON");
+
+	// The search for other NanoKVMs keeps what a real network has and no more.
+	DiscoveryAnswers few, many, asked;
+	few.add(services_answer(0, 40));
+	auto peers = few.peers();
+	CHECK(peers.size() == 40 && peers[39].name == "kvm1039" && peers[39].addresses == std::vector<std::string>{"10.0.0.39"} && peers[39].port == 443, "40 peers");
+	CHECK(few.missing().size() == 40, "only the texts are left to ask");
+	for (int i = 0; i < 3000; i += 30) many.add(services_answer(i, i + 30));
+	CHECK(many.peers().size() == 256 && many.targets.size() == 256 && many.addresses.size() == 256, "too many");
+	for (int i = 0; i < 3000; i++) asked.instances.insert("a" + std::to_string(i) + "._nanokvm._tcp.local.");
+	CHECK(asked.missing().size() == 128, "too many questions");
 	return finish("lan_scan");
 }

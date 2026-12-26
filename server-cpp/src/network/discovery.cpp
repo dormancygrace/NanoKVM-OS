@@ -295,8 +295,12 @@ std::optional<std::pair<std::string, std::string>> dns_ptr_answer(std::string_vi
 	return std::nullopt;
 }
 
+// Anyone on the link can answer: what a search keeps and asks again is limited.
+constexpr std::size_t max_discovered = 256, max_peer_addresses = 16, max_missing = 128;
+
 void DiscoveryAnswers::add(std::string_view msg)
 {
+	auto room = [](const auto &kept, const std::string &name) { return kept.size() < max_discovered || kept.contains(name); };
 	std::size_t off = 0;
 	std::uint16_t id, bits, counts[4];
 	if (!u16(msg, off, id) || !u16(msg, off, bits)) return;
@@ -326,17 +330,19 @@ void DiscoveryAnswers::add(std::string_view msg)
 			std::string name = go_to_lower(r.name);
 			switch (r.type) {
 			case type_ptr:
-				if (name == discovery_domain) instances.insert(r.ptr);
+				if (name == discovery_domain && room(instances, r.ptr)) instances.insert(r.ptr);
 				break;
 			case type_srv:
-				targets[name] = r.srv;
+				if (room(targets, name)) targets[name] = r.srv;
 				break;
 			case type_txt:
-				texts[name] = r.txt;
+				if (room(texts, name)) texts[name] = r.txt;
 				break;
 			case type_a: {
+				if (!room(addresses, name)) break;
 				std::string address = ip4_string(r.a);
-				if (!contains_string(addresses[name], address)) addresses[name].push_back(address);
+				auto &list = addresses[name];
+				if (list.size() < max_peer_addresses && !contains_string(list, address)) list.push_back(address);
 				break;
 			}
 			}
@@ -369,6 +375,7 @@ std::vector<std::string> DiscoveryAnswers::missing() const
 		auto it = addresses.find(go_to_lower(target.target));
 		if (it == addresses.end() || it->second.empty()) questions.push_back(discovery_query(target.target, type_a));
 	}
+	if (questions.size() > max_missing) questions.resize(max_missing);
 	return questions;
 }
 
@@ -570,7 +577,7 @@ std::vector<Peer> browse_peers(std::chrono::steady_clock::time_point limit)
 			if (n < 0 && errno != EINTR) return;
 			for (std::size_t i = 0; i < fds.size(); i++) {
 				if (!(fds[i].revents & POLLIN)) continue;
-				for (;;) {
+				while (std::chrono::steady_clock::now() < deadline) {
 					alignas(cmsghdr) char control[256];
 					iovec iov{buffer.data(), buffer.size()};
 					msghdr msg{};

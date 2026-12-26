@@ -35,6 +35,9 @@ let reconnectDelayMs = initialReconnectDelayMs;
 const recovery = new ConnectRecovery();
 let connectTimer: ReturnType<typeof setTimeout> | null = null;
 let stopped = false;
+// The page is hidden and nothing records it (use-hidden-stop.ts): no connection
+// until it is shown. The canvas or the video keeps its last picture.
+let paused = false;
 let openMs = 0;
 // The server's instanceMessage on the open socket; null until it arrives.
 let serverInstance: number | null = null;
@@ -103,6 +106,7 @@ type WorkerMessage = {
     | 'record'
     | 'keyframe'
     | 'check'
+    | 'pause'
     | 'delay'
     | 'mse'
     | 'mse-buffered'
@@ -110,6 +114,7 @@ type WorkerMessage = {
     | 'mse-keyframe';
   record?: boolean;
   shown?: boolean;
+  paused?: boolean;
   sampleEntry?: 'hvc1' | 'hev1';
   timestamp?: number;
   requestId?: number;
@@ -252,11 +257,28 @@ self.onmessage = (event: MessageEvent<WorkerMessage>) => {
     case 'check':
       checkSocket();
       break;
+    case 'pause':
+      setPaused(event.data.paused === true);
+      break;
     case 'delay':
       measureDelay(event.data.shown === true);
       break;
   }
 };
+
+function setPaused(value: boolean) {
+  if (paused === value) return;
+  paused = value;
+  clearReconnectTimer();
+  if (paused) {
+    probe?.close();
+    disconnect();
+    resetStream();
+    return;
+  }
+  reconnectDelayMs = initialReconnectDelayMs;
+  connect();
+}
 
 function measureDelay(shown: boolean) {
   if (delayTimer !== null) clearInterval(delayTimer);
@@ -313,7 +335,7 @@ async function captureScreenshot(requestId?: number) {
 }
 
 function connect() {
-  if (stopped || !streamUrl || socket) {
+  if (stopped || paused || !streamUrl || socket) {
     return;
   }
 
@@ -452,7 +474,7 @@ function disconnect() {
 }
 
 function scheduleReconnect() {
-  if (stopped || reconnectTimer !== null || !streamUrl) {
+  if (stopped || paused || reconnectTimer !== null || !streamUrl) {
     return;
   }
 

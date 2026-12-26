@@ -28,6 +28,7 @@ import DirectWorker from './direct.worker.ts?worker&inline';
 import { measureDisplaySize, observeDisplaySize } from './display-size';
 import { rendererSettingsAtom, rendererStatusAtom } from './presentation-state';
 import type { Status } from './renderer';
+import { useHiddenStop } from './use-hidden-stop.ts';
 import { ScreenViewport } from './viewport.tsx';
 
 export const H264Direct = ({
@@ -54,6 +55,12 @@ export const H264Direct = ({
     workerRef.current?.postMessage({ type: 'delay', shown: delayShown });
     return () => setViewerDelay(null);
   }, [delayShown, setViewerDelay]);
+  const paused = useHiddenStop();
+  const pausedRef = useRef(paused);
+  useEffect(() => {
+    pausedRef.current = paused;
+    workerRef.current?.postMessage({ type: 'pause', paused });
+  }, [paused]);
   useEffect(() => {
     initial.current = settings;
     workerRef.current?.postMessage({ type: 'renderer', settings });
@@ -239,6 +246,7 @@ export const H264Direct = ({
             })
         });
       };
+      if (pausedRef.current) worker.postMessage({ type: 'pause', paused: true });
       worker.postMessage(
         {
           type: 'video',

@@ -7,42 +7,18 @@ import { getVideoCapabilities } from '@/api/vm.ts';
 import { captureMediaElement } from '@/lib/screenshot.ts';
 import { getBaseUrl } from '@/lib/service.ts';
 import { mouseStyleAtom } from '@/jotai/mouse.ts';
-import { resolutionAtom, screenRecordingAtom, screenshotSourceAtom } from '@/jotai/screen.ts';
+import { resolutionAtom, screenshotSourceAtom } from '@/jotai/screen.ts';
 
 import { mjpegTilesSupported } from './mjpeg-mode.ts';
 import { startTileStream } from './mjpeg-tiles.ts';
 import { rendererStatusAtom } from './presentation-state';
+import { useHiddenStop } from './use-hidden-stop.ts';
 import { usePresentation } from './use-presentation';
 import { ScreenViewport } from './viewport.tsx';
 
 const INITIAL_RETRY_DELAY = 1000;
 const MAX_RETRY_DELAY = 10000;
 const STREAM_HEALTH_INTERVAL = 1000;
-const HIDDEN_STOP_DELAY = 5000;
-
-// Whether the stream should stop: the tab has been hidden for 5 s and nothing
-// records it. The device then stops reading and encoding JPEGs for nobody;
-// the stream opens again as soon as the tab is shown.
-function useHiddenStop() {
-  const recording = useAtomValue(screenRecordingAtom);
-  const [stopped, setStopped] = useState(false);
-  useEffect(() => {
-    let timer: number | undefined;
-    const update = () => {
-      window.clearTimeout(timer);
-      timer = undefined;
-      if (recording || document.visibilityState === 'visible') setStopped(false);
-      else timer = window.setTimeout(() => setStopped(true), HIDDEN_STOP_DELAY);
-    };
-    update();
-    document.addEventListener('visibilitychange', update);
-    return () => {
-      window.clearTimeout(timer);
-      document.removeEventListener('visibilitychange', update);
-    };
-  }, [recording]);
-  return stopped;
-}
 
 // Tiles over a WebSocket: only the parts of the picture that changed, where
 // the server says it sends them; otherwise the classic stream of whole JPEGs.

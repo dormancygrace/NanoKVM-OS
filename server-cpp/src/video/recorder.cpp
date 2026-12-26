@@ -6,6 +6,7 @@
 #include "common/loop.hpp"
 #include "config/config.hpp"
 #include "storage/internal.hpp"
+#include "storage/unpack.hpp"
 #include "system/failsafe.hpp"
 #include "video/clip_store.hpp"
 #include "video/hdmi.hpp"
@@ -26,6 +27,8 @@
 #include <ctime>
 #include <format>
 #include <fstream>
+#include <future>
+#include <memory>
 #include <optional>
 #include <sstream>
 #include <unistd.h>
@@ -153,6 +156,7 @@ struct Recorder : Subscriber {
 		if (store) store->interrupt();
 	}
 	void check();
+	void shrink(std::uint64_t bytes);
 	void apply();
 	// The downloads and the save under way: what they read is about to go.
 	void end_readers();
@@ -419,6 +423,16 @@ void Recorder::check()
 	}
 }
 
+// An image being unpacked needs the memory.
+void Recorder::shrink(std::uint64_t bytes)
+{
+	if (!store || store->allocated() <= least_blocks) return;
+	auto blocks = std::min<std::uint64_t>((bytes + ClipStore::block_size - 1) / ClipStore::block_size, store->allocated() - least_blocks);
+	log::info("recorder: an image is being unpacked; the recording is cut to {} MiB", store->allocated() - blocks);
+	store->set_blocks(store->allocated() - blocks);
+	shrunk_at = Clock::now();
+}
+
 // The settings changed.
 void Recorder::apply()
 {
@@ -644,6 +658,15 @@ void start()
 		recorder.full_blocks = 128;
 		recorder.reserve_kib = 128 * 1024;
 	}
+	storage::free_memory = [](std::uint64_t bytes) {
+		auto done = std::make_shared<std::promise<void>>();
+		auto freed = done->get_future();
+		loop::post([bytes, done] {
+			recorder.shrink(bytes);
+			done->set_value();
+		});
+		freed.wait_for(5s);  // the loop may have stopped
+	};
 	recorder.settings = load_settings();
 	recorder.signal_at = Clock::now();
 	recorder.running = true;

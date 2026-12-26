@@ -18,8 +18,10 @@ namespace nkos::storage {
 std::string unpacked_name(const std::string &name, bool &packed);
 
 // The available memory. A decoder's window is up to 4 GiB, as the file asks, and the device has 256 MiB: the decoder
-// may take half of what is available when it starts, or a window of xz -9 while 48 MiB remain. Replaceable by a check.
+// may take half of what is available when it starts, or a window of xz -9 while 32 MiB remain. Replaceable by a check.
 inline std::function<std::uint64_t()> unpack_memory;
+// Gives up as many bytes as it can for such a window, and returns once they are free. Called on a transfer's thread.
+inline std::function<void(std::uint64_t bytes)> free_memory;
 
 class Unpacker {
 public:

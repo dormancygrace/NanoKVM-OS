@@ -23,8 +23,8 @@ constexpr std::size_t head_size = 6;
 // What xz -9 takes, the largest of its presets and the window of official images (Raspberry Pi OS): 64 MiB and the
 // decoder itself.
 constexpr std::uint64_t usual_window = 66 << 20;
-// Left to everything else while such a window is held, as the video recorder leaves it.
-constexpr std::uint64_t reserve = 48 << 20;
+// Left to everything else while such a window is held.
+constexpr std::uint64_t reserve = 32 << 20;
 
 std::uint64_t available_memory()
 {
@@ -43,6 +43,14 @@ std::uint64_t memory_limit()
 {
 	const std::uint64_t available = available_memory();
 	return std::max(available / 2, std::min(available - std::min(available, reserve), usual_window));
+}
+
+// The limit after the memory that can be given up for a window of this size was.
+std::uint64_t make_room(std::uint64_t window)
+{
+	const std::uint64_t available = available_memory();
+	if (free_memory && window <= usual_window && available < window + reserve) free_memory(window + reserve - available);
+	return memory_limit();
 }
 
 std::uint64_t mib(std::uint64_t bytes) { return (bytes + (1 << 20) - 1) >> 20; }
@@ -139,6 +147,10 @@ struct Xz : Unpacker::Decoder {
 		s.next_out = reinterpret_cast<std::uint8_t *>(out);
 		s.avail_out = size;
 		lzma_ret r = lzma_code(&s, action);
+		// The size of the window is known now, and nothing is allocated yet.
+		if (r == LZMA_MEMLIMIT_ERROR && (limit = make_room(lzma_memusage(&s))) >= lzma_memusage(&s) &&
+		    lzma_memlimit_set(&s, limit) == LZMA_OK)
+			r = lzma_code(&s, action);
 		in.remove_prefix(in.size() - s.avail_in);
 		written = size - s.avail_out;
 		switch (r) {

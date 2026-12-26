@@ -20,6 +20,7 @@ import { notifyAuthExpired } from '@/lib/auth-events.ts';
 import { readTransferProgress, transferBytes } from '@/lib/download-progress';
 import { pollWhileVisible } from '@/lib/visible-poll.ts';
 import { keyboardLockAtom } from '@/jotai/keyboard.ts';
+import { transferKey } from '@/hooks/useComputerTransfer.ts';
 import { MenuItem } from '@/components/menu-item.tsx';
 
 import './download-progress.css';
@@ -136,7 +137,10 @@ export const DownloadImage = ({
   const pollingGeneration = useRef(0);
   const remoteDownloadActive = useRef(false);
   const fileUploadActive = useRef(false);
-  const [localUpload, setLocalUpload] = useState<AbortController | null>(null);
+  const [localUpload, setLocalUpload] = useState<{
+    id: string;
+    controller: AbortController;
+  } | null>(null);
   const downloadRequestGeneration = useRef(0);
 
   const startInitialPolling = useEffectEvent(() => startStatusPolling());
@@ -413,8 +417,9 @@ export const DownloadImage = ({
 
   function cancelUpload() {
     // The server may not see the closed connection while it writes what it has.
-    cancelDownloadImage().catch(() => {});
-    localUpload?.abort();
+    if (!localUpload) return;
+    cancelDownloadImage(localUpload.id).catch(() => {});
+    localUpload.controller.abort();
   }
 
   async function startTorrentFile(file: File) {
@@ -495,14 +500,16 @@ export const DownloadImage = ({
     setTransferName(file.name);
 
     const controller = new AbortController();
-    setLocalUpload(controller);
+    const id = transferKey();
+    setLocalUpload({ id, controller });
     const formData = new FormData();
     formData.append('file', file);
 
     fetch('/api/download/file', {
       method: 'POST',
       headers: {
-        'X-SHA256-Sum': checksum
+        'X-SHA256-Sum': checksum,
+        'X-Upload-ID': id
       },
       signal: controller.signal,
       body: formData

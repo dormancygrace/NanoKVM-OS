@@ -502,6 +502,7 @@ struct DownloadService {
 	std::mutex mu;
 	std::shared_ptr<Context> cancel;
 	std::shared_ptr<Event> done;
+	std::string upload_id;  // the page's name for the running upload; empty for a download, or a client without one
 	std::string status = "idle", file, percentage, error;
 	TransferProgress progress;
 	bool torrent = false;  // the running download is a BitTorrent one
@@ -520,7 +521,8 @@ DownloadService &downloads()
 	return s;
 }
 
-std::shared_ptr<Event> begin_download(const std::string &file, std::shared_ptr<Context> cancel, Error &err)
+std::shared_ptr<Event> begin_download(const std::string &file, std::shared_ptr<Context> cancel, Error &err,
+                                      const std::string &upload_id = {})
 {
 	auto &s = downloads();
 	std::lock_guard lock(s.mu);
@@ -542,6 +544,7 @@ std::shared_ptr<Event> begin_download(const std::string &file, std::shared_ptr<C
 	auto done = std::make_shared<Event>();
 	s.cancel = std::move(cancel);
 	s.done = done;
+	s.upload_id = upload_id;
 	s.status = "in_progress";
 	s.file = file;
 	s.error.clear();
@@ -603,6 +606,7 @@ void finish_download(const std::shared_ptr<Event> &done, const std::string &stat
 		if (s.done != done) return;
 		s.cancel = nullptr;
 		s.done = nullptr;
+		s.upload_id.clear();
 		s.status = status;
 		s.error = status == "failed" ? error : std::string();
 		s.file.clear();
@@ -1189,7 +1193,7 @@ std::shared_ptr<ImageUpload> begin_image_upload(http::Request &req, http::Respon
 	}
 	Error err;
 	auto ctx = Context::make();
-	auto done = begin_download("", ctx, err);
+	auto done = begin_download("", ctx, err, req.header("X-Upload-ID"));
 	if (!done) {
 		api::err(res, -1, err.text);
 		return nullptr;
@@ -1954,12 +1958,16 @@ void add_download_routes(http::Router &router)
 		s.choice_made->fire();
 		api::ok(res);
 	}, admin));
+	// Without X-Upload-ID: the running transfer. With it: that upload only, since a late request must not stop the
+	// transfer that came after it.
 	router.add("POST", "/api/download/image/cancel", auth::guarded([](http::Request &req, http::Response &res) {
+		const std::string upload_id = req.header("X-Upload-ID");
 		std::shared_ptr<Context> cancel;
 		std::shared_ptr<Event> done;
 		{
 			auto &s = downloads();
 			std::lock_guard lock(s.mu);
+			if (!upload_id.empty() && upload_id != s.upload_id) return api::ok(res);
 			cancel = s.cancel;
 			done = s.done;
 		}

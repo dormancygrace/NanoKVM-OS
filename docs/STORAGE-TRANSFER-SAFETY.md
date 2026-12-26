@@ -61,7 +61,8 @@ card. The first bytes of the file tell which of the three formats it is.
 - The decoder runs at nice 10 on the transfer's own thread.
 - Cancel ends the unpacking at once. An upload can be cancelled until its answer,
   also when the browser has sent all of it. A closed page does the same as soon as
-  the server sees its connection closed.
+  the server sees its connection closed. The page names each upload, so a cancel
+  that arrives late does not stop the transfer that came after it.
 
 bzip2 and archives (.zip, .7z, .tar) are not unpacked.
 

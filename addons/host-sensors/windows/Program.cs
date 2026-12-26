@@ -62,6 +62,22 @@ namespace NanoKvmSensors
                 if (args.Length >= 1 && args[0] == "opened") return Opened(args.Skip(1).FirstOrDefault());
                 if (args.Length == 1 && args[0] == "remove") return AskRemoval();
                 if (args.Length >= 2 && args[0] == "approve") return Approve(args[1], args.Contains("--another"));
+                if (args.Length == 1 && args[0] == "winget-install") return PackageInstall();
+                if (args.Length == 2 && args[0] == "uninstall-elevated" && IsElevated())
+                    return UninstallAgent(int.Parse(args[1], CultureInfo.InvariantCulture));
+                if (args.Length == 1 && args[0] == "uninstall" && !IsElevated() &&
+                    string.Equals(OwnPath(), InstalledCopy(), StringComparison.OrdinalIgnoreCase))
+                {
+                    // The installed copy also closes old sensor processes. Keep
+                    // this caller alive to relay the result to Windows.
+                    string command = "uninstall-elevated " + Process.GetCurrentProcess().Id.ToString(CultureInfo.InvariantCulture);
+                    using (Process child = Process.Start(new ProcessStartInfo(OwnPath(), command)
+                           { UseShellExecute = true, Verb = "runas" }))
+                    {
+                        child.WaitForExit();
+                        return child.ExitCode;
+                    }
+                }
                 return Run(args);
             }
             catch (Exception e)
@@ -1006,19 +1022,54 @@ them the report is marked as limited.";
 
         // ---- start with Windows -----------------------------------------
 
+        private const string UninstallKey = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\NanoKVM.Agent";
+
+        // WinGet supplies elevation. Never prompt for or install a separate driver.
+        // Keep the existing sensors task (including custom port and log arguments)
+        // and respect installations with just one of the two components.
+        private static int PackageInstall()
+        {
+            if (!IsElevated()) throw new InvalidOperationException("WinGet installation requires elevation");
+            if (!CarriesUserAgent()) throw new InvalidOperationException("Missing user agent");
+            bool fresh = InstalledVersion() == null;
+            bool sensors = fresh || Schtasks("/Query /TN \"" + TaskName + "\"", true) == 0;
+            bool user = fresh || File.Exists(UserAgentPath());
+            if (!sensors && !user) throw new InvalidOperationException("Repair the agent with the interactive setup");
+            return InstallAgent(new List<string>(), true, sensors, user, keepSensorsTask: !fresh && sensors);
+        }
+
+        private static void RegisterAgent(string exe)
+        {
+            using (RegistryKey key = Registry.LocalMachine.CreateSubKey(UninstallKey))
+            {
+                string command = "\"" + exe + "\" uninstall";
+                key.SetValue("DisplayName", "NanoKVM OS Agent");
+                key.SetValue("Publisher", "NanoKVM OS");
+                key.SetValue("DisplayVersion", Own.ToString(4));
+                key.SetValue("InstallLocation", Path.GetDirectoryName(exe));
+                key.SetValue("DisplayIcon", exe);
+                key.SetValue("UninstallString", command);
+                key.SetValue("QuietUninstallString", command);
+                key.SetValue("NoModify", 1);
+                key.SetValue("NoRepair", 1);
+            }
+        }
+
         // UninstallAgent ends and deletes both tasks and removes the copies
         // in Program Files. The copy that runs this goes when it has ended.
-        private static int UninstallAgent()
+        private static int UninstallAgent(int caller = 0)
         {
             RemoveSensorsTask();
-            RemoveUserAgent();
+            RemoveUserAgent(caller);
+            if (File.Exists(UserAgentPath())) return 1;
             string copy = InstalledCopy();
             if (!string.Equals(OwnPath(), copy, StringComparison.OrdinalIgnoreCase))
             {
-                try { Retry(() => File.Delete(copy)); } catch (Exception) { }
+                Retry(() => File.Delete(copy));
             }
             else DeleteAfterEnd(copy);
-            return File.Exists(UserAgentPath()) ? 1 : 0;
+            Registry.LocalMachine.DeleteSubKey(UninstallKey, false);
+            return 0;
         }
 
         // DeleteAfterEnd leaves a command behind that deletes this program,
@@ -1049,7 +1100,7 @@ them the report is marked as limited.";
         // InstallAgent copies this program to Program Files and installs the
         // parts asked for; a part that is not is removed. options are those
         // of the sensors' task.
-        private static int InstallAgent(List<string> options, bool addLog, bool sensors, bool user, Action<string> say = null)
+        private static int InstallAgent(List<string> options, bool addLog, bool sensors, bool user, Action<string> say = null, bool keepSensorsTask = false)
         {
             if (say == null) say = step => { };
             say("stepSensors");
@@ -1068,12 +1119,15 @@ them the report is marked as limited.";
                 Retry(() => File.Copy(self, exe, true));
             }
             int code = 0;
-            if (sensors) code = InstallSensorsTask(exe, options, addLog);
+            if (keepSensorsTask) code = Schtasks("/Run /TN \"" + TaskName + "\"", true);
+            else if (sensors) code = InstallSensorsTask(exe, options, addLog);
             else RemoveSensorsTask();
             if (code != 0) return code;
             if (user) say("stepUser");
-            if (user) return InstallUserAgent();
-            RemoveUserAgent();
+            if (user) code = InstallUserAgent();
+            else RemoveUserAgent();
+            if (code != 0) return code;
+            RegisterAgent(exe);
             return 0;
         }
 

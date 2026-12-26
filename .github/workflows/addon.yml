@@ -416,6 +416,7 @@ jobs:
                   said = subprocess.check_output(["sh", setup, *arguments, "--version"], text=True)
                   assert recipe["version"] in said, said
               import shutil
+              assert record["windows_version"] == record["package_version"].replace("-r", "."), record
               shutil.copy(program, "/setup/setup.exe")
               shutil.copy(setup, "/setup/setup.sh")
           else:
@@ -461,6 +462,23 @@ jobs:
         with:
           name: linux-setup-window
           path: ${{ runner.temp }}/pictures
+          retention-days: 14
+
+      - name: Prepare the WinGet submission for inspection
+        if: steps.kind.outputs.kind == 'dotnet'
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          version=${TAG#nanokvm-host-sensors-}
+          python3 addons/host-sensors/windows/winget.py "$RUNNER_TEMP/winget" \
+            --setup "$RUNNER_TEMP/setup/setup.exe" --version "${version/-r/.}"
+
+      - uses: actions/upload-artifact@v7
+        if: steps.kind.outputs.kind == 'dotnet'
+        with:
+          name: winget-preview
+          path: ${{ runner.temp }}/winget
+          if-no-files-found: error
           retention-days: 14
 
       - name: Keep the Windows setup for its check

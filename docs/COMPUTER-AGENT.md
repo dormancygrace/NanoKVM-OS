@@ -270,3 +270,33 @@ setups above. `build.sh VERSION OUTPUT` there builds it for Windows and Linux,
 processors); `scripts/build-addon.py` puts them into the setups and the
 package. `addons/host-sensors/macos` has a Homebrew formula for the same
 program, made and tested with every build and not published yet.
+
+## Preparing a Windows release for WinGet
+
+The proposed package ID is `NanoKVM.Agent`. The package is not yet listed.
+Both the ordinary setup and WinGet register **NanoKVM OS Agent** in Windows
+Installed apps. The fourth version number is the add-on revision, so
+`1.3.0-r2` becomes `1.3.0.2`.
+
+The unattended setup (`winget-install`, as administrator) installs both
+components on a new computer. It leaves PawnIO alone. Use the interactive
+setup if you want that driver for additional readings. An unattended update
+keeps the installed components and the sensors task's arguments.
+
+1. Review the `winget-preview` artifact of the Add-on release build. Release
+   `nanokvm-host-sensors` as usual and wait for APK repository to deploy Pages.
+2. Download `winget-manifests` from that successful deployment. Select only
+   the new directory under `manifests/n/NanoKVM/Agent/`. The installer URL
+   includes the version and serves the exact executable from the APK. Each
+   URL lasts as long as that add-on version is retained on Pages. Check the
+   catalog before retiring a version that WinGet still references.
+3. Run `winget validate --manifest <version-directory>` on Windows. On a clean
+   test machine with local manifests enabled, run
+   `winget install --manifest <version-directory> --silent`, check
+   `winget list --name "NanoKVM OS Agent" --exact` and test removal with
+   `winget uninstall --name "NanoKVM OS Agent" --exact --silent`. Test upgrading
+   from the previous version as well. Installing the manifest checks the
+   downloaded file against the SHA-256 in it.
+4. Submit the three YAML files in their original directory to
+   [microsoft/winget-pkgs](https://learn.microsoft.com/windows/package-manager/package/winget-validation)
+   in a separate pull request. The workflows do not submit it automatically.

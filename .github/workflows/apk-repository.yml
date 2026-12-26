@@ -18,6 +18,7 @@ on:
     branches-ignore: [v4]
     paths:
       - .github/workflows/apk-repository.yml
+      - addons/host-sensors/windows/winget.py
       - scripts/pages_store.py
       - scripts/pages_snapshot.py
       - .github/actions/build-docs/action.yml
@@ -97,7 +98,8 @@ jobs:
       # repositories.d (nanokvm-base).
       - name: Check with apk
         run: |
-          docker run --rm -v "$PWD/site:/site" -v "$PWD/firmware/alpine/keys:/keys:ro" -v "$PWD:/repo:ro" \
+          mkdir -p "$RUNNER_TEMP/winget"
+          docker run --rm -v "$RUNNER_TEMP/winget:/winget" -v "$PWD/site:/site" -v "$PWD/firmware/alpine/keys:/keys:ro" -v "$PWD:/repo:ro" \
             alpine:3.25 sh -euc '
               set -o pipefail
               . /repo/scripts/check.sh
@@ -168,7 +170,16 @@ jobs:
                     apk --root "$root" --arch "$arch" fetch --stdout "$addon" > /dev/null
                   fi
                 done
-              done'
+              done
+              python3 /repo/addons/host-sensors/windows/winget.py /winget --site /site'
+
+      # Only the versioned installer goes to Pages. Submission is manual.
+      - uses: actions/upload-artifact@v7
+        with:
+          name: winget-manifests
+          path: ${{ runner.temp }}/winget
+          if-no-files-found: ignore
+          retention-days: 30
 
       - uses: actions/upload-artifact@v7
         with:

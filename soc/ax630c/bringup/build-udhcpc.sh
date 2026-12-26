@@ -27,9 +27,8 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/ax630c-udhcpc.XXXXXX")
 trap 'rm -rf "$work"' EXIT HUP INT TERM
 tar -xjf "$SRC_TAR" -C "$work"
 src=$work/busybox-$VERSION
-# The same source fix the SG2002 initramfs uses (CVE-2026-88833); it also
-# carries two build-tool/libbb hunks that are harmless here.
-patch -s --fuzz=0 -p1 -d "$src" < "$here/../../sg2002/llvm/busybox.patch"
+# The same dhcpc.c fix the SG2002 initramfs carries (CVE-2026-88833).
+patch -s --fuzz=0 -p1 -d "$src" < "$here/udhcpc.patch"
 
 bld=$work/build
 mkdir "$bld"

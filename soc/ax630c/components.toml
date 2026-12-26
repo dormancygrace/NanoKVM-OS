@@ -51,7 +51,7 @@ for = ["image"]
 [initramfs]
 run = "bash soc/ax630c/bringup/initramfs.sh {out}/sysroot {out}/initramfs"
 needs = ["compiler", "sysroot"]
-files = ["soc/ax630c/bringup", "soc/ax630c/userspace-target.sh", "scripts/check.sh", "soc/sg2002/llvm/busybox.patch", "platform/chip/functions.sh"]
+files = ["soc/ax630c/bringup", "soc/ax630c/userspace-target.sh", "scripts/check.sh", "platform/chip/functions.sh"]
 pins = ["busybox"]
 
 # Linux and its modules. The trees keep what external modules need of them.

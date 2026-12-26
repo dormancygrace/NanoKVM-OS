@@ -59,6 +59,7 @@ base  file  /usr/libexec/nanokvm/console-policy           0755  firmware/alpine/
 base  file  /usr/libexec/nanokvm/board-config             0755  firmware/alpine/compat/board-config
 base  file  /usr/libexec/nanokvm/watchdog                 0755  kvmapp/system/init.d/watchdog
 base  file  /usr/sbin/devmem                              0755  @tools/devmem
+base  file  /usr/sbin/nanokvm-udhcpc                      0755  @tools/udhcpc
 base  file  /usr/bin/lolcat                               0755  @tools/lolcat/lolcat
 base  file  /usr/share/licenses/lolcat/LICENSE            0644  @tools/lolcat/LICENSE
 base  link  /usr/sbin/watchdog                            -     /sbin/watchdog

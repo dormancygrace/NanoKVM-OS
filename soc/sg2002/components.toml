@@ -207,6 +207,7 @@ steps = ["tools"]
 needs = ["compiler", "sdk"]
 files = [
     "soc/sg2002/llvm/base", "soc/sg2002/llvm/busybox.patch", "scripts/build-busybox-devmem.sh",
+    "scripts/build-busybox-udhcpc.sh",
     "scripts/build-serial-console-disk.py", "firmware/services/nanokvm-serial-console.sh",
     "firmware/services/nkos-agent.c", "firmware/services/nkos-uvc.c", "platform/build-edid.sh", "platform/lolcat",
     "soc/sg2002/support/nanokvm_update_edid", "parts/usb-audio-capture/capture.c",

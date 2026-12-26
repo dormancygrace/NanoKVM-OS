@@ -1,12 +1,13 @@
 // Untrusted input and file permissions: SSH key import (formats, fingerprints, the RSA floor, all-or-nothing, the
 // target file's safety and modes), TLS certificate pairs, multipart bodies, user disk paths and downloaded image
-// names. Ported from the Go server's internal/sshkeys/import_test.go, utils/certstore_test.go,
+// names, JSON numbers. Ported from the Go server's internal/sshkeys/import_test.go, utils/certstore_test.go,
 // service/storage/userdisk_files_test.go and service/download/filename_test.go; the multipart cases cover the parser
 // that replaces Go's mime/multipart. Keys and certificates come from ssh-keygen and openssl (run.sh), the expected
 // fingerprints from ssh-keygen -l.
 
 #include "check.hpp"
 
+#include "ai/json.hpp"
 #include "api/multipart.hpp"
 #include "common/log.hpp"
 #include "http/multipart.hpp"
@@ -214,6 +215,12 @@ void name_tests()
 		CHECK(storage::validate_image_filename(bad), "image name accepted: " + bad);
 }
 
+void json_tests()
+{
+	ai::json::Value v;
+	CHECK(!ai::json::parse(R"({"id":1e999,"x":[-1e999,1e300]})", v) && ai::json::marshal(v) == R"({"id":null,"x":[null,1e+300]})", ai::json::marshal(v));
+}
+
 } // namespace
 
 int main(int argc, char **argv)
@@ -225,5 +232,6 @@ int main(int argc, char **argv)
 	tls_tests();
 	multipart_tests();
 	name_tests();
+	json_tests();
 	return finish("parsers");
 }

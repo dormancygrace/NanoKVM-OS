@@ -851,7 +851,8 @@ Error pump_file(std::uint64_t id, const std::shared_ptr<http::Stream> &stream,
 				loop::post([stream] { stream->abort(); });
 				break;
 			}
-			std::this_thread::sleep_for(std::chrono::milliseconds(20));
+			// 1 MiB lasts 9 ms at 1 Gbit/s.
+			std::this_thread::sleep_for(std::chrono::milliseconds(5));
 		}
 	}
 	if (!err && !gone) loop::post([stream] { stream->end(); });

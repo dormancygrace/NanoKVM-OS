@@ -71,7 +71,12 @@ int main(int, char **argv)
 	unpack_memory = [] { return available; };
 	free_memory = [](std::uint64_t bytes) { available += asked = bytes; };
 	CHECK(refused(unpack(file("wide.xz")), "30 MiB may be used") && !asked);
-	CHECK(unpack(file("usual.xz")) == image && asked >> 20 == 36);
+	CHECK(unpack(file("usual.xz")) == image && asked >> 20 == 37);
+	// Not for a smaller window, nor when the memory is not known.
+	available = 15ull << 20, asked = 0;
+	CHECK(refused(unpack(file("image.xz")), "7 MiB may be used") && !asked);
+	available = 0;
+	CHECK(refused(unpack(file("usual.xz")), "0 MiB may be used") && !asked);
 	CHECK(refused(unpack(image), "not compressed"));
 	CHECK(refused(unpack("\x1f\x8b"), "not compressed"));
 

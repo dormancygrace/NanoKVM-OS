@@ -23,6 +23,10 @@ constexpr std::size_t head_size = 6;
 // What xz -9 takes, the largest of its presets and the window of official images (Raspberry Pi OS): 64 MiB and the
 // decoder itself.
 constexpr std::uint64_t usual_window = 66 << 20;
+// What xz -8 takes. For a window up to this no other memory is given up.
+constexpr std::uint64_t small_window = 34 << 20;
+// MemAvailable lags behind what was freed by less than this.
+constexpr std::uint64_t drift = 1 << 20;
 // Left to everything else while such a window is held.
 constexpr std::uint64_t reserve = 32 << 20;
 
@@ -48,8 +52,9 @@ std::uint64_t memory_limit()
 // The limit after the memory that can be given up for a window of this size was.
 std::uint64_t make_room(std::uint64_t window)
 {
-	const std::uint64_t available = available_memory();
-	if (free_memory && window <= usual_window && available < window + reserve) free_memory(window + reserve - available);
+	const std::uint64_t available = available_memory(), needed = window + reserve + drift;
+	if (free_memory && available && window > small_window && window <= usual_window && available < needed)
+		free_memory(needed - available);
 	return memory_limit();
 }
 

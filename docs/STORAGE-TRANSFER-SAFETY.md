@@ -49,7 +49,8 @@ card. The first bytes of the file tell which of the three formats it is.
 - The decoder may take half of the memory available when it starts, or up to
   66 MiB as long as 32 MiB remain available. The second rule admits what
   `xz -9` makes: it needs 65 MiB, as do the official Raspberry Pi OS images. For
-  such an .xz the video recorder gives up its oldest part when memory is short.
+  such an .xz (a window of more than 34 and up to 66 MiB) the video recorder
+  gives up its oldest part when that is enough, unless the recording is kept.
   An .xz or .zst that asks for a larger window is refused before the memory is
   allocated. `xz -6` needs 9 MiB and `zstd -19` 8 MiB.
 - A SHA-256 is that of the packed file, as projects publish it.

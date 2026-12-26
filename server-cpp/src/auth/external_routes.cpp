@@ -282,10 +282,15 @@ Outcome redeem(const external::OidcSettings &conf, const Attempt &attempt, const
 		std::string info_error;
 		oidc::Claims info;
 		auto answer = fetch(s, std::move(question), info_error);
-		if (!answer) log::warn("OpenID Connect user information: {}", info_error);
-		else if (json::read_bounded(info, *answer) && oidc::claim(info, "sub") == std::vector{subject}) {
+		if (answer && json::read_bounded(info, *answer) && oidc::claim(info, "sub") == std::vector{subject}) {
 			if (names.empty()) names = oidc::claim(info, s.usernameClaim);
 			if (groups.empty()) groups = oidc::claim(info, s.groupsClaim);
+		} else {
+			if (answer) info_error = "the answer cannot be read or is about somebody else";
+			// Unknown groups are not the same as none: those would take the role away.
+			const bool wanted = !conf.roles.admin.empty() || !conf.roles.user.empty() || !conf.roles.viewer.empty();
+			if (names.empty() || (groups.empty() && wanted)) return failed("provider", "user information: " + info_error);
+			log::warn("OpenID Connect user information: {}", info_error);
 		}
 	}
 	auto username = names.empty() ? std::nullopt : oidc::account_name(names.front());

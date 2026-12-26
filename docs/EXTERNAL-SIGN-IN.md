@@ -81,7 +81,8 @@ An account from LDAP can add the device's [second factor](TWO-FACTOR.md).
 | Microsoft Entra ID | `https://login.microsoftonline.com/<tenant>/v2.0` | turn the groups claim on; the groups come as object IDs |
 | Google | `https://accounts.google.com` | none, so everyone who can use the client gets the role of **Everyone else**: only for a client whose audience is *Internal*, limited to your organization; use the claim `email` for the name |
 
-A claim that is not in the ID token is looked for in the user information.
+A claim that is not in the ID token is looked for in the user information. When the provider does not give
+that information, the sign-in fails and the account stays as it is.
 
 The password and the second factor are the provider's business, so such an account has neither here.
 Where the device asks to [confirm the password](TWO-FACTOR.md#confirming-the-password-for-actions-that-act-as-root),

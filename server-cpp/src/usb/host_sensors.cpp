@@ -48,6 +48,7 @@
 #include <format>
 #include <fstream>
 #include <future>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <thread>
@@ -682,12 +683,38 @@ bool file_sha256(const std::string &path, std::string &sum)
 	return !in.bad();
 }
 
+// The sum of an agent, taken once for each file: anyone on the network can ask for one.
+bool agent_sha256(const std::string &path, std::string &sum)
+{
+	struct Known {
+		dev_t dev;
+		ino_t ino;
+		off_t size;
+		std::int64_t modified;
+		std::string sum;
+	};
+	static std::mutex mutex;
+	static std::map<std::string, Known> known;
+	std::lock_guard lock(mutex);
+	struct stat st{};
+	if (::stat(path.c_str(), &st) != 0) return false;
+	const std::int64_t modified = st.st_mtim.tv_sec * 1'000'000'000LL + st.st_mtim.tv_nsec;
+	auto &k = known[path];
+	if (k.sum.empty() || k.dev != st.st_dev || k.ino != st.st_ino || k.size != st.st_size || k.modified != modified) {
+		k = {};
+		if (!file_sha256(path, sum)) return false;
+		k = {st.st_dev, st.st_ino, st.st_size, modified, sum};
+	}
+	sum = k.sum;
+	return true;
+}
+
 void serve_agent(http::Request &req, http::Response &res, const std::string &path, const std::string &name,
                  const std::string &type)
 {
 	http::defer(req, res, [path, name, type](http::Response &out) {
 		std::string sum;
-		if (!file_sha256(path, sum)) return out.text(404, "NanoKVM OS Agent is not in this NanoKVM's packages");
+		if (!agent_sha256(path, sum)) return out.text(404, "NanoKVM OS Agent is not in this NanoKVM's packages");
 		out.set_header("Content-Disposition", "attachment; filename=\"" + name + "\"");
 		out.set_header("Cache-Control", "no-cache");
 		out.set_header("X-Checksum-Sha256", sum);

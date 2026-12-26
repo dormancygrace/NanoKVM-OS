@@ -144,13 +144,15 @@ void status(http::Response &res)
 
 void image(http::Request &req, http::Response &res, const char *name)
 {
-	auto data = read_file(std::string(dir) + "/" + name);
-	if (!data) {
+	const std::string path = std::string(dir) + "/" + name;
+	struct stat st{};
+	if (::stat(path.c_str(), &st) != 0) {
 		res.status = 404;
 		res.done = true;
 		return;
 	}
-	std::string etag = "\"" + sha256_hex(*data) + "\"";
+	// Asked for with every page, by anyone, on the loop: neither hashed nor read when the browser has it.
+	std::string etag = std::format("\"{:x}-{:x}-{:x}\"", st.st_mtim.tv_sec, st.st_mtim.tv_nsec, st.st_size);
 	res.set_header("Cache-Control", "no-cache");
 	res.set_header("ETag", etag);
 	res.set_header("X-Content-Type-Options", "nosniff");
@@ -161,7 +163,7 @@ void image(http::Request &req, http::Response &res, const char *name)
 	}
 	res.status = 200;
 	res.content_type = "image/png";
-	res.body = std::move(*data);
+	res.file = path;
 	res.done = true;
 }
 

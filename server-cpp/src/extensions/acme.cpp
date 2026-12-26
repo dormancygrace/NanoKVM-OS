@@ -1379,10 +1379,11 @@ Reply uninstall()
 		return fail(-2, "cannot return to the generated certificate");
 	}
 	remove_pair();
-	if (auto e = remove_all(root); !e.empty()) {
-		log::error("failed to remove {}: {}", root, e);
-		return fail(-2, "cannot remove the acme.sh directory");
-	}
+	for (const auto &dir : {root, program_root})
+		if (auto e = remove_all(dir); !e.empty()) {
+			log::error("failed to remove {}: {}", dir, e);
+			return fail(-2, "cannot remove the acme.sh directory");
+		}
 	{
 		std::lock_guard l(job_mu);
 		last_job.reset();

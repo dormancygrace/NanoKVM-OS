@@ -170,12 +170,16 @@ void test_backup_and_restore()
 	old.root_hash = "$old";
 	put("etc/nkos/kvm-switch.json", "{}\n");
 	put("etc/nkos/rtsp.json", "{}\n");
+	put("etc/nkos/mouse-jiggler.json", "{}\n");
 	put("etc/nkos/atx", "on\n");
 	error = apply(e, &old, {"restore", "device"});
 	CHECK(error.empty(), error);
 	CHECK(get("etc/nkos/web-title") == "Old\n" && get("etc/nkos/wifi.ssid") == "card" && get("kvmapp/kvm/fps") == "30");
 	CHECK(get("boot/eth.nodhcp") == "203.0.113.1/24\n" && get("etc/shadow") == "root:$old:1::::::\n");
 	CHECK(get("etc/nkos/kvm-switch.json") == "{}\n" && get("etc/nkos/rtsp.json") == "{}\n" && get("etc/nkos/atx") == "-");
+	CHECK(get("etc/nkos/mouse-jiggler.json") == "{}\n", "5.4.0 had no schedule");
+	old.files->push_back({"etc/kvm/mouse-jiggler.json", "{\"x\":1}\n", 0600});
+	CHECK(apply(e, &old, {"restore", "device"}).empty() && get("etc/nkos/mouse-jiggler.json") == "{\"x\":1}\n");
 	old.files->push_back({"var/lib/tailscale/tailscaled.state", "{}", 0600});
 	Plan plan;
 	Preview preview;

@@ -144,7 +144,14 @@ start_services() {
     if [ "$server_running" = 0 ]; then
         # After an update without a restart the earlier server used these.
         if [ ! -d /etc/nkos ] || [ -L /etc/nkos ] || [ -e /etc/nkos/hw ]; then
-            /usr/sbin/nkos-update settings-boot || return 1
+            if [ -e /usr/share/nanokvm/first-settings ]; then
+                /usr/sbin/nkos-update settings-boot || return 1
+            else
+                # nanokvm-base is still 5.4 or older, because only this package
+                # was installed: its nkos-update cannot move the settings. The
+                # next nanokvm-base removes the link and does.
+                [ -d /etc/nkos ] || ln -s kvm /etc/nkos || return 1
+            fi
         fi
         /usr/libexec/nanokvm/usb-flags-migrate || return 1
     fi

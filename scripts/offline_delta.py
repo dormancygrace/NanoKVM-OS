@@ -7,6 +7,7 @@ import io
 import json
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
 import tarfile
@@ -15,7 +16,7 @@ import tempfile
 import chips
 from addon_packages import ADDONS, ARCHES
 from pages_store import a, inventory
-from release_assets import OS_TAG, pro_installer_name
+from release_assets import OS_TAG, pro_names
 
 RECORD = re.compile(r'([a-z0-9][a-z0-9+_.-]*)=([0-9][A-Za-z0-9+_.~-]*)')
 STATE_FILE = re.compile(r'installed-db[.](?:0|[1-9][0-9]*)')
@@ -144,20 +145,37 @@ def installed_state(root):
 
 
 def bootstrap_pro(release):
-    # The slot B installer carries the state of its image as a file.
-    asset = next((item for item in release['assets'] if item['name'] == pro_installer_name(release['tag_name'])), None)
+    # The first Pro baseline is the stock migration package. Read the
+    # package inventory without installing the Debian package or running its scripts.
+    tag = release['tag_name']
+    name, _ = pro_names(tag)
+    asset = next((item for item in release['assets'] if item['name'] == name), None)
     if asset is None:
         return None
     if not 0 < asset['size'] <= 2 * MAX_BUNDLE:
-        raise ValueError('Invalid Pro installer size')
-    raw = a.checked(release, asset['name'], public_checksums(release), size=asset['size'])
-    with tarfile.open(fileobj=io.BytesIO(raw), mode='r:') as archive:
-        for item in archive:
-            if item.name == 'nanokvm-pro-slot-b/package-state':
-                if not item.isreg() or not 0 < item.size <= MAX_STATE:
-                    raise ValueError('Invalid package state in the Pro installer')
-                return archive.extractfile(item).read()
-    return None
+        raise ValueError('Invalid Pro migration package size')
+    raw = a.checked(release, name, public_checksums(release), size=asset['size'])
+    deb = f'nanokvm_pro_{tag[1:]}/pikvm_{tag[1:]}_arm64.deb'
+    with tarfile.open(fileobj=io.BytesIO(raw), mode='r|gz') as archive:
+        for member in archive:
+            if member.name != deb:
+                continue
+            if not member.isreg() or not 0 < member.size <= 2 * MAX_BUNDLE:
+                raise ValueError('Invalid Pro migration carrier')
+            with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryFile() as control:
+                carrier = Path(tmp) / 'pikvm.deb'
+                with carrier.open('wb') as output:
+                    shutil.copyfileobj(archive.extractfile(member), output)
+                subprocess.run(['dpkg-deb', '--ctrl-tarfile', carrier], check=True, stdout=control)
+                control.seek(0)
+                with tarfile.open(fileobj=control, mode='r:') as files:
+                    for item in files:
+                        if item.name in ('./package-state', 'package-state'):
+                            if not item.isreg() or not 0 < item.size <= MAX_STATE:
+                                raise ValueError('Invalid Pro package state')
+                            return files.extractfile(item).read()
+            break
+    raise ValueError(f'{tag}: missing Pro package state in {name}')
 
 
 def bootstrap(release):

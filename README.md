@@ -24,7 +24,7 @@ Switch between four virtual computers and explore the settings right in your bro
 > [!IMPORTANT]
 > ### 🚀 NanoKVM Pro is stable in 6.0.0
 >
-> [Keep the factory OS in slot A](soc/ax630c/slot-b.md) or [replace it on eMMC](soc/ax630c/migration.md). The new [Pro SD image](soc/ax630c/sd-card.md) **has not been tested on physical hardware**.
+> [Migrate from the factory OS on eMMC](soc/ax630c/migration.md). The new [Pro SD image](soc/ax630c/sd-card.md) **has not been tested on physical hardware**.
 >
 > **Both standard migration packages erase all files in `/data`.** Back up your files first. On Lite, Cube and PCIe, the [SSH wizard](docs/STOCK-INSTALL.md#manual-migration) can keep an existing data partition.
 >
@@ -127,7 +127,7 @@ The stable SD image detects Cube, Lite and PCIe (SG2002) automatically. Pro Desk
 
 | Starting point | Next step |
 | --- | --- |
-| Pro on factory firmware | [Install in slot B](soc/ax630c/slot-b.md) or [replace the factory system](soc/ax630c/migration.md). Full migration erases `/data`. |
+| Pro on factory firmware | [Replace the factory system](soc/ax630c/migration.md). Full migration erases `/data`. |
 | Pro on Beta 3 or earlier | [Return to slot A](soc/ax630c/slot-b.md#return-to-slot-a) before reinstalling. No in-place update from these betas. |
 | Pro on a fresh SD card | [Pro SD image and instructions](soc/ax630c/sd-card.md). **Untested on hardware.** |
 | Pro on 6.0.0 or later | [Update from Settings](soc/ax630c/update.md). |

@@ -3,7 +3,7 @@
 > [!WARNING]
 > The package has migrated one Pro Desk with an LT6911UXC, in about four minutes. I tested it over SSH, not through the page of the stock system, and I tested power cuts only in an emulator. Keep physical access and a copy of Sipeed's `.axp` recovery image.
 
-The package `nanokvm_pro_<version>.tar.gz` replaces Sipeed's system on the eMMC with NanoKVM OS. It rewrites both boot slots and formats the root partition. The result is the [full eMMC image](README.md#full-emmc-image) with your settings, installed from the running stock system without opening the case. To keep the stock system beside NanoKVM OS, use the [slot B installer](slot-b.md) instead.
+The package `nanokvm_pro_<version>.tar.gz` replaces Sipeed's system on the eMMC with NanoKVM OS. It rewrites both boot slots and formats the root partition. The result is the [full eMMC image](README.md#full-emmc-image) with your settings, installed from the running stock system without opening the case.
 
 **There is no way back from the device itself.** Sipeed's `.axp` image returns the stock system through the boot ROM's USB download mode. The USB disk mode of the stock U-Boot is gone after the migration. This package runs only on the stock system. NanoKVM OS then [updates itself](update.md).
 

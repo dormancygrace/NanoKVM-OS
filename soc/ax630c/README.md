@@ -32,8 +32,8 @@ from Sipeed's SDK, and a full eMMC image replaces the stock system.
 | `build-boot.sh` | Builds the first-stage loader, its DDR-init partition and TF-A |
 | `build-fdl.sh` | Builds the two download agents of the boot ROM's USB download mode |
 | `build-image.sh` | Assembles the full eMMC image and, with the agents, the AXDL bundle, or the image of an [SD card](sd-card.md) |
-| `build-release.sh` | Builds the boot chain, kernel, server, packages, root filesystem, slot B installer, stock migration package and SD card image for the [Release workflow](../../docs/RELEASE-NAMING.md) |
-| `build-slot-b.sh` | Builds the [first-install package](slot-b.md) for the factory system in A |
+| `build-release.sh` | Builds the boot chain, kernel, server, packages, root filesystem, stock migration package and SD card image for the [Release workflow](../../docs/RELEASE-NAMING.md) |
+| `build-slot-b.sh` | Builds an intermediate archive for stock migration |
 | `build-migration.sh` | Builds the [package that replaces the factory system](migration.md) |
 
 ## Kernel
@@ -1162,14 +1162,11 @@ cache lines while the block writes it. Stale lines overwrite parts of a
 correct output, mostly at its start; `axgzip` cleans and invalidates the
 range by address, and without that the output CRC is wrong.
 
-## Factory slot B installation
+## Intermediate slot B archive
 
-For a complete local build, set `C906_ROOT` and `LLVM_ROOT` (see [Build](#build))
-and run `NANOKVM_VERSION=v5.4.0-beta.3 soc/ax630c/build-release.sh OUT` on an
-x86-64 Linux host with the Release workflow prerequisites. Use a dedicated
-build directory outside the checkout. The local archive is
-`OUT/bundle/nanokvm-pro-slot-b.tar`. Release assembly gives it the versioned
-name `5.4.0-pro-beta.3.tar` for this example.
+The migration build uses `OUT/bundle/nanokvm-pro-slot-b.tar` locally.
+Only the 5.4 betas offered this as a separate download. See the
+[migration guide](migration.md) for the current installer.
 
 To reuse existing builds, run
 `soc/ax630c/build-slot-b.sh OUT BOOT UBOOT FIT ROOTFS` with the

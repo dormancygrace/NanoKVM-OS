@@ -8,16 +8,11 @@
 > [!WARNING]
 > NanoKVM Pro is stable as of 6.0.0. The [SD image](soc/ax630c/sd-card.md) has not been tested on hardware. I tested the installer on one **Pro Desk with AX630C and LT6911UXC**. Use a device with physical access and a recovery image. Never flash an SG2002 image on a Pro.
 
-## Trying NanoKVM OS from the factory system
+## Installing NanoKVM OS
 
-1. Download **`NanoKVM-Pro-v6.0.0-slot-B.tar`** and **`SHA256SUMS.v6.0.0`** from [v6.0.0](https://github.com/dormancygrace/NanoKVM-OS/releases/tag/v6.0.0). It cannot update an earlier beta in place.
-2. Connect wired Ethernet and sign in to the factory system as root over SSH. Follow the [checksum, preflight and installation steps](soc/ax630c/slot-b.md#before-installation). This is a first install. It requires the factory partition layout, no existing `/nkos` and at least 1.25 GiB free after extraction.
-3. The installer replaces five boot components in **slot B** and writes `/nkos/rootfs.img` on the factory filesystem. It adds a startup service to the factory filesystem and preserves the boot partitions of **slot A**, the SPL and the partition layout. Reboot only after the installer confirms success.
-4. Look up the Pro in your router's DHCP leases and open its address over HTTPS. The wired MAC address and root login carry over. The SSH host key changes. The web interface starts with fresh settings and its own login (`admin` / `admin`). Change the password on first sign-in.
-
-I verified SSH, the HTTPS response, [return to A and a second boot of B](soc/ax630c/slot-b.md#return-to-slot-a). Returning to A includes a five-minute diagnostic wait and leaves B installed. After power loss, the factory SPL starts A. An [early service on the factory filesystem](soc/ax630c/slot-b.md#after-a-power-cut) requests B once per confirmed boot. I tested the slot selection with a software reset. A physical power cycle and a complete browser session remain unverified.
-
-To replace the factory system instead, see the [migration package](soc/ax630c/migration.md). It reformats the eMMC and keeps the main settings. It has run on one Pro Desk.
+- [Migrate from factory firmware on eMMC](soc/ax630c/migration.md). **This erases all files in `/data`.** Copy your files elsewhere first.
+- [Start from a microSD card](soc/ax630c/sd-card.md). **Untested on physical hardware.**
+- Already running the 5.4 beta? [Return to factory slot A](soc/ax630c/slot-b.md#return-to-slot-a) before migrating. The beta cannot upgrade in place.
 
 ## Video and inference
 
@@ -125,7 +120,7 @@ The checklist tracks individual milestones on this Pro Desk. A check covers only
 - [ ] Package updates from the published repository and from a file
 - [x] Separate exFAT partition for `/data`, on a Pro Desk with 32 GB (16 and 64 GB only in an emulator)
 - [x] Factory firmware migration
-- [x] [Slot B installation and return to stock](soc/ax630c/slot-b.md)
+- [x] [Beta only: slot B installation and return to stock](soc/ax630c/slot-b.md)
 - [x] [Full migration from stock](soc/ax630c/migration.md) on hardware
 - [ ] [Start from an SD card](soc/ax630c/sd-card.md): the image is built and checked, not yet started on hardware
 

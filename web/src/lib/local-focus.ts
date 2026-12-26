@@ -37,6 +37,7 @@ export function handledByLocalControl(event: Pick<KeyboardEvent, 'defaultPrevent
 // Whether a key is typed into a text field or a modal dialog of this interface,
 // where a shortcut of the console must not take it.
 export function typedLocally(target: EventTarget | null) {
+  if (confirmations.size > 0) return true;
   return (
     target instanceof Element && !!target.closest(`input:read-write, textarea:read-write, ${MODAL}`)
   );

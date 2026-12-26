@@ -25,8 +25,8 @@ server_ports() {
 # Whether NanoKVM-Server itself listens on one of its configured ports: an
 # unrelated program on the port must not count.
 server_up() {
-    pid=$(pidof NanoKVM-Server) || exit 1
-    sockets=$(ls -l "$NANOKVM_PROC_ROOT/${pid%% *}/fd" 2> /dev/null)
+    # The reader of a mounted SMB image is a second process of that name.
+    sockets=$(for pid in $(pidof NanoKVM-Server); do ls -l "$NANOKVM_PROC_ROOT/$pid/fd"; done 2> /dev/null)
     [ -n "$sockets" ] || exit 1
     for file in "$NANOKVM_PROC_NET/tcp" "$NANOKVM_PROC_NET/tcp6"; do
         [ -r "$file" ] || continue

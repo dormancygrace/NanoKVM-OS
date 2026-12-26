@@ -5,7 +5,8 @@ An administrator can import public keys before turning on SSH. Open
 setting is hidden while SSH is off.
 
 Choose a public key file or paste OpenSSH public keys, one per line. Select
-**Import keys** and confirm with the current web administrator password.
+**Import keys** and confirm with the current web administrator password. Wrong
+ones count toward the lockout of the sign-in page.
 The result shows how many keys were added or skipped and the SHA256 fingerprints
 of newly added keys. Files are read locally and shown in the text area before
 submission. The maximum input is 32 KiB / 100 non-comment key lines.

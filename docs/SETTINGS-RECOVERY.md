@@ -1,7 +1,8 @@
 # Settings backup, migration and factory reset
 
 **Settings → System → Backup & reset** is available to administrators. Export,
-preview and apply require the current administrator password. Restore/reset also
+preview and apply require the current administrator password; wrong ones count
+toward the lockout of the sign-in page. Restore/reset also
 require the matching `nanokvm-base` boot integration; update all OS packages first.
 
 ## Where the settings are

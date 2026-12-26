@@ -477,7 +477,7 @@ bool passes(const Guard &guard, http::Request &req, http::Response &res)
 		res.json(403, "{\"code\":-10,\"msg\":\"password change required\"}");
 		return false;
 	}
-	if (!role_passes(guard, req.auth->role)) {
+	if (!role_passes(guard, req.auth->role) || (guard.no_api_token && !req.auth->api_token.empty())) {
 		api::plain_json(res, 403, "forbidden");
 		return false;
 	}

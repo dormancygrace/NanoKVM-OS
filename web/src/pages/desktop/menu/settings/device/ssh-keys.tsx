@@ -67,9 +67,11 @@ export const SshKeys = () => {
           t(
             rsp.code === -3
               ? 'auth.invalidCurrentPassword'
-              : rsp.code === -1
-                ? 'sshKeys.invalid'
-                : 'sshKeys.failed'
+              : rsp.code === -5
+                ? 'auth.locked'
+                : rsp.code === -1
+                  ? 'sshKeys.invalid'
+                  : 'sshKeys.failed'
           )
         );
         return;

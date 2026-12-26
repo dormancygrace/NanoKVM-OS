@@ -5,6 +5,7 @@
 // sign-in, and their role from their groups at each one. The device's own accounts are asked first and need neither.
 // Settings: /etc/nkos/external-sign-in.json (0600).
 
+#include "auth/brute_force.hpp"
 #include "auth/ldap.hpp"
 #include "auth/oidc.hpp"
 #include "auth/store.hpp"
@@ -68,6 +69,12 @@ struct Check {
 Check check_password(const std::string &username, const std::string &password);
 // The same from the event loop, which done runs on again.
 void check_password(const std::string &username, const std::string &password, std::function<void(Check)> done);
+
+// For a request that carries the password of the administrator who sends it: done gets nullopt when it is right, or the
+// refusal to answer with (-3: wrong). Wrong ones count and wait like those of the sign-in page, for client (login_key).
+// Loop thread.
+void confirm_password(const std::string &username, const std::string &client, const std::string &password,
+                      std::function<void(std::optional<Refusal>)> done);
 
 // Ends the sessions of username, whom the directory or the provider no longer lets in, if that is where the account is
 // from (mark as in the store). Off the event loop or on it.

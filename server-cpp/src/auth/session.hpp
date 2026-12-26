@@ -32,6 +32,7 @@ struct Guard {
 	bool recent_auth = false;        // RequireRecentAuth
 	bool stream = false;             // a WebSocket or stream route (idle rechecks)
 	bool viewer = false;             // with empty roles: viewers pass too (watching and the own account only)
+	bool no_api_token = false;       // the request itself carries the password of the person
 };
 
 // A guard for the routes a viewer needs: the picture, the host's state and the own account.

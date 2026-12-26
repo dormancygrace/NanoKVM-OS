@@ -60,6 +60,8 @@ constexpr int default_port = 5900;
 constexpr const char *username = "vnc";  // what a viewer signs in with; also in the login limit and the notifications
 constexpr std::size_t password_size = 16;
 constexpr std::size_t max_connections = 16;
+// Of these, from one address and not signed in.
+constexpr std::ptrdiff_t max_unsigned_per_address = 4;
 // From the connection to the right password: the viewer asks the person for it in between.
 constexpr auto login_timeout = 120s;
 // A connection that takes nothing for this long is closed.
@@ -70,6 +72,10 @@ constexpr auto closing_timeout = 2s;
 // a slow connection shows here and not as seconds of delay in the socket.
 constexpr std::size_t backlog_bytes = 64 << 10;
 constexpr std::size_t max_input_bytes = 64 << 10;
+// One connection's share of a turn.
+constexpr std::size_t max_turn_bytes = 256 << 10;
+// A client that never reads would let the answers to its messages grow; the tiles of a picture are far fewer.
+constexpr std::size_t max_queued_chunks = 4096;
 constexpr std::size_t tls_record = 16 << 10;
 
 constexpr std::uint8_t security_vencrypt = 19;
@@ -244,6 +250,7 @@ struct Connection {
 	int leds = -1;
 	std::uint16_t width = 0, height = 0;  // the picture's, as the client knows it
 	std::vector<viewer::Input> input;
+	bool posted = false;  // the loop thread has something to do for it
 
 	~Connection()
 	{
@@ -387,7 +394,8 @@ void Server::run()
 		fds.assign({{wake_->fd(), POLLIN, 0}, {listener_, static_cast<short>(connections_.size() < max_connections ? POLLIN : 0), 0}});
 		polled.clear();
 		for (auto &[id, c] : connections_) {
-			short events = POLLIN;
+			// What came before is handled first, or it would pile up on the loop thread.
+			short events = c->link->busy ? 0 : POLLIN;
 			if (!c->out.empty() || c->state == State::tls) events |= POLLOUT;
 			// A handshake waits for the client only, once its own part is out.
 			if (c->state == State::tls && c->ssl && !SSL_want_write(c->ssl)) events = POLLIN;
@@ -412,8 +420,17 @@ void Server::run()
 			Connection &c = *polled[i];
 			short got = n > 0 ? fds[i + 2].revents : 0;
 			if (!c.dead && got & (POLLIN | POLLHUP | POLLERR)) read(c);
-			if (!c.dead && !c.input.empty())
+			if (!c.dead && !c.input.empty()) {
 				loop::post([id = c.id, events = std::exchange(c.input, {})] { viewer::input(id, events); });
+				c.posted = true;
+			}
+			if (std::exchange(c.posted, false)) {
+				c.link->busy = true;
+				loop::post([link = c.link] {
+					link->busy = false;
+					link->wake->signal();
+				});
+			}
 			if (!c.dead) update(c);
 			if (!c.dead) write(c);
 			if (!c.dead && c.state != State::normal && now > c.deadline)
@@ -437,10 +454,20 @@ void Server::accept()
 	socklen_t size = sizeof a;
 	int fd = ::accept4(listener_, reinterpret_cast<sockaddr *>(&a), &size, SOCK_CLOEXEC | SOCK_NONBLOCK);
 	if (fd < 0) return;
+	const std::string address = address_of(a);
+	const auto key = auth::login_key(address);
+	if (std::ranges::count_if(connections_, [&](const auto &entry) {
+		    const Connection &c = *entry.second;
+		    return !c.viewer && auth::login_key(c.address) == key;
+	    }) >= max_unsigned_per_address) {
+		log::debug("vnc: refused a connection from {}: {} are not signed in", address, max_unsigned_per_address);
+		::close(fd);
+		return;
+	}
 	auto c = std::make_unique<Connection>();
 	c->id = ++next_id;
 	c->fd = fd;
-	c->address = address_of(a);
+	c->address = address;
 	c->link = std::make_shared<Link>(wake_);
 	c->deadline = Clock::now() + login_timeout;
 	int one = 1, idle = 15, interval = 5, probes = 3, lowat = static_cast<int>(backlog_bytes);
@@ -472,8 +499,8 @@ void Server::end(Connection &c)
 void Server::read(Connection &c)
 {
 	if (c.state == State::tls) return handshake(c);
-	char buffer[16 << 10];
-	for (;;) {
+	char buffer[16 << 10];  // a whole TLS record: what is left is in the socket, where poll() sees it
+	for (std::size_t taken = 0; taken < max_turn_bytes;) {
 		if (c.in.size() >= max_input_bytes) break;  // the rest on the next turn
 		ssize_t n;
 		if (c.ssl) {
@@ -493,6 +520,7 @@ void Server::read(Connection &c)
 			if (c.state == State::security) note("encryption", c);
 			return;
 		}
+		taken += static_cast<std::size_t>(n);
 		if (c.state == State::closing) continue;
 		c.in.append(buffer, static_cast<std::size_t>(n));
 		parse(c);
@@ -821,7 +849,10 @@ bool Server::normal_message(Connection &c)
 	case 3:  // FramebufferUpdateRequest
 		if (in.size() < (size = 10)) return false;
 		c.requested = true;
-		if (c.link->paused || (in[1] == 0 && !c.link->starts())) loop::post([id = c.id] { viewer::refresh(id); });
+		if (c.link->paused || (in[1] == 0 && !c.link->starts())) {
+			loop::post([id = c.id] { viewer::refresh(id); });
+			c.posted = true;
+		}
 		break;
 	case 4: {  // KeyEvent
 		if (in.size() < (size = 8)) return false;
@@ -900,6 +931,10 @@ bool Server::normal_message(Connection &c)
 		return false;
 	}
 	in.erase(0, size);
+	if (c.out.size() > max_queued_chunks) {
+		fail(c, "it does not read the answers to its messages");
+		return false;
+	}
 	return true;
 }
 
@@ -929,6 +964,7 @@ void Server::encodings_changed(Connection &c)
 	if (e.continuous_updates && !std::exchange(c.continuous_announced, true)) m += static_cast<char>(150);
 	c.send(std::move(m));
 	loop::post([id = c.id, e] { viewer::set_encodings(id, e); });
+	c.posted = true;
 }
 
 // Sends what waits, when the client asked for it and the connection has room.

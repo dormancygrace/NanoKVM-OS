@@ -629,10 +629,13 @@ void answer_shutdown(const ShutdownCall &call, http::Response &out)
 	std::string token_out = p->config.token, mac = p->config.mac;
 	prepared = std::move(p);
 	pending_state = state;
-	loop::after(std::chrono::minutes(1), [id] {
-		loop::blocking([id] {
-			std::lock_guard expiry_lock(route_mu);
-			if (prepared && serial == id && !committed) abandon("shutdown preparation expired; ordinary services remain running");
+	// This runs on a pool thread, and timers belong to the loop's.
+	loop::post([id] {
+		loop::after(std::chrono::minutes(1), [id] {
+			loop::blocking([id] {
+				std::lock_guard expiry_lock(route_mu);
+				if (prepared && serial == id && !committed) abandon("shutdown preparation expired; ordinary services remain running");
+			});
 		});
 	});
 	ok = true;

@@ -186,6 +186,15 @@ void ClipStore::set_blocks(std::size_t blocks)
 	}
 }
 
+bool ClipStore::release(std::size_t blocks, std::size_t least)
+{
+	if (blocks == 0 || blocks_.size() < blocks + std::max<std::size_t>(least, 1)) return false;
+	for (const auto &p : pins_)
+		if (auto pin = p.lock(); pin && pin->from < base_ + blocks * block_size) return false;
+	set_blocks(blocks_.size() - blocks);
+	return true;
+}
+
 void ClipStore::samples(const Gop &gop, const std::function<void(const Sample &)> &each) const
 {
 	std::uint64_t at = gop.begin;

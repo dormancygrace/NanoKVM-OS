@@ -6,6 +6,7 @@
 #include "common/loop.hpp"
 #include "config/config.hpp"
 #include "storage/internal.hpp"
+#include "storage/unpack.hpp"
 #include "system/failsafe.hpp"
 #include "video/clip_store.hpp"
 #include "video/hdmi.hpp"
@@ -26,6 +27,8 @@
 #include <ctime>
 #include <format>
 #include <fstream>
+#include <future>
+#include <memory>
 #include <optional>
 #include <sstream>
 #include <unistd.h>
@@ -52,6 +55,7 @@ constexpr std::size_t least_blocks = 8, step_blocks = 8;
 constexpr auto regrow_after = 60s;
 // While the text on the screen is read and a crash is saved, less memory is left to everything else, and for this
 // long after: the reading takes about 70 MiB for some seconds, and the ring would give up what is about to be saved.
+// A held recording, which takes no more memory, gives way as late.
 constexpr std::int64_t busy_reserve_kib = 16 * 1024;
 constexpr auto busy_after = 10s;
 // A download without progress for this long ends.
@@ -153,6 +157,7 @@ struct Recorder : Subscriber {
 		if (store) store->interrupt();
 	}
 	void check();
+	void give_up(std::uint64_t bytes);
 	void apply();
 	// The downloads and the save under way: what they read is about to go.
 	void end_readers();
@@ -404,7 +409,7 @@ void Recorder::check()
 
 	if (videogate::working() || screen_text::reading() || save) busy_until = now + busy_after;
 	auto available = meminfo_kib("MemAvailable");
-	auto least = now < busy_until ? busy_reserve_kib : reserve_kib;
+	auto least = held || now < busy_until ? busy_reserve_kib : reserve_kib;
 	bool starving = subscribed && vision::hdmi_signal_active() && now - picture_at > starving_patience;
 	if (((available >= 0 && available < least) || starving) && store->allocated() > least_blocks) {
 		auto size = std::max(least_blocks, store->allocated() - std::min(store->allocated(), step_blocks));
@@ -417,6 +422,16 @@ void Recorder::check()
 		store->set_blocks(std::min(full_blocks, store->blocks() + step_blocks));
 		shrunk_at = now;
 	}
+}
+
+// An image being unpacked needs this much more memory: all of it or nothing, and nothing of a held recording.
+void Recorder::give_up(std::uint64_t bytes)
+{
+	if (!store || held) return;
+	auto blocks = static_cast<std::size_t>((bytes + ClipStore::block_size - 1) / ClipStore::block_size);
+	if (!store->release(blocks, least_blocks)) return;
+	log::info("recorder: an image is being unpacked; the recording is cut to {} MiB", store->allocated());
+	shrunk_at = Clock::now();
 }
 
 // The settings changed.
@@ -644,6 +659,22 @@ void start()
 		recorder.full_blocks = 128;
 		recorder.reserve_kib = 128 * 1024;
 	}
+	storage::free_memory = [](std::uint64_t bytes) {
+		struct Request {
+			std::atomic<bool> claimed{false};
+			std::promise<void> done;
+		};
+		auto request = std::make_shared<Request>();
+		auto done = request->done.get_future();
+		loop::post([bytes, request] {
+			if (request->claimed.exchange(true)) return;
+			recorder.give_up(bytes);
+			request->done.set_value();
+		});
+		// The loop may be busy or have stopped. After the wait a request it has not begun is withdrawn: the image was
+		// refused by then, and the recording must not be cut for it.
+		if (done.wait_for(5s) == std::future_status::timeout && request->claimed.exchange(true)) done.wait();
+	};
 	recorder.settings = load_settings();
 	recorder.signal_at = Clock::now();
 	recorder.running = true;

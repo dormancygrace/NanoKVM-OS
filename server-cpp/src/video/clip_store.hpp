@@ -74,6 +74,9 @@ public:
 
 	// The most blocks the ring may have; a smaller one lets the oldest go at once, as far as nobody reads them.
 	void set_blocks(std::size_t blocks);
+	// Gives up exactly this many of the oldest blocks and makes the ring that much smaller. false, and nothing changes,
+	// when fewer than `least` would stay or somebody reads one of them.
+	bool release(std::size_t blocks, std::size_t least);
 	std::size_t blocks() const { return limit_; }
 	std::size_t allocated() const { return blocks_.size(); }
 	void clear();

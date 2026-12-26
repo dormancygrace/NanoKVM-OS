@@ -130,6 +130,14 @@ void test_ring()
 	CHECK(gop(6, 100'000));
 	CHECK(store.gops().back().samples == 6);
 
+	// All that was asked for or nothing: not below the least, nor from under a reader.
+	auto gops = store.gops().size();
+	CHECK(!store.release(3, 2));
+	pin = store.pin(store.gops().back().begin);
+	CHECK(!store.release(3, 1) && store.allocated() == 4 && store.blocks() == 4 && store.gops().size() == gops);
+	pin.reset();
+	CHECK(store.release(1, 2) && store.allocated() == 3 && store.blocks() == 3);
+
 	store.set_blocks(2);
 	CHECK(store.allocated() == 2 && gop(3, 100'000) && store.allocated() == 2);
 	auto before = store.gops().back().begin;

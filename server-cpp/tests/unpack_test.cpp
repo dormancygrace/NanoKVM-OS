@@ -60,12 +60,23 @@ int main(int, char **argv)
 	CHECK(unpack(file("image.gz") + "\x1fsignature") == image);
 	CHECK(refused(unpack(file("wide.xz")), "xz -6"));
 	CHECK(refused(unpack(file("wide.zst")), "zstd -19"));
-	// The window of official images fits while 48 MiB remain, though it is more than half; a larger one does not.
-	unpack_memory = [] { return 114ull << 20; };
+	// The window of official images fits while 32 MiB remain, though it is more than half; a larger one does not.
+	unpack_memory = [] { return 98ull << 20; };
 	CHECK(unpack(file("usual.xz")) == image);
 	CHECK(refused(unpack(file("wide.xz")), "66 MiB may be used"));
-	unpack_memory = [] { return 112ull << 20; };
+	unpack_memory = [] { return 96ull << 20; };
 	CHECK(refused(unpack(file("usual.xz")), "takes 65 MiB of memory and 64 MiB may be used"));
+	// What can be given up is, for that window only.
+	static std::uint64_t available = 60ull << 20, asked = 0;
+	unpack_memory = [] { return available; };
+	free_memory = [](std::uint64_t bytes) { available += asked = bytes; };
+	CHECK(refused(unpack(file("wide.xz")), "30 MiB may be used") && !asked);
+	CHECK(unpack(file("usual.xz")) == image && asked >> 20 == 37);
+	// Not for a smaller window, nor when the memory is not known.
+	available = 15ull << 20, asked = 0;
+	CHECK(refused(unpack(file("image.xz")), "7 MiB may be used") && !asked);
+	available = 0;
+	CHECK(refused(unpack(file("usual.xz")), "0 MiB may be used") && !asked);
 	CHECK(refused(unpack(image), "not compressed"));
 	CHECK(refused(unpack("\x1f\x8b"), "not compressed"));
 

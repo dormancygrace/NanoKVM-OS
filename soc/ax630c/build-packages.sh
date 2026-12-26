@@ -44,6 +44,8 @@ python3 "$here/tools/edid-audio.py" "$img"/edid/NanoKVM-monitor-*.bin \
 # nanokvm and nanokvm-npu
 cp "$server/kvm_system/kvm_system" "$img/system/"
 cp "$server"/native/{libkvm.so,usb-audio-capture,libaxnpu.so,axrun,nanokvm-ocr,nanokvm-screen} "$img/native/"
+# nanokvm-udhcpc: our own patched DHCP client (CVE-2026-88833)
+cp "$server/native/nanokvm-udhcpc" "$img/native/"
 cp "$server/ocr/models"/{cyr.axmodel,cyr.txt,sure.axmodel,screen.axmodel,latin.map,ocr-det.axmodel,ocr-rec.axmodel,ocr-dict.txt} \
     "$server/ocr/models"/{latin,cyr}-{160,640}.axmodel "$img/models/"
 cp "$server/npu/LICENSE" "$img/axera-npu-LICENSE"

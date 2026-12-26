@@ -51,7 +51,8 @@ for = ["image"]
 [initramfs]
 run = "bash soc/ax630c/bringup/initramfs.sh {out}/sysroot {out}/initramfs"
 needs = ["compiler", "sysroot"]
-files = ["soc/ax630c/bringup", "soc/ax630c/userspace-target.sh", "scripts/check.sh"]
+files = ["soc/ax630c/bringup", "soc/ax630c/userspace-target.sh", "scripts/check.sh", "platform/chip/functions.sh"]
+pins = ["busybox"]
 
 # Linux and its modules. The trees keep what external modules need of them.
 [linux]
@@ -163,6 +164,16 @@ files = [
 ]
 lines = { "soc/ax630c/build.conf" = "^kvm_sources=" }
 keep = ["server/native/**"]
+for = ["image"]
+
+# Our own BusyBox udhcpc for the running system (CVE-2026-88833), like the
+# devmem applet on the SG2002. The DHCP clients run it through NANOKVM_UDHCPC.
+[udhcpc]
+run = "bash soc/ax630c/build-udhcpc-rootfs.sh ax630c {out}/server"
+needs = ["compiler", "sdk"]
+files = ["soc/ax630c/build-udhcpc-rootfs.sh", "soc/ax630c/bringup/udhcpc.patch", "platform/chip/functions.sh"]
+pins = ["busybox"]
+keep = ["server/native/nanokvm-udhcpc"]
 for = ["image"]
 
 # The NPU runtime and the programs that run models on it.

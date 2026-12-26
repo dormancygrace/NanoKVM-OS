@@ -846,8 +846,14 @@ static int net_wait_carrier(void)
  */
 static void bring_up_network(volatile uint8_t *chipmode)
 {
+	/*
+	 * Our own BusyBox udhcpc, built from the pinned source with the same
+	 * fix as the SG2002 initramfs (CVE-2026-88833), not Alpine's
+	 * busybox-static udhcpc. The rest of the initramfs still uses
+	 * busybox-static; only the DHCP client is ours.
+	 */
 	char *const dhcp_argv[] = {
-		"busybox", "udhcpc", "-i", (char *)NET_IFACE,
+		"udhcpc", "-i", (char *)NET_IFACE,
 		"-s", "/etc/udhcpc.script", "-f", "-q", "-n",
 		"-t", "8", "-T", "2", NULL
 	};
@@ -883,7 +889,7 @@ static void bring_up_network(volatile uint8_t *chipmode)
 		wr32(chipmode + BACKUP0_SET_OFF, MS_NET_LINK);
 
 	(void)unlink(DHCP_RESULT);
-	rc = run("/bin/busybox", dhcp_argv);
+	rc = run("/bin/udhcpc", dhcp_argv);
 	if (rc != 0)
 		kmsg_hex("openkvm: net: udhcpc exit: ", (uint32_t)rc);
 

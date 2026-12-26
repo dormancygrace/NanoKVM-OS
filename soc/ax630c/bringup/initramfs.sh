@@ -58,6 +58,10 @@ cp -L "$R/bin/busybox.static" "$T/bin/busybox"
 cp -L "$R/usr/sbin/dropbear" "$R/usr/bin/dropbearkey" "$T/bin/"
 cp "$here/udhcpc.script" "$T/udhcpc.script"
 cp "$here/nkos-migrate" "$here/slots.sh" "$T/"
+# Our own udhcpc (CVE-2026-88833), built from the pinned BusyBox with the same
+# fix as the SG2002 initramfs. Everything else stays busybox-static; only the
+# DHCP client that init.c runs is ours.
+NK_OUT=$(dirname "$R") bash "$here/build-udhcpc.sh" "$R" "$T/bin/udhcpc"
 printf 'root:x:0:0:root:/root:/bin/sh\n' > "$T/passwd"
 printf 'root:x:0:\ntty:x:5:\n' > "$T/group"
 
@@ -70,6 +74,7 @@ printf 'root:x:0:\ntty:x:5:\n' > "$T/group"
     echo "nod /dev/kmsg 0644 0 0 c 1 11"
     echo "file /init init 0755 0 0"
     echo "file /bin/busybox bin/busybox 0755 0 0"
+    echo "file /bin/udhcpc bin/udhcpc 0755 0 0"
     echo "file /bin/nkos-migrate nkos-migrate 0755 0 0"
     echo "file /bin/slots.sh slots.sh 0644 0 0"
     echo "file /bin/dropbear bin/dropbear 0755 0 0"
@@ -84,7 +89,9 @@ printf 'root:x:0:\ntty:x:5:\n' > "$T/group"
     echo "file /etc/passwd passwd 0644 0 0"
     echo "file /etc/group group 0644 0 0"
     for a in $(qemu-aarch64 "$T/bin/busybox" --list 2>/dev/null || "$T/bin/busybox" --list); do
-        [ "$a" = busybox ] || echo "slink /bin/$a busybox 0777 0 0"
+        # udhcpc is our own patched binary installed above, not a busybox slink.
+        case "$a" in busybox|udhcpc) continue;; esac
+        echo "slink /bin/$a busybox 0777 0 0"
     done
 } > "$T/list"
 # What nkos-migrate runs; the shell has the rest built in.

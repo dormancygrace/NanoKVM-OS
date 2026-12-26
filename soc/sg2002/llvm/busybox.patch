@@ -1,4 +1,5 @@
 Use explicit unused parameters in docproc, build rotr64 only for SHA-512 and indent a line that has no condition without BOOTP.
+udhcpc: check the minimum length of a packet after reducing it to the length in its IP header (upstream fd1972099f28 and 56e9d36bb64f).
 
 --- a/scripts/basic/docproc.c
 +++ b/scripts/basic/docproc.c
@@ -42,6 +43,46 @@ Use explicit unused parameters in docproc, build rotr64 only for SHA-512 and ind
  
  /* rotl64 only used for sha3 currently */
  static ALWAYS_INLINE uint64_t rotl64(uint64_t x, unsigned n)
+--- a/networking/udhcp/dhcpc.c
++++ b/networking/udhcp/dhcpc.c
+@@ -900,11 +900,6 @@
+ 		break;
+ 	}
+ 
+-	if (bytes < (int) (sizeof(packet.ip) + sizeof(packet.udp))) {
+-		log1s("packet is too short, ignoring");
+-		return -2;
+-	}
+-
+ 	if (bytes < ntohs(packet.ip.tot_len)) {
+ 		/* packet is bigger than sizeof(packet), we did partial read */
+ 		log1s("oversized packet, ignoring");
+@@ -914,6 +909,16 @@
+ 	/* ignore any extra garbage bytes */
+ 	bytes = ntohs(packet.ip.tot_len);
+ 
++	if (bytes < (int) (
++			sizeof(packet.ip) + sizeof(packet.udp)
++			+ offsetof(struct dhcp_packet, options)
++			/* DHCP requires option 255 is always present, IOW: at least one byte in options[]: */
++			+ 1
++	)) {
++		log1s("packet is too short, ignoring");
++		return -2;
++	}
++
+ 	/* make sure its the right packet for us, and that it passes sanity checks */
+ 	if (packet.ip.protocol != IPPROTO_UDP
+ 	 || packet.ip.version != IPVERSION
+@@ -954,7 +959,7 @@
+ 	packet.ip.tot_len = packet.udp.len; /* yes, this is needed */
+ 	check = packet.udp.check;
+ 	packet.udp.check = 0;
+-	if (check && check != inet_cksum(&packet, bytes)) {
++	if (check != 0 && check != inet_cksum(&packet, bytes)) {
+ 		log1s("packet with bad UDP checksum, ignoring");
+ 		return -2;
+ 	}
 --- a/networking/udhcp/packet.c
 +++ b/networking/udhcp/packet.c
 @@ -31,7 +31,7 @@

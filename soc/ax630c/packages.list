@@ -27,6 +27,7 @@ npu   file  /usr/share/licenses/nanokvm-npu/NOTICE.ocr    0644  soc/ax630c/rootf
 npu   file  /usr/share/licenses/nanokvm-npu/axera-npu-LICENSE 0644 @axera-npu-LICENSE
 
 # nanokvm-base: the services of the Pro and its helpers
+base  file  /usr/libexec/nanokvm/udhcpc                    0755  @native/nanokvm-udhcpc
 base  file  /etc/apk/repositories.d/nanokvm-addons.list   0644  soc/ax630c/rootfs/etc/apk/repositories.d/nanokvm-addons.list
 base  file  /etc/init.d/nanokvm-watchdog                  0755  soc/ax630c/rootfs/etc/init.d/nanokvm-watchdog
 base  file  /etc/init.d/nkos-boot-ok                      0755  soc/ax630c/rootfs/etc/init.d/nkos-boot-ok

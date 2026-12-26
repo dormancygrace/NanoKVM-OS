@@ -1,4 +1,6 @@
-# NanoKVM Pro slot B candidate
+# NanoKVM Pro slot B installation (historical beta)
+
+> This page documents the 5.4 beta releases. From 6.0.0 on, use the [migration package](migration.md). If you already installed a beta, [return to slot A](#return-to-slot-a) first.
 
 To replace the factory system instead of keeping it in slot A, see [Migrating a NanoKVM Pro](https://github.com/dormancygrace/NanoKVM-OS/blob/main/soc/ax630c/migration.md).
 

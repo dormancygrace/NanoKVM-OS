@@ -11,7 +11,7 @@ Open **Settings → System → Updates**. Without internet access, download `Nan
 
 The server and other services restart by themselves. A new kernel needs a restart of the device, and the page asks for it. After that restart the new kernel checks itself for up to five minutes: the web interface has to stay up for half a minute, and the network has to work if it worked before. Keep the power connected and do not restart during this time, because a restart before the check has passed counts as a failure.
 
-Versions up to 5.4.0 Beta 3 have no packages. Install those again with the [migration package](migration.md) or the [slot B installer](slot-b.md).
+Versions up to 5.4.0 Beta 3 have no packages. [Return to factory slot A](slot-b.md#return-to-slot-a) before using the [migration package](migration.md). Back up your files first. Migration erases `/data`.
 
 ## Undo an update
 

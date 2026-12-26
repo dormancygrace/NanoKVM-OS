@@ -165,11 +165,17 @@ jobs:
             *)
               # release.env is an image baseline and can lag published packages.
               # Exercise reuse with a prospective release, as dispatch does.
+              # Give a major release rehearsal the same version as the final
+              # dispatch. PRs always use test keys and cannot publish.
+              kind=patch
+              if [[ "$BASE_REF" == main && "$GITHUB_HEAD_REF" == release-prep/major ]]; then
+                kind=major
+              fi
               # Stacked feature PRs exercise the default development line.
               case "$BASE_REF" in v4|release/[0-9]*.[0-9]*) ;; *) BASE_REF=main ;; esac
               gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[]' > "$RUNNER_TEMP/release-list"
               jq -s . "$RUNNER_TEMP/release-list" |
-                python3 scripts/next-release.py --pages --baseline "$NANOKVM_VERSION" --channel "$channel" --kind patch --ref "$BASE_REF" > "$RUNNER_TEMP/next"
+                python3 scripts/next-release.py --pages --baseline "$NANOKVM_VERSION" --channel "$channel" --kind "$kind" --ref "$BASE_REF" > "$RUNNER_TEMP/next"
               cat "$RUNNER_TEMP/next" >> "$GITHUB_OUTPUT"
               printf 'image=true\ndraft=true\npublish=false\n' >> "$GITHUB_OUTPUT" ;;
           esac

@@ -40,7 +40,7 @@ on:
         type: boolean
         default: false
       pro_installer:
-        description: 'Include the NanoKVM Pro slot B installer and stock migration package (after 4.x)'
+        description: 'Include the NanoKVM Pro stock migration package and SD image'
         type: boolean
         default: false
       packages_only:

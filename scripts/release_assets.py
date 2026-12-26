@@ -74,18 +74,11 @@ def public_checksum_name(tag):
     return f'SHA256SUMS.{tag}'
 
 
-def pro_installer_name(tag):
-    match = OS_TAG.fullmatch(tag)
-    if not is_current(tag):
-        raise ValueError(f'Pro installer requires a release after 4.x: {tag}')
-    number = f'.{match[5]}' if match[5] else ''
-    return f'{tag[1:].split("-", 1)[0]}-pro-beta{number}.tar'
-
-
 def pro_names(tag):
-    """Names of the slot B installer, stock migration package and SD card image for the Pro.
-    The stock updater of the Pro reads the version from the package itself."""
-    return pro_installer_name(tag), f'nanokvm_pro_{tag[1:]}.tar.gz', f'SD-NanoKVM-Pro-{tag}.img.xz'
+    """Public Pro downloads. The factory slot B installer was only for the 5.4 betas."""
+    if not is_current(tag):
+        raise ValueError(f'Pro downloads require a release after 4.x: {tag}')
+    return f'nanokvm_pro_{tag[1:]}.tar.gz', f'Pro-SD-NanoKVM-OS-{tag}.img.xz'
 
 
 def digest(path):
@@ -142,11 +135,10 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('directory', type=Path)
     parser.add_argument('version')
-    parser.add_argument('--pro-installer', type=Path)
     parser.add_argument('--pro-migration', type=Path)
     parser.add_argument('--pro-sd', type=Path)
     args = parser.parse_args()
-    for index, source in enumerate((args.pro_installer, args.pro_migration, args.pro_sd)):
+    for index, source in enumerate((args.pro_migration, args.pro_sd)):
         if source is None:
             continue
         if source.is_symlink() or not source.is_file() or not source.stat().st_size:

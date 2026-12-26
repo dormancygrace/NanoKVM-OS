@@ -50,6 +50,25 @@ def validate(directory, version):
     return files
 
 
+def upload_asset(tag, path):
+    """GitHub display labels leave the names used by updaters and checksums intact."""
+    if not is_current(tag) or int(tag[1:].split('.')[0]) < 6:
+        return str(path)
+    migration, card = pro_names(tag)
+    classic = 'Lite, Cube, PCIe'
+    labels = {
+        migration: 'Pro · Replace factory OS · Erases /data',
+        card: 'Pro · SD image' + (' · Untested on hardware' if tag == 'v6.0.0' else ''),
+        f'nanokvm_{tag[1:].split("-")[0]}.tar.gz': f'{classic} · Replace factory OS · Erases /data',
+        f'NanoKVM-OS-{tag}-offline.tar': f'{classic} · Offline update',
+        f'NanoKVM-OS-{tag}-ax630c-offline.tar': 'Pro · Offline update',
+    }
+    if image_versions(path.name):
+        labels[path.name] = f'{classic} · SD image'
+    label = labels.get(path.name)
+    return f'{path}#{label} ({path.name})' if label else str(path)
+
+
 def stage(tag, current, directory, sha, title, flags):
     if current and not current['draft']:
         raise ValueError(f'Refusing to stage published release: {tag}')
@@ -58,7 +77,7 @@ def stage(tag, current, directory, sha, title, flags):
     if current is None:
         # Create without assets first; a failed upload remains a private draft.
         gh('release', 'create', tag, '--target', sha, '--draft', '--title', title, *flags)
-    gh('release', 'upload', tag, '--clobber', *[str(files[n]) for n in sorted(files)])
+    gh('release', 'upload', tag, '--clobber', *[upload_asset(tag, files[n]) for n in sorted(files)])
     # Only drafts are mutable. Clear stale files from an interrupted/rebuilt
     # draft, including assets left by the old all-in-one publication layout.
     if current:
@@ -76,6 +95,10 @@ def validate_public_names(version, names, *, require_versioned=False):
     installer = {'nanokvm_' + version.removeprefix('v').split('-', 1)[0] + '.tar.gz'} & set(names)
     if is_current(version):
         installer |= set(pro_names(version)) & set(names)
+    # An already published 5.4 release may still have the beta installer.
+    if not require_versioned and version in ('v5.4.0', 'v5.4.0-beta', 'v5.4.0-beta.2'):
+        number = version.partition('-beta')[2] or ('.3' if version == 'v5.4.0' else '')
+        installer |= {f'5.4.0-pro-beta{number}.tar'} & set(names)
     offline = {f'NanoKVM-OS-{version}-{chip.infix}offline.tar' for chip in chips.chips().values()}
     if '-beta' not in version:
         required.update(offline.intersection(names))

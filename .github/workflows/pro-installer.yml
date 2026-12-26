@@ -1,6 +1,6 @@
 name: Pro installer
 
-# Build the NanoKVM Pro packages, the installer for factory slot B, the migration package and the SD card image, and
+# Build the NanoKVM Pro packages, the migration package and the SD card image, and
 # check the image in them.
 on:
   workflow_call:
@@ -97,10 +97,9 @@ jobs:
           release=$RUNNER_TEMP/pro-release
           mkdir -p "$release/pro/release" "$release/release"
           cp -r "$NK_OUT/packages/release/apk" "$NK_OUT"/rootfs/installed-{packages,licenses}.txt "$release/pro/release/"
-          install -m 0644 "$NK_OUT/bundle/nanokvm-pro-slot-b.tar" "$release/release/pro-installer.tar"
           install -m 0644 "$NK_OUT"/bundle/nanokvm_pro_*.tar.gz "$release/release/pro-migration.tar.gz"
           install -m 0644 "$NK_OUT/image/nanokvm-pro-sd.img.xz" "$release/release/pro-sd.img.xz"
-          tar -cf "$RUNNER_TEMP/release-build-pro.tar" -C "$release" pro/release release/pro-installer.tar release/pro-migration.tar.gz release/pro-sd.img.xz
+          tar -cf "$RUNNER_TEMP/release-build-pro.tar" -C "$release" pro/release release/pro-migration.tar.gz release/pro-sd.img.xz
       - uses: actions/upload-artifact@v7
         if: inputs.version != ''
         with:

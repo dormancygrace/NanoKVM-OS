@@ -158,7 +158,7 @@ def unix_setup(r, agent, system):
     return script.encode()
 
 
-def build_dotnet(r, dotnet, pawnio, output, agent=None):
+def build_dotnet(r, dotnet, pawnio, output, revision, agent=None):
     """Build the recipe's .NET program (a single exe) with the PawnIO
     installer and the user's agent inside."""
     d = r['dotnet']
@@ -171,6 +171,8 @@ def build_dotnet(r, dotnet, pawnio, output, agent=None):
                     # The agent reports the add-on's version, and its setup
                     # compares it with the installed agent's.
                     f"-p:Version={r['version']}",
+                    f"-p:AssemblyVersion={r['version']}.{revision}",
+                    f"-p:FileVersion={r['version']}.{revision}",
                     '-p:ContinuousIntegrationBuild=true'], env=env, check=True)
     binary = out / d['output']
     if not binary.is_file() or binary.read_bytes()[:2] != b'MZ':
@@ -328,7 +330,8 @@ def main():
                 pawnio, source['pawnio'] = pawnio_file(args.pawnio.read_bytes(), stage, {'file': args.pawnio.name})
             else:
                 pawnio, source['pawnio'] = pawnio_latest(r['dotnet']['pawnio'], stage)
-            binary, source['dotnet'] = build_dotnet(r, args.dotnet.resolve(), pawnio, stage, agent)
+            source['windows_version'] = f"{r['version']}.{args.revision}"
+            binary, source['dotnet'] = build_dotnet(r, args.dotnet.resolve(), pawnio, stage, args.revision, agent)
         else:
             source['converter'] = converter()
             source['models'] = model_files(r, args.models.resolve())

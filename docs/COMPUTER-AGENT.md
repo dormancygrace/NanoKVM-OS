@@ -270,3 +270,53 @@ setups above. `build.sh VERSION OUTPUT` there builds it for Windows and Linux,
 processors); `scripts/build-addon.py` puts them into the setups and the
 package. `addons/host-sensors/macos` has a Homebrew formula for the same
 program, made and tested with every build and not published yet.
+
+## Preparing a Windows release for WinGet
+
+The WinGet package ID is `NanoKVM.Agent`. Availability depends on catalog approval.
+Both the ordinary setup and WinGet register **NanoKVM OS Agent** in Windows
+Installed apps. The fourth version number is the add-on revision, so
+`1.3.0-r2` becomes `1.3.0.2`.
+
+The unattended setup (`winget-install`, as administrator) installs both
+components on a new computer. It leaves PawnIO alone. Use the interactive
+setup if you want that driver for additional readings. An unattended update
+keeps the installed components and the sensors task's arguments.
+
+### One-time setup
+
+Save a dedicated [classic GitHub personal access token](https://github.com/microsoft/winget-create/blob/main/doc/token.md)
+with only the `public_repo` scope as the Actions secret `WINGET_TOKEN`.
+WinGetCreate uses this account to fork `microsoft/winget-pkgs` and open
+pull requests. The normal workflow token cannot write to that fork.
+The first submission may require the account owner to sign Microsoft's CLA.
+
+### Publishing and retrying
+
+Review `winget-preview` from the add-on build. Release `nanokvm-host-sensors`
+as usual. After a successful deployment from main, **APK repository** checks
+the public installation URL and SHA-256, then runs WinGetCreate to open one
+[WinGet pull request](https://github.com/microsoft/winget-pkgs/pulls?q=is%3Apr+NanoKVM.Agent)
+per new version. PR builds, dry runs and documentation deployments cannot submit.
+Microsoft reviews each submission separately.
+
+If the secret is missing, the job warns and leaves `winget-manifests` available.
+After setting the secret or resolving a transient failure, rerun **APK repository**
+from main. It skips versions already in or superseded in the catalog. It also
+skips matching PR titles, including closed ones. Resolve a rejection in the
+existing PR or release a corrected revision.
+
+Pages keeps up to five Windows installers independently of APK retention.
+The latest version in the WinGet catalog and versions under review take
+priority. The newest remaining versions fill the other slots. If all five
+are protected or GitHub cannot confirm which versions are in use, the
+existing installers stay available. Rerun **APK repository** after review
+or recovery to publish the deferred installer. Each deployment checks
+the saved SHA-256. A changed installer requires a new version or revision.
+
+To check the production artifact, extract `winget-manifests` and select
+`manifests/n/NanoKVM/Agent/<version>`. Run `winget validate --manifest <directory>`.
+On a clean test machine with local manifests enabled, run
+`winget install --manifest <directory> --silent`, check
+`winget list --name "NanoKVM OS Agent" --exact` and test removal with
+`winget uninstall --name "NanoKVM OS Agent" --exact --silent`.

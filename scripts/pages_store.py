@@ -151,6 +151,7 @@ class Store:
         self.cache = Path(cache)
         self.cache.mkdir(parents=True, exist_ok=True)
         self.snapshots, self.seen = {}, set()
+        self.winget = {}
         # Object path -> the feed file that holds the same bytes, deployed
         # instead of a second copy under package-store/objects.
         self.served = {}
@@ -199,6 +200,7 @@ class Store:
             if item['kind'] == 'os':
                 release_branch(item)
             packages_release(item)
+        self.winget = data.get('winget', {})
         self.snapshots = data['snapshots']
         self.served = data.get('served', {})
         self.seen = set(data['artifacts'])
@@ -527,10 +529,22 @@ class Store:
                 target.parent.mkdir(parents=True, exist_ok=True)
                 if not target.exists():
                     shutil.copyfile(self.cache / f['path'], target)
+        # WinGet reviews and upgrades follow their own schedule. A published
+        # installer keeps its URL even when no OS snapshot pins its APK.
+        for name, digest in self.winget.items():
+            if (not re.fullmatch(r'agent/windows/[0-9]+(?:\.[0-9]+){3}/NanoKVM-OS-Agent-Setup-Windows\.exe', name)
+                    or not re.fullmatch('[a-f0-9]{64}', digest)):
+                raise ValueError('Invalid WinGet catalog entry')
+            data = a.fetch(f'{BASE}/{name}?sha256={digest}')
+            if hashlib.sha256(data).hexdigest() != digest:
+                raise ValueError(f'Published installer checksum mismatch: {name}')
+            target = output / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(data)
         catalog = output / CATALOG
         catalog.parent.mkdir(parents=True, exist_ok=True)
         catalog.write_text(json.dumps({'schema': 1, 'snapshots': self.snapshots,
-                                       'served': self.served, 'artifacts': sorted(self.seen)}, sort_keys=True) + '\n')
+                                       'winget': self.winget, 'served': self.served, 'artifacts': sorted(self.seen)}, sort_keys=True) + '\n')
         # The complete tree, documentation included, is checked by --check-pages;
         # this refuses an oversized store before the rest of the run.
         total = site_size(output)

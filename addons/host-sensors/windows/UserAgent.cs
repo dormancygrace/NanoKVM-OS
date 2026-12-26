@@ -133,9 +133,9 @@ namespace NanoKvmSensors
             return code;
         }
 
-        private static void RemoveUserAgent()
+        private static void RemoveUserAgent(int caller = 0)
         {
-            StopUserAgent();
+            StopUserAgent(caller);
             Schtasks("/Delete /F /TN \"" + UserTaskName + "\"", true);
             string exe = UserAgentPath();
             try { Retry(() => File.Delete(exe)); } catch (Exception) { }
@@ -143,7 +143,7 @@ namespace NanoKvmSensors
 
         // Ends the program for every user. The task's end asks it to close
         // its session with the NanoKVM; what is left after that is ended.
-        private static void StopUserAgent()
+        private static void StopUserAgent(int caller = 0)
         {
             if (File.Exists(UserAgentPath()))
             {
@@ -154,17 +154,17 @@ namespace NanoKvmSensors
             EndPrograms(UserAgentName, UserAgentPath());
             // Its question whether to allow a NanoKVM is this program's
             // window. The sensors, the same program, are ended before.
-            EndPrograms(Path.GetFileNameWithoutExtension(InstalledCopy()), InstalledCopy());
+            EndPrograms(Path.GetFileNameWithoutExtension(InstalledCopy()), InstalledCopy(), caller);
         }
 
         // EndPrograms gives the running copies of a program 5 seconds to end,
         // then ends them.
-        private static void EndPrograms(string name, string exe)
+        private static void EndPrograms(string name, string exe, int caller = 0)
         {
             int self = Process.GetCurrentProcess().Id;
             for (int attempt = 0; attempt < 20; attempt++)
             {
-                List<Process> left = Process.GetProcessesByName(name).Where(p => p.Id != self && RunsFrom(p, exe)).ToList();
+                List<Process> left = Process.GetProcessesByName(name).Where(p => p.Id != self && p.Id != caller && RunsFrom(p, exe)).ToList();
                 if (left.Count == 0) return;
                 if (attempt >= 10) foreach (Process p in left) { try { p.Kill(); } catch (Exception) { } }
                 Thread.Sleep(500);

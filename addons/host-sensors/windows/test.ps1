@@ -6,6 +6,7 @@ param([Parameter(Mandatory)] [string] $Setup, [string] $Pictures)
 $ErrorActionPreference = 'Stop'
 $folder = Join-Path $env:ProgramFiles 'NanoKVM'
 $tasks = 'NanoKVM Sensors', 'NanoKVM OS Agent'
+$registration = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\NanoKVM.Agent'
 
 # The programs' output and exit code. Start-Process waits for a program
 # without a console too.
@@ -28,10 +29,18 @@ function Get-Report {
     } finally { $pipe.Dispose() }
 }
 
+$pawnio = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\PawnIO'
+$hadDriver = Test-Path $pawnio
 $version = Invoke-Program $Setup '--version'
 Write-Output "setup: $version"
 if ($Pictures) { Invoke-Program $Setup 'setup', '--pictures', $Pictures }
-Invoke-Program $Setup 'install', '--no-driver'
+Invoke-Program $Setup 'winget-install'
+$entry = Get-ItemProperty $registration
+if ($entry.DisplayVersion -ne (Get-Item $Setup).VersionInfo.FileVersion -or
+    $entry.DisplayName -ne 'NanoKVM OS Agent' -or $entry.Publisher -ne 'NanoKVM OS' -or
+    $entry.QuietUninstallString -ne ('"' + $folder + '\nanokvm-sensors.exe" uninstall')) {
+    throw 'The installed application does not match the WinGet package'
+}
 
 foreach ($task in $tasks) {
     $found = Get-ScheduledTask -TaskName $task
@@ -56,19 +65,20 @@ if (Get-Process explorer -ErrorAction SilentlyContinue) {
 # Again over the installed one, while it runs: an update. The task of a build
 # before the program had this name goes.
 $null = Register-ScheduledTask -TaskName 'NanoKVM Agent' -Action (New-ScheduledTaskAction -Execute (Join-Path $folder 'nanokvm-agent.exe') -Argument '--run')
-Invoke-Program $Setup 'install', '--no-driver'
+Invoke-Program $Setup 'winget-install'
 $null = Get-Report
 if (Get-ScheduledTask -TaskName 'NanoKVM Agent' -ErrorAction SilentlyContinue) { throw 'The task of the former name stayed' }
 
 # The driver too, on a computer without it; it stays after the removal.
-$pawnio = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\PawnIO'
-if (-not (Test-Path $pawnio)) {
+if (-not $hadDriver) {
+    if (Test-Path $pawnio) { throw 'The unattended install added PawnIO' }
     Invoke-Program $Setup 'install', '--yes'
     Write-Output "driver: PawnIO $((Get-ItemProperty $pawnio).DisplayVersion)"
     $null = Get-Report
 }
 
 function Assert-Removed {
+    if (Test-Path $registration) { throw 'The Windows application entry stayed' }
     foreach ($task in $tasks) {
         if (Get-ScheduledTask -TaskName $task -ErrorAction SilentlyContinue) { throw "The task $task stayed" }
     }
@@ -83,6 +93,11 @@ Assert-Removed
 Write-Output 'removed by itself'
 
 Invoke-Program $Setup 'install', '--no-driver'
+if (-not (Test-Path $registration)) { throw 'The ordinary installer did not register the agent' }
+Invoke-Program $Setup 'install', '--no-driver', '--no-user'
+Invoke-Program $Setup 'winget-install'
+if (Test-Path (Join-Path $folder 'nanokvm-agent.exe')) { throw 'WinGet enabled the user agent on a sensors-only computer' }
+if (-not (Get-Report).sensors.Count) { throw 'The sensors-only upgrade returned no readings' }
 Invoke-Program $Setup 'uninstall'
 Assert-Removed
 Write-Output 'removed'

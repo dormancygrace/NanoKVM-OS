@@ -2573,6 +2573,7 @@
       "preview": "Zobrazit náhled změn",
       "resetUsers": "Bez „Ponechat uživatele“ se přihlašování do webového rozhraní vrátí k admin / admin (a bude požadovat změnu hesla). Přihlašování heslem jako root je uzamčeno a SSH zakázáno.",
       "resetHint": "Nastavení aplikací jsou resetována, i když jsou aplikace ponechány. Nainstalovaná verze operačního systému a uživatelské soubory zůstanou. Nastavení sítě jsou resetována: následně se připojte pomocí ethernetu/DHCP.",
+      "resetHistory": "Deník událostí, chaty ZeroClaw a tiskové úlohy se smažou vždy, i když jsou aplikace ponechány. Záloha nastavení je neobsahuje.",
       "keepApps": "Ponechat všechny nainstalované aplikace, včetně APK balíčků",
       "keepUsers": "Ponechat uživatele, hesla a pověřené SSH klíče",
       "migrationHint": "Přenesení ponechá v cíli uživatele, identitu, síť, VPN, certifikáty a nastavení hardwaru. Binárky aplikací nejsou obnoveny; nainstalujte chybějící balíčky ze Software.",

@@ -436,6 +436,7 @@ export const Recovery = () => {
                 {label('keepApps')}
               </Checkbox>
               <p className="text-fg-muted m-0 text-sm">{label('resetHint')}</p>
+              <p className="text-fg-muted m-0 text-sm">{label('resetHistory')}</p>
               {!keepUsers && <Alert type="warning" title={label('resetUsers')} />}
             </div>
             <Button

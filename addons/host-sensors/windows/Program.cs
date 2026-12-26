@@ -1111,7 +1111,9 @@ them the report is marked as limited.";
             // An agent of an earlier install keeps the serial port, and the
             // copy it runs from cannot be replaced while it runs: end it.
             Schtasks("/End /TN \"" + TaskName + "\"", true);
-            StopUserAgent();
+            // Cleanup also closes copies of the sensors executable. Finish it before the task starts again.
+            if (user) StopUserAgent();
+            else RemoveUserAgent();
             string self = OwnPath();
             if (!string.Equals(self, exe, StringComparison.OrdinalIgnoreCase))
             {
@@ -1125,7 +1127,6 @@ them the report is marked as limited.";
             if (code != 0) return code;
             if (user) say("stepUser");
             if (user) code = InstallUserAgent();
-            else RemoveUserAgent();
             if (code != 0) return code;
             RegisterAgent(exe);
             return 0;

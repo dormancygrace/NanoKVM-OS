@@ -97,6 +97,7 @@ if (-not (Test-Path $registration)) { throw 'The ordinary installer did not regi
 Invoke-Program $Setup 'install', '--no-driver', '--no-user'
 Invoke-Program $Setup 'winget-install'
 if (Test-Path (Join-Path $folder 'nanokvm-agent.exe')) { throw 'WinGet enabled the user agent on a sensors-only computer' }
+if (-not (Get-Report).sensors.Count) { throw 'The sensors-only upgrade returned no readings' }
 Invoke-Program $Setup 'uninstall'
 Assert-Removed
 Write-Output 'removed'

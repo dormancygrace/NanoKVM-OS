@@ -12,6 +12,7 @@ import {
   channelOffered as offered,
   shownChannel
 } from '@/lib/kvm-switch.ts';
+import { typedLocally } from '@/lib/local-focus.ts';
 import { useKvmChannelChoice } from '@/hooks/useKvmChannelChoice.ts';
 
 // The channels of the KVM switch in the console's toolbar: a list that shows the connected computer (its
@@ -29,6 +30,8 @@ export const KvmChannels = ({ vertical = false }: { vertical?: boolean }) => {
     // Before the console's own handler (on document), which would send the digit to the computer.
     const onKeyDown = (event: KeyboardEvent) => {
       if (!event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+      // A Mac types a character with Option and a digit.
+      if (typedLocally(event.target)) return;
       const match = /^(?:Digit|Numpad)([1-9])$/.exec(event.code);
       if (!match || !latest.current || !offered(latest.current, Number(match[1]))) return;
       event.preventDefault();

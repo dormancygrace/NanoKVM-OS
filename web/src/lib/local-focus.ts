@@ -34,6 +34,14 @@ export function handledByLocalControl(event: Pick<KeyboardEvent, 'defaultPrevent
   return event.defaultPrevented && !!target?.closest?.(CONTROL);
 }
 
+// Whether a key is typed into a text field or a modal dialog of this interface,
+// where a shortcut of the console must not take it.
+export function typedLocally(target: EventTarget | null) {
+  return (
+    target instanceof Element && !!target.closest(`input:read-write, textarea:read-write, ${MODAL}`)
+  );
+}
+
 type FocusDocument = Pick<Document, 'addEventListener' | 'removeEventListener'> & {
   readonly activeElement: Element | null;
 };

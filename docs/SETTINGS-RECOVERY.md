@@ -60,7 +60,8 @@ files or browser-local preferences. Nonstandard paths configured outside the
 managed locations and arbitrary third-party APK configuration are excluded.
 Archives are bounded: 2 MiB of file contents, 512 KiB per file, 1,024 files and
 4 MiB as a file. Oversize or unsafe entries fail explicitly; they are not silently
-omitted. Symlinks are refused, except the standard zoneinfo-backed localtime link.
+omitted. A logo or icon that would be larger is made smaller when it is uploaded.
+Symlinks are refused, except the standard zoneinfo-backed localtime link.
 
 Choose one restore mode:
 

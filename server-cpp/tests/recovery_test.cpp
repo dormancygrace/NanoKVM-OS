@@ -195,6 +195,8 @@ void test_reset()
 	put("etc/nkos/pwd", "accounts");
 	put("etc/nkos/too-large", std::string(max_file + 1, 'x'));
 	put("etc/nkos/cron/crontabs/root", "0 1 * * * mine\n" + task);
+	Error large;
+	CHECK(!e.snapshot(large) && large.find("too-large is larger than 512 KiB") != std::string::npos, large);
 	CHECK(apply(e, nullptr, {"reset", "", true, true}).empty());
 	CHECK(get("etc/nkos/pwd") == "accounts" && get("etc/nkos/web-title") == "-" && get("etc/nkos/too-large") == "-" && get("etc/nkos/oled") == "1\n");
 	CHECK(get("boot/eth.nodhcp") == "-" && get("etc/shadow").starts_with("root:$hash:") && get("etc/nkos/cron/crontabs/root") == "0 1 * * * mine\n");

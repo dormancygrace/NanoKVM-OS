@@ -171,8 +171,12 @@ std::optional<File> read(const std::string &root, const std::string &name, std::
 		error = oserr::path_error("stat", base, errno);
 		return std::nullopt;
 	}
-	if (!S_ISREG(st.st_mode) || static_cast<std::size_t>(st.st_size) > limit) {
-		error = "not a bounded regular file: " + name;
+	if (S_ISREG(st.st_mode) && static_cast<std::size_t>(st.st_size) > limit) {
+		error = name + " is larger than " + std::to_string(limit >> 10) + " KiB";
+		return std::nullopt;
+	}
+	if (!S_ISREG(st.st_mode)) {
+		error = "not a regular file: " + name;
 		return std::nullopt;
 	}
 	std::string data;

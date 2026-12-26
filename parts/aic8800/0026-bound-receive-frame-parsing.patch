@@ -1,0 +1,194 @@
+Subject: [PATCH] aic8800: bound the parsing of received frames
+
+arpoffload_proc() reads the options of a DHCP answer to give the firmware
+the leased address. It took the IP header length and the UDP length as the
+frame states them. It now works on what both the datagram and the frame
+hold, steps over pad options (one byte, without a length) and stops at the
+message type, which occurs once.
+
+rwnx_rxdata_process_amsdu() takes no subframe shorter than its LLC/SNAP
+header, never pulls more than what is left (the last subframe may lack its
+padding) and frees the subframe when there is no interface for it.
+
+rwnx_rx_mgmt() checks that an FT action frame holds the fixed fields before
+it computes the length of the elements after them.
+
+In reassembly, an A-MSDU is no fragment (IEEE 802.11 never fragments one):
+drop such a frame. The last fragment is freed after its RX header was used.
+
+diff --git a/aic8800_fdrv/rwnx_rx.c b/aic8800_fdrv/rwnx_rx.c
+index 53dc4e5..d0d12a3 100644
+--- a/aic8800_fdrv/rwnx_rx.c
++++ b/aic8800_fdrv/rwnx_rx.c
+@@ -1007,6 +1007,10 @@ static void rwnx_rx_mgmt(struct rwnx_hw *rwnx_hw, struct rwnx_vif *rwnx_vif,
+ 			   (ieee80211_is_action(mgmt->frame_control) &&
+ 				(mgmt->u.action.category == 6))) {
+ 		struct cfg80211_ft_event_params ft_event;
++
++		/* category, action, STA and target AP address */
++		if (skb->len < offsetof(struct ieee80211_mgmt, u.action) + 2 + ETH_ALEN * 2)
++			return;
+ 		ft_event.target_ap = (uint8_t *)&mgmt->u.action + ETH_ALEN + 2;
+ 		ft_event.ies = (uint8_t *)&mgmt->u.action + ETH_ALEN * 2 + 2;
+ 		ft_event.ies_len = skb->len - (ft_event.ies - (uint8_t *)mgmt);
+@@ -1501,37 +1505,54 @@ void arpoffload_proc(struct sk_buff *skb, struct rwnx_vif *rwnx_vif)
+ 	struct iphdr *iphead = (struct iphdr *)(skb->data);
+ 	struct udphdr *udph;
+ 	struct DHCPInfo *dhcph;
++	u32 hlen, length, offset;
++	u8 *option;
+ 
+-	if (skb->protocol == htons(ETH_P_IP)) { // IP
+-		if (iphead->protocol == IPPROTO_UDP) { // UDP
+-			udph = (struct udphdr *)((u8 *)iphead + (iphead->ihl << 2));
+-			if ((udph->source == __constant_htons(SERVER_PORT))
+-				&& (udph->dest == __constant_htons(CLIENT_PORT))) { // DHCP offset/ack
+-				dhcph =	(struct DHCPInfo *)((u8 *)udph + sizeof(struct udphdr));
+-				if (dhcph->cookie == htonl(DHCP_MAGIC) && dhcph->op == 2 &&
+-					!memcmp(dhcph->chaddr, rwnx_vif->ndev->dev_addr, 6)) { // match magic word
+-					u32 length = ntohs(udph->len) - sizeof(struct udphdr) - offsetof(struct DHCPInfo, options);
+-					u16 offset = 0;
+-					u8 *option = dhcph->options;
+-					while (option[offset] != DHCP_OPTION_END && offset < length) {
+-						if (option[offset] == DHCP_OPTION_MESSAGE_TYPE) {
+-							if (option[offset+2] == DHCP_ACK) {
+-								dhcped = 1;
+-								AICWFDBG(LOGINFO, "paired=%x, should=%x\n", rwnx_vif->sta.paired_cipher_type, WLAN_CIPHER_SUITE_CCMP);
+-								if (rwnx_vif->sta.paired_cipher_type == WLAN_CIPHER_SUITE_CCMP || \
+-									rwnx_vif->sta.paired_cipher_type == WLAN_CIPHER_SUITE_AES_CMAC || \
+-									((rwnx_vif->sta.group_cipher_type == 0xff) && \
+-									 (rwnx_vif->sta.paired_cipher_type == 0xff)))
+-									rwnx_send_arpoffload_en_req(rwnx_vif->rwnx_hw, rwnx_vif, dhcph->yiaddr, 1);
+-								else
+-									rwnx_send_arpoffload_en_req(rwnx_vif->rwnx_hw, rwnx_vif, dhcph->yiaddr, 0);
+-							 }
+-						}
+-						offset += 2 + option[offset+1];
+-					}
+-				}
+-			}
++	if (skb->protocol != htons(ETH_P_IP) || skb->len < sizeof(*iphead))
++		return;
++	hlen = iphead->ihl * 4;
++	if (iphead->protocol != IPPROTO_UDP || hlen < sizeof(*iphead) ||
++		skb->len < hlen + sizeof(*udph))
++		return;
++	udph = (struct udphdr *)((u8 *)iphead + hlen);
++	if (udph->source != htons(SERVER_PORT) || udph->dest != htons(CLIENT_PORT))
++		return;
++
++	/* the DHCP message ends with the datagram, and never past the frame */
++	length = min_t(u32, ntohs(udph->len), skb->len - hlen);
++	if (length < sizeof(*udph) + offsetof(struct DHCPInfo, options))
++		return;
++	length -= sizeof(*udph) + offsetof(struct DHCPInfo, options);
++	dhcph = (struct DHCPInfo *)(udph + 1);
++	if (dhcph->cookie != htonl(DHCP_MAGIC) || dhcph->op != 2 ||
++		memcmp(dhcph->chaddr, rwnx_vif->ndev->dev_addr, 6)) // DHCP offer/ack to this device
++		return;
++
++	option = dhcph->options;
++	for (offset = 0; offset < length && option[offset] != DHCP_OPTION_END;) {
++		if (option[offset] == DHCP_OPTION_PAD) {
++			offset++;
++			continue;
+ 		}
++		/* code, length and one byte of data at least */
++		if (length - offset < 3)
++			return;
++		if (option[offset] != DHCP_OPTION_MESSAGE_TYPE) {
++			offset += 2 + option[offset + 1];
++			continue;
++		}
++		if (option[offset + 2] == DHCP_ACK) {
++			dhcped = 1;
++			AICWFDBG(LOGINFO, "paired=%x, should=%x\n", rwnx_vif->sta.paired_cipher_type, WLAN_CIPHER_SUITE_CCMP);
++			if (rwnx_vif->sta.paired_cipher_type == WLAN_CIPHER_SUITE_CCMP ||
++				rwnx_vif->sta.paired_cipher_type == WLAN_CIPHER_SUITE_AES_CMAC ||
++				((rwnx_vif->sta.group_cipher_type == 0xff) &&
++				 (rwnx_vif->sta.paired_cipher_type == 0xff)))
++				rwnx_send_arpoffload_en_req(rwnx_vif->rwnx_hw, rwnx_vif, dhcph->yiaddr, 1);
++			else
++				rwnx_send_arpoffload_en_req(rwnx_vif->rwnx_hw, rwnx_vif, dhcph->yiaddr, 0);
++		}
++		return;
+ 	}
+ }
+ #endif
+@@ -2176,7 +2197,7 @@ void defrag_timeout_cb(struct timer_list *t)
+ void rwnx_rxdata_process_amsdu(struct rwnx_hw *rwnx_hw, struct sk_buff *skb, u8 vif_idx,
+                                         struct sk_buff_head *list)
+ {
+-	u16 len_alligned = 0;
++	u32 len_alligned = 0;
+ 	u16 sublen = 0;
+ 	struct sk_buff *sub_skb = NULL;
+     struct rwnx_vif *rwnx_vif;
+@@ -2191,13 +2212,16 @@ void rwnx_rxdata_process_amsdu(struct rwnx_hw *rwnx_hw, struct sk_buff *skb, u8
+         while (skb->len > 16) {
+             sublen = (skb->data[12]<<8)|(skb->data[13]);
+             if (skb->len > (sublen+14))
+-                len_alligned = roundup(sublen + 14, 4);
++                len_alligned = min_t(u32, roundup(sublen + 14, 4), skb->len);
+             else if (skb->len == (sublen+14))
+                 len_alligned = sublen+14;
+             else {
+                 printk("accroding to amsdu: this will not happen\n");
+                 break;
+             }
++            /* the LLC/SNAP header, the end of which is the EtherType */
++            if (sublen < 8)
++                break;
+             //printk("sublen = %d, %x, %x, %x, %x\r\n", sublen,skb->data[0], skb->data[1], skb->data[12], skb->data[13]);
+ #if 1
+             sub_skb = __dev_alloc_skb(sublen - 6 + 12, GFP_ATOMIC);
+@@ -2213,7 +2237,7 @@ void rwnx_rxdata_process_amsdu(struct rwnx_hw *rwnx_hw, struct sk_buff *skb, u8
+             rwnx_vif = rwnx_rx_get_vif(rwnx_hw, vif_idx);
+             if (!rwnx_vif) {
+                 printk("Frame received but no active vif (%d)", vif_idx);
+-                //dev_kfree_skb(sub_skb);
++                dev_kfree_skb(sub_skb);
+                 break;
+             }
+ 
+@@ -2652,6 +2676,11 @@ check_len_update:
+ 
+ 			if (!hw_rxhdr->flags_need_reord && ((frame_ctrl & MAC_FCTRL_MOREFRAG) || frag_num)) {
+ 				printk("rxfrag:%d,%d,%d,sn=%d,%d\r\n", (frame_ctrl & MAC_FCTRL_MOREFRAG), frag_num, skb->len, seq_num,pull_len);
++				/* an A-MSDU is never fragmented */
++				if (is_amsdu) {
++					dev_kfree_skb(skb);
++					goto end;
++				}
+ 				if (frame_ctrl & MAC_FCTRL_MOREFRAG) {
+ 					spin_lock_bh(&rwnx_hw->defrag_lock);
+ 					if (!list_empty(&rwnx_hw->defrag_list)) {
+@@ -2793,7 +2822,6 @@ check_len_update:
+ 								spin_unlock_bh(&rwnx_hw->defrag_lock);
+ 								return 0;
+ 							}
+-							dev_kfree_skb(skb);
+ 
+ 							skb_tmp = defrag_info->skb;
+ 							list_del_init(&defrag_info->list);
+@@ -2809,6 +2837,8 @@ check_len_update:
+ 
+ 							if (!rwnx_rx_data_skb(rwnx_hw, rwnx_vif, skb_tmp, hw_rxhdr))
+ 								dev_kfree_skb(skb_tmp);
++							/* it holds hw_rxhdr */
++							dev_kfree_skb(skb);
+ 
+ 							return 0;
+ 						}
+diff --git a/aic8800_fdrv/rwnx_rx.h b/aic8800_fdrv/rwnx_rx.h
+index b831bc8..eb8cfaf 100644
+--- a/aic8800_fdrv/rwnx_rx.h
++++ b/aic8800_fdrv/rwnx_rx.h
+@@ -17,6 +17,7 @@
+ #define DHCP_MAGIC			0x63825363
+ #define DHCP_ACK      		5
+ #define DHCP_OPTION_MESSAGE_TYPE 53 /* RFC 2132 9.6, important for DHCP */
++#define DHCP_OPTION_PAD 0
+ #define DHCP_OPTION_END 255
+ 
+ enum rx_status_bits {

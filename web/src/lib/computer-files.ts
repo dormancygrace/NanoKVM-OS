@@ -42,6 +42,16 @@ export type TransferSource = {
 
 const compareBytes = 4 * 1024 * 1024;
 
+// Word by word: byte by byte a large file holds up the page.
+function sameBytes(a: ArrayBuffer, b: ArrayBuffer): boolean {
+  if (a.byteLength !== b.byteLength) return false;
+  const words = Math.floor(a.byteLength / 4);
+  const [aWords, bWords] = [a, b].map((from) => new Uint32Array(from, 0, words));
+  for (let at = 0; at < words; at++) if (aWords[at] !== bWords[at]) return false;
+  const [aRest, bRest] = [a, b].map((from) => new Uint8Array(from, words * 4));
+  return aRest.every((byte, at) => byte === bRest[at]);
+}
+
 // Whether both lists are the same files with the same content. Names, sizes
 // and times are not enough: files from two folders can share them all.
 export async function sameFiles(a: readonly File[], b: readonly File[]): Promise<boolean> {
@@ -54,9 +64,7 @@ export async function sameFiles(a: readonly File[], b: readonly File[]): Promise
         const [one, other] = await Promise.all(
           [file, b[index]].map((from) => from.slice(start, start + compareBytes).arrayBuffer())
         );
-        const bytes = new Uint8Array(other);
-        if (one.byteLength !== bytes.length) return false;
-        if (!new Uint8Array(one).every((byte, at) => byte === bytes[at])) return false;
+        if (!sameBytes(one, other)) return false;
       }
     }
     return true;

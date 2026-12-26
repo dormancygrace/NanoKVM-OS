@@ -243,6 +243,8 @@ check "a rebuilt package without a module: it does not come back" '! both && [ !
 kernel; rm "$W/state/activate"; echo 1.0-old > "$W/state/kernel-failed"; keep_ko "$KEPT-1.0-old"
 ( cmd_kernel ) > /dev/null 2>&1; r=$?
 check "installed without a trial: the bootloader first, the kernel is tried all the same, modules back" '[ "$r" = 0 ] && [ "$(tr "\n" " " < "$W/activate.calls")" = "bootloader kernelonce " ] && waits && [ -e "$W/modules/1.0-old/a.ko" ]'
+kernel; ( sync() { [ -e "$W/activate.calls" ] || : > "$W/synced"; }; cmd_kernel ) > /dev/null 2>&1
+check "the update is on the card before /boot changes" '[ -e "$W/synced" ] && waits'
 kernel; echo old > "$W/boot/fip.bin"; touch "$W/activate.bootloader.fails"; keep_ko "$KEPT/1.0-old"; ( cmd_kernel ) > /dev/null 2>&1; r=$?
 check "a bootloader that cannot be installed: the kernel waits for it" '[ "$r" != 0 ] && ran bootloader && [ "$(cat "$W/state/activate")" = " bootloader kernel" ]'
 kernel; ( cmd_kernel ) > /dev/null 2>&1; r=$?
@@ -253,9 +255,12 @@ sleep() { NOW=$((NOW + ${1%.*})); }
 kernel earlier-boot; echo 1.0-old > "$W/payload/kernel.release"; touch "$W/server.up"
 ( check_kernel ) 9>> "$W/os-update/lock" > /dev/null 2>&1; r=$?
 check "the new kernel runs and the server is up: installed" '[ "$r" = 0 ] && ran kernel && [ ! -e "$W/state/activate" ] && [ "$(calls reboot)" = 0 ]'
-kernel earlier-boot; echo 1.0-old > "$W/payload/kernel.release"
+kernel earlier-boot; echo 1.0-old > "$W/payload/kernel.release"; touch "$W/boot/boot.sd" "$W/boot/boot.once"
 ( check_kernel ) 9>> "$W/os-update/lock" > /dev/null 2>&1; r=$?
 check "the server does not come up on it: reboot, nothing installed" '[ "$r" != 0 ] && [ "$(calls activate)" = 0 ] && [ "$(calls reboot)" = 1 ] && [ "$(get result "$W/state/kernel-tried")" = failed ]'
+kernel earlier-boot; echo 1.0-old > "$W/payload/kernel.release"; touch "$W/boot/boot.sd"
+( check_kernel ) 9>> "$W/os-update/lock" > /dev/null 2>&1; r=$?
+check "it was started from boot.sd, no server: the installation is finished, no reboot" '[ "$r" = 0 ] && ran kernel && [ ! -e "$W/state/activate" ] && [ ! -e "$W/state/kernel-tried" ] && [ "$(calls reboot)" = 0 ]'
 unset -f sleep
 
 echo

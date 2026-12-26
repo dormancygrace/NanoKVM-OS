@@ -645,16 +645,25 @@ start_usb_dev(){
         if [ -e "$conf/usb.audio" ]; then ln -s $_uac configs/c.1/ || return 1; fi
     fi
 
+    # Without its program the printer or the agent is left out: the keyboard
+    # must not depend on them. The server compares the composition after a
+    # change and reports the one that is missing.
     if [ -e "$conf/usb.printer" ]; then
-        /usr/libexec/nanokvm/usb-ipp start || return 1
-        for i in 0 1; do ln -s "functions/ffs.ipp$i" configs/c.1/ || return 1; done
+        if /usr/libexec/nanokvm/usb-ipp start; then
+            for i in 0 1; do ln -s "functions/ffs.ipp$i" configs/c.1/ || return 1; done
+        else
+            echo "USB printer did not start; continuing without it" >&2
+        fi
     fi
 
     # The computer agent: a vendor interface with one bulk endpoint each way,
     # which the server talks to through nkos-agent.
     if [ -e "$conf/usb.agent" ]; then
-        /usr/libexec/nanokvm/usb-agent start || return 1
-        ln -s functions/ffs.agent configs/c.1/ || return 1
+        if /usr/libexec/nanokvm/usb-agent start; then
+            ln -s functions/ffs.agent configs/c.1/ || return 1
+        else
+            echo "The computer agent's USB interface did not start; continuing without it" >&2
+        fi
     fi
 
     # The webcam for the computer: the browser's camera as a UVC camera with

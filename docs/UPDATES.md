@@ -60,6 +60,11 @@ apk upgrade
 reboot
 ```
 
+Keep at least 100 MB free on the system partition (`df -h /`) before an update
+from the repositories: apk does not check the space, and packages that do not
+fit are left at the previous version. If that happens, free some space
+and install the updates again.
+
 `apk update` refreshes repository indexes; `apk upgrade` installs the available
 updates. The 5.0.1 release has fourteen core packages; the packages released on their own
 (RustDesk, the computer sensors, the TPU models) and Alpine dependency updates

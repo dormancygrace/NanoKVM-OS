@@ -60,7 +60,9 @@ case "$1" in
         mkdir -p "$run/jobs"
         for i in 0 1; do
             mkdir -p "$functions/ffs.ipp$i" "$run/ffs$i"
-            mount -t functionfs "ipp$i" "$run/ffs$i"
+            # As for usb-agent: without the option the end of nkos-ipp takes
+            # the keyboard and the disks off the bus.
+            mount -t functionfs -o no_disconnect=1 "ipp$i" "$run/ffs$i"
         done
         NKOS_PRINTER_SERIAL=$(cat /sys/kernel/config/usb_gadget/g0/strings/0x409/serialnumber)
         export NKOS_PRINTER_SERIAL

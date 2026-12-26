@@ -415,9 +415,12 @@ slot A with the file gone; if it cannot unmount them, it resets. After the SSH p
 in `TOP_CHIPMODE_GLB_BACKUP0` (`nkos-boot-ok.c`). Only then `nanokvm-watchdog`
 takes the watchdog over with busybox `watchdog` at a 60 s timeout; stopping
 it disarms the watchdog. The next reset, a `reboot` or a watchdog reset after
-a hang, boots the image again. When SSH is enabled, a failed daemon start prevents confirmation.
+a hang, boots the image again. When SSH is enabled and its daemon does not start, the
+boot is confirmed once the web server answers. If that does not happen within 180 seconds,
+the board restarts into slot A. An installation on the whole eMMC (`/nkos/carrier`) has no
+other system to return to and is confirmed at once.
 An explicit SSH disable also survives a reboot and counts as a successful
-policy decision. Failure to confirm triggers a watchdog reset to A after
+policy decision. A boot that does not reach `nkos-boot-ok` ends in a watchdog reset to A after
 60 seconds. Confirmation does not require a DHCP lease. Without an RTC, `swclock` starts the clock at the
 last shutdown time, and `nanokvm-clock` not before the installed release,
 until chrony sets it.
@@ -1370,7 +1373,7 @@ Measured on one Pro booted from slot B:
 | Wi-Fi | The AIC8801 scanned both bands. Association and access point operation remain unverified. |
 | Watchdog | WDT0 adopted from U-Boot and fed by the kernel, for at most 3900 s without user space |
 | SSH | dropbear from the initramfs, key login; OpenSSH in the root file system image, key login |
-| Root file system | Alpine 3.25 image: SSH 23 s after `reboot`; a killed watchdog daemon resets the board at the timeout and it boots the image again; a boot in which `sshd` does not start resets into slot A |
+| Root file system | Alpine 3.25 image: SSH 23 s after `reboot`; a killed watchdog daemon resets the board at the timeout and it boots the image again; a boot in which neither `sshd` nor the web server starts returns to slot A |
 
 ### Command queuing
 

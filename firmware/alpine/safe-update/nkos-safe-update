@@ -356,6 +356,7 @@ cmd_kernel() {
 	mkdir -p "$STATE" || die "cannot create $STATE"
 	missing=
 	restore_modules || missing=1
+	sync                                        # the new files, before /boot asks for the kernel that needs them
 	rm -f "$STATE/kernel-tried" "$STATE/kernel-failed"
 	# The bootloader first, whichever trigger apk runs first: can_try_kernel looks at the one on the card.
 	[ -e "$BOOTLOADER" ] && parts="bootloader kernel" || parts=kernel
@@ -381,6 +382,8 @@ check_kernel() {
 	grep -qsw kernel "$STATE/activate" || return 0
 	echo result=started >> "$STATE/kernel-tried"; sync
 	end=$(( $(up) + KERNEL_MAX )) ok=0
+	# Started from boot.sd: this kernel is already installed, and a reboot would only start it again.
+	[ -e "$BOOT/boot.once" ] || [ ! -e "$BOOT/boot.sd" ] || ok=5
 	while [ "$ok" -lt 5 ]; do                   # in a row: a server that keeps restarting answers now and then
 		if healthy; then ok=$((ok + 1)); else ok=0; fi
 		if [ "$ok" -lt 5 ] && [ "$(up)" -ge "$end" ]; then

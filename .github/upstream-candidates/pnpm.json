@@ -1,0 +1,19 @@
+{
+  "component": "pnpm",
+  "current": "12.8.1",
+  "candidate": "12.31.0",
+  "candidate_key": "12.31.0",
+  "status": "qualified",
+  "upstream": "https://registry.npmjs.org/pnpm",
+  "source_path": "platform/sources.lock",
+  "strategy": "archive-pin",
+  "evidence": {
+    "archive": "https://registry.npmjs.org/@pnpm/exe.linux-x64/-/exe.linux-x64-12.31.0.tgz",
+    "sha256": "00ba7af7b68c4d5ad38960cfd746c41b543991542e1c3462a0fc83e0aefd926a",
+    "review": "The archive matches the SHA-512 integrity of the npm registry. Clean web builds with the frozen lockfile on Node 26.15.1 produced 450 byte-identical files with pnpm 12.8.1 and 12.31.0. Type checking of the demo, formatting, lint and all 110 web tests passed with 12.31.0.",
+    "release_notes": "https://github.com/pnpm/pnpm/releases/tag/v12.31.0"
+  },
+  "pin_files_updated": [
+    "platform/sources.lock"
+  ]
+}

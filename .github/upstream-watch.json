@@ -480,12 +480,14 @@
       "path": "platform/sources.lock",
       "pattern": "live\\.([0-9.]+)\\.tar\\.gz",
       "kind": "index",
-      "url": "https://download.videolan.org/pub/contrib/live555/",
+      "url": "https://download.live555.com/",
       "upstream_pattern": "live\\.([0-9]{4}\\.[0-9]{2}\\.[0-9]{2})\\.tar\\.gz",
       "lock_entry": "live555",
       "pull_request": {
         "id": "live555",
-        "mode": "archive-pin"
+        "mode": "review",
+        "one_open": true,
+        "note": "live555.com keeps only the latest archive, and VideoLAN's contrib mirror, which the pin uses, can be months behind: choose an archive that stays available. Read https://download.live555.com/changelog.txt, and check server-cpp/patches/live555 and the overrides in server-cpp/src/video/rtsp.cpp."
       }
     },
     {
@@ -648,7 +650,7 @@
       "path": "platform/sources.lock",
       "pattern": "exe\\.linux-x64-([0-9.]+)\\.tgz",
       "kind": "npm",
-      "package": "@pnpm/exe.linux-x64",
+      "package": "pnpm",
       "pull_request": {
         "id": "pnpm",
         "mode": "archive-pin"

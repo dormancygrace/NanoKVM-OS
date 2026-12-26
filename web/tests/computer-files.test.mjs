@@ -195,6 +195,9 @@ test('files are the same only with the same content', async () => {
   const file = (content, name = 'a.txt') => new File([content], name, { lastModified: 5 });
   assert.equal(await sameFiles([file('AAAA')], [file('AAAA')]), true);
   assert.equal(await sameFiles([file('AAAA')], [file('BBBB')]), false);
+  // A length that is not a whole number of words, and a difference in its rest.
+  assert.equal(await sameFiles([file('AAAAB')], [file('AAAAB')]), true);
+  assert.equal(await sameFiles([file('AAAAB')], [file('AAAAC')]), false);
   assert.equal(await sameFiles([file('AAAA')], [file('AAAA', 'b.txt')]), false);
   assert.equal(await sameFiles([file('AAAA')], [file('AAAA'), file('AAAA')]), false);
   const gone = Object.assign(file('AAAA'), {

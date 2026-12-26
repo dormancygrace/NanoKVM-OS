@@ -56,10 +56,11 @@ function readPaste(data: DataTransfer): Pasted {
 // Waits for the paste event of the key that is being pressed. Safari fires
 // it only where text can be edited, so an invisible place for it has the
 // focus meanwhile. Not a text area: that is a control with keys of its own
-// (lib/local-focus.ts).
+// (lib/local-focus.ts). A button that had the focus from a click does not get
+// it back: after a key press that would count as reached with the keyboard,
+// and the button would take the keys meant for the host.
 function pasteEvent(): Promise<Pasted | undefined> {
   return new Promise((resolve) => {
-    const before = document.activeElement;
     const place = document.createElement('div');
     place.contentEditable = 'true';
     place.setAttribute('aria-hidden', 'true');
@@ -70,8 +71,6 @@ function pasteEvent(): Promise<Pasted | undefined> {
       clearTimeout(timer);
       window.removeEventListener('paste', onPaste, true);
       place.remove();
-      if (before instanceof HTMLElement && before !== document.body)
-        before.focus({ preventScroll: true });
       resolve(pasted);
     };
     const onPaste = (event: ClipboardEvent) => {

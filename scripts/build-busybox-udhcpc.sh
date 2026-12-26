@@ -35,6 +35,13 @@ trap 'rm -rf "$WORK"' EXIT HUP INT TERM
 tar -xjf "$SOURCE" -C "$WORK"
 SRC="$WORK/busybox-$VERSION"
 patch -s --fuzz=0 -p1 -d "$SRC" < "$ROOT/soc/sg2002/llvm/busybox.patch"
+# Keep the DHCP log lines Alpine's client wrote: FEATURE_SYSLOG is a hidden,
+# auto-selected symbol, so allnoconfig leaves it off and udhcpc's -S then only
+# calls openlog(). Select it from udhcpc (FEATURE_SYSLOG_INFO, enabled below,
+# is what carries the info-level "obtained lease" lines).
+CS="$SRC/networking/udhcp/Config.src"
+awk '{print} /^\tbool "udhcpc \(24 kb\)"$/{print "\tselect FEATURE_SYSLOG"}' "$CS" > "$CS.new"
+mv "$CS.new" "$CS"
 BUILD="$WORK/build"
 mkdir "$BUILD"
 busybox_make -C "$SRC" O="$BUILD" allnoconfig
@@ -43,6 +50,7 @@ sed -i \
     -e 's|^CONFIG_UDHCPC_DEFAULT_SCRIPT=""$|CONFIG_UDHCPC_DEFAULT_SCRIPT="/usr/share/udhcpc/default.script"|' \
     -e 's/^# CONFIG_FEATURE_UDHCPC_SANITIZEOPT is not set$/CONFIG_FEATURE_UDHCPC_SANITIZEOPT=y/' \
     -e 's/^# CONFIG_FEATURE_UDHCP_RFC3397 is not set$/CONFIG_FEATURE_UDHCP_RFC3397=y/' \
+    -e 's/^# CONFIG_FEATURE_SYSLOG_INFO is not set$/CONFIG_FEATURE_SYSLOG_INFO=y/' \
     -e "s/^CONFIG_EXTRA_CFLAGS=\"\"$/CONFIG_EXTRA_CFLAGS=\"$CPU_FLAGS\"/" \
     -e 's/^CONFIG_SH_IS_ASH=y$/# CONFIG_SH_IS_ASH is not set/' \
     -e 's/^# CONFIG_SH_IS_NONE is not set$/CONFIG_SH_IS_NONE=y/' \
@@ -51,6 +59,9 @@ busybox_make -C "$SRC" O="$BUILD" oldconfig </dev/null >/dev/null
 grep -qx 'CONFIG_UDHCPC=y' "$BUILD/.config"
 # The running services rely on the Alpine lease hook without passing -s.
 grep -qxF 'CONFIG_UDHCPC_DEFAULT_SCRIPT="/usr/share/udhcpc/default.script"' "$BUILD/.config"
+# udhcpc must log to syslog, like Alpine's client did (info level included).
+grep -qx 'CONFIG_FEATURE_SYSLOG=y' "$BUILD/.config"
+grep -qx 'CONFIG_FEATURE_SYSLOG_INFO=y' "$BUILD/.config"
 grep -qxF "CONFIG_EXTRA_CFLAGS=\"$CPU_FLAGS\"" "$BUILD/.config"
 # HOSTCFLAGS on the command line replaces BusyBox's own: keep them and silence
 # the unchecked write() in its host-only usage generator, applets/usage.c.

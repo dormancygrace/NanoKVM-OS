@@ -102,6 +102,19 @@ export function withRecordingAudio(stream: MediaStream, audio: MediaStream | nul
   return stream;
 }
 
+const REPAINT_INTERVAL = 500;
+
+// A canvas stream has a frame only when the canvas is painted, and MJPEG tiles
+// paint only what changed: a picture that stands still would end the recording
+// at its last change. Copying a pixel onto itself paints without a change.
+function repaint(canvas: HTMLCanvasElement) {
+  try {
+    canvas.getContext('2d')?.drawImage(canvas, 0, 0, 1, 1, 0, 0, 1, 1);
+  } catch {
+    // Drawn by a worker, which paints every frame it gets.
+  }
+}
+
 // The returned stream belongs to the recorder. Never stop the live WebRTC tracks.
 export function captureRecordingSource(element: HTMLElement, fps: number) {
   if (element instanceof HTMLVideoElement) {
@@ -115,7 +128,14 @@ export function captureRecordingSource(element: HTMLElement, fps: number) {
   if (element instanceof HTMLCanvasElement) {
     if (!element.width || !element.height) throw new Error('recording-no-video');
     const stream = element.captureStream(fps);
-    return { stream, dispose: () => stream.getTracks().forEach((track) => track.stop()) };
+    const timer = window.setInterval(() => repaint(element), REPAINT_INTERVAL);
+    return {
+      stream,
+      dispose: () => {
+        window.clearInterval(timer);
+        stream.getTracks().forEach((track) => track.stop());
+      }
+    };
   }
   if (element instanceof HTMLImageElement && element.complete && element.naturalWidth) {
     const canvas = document.createElement('canvas');

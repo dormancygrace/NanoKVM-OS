@@ -61,6 +61,10 @@ Installers:
 
 
 def stage(site, output):
+    # The assembler already restored and checked the previously published EXEs.
+    catalog = site / 'package-store/catalog.json'
+    data = json.loads(catalog.read_text())
+    published = data.setdefault('winget', {})
     # The two feeds contain copies of the same APK. Use only the primary one.
     for apk in sorted((site / 'addons/riscv64').glob('nanokvm-host-sensors-*.apk')):
         with tempfile.TemporaryDirectory() as tmp:
@@ -76,10 +80,21 @@ def stage(site, output):
             exe = share / 'nanokvm/host-sensors/nanokvm-sensors.exe'
             if exe.is_symlink() or not exe.is_file() or not exe.resolve().is_relative_to(share.resolve()):
                 raise ValueError(f'Invalid setup in {apk.name}')
-            dest = site / 'agent/windows' / version
-            dest.mkdir(parents=True)
-            shutil.copyfile(exe, dest / SETUP)
-            manifests(output, version, dest / SETUP)
+            name = f'agent/windows/{version}/{SETUP}'
+            digest = hashlib.sha256(exe.read_bytes()).hexdigest()
+            if name in published:
+                if published[name] != digest:
+                    raise ValueError(f'Cannot replace a published installer: {name}')
+                continue
+            (site / name).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(exe, site / name)
+            published[name] = digest
+
+    # Keep unsubmitted versions available for retries after APK rotation.
+    for name in published:
+        setup = site / name
+        manifests(output, setup.parent.name, setup)
+    catalog.write_text(json.dumps(data, sort_keys=True) + '\n')
 
 
 if __name__ == '__main__':

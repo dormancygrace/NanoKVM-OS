@@ -304,8 +304,10 @@ If the secret is missing, the job warns and leaves `winget-manifests` available.
 After setting the secret or resolving a transient failure, rerun **APK repository**
 from main. It skips versions already in or superseded in the catalog. It also
 skips matching PR titles, including closed ones. Resolve a rejection in the
-existing PR or release a corrected revision. Each installer URL lasts as long
-as its APK is retained on Pages. Check the catalog before retiring a version.
+existing PR or release a corrected revision. Pages keeps every published
+Windows installer at its original URL independently of APK retention. Each
+deployment checks the saved SHA-256 and stops if an installer is missing or
+changed. Rebuilding an installer requires a new version or revision.
 
 To check the production artifact, extract `winget-manifests` and select
 `manifests/n/NanoKVM/Agent/<version>`. Run `winget validate --manifest <directory>`.

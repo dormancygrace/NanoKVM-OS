@@ -25,6 +25,21 @@ export const Credits = () => {
       url: 'https://github.com/Lady-Galadriel'
     },
     {
+      name: 'KWottrich',
+      contribution: 'GitHub Sponsors',
+      url: 'https://github.com/KWottrich'
+    },
+    {
+      name: 'WiesiDeluxe',
+      contribution: 'GitHub Sponsors · NanoKVM Pro Desk',
+      url: 'https://github.com/WiesiDeluxe'
+    },
+    {
+      name: 'DaLiV',
+      contribution: 'NanoKVM Lite · #1647 · #1686 · #1688',
+      url: 'https://github.com/dormancygrace/NanoKVM-OS/issues?q=is%3Aissue+author%3ADaLiV'
+    },
+    {
       name: 'Msprg',
       contribution: tr('msprg'),
       url: 'https://github.com/Msprg'

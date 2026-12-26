@@ -28,7 +28,7 @@ Switch between four virtual computers and explore the settings right in your bro
 >
 > **Both standard migration packages erase all files in `/data`.** Back up your files first. On Lite, Cube and PCIe, the [SSH wizard](docs/STOCK-INSTALL.md#manual-migration) can keep an existing data partition.
 >
-> Special thanks to [@WiesiDeluxe](https://github.com/WiesiDeluxe) and [@vlw](https://github.com/vlw) for making this possible. 💚
+> Special thanks to [@WiesiDeluxe](https://github.com/WiesiDeluxe), [@KWottrich](https://github.com/KWottrich) and [@vlw](https://github.com/vlw) for making this possible. 💚
 >
 > 🚧 [Development progress](PRO_STATUS.md) · [Join the discussion](https://github.com/dormancygrace/NanoKVM-OS/discussions/1336) · [Support development](https://github.com/sponsors/dormancygrace)
 
@@ -159,6 +159,7 @@ The total counts one-time GitHub Sponsors contributions since this fundraiser op
 - **[johnwicked2023](https://github.com/johnwicked2023)** donated an XH-HK4401 and a CH9329.
 - **[Lady Galadriel](https://github.com/Lady-Galadriel)** generously supported NanoKVM OS development.
 - **[WiesiDeluxe](https://github.com/WiesiDeluxe)** generously contributed to the NanoKVM Pro Desk fundraiser, helping bring NanoKVM OS to new hardware.
+- **[KWottrich](https://github.com/KWottrich)** generously supported NanoKVM OS development.
 
 **[vlw](https://github.com/vlw) deserves a special thank you.** He took apart his own NanoKVM Pro Desk and worked out where he could solder the UART wires. Finding suitable points was hard enough. The pads were so tiny that soldering to them was a nightmare. He wired the console to a single-board computer and gave me VPN access to both devices, so I could watch the very first lines of boot output from miles away.
 

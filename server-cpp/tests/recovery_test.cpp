@@ -127,6 +127,18 @@ void test_layout_and_copies()
 	CHECK(image.layout(true).empty() && !stdfs::is_symlink(image.root + "/etc/nkos") && stdfs::read_symlink(image.root + "/etc/kvm") == "nkos");
 	CHECK(get("image/etc/nkos/cron/crontabs/root") == "image\n");
 
+	// The program of acme.sh moves to another file system as well, with its modes.
+	const std::string other = "/dev/shm/recovery_test." + std::to_string(::getpid());
+	stdfs::create_directories(other);
+	put("image/etc/nkos/acme/bin/dnsapi/dns.sh", "hook");
+	stdfs::permissions(image.root + "/etc/nkos/acme/bin/dnsapi/dns.sh", stdfs::perms::owner_all);
+	stdfs::create_directories(image.root + "/var/lib/nanokvm");
+	stdfs::create_directory_symlink(other, image.root + "/var/lib/nanokvm/acme");
+	CHECK(image.layout(true).empty() && get("image/var/lib/nanokvm/acme/bin/dnsapi/dns.sh") == "hook");
+	CHECK(stdfs::status(other + "/bin/dnsapi/dns.sh").permissions() == stdfs::perms::owner_all);
+	CHECK(!stdfs::exists(image.root + "/etc/nkos/acme/bin") && !stdfs::exists(other + "/bin.staging"));
+	stdfs::remove_all(other);
+
 	// A new system image that kept the directory takes everything from it.
 	stdfs::remove_all(root + "/var/lib/nanokvm-recovery");
 	put("etc/hostname", "image\n");

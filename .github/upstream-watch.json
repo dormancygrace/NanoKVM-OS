@@ -478,7 +478,7 @@
     {
       "name": "live555",
       "path": "platform/sources.lock",
-      "pattern": "live\\.([0-9.]+)\\.tar\\.gz",
+      "pattern": "server: live555 ([0-9]{4}\\.[0-9]{2}\\.[0-9]{2})",
       "kind": "index",
       "url": "https://download.live555.com/",
       "upstream_pattern": "live\\.([0-9]{4}\\.[0-9]{2}\\.[0-9]{2})\\.tar\\.gz",

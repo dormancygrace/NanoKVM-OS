@@ -1,0 +1,20 @@
+{
+  "component": "live555",
+  "current": "2026.06.24",
+  "candidate": "2026.12.26",
+  "candidate_key": "2026.12.26",
+  "status": "qualified",
+  "upstream": "https://download.live555.com/",
+  "source_path": "platform/sources.lock",
+  "strategy": "review",
+  "evidence": {
+    "commit": "6714d6804d1b9eddd8086823c4c7d031d05d4a3c",
+    "archive": "https://download.live555.com/live.2026.12.26.tar.gz",
+    "sha256": "94d3f3857299c938d91c6fe3eb423c0b00bc79831f6e4b09f5d50ec24c86f748",
+    "review": "The mirror's tree of 2026.12.25 with patch 0006 has the code of the official 2026.12.26 archive; only version numbers and one build configuration that is not used differ. The RTSP server follows the new stream interfaces.",
+    "release_notes": "https://download.live555.com/changelog.txt"
+  },
+  "pin_files_updated": [
+    "platform/sources.lock"
+  ]
+}

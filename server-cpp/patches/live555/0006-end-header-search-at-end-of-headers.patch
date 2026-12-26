@@ -1,0 +1,22 @@
+RTSP: a header search ends at the end of the headers (live555 2026.12.26).
+
+--- a/liveMedia/RTSPCommon.cpp
++++ b/liveMedia/RTSPCommon.cpp
+@@ -295,7 +295,7 @@
+ 			 Boolean& startTimeIsNow) {
+   // First, find "Range:"
+   while (1) {
+-    if (*buf == '\0') return False; // not found
++    if (*buf == '\0' || *buf == '\r') return False; // not found
+     if (_strncasecmp(buf, "Range: ", 7) == 0) break;
+     ++buf;
+   }
+@@ -311,7 +311,7 @@
+ 
+   // First, find "Scale:"
+   while (1) {
+-    if (*buf == '\0') return False; // not found
++    if (*buf == '\0' || *buf == '\r') return False; // not found
+     if (_strncasecmp(buf, "Scale:", 6) == 0) break;
+     ++buf;
+   }

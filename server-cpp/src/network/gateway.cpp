@@ -291,7 +291,7 @@ std::function<bool(const std::string &, const std::string &)> probe_host = [](co
 // router that is down, rather than a stale lease, answers nothing; releasing the lease then would leave the interface
 // without an address.
 std::function<bool(const std::string &)> probe_dhcp_server = [](const std::string &iface) {
-	return run({"udhcpc", "-i", iface, "-n", "-q", "-f", "-s", "/bin/true", "-t", "3", "-T", "2", "-A", "0"}).ok();
+	return run({"/usr/libexec/nanokvm/udhcpc", "-i", iface, "-n", "-q", "-f", "-s", "/bin/true", "-t", "3", "-T", "2", "-A", "0"}).ok();
 };
 
 // Release, then discover again: udhcpc only looks for another server when its lease runs out.

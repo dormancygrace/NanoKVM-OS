@@ -487,7 +487,7 @@
         "id": "live555",
         "mode": "review",
         "one_open": true,
-        "note": "live555.com keeps only the latest archive, and VideoLAN's contrib mirror, which the pin uses, can be months behind: choose an archive that stays available. Read https://download.live555.com/changelog.txt, and check server-cpp/patches/live555 and the overrides in server-cpp/src/video/rtsp.cpp."
+        "note": "live555.com keeps only the latest archive, and mirrors can be behind: choose a source that stays available and compare it with the official archive. Read https://download.live555.com/changelog.txt, and check server-cpp/patches/live555 and the overrides in server-cpp/src/video/rtsp.cpp."
       }
     },
     {

@@ -32,11 +32,16 @@ bb_make -C "$src" O="$bld" allnoconfig
 # and the standby RAM root both provide musl, and standby stages it cleanly.
 sed -i \
     -e 's/^# CONFIG_UDHCPC is not set$/CONFIG_UDHCPC=y/' \
+    -e 's|^CONFIG_UDHCPC_DEFAULT_SCRIPT=""$|CONFIG_UDHCPC_DEFAULT_SCRIPT="/usr/share/udhcpc/default.script"|' \
+    -e 's/^# CONFIG_FEATURE_UDHCPC_SANITIZEOPT is not set$/CONFIG_FEATURE_UDHCPC_SANITIZEOPT=y/' \
+    -e 's/^# CONFIG_FEATURE_UDHCP_RFC3397 is not set$/CONFIG_FEATURE_UDHCP_RFC3397=y/' \
     -e 's/^CONFIG_SH_IS_ASH=y$/# CONFIG_SH_IS_ASH is not set/' \
     -e 's/^# CONFIG_SH_IS_NONE is not set$/CONFIG_SH_IS_NONE=y/' \
     "$bld/.config"
 bb_make -C "$src" O="$bld" oldconfig </dev/null >/dev/null
 grep -qx 'CONFIG_UDHCPC=y' "$bld/.config"
+# The running services rely on the Alpine lease hook without passing -s.
+grep -qxF 'CONFIG_UDHCPC_DEFAULT_SCRIPT="/usr/share/udhcpc/default.script"' "$bld/.config"
 bb_make -C "$src" O="$bld" -j "$(nproc)" \
     HOSTCFLAGS="-Wall -Wstrict-prototypes -O2 -fomit-frame-pointer -Wno-unused-result" \
     busybox

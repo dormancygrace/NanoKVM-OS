@@ -1,7 +1,7 @@
 #!/bin/sh
 # Build a BusyBox udhcpc for the running system, from the pinned source with the
 # udhcpc fix (CVE-2026-88833), without replacing Alpine's BusyBox or installing
-# any other applet. Installed as /usr/sbin/nanokvm-udhcpc; the DHCP clients
+# any other applet. Installed as /usr/libexec/nanokvm/udhcpc; the DHCP clients
 # (init.d/ethernet, init.d/wifi) run it through NANOKVM_UDHCPC.
 set -eu
 
@@ -40,12 +40,17 @@ mkdir "$BUILD"
 busybox_make -C "$SRC" O="$BUILD" allnoconfig
 sed -i \
     -e 's/^# CONFIG_UDHCPC is not set$/CONFIG_UDHCPC=y/' \
+    -e 's|^CONFIG_UDHCPC_DEFAULT_SCRIPT=""$|CONFIG_UDHCPC_DEFAULT_SCRIPT="/usr/share/udhcpc/default.script"|' \
+    -e 's/^# CONFIG_FEATURE_UDHCPC_SANITIZEOPT is not set$/CONFIG_FEATURE_UDHCPC_SANITIZEOPT=y/' \
+    -e 's/^# CONFIG_FEATURE_UDHCP_RFC3397 is not set$/CONFIG_FEATURE_UDHCP_RFC3397=y/' \
     -e "s/^CONFIG_EXTRA_CFLAGS=\"\"$/CONFIG_EXTRA_CFLAGS=\"$CPU_FLAGS\"/" \
     -e 's/^CONFIG_SH_IS_ASH=y$/# CONFIG_SH_IS_ASH is not set/' \
     -e 's/^# CONFIG_SH_IS_NONE is not set$/CONFIG_SH_IS_NONE=y/' \
     "$BUILD/.config"
 busybox_make -C "$SRC" O="$BUILD" oldconfig </dev/null >/dev/null
 grep -qx 'CONFIG_UDHCPC=y' "$BUILD/.config"
+# The running services rely on the Alpine lease hook without passing -s.
+grep -qxF 'CONFIG_UDHCPC_DEFAULT_SCRIPT="/usr/share/udhcpc/default.script"' "$BUILD/.config"
 grep -qxF "CONFIG_EXTRA_CFLAGS=\"$CPU_FLAGS\"" "$BUILD/.config"
 # HOSTCFLAGS on the command line replaces BusyBox's own: keep them and silence
 # the unchecked write() in its host-only usage generator, applets/usage.c.

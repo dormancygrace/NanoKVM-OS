@@ -44,7 +44,8 @@ struct Events {
 	// The switch reports a channel that nobody asked for here: its own buttons were used (or it switched by itself).
 	// Also its first report after it was reached, with initial true. On the switch's thread.
 	std::function<void(int channel, bool initial)> changed_by_switch;
-	// Every report of a channel when no command waits for one, on the switch's thread: keep it short.
+	// Every report of a channel when no command waits for one, on the switch's thread: keep it short. 0: it is on a
+	// port that the setting does not have.
 	std::function<void(int channel)> report;
 	// The status changed.
 	std::function<void()> status;

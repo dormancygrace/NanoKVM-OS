@@ -46,6 +46,7 @@ std::string manual_at;     // when, UTC
 // own report of the channel, or a person saying which computer is on the screen.
 int target = 0;            // the channel the input is open towards; 0: none yet
 bool unknown = false;      // which computer is connected is not known: the input stays stopped
+bool elsewhere = false;    // the switch's last report named a port that the setting does not have
 int pending = 0;           // the channel asked for and not established; 0: none
 // Names the hold that is in force: another one with every switch that leaves the computer unknown, so that a
 // confirmation meant for an earlier one is told from one for this.
@@ -284,16 +285,26 @@ void reconcile()
 	Config c;
 	std::shared_ptr<Switch> d;
 	int was, asked;
-	bool held;
+	bool held, away;
 	{
 		std::lock_guard lock(state_mutex);
 		c = in_force;
 		d = device;
+		away = elsewhere;
 		was = target;
 		asked = pending;
 		held = unknown;
 	}
 	int channel = reported_channel(d);
+	if (!channel && away && !held) {
+		log::warn("KVM switch: it is on a port that the setting does not have; the input is stopped");
+		stop_input("the computer was switched");
+		InputOwner owner;
+		hold_input(0);
+		hid::forget_target();
+		set_phase("");
+		return;
+	}
 	// Whatever held switch_mutex before has dealt with it.
 	if (!channel || (!held && channel == was)) return;
 	if (!held && was == 0) {
@@ -330,11 +341,13 @@ void reconciler_run()
 	}
 }
 
-// Every report of the switch, on the device's thread: nothing to do while it says what is already so.
+// Every report of the switch, on the device's thread: nothing to do while it says what is already so. 0: a port that
+// the setting does not have.
 void on_report(int channel)
 {
 	std::lock_guard lock(state_mutex);
-	if ((!unknown && channel == target) || reconciler_stop) return;
+	elsewhere = channel == 0;
+	if ((channel ? !unknown && channel == target : unknown) || reconciler_stop) return;
 	if (!reconciler.joinable()) reconciler = std::thread(reconciler_run);
 	reconcile_queued = true;
 	reconcile_cv.notify_one();
@@ -587,6 +600,7 @@ std::string apply(const Config &next)
 		target = 0;
 		last_channel = 0;
 		manual_channel = 0;
+		elsewhere = false;
 		unknown = unknown && next.enabled;
 		if (unknown) transition = ++last_issued;
 		if (!unknown || pending > next.device.channels) pending = 0;

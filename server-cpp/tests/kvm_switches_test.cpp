@@ -223,11 +223,11 @@ void tesmart_switch()
 	CHECK(e.find("did not report channel 1; it says it is on channel 5") != std::string::npos, e);
 	CHECK(eventually([] { return says("\"target\":5,\"inputHeld\":false") && !hid::input_blocked(); }), status_json());
 	unit.deaf = false;
-	// A port of the unit that the setting does not have is no channel here.
+	// A port of the unit that the setting does not have is no channel here, and gets no input.
 	unit.channel = 12;
-	CHECK(eventually([] { return says("\"link\":\"silent\"") && says("is on channel 12"); }), status_json());
+	CHECK(eventually([] { return says("\"link\":\"silent\"") && says("is on channel 12") && says("\"inputHeld\":true") && hid::input_blocked(); }), status_json());
 	unit.channel = 1;
-	CHECK(eventually([] { return says("\"link\":\"online\"") && says("\"target\":1"); }), status_json());
+	CHECK(eventually([] { return says("\"link\":\"online\"") && says("\"target\":1") && says("\"inputHeld\":false") && !hid::input_blocked(); }), status_json());
 	// A person has nothing to say to a switch that says it itself.
 	CHECK(confirm(2, 0).find("nothing to confirm") != std::string::npos);
 	// It stops answering, and is there again.

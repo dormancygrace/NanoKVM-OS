@@ -186,7 +186,7 @@ void Device::heard(int channel)
 		}
 		changed = before.link != status_.link || before.channel != status_.channel || before.confirmed != status_.confirmed;
 	}
-	if (channel <= channels_ && events_.report) events_.report(channel);
+	if (events_.report) events_.report(channel <= channels_ ? channel : 0);
 	if (changed && events_.status) events_.status();
 }
 

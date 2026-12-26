@@ -2,11 +2,14 @@
 #include "check.hpp"
 #include "common/fs.hpp"
 #include "config/config.hpp"
+#include "config/yaml.hpp"
 #include "recovery/recovery.hpp"
+#include "recovery/yaml_edit.hpp"
 
 #include <cerrno>
 #include <filesystem>
 #include <fstream>
+#include <pthread.h>
 #include <sys/syscall.h>
 #include <unistd.h>
 
@@ -318,6 +321,54 @@ void test_disk_errors()
 	CHECK(e.sync().empty() && get("boot/eth.nodhcp") == "-" && get("etc/nkos/system/boot/eth.nodhcp") == "-");
 }
 
+// How the server reads a server.yaml it did not write: an error, whatever is wrong with it.
+void test_server_yaml()
+{
+	const std::string ports = "port:\n    http: 80\n    https: 443\n";
+	auto repeat = [](std::string_view s, int n) {
+		std::string out;
+		for (int i = 0; i < n; i++) out += s;
+		return out;
+	};
+	auto refused = [&](const std::string &text) {
+		std::string parse_error, reset_error;
+		const bool parsed = nkos::yaml::parse(text, parse_error).has_value();
+		return !parsed && !parse_error.empty() && !yamledit::valid_ports(text) &&
+		       !yamledit::reset_web_settings(text, reset_error) && !reset_error.empty() &&
+		       !yamledit::redact(text, [](std::string_view) { return false; });
+	};
+	CHECK(yamledit::valid_ports(ports));
+	CHECK(yamledit::valid_ports("%YAML 1.2\n---\n" + ports + "turn: {turnAddr: \"\"}\n"));
+	CHECK(yamledit::valid_ports("web: &web 80\nport: {http: *web, https: 443}\nsecurity: &s {a: [1, 2]}\nother: {<<: *s}\n"));
+	CHECK(yamledit::valid_ports(ports + "a: " + repeat("[", 60) + repeat("]", 60) + "\n"));
+	CHECK(refused("port: {http: " + repeat("!a ", 40) + "80, https: 443}\n"), "many tags");
+	CHECK(refused("port: {http: " + repeat("&a ", 40) + "80, https: 443}\n"), "many anchors");
+	CHECK(refused(ports + "a: b\rc: [\n"), "a lone carriage return");
+	CHECK(refused(ports + "a: {b: c\n"), "an open mapping");
+
+	// On a thread with the stack that musl gives one.
+	auto deep = [&] {
+		CHECK(refused(ports + "a: " + repeat("[", 5000) + repeat("]", 5000) + "\n"), "sequences");
+		CHECK(refused(ports + "a: " + repeat("{b: ", 5000) + "1" + repeat("}", 5000) + "\n"), "mappings");
+		std::string block, chain = "a0: &a0 {x: 1}\n";
+		for (int i = 0; i < 2000; i++) {
+			block += repeat(" ", i) + "a:\n";
+			chain += "a" + std::to_string(i + 1) + ": &a" + std::to_string(i + 1) + " {x: *a" + std::to_string(i) + "}\n";
+		}
+		CHECK(refused(ports + block + repeat(" ", 2000) + "b: 1\n"), "a block");
+		CHECK(refused(ports + chain), "aliases");
+		std::string error;
+		CHECK(!nkos::yaml::parse(ports + repeat("a.", 100000) + "b: 1\n", error) && !error.empty(), "a dotted key");
+	};
+	pthread_attr_t attributes;
+	pthread_attr_init(&attributes);
+	pthread_attr_setstacksize(&attributes, 128 << 10);
+	pthread_t thread;
+	CHECK(pthread_create(&thread, &attributes, [](void *f) -> void * { return (*static_cast<decltype(deep) *>(f))(), nullptr; }, &deep) == 0);
+	pthread_join(thread, nullptr);
+	pthread_attr_destroy(&attributes);
+}
+
 } // namespace
 
 int main(int, char **argv)
@@ -327,5 +378,6 @@ int main(int, char **argv)
 	test_backup_and_restore();
 	test_reset();
 	test_disk_errors();
+	test_server_yaml();
 	return finish("recovery_test");
 }

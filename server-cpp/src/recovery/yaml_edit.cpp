@@ -56,9 +56,11 @@ template <class Use>
 bool with_document(std::string_view text, std::string &error, bool *anchors, Use &&use)
 {
 	try {
+		const std::string document = yaml::readable(text);
 		ryml::EventHandlerTree handler(yaml::parser_callbacks());
 		ryml::Parser parser(&handler);
-		ryml::Tree tree = ryml::parse_in_arena(&parser, ryml::csubstr(text.data(), text.size()));
+		ryml::Tree tree = ryml::parse_in_arena(&parser, ryml::csubstr(document.data(), document.size()));
+		yaml::check_nesting(tree);
 		if (anchors) *anchors = has_anchors(tree, tree.root_id());
 		tree.resolve();
 		Id root = tree.root_id();

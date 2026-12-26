@@ -11,6 +11,9 @@ namespace nkos::yaml {
 
 namespace {
 
+// Some of rapidyaml's checks have no parser at hand and use the global callbacks, whose default is abort().
+[[maybe_unused]] const bool callbacks_set = (ryml::set_callbacks(parser_callbacks()), true);
+
 std::string lower(std::string_view s)
 {
 	std::string out(s);
@@ -25,19 +28,22 @@ bool is_null(const Value &v)
 	       (v.text.empty() || v.text == "~" || v.text == "null" || v.text == "Null" || v.text == "NULL");
 }
 
-std::shared_ptr<Value> build(ryml::ConstNodeRef node)
+std::shared_ptr<Value> build(ryml::ConstNodeRef node, std::size_t depth = 1)
 {
+	if (depth > max_depth) throw ParseError("nested too deep");
 	auto v = std::make_shared<Value>();
 	if (node.is_map()) {
 		v->kind = Value::Kind::map;
 		for (ryml::ConstNodeRef child : node.children()) {
-			auto value = build(child);
+			std::string key = lower(std::string_view(child.key().str, child.key().len));
+			// expand_dotted() makes a level of every dot.
+			auto value = build(child, depth + 1 + static_cast<std::size_t>(std::ranges::count(key, '.')));
 			if (value->kind == Value::Kind::scalar && is_null(*value)) continue;
-			v->map[lower(std::string_view(child.key().str, child.key().len))] = value;
+			v->map[std::move(key)] = value;
 		}
 	} else if (node.is_seq()) {
 		v->kind = Value::Kind::seq;
-		for (ryml::ConstNodeRef child : node.children()) v->seq.push_back(build(child));
+		for (ryml::ConstNodeRef child : node.children()) v->seq.push_back(build(child, depth + 1));
 	} else if (node.has_val()) {
 		auto s = node.val();
 		v->text.assign(s.str, s.len);
@@ -147,9 +153,11 @@ std::optional<Value> parse(std::string_view text, std::string &error)
 {
 	std::optional<Value> result;
 	try {
+		const std::string document = readable(text);
 		ryml::EventHandlerTree handler(parser_callbacks());
 		ryml::Parser parser(&handler);
-		ryml::Tree tree = ryml::parse_in_arena(&parser, ryml::csubstr(text.data(), text.size()));
+		ryml::Tree tree = ryml::parse_in_arena(&parser, ryml::csubstr(document.data(), document.size()));
+		check_nesting(tree);
 		tree.resolve();  // aliases and << merges
 		ryml::ConstNodeRef root = tree.crootref();
 		if (root.is_stream() && root.num_children() > 0) root = root.first_child();

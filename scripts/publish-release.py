@@ -50,6 +50,26 @@ def validate(directory, version):
     return files
 
 
+def upload_asset(tag, path):
+    """GitHub display labels leave the names used by updaters and checksums intact."""
+    if not is_current(tag) or int(tag[1:].split('.')[0]) < 6:
+        return str(path)
+    slot, migration, card = pro_names(tag)
+    classic = 'Lite, Cube, PCIe'
+    labels = {
+        slot: 'Pro · Slot B · Keep factory OS',
+        migration: 'Pro · Replace factory OS · Erases /data',
+        card: 'Pro · SD image' + (' · Untested on hardware' if tag == 'v6.0.0' else ''),
+        f'nanokvm_{tag[1:].split("-")[0]}.tar.gz': f'{classic} · Replace factory OS · Erases /data',
+        f'NanoKVM-OS-{tag}-offline.tar': f'{classic} · Offline update',
+        f'NanoKVM-OS-{tag}-ax630c-offline.tar': 'Pro · Offline update',
+    }
+    if image_versions(path.name):
+        labels[path.name] = f'{classic} · SD image'
+    label = labels.get(path.name)
+    return f'{path}#{label} ({path.name})' if label else str(path)
+
+
 def stage(tag, current, directory, sha, title, flags):
     if current and not current['draft']:
         raise ValueError(f'Refusing to stage published release: {tag}')
@@ -58,7 +78,7 @@ def stage(tag, current, directory, sha, title, flags):
     if current is None:
         # Create without assets first; a failed upload remains a private draft.
         gh('release', 'create', tag, '--target', sha, '--draft', '--title', title, *flags)
-    gh('release', 'upload', tag, '--clobber', *[str(files[n]) for n in sorted(files)])
+    gh('release', 'upload', tag, '--clobber', *[upload_asset(tag, files[n]) for n in sorted(files)])
     # Only drafts are mutable. Clear stale files from an interrupted/rebuilt
     # draft, including assets left by the old all-in-one publication layout.
     if current:

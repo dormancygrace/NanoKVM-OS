@@ -78,6 +78,9 @@ def pro_installer_name(tag):
     match = OS_TAG.fullmatch(tag)
     if not is_current(tag):
         raise ValueError(f'Pro installer requires a release after 4.x: {tag}')
+    # Keep historical names for offline baselines and release verification.
+    if int(match[1]) >= 6:
+        return f'NanoKVM-Pro-{tag}-slot-B.tar'
     number = f'.{match[5]}' if match[5] else ''
     return f'{tag[1:].split("-", 1)[0]}-pro-beta{number}.tar'
 

@@ -265,6 +265,28 @@ void ipmi_tests()
 	CHECK(rakp1("[2001:db8:1:3::1]:40000") == status_ok, "another /64 was blocked");
 	now += 60LL * 1000000000 + 1;
 	CHECK(rakp1("[2001:db8:1:2::ffff]:40000") == status_ok, "the lockout did not expire");
+
+	// Logins that others leave halfway do not end one in progress, and established sessions have places of their own.
+	const Bytes request = Bytes{1, 4, 0, 0} + le32(1234) + Bytes{0, 0, 0, 8, 1, 0, 0, 0, 1, 0, 0, 8, 1, 0, 0, 0, 2, 0, 0, 8, 1, 0, 0, 0};
+	auto open = [&](const std::string &addr) {
+		now += 1000000;
+		return Console{*s6, suites[0], "admin", "", addr}.send(0x10, request);
+	};
+	auto goes_on = [&](const Bytes &opened, const std::string &addr) {
+		return Console{*s6, suites[0], "admin", "", addr}.send(0x12, Bytes{2, 0, 0, 0} + le32(u32(opened, 8)) + Bytes(16) + Bytes{0x14, 0, 0, 5} + text("admin"))[1];
+	};
+	Bytes mine = open("192.0.2.1:1000");
+	for (int i = 0; i < 100; i++) open("192.0.2.66:" + std::to_string(1000 + i));
+	CHECK(goes_on(mine, "192.0.2.1:1000") == status_ok, "another client's unfinished logins ended this one");
+	Bytes first = open("192.0.2.1:1001");
+	for (int i = 0; i < 8; i++) mine = open("192.0.2.1:" + std::to_string(1002 + i));
+	CHECK(goes_on(first, "192.0.2.1:1001") != status_ok && goes_on(mine, "192.0.2.1:1009") == status_ok, "a client's oldest unfinished login makes room");
+	Board b8;
+	auto s8 = server(b8);
+	for (int i = 0; i < 8; i++)
+		CHECK(Console(*s8, suites[0], "admin", "correct-horse", "192.0.2." + std::to_string(i + 1) + ":1").login() == status_ok, "session " + std::to_string(i));
+	CHECK(Console(*s8, suites[0], "admin", "correct-horse", "192.0.2.9:1").login() == 0x01, "a ninth session");
+	CHECK(s8->stats().sessions == 8, "the sessions stay");
 }
 
 // Serial over LAN: every packet confirmed, repeated until then, nothing lost or doubled; one client at a time.

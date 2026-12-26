@@ -17,10 +17,14 @@ import urllib.request
 ROOT = Path(__file__).resolve().parents[1]
 
 
-class NoRedirect(urllib.request.HTTPRedirectHandler):
+class SameHostRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
-        # In particular, never forward a GitHub token to a different host.
-        return None
+        # The GitHub API redirects a renamed repository to its numeric address on the same host.
+        # Never forward a token to a different host.
+        old, new = urllib.parse.urlparse(req.full_url), urllib.parse.urlparse(newurl)
+        if (new.scheme, new.netloc) != ('https', old.netloc):
+            return None
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
 def request_bytes(url, limit=4 * 1024 * 1024):
@@ -32,7 +36,7 @@ def request_bytes(url, limit=4 * 1024 * 1024):
         if os.environ.get('GH_TOKEN'):
             headers['Authorization'] = 'Bearer ' + os.environ['GH_TOKEN']
     req = urllib.request.Request(url, headers=headers)
-    with urllib.request.build_opener(NoRedirect).open(req, timeout=25) as response:
+    with urllib.request.build_opener(SameHostRedirect).open(req, timeout=25) as response:
         raw = response.read(limit + 1)
     if len(raw) > limit:
         raise ValueError(f'Source response exceeds {limit} bytes')
@@ -157,6 +161,9 @@ def recipe_dependencies(root, path):
             if not re.fullmatch(r'"[^"\n]*"', assignment):
                 raise ValueError('Unsupported APK dependency expression in ' + str(recipe.relative_to(root)))
             for item in assignment[1:-1].split():
+                # The list so far, and what soc/<chip>/chip.toml adds to it (chip_depends).
+                if item in ('$depends', '${CHIP_BASE_DEPENDS:?}'):
+                    continue
                 if item.startswith(('!', 'nanokvm-')):
                     continue
                 name = re.split(r'[<>=~]', item)[0]
@@ -166,6 +173,13 @@ def recipe_dependencies(root, path):
                     raise ValueError('Unrecognized APK dependency: ' + item)
                 packages.add(name)
     return packages
+
+
+def chip_depends(chip):
+    """The Alpine packages that only this chip's nanokvm-base and nanokvm-release require; a variable names one of our own
+    packages."""
+    return {re.split(r'[<>=~]', item)[0] for item in (chip.base_depends + ' ' + chip.release_depends).split()
+            if not item.startswith(('!', 'nanokvm'))}
 
 
 def chip_alpine_inputs(root, chip):
@@ -179,10 +193,7 @@ def chip_alpine_inputs(root, chip):
     names = [group for group, _ in groups]
     if not names or len(set(names)) != len(names) or not set(chip.alpine_groups).issubset(names):
         raise ValueError(f'{chip.name}: check the package lists in alpine.sh, expected {chip.alpine_groups}')
-    packages = {'busybox', 'apk-tools'}
-    # What only this chip's nanokvm-release requires; a variable names one of our own packages.
-    packages |= {re.split(r'[<>=~]', item)[0] for item in chip.release_depends.split()
-                 if not item.startswith(('!', 'nanokvm'))}
+    packages = {'busybox', 'apk-tools'} | chip_depends(chip)
     if (root / 'soc' / chip.name / 'packages').is_dir():
         packages |= recipe_dependencies(root, f'soc/{chip.name}/packages')
     for group, names in groups:
@@ -207,24 +218,32 @@ def check_chip_alpine_inventories(root=ROOT):
     return rows
 
 
+SHARED_RECIPES = 'firmware/alpine/packages'
+
+
+def shared_alpine_inputs(root):
+    """The packages that the shared recipes, those of the first chip and the VPN extensions take from Alpine."""
+    branch = current_pin(root, dict(path='scripts/build-alpine-packages.sh', pattern=r'ALPINE_VERSION="([0-9.]+)"'))
+    packages = recipe_dependencies(root, SHARED_RECIPES) | chip_depends(chips.chips(root)[chips.FIRST])
+    # Optional VPN packages use the same repository resolver as Software.
+    tools = (root / 'server-cpp/src/extensions/vpn.cpp').read_text()
+    match = re.search(r'std::map<std::string, std::string> tools\{(.+?)\};', tools, re.S)
+    if not match:
+        raise ValueError('VPN package inventory could not be read')
+    optional = set(re.findall(r'\{"([^"\n]+)",', match[1]))
+    # ZeroTier is shipped as nanokvm-zerotier and tracked in upstream-watch.json.
+    optional.discard('zerotier')
+    optional = {'wireguard-tools' if name == 'wireguard' else name for name in optional}
+    return branch, packages | optional | {'busybox', 'apk-tools'}
+
+
 def check_alpine_inventory(root=ROOT):
-    path = 'firmware/alpine/packages'
     try:
-        branch = current_pin(root, dict(path='scripts/build-alpine-packages.sh', pattern=r'ALPINE_VERSION="([0-9.]+)"'))
-        packages = recipe_dependencies(root, path)
-        # Optional VPN packages use the same repository resolver as Software.
-        tools = (root / 'server-cpp/src/extensions/vpn.cpp').read_text()
-        match = re.search(r'std::map<std::string, std::string> tools\{(.+?)\};', tools, re.S)
-        if not match:
-            raise ValueError('VPN package inventory could not be read')
-        optional = set(re.findall(r'\{"([^"\n]+)",', match[1]))
-        # ZeroTier is shipped as nanokvm-zerotier and tracked in upstream-watch.json.
-        optional.discard('zerotier')
-        optional = {'wireguard-tools' if name == 'wireguard' else name for name in optional}
-        packages |= optional | {'busybox', 'apk-tools'}
-        return alpine_packages(branch, 'riscv64', packages, path, 'Alpine: ')
+        branch, packages = shared_alpine_inputs(root)
+        return alpine_packages(branch, 'riscv64', packages, SHARED_RECIPES, 'Alpine: ')
     except Exception as error:
-        return [dict(name='Alpine package inventory', path=path, current='?', latest='?', link='', status='error', detail=str(error))]
+        return [dict(name='Alpine package inventory', path=SHARED_RECIPES, current='?', latest='?', link='',
+                     status='error', detail=str(error))]
 
 
 def ghostty_target(current, tags):
@@ -408,6 +427,9 @@ def main():
     if len({source['name'] for source in sources}) != len(sources):
         raise ValueError('Duplicate source name')
     if args.inventory:
+        branch, packages = shared_alpine_inputs(ROOT)
+        for package in sorted(packages):
+            print('Alpine:', package, branch, SHARED_RECIPES)
         for chip in chips.chips(ROOT).values():
             path = f'soc/{chip.name}/alpine.sh'
             if chip.alpine_groups or (ROOT / path).is_file():

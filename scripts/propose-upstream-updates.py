@@ -539,6 +539,14 @@ def channel_changed(source, result):
             and result['latest'] != source['pull_request']['baseline'])
 
 
+def open_proposals(identifier, pulls):
+    """The open PRs for any version of a component that is released too often for a PR each."""
+    owner = publisher.REPOSITORY.split('/')[0]
+    name = re.compile(r'[^/]+/upstream-' + re.escape(identifier) + r'-[0-9a-f]{16}')
+    return [p for p in pulls if p['state'] == 'open' and name.fullmatch(p['head']['ref'])
+            and p['head']['label'] == owner + ':' + p['head']['ref']]
+
+
 def collect(root=ROOT, cadence='all'):
     sources = upstream.select_sources(policies(root), cadence)
     with ThreadPoolExecutor(max_workers=4) as workers:
@@ -565,7 +573,8 @@ def main():
             if status in CHANGED or channel_changed(source, result):
                 key = result.get('candidate_key', result['latest'])
                 branch = branch_for(source['pull_request']['id'], key)
-                existing = publisher.proposed(branch, pulls)
+                existing = publisher.proposed(branch, pulls) or (
+                    source['pull_request'].get('one_open') and open_proposals(source['pull_request']['id'], pulls))
                 if existing:
                     item['pr'] = existing[0]['html_url']
                     item['status'] = 'already proposed'

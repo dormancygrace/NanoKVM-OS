@@ -361,8 +361,9 @@ void Recorder::end_readers()
 void Recorder::frame(const Frame &frame)
 {
 	if (!store || frame.result < 0 || frame.size == 0) {
-		// A picture is missing: the next ones refer to it.
-		if (store && frame.result < 0 && !store->wants_key()) store->interrupt();
+		// A picture is missing: the next ones refer to it. Not with -1 and -5: there was no picture to encode, or the
+		// encoder starts anew, with a key picture.
+		if (store && frame.result < 0 && frame.result != -1 && frame.result != -5 && !store->wants_key()) store->interrupt();
 		return;
 	}
 	auto now = Clock::now();

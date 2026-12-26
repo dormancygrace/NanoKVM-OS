@@ -111,6 +111,11 @@ void test_ring()
 	at += ClipStore::max_pause_us + 1;
 	CHECK(gop(2, 1000));
 	CHECK(store.gops().back().clip != clip);
+	// Without a key picture after the pause, the recording waits for one.
+	auto late = slice(1000, seed++, false);
+	Nal late_nal = nal(late);
+	at += ClipStore::max_pause_us + 1;
+	CHECK(!store.delta(at, frame_us, {&late_nal, 1}) && store.wants_key() && store.gops().back().samples == 2);
 	clip = store.gops().back().clip;
 	format.width = 1280;
 	CHECK(gop(2, 1000));

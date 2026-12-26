@@ -170,6 +170,8 @@ bool ClipStore::key(const ClipFormat &format, std::int64_t at_us, std::int64_t d
 
 bool ClipStore::delta(std::int64_t at_us, std::int64_t duration_us, std::span<const Nal> nals)
 {
+	// A clip ends with a pause, also when the encoder goes on where it was.
+	if (open_ && at_us - gops_.back().end_us > max_pause_us) open_ = false;
 	return open_ && append(at_us, duration_us, nals);
 }
 

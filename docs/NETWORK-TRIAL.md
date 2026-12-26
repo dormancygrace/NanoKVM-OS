@@ -1,6 +1,6 @@
 # Network changes on trial
 
-A change that can cut the device off is applied at once, on trial. Unless it is confirmed within two minutes from an address the device can still be reached at, the device restores its previous settings. This covers the Ethernet settings: on/off, DHCP or static IPv4, and VLAN.
+A change that can cut the device off is applied at once, on trial. Unless it is confirmed within two minutes from an address the device can still be reached at, the device restores its previous settings. This covers the Ethernet settings (on/off, DHCP or static IPv4, and VLAN), the access point and the Wi-Fi 5 / Wi-Fi 6 choice when they are changed over Wi-Fi, and the [firewall](FIREWALL.md).
 
 ## How it is confirmed
 
@@ -26,7 +26,7 @@ The page that made the change looks for the device every two seconds. It asks `G
 
 ## How it is undone
 
-Before writing anything, the server records the previous contents of `/boot/eth.nodhcp`, `/boot/eth.disabled`, `/boot/eth.vlan` and `/boot/eth.link` in `/boot/net-trial.json`, and syncs.
+Before writing anything, the server records the previous contents of the files the change can write (for Ethernet `/boot/eth.nodhcp`, `/boot/eth.disabled`, `/boot/eth.vlan` and `/boot/eth.link`) in `/boot/net-trial.json`, and syncs.
 
 The previous settings come back:
 - when the two minutes pass;
@@ -36,4 +36,4 @@ The previous settings come back:
 
 The record is written and synced before the rename, and removed only once the change is confirmed or the previous settings are back. A restore that fails keeps it for the next start. While one change waits for confirmation or is being undone, another network change is refused.
 
-On a restart the record only restores the four Ethernet files above. A record that cannot be read, or that names any other file, is moved to `net-trial.json.bad` and logged as an error. The unconfirmed change then stays in effect.
+On a restart the record only restores files of these settings. A record that cannot be read, or that names any other file, is moved to `net-trial.json.bad` and logged as an error. The unconfirmed change then stays in effect.

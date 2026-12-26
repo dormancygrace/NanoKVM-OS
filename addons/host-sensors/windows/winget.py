@@ -13,7 +13,7 @@ PACKAGE = 'NanoKVM.Agent'
 SETUP = 'NanoKVM-OS-Agent-Setup-Windows.exe'
 BASE = 'https://dormancygrace.github.io/NanoKVM-OS'
 PROJECT = 'https://github.com/dormancygrace/NanoKVM-OS'
-SCHEMA = '1.12.0'
+SCHEMA = '1.28.0'
 
 
 def manifests(root, version, setup):

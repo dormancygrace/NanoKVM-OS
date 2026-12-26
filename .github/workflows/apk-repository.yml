@@ -19,6 +19,7 @@ on:
     paths:
       - .github/workflows/apk-repository.yml
       - addons/host-sensors/windows/winget.py
+      - addons/host-sensors/windows/submit-winget.ps1
       - scripts/pages_store.py
       - scripts/pages_snapshot.py
       - .github/actions/build-docs/action.yml
@@ -72,6 +73,8 @@ jobs:
 
   assemble:
     name: Assemble and check
+    outputs:
+      winget: ${{ steps.packages.outputs.winget }}
     if: github.event_name != 'release' && github.event_name != 'workflow_run'
     runs-on: ubuntu-26.04
     steps:
@@ -97,6 +100,7 @@ jobs:
       # does, with the OS line in repositories and the add-on line in
       # repositories.d (nanokvm-base).
       - name: Check with apk
+        id: packages
         run: |
           mkdir -p "$RUNNER_TEMP/winget"
           docker run --rm -v "$RUNNER_TEMP/winget:/winget" -v "$PWD/site:/site" -v "$PWD/firmware/alpine/keys:/keys:ro" -v "$PWD:/repo:ro" \
@@ -173,7 +177,11 @@ jobs:
               done
               python3 /repo/addons/host-sensors/windows/winget.py /winget --site /site'
 
-      # Only the versioned installer goes to Pages. Submission is manual.
+          if test -d "$RUNNER_TEMP/winget/manifests"; then
+            echo "winget=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      # Only the versioned installer goes to Pages.
       - uses: actions/upload-artifact@v7
         with:
           name: winget-manifests
@@ -304,3 +312,48 @@ jobs:
     steps:
       - id: deploy
         uses: actions/deploy-pages@v5
+
+  winget:
+    name: Submit published Windows agents to WinGet
+    needs: [assemble, deploy]
+    if: >-
+      github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' &&
+      github.repository == 'dormancygrace/NanoKVM-OS' && needs.assemble.outputs.winget == 'true'
+    runs-on: windows-2025
+    timeout-minutes: 15
+    env:
+      # WinGetCreate targets .NET 9. Also allow a runner with only .NET 10.
+      DOTNET_ROLL_FORWARD: Major
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: addons/host-sensors/windows
+      - uses: actions/download-artifact@v8
+        with:
+          name: winget-manifests
+          path: ${{ runner.temp }}/winget
+      - name: Check the catalog and the deployed installer
+        id: prepare
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ./addons/host-sensors/windows/submit-winget.ps1 -Root "$env:RUNNER_TEMP/winget"
+      - name: Open a pull request per new version
+        if: steps.prepare.outputs.versions != ''
+        shell: pwsh
+        env:
+          WINGET_CREATE_GITHUB_TOKEN: ${{ secrets.WINGET_TOKEN }}
+          VERSIONS: ${{ steps.prepare.outputs.versions }}
+        run: |
+          if (-not $env:WINGET_CREATE_GITHUB_TOKEN) {
+            Write-Output "::warning::Set WINGET_TOKEN and rerun APK repository to submit NanoKVM.Agent $env:VERSIONS"
+            exit 0
+          }
+          foreach ($version in $env:VERSIONS.Split(',')) {
+            $path = "$env:RUNNER_TEMP/winget/manifests/n/NanoKVM/Agent/$version"
+            & "$env:RUNNER_TEMP/wingetcreate.exe" submit --no-open --prtitle "NanoKVM.Agent version $version" $path
+            if ($LASTEXITCODE -ne 0) { throw "WinGet submission failed for $version" }
+          }

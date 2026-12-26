@@ -93,6 +93,8 @@ jobs:
           [ "$BOOTSTRAP" != true ] || args+=(--bootstrap)
           # Include staged production packages even when validating a repair before the site is live.
           python3 scripts/pages_store.py --output site "${args[@]}"
+          keep=$(python3 addons/host-sensors/windows/winget.py --protected site)
+          echo "WINGET_KEEP=$keep" >> "$GITHUB_ENV"
 
       # As a device sees it: published keys verify current or historical indexes,
       # core packages carry trusted signatures; add-ons are authenticated
@@ -103,7 +105,7 @@ jobs:
         id: packages
         run: |
           mkdir -p "$RUNNER_TEMP/winget"
-          docker run --rm -v "$RUNNER_TEMP/winget:/winget" -v "$PWD/site:/site" -v "$PWD/firmware/alpine/keys:/keys:ro" -v "$PWD:/repo:ro" \
+          docker run --rm -e WINGET_KEEP -v "$RUNNER_TEMP/winget:/winget" -v "$PWD/site:/site" -v "$PWD/firmware/alpine/keys:/keys:ro" -v "$PWD:/repo:ro" \
             alpine:3.25 sh -euc '
               set -o pipefail
               . /repo/scripts/check.sh

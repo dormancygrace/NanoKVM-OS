@@ -3,17 +3,22 @@
 import argparse
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
+from urllib.error import HTTPError, URLError
+from urllib.request import Request, urlopen
 
 PACKAGE = 'NanoKVM.Agent'
 SETUP = 'NanoKVM-OS-Agent-Setup-Windows.exe'
 BASE = 'https://dormancygrace.github.io/NanoKVM-OS'
 PROJECT = 'https://github.com/dormancygrace/NanoKVM-OS'
 SCHEMA = '1.28.0'
+LIMIT = 5
 
 
 def manifests(root, version, setup):
@@ -60,6 +65,53 @@ Installers:
 """)
 
 
+def version_key(version):
+    return tuple(map(int, version.split('.')))
+
+
+def github(path):
+    req = Request('https://api.github.com/' + path, headers={'Authorization': 'Bearer ' + os.environ['GH_TOKEN']})
+    with urlopen(req, timeout=30) as response:
+        return json.load(response)
+
+
+def protected(site):
+    # Read on the runner, outside the APK container. Only version numbers
+    # cross the boundary. A failed lookup must not evict a live installer.
+    previous = json.loads((site / 'package-store/catalog.json').read_text())['winget']
+    versions = {Path(name).parent.name for name in previous}
+    candidates = {apk.stem.removeprefix('nanokvm-host-sensors-').replace('-r', '.')
+                  for apk in (site / 'addons/riscv64').glob('nanokvm-host-sensors-*.apk')}
+    if len(versions | candidates) <= LIMIT:
+        return []
+    try:
+        # Read open PRs first so a merge between requests is also covered
+        # by the subsequent catalog lookup.
+        keep = set()
+        prs = github('search/issues?q=repo:microsoft/winget-pkgs+is:pr+is:open+in:title+%22NanoKVM.Agent%22&per_page=100')
+        if prs['incomplete_results'] or len(prs['items']) != prs['total_count']:
+            raise ValueError('Incomplete WinGet search')
+        for item in prs['items']:
+            matches = re.findall(r'(?<![\d.])[0-9]+(?:\.[0-9]+){3}(?![\d.])', item['title'])
+            if not matches:
+                raise ValueError('Unknown WinGet PR version')
+            keep.update(matches)
+        try:
+            entries = github('repos/microsoft/winget-pkgs/contents/manifests/n/NanoKVM/Agent')
+        except HTTPError as error:
+            if error.code != 404:
+                raise
+            entries = []  # Before the first submission is accepted.
+        if len(entries) >= 1000:
+            raise ValueError('Possibly truncated WinGet catalog')
+        if entries:
+            keep.add(max((e['name'] for e in entries if e['type'] == 'dir'), key=version_key))
+        return sorted(versions & keep)
+    except (URLError, TimeoutError, ValueError, KeyError, TypeError):
+        print('::warning::Cannot verify WinGet retention. Keeping all existing installers.', file=sys.stderr)
+        return sorted(versions)
+
+
 def stage(site, output):
     # The assembler already restored and checked the previously published EXEs.
     catalog = site / 'package-store/catalog.json'
@@ -90,6 +142,22 @@ def stage(site, output):
             shutil.copyfile(exe, site / name)
             published[name] = digest
 
+    if len(published) > LIMIT:
+        protected_versions = set(json.loads(os.environ['WINGET_KEEP']))
+        newest = sorted(published, key=lambda name: version_key(Path(name).parent.name), reverse=True)
+        keep = {name for name in published if Path(name).parent.name in protected_versions}
+        if len(keep) > LIMIT:
+            raise ValueError('More than five Windows installers are protected')
+        for name in newest:
+            if len(keep) < LIMIT:
+                keep.add(name)
+            if name not in keep:
+                del published[name]
+                (site / name).unlink()
+                (site / name).parent.rmdir()
+        if newest[0] not in keep:
+            print('::warning::All five WinGet slots are reserved. Rerun APK repository after review.')
+
     # Keep unsubmitted versions available for retries after APK rotation.
     for name in published:
         setup = site / name
@@ -99,13 +167,18 @@ def stage(site, output):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('output', type=Path)
+    parser.add_argument('output', type=Path, nargs='?')
     source = parser.add_mutually_exclusive_group(required=True)
+    source.add_argument('--protected', type=Path)
     source.add_argument('--site', type=Path)
     source.add_argument('--setup', type=Path)
     parser.add_argument('--version')
     args = parser.parse_args()
-    if args.site:
+    if args.protected:
+        print(json.dumps(protected(args.protected)))
+    elif not args.output:
+        parser.error('missing output directory')
+    elif args.site:
         stage(args.site, args.output)
     elif args.version:
         manifests(args.output, args.version, args.setup)

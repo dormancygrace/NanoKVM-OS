@@ -424,7 +424,7 @@ ImageHeaders read_image_headers(const std::string &path)
 
 std::vector<std::string> curl_image_args(const std::string &url, const std::string &headers, bool prefer_chacha)
 {
-	std::vector<std::string> args{"--disable", "--silent", "--show-error", "--fail", "--location", "--max-redirs", "10",
+	std::vector<std::string> args{"--disable", "--silent", "--show-error", "--fail", "--globoff", "--location", "--max-redirs", "10",
 	                              "--connect-timeout", "10", "--speed-limit", "1", "--speed-time", "60",
 	                              "--proto", "=http,https", "--proto-redir", "=http,https", "--tlsv1.2", "--dump-header", headers};
 	if (go::to_lower(url).starts_with("https:")) {

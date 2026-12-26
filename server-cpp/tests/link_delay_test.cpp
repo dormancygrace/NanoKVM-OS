@@ -33,5 +33,7 @@ int main()
 	CHECK(!after(1000ms) && !after(500ms) && !after(30ms));  // it drains
 	for (int i = 0; i < 70; i++) after(600ms);
 	CHECK(!after(620ms));  // a longer way, not a queue
+	t += 61s;
+	CHECK(!after(1000ms) && !after(1000ms));  // both old windows expired while reports stopped
 	return finish("link delay");
 }

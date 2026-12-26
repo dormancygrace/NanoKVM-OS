@@ -58,10 +58,14 @@ public:
 
 	void add(std::chrono::milliseconds trip, Clock::time_point now)
 	{
-		if (at_ == Clock::time_point{} || now - base_since_ >= base_window) {
-			older_ = at_ == Clock::time_point{} ? trip : newer_;
-			newer_ = trip;
+		// A gap can span both windows. Keep their boundaries even when a report arrives late.
+		if (at_ == Clock::time_point{} || now - base_since_ >= 2 * base_window) {
+			older_ = newer_ = trip;
 			base_since_ = now;
+		} else if (now - base_since_ >= base_window) {
+			older_ = newer_;
+			newer_ = trip;
+			base_since_ += base_window;
 		}
 		newer_ = std::min(newer_, trip);
 		bool high = trip >= std::min(older_, newer_) + queued;

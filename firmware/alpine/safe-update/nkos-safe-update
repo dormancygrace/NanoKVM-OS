@@ -37,6 +37,7 @@ LIBEXEC=${NKOS_SU_LIBEXEC:-/usr/libexec/nanokvm}
 PAYLOAD=${NKOS_SU_PAYLOAD:-/usr/lib/nanokvm/boot}
 MODULES=${NKOS_SU_MODULES:-/lib/modules}
 KEPT=.nanokvm-kept                     # marks a module directory no package owns
+APKDB=${NKOS_SU_APKDB:-/lib/apk/db/installed}
 APKOPTS=${NKOS_SU_APK_OPTS:-}          # extra apk options (tests: a local repository)
 TIMEOUT=${NKOS_SU_TIMEOUT:-900}        # confirm window, counted from when the update is applied
 APPLY_MAX=${NKOS_SU_APPLY_MAX:-1800}   # longest the transaction itself may take before the trial rolls back
@@ -180,24 +181,69 @@ files() { ( cd "$1" 2> /dev/null && find . -type f -exec stat -c '%i %n' {} + | 
 
 has_modules() { [ -n "$(find "$1/" -name '*.ko*' 2> /dev/null | head -n 1)" ]; }
 
-# Puts the modules of every release back that has them only in a copy: in $KEPT, or in $KEPT-RELEASE when
-# nanokvm-kmod.pre-upgrade had to move them. Such a copy is the only one, so nothing replaces it until this worked.
+# The files of release $1 that packages own. Fails when nanokvm-kmod is not one of these packages.
+owned() {
+	awk -v dir="lib/modules/$1" '
+		/^P:/ { pkg = substr($0, 3); here = 0 }
+		/^F:/ { at = substr($0, 3); here = at == dir || index(at, dir "/") == 1 }
+		/^R:/ && here { print substr(at "/" substr($0, 3), length(dir) + 2); if (pkg == "nanokvm-kmod") kmod = 1 }
+		END { exit !kmod }' "$APKDB" 2> /dev/null
+}
+
+# What release $2 needs from its copy $1: every file it does not have. When it is the installed release, only those
+# that packages own: a rebuilt package may have dropped the others. apk writes its list at the end of a transaction,
+# so after an interrupted one this is still the list of before.
+lost_files() {
+	list='' nl='
+'
+	[ "$2" = "$(cat "$PAYLOAD/kernel.release" 2> /dev/null)" ] && list=$(owned "$2") && all='' || all=1
+	( cd "$1" && find . ! -type d ) | while IFS= read -r file; do
+		file=${file#./}
+		[ ! -e "$MODULES/$2/$file" ] && [ ! -L "$MODULES/$2/$file" ] && [ "$file" != "$KEPT" ] || continue
+		[ -n "$all" ] || case "$nl$list$nl" in *"$nl$file$nl"*) ;; *) continue ;; esac
+		echo "$file"
+	done
+}
+
+# Links the files that release $2 lost back from its copy $1. The index goes first and is made last:
+# without it the next attempt knows that this one did not finish.
+merge_modules() {
+	lost=$(lost_files "$1" "$2")
+	[ -n "$lost" ] || return 0
+	rm -f "$MODULES/$2/modules.dep"
+	echo "$lost" | while IFS= read -r file; do
+		mkdir -p "$(dirname "$MODULES/$2/$file")" && cp -al "$1/$file" "$MODULES/$2/$file"
+	done
+	depmod "$2" || { rm -f "$MODULES/$2/modules.dep"; cp -al "$1/modules.dep" "$MODULES/$2/"; }
+	[ -z "$(lost_files "$1" "$2")" ]
+}
+
+# The copies of modules: in $KEPT, or $KEPT-RELEASE when nanokvm-kmod.pre-upgrade had to move them. A copy may be the
+# only one, so it goes, and another replaces it, only after recover_modules has put back what its release lost.
+# Both leave out release $1: in a package trigger apk's list does not have the installed release yet.
 recover_modules() {
 	failed=0
 	for from in "$MODULES/$KEPT"/* "$MODULES/$KEPT"-*; do
 		[ ! -L "$from" ] && has_modules "$from" || continue
-		old=${from##*/}
-		old=${old#"$KEPT"-}
-		! has_modules "$MODULES/$old" || continue
-		if rm -rf "${MODULES:?}/$old" && mv "$from" "$MODULES/$old"; then
-			[ "$old" = "$(cat "$PAYLOAD/kernel.release" 2> /dev/null)" ] || : > "$MODULES/$old/$KEPT"
-		else
+		old=${from##*/} old=${old#"$KEPT"-}
+		[ "$old" != "${1:-}" ] && [ ! -L "$MODULES/$old" ] || continue
+		if [ -e "$MODULES/$old" ]; then merge_modules "$from" "$old"; else mv "$from" "$MODULES/$old"; fi || {
 			log "the modules of kernel $old could not be put back"
 			failed=1
-		fi
+			continue
+		}
+		[ "$old" = "$(cat "$PAYLOAD/kernel.release" 2> /dev/null)" ] || : > "$MODULES/$old/$KEPT"
 	done
-	rmdir "$MODULES/$KEPT" 2> /dev/null
 	return "$failed"
+}
+
+drop_copies() {
+	for from in "$MODULES/$KEPT"/* "$MODULES/$KEPT"-*; do
+		old=${from##*/}
+		[ "${old#"$KEPT"-}" = "${1:-}" ] || rm -rf "$from"
+	done 2> /dev/null
+	rmdir "$MODULES/$KEPT" 2> /dev/null
+	return 0
 }
 
 # Links the modules of the running kernel aside, because apk removes them with the old package: all of them or none.
@@ -223,18 +269,20 @@ restore_modules() {
 	new=$(cat "$PAYLOAD/kernel.release" 2> /dev/null) || return 0
 	[ ! -L "$MODULES/$rel" ] || return 0
 	rm -f "$MODULES/$new/$KEPT"
-	recover_modules || return 1
+	recover_modules "$new" || return 1
 	if [ "$new" != "$rel" ] && ! has_modules "$MODULES/$rel"; then
 		log "the modules of the running kernel $rel are missing"
 		return 1
 	fi
 	if [ -e "$MODULES/$rel/$KEPT" ]; then
 		for old in "$MODULES"/*/"$KEPT"; do
-			[ "$old" = "$MODULES/$rel/$KEPT" ] || [ ! -e "$old" ] || rm -rf "${old%/*}"
+			[ "$old" != "$MODULES/$rel/$KEPT" ] && [ -e "$old" ] || continue
+			old=${old%/*}
+			# Another package may have a module there.
+			[ -n "$(owned "${old##*/}")" ] || rm -rf "$old"
 		done
 	fi
-	rm -rf "${MODULES:?}/$KEPT" "$MODULES/$KEPT"-* 2> /dev/null
-	return 0
+	drop_copies "$new"
 }
 
 # Whether the next boot can try the installed kernel once. 0: yes. 1: no, it is installed at once: it has the release
@@ -514,7 +562,7 @@ cmd_boot() {
 		rm -f "$STATE/pending" "$STATE/applied"; sync
 	fi
 	# Those of the previous kernel, when the update could not put them back: before a new one is confirmed.
-	recover_modules
+	recover_modules && drop_copies
 	# boot.once is there until its kernel is installed: also without a record, this may be the boot that tries it.
 	if [ "$(cat "$PAYLOAD/kernel.release" 2> /dev/null)" = "$(uname -r)" ] && grep -qsw kernel "$STATE/activate" &&
 		{ [ -e "$STATE/kernel-tried" ] || [ -e "$BOOT/boot.once" ]; }; then

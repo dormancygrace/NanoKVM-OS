@@ -79,6 +79,8 @@ trial rolls back.
   confirm, for `boot.prev`, until an update keeps the modules of a newer kernel.
 - `applied` lists the skipped activations in `activate`, on the root and inside the trial. `confirm` runs them after
   the commit. One that fails or is interrupted stays listed, and every boot tries it again.
+- A release may lose only some of its modules: an update was cut off, or another package owns a module there. The missing
+  files come back from the copy, at boot too. The copy stays until nothing is missing, and no transaction starts before that.
 - Without a trial the trigger of the kernel package runs `nkos-safe-update kernel`. It does the same at once: the modules
   come back (the apk commit hook linked them aside, or stopped the transaction), and the kernel is tried as follows.
   From a release up to 5.4.0 `nanokvm-kmod.pre-upgrade` links or renames them. If both failed, the trigger fails.

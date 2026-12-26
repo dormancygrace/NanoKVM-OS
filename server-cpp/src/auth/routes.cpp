@@ -904,7 +904,7 @@ void add_routes(http::Router &r)
 {
 	r.add("POST", "/api/auth/login", login);
 	r.add("POST", "/api/auth/login/totp", login_totp);
-	r.add("POST", "/api/auth/totp/setup", guarded(totp_setup, viewer_guard()));
+	r.add("POST", "/api/auth/totp/setup", guarded(totp_setup, Guard{.recent_auth = true, .viewer = true}));
 	r.add("POST", "/api/auth/totp/enable", guarded(totp_enable, viewer_guard()));
 	r.add("POST", "/api/auth/totp/disable", guarded([](Request &req, Response &res) {
 		check_credentials(req, res, true, true, [](const std::shared_ptr<Call> &call, const std::string &username) {

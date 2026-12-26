@@ -4,7 +4,7 @@ Each web account can add a second factor to its password: a time-based one-time 
 
 ## Turning it on
 
-**Settings → Account → Two-factor authentication → Set up** shows a QR code and the key it holds. After the app shows its first code, entering it turns the second factor on and shows ten recovery codes once, to download or copy. Each recovery code signs in once instead of an app code.
+**Settings → Account → Two-factor authentication → Set up** asks for the password unless it was [confirmed](#confirming-the-password-for-actions-that-act-as-root) a moment ago, and shows a QR code and the key it holds. After the app shows its first code, entering it turns the second factor on and shows ten recovery codes once, to download or copy. Each recovery code signs in once instead of an app code.
 
 Codes are six digits, change every 30 seconds and use HMAC-SHA1, the defaults of every authenticator app. A code is accepted one step (30 s) early or late, and never twice: the step of the last accepted code is kept with the account.
 
@@ -36,6 +36,7 @@ lasts five minutes for that session:
   scheduled tasks;
 - creating, changing and deleting accounts, setting their passwords and
   resetting their second factor;
+- setting up two-factor authentication, which could shut the owner out;
 - turning SSH on, including when root keeps its current password;
 - installing or removing a custom TLS certificate.
 
@@ -56,7 +57,7 @@ The secret, the last accepted step and SHA-256 hashes of the unused recovery cod
 | `POST /api/auth/login` | anyone | `username`, `password`, optional `otp` | `-6` with `challenge` when a code is needed |
 | `POST /api/auth/login/totp` | anyone | `challenge`, `otp` | the session, as a login |
 | `GET /api/auth/account` | signed in | | `totpEnabled`, `recoveryCodesLeft` |
-| `POST /api/auth/totp/setup` | signed in | | `secret`, `uri` (otpauth) for ten minutes |
+| `POST /api/auth/totp/setup` | signed in, after a confirmation | | `secret`, `uri` (otpauth) for ten minutes |
 | `POST /api/auth/totp/enable` | signed in | `otp` | `recoveryCodes` |
 | `POST /api/auth/totp/recovery-codes` | signed in | `password`, `otp` | new `recoveryCodes` |
 | `POST /api/auth/totp/disable` | signed in | `password`, `otp` | |

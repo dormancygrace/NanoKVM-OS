@@ -224,6 +224,13 @@ watch_link() {
     }
     "$NANOKVM_IP" monitor link dev eth0 | {
         follow
+        # The monitor reports only what changes once it listens: a link that
+        # came up while it started has no event.
+        for seconds in 3 10; do
+            # shellcheck disable=SC3045 # BusyBox ash has read -t
+            read -r -t "$seconds" _
+            follow
+        done
         while read -r _; do follow; done
     }
 }

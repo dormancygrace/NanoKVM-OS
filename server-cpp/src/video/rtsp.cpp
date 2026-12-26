@@ -84,6 +84,10 @@ std::atomic<unsigned> least_backlog{0};
 // The parameter sets for the SDP come from the first key frame; without a picture DESCRIBE answers without them.
 constexpr unsigned sdp_wait_ms = 3000;
 constexpr unsigned max_connections = 32;
+// Of these, from one address and not signed in. A connection signs in with its first request that passes the check;
+// the player asks the person for the password in between.
+constexpr unsigned max_unsigned_per_address = 8;
+constexpr auto login_timeout = 120s;
 // RTP packets over the RTSP TCP connection: much larger than a UDP datagram, so a 20 Mbit/s stream takes ~150
 // packets a second instead of ~1800 (each two send() calls and live555's per-packet work).
 constexpr unsigned rtp_packet_bytes = 16384;
@@ -1112,8 +1116,42 @@ protected:
 	// live555 gives a track its connection only at PLAY; the server needs it from SETUP on (drop_camera()).
 	class Connection : public RTSPClientConnection {
 	public:
-		Connection(Server &server, int socket, sockaddr_storage const &addr) : RTSPClientConnection(server, socket, addr) {}
+		Connection(Server &server, int socket, sockaddr_storage const &addr)
+			: RTSPClientConnection(server, socket, addr), key_(auth::login_key(address_of(addr)))
+		{
+			deadline_ = envir().taskScheduler().scheduleDelayedTask(std::chrono::microseconds(login_timeout).count(), late, this);
+		}
+		~Connection() override { envir().taskScheduler().unscheduleDelayedTask(deadline_); }
 		int socket() const { return fClientOutputSocket; }
+		bool unsigned_from(const std::string &key) const { return !signed_in_ && key_ == key; }
+
+	protected:
+		// A client that has failed too often is refused like a web login, whatever password it sends.
+		Boolean authenticationOK(char const *command, char const *suffix, char const *request) override
+		{
+			auto open = on_loop<bool>([key = key_] { return !auth::check_login_attempt(key); });
+			if (!open || !*open) {
+				setRTSPResponse("401 Unauthorized");
+				return False;
+			}
+			if (!RTSPClientConnection::authenticationOK(command, suffix, request)) return False;
+			signed_in_ = true;
+			envir().taskScheduler().unscheduleDelayedTask(deadline_);
+			return True;
+		}
+
+	private:
+		// Shut down, not deleted: live555 closes it as it does one that the client ended.
+		static void late(void *self)
+		{
+			auto *c = static_cast<Connection *>(self);
+			c->deadline_ = nullptr;
+			::shutdown(c->fClientInputSocket, SHUT_RDWR);
+		}
+
+		const std::string key_;
+		bool signed_in_ = false;
+		TaskToken deadline_ = nullptr;
 	};
 	class Session : public RTSPClientSession {
 	public:
@@ -1142,6 +1180,11 @@ protected:
 	{
 		if (fClientConnections->numEntries() >= max_connections) {
 			log::info("rtsp: refused a connection from {}: {} are open", address_of(addr), max_connections);
+			::close(socket);
+			return nullptr;
+		}
+		if (unsigned_from(auth::login_key(address_of(addr))) >= max_unsigned_per_address) {
+			log::debug("rtsp: refused a connection from {}: {} are not signed in", address_of(addr), max_unsigned_per_address);
 			::close(socket);
 			return nullptr;
 		}
@@ -1228,16 +1271,11 @@ public:
 	}
 
 protected:
-	// A client that has failed too often is refused like a web login, even with the right password.
+	// The right password.
 	Boolean specialClientUserAccessCheck(int, sockaddr_storage const &addr, char const *, char const *) override
 	{
-		std::string key = auth::login_key(address_of(addr));
-		auto ok = on_loop<bool>([key] {
-			if (auth::check_login_attempt(key)) return false;
-			auth::clear_login_attempt(key, username);
-			return true;
-		});
-		return ok && *ok;
+		loop::post([key = auth::login_key(address_of(addr))] { auth::clear_login_attempt(key, username); });
+		return True;
 	}
 	void specialHandlingOfAuthenticationFailure(int, sockaddr_storage const &addr, char const *) override
 	{
@@ -1251,6 +1289,14 @@ protected:
 	}
 
 private:
+	unsigned unsigned_from(const std::string &key) const
+	{
+		unsigned count = 0;
+		std::unique_ptr<HashTable::Iterator> it(HashTable::Iterator::create(*fClientConnections));
+		char const *id;
+		while (auto *c = static_cast<ClientConnection *>(it->next(id))) count += static_cast<Connection *>(c)->unsigned_from(key);
+		return count;
+	}
 	// /camera: refused while the camera gives no H.264 (no camera, MJPEG chosen with the watermark off). While no
 	// client plays it the session is made again, so that its description has the parameter sets of the stream that
 	// runs now.

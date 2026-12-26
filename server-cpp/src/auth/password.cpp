@@ -140,6 +140,12 @@ bool verify_password(const std::string &hash, std::string_view password)
 	return false;
 }
 
+void verify_nothing(std::string_view password)
+{
+	unsigned char salt[salt_len] = {}, out[hash_len];
+	(void)argon2id(password, salt, sizeof salt, memory_kib, passes, lanes, out, sizeof out);
+}
+
 std::optional<std::string> decode_credential(std::string_view value, std::string_view encoding)
 {
 	if (encoding.empty() || encoding == "plain") return std::string(value);

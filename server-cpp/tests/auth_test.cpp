@@ -155,6 +155,13 @@ void store_tests(const std::string &dir)
 	CHECK(s.create("alice", "correct-horse", "user", e), e);
 	e.clear();
 	CHECK(!s.authenticate("alice", "wrong-password", e) && e.empty(), "a wrong password is a refusal, not an error");
+	auto cpu = [&](const char *name) {
+		std::clock_t begun = std::clock();
+		s.authenticate(name, "wrong-password", e);
+		return std::clock() - begun;
+	};
+	CHECK(cpu("nobody") > cpu("alice") / 4, "an unknown name is refused as slowly as a wrong password");
+	e.clear();
 	auto alice = s.get("alice", e);
 	CHECK(alice && s.validate_token("alice", alice->token_version, e));
 	CHECK(s.set_password("alice", "new-password", {}, {}, e), e);

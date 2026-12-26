@@ -342,10 +342,14 @@ std::optional<User> Store::authenticate(const std::string &username, const std::
 		auto db = load(true, error);
 		if (!db) return std::nullopt;
 		int i = index_of(db->users, username);
-		if (i < 0 || !db->users[static_cast<size_t>(i)].enabled) return std::nullopt;
-		user = db->users[static_cast<size_t>(i)];
+		if (i >= 0 && db->users[static_cast<size_t>(i)].enabled) user = db->users[static_cast<size_t>(i)];
 	}
 	// The hash runs outside the lock: token checks must not wait behind a login.
+	if (!user || !user->origin().empty()) {
+		// The time of the answer must not tell which names have an account here.
+		verify_nothing(password);
+		return std::nullopt;
+	}
 	if (!verify_password(user->password_hash, password)) return std::nullopt;
 	if (hash_is_current(user->password_hash)) return user;
 	auto upgraded = hash_password(password);

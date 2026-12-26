@@ -16,6 +16,9 @@ std::optional<std::string> hash_password(std::string_view password);
 // Whether password matches hash, in any of the supported forms. Slow: run it off the event loop.
 bool verify_password(const std::string &hash, std::string_view password);
 
+// Takes the time of verify_password with a current hash, where there is none to compare with.
+void verify_nothing(std::string_view password);
+
 // Whether hash is in the current form (Argon2id with the current parameters).
 bool hash_is_current(const std::string &hash);
 

@@ -20,6 +20,7 @@ import type { ViewerDelay } from './delay-meter.ts';
 import DirectWorker from './direct.worker.ts?worker&inline';
 import type { MuxedPicture } from './h265-mp4.ts';
 import { MsePlayback } from './mse-playback.ts';
+import { useHiddenStop } from './use-hidden-stop.ts';
 import { usePresentation } from './use-presentation';
 import { ScreenViewport } from './viewport.tsx';
 
@@ -53,6 +54,12 @@ export const H265Mse = ({
   const videoRef = useRef<HTMLVideoElement>(null);
   const workerRef = useRef<Worker | null>(null);
   const { layer } = usePresentation(videoRef, 'video');
+  const paused = useHiddenStop();
+  const pausedRef = useRef(paused);
+  useEffect(() => {
+    pausedRef.current = paused;
+    workerRef.current?.postMessage({ type: 'pause', paused });
+  }, [paused]);
 
   useEffect(() => {
     const video = videoRef.current;
@@ -97,6 +104,7 @@ export const H265Mse = ({
         );
       }
     };
+    if (pausedRef.current) worker.postMessage({ type: 'pause', paused: true });
     worker.postMessage({
       type: 'mse',
       sampleEntry,

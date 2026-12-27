@@ -3,6 +3,7 @@
 #include "common/json_read.hpp"
 #include "common/log.hpp"
 #include "common/oserr.hpp"
+#include "extensions/tailscale_cert.hpp"
 #include "extensions/vpn.hpp"
 #include "osupdate/apkpkg.hpp"
 
@@ -34,6 +35,7 @@ constexpr const char *tailscale_path = "/usr/bin/tailscale";
 constexpr const char *tailscaled_path = "/usr/sbin/tailscaled";
 constexpr int service_timeout = 60;  // rc-service start/stop/restart
 constexpr int command_timeout = 30;  // up, down, logout, status
+constexpr int cert_timeout = 300;    // a DNS challenge with the CA
 constexpr int login_url_wait = 30;   // until login prints its URL
 // upWait: how long "tailscale up" waits for tailscaled to run; without it up blocks on a node that needs a login.
 constexpr const char *up_wait = "--timeout=20s";
@@ -41,6 +43,8 @@ constexpr const char *up_wait = "--timeout=20s";
 struct TsStatus {
 	std::string backend_state, host_name, tailnet;
 	std::vector<std::string> ips;
+	std::string dns_name;                   // without the final dot
+	std::vector<std::string> cert_domains;  // empty while HTTPS certificates are off in the tailnet
 };
 
 // A started "tailscale login" (loginProcess).
@@ -170,6 +174,7 @@ std::string cli_logout()
 struct StatusJson {
 	struct Node {
 		std::optional<std::string> HostName;
+		std::optional<std::string> DNSName;
 		std::optional<std::vector<std::optional<std::string>>> TailscaleIPs;
 	};
 	struct Tailnet {
@@ -178,6 +183,7 @@ struct StatusJson {
 	std::optional<std::string> BackendState;
 	std::optional<Node> Self;
 	std::optional<Tailnet> CurrentTailnet;
+	std::optional<std::vector<std::optional<std::string>>> CertDomains;
 };
 
 std::optional<TsStatus> decode_status(std::string_view json_text, std::string &error)
@@ -193,10 +199,15 @@ std::optional<TsStatus> decode_status(std::string_view json_text, std::string &e
 	if (response->Self) {
 		auto &node = *response->Self;
 		if (node.HostName) status.host_name = std::move(*node.HostName);
+		if (node.DNSName) status.dns_name = std::move(*node.DNSName);
+		if (status.dns_name.ends_with('.')) status.dns_name.pop_back();
 		if (node.TailscaleIPs)
 			for (auto &ip : *node.TailscaleIPs) status.ips.push_back(std::move(ip).value_or(""));
 	}
 	if (response->CurrentTailnet && response->CurrentTailnet->Name) status.tailnet = std::move(*response->CurrentTailnet->Name);
+	if (response->CertDomains)
+		for (auto &domain : *response->CertDomains)
+			if (domain && !domain->empty()) status.cert_domains.push_back(std::move(*domain));
 	return status;
 }
 
@@ -386,6 +397,16 @@ std::string cli_login(std::string &url)
 	return "";
 }
 
+// The page's word for tailscaled's state; "" for one it does not know.
+std::string state_name(const std::string &backend)
+{
+	static const std::map<std::string, std::string> states{
+		{"NoState", "notRunning"}, {"Starting", "notRunning"}, {"NeedsLogin", "notLogin"}, {"NeedsMachineAuth", "notLogin"},
+		{"InUseOtherUser", "notLogin"}, {"Running", "running"}, {"Stopped", "stopped"}};
+	auto state = states.find(backend);
+	return state == states.end() ? "" : state->second;
+}
+
 bool begin_operation()
 {
 	if (!operation_mu.try_lock()) return false;
@@ -460,10 +481,16 @@ Reply uninstall(const std::string &body)
 	if (!op.held) return busy_reply;
 	// The node key, login and preferences, and the daemon's log file (releases up to 5.4).
 	const std::vector<std::string> state{"/var/lib/tailscale", "/var/log/tailscaled.log"};
+	// The certificate for the node's name goes with the login.
+	auto remove_state = [&] {
+		auto e = tailscale_cert::forget();
+		auto files = vpn::remove_state(state);
+		return e.empty() || files.empty() ? e + files : e + "\n" + files;
+	};
 	if (!is_installed()) {
 		drop_restore_marker();
 		if (purge)
-			if (auto e = vpn::remove_state(state); !e.empty()) return fail(-1, "Tailscale login and settings could not be deleted: " + e);
+			if (auto e = remove_state(); !e.empty()) return fail(-1, "Tailscale login and settings could not be deleted: " + e);
 		return ok();
 	}
 	if (purge) {
@@ -477,7 +504,7 @@ Reply uninstall(const std::string &body)
 	if (auto e = apkpkg::run("remove", "tailscale-openrc"); !e.empty()) return fail(-1, "Tailscale OpenRC removal failed: " + e);
 	if (auto e = apkpkg::run("remove", "tailscale"); !e.empty()) return fail(-1, "Tailscale removal failed: " + e);
 	if (purge)
-		if (auto e = vpn::remove_state(state); !e.empty())
+		if (auto e = remove_state(); !e.empty())
 			return fail(-1, "Tailscale was removed, but its login and settings could not be deleted: " + e);
 	return ok();
 }
@@ -567,6 +594,43 @@ Reply logout()
 	return ok();
 }
 
+CertName cert_name()
+{
+	if (!is_installed()) return {"notInstall", ""};
+	std::string error;
+	auto status = cli_status_any(error);
+	if (!status) return {"notRunning", ""};
+	CertName name{state_name(status->backend_state), ""};
+	if (name.state.empty()) name.state = "notRunning";
+	const auto &domains = status->cert_domains;
+	if (name.state != "running" || domains.empty()) return name;
+	// The node's own name when it is offered: the list can hold others, such as those of shared services.
+	name.domain = std::find(domains.begin(), domains.end(), status->dns_name) != domains.end() ? status->dns_name : domains[0];
+	return name;
+}
+
+std::string fetch_certificate(const std::string &domain, std::int64_t min_validity, std::string &pem)
+{
+	Command c;
+	c.argv = {tailscale_path, "cert", "--cert-file=-", "--key-file=-"};
+	if (min_validity > 0) c.argv.push_back("--min-validity=" + std::to_string(min_validity) + "s");
+	c.argv.push_back(domain);
+	c.timeout = std::chrono::seconds(cert_timeout);
+	c.group = true;
+	c.wait_delay = std::chrono::seconds(2);
+	c.keep_stderr = true;
+	auto r = run(c);
+	if (r.ok()) {
+		pem = std::move(r.out);
+		return "";
+	}
+	if (r.deadline) return "tailscale cert: no answer in " + go_duration(cert_timeout);
+	// The reason is the last line, after notes such as one about the version.
+	auto text = network::trim_space(r.err_out);
+	text = text.substr(text.rfind('\n') + 1).substr(0, 1000);
+	return text.empty() ? "tailscale cert: " + r.error : text;
+}
+
 Reply get_status(const std::optional<network::IP16> &local)
 {
 	bool busy = operation_active.load();
@@ -578,11 +642,8 @@ Reply get_status(const std::optional<network::IP16> &local)
 	std::string error;
 	auto status = cli_status_any(error);
 	if (!status) return rsp("notRunning", "", "", "", false);
-	static const std::map<std::string, std::string> states{
-		{"NoState", "notRunning"}, {"Starting", "notRunning"}, {"NeedsLogin", "notLogin"}, {"NeedsMachineAuth", "notLogin"},
-		{"InUseOtherUser", "notLogin"}, {"Running", "running"}, {"Stopped", "stopped"}};
-	auto state = states.find(status->backend_state);
-	if (state == states.end()) return fail(-1, "unknown state");
+	std::string state = state_name(status->backend_state);
+	if (state.empty()) return fail(-1, "unknown state");
 	std::string ipv4;
 	bool here = false;
 	for (const auto &value : status->ips) {
@@ -590,7 +651,7 @@ Reply get_status(const std::optional<network::IP16> &local)
 		if (ip && network::ip_is_v4(*ip)) ipv4 = network::ip_string(*ip);
 		if (ip && local && *ip == *local) here = true;
 	}
-	return rsp(state->second, status->host_name, ipv4, status->tailnet, here);
+	return rsp(state, status->host_name, ipv4, status->tailnet, here);
 }
 
 } // namespace nkos::extensions::tailscale

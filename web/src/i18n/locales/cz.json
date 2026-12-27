@@ -1573,6 +1573,27 @@
         "issueConfirmHttp": "acme.sh požádá cert. autoritu aby si stáhla token přes port 80. Výsledek se objeví za necelou minutu; certifikát je použit pro HTTPS okamžitě, bez restartu. Opětovné vydání pro stejné názvy je počítáno vůči limitům četnosti u dané cert. autority (Let's Encrypt: 5 za týden).",
         "issueConfirmDns": "acme.sh přidá TXT záznam u poskytovatele a počká na něj. Výsledek se objeví níže během pár minut; certifikát je použit pro HTTPS okamžitě, bez restartu. Opětovné vydání pro stejné názvy je počítáno vůči limitům četnosti u dané cert. autority (Let's Encrypt: 5 za týden)."
       },
+      "tailscaleCertificate": {
+        "title": "Certifikát pro název v Tailscale",
+        "description": "Certifikát Let's Encrypt přes Tailscale, obnovuje se automaticky. Používá se jen tehdy, když NanoKVM otevřete pod jeho názvem v Tailscale. Pro všechny ostatní adresy zůstává certifikát výše.",
+        "get": "Získat certifikát",
+        "getTitle": "Získat certifikát přes Tailscale?",
+        "getConfirm": "Název {{domain}} se objeví ve veřejných protokolech certifikátů, kde ho uvidí kdokoli. Samotné zařízení se tím z internetu nezpřístupní.",
+        "running": "Tailscale žádá o certifikát. Může to trvat několik minut.",
+        "validUntil": "Platí do {{date}}",
+        "renew": "Zkontrolovat obnovení",
+        "remove": "Odebrat certifikát",
+        "removeTitle": "Odebrat certifikát Tailscale?",
+        "removeConfirm": "Obnovování se zastaví a certifikát i klíč se z NanoKVM smažou. Pro název v Tailscale se pak použije stejný certifikát jako pro ostatní adresy.",
+        "removed": "Certifikát Tailscale byl odebrán",
+        "notConnected": "Tailscale není připojen. O certifikát lze požádat nebo ho obnovit až po připojení.",
+        "openTailscale": "Otevřít Tailscale",
+        "turnedOff": "Ve vaší síti Tailscale jsou certifikáty HTTPS vypnuté. Zapněte MagicDNS a HTTPS Certificates v administraci Tailscale.",
+        "openConsole": "Otevřít administraci Tailscale",
+        "checkAgain": "Zkontrolovat znovu",
+        "failed": "Certifikát se nepodařilo získat",
+        "renewFailed": "Certifikát se nepodařilo obnovit. Současný se používá dál a NanoKVM to zkouší znovu každou hodinu."
+      },
       "general": "Obecné",
       "gateway": {
         "auto": "Automaticky",

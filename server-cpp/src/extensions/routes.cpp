@@ -6,6 +6,7 @@
 #include "extensions/netsvc.hpp"
 #include "extensions/openvpn.hpp"
 #include "extensions/tailscale.hpp"
+#include "extensions/tailscale_cert.hpp"
 #include "extensions/vpn.hpp"
 #include "extensions/wireguard.hpp"
 #include "extensions/zerotier.hpp"
@@ -73,6 +74,9 @@ void add_routes(http::Router &router)
 	simple("POST", "/tailscale/start", tailscale::start);
 	simple("POST", "/tailscale/stop", tailscale::stop);
 	simple("POST", "/tailscale/restart", tailscale::restart);
+	simple("GET", "/tailscale/certificate", tailscale_cert::get_status);
+	simple("POST", "/tailscale/certificate", tailscale_cert::issue);          // get or renew (in the background)
+	simple("POST", "/tailscale/certificate/remove", tailscale_cert::remove);  // delete it, stop renewing
 
 	simple("POST", "/netbird/install", netbird::install);
 	add("POST", "/netbird/uninstall", [](const In &in) { return netbird::uninstall(in.data.body); });
@@ -111,6 +115,7 @@ void start()
 	openvpn::start();
 	wireguard::start();
 	acme::start();
+	tailscale_cert::start();
 	tailscale::restore_after_migration();
 }
 

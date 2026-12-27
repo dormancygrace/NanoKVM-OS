@@ -1,4 +1,5 @@
 import { http } from '@/lib/http.ts';
+import type { CertificateInfo } from '@/lib/tls-certificate.ts';
 
 import { DOWNLOAD_TIMEOUT, SLOW_CALL_TIMEOUT } from './timeouts.ts';
 
@@ -75,3 +76,30 @@ export type TailscaleStatus = {
   // This page reaches the device over Tailscale, by address or MagicDNS name.
   thisConnection?: boolean;
 };
+
+// The HTTPS certificate for the device's Tailscale name.
+export type TailscaleCertificate = {
+  state: TailscaleState;
+  // Empty unless Tailscale is connected to a tailnet with HTTPS certificates on.
+  domain: string;
+  certificate?: CertificateInfo;
+  stored: boolean;
+  running: boolean;
+  // Why the last request or renewal failed.
+  error?: string;
+};
+
+export function getCertificate() {
+  return http.get<TailscaleCertificate>('/api/extensions/tailscale/certificate');
+}
+
+// Starts getting or renewing it; poll getCertificate for the result.
+export function issueCertificate() {
+  return http.post<TailscaleCertificate>('/api/extensions/tailscale/certificate', undefined, {
+    timeout: SLOW_CALL_TIMEOUT
+  });
+}
+
+export function removeCertificate() {
+  return http.post<TailscaleCertificate>('/api/extensions/tailscale/certificate/remove');
+}

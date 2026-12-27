@@ -11,7 +11,8 @@ namespace nkos::extensions {
 void add_routes(http::Router &router);
 
 // What the Go server starts with the routes and in main: the OpenVPN and WireGuard boot restore of the enabled
-// profile, the APK world selection of wireguard-tools, and the ACME renewal schedule (threads).
+// profile, the APK world selection of wireguard-tools, and the renewal schedules of the ACME and Tailscale
+// certificates (threads).
 void start();
 
 } // namespace nkos::extensions

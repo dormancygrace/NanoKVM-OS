@@ -50,7 +50,7 @@ export const TailscaleCertificate = ({ https }: { https: boolean }) => {
   const { certificate, domain, running, stored } = status;
   const name = certificate?.dnsNames[0] ?? domain;
   // There is a certificate to go on with when a renewal fails.
-  const usable = stored && !certificate?.expired;
+  const usable = !!certificate && !certificate.expired;
 
   async function run(action: typeof api.issueCertificate, done?: string) {
     setBusy(true);

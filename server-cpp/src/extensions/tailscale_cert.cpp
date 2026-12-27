@@ -61,13 +61,20 @@ std::string obtain(const std::string &domain, unsigned started)
 	return "";
 }
 
-bool begin(unsigned &started)
+// A removal during the name lookup cancels the request as well.
+unsigned removal_count()
 {
 	std::lock_guard lock(mu);
-	if (job_active) return false;
+	return removals;
+}
+
+std::string begin(unsigned started)
+{
+	std::lock_guard lock(mu);
+	if (removals != started) return "the certificate was removed";
+	if (job_active) return busy_error;
 	job_active = true;
-	started = removals;
-	return true;
+	return "";
 }
 
 // The end of a job begun with begin.
@@ -85,12 +92,12 @@ bool finish(const std::string &domain, unsigned started)
 // false when it should be tried again soon.
 bool renew()
 {
+	const auto started = removal_count();
 	if (!stored()) return true;
 	const auto name = env().name();
 	// Stopped or signed out, not connected yet, or a tailnet that gives no certificates any more: the page tells.
 	if (name.domain.empty()) return false;
-	unsigned started = 0;
-	return begin(started) && finish(name.domain, started);
+	return begin(started).empty() && finish(name.domain, started);
 }
 
 std::string status()
@@ -130,11 +137,11 @@ Reply get_status() { return ok(status()); }
 
 Reply issue()
 {
+	const auto started = removal_count();
 	const auto name = env().name();
 	if (name.state != "running") return fail(-1, "Tailscale is not connected");
 	if (name.domain.empty()) return fail(-1, "HTTPS certificates are turned off in the tailnet");
-	unsigned started = 0;
-	if (!begin(started)) return fail(-1, busy_error);
+	if (auto error = begin(started); !error.empty()) return fail(-1, error);
 	std::thread([domain = name.domain, started] { finish(domain, started); }).detach();
 	return ok(status());
 }

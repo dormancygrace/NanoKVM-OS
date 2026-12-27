@@ -1,0 +1,150 @@
+Subject: [PATCH] aic8800: unregister the BSP driver after a failed probe
+
+When the card's probe failed, aicbsp_sdio_init() gave up after two seconds
+but left its SDIO driver registered. Every later power on then failed with
+"Driver 'aicbsp_sdio' is already registered", so Wi-Fi and Bluetooth stayed
+off until a reboot. The registration is now tracked on its own, taken back
+when the probe fails and when the module unloads.
+
+The failed probe also left aicbsp_sdiodev pointing at freed memory, and
+returned success when only the bus setup had failed. It clears its
+references and returns an error now. The probe semaphore starts from zero
+for each registration.
+
+In the receive path, a firmware message that got no memory left rx_cnt one
+too high. The receive thread is only woken when rx_cnt is one, so reception
+stopped for good. That buffer now takes the common way out.
+
+Adapted from radxa-pkg/aic8800 PR #133 by Shivam Maurya: all of
+fix-sdio-bsp-lifetime.patch (74f7f5d) and the rx_cnt fix of
+fix-sdio-rx-pool.patch (87e5d8c).
+https://github.com/radxa-pkg/aic8800/pull/133
+
+diff --git a/aic8800_bsp/aic_bsp_main.c b/aic8800_bsp/aic_bsp_main.c
+index 9e6ba04..7004f1c 100644
+--- a/aic8800_bsp/aic_bsp_main.c
++++ b/aic8800_bsp/aic_bsp_main.c
+@@ -449,16 +449,11 @@ static int __init aicbsp_init(void)
+ 
+ void aicbsp_sdio_exit(void);
+ void aicbsp_put_card(void);
+-extern struct aic_sdio_dev *aicbsp_sdiodev;
+ 
+ static void __exit aicbsp_exit(void)
+ {
+-#if defined CONFIG_PLATFORM_ROCKCHIP || defined CONFIG_PLATFORM_ROCKCHIP2
+-    if(aicbsp_sdiodev){
+-    	aicbsp_sdio_exit();
+-    }
+-#endif
+ 	sysfs_remove_group(&(aicbsp_pdev->dev.kobj), &aicbsp_attribute_group);
++	aicbsp_sdio_exit();
+ 	platform_device_del(aicbsp_pdev);
+ 	platform_device_put(aicbsp_pdev);
+ 	platform_driver_unregister(&aicbsp_driver);
+diff --git a/aic8800_bsp/aicsdio.c b/aic8800_bsp/aicsdio.c
+index 5953c52..6ccb0b5 100644
+--- a/aic8800_bsp/aicsdio.c
++++ b/aic8800_bsp/aicsdio.c
+@@ -55,6 +55,8 @@ extern struct semaphore aicbsp_probe_semaphore;
+ static const struct sdio_device_id aicbsp_sdmmc_ids[];
+ static bool aicbsp_load_fw_in_fdrv = false;
+ static bool fdrv_no_reg_sdio = false;
++/* Registration can outlive a failed probe or a removed card. */
++static bool aicbsp_sdio_registered;
+ 
+ #define FW_PATH_MAX 200
+ 
+@@ -445,6 +447,7 @@ static int aicbsp_sdio_probe(struct sdio_func *func,
+ 
+ 	if (aicwf_sdio_bus_init(sdiodev) == NULL) {
+ 		sdio_err("sdio bus init err\r\n");
++		err = -EIO;
+ 		goto fail;
+ 	}
+ 
+@@ -456,6 +459,9 @@ static int aicbsp_sdio_probe(struct sdio_func *func,
+ fail:
+ 	aicwf_sdio_func_deinit(sdiodev);
+ 	dev_set_drvdata(&func->dev, NULL);
++	if (sdiodev->func_msg)
++		dev_set_drvdata(&sdiodev->func_msg->dev, NULL);
++	aicbsp_sdiodev = NULL;
+ 	kfree(sdiodev);
+ 	kfree(bus_if);
+ 	return err;
+@@ -497,7 +503,11 @@ static void aicbsp_sdio_remove(struct sdio_func *func)
+ 	aicwf_sdio_release(sdiodev);
+ 	aicwf_sdio_func_deinit(sdiodev);
+ 
+-	dev_set_drvdata(&sdiodev->func->dev, NULL);
++	if (dev_get_drvdata(&sdiodev->func->dev) == bus_if)
++		dev_set_drvdata(&sdiodev->func->dev, NULL);
++	if (sdiodev->func_msg && dev_get_drvdata(&sdiodev->func_msg->dev) == bus_if)
++		dev_set_drvdata(&sdiodev->func_msg->dev, NULL);
++	aicbsp_sdiodev = NULL;
+ 	kfree(sdiodev);
+ 
+ done:
+@@ -700,26 +710,37 @@ static void aicbsp_platform_power_off(void)
+ }
+ 
+ 
++/* Power transitions are serialized by aicbsp_power_lock. */
+ int aicbsp_sdio_init(void)
+ {
++	int ret;
+ 
+-	if (sdio_register_driver(&aicbsp_sdio_driver)) {
+-		return -1;
+-	} else {
+-		//may add mmc_rescan here
+-	}
+-	if (down_timeout(&aicbsp_probe_semaphore, msecs_to_jiffies(2000)) != 0){
+-		printk("%s aicbsp_sdio_probe fail\r\n", __func__);
+-		return -1;
++	if (aicbsp_sdio_registered)
++		return -EBUSY;
++
++	sema_init(&aicbsp_probe_semaphore, 0);
++	ret = sdio_register_driver(&aicbsp_sdio_driver);
++	if (ret)
++		return ret;
++
++	aicbsp_sdio_registered = true;
++	if (down_timeout(&aicbsp_probe_semaphore, msecs_to_jiffies(2000)) ||
++	    !aicbsp_sdiodev) {
++		sdio_err("SDIO probe failed\n");
++		aicbsp_sdio_exit();
++		return -ENODEV;
+ 	}
+ 
+-	
+ 	return 0;
+ }
+ 
+ void aicbsp_sdio_exit(void)
+ {
++	if (!aicbsp_sdio_registered)
++		return;
++
+ 	sdio_unregister_driver(&aicbsp_sdio_driver);
++	aicbsp_sdio_registered = false;
+ }
+ 
+ void aicbsp_sdio_release(struct aic_sdio_dev *sdiodev)
+diff --git a/aic8800_fdrv/aicwf_txrxif.c b/aic8800_fdrv/aicwf_txrxif.c
+index 13ba55b..868b2be 100644
+--- a/aic8800_fdrv/aicwf_txrxif.c
++++ b/aic8800_fdrv/aicwf_txrxif.c
+@@ -403,8 +403,8 @@ int aicwf_process_rxframes(struct aicwf_rx_priv *rx_priv)
+ 					msg = kmalloc(aggr_len + 4, GFP_KERNEL);
+ 				if (msg == NULL) {
+ 					txrx_err("no more space for msg!\n");
+-					aicwf_prealloc_rxbuff_free(buffer, &rx_priv->rxbuff_lock);
+-					return -EBADE;
++					/* The buffer is freed and rx_cnt taken down below. */
++					break;
+ 				}
+ 
+ 				memcpy(msg, data, aggr_len + 4);

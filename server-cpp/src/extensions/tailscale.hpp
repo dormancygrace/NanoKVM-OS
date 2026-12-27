@@ -8,6 +8,7 @@
 #include "extensions/common.hpp"
 #include "network/util.hpp"
 
+#include <cstdint>
 #include <optional>
 #include <string>
 
@@ -24,6 +25,17 @@ Reply logout();
 Reply start();
 Reply stop();
 Reply restart();
+
+// Whether the node can have an HTTPS certificate: its state as get_status words it, and the name the certificate is
+// for, "" unless it runs in a tailnet with HTTPS certificates on.
+struct CertName {
+	std::string state, domain;
+};
+CertName cert_name();
+// tailscale cert: the chain and the private key (PEM) for the name, from tailscaled's store or a new one from the CA,
+// which can take minutes. With min_validity (seconds) a pair that expires sooner is renewed before the answer;
+// otherwise tailscaled renews it in the background when it is due. "" or the error.
+std::string fetch_certificate(const std::string &domain, std::int64_t min_validity, std::string &pem);
 
 // After a migration from stock firmware that carried a connected Tailscale node (the marker below): install and start it
 // again in the background, retrying until the network and the repository answer. The node's state came with the

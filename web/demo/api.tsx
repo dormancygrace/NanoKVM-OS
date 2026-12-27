@@ -201,6 +201,8 @@ function handle(path: string, body: Body) {
     case '/api/extensions/netbird/status':
     case '/api/extensions/zerotier/status':
       return { state: 'notInstall', ip: '', name: '' };
+    case '/api/extensions/tailscale/certificate':
+      return { state: 'notInstall', domain: '', stored: false, running: false };
     case '/api/vm/journal':
       return { entries: [] };
     case '/api/download/image/enabled':

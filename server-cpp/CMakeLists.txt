@@ -215,6 +215,7 @@ add_executable(NanoKVM-Server
   src/device/identity.cpp
   ${CMAKE_BINARY_DIR}/generated/boards.inc
   ${CHIP_DIR}/chip.cpp
+  src/http/named_certificate.cpp
   src/http/server.cpp
   src/http/multipart.cpp
   src/http/upload.cpp
@@ -303,6 +304,7 @@ add_executable(NanoKVM-Server
   src/extensions/openvpn.cpp
   src/extensions/routes.cpp
   src/extensions/tailscale.cpp
+  src/extensions/tailscale_cert.cpp
   src/extensions/vpn.cpp
   src/extensions/wireguard.cpp
   src/extensions/zerotier.cpp

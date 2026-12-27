@@ -18,6 +18,7 @@ import { confirmAction } from '@/components/ui/confirm.ts';
 import { Panel, SettingRow, StatusBadge } from '@/components/ui/settings.tsx';
 
 import { Acme } from './acme.tsx';
+import { TailscaleCertificate } from './tailscale-certificate.tsx';
 import { WebPorts } from './web-ports.tsx';
 
 export const Tls = () => {
@@ -126,6 +127,7 @@ export const Tls = () => {
         <p>{t('settings.network.tls.trialInstructions')}</p>
       </Modal>
       <Certificate status={status} onChange={setStatus} reload={load} />
+      <TailscaleCertificate https={!!status?.enabled} />
     </>
   );
 };

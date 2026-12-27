@@ -3,6 +3,7 @@
 
 #include "common/log.hpp"
 #include "common/loop.hpp"
+#include "http/named_certificate.hpp"
 #include "http/websocket.hpp"
 
 #include <libwebsockets.h>
@@ -564,6 +565,7 @@ int callback(lws *wsi, enum lws_callback_reasons reason, void *user, void *in, s
 	}
 	case LWS_CALLBACK_OPENSSL_LOAD_EXTRA_SERVER_VERIFY_CERTS:
 		vhost_ssl_ctx = static_cast<SSL_CTX *>(user);
+		offer_named_certificate(vhost_ssl_ctx);
 		return 0;
 	case LWS_CALLBACK_HTTP: {
 		auto *vd = static_cast<VhostData *>(lws_get_vhost_user(lws_get_vhost(wsi)));

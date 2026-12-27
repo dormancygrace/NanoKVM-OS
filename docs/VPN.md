@@ -56,6 +56,34 @@ Open the Tailscale submenu to use its existing installation/login controls.
 A migration from stock firmware keeps the Tailscale node: see
 [How the stock migration works](STOCK-INSTALL-DETAILS.md#carried-over-settings).
 
+### HTTPS certificate
+
+NanoKVM can get a Let's Encrypt certificate for its Tailscale name, such as
+`kvm.example.ts.net`, so the browser opens that address without a warning.
+
+1. In the [Tailscale admin console](https://login.tailscale.com/admin/dns), turn
+   on MagicDNS and HTTPS Certificates for your tailnet.
+2. In **Settings → System → Users and security → Security**, find **Certificate for the Tailscale
+   name** and select **Get certificate**. This can take a few minutes.
+3. With HTTPS on, open NanoKVM by its full Tailscale name.
+
+The certificate works alongside the one you already use: HTTPS presents it for
+the Tailscale name only, and every other name and address keeps the generated,
+uploaded or ACME certificate. By IP address the browser therefore still warns
+about a self-signed certificate, also over Tailscale.
+
+It is never requested on its own, because the name is then listed in the public
+certificate transparency logs. The logs do not make the device reachable from
+the Internet. Once you have a certificate, NanoKVM checks it twice a day and
+renews it when a third of its lifetime is left. If that fails, the page shows
+the reason, the current certificate stays in use until it expires, and NanoKVM
+tries again every hour. If you rename the device, it gets a certificate for the
+new name.
+
+The certificate and key are in `/etc/nkos/tls/tailscale.pem`. **Remove
+certificate** deletes them and stops the renewal. Uninstalling Tailscale with
+its login and settings does the same.
+
 ## ZeroTier
 
 The ZeroTier submenu installs the optional `nanokvm-zerotier` add-on from the

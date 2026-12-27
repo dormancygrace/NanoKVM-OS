@@ -2586,6 +2586,27 @@
         "uninstalled": "acme.sh removed",
         "failed": "The operation failed."
       },
+      "tailscaleCertificate": {
+        "title": "Certificate for the Tailscale name",
+        "description": "From Let's Encrypt through Tailscale, renewed automatically. It is used only when you open NanoKVM by its Tailscale name. Every other address keeps the certificate above.",
+        "get": "Get certificate",
+        "getTitle": "Get a certificate through Tailscale?",
+        "getConfirm": "The name {{domain}} will be listed in the public certificate logs, where anyone can see it. The device itself does not become reachable from the Internet.",
+        "running": "Tailscale is requesting the certificate. This can take a few minutes.",
+        "validUntil": "Valid until {{date}}",
+        "renew": "Check for renewal",
+        "remove": "Remove certificate",
+        "removeTitle": "Remove the Tailscale certificate?",
+        "removeConfirm": "Renewal stops and the certificate and key are deleted from NanoKVM. The Tailscale name then gets the same certificate as every other address.",
+        "removed": "The Tailscale certificate was removed",
+        "notConnected": "Tailscale is not connected. A certificate can be requested or renewed once it is.",
+        "openTailscale": "Open Tailscale",
+        "turnedOff": "HTTPS certificates are off in your tailnet. Turn on MagicDNS and HTTPS certificates in the Tailscale admin console.",
+        "openConsole": "Open the Tailscale admin console",
+        "checkAgain": "Check again",
+        "failed": "Could not get the certificate",
+        "renewFailed": "Could not renew the certificate. The current one stays in use and NanoKVM tries again every hour."
+      },
       "ipv6": {
         "description": "Disabled by default. Changes are saved across reboots.",
         "enable": "Enable IPv6",

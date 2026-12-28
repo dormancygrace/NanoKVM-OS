@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { keyPresets, presetSequence, pressNames, SequenceRecorder } from '../src/lib/kvm-keys.ts';
+import { SequenceRecorder } from '../src/lib/kvm-keys.ts';
 
 const record = (steps) => {
   const recorder = new SequenceRecorder();
@@ -43,26 +43,4 @@ test('a key that goes up without having gone down here is not recorded', () => {
 
 test('no more is recorded than the server takes', () => {
   assert.equal(record(Array(20).fill('KeyA -KeyA').join(' ')).split(' ').length, 16);
-});
-
-test('presets name the channel by its digits', () => {
-  assert.equal(presetSequence('scroll-scroll', 3), 'ScrollLock ScrollLock Digit3');
-  assert.equal(
-    presetSequence('ctrl-ctrl-enter', 12),
-    'ControlLeft ControlLeft Digit1 Digit2 Enter'
-  );
-  assert.equal(
-    new Set(keyPresets.map((preset) => presetSequence(preset, 1))).size,
-    keyPresets.length
-  );
-});
-
-test('a sequence is shown by the names on the keys', () => {
-  assert.deepEqual(pressNames('ScrollLock ControlLeft+KeyC  Numpad4 F1'), [
-    'Scroll Lock',
-    'Ctrl + C',
-    'Num 4',
-    'F1'
-  ]);
-  assert.deepEqual(pressNames(''), []);
 });

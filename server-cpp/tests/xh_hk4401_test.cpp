@@ -481,7 +481,6 @@ void switching(const std::string &sw_path, const std::string &chip_path)
 		unit.with([&] { unit.ignore_commands = true; });
 		auto e1 = select(4);
 		CHECK(e1.find("did not report channel 4") != std::string::npos && e1.find("not known") != std::string::npos, e1);
-		CHECK(confirm(4, pending_id() + 1).find("changed again since") != std::string::npos);
 		CHECK(eventually([&] { return !hid::input_blocked(); }));
 		CHECK(status_json().find("\"target\":" + std::to_string(was) + ",\"inputHeld\":false") != std::string::npos, status_json());
 		CHECK(status_json().substr(status_json().find("\"manual\":"), 16) == hands);

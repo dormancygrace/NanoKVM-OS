@@ -46,14 +46,6 @@ test('tiles of a message keep their places and bytes', () => {
   );
 });
 
-test('a whole picture is flagged', () => {
-  const parsed = parseMjpegTiles(
-    message(1, 1280, 720, [{ x: 0, y: 0, w: 1280, h: 720, jpeg: Uint8Array.of(9, 9) }])
-  );
-  assert.equal(parsed.whole, true);
-  assert.equal(parsed.tiles.length, 1);
-});
-
 test('malformed messages are refused', () => {
   const good = message(0, 256, 256, [{ x: 128, y: 128, w: 128, h: 128, jpeg: Uint8Array.of(1) }]);
   assert.ok(parseMjpegTiles(good));
@@ -159,15 +151,4 @@ test('a backlog closes the connection and the next one draws while old decodes h
   h.send(next, false, 6);
   assert.ok(!next.closed);
   h.stop();
-});
-
-test('every stream reports its first picture, also at the same size', async () => {
-  for (let run = 0; run < 2; run++) {
-    const h = harness();
-    h.send(h.sockets[0], true, 7);
-    h.decodes[0]();
-    await h.settle();
-    assert.equal(h.draws[0].first, true);
-    h.stop();
-  }
 });

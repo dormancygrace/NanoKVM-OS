@@ -352,11 +352,12 @@ struct Read : std::enable_shared_from_this<Read> {
 		try_read();
 	}
 
-	// Six tries: VPSS gave no frame in time, a new input size was being detected, or the input changed size since it
-	// was read (a capture started cold can take more than a second for its first frame).
+	// Twelve tries: VPSS gave no frame in time, a new input size was being detected, or the input changed size since it
+	// was read (a capture started cold can take more than a second for its first frame, and the Pro's starts once more
+	// after five reads without one).
 	void try_read()
 	{
-		if (attempt >= 6) return picture_failed(last_result);
+		if (attempt >= 12) return picture_failed(last_result);
 		attempt++;
 		vision::hdmi_signal_active();  // reads the input's size
 		int width = 0, height = 0;

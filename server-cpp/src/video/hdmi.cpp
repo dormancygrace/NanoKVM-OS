@@ -218,6 +218,11 @@ std::pair<int, int> input_size()
 	return size.first <= 0 && (stopped_for_idle || receiver_waking()) ? input_before_idle : size;
 }
 
+void stop()
+{
+	if (receiver_power && !receiver_power(true)) log::error("failed to switch on the HDMI receiver");
+}
+
 void receiver_powered()
 {
 	receiver_settled_at = Clock::now() + receiver_settle;

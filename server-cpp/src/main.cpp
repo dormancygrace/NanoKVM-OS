@@ -410,6 +410,7 @@ int main(int argc, char **argv)
 	input::hid_setup::stop();
 	input::hid::stop();
 	video::vision::deinit();
+	video::hdmi::stop();
 	system::logs::flush();
 	return status;
 }

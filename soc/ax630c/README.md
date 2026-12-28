@@ -843,6 +843,7 @@ a rollback on failure. The server can run without the USB gadget.
   the HDMI output keeps working. Do not cycle `hdmi_power` while the receiver
   is off: the splitter then shows the computer no monitor. An EDID change
   powers the receiver for ten seconds, in which the computer reads it.
+  A stopping server switches it on: an older one started next cannot.
 - `nanokvm-app` is the service of the SG2002: its supervisor restarts the
   server, keeps the last exits for the video recovery page, and the first
   start writes the same default video settings. Direct and WebRTC are

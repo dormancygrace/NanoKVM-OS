@@ -32,7 +32,7 @@ constexpr auto max_age = 5s;
 // A state without a picture is asked again sooner: a capture that was just switched on has one in a moment.
 constexpr auto retry_age = 1s;
 constexpr auto timeout = 4s;
-constexpr int attempts_alone = 6;
+constexpr int attempts_alone = 12;
 constexpr auto retry = 200ms;
 
 struct Preview {

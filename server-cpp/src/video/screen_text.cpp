@@ -358,6 +358,7 @@ struct Read : std::enable_shared_from_this<Read> {
 	{
 		if (attempt >= 6) return picture_failed(last_result);
 		attempt++;
+		vision::hdmi_signal_active();  // reads the input's size
 		int width = 0, height = 0;
 		if (auto e = input_error(width, height)) return finish(std::move(*e));
 		vision::read_bgr_planar(static_cast<std::uint16_t>(width), static_cast<std::uint16_t>(height),
@@ -529,8 +530,10 @@ void read(Request request, std::function<void(Reply)> done)
 	r->args = helper_args(r->language, error);
 	if (r->args.empty()) return done(failure(-6, error));
 	if (busy) return done(failure(-2, "the screen is being read"));
+	// A capture that is stopped or starts has no size yet: the read checks it once the capture is ready.
 	int width = 0, height = 0;
-	if (auto e = input_error(width, height)) return done(std::move(*e));
+	if (!hdmi::idle_stopped() && !hdmi::receiver_waking())
+		if (auto e = input_error(width, height)) return done(std::move(*e));
 	busy = read_runs = true;
 	r->request = std::move(request);
 	r->done = std::move(done);

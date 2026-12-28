@@ -14,6 +14,7 @@
 #include <functional>
 #include <memory>
 #include <string>
+#include <utility>
 
 namespace nkos::video::hdmi {
 
@@ -82,12 +83,16 @@ void add_keep_capture(std::function<bool()> keep);
 bool disabled();
 // The capture is stopped because nobody watched for the idle timeout.
 bool idle_stopped();
+// Starts such a capture again, for a watch that was turned on meanwhile; the idle timeout runs anew.
+void resume_idle();
+// capture_input_size(), or the size before the idle stop while the capture is stopped or starts.
+std::pair<int, int> input_size();
 
 // The receiver has no power while the capture is off or stopped.
 bool receiver_sleeps();
 // The receiver was without power and starts: there is no signal yet, whatever the computer sends.
 bool receiver_waking();
-// How much later than usual the capture that is coming on gives its first picture.
+// How long the receiver still starts.
 std::chrono::steady_clock::duration start_wait();
 // The EDID tool powered the receiver, also while the capture is off: its power is cut again once the computer has seen
 // the EDID. Device thread.

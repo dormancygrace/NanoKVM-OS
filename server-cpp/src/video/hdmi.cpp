@@ -9,6 +9,7 @@
 #include "common/loop.hpp"
 #include "device/soc.hpp"
 #include "system/failsafe.hpp"
+#include "video/screen.hpp"
 #include "video/videogate.hpp"
 #include "video/vision.hpp"
 
@@ -22,6 +23,7 @@
 #include <map>
 #include <sys/stat.h>
 #include <unistd.h>
+#include <utility>
 #include <vector>
 
 namespace nkos::video::hdmi {
@@ -49,9 +51,14 @@ constexpr auto receiver_start = 2500ms;
 constexpr auto receiver_settle = 10s;
 
 bool (*receiver_power)(bool on) = soc::chip.video.receiver_power;
-std::atomic<bool> receiver_off = false;
+// The receiver has no power, may lose it to a switch still queued for the device thread, or was left by the server
+// before: the next picture takes the whole start.
+bool receiver_cold = true;
+std::atomic<std::uint64_t> receiver_order = 0;  // a switch-off that is no longer the last order does nothing
 Clock::time_point receiver_settled_at{};   // device thread
 Clock::time_point receiver_waking_until{};
+// The size of the input when the capture stopped for idling.
+std::pair<int, int> input_before_idle{};
 
 std::map<std::string, int> viewers;
 int viewer_total = 0;
@@ -139,14 +146,21 @@ void unpark()
 	});
 }
 
-// Before the capture comes on.
+// Before the capture comes on. A start under way goes on.
 void wake_receiver()
 {
 	if (!receiver_power) return;
-	receiver_waking_until = receiver_off ? Clock::now() + warmup + receiver_start : Clock::time_point{};
-	loop::device([] {
-		if (receiver_power(true)) receiver_off = false;
-		else log::error("failed to switch on the HDMI receiver");
+	auto order = ++receiver_order;
+	bool cold = std::exchange(receiver_cold, false);
+	if (cold) receiver_waking_until = Clock::now() + receiver_start + warmup + 500ms;
+	loop::device([order, cold] {
+		bool on = receiver_power(true);
+		if (!on) log::error("failed to switch on the HDMI receiver");
+		loop::post([order, cold, on] {
+			if (order != receiver_order) return;
+			if (!on) receiver_cold = true;
+			else if (cold) receiver_waking_until = Clock::now() + receiver_start + warmup;
+		});
 	});
 }
 
@@ -154,26 +168,28 @@ void wake_receiver()
 void rest_receiver()
 {
 	if (!receiver_power || !(disabled() || stopped_for_idle)) return;
-	loop::device([] {
+	receiver_cold = true;
+	receiver_waking_until = {};
+	loop::device([order = ++receiver_order] {
+		if (order != receiver_order) return;
 		auto left = receiver_settled_at - Clock::now();
 		if (left > Clock::duration::zero())
 			return loop::post([left] { loop::after(std::chrono::duration_cast<std::chrono::milliseconds>(left) + 1ms, rest_receiver); });
-		if (receiver_power(false)) receiver_off = true;
-		else log::error("failed to switch off the HDMI receiver");
+		if (!receiver_power(false)) log::error("failed to switch off the HDMI receiver");
 	});
 }
 
 // Ready a warm-up after the capture is on; until then the estimate covers turning it on (about 0.3 s).
 void mark_warming()
 {
-	capture_ready_at = Clock::now() + start_wait() + warmup + 500ms;
+	capture_ready_at = std::max(Clock::now() + warmup + 500ms, receiver_waking_until);
 	needs_fresh = true;
 }
 
 std::function<void()> warmed(std::function<void()> done)
 {
 	return [done = std::move(done)] {
-		if (capture_ready_at != Clock::time_point{}) capture_ready_at = Clock::now() + start_wait() + warmup;
+		if (capture_ready_at != Clock::time_point{}) capture_ready_at = std::max(Clock::now() + warmup, receiver_waking_until);
 		if (done) done();
 	};
 }
@@ -183,7 +199,7 @@ void resume_capture()
 	wake_receiver();
 	mark_warming();
 	vision::set_hdmi(true, warmed({}));
-	log::debug("resumed hdmi capture after viewer connected");
+	log::debug("resumed hdmi capture after the idle stop");
 }
 
 } // namespace
@@ -194,7 +210,13 @@ bool receiver_sleeps() { return receiver_power != nullptr; }
 
 bool receiver_waking() { return Clock::now() < receiver_waking_until; }
 
-Clock::duration start_wait() { return receiver_waking() ? Clock::duration(receiver_start) : Clock::duration::zero(); }
+Clock::duration start_wait() { return std::max(receiver_waking_until - Clock::now(), Clock::duration::zero()); }
+
+std::pair<int, int> input_size()
+{
+	auto size = capture_input_size();
+	return size.first <= 0 && (stopped_for_idle || receiver_waking()) ? input_before_idle : size;
+}
 
 void receiver_powered()
 {
@@ -219,6 +241,7 @@ void schedule_idle()
 			schedule_idle();
 			return;
 		}
+		input_before_idle = capture_input_size();
 		vision::set_hdmi(false);
 		capture_ready_at = {};
 		stopped_for_idle = true;
@@ -369,15 +392,19 @@ bool claim_fresh_frame()
 
 std::uint64_t capture_switches() { return switches; }
 
+void resume_idle()
+{
+	if (!stopped_for_idle || disabled()) return;
+	resume_capture();
+	stopped_for_idle = false;
+	schedule_idle();
+}
+
 std::unique_ptr<BackgroundRead> BackgroundRead::acquire()
 {
 	if (disabled()) return nullptr;
-	if (stopped_for_idle) {
-		// The watch was turned on after the idle timeout stopped capture.
-		resume_capture();
-		stopped_for_idle = false;
-		schedule_idle();
-	}
+	// The watch was turned on after the idle timeout stopped capture.
+	resume_idle();
 	background_reads++;
 	if (parked && !has_demand()) unpark();
 	std::unique_ptr<BackgroundRead> read(new BackgroundRead());

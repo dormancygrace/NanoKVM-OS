@@ -339,9 +339,14 @@ export function resetHdmi() {
 
 // get HDMI state
 export function getHdmiState() {
-  return http.get<{ viewerCount: number; enabled: boolean; signal: boolean; idleTimeout: number }>(
-    '/api/vm/hdmi'
-  );
+  return http.get<{
+    viewerCount: number;
+    enabled: boolean;
+    signal: boolean;
+    idleTimeout: number;
+    // The receiver has no power while the capture is off or stopped. Older servers omit it.
+    receiverSleeps?: boolean;
+  }>('/api/vm/hdmi');
 }
 
 // enable HDMI

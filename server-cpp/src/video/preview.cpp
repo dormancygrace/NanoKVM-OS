@@ -32,7 +32,7 @@ constexpr auto max_age = 5s;
 // A state without a picture is asked again sooner: a capture that was just switched on has one in a moment.
 constexpr auto retry_age = 1s;
 constexpr auto timeout = 4s;
-constexpr int attempts_alone = 6;
+constexpr int attempts_alone = 12;
 constexpr auto retry = 200ms;
 
 struct Preview {
@@ -201,11 +201,11 @@ void take(std::function<void(Preview)> done)
 	// A read that gets no picture holds the capture for its whole wait, and a video session waits with it: next to
 	// one there is a single try, and the next request is the next.
 	t->attempts = hdmi::viewer_count() > 0 ? 1 : attempts_alone;
-	t->deadline = Clock::now() + timeout;
+	t->deadline = Clock::now() + hdmi::start_wait() + timeout;
 	t->done = std::move(done);
 	auto wait = t->lease->ready_at() - Clock::now();
 	if (wait > Clock::duration::zero()) {
-		if (wait >= timeout) return t->finish(Preview{"unavailable"});
+		if (Clock::now() + wait >= t->deadline) return t->finish(Preview{"unavailable"});
 		loop::after(std::chrono::duration_cast<std::chrono::milliseconds>(wait) + 1ms, [t] { t->try_read(); });
 	} else {
 		t->try_read();

@@ -332,8 +332,13 @@ int main(int argc, char **argv)
 		system::tls::start();
 		video::hdmi::start();
 		// StartNotifyWatch: the host's power LED and the HDMI signal while capture runs.
+		// News of the signal needs the receiver, which stopping the capture would leave without power.
+		static constexpr auto signal_wanted = [] { return video::hdmi::receiver_sleeps() && notify::wants(notify::kind_hdmi); };
+		video::hdmi::add_keep_capture(signal_wanted);
 		notify::start_host_watch([]() -> std::optional<bool> {
-			if (video::hdmi::disabled() || video::hdmi::idle_stopped()) return std::nullopt;
+			// A channel turned on after the idle stop.
+			if (video::hdmi::idle_stopped() && signal_wanted()) video::hdmi::resume_idle();
+			if (video::hdmi::disabled() || video::hdmi::idle_stopped() || video::hdmi::receiver_waking()) return std::nullopt;
 			return video::vision::hdmi_signal_active();
 		});
 		// StartScreenWatch: crashes on the host's screen, once the capture runs.
@@ -405,6 +410,7 @@ int main(int argc, char **argv)
 	input::hid_setup::stop();
 	input::hid::stop();
 	video::vision::deinit();
+	video::hdmi::stop();
 	system::logs::flush();
 	return status;
 }

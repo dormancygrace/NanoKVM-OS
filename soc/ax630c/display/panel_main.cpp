@@ -279,6 +279,10 @@ void status(panel::Status *s)
 	if (s->wifi_link) address(s->wifi_ip, sizeof(s->wifi_ip), kvm_sys_state.wifi_addr);
 	read_line("/sys/class/net/eth0/address", s->mac, sizeof(s->mac));
 	s->hdmi = kvm_sys_state.hdmi_state == 1;
+	char receiver[16];
+	s->capture_paused = read_line("/proc/lt6911_info/power", receiver, sizeof(receiver)) && strcmp(receiver, "off") == 0;
+	if (s->capture_paused)
+		s->hdmi = read_line("/proc/lt6911_info/hdmi_rx_status", receiver, sizeof(receiver)) && strcmp(receiver, "access") == 0;
 	s->usb = kvm_sys_state.usb_state == 1;
 	s->atx = kvm_sys_state.atx == 1;
 	s->viewers = kvm_sys_state.viewers;

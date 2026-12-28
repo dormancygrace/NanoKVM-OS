@@ -8,6 +8,7 @@
 #include "device/board.hpp"
 #include "device/soc.hpp"
 #include "notify/notify.hpp"
+#include "video/hdmi.hpp"
 #include "video/screen.hpp"
 #include "video/vision.hpp"
 
@@ -45,6 +46,13 @@ constexpr const char *hash_file = "/etc/nkos/monitor_edid_sha256";
 constexpr const char *power_cycle_file = "/var/lib/nanokvm/device/monitor_power_cycle_pending";
 constexpr const char *verified_file = "/var/lib/nanokvm/device/monitor_edid_verified";
 constexpr const char *system_version_file = "/kvmapp/version";
+// After the EDID tool, which leaves the receiver powered.
+int resume_hdmi()
+{
+	hdmi::receiver_powered();
+	return kvmv_edid_maintenance(0);
+}
+
 // The written profile when an identity is set: nanokvm_update_edid takes a file.
 constexpr const char *identity_profile_file = "/run/nanokvm-monitor-edid.bin";
 constexpr const char *update_tool = "/usr/sbin/nanokvm_update_edid";
@@ -304,7 +312,7 @@ std::string apply_profile(const std::string &path, const std::optional<edid::Ide
 			clear_power_cycle_marker();
 		}
 	}
-	if (kvmv_edid_maintenance(0) != 0) failure = join(failure, "cannot restore HDMI after monitor change");
+	if (resume_hdmi() != 0) failure = join(failure, "cannot restore HDMI after monitor change");
 	if (!failure.empty()) {
 		// A Cube or Lite LT6911D or LT6911UXC: the flash may hold the new EDID although its replug failed.
 		if (hardware().cube() && !requires_power_cycle()) reconcile_recorded_profile();
@@ -327,7 +335,7 @@ std::string apply_installed()
 		log::error("applying the installed EDID failed: {}: {}", exit_text(r), r.output);
 		failure = "applying the installed EDID failed; power cycle the NanoKVM to apply it";
 	}
-	if (kvmv_edid_maintenance(0) != 0) failure = join(failure, "cannot restore HDMI after monitor change");
+	if (resume_hdmi() != 0) failure = join(failure, "cannot restore HDMI after monitor change");
 	if (!failure.empty()) return failure;
 	if (!reconcile_recorded_profile()) return "cannot record the profile the HDMI receiver holds";
 	clear_power_cycle_marker();
@@ -512,7 +520,7 @@ std::string read_receiver_edid(std::string &edid)
 		}
 		std::remove(name);
 	}
-	if (kvmv_edid_maintenance(0) != 0) {
+	if (resume_hdmi() != 0) {
 		edid.clear();
 		error = join(error, "cannot restore HDMI after reading the monitor EDID");
 	}

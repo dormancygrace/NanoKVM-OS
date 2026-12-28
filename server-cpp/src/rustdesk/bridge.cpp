@@ -304,11 +304,13 @@ void State::serve_media(Conn &c)
 	auto queue = std::make_shared<MediaQueue>();
 	std::optional<video::SubscribeError> failed;
 	video::Codec codec = video::default_codec;
+	Clock::duration receiver_start{};
 	if (!on_loop([&] {
 		    failed = video::subscribe(queue.get(), requested);
 		    if (failed) return;
 		    codec = video::active_codec().value_or(requested.value_or(video::default_codec));
 		    video::hdmi::set_viewers("rustdesk", ++media_viewers);
+		    receiver_start = video::hdmi::start_wait();
 	    }, Clock::now() + 3s))
 		failed = video::SubscribeError{"HDMI encoder is unavailable"};
 	if (failed) {
@@ -362,7 +364,7 @@ void State::serve_media(Conn &c)
 		}
 	} join{c, reader};
 
-	auto startup = Clock::now() + 2s;
+	auto startup = Clock::now() + receiver_start + 2s;
 	bool ready = false;
 	Clock::time_point failing{};
 	int native = video::native_codec(codec);

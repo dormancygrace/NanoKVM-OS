@@ -72,18 +72,35 @@ static long elapsed_ms(const struct timespec *from)
 	return (now.tv_sec - from->tv_sec) * 1000 + (now.tv_nsec - from->tv_nsec) / 1000000;
 }
 
-static int read_info(const char *name)
+static bool read_text(const char *name, char *text, size_t size)
 {
-	char path[64], text[16] = "";
+	char path[64];
 	int fd, n;
 
 	snprintf(path, sizeof(path), INFO_DIR "%s", name);
 	fd = open(path, O_RDONLY | O_CLOEXEC);
 	if (fd < 0)
-		return 0;
-	n = read(fd, text, sizeof(text) - 1);
+		return false;
+	n = read(fd, text, size - 1);
 	close(fd);
-	return n > 0 ? atoi(text) : 0;
+	if (n <= 0)
+		return false;
+	text[n] = '\0';
+	return true;
+}
+
+static int read_info(const char *name)
+{
+	char text[16];
+
+	return read_text(name, text, sizeof(text)) ? atoi(text) : 0;
+}
+
+static bool signal_lost(void)
+{
+	char text[16];
+
+	return read_text("status", text, sizeof(text)) && !strcmp(text, "disappear\n");
 }
 
 static void publish(const char *path, int value, int *last)
@@ -108,9 +125,11 @@ static void read_source(void)
 	if (source.read_at.tv_sec && elapsed_ms(&source.read_at) < 200)
 		return;
 	clock_gettime(CLOCK_MONOTONIC, &source.read_at);
-	source.width = read_info("width");
-	source.height = read_info("height");
-	source.fps = read_info("fps");
+	/* Without its power the receiver's driver keeps the last mode. */
+	bool lost = signal_lost();
+	source.width = lost ? 0 : read_info("width");
+	source.height = lost ? 0 : read_info("height");
+	source.fps = lost ? 0 : read_info("fps");
 	if (source.width < 64 || source.height < 64 || source.width > MAX_WIDTH ||
 	    source.width % 2 || source.height % 2)
 		source.width = source.height = 0;
@@ -1147,17 +1166,9 @@ int kvmv_camera_watermark_missing(void) { return 0; }
  */
 int8_t kvmv_hdmi_source_connected(void)
 {
-	char text[16] = "";
-	int fd, n;
+	char text[16];
 
-	if (!enabled || kvmv_hdmi_signal_active())
-		return -1;
-	fd = open(INFO_DIR "hdmi_rx_status", O_RDONLY | O_CLOEXEC);
-	if (fd < 0)
-		return -1;
-	n = read(fd, text, sizeof(text) - 1);
-	close(fd);
-	if (n <= 0)
+	if (!enabled || kvmv_hdmi_signal_active() || !read_text("hdmi_rx_status", text, sizeof(text)))
 		return -1;
 	if (!strcmp(text, "access\n"))
 		return 1;

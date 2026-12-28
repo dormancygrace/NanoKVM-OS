@@ -279,6 +279,13 @@ mcp::HostState host_status()
 	s.on = atx.power_on && !e;
 	s.disk_activity = atx.hdd;
 	if (e) s.power_error = e.text;
+	// A capture stopped without viewers, or a receiver that starts, sees no signal, whatever the computer sends.
+	ReadLease awake;
+	std::this_thread::sleep_until(on_loop([&] {
+		if (!video::hdmi::idle_stopped() && !video::hdmi::receiver_waking()) return std::chrono::steady_clock::time_point{};
+		awake.lease = std::make_shared<video::hdmi::Lease>();
+		return awake.lease->ready_at();
+	}));
 	auto [capture, signal, leds] = on_loop([] { return std::tuple{!video::hdmi::disabled(), video::vision::hdmi_signal_active(), hid::led_status()}; });
 	s.capture = capture;
 	s.signal = signal;

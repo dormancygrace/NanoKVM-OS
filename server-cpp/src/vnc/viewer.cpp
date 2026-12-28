@@ -440,7 +440,7 @@ void set_layout(const std::string &layout)
 
 std::pair<std::uint16_t, std::uint16_t> expected_size()
 {
-	auto [width, height] = video::capture_input_size();
+	auto [width, height] = video::hdmi::input_size();
 	if (width <= 0 || height <= 0) return {1920, 1080};
 	if (int limit = video::screen().height; limit > 0 && limit < height) {
 		width = width * limit / height & ~1;

@@ -67,6 +67,10 @@ struct Video {
 	Answer<bool> hdmi_audio;             // the receiver has a sound card
 	Text hdmi_sound_card = "Lt6911UXC";  // its name in ALSA
 	Answer<bool> mjpeg_changes = true;   // the IVE driver finds the changed parts of a picture, for tiled MJPEG
+	Answer<int> idle_timeout = 0;        // minutes without viewers until the capture stops, unless set; 0: never
+	// Switches the receiver's supply, for a board where the computer keeps its monitor without it; it is cut while the
+	// capture is off or stopped. Device thread; false: not switched. nullptr: the receiver stays on.
+	bool (*receiver_power)(bool on) = nullptr;
 };
 
 // The recognizer of screen text and pictures.

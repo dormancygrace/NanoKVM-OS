@@ -665,6 +665,7 @@ VideoInputs video_inputs()
 {
 	VideoInputs v;
 	v.enabled = !video::hdmi::disabled();
+	v.idle = v.enabled && video::hdmi::idle_stopped();
 	v.signal = v.enabled && video::vision::hdmi_signal_active();
 	v.hardware = {video::monitor::board(), video::monitor::receiver_chip()};
 	v.power_cycle_pending = video::monitor::power_cycle_pending();
@@ -908,7 +909,7 @@ Snapshot collect(const VideoInputs &video)
 	s.video.edid_state = "saved-profile";
 	if (!video.hardware.profile_supported()) s.video.edid_state = "unavailable";
 	else if (video.power_cycle_pending) s.video.edid_state = "power-cycle-pending";
-	s.video.state = !s.video.enabled ? "disabled" : !s.video.signal ? "no-signal" : "ok";
+	s.video.state = !s.video.enabled ? "disabled" : video.idle ? "ready" : !s.video.signal ? "no-signal" : "ok";
 
 	usb_status(s);
 	auto apk = osupdate::get_apk_status();

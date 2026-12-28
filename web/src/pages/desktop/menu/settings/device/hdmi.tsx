@@ -15,6 +15,7 @@ export const Hdmi = () => {
   const [isHdmiEnabled] = useAtom(isHdmiEnabledAtom);
 
   const [isPcie, setIsPcie] = useState(false);
+  const [receiverSleeps, setReceiverSleeps] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [idleTimeout, setIdleTimeout] = useState(0);
   const [idleTimeoutInput, setIdleTimeoutInput] = useState<number | null>(0);
@@ -48,6 +49,7 @@ export const Hdmi = () => {
         const timeout = rsp.data.idleTimeout ?? 0;
         setIdleTimeout(timeout);
         setIdleTimeoutInput(timeout);
+        setReceiverSleeps(rsp.data.receiverSleeps === true);
       }
     } catch (err) {
       showRequestError(err);
@@ -100,13 +102,14 @@ export const Hdmi = () => {
     }
   }
 
-  if (!isPcie) return null;
+  if (!isPcie && !receiverSleeps) return null;
 
   return (
     <div className="space-y-4">
       <SettingRow
         label="HDMI"
-        description={t('settings.device.hdmi.description')}
+        // Without the receiver the monitor output works on: only the capture stops.
+        description={t(receiverSleeps ? 'capture.start' : 'settings.device.hdmi.description')}
         htmlFor="device-hdmi"
       >
         <Switch

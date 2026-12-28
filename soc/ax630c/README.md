@@ -255,6 +255,26 @@ so the governor can adjust the cap again. The trip clears below 75 °C.
 The thermal maximum takes precedence over a viewer's minimum frequency
 request.
 
+#### Core voltage
+
+One regulator feeds both CPUs, the NPU, the video blocks and the logic
+around them (VDDCORE). PWM11 on the pad THM_AIN1 steers it. The first-stage
+loader sets 0.80 V in `set_pwm_volt()`, or 828 or 860 mV for faster memory
+and the AX631. The kernel does not touch it: the cpufreq table has no voltages.
+
+`nkos-vddcore` lowers it to 0.70 V, for all four CPU rates, once the boot is
+confirmed and `nanokvm-watchdog` runs. The loader and U-Boot always work at
+their own voltage. The program acts only on an AX630C that the loader left at
+0.80 V. Any reset returns the PWM to the loader's setting.
+
+- `nkos-vddcore` prints the nominal voltage, computed from the PWM. The
+  board has no sensor for it.
+- `rc-service nkos-vddcore stop` returns to 0.80 V, and
+  `rc-update del nkos-vddcore` keeps it there after a restart.
+- After a crash or a watchdog reset at the lower voltage the board stays at
+  0.80 V until its power is cut (`nkos-vddcore.c`), and the service shows as
+  stopped.
+
 Transparent huge pages default to `never` for anonymous memory, shmem
 and tmpfs. I leave the 4 KiB base page size unchanged. An application can
 still explicitly request a 2 MiB PMD mapping with `MADV_COLLAPSE`. The

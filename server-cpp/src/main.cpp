@@ -321,6 +321,7 @@ int main(int argc, char **argv)
 	// Restore any pending trial before opening the listeners. A firewall rollback loads the old policy itself.
 	if (!network::restore_pending_trial()) network::start_firewall();
 	network::start_gateway_check();
+	network::start_wifi_recovery();
 	rustdesk::start();
 	// main.go: PrepareServerCertificate before the HTTPS listener; a pair that cannot be prepared ends the start.
 	if (auto e = system::tls::prepare(conf)) {

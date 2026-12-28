@@ -407,6 +407,7 @@ add_executable(NanoKVM-Server
   src/network/util.cpp
   src/network/wifi.cpp
   src/network/wifi_ap.cpp
+  src/network/wifi_recovery.cpp
   src/network/firewall.cpp
   src/network/firewall_services.cpp
   src/network/trial.cpp

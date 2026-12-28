@@ -1063,8 +1063,11 @@ restart() {
 # The driver's options (wifi-driver: the AIC8801's Wi-Fi 5 / Wi-Fi 6) take
 # effect only when it loads: Wi-Fi stops, the driver and the Bluetooth module
 # on it unload, and Wi-Fi starts again with them reloaded. Bluetooth turned on
-# comes back with them, also with Wi-Fi off.
+# comes back with them, also with Wi-Fi off. The server also runs this when the
+# chip stopped answering, so the setup access point of the button comes back too.
 reload_driver() {
+    setup_ap=
+    [ ! -e "$NANOKVM_WIFI_AP_FLAG" ] || setup_ap=1
     # Bluetooth is wanted when its module is loaded or its setting is on
     # (the server's softdep file), so a reload that failed half-way and the
     # trial rollback after it still bring it back.
@@ -1084,7 +1087,9 @@ reload_driver() {
         "$NANOKVM_MODPROBE" -r aic8800_fdrv || failed=1
     fi
     if [ -z "$failed" ]; then
-        if [ -e "$NANOKVM_WIFI_ETC_DIR/wifi.disabled" ]; then
+        if [ -n "$setup_ap" ]; then
+            { load_driver && apply_country && ap_start; } || failed=1
+        elif [ -e "$NANOKVM_WIFI_ETC_DIR/wifi.disabled" ]; then
             [ -z "$bt" ] || "$NANOKVM_WIFI_DRIVER_LOADER" start || failed=1
         else
             start || failed=1

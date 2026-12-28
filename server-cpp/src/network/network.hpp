@@ -29,6 +29,8 @@ bool restore_pending_trial();
 void start_firewall();
 void watch_firewall_services();
 void start_gateway_check();
+// Loads the Wi-Fi driver again after the chip stopped answering.
+void start_wifi_recovery();
 
 // A Wake-on-LAN packet for the MCP tools (network.Wake): 0 on success, else the API code with message.
 int wake(const std::string &user, const std::string &mac, const std::string &iface, std::string &message);

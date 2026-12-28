@@ -360,6 +360,8 @@
       "toLight": "Ljust tema",
       "toDark": "Mörkt tema",
       "menuBar": {
+        "inTitle": "Menyrad i sidans rubrik",
+        "inTitleDesc": "När fönstret är tillräckligt brett står fältet i fjärrkonsolens rubrik och täcker ingenting. I fullskärm och i ett separat fönster ligger det kvar över bilden.",
         "mode": "Visningsläge",
         "modeDesc": "Dölj automatiskt: fältet visas när musen når överkanten.",
         "modeAuto": "Dölj automatiskt",

@@ -360,6 +360,8 @@
       "toLight": "Világos téma",
       "toDark": "Sötét téma",
       "menuBar": {
+        "inTitle": "Menüsor az oldal címsorában",
+        "inTitleDesc": "Ha az ablak elég széles, a sáv a távoli konzol címsorában áll, és semmit sem takar. Teljes képernyőn és külön ablakban a kép fölött marad.",
         "mode": "Megjelenítési mód",
         "modeDesc": "Automatikus elrejtés: a sáv akkor jelenik meg, amikor az egér a felső szélhez ér.",
         "modeAuto": "Automatikus elrejtés",

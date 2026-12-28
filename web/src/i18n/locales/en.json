@@ -1758,6 +1758,8 @@
           "minimalDesc": "The screen, the input, the disk image and the power are on the bar. The More button (…) shows the rest.",
           "viewDesc": "The screen, the screenshot, the recording and the sound are on the bar. The More button (…) shows the rest. The lock button gives the keyboard and the mouse up."
         },
+        "inTitle": "Menu bar in the page title",
+        "inTitleDesc": "In a wide enough window the bar stands in the title of the remote console page and covers nothing. In full screen and in a separate window it stays over the picture.",
         "mode": "Display mode",
         "modeDesc": "Auto hide: the bar appears when the mouse reaches the top edge.",
         "modeAuto": "Auto hide",

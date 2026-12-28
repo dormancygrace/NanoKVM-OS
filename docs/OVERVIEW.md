@@ -243,7 +243,7 @@ for everyone who opens the device:
 - **Auto**: the remote console while the capture is on, the overview while it
   is off. The choice is made each time the device is opened.
 - **Overview**: the page above.
-- **Remote console**: the video at once, with the menu bar over it.
+- **Remote console**: the video at once, with its menu bar.
 
 A device installed from an image that has the overview starts with it. A
 device that was installed earlier and updated keeps opening the remote screen

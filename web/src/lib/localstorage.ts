@@ -12,6 +12,7 @@ const MOUSE_SCROLL_INTERVAL_KEY = 'nano-kvm-mouse-scroll-interval';
 const KEYBOARD_LANGUAGE_KEY = 'nano-kvm-keyboard-language';
 const MENU_DISABLED_ITEMS_KEY = 'nano-kvm-menu-disabled-items';
 const MENU_AUTO_HIDE_KEY = 'nano-kvm-menu-auto-hide';
+const MENU_IN_TITLE_KEY = 'nano-kvm-menu-in-title';
 const MENU_PRESET_KEY = 'nano-kvm-menu-preset';
 const THEME_KEY = 'nano-kvm-theme';
 const KEYBOARD_LED_STATUS_VISIBLE_KEY = 'nano-kvm-keyboard-led-status-visible';
@@ -143,6 +144,14 @@ export function getMenuDisplayMode(): string {
 
 export function setMenuDisplayMode(mode: string) {
   localStorage.setItem(MENU_AUTO_HIDE_KEY, mode);
+}
+
+export function getMenuInTitle(): boolean {
+  return localStorage.getItem(MENU_IN_TITLE_KEY) !== '0';
+}
+
+export function setMenuInTitle(inTitle: boolean) {
+  localStorage.setItem(MENU_IN_TITLE_KEY, inTitle ? '1' : '0');
 }
 
 export function getTheme() {

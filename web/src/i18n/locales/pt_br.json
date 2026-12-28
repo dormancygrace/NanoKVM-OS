@@ -360,6 +360,8 @@
       "toLight": "Tema claro",
       "toDark": "Tema escuro",
       "menuBar": {
+        "inTitle": "Barra de menu no título da página",
+        "inTitleDesc": "Se a janela for larga o suficiente, a barra fica no título do console remoto e não cobre nada. Em tela cheia e em uma janela separada, ela continua sobre a imagem.",
         "mode": "Modo de exibição",
         "modeDesc": "Ocultar automaticamente: a barra aparece quando o mouse chega à borda superior.",
         "modeAuto": "Ocultar automaticamente",

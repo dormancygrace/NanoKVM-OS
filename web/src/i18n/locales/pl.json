@@ -360,6 +360,8 @@
       "toLight": "Jasny motyw",
       "toDark": "Ciemny motyw",
       "menuBar": {
+        "inTitle": "Pasek menu w tytule strony",
+        "inTitleDesc": "Jeśli okno jest wystarczająco szerokie, pasek znajduje się w tytule konsoli zdalnej i niczego nie zasłania. W trybie pełnoekranowym i w osobnym oknie pozostaje na obrazie.",
         "mode": "Tryb wyświetlania",
         "modeDesc": "Autoukrywanie: pasek pojawia się, gdy mysz dotrze do górnej krawędzi.",
         "modeAuto": "Automatyczne ukrywanie",

@@ -360,6 +360,8 @@
       "toLight": "Lyst tema",
       "toDark": "Mørkt tema",
       "menuBar": {
+        "inTitle": "Menylinje i sidetittelen",
+        "inTitleDesc": "Når vinduet er bredt nok, står linjen i tittelen til fjernkonsollen og dekker ingenting. I fullskjerm og i et eget vindu blir den over bildet.",
         "mode": "Visningsmodus",
         "modeDesc": "Skjul automatisk: linjen vises når musen når øvre kant.",
         "modeAuto": "Skjul automatisk",

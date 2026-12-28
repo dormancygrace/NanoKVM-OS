@@ -1309,6 +1309,8 @@
           "minimalDesc": "L'écran, la saisie, l'image disque et l'alimentation sont dans la barre. Le bouton Plus (…) affiche le reste.",
           "viewDesc": "L'écran, la capture, l'enregistrement et le son sont dans la barre. Le bouton Plus (…) affiche le reste. Le bouton au cadenas cède le clavier et la souris."
         },
+        "inTitle": "Barre de menu dans le titre de la page",
+        "inTitleDesc": "Si la fenêtre est assez large, la barre se place dans le titre de la console distante et ne cache rien. En plein écran et dans une fenêtre séparée, elle reste sur l'image.",
         "mode": "Mode d'affichage",
         "modeDesc": "Masquage auto : la barre apparaît quand la souris atteint le bord supérieur.",
         "modeAuto": "Masquer automatiquement",

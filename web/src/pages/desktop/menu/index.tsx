@@ -4,6 +4,7 @@ import { Button, Divider } from 'antd';
 import clsx from 'clsx';
 import { useAtom, useAtomValue, useSetAtom } from 'jotai';
 import { ChevronDownIcon, EllipsisIcon, GripVerticalIcon } from 'lucide-react';
+import { createPortal } from 'react-dom';
 import Draggable, { DraggableData, DraggableEvent } from 'react-draggable';
 import { useTranslation } from 'react-i18next';
 
@@ -25,6 +26,7 @@ import {
 } from '@/jotai/settings.ts';
 import { useComputerAgent } from '@/hooks/useComputerAgent.ts';
 import { useMenuBounds } from '@/hooks/useMenuBounds.ts';
+import { useMenuDock } from '@/hooks/useMenuDock.ts';
 import { useMenuVisibility } from '@/hooks/useMenuVisibility.ts';
 import { useResponsiveDevice } from '@/hooks/useResponsiveDevice.ts';
 import { useUsbAudio } from '@/hooks/useUsbAudio.ts';
@@ -87,6 +89,9 @@ export const Menu = () => {
   const computer = useComputerAgent();
   const { t } = useTranslation();
   const nodeRef = useRef<HTMLDivElement | null>(null);
+  const floatingRef = useRef<HTMLDivElement | null>(null);
+  const rowRef = useRef<HTMLDivElement | null>(null);
+  const railRef = useRef<HTMLDivElement | null>(null);
   const { account } = useAuth();
   const isAdmin = account.role === 'admin';
   // A viewer watches: no keyboard, mouse, power or Wake-on-LAN (the server refuses them too).
@@ -152,15 +157,6 @@ export const Menu = () => {
   const isHostLedStatusVisible = useAtomValue(hostLedStatusVisibleAtom);
   const [dismissMenuKey, setDismissMenuKey] = useState(0);
 
-  const {
-    isInitialized,
-    isMenuExpanded,
-    isMenuHidden,
-    handleHovered,
-    handleMoved,
-    setIsMenuExpanded
-  } = useMenuVisibility();
-
   const responsiveDevice = useResponsiveDevice();
   const phoneBar: MenuVariant | null = responsiveDevice.isMobilePortrait
     ? 'bottom'
@@ -168,7 +164,24 @@ export const Menu = () => {
       ? 'side'
       : null;
   const isMobileRailActive = phoneBar !== null;
-  const menuBounds = useMenuBounds(nodeRef, isMenuExpanded, !isMobileRailActive);
+  const { docked, host, revealEnd } = useMenuDock(
+    rowRef,
+    railRef,
+    floatingRef,
+    !isMobileRailActive
+  );
+  const {
+    isInitialized,
+    isMenuExpanded: isMenuUnfolded,
+    isMenuHidden: isMenuTimedOut,
+    handleHovered,
+    handleMoved,
+    setIsMenuExpanded
+  } = useMenuVisibility(docked);
+  // In the title the bar covers nothing and is always there.
+  const isMenuExpanded = docked || isMenuUnfolded;
+  const isMenuHidden = !docked && isMenuTimedOut;
+  const menuBounds = useMenuBounds(nodeRef, isMenuExpanded, !isMobileRailActive && !docked);
   const isTouchLandscapeMenu =
     responsiveDevice.isTouchLikeDevice && responsiveDevice.isLandscapeViewport;
   const showKeyboardLedStatus = usbInput.keyboard && isKeyboardLedStatusVisible;
@@ -177,8 +190,10 @@ export const Menu = () => {
   // The two panels sit on opposite sides of the menu, at the ends of the
   // phone's bottom bar too.
 
+  const dockedRef = useRef(docked);
+  dockedRef.current = docked;
   useEffect(() => {
-    if (menuCloseSignal > 0) {
+    if (menuCloseSignal > 0 && !dockedRef.current) {
       setIsMenuExpanded(false);
     }
   }, [menuCloseSignal, setIsMenuExpanded]);
@@ -187,10 +202,18 @@ export const Menu = () => {
   // smaller (the navigation beside it unfolds), the bar comes back in with
   // its grab handle.
   const [dragged, setDragged] = useState({ x: 0, y: 0 });
-  const position = {
-    x: Math.min(Math.max(dragged.x, menuBounds.left), Math.max(menuBounds.left, menuBounds.right)),
-    y: Math.min(Math.max(dragged.y, menuBounds.top), Math.max(menuBounds.top, menuBounds.bottom))
-  };
+  const position = docked
+    ? { x: 0, y: 0 }
+    : {
+        x: Math.min(
+          Math.max(dragged.x, menuBounds.left),
+          Math.max(menuBounds.left, menuBounds.right)
+        ),
+        y: Math.min(
+          Math.max(dragged.y, menuBounds.top),
+          Math.max(menuBounds.top, menuBounds.bottom)
+        )
+      };
 
   function onDrag(_e: DraggableEvent, data: DraggableData) {
     setDragged({ x: data.x, y: data.y });
@@ -209,6 +232,18 @@ export const Menu = () => {
   useEffect(() => {
     if (!isMenuExpanded || isMenuHidden) dismissMenus();
   }, [isMenuExpanded, isMenuHidden, dismissMenus]);
+
+  // An open menu does not follow the bar to its other place.
+  const wasDocked = useRef(docked);
+  useEffect(() => {
+    if (wasDocked.current === docked) return;
+    wasDocked.current = docked;
+    dismissMenus();
+  }, [docked, dismissMenus]);
+
+  useEffect(() => {
+    if (docked && moreOpen) revealEnd();
+  }, [docked, moreOpen, revealEnd]);
 
   function onMenuDragStart() {
     dismissMenus();
@@ -356,7 +391,7 @@ export const Menu = () => {
       if (primary.length > 0) items.push(renderDivider(variant, 'divider-more-button'));
       items.push(
         <MenuTooltip key="more-button" title={label} placement={tooltipPlacement}>
-          <span className="flex shrink-0">
+          <span data-more-button className="flex shrink-0">
             <Button
               type="text"
               aria-label={label}
@@ -452,9 +487,10 @@ export const Menu = () => {
     );
   }
 
-  return (
+  const bar = (
     <Draggable
       nodeRef={nodeRef}
+      disabled={docked}
       bounds={menuBounds}
       position={position}
       handle="strong"
@@ -464,15 +500,19 @@ export const Menu = () => {
     >
       <div
         ref={nodeRef}
+        data-docked={docked || undefined}
         className={clsx(
-          // Placed in the frame of the remote screen (pages/desktop): the
-          // window, or the page's place beside the navigation.
-          'pointer-events-none absolute top-[10px] left-1/2 z-1000 w-max max-w-[calc(100%-16px)] transition-opacity duration-300',
+          'pointer-events-none z-1000 transition-opacity duration-300',
+          docked
+            ? 'relative min-w-0'
+            : // Placed in the frame of the remote screen (pages/desktop): the
+              // window, or the page's place beside the navigation.
+              'absolute top-[10px] left-1/2 w-max max-w-[calc(100%-16px)]',
           isInitialized ? 'opacity-100' : 'opacity-0'
         )}
       >
         <div
-          className="relative -translate-x-1/2"
+          className={clsx('relative', !docked && '-translate-x-1/2')}
           onMouseEnter={() => handleHovered(true)}
           onMouseLeave={() => handleHovered(false)}
           onFocus={() => handleHovered(true)}
@@ -510,7 +550,7 @@ export const Menu = () => {
             </Button>
           )}
 
-          <div className="sticky top-[10px] flex w-full justify-center">
+          <div ref={rowRef} className="sticky top-[10px] flex w-full justify-center">
             {isMenuExpanded && showKeyboardLedStatus && !isTouchLandscapeMenu && (
               <div
                 className={clsx(
@@ -523,13 +563,16 @@ export const Menu = () => {
             )}
             <div
               className={clsx(
-                'nanokvm-console-bar border-line pointer-events-auto min-w-0 items-center rounded-[14px] border bg-neutral-900/90 pr-1.5 pl-1 shadow-lg shadow-black/30 backdrop-blur transition-all duration-300',
+                'nanokvm-console-bar pointer-events-auto min-w-0 items-center rounded-[14px] border pr-1.5 pl-1',
+                docked
+                  ? 'border-transparent'
+                  : 'border-line bg-neutral-900/90 shadow-lg shadow-black/30 backdrop-blur transition-all duration-300',
                 isTouchLandscapeMenu ? 'nanokvm-touch-toolbar h-[44px]' : 'h-11',
                 isMenuExpanded ? 'flex' : 'hidden',
                 isMenuHidden ? 'translate-y-[-110%] opacity-80' : 'translate-y-0 opacity-100'
               )}
             >
-              <strong className="shrink-0">
+              <strong data-floating-only className={docked ? 'hidden' : 'shrink-0'}>
                 <div className="text-fg-muted flex h-9 cursor-move items-center justify-center px-1 select-none">
                   <GripVerticalIcon size={18} />
                 </div>
@@ -539,18 +582,30 @@ export const Menu = () => {
                   <KeyboardLedStatus />
                 </div>
               )}
-              <OverviewLink />
-              <Divider type="vertical" className="shrink-0" />
+              {/* The navigation beside the page and the buttons of its title
+                  do what these do. */}
+              <div data-floating-only className={docked ? 'hidden' : 'flex shrink-0 items-center'}>
+                <OverviewLink />
+                <Divider type="vertical" className="shrink-0" />
+              </div>
 
               <MobileMenuItemProvider dismissMenuKey={dismissMenuKey}>
-                <div className="nanokvm-mobile-menu-rail flex min-w-0 items-center overflow-x-auto *:shrink-0">
+                <div
+                  ref={railRef}
+                  className="nanokvm-mobile-menu-rail flex min-w-0 items-center overflow-x-auto *:shrink-0"
+                >
                   {renderMenuItems('desktop')}
                 </div>
                 {canOperate && <KvmChannels />}
                 <Divider type="vertical" className="shrink-0" />
                 <Settings />
-                {isEnabled('fullscreen') && <Fullscreen />}
-                {isEnabled('collapse') && <Collapse toggleMenu={setIsMenuExpanded} />}
+                <div
+                  data-floating-only
+                  className={docked ? 'hidden' : 'flex shrink-0 items-center'}
+                >
+                  {isEnabled('fullscreen') && <Fullscreen />}
+                  {isEnabled('collapse') && <Collapse toggleMenu={setIsMenuExpanded} />}
+                </div>
               </MobileMenuItemProvider>
               {/* The touch toolbar takes the whole width: the panels are inside it, at its ends. */}
               {isMenuExpanded && showHostLedStatus && isTouchLandscapeMenu && (
@@ -587,5 +642,12 @@ export const Menu = () => {
         </div>
       </div>
     </Draggable>
+  );
+
+  return (
+    <>
+      <div ref={floatingRef} className="contents" />
+      {createPortal(bar, host)}
+    </>
   );
 };

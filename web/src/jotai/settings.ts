@@ -1,6 +1,6 @@
 import { atom } from 'jotai';
 
-import { getMenuPreset } from '@/lib/localstorage.ts';
+import { getMenuInTitle, getMenuPreset } from '@/lib/localstorage.ts';
 import type { MenuPreset } from '@/lib/menu-presets.ts';
 import type { Theme } from '@/lib/theme-tokens.ts';
 import { storedThemeSetting, systemTheme, watchSystemTheme } from '@/lib/theme.ts';
@@ -39,6 +39,13 @@ export const themeAtom = atom<Theme>((get) => {
 
 // menu display mode: 'off' | 'auto' | 'always'
 export const menuDisplayModeAtom = atom<string>('auto');
+
+// the menu bar stands in the title of the remote screen's page while it has
+// the room, chosen in this browser
+export const menuInTitleAtom = atom(getMenuInTitle());
+
+// the place for the bar in that title, while the title is shown
+export const consoleBarSlotAtom = atom<HTMLElement | null>(null);
 
 // show the remote keyboard lock-status indicator beside the menu bar
 export const keyboardLedStatusVisibleAtom = atom(true);

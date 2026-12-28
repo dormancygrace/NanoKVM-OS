@@ -28,7 +28,12 @@ import { openConsoleWindow, rememberConsoleWindowSize } from '@/lib/console-wind
 import { subscribeLiveStatus } from '@/lib/live-status.ts';
 import { atxEnabledAtom, atxLedsAtom, atxLocalChange } from '@/jotai/atx.ts';
 import { brandingAtom, brandingFavicon } from '@/jotai/branding';
-import { settingsRequestAtom, webTitleAtom } from '@/jotai/settings.ts';
+import {
+  consoleBarSlotAtom,
+  hostLedStatusVisibleAtom,
+  settingsRequestAtom,
+  webTitleAtom
+} from '@/jotai/settings.ts';
 import { useDeviceTime } from '@/hooks/useDeviceTime.ts';
 import { useMediaQuery } from '@/hooks/useMediaQuery.ts';
 import { useScenarios, type Scenarios } from '@/hooks/useScenarios.ts';
@@ -179,6 +184,8 @@ const Layout = ({ frame, tab }: { frame: SettingsFrame; tab?: string }) => {
   const branding = useAtomValue(brandingAtom);
   const webTitle = useAtomValue(webTitleAtom);
   const atx = useAtomValue(atxEnabledAtom) === true;
+  const hostLedPanel = useAtomValue(hostLedStatusVisibleAtom);
+  const setConsoleBarSlot = useSetAtom(consoleBarSlotAtom);
   const [query, setQuery] = useState('');
   const scenarios = useScenarios(admin);
   const scroll = useRef<HTMLElement>(null);
@@ -392,13 +399,47 @@ const Layout = ({ frame, tab }: { frame: SettingsFrame; tab?: string }) => {
       )}
       <div key="page" className="flex min-h-0 min-w-0 flex-1 flex-col">
         {wide && !alone && (
-          <header className="border-line bg-panel flex h-14 shrink-0 items-center gap-4 border-b px-6">
+          <header className="group/title border-line bg-panel flex h-14 shrink-0 items-center gap-4 border-b px-6">
             {backButton}
-            <h1 className="text-fg-strong m-0 min-w-0 flex-1 truncate text-lg font-semibold">
+            <h1
+              className={clsx(
+                'text-fg-strong m-0 min-w-0 truncate text-lg font-semibold',
+                view !== 'screen' && 'flex-1'
+              )}
+            >
               {title}
-              {view === 'screen' && <KvmChannelBadge className="ml-3" />}
+              {/* The bar names the channel itself, for those who may change it. */}
+              {view === 'screen' && (
+                <span
+                  data-undocked-only={canOperate || undefined}
+                  className={clsx(
+                    'inline-block pl-3 empty:hidden',
+                    canOperate && 'group-has-[[data-docked]]/title:hidden'
+                  )}
+                >
+                  <KvmChannelBadge />
+                </span>
+              )}
             </h1>
-            <HostState />
+            {/* The console bar stands here while it has the room
+                (hooks/useMenuDock.ts). */}
+            {view === 'screen' && (
+              <div
+                key="console-bar"
+                ref={setConsoleBarSlot}
+                className="flex min-w-0 flex-1 justify-center"
+              />
+            )}
+            {/* The bar has the power LED in its own panel. */}
+            <div
+              data-undocked-only={hostLedPanel || undefined}
+              className={clsx(
+                'shrink-0 empty:hidden',
+                view === 'screen' && hostLedPanel && 'group-has-[[data-docked]]/title:hidden'
+              )}
+            >
+              <HostState />
+            </div>
             {tool && (
               <span className="flex items-center gap-1">
                 {fills && titleButton(t('fullscreen.toggle'), MaximizeIcon, toggleFullscreen)}

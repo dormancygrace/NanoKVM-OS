@@ -27,7 +27,8 @@ interface MenuVisibilityState {
   setIsMenuExpanded: (expanded: boolean) => void;
 }
 
-export function useMenuVisibility(): MenuVisibilityState {
+// docked: the bar stands beside the picture and is always shown.
+export function useMenuVisibility(docked: boolean): MenuVisibilityState {
   const [menuDisplayMode, setMenuDisplayMode] = useAtom(menuDisplayModeAtom);
   const setMenuDisabledItems = useSetAtom(menuDisabledItemsAtom);
   const setKeyboardLedStatusVisible = useSetAtom(keyboardLedStatusVisibleAtom);
@@ -43,7 +44,13 @@ export function useMenuVisibility(): MenuVisibilityState {
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const startCountdown = useCallback(() => {
-    if (menuDisplayMode !== 'auto' || submenuOpenCount > 0 || !isMenuExpanded || isMenuMoved) {
+    if (
+      docked ||
+      menuDisplayMode !== 'auto' ||
+      submenuOpenCount > 0 ||
+      !isMenuExpanded ||
+      isMenuMoved
+    ) {
       return;
     }
 
@@ -54,7 +61,7 @@ export function useMenuVisibility(): MenuVisibilityState {
     timerRef.current = setTimeout(() => {
       setIsMenuHidden(true);
     }, HIDE_TIMEOUT);
-  }, [menuDisplayMode, submenuOpenCount, isMenuExpanded, isMenuMoved]);
+  }, [docked, menuDisplayMode, submenuOpenCount, isMenuExpanded, isMenuMoved]);
 
   const stopCountdown = useCallback(() => {
     if (timerRef.current) {
@@ -91,12 +98,12 @@ export function useMenuVisibility(): MenuVisibilityState {
   useEffect(() => {
     setIsMenuHidden(false);
 
-    if (menuDisplayMode === 'auto') {
+    if (menuDisplayMode === 'auto' && !docked) {
       startCountdown();
     } else {
       stopCountdown();
     }
-  }, [menuDisplayMode, startCountdown, stopCountdown]);
+  }, [docked, menuDisplayMode, startCountdown, stopCountdown]);
 
   // Handle hover and submenu state
   useEffect(() => {
@@ -106,6 +113,9 @@ export function useMenuVisibility(): MenuVisibilityState {
       stopCountdown();
     }
   }, [submenuOpenCount, isMenuHovered, startCountdown, stopCountdown]);
+
+  // The bar left the pointer behind when it moved, without a word about it.
+  useEffect(() => setIsMenuHovered(false), [docked]);
 
   // Handle hover state
   const handleHovered = useCallback((hovered: boolean) => {

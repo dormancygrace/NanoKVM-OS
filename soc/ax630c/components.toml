@@ -102,7 +102,8 @@ needs = ["compiler", "sysroot"]
 files = [
     "platform/chip/build-tools.sh", "soc/ax630c/userspace-target.sh", "soc/ax630c/rootfs/nkos-boot-ok.c",
     "soc/ax630c/rootfs/nkos-boot-from.c",
-    "soc/ax630c/rootfs/nkos-optee.c", "soc/ax630c/rootfs/nkos-shutdown.c", "soc/ax630c/rootfs/nanokvm_update_edid.c",
+    "soc/ax630c/rootfs/nkos-optee.c", "soc/ax630c/rootfs/nkos-shutdown.c", "soc/ax630c/rootfs/nkos-vddcore.c",
+    "soc/ax630c/rootfs/nanokvm_update_edid.c",
 ]
 lines = { "soc/ax630c/build.conf" = "^base_tools=" }
 for = ["image"]

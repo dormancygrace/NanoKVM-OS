@@ -21,6 +21,11 @@ probe it. A failed reset fails the power on, so no firmware is loaded into
 a card in an unknown state. The first power on after boot is unchanged.
 The reference is dropped when aic8800_bsp unloads.
 
+A host with cap-power-off-card (the Pro) cuts the card's power by runtime PM
+once no function driver is bound. A reset then powers the card on behind
+runtime PM, whose own resume fails after that, and Wi-Fi stayed away until a
+restart. Such a card has been reset by the power cut: it is left to runtime PM.
+
 diff --git a/aic8800_bsp/aic_bsp_main.c b/aic8800_bsp/aic_bsp_main.c
 index 9a36d28..9e6ba04 100644
 --- a/aic8800_bsp/aic_bsp_main.c
@@ -42,10 +47,18 @@ index 9a36d28..9e6ba04 100644
  #ifdef CONFIG_PREALLOC_TXQ
      aicwf_prealloc_txq_free();
 diff --git a/aic8800_bsp/aicsdio.c b/aic8800_bsp/aicsdio.c
-index 368d415..d6a3905 100644
+index 368d415..d66be55 100644
 --- a/aic8800_bsp/aicsdio.c
 +++ b/aic8800_bsp/aicsdio.c
-@@ -295,6 +295,69 @@ void *aicbsp_get_drvdata(void *args)
+@@ -20,6 +20,7 @@
+ #include "aic_bsp_driver.h"
+ #include <linux/version.h>
+ #include <linux/delay.h>
++#include <linux/pm_runtime.h>
+ #ifdef CONFIG_PLATFORM_ROCKCHIP
+ #include <linux/rfkill-wlan.h>
+ #endif /* CONFIG_PLATFORM_ROCKCHIP */
+@@ -295,6 +296,83 @@ void *aicbsp_get_drvdata(void *args)
  }
  
  
@@ -86,24 +99,38 @@ index 368d415..d6a3905 100644
 + * bound then, so the MMC core power-cycles and re-initialises it at once.
 + * A failed reset fails the power on: no firmware goes into a card in an
 + * unknown state.
++ * A host that powers an unused card off by itself (cap-power-off-card) has
++ * done so by now, or does it within moments of the last driver's removal.
++ * Runtime PM powers that card on for the probe, and a reset would only get in
++ * its way.
 + */
 +static int aicbsp_reset_card(void)
 +{
 +	struct mmc_card *card;
 +	struct sdio_func *func;
 +	int ret = 0;
++	int wait;
 +
 +	mutex_lock(&aicbsp_card_lock);
 +	card = aicbsp_card;
 +	/* A card that went away (host->card moved on) stays alone. */
 +	if (card && card->host->card == card && device_is_registered(&card->dev) &&
 +	    card->sdio_func[0]) {
++		if (card->host->caps & MMC_CAP_POWER_OFF_CARD) {
++			for (wait = 0; wait < 50 && !pm_runtime_suspended(&card->dev); wait++)
++				msleep(10);
++			if (pm_runtime_suspended(&card->dev)) {
++				printk("aicbsp: card was powered off before power on\n");
++				goto out;
++			}
++		}
 +		func = card->sdio_func[0];
 +		sdio_claim_host(func);
 +		ret = mmc_hw_reset(card);
 +		sdio_release_host(func);
 +		printk("aicbsp: card reset before power on: %d\n", ret);
 +	}
++out:
 +	mutex_unlock(&aicbsp_card_lock);
 +	/*
 +	 * 1: with function drivers bound the core resets through a rescan; the
@@ -115,7 +142,7 @@ index 368d415..d6a3905 100644
  static int aicbsp_sdio_probe(struct sdio_func *func,
  	const struct sdio_device_id *id)
  {
-@@ -330,6 +393,7 @@ static int aicbsp_sdio_probe(struct sdio_func *func,
+@@ -330,6 +408,7 @@ static int aicbsp_sdio_probe(struct sdio_func *func,
  
  	host = func->card->host;
  	host->caps |= MMC_CAP_NONREMOVABLE;
@@ -123,7 +150,7 @@ index 368d415..d6a3905 100644
  
  	func = func->card->sdio_func[1 - 1]; //replace 2 with 1
  
-@@ -535,6 +599,11 @@ static int aicbsp_platform_power_on(void)
+@@ -535,6 +614,11 @@ static int aicbsp_platform_power_on(void)
  	int ret = 0;
  	struct semaphore aic_chipup_sem;
  	sdio_dbg("%s\n", __func__);

@@ -1,4 +1,4 @@
-import { useState, useSyncExternalStore } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import type { ReactNode } from 'react';
 import { Alert, Button, Divider, message, Modal, Tooltip } from 'antd';
 import { useAtomValue, useSetAtom } from 'jotai';
@@ -88,6 +88,12 @@ export const MediaKeys = () => {
   const capabilities = useSyncExternalStore(subscribeCapabilities, getAppliedCapabilities);
   const available = capabilities ? capabilities.mediaKeys : null;
   const [busy, setBusy] = useState('');
+
+  // The toolbar can drop this menu with the dialog open: no close event comes then.
+  useEffect(
+    () => () => setKeyboardLock({ source: 'media-keys', locked: false }),
+    [setKeyboardLock]
+  );
 
   function afterOpenChange(open: boolean) {
     setKeyboardLock({ source: 'media-keys', locked: open });

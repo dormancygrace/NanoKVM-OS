@@ -80,6 +80,12 @@ export const Paste = () => {
     setIsClipboardSupported('clipboard' in navigator);
   }, []);
 
+  // The toolbar can drop this menu with the dialog open: no close event comes then.
+  useEffect(
+    () => () => setKeyboardLock({ source: 'paste-modal', locked: false }),
+    [setKeyboardLock]
+  );
+
   function onChange(e: ChangeEvent<HTMLTextAreaElement>) {
     setInputValue(e.target.value);
   }

@@ -64,6 +64,12 @@ export const LeaderKey = () => {
     };
   }, [isFocused]);
 
+  // The toolbar can drop this menu with the dialog open: no close event comes then.
+  useEffect(
+    () => () => setKeyboardLock({ source: 'leader-key-recorder', locked: false }),
+    [setKeyboardLock]
+  );
+
   function openModal() {
     setKeyboardLock({ source: 'leader-key-recorder', locked: true });
     setIsLeaderKeyEnable(!!leaderKey);

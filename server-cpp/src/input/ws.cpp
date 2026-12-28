@@ -388,6 +388,8 @@ void add_routes(http::Router &router)
 		client->viewer = req.auth && req.auth->role == "viewer";
 		if (auto page = req.query_value("page"); !page.empty() && page.size() <= 64)
 			client->page = page + " " + (req.auth ? req.auth->username : "");
+		// The page gave control up on a connection this end no longer has.
+		client->manual_view_only = req.query_value("view-only") == "1";
 		return client;
 	}, auth::viewer_guard()));
 }

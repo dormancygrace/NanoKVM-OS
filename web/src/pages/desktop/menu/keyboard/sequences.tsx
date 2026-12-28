@@ -78,6 +78,12 @@ export const Sequences = () => {
 
   useEffect(() => stopPolling, []);
 
+  // The toolbar can drop this menu with the dialog open: no close event comes then.
+  useEffect(
+    () => () => setKeyboardLock({ source: 'key-sequences', locked: false }),
+    [setKeyboardLock]
+  );
+
   // Follow a detached sequence until the server says it ended. Only the
   // modal that started it announces the result.
   async function followSequence() {

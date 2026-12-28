@@ -10,6 +10,7 @@
 #include "http/server.hpp"
 #include "http/websocket.hpp"
 #include "video/camera.hpp"
+#include "video/hdmi.hpp"
 #include "video/rtc_common.hpp"
 
 #include <glaze/glaze.hpp>
@@ -45,6 +46,8 @@ const char *const hdmi_off_file = "/etc/nkos/hdmi_audio_disable";
 // audio packets, otherwise the sample rate in kHz (44 for 44.1 kHz).
 constexpr const char *hdmi_card = soc::chip.video.hdmi_sound_card.c_str();
 const char *const hdmi_rate_file = "/proc/lt6911_info/asr";
+// "disappear" without a signal, also while the receiver has no power: the rate is then the one from before.
+const char *const hdmi_status_file = "/proc/lt6911_info/status";
 
 int sessions = 0;
 
@@ -93,6 +96,7 @@ struct Hub {
 	std::chrono::milliseconds backoff = 100ms;
 	std::uint64_t generation = 0;
 	int source_rate = 0;      // HDMI: the rate the running helper was started with
+	std::unique_ptr<hdmi::Lease> receiver;  // HDMI: the sound comes from the receiver, which the capture powers
 
 	void start_run();
 	void watch_source(std::uint64_t g);
@@ -138,6 +142,7 @@ void Hub::start_run()
 	running = true;
 	backoff = 100ms;
 	generation++;
+	if (input == Input::hdmi) receiver = std::make_unique<hdmi::Lease>();
 	attempt();
 }
 
@@ -294,6 +299,7 @@ void Hub::end_run()
 {
 	running = false;
 	generation++;
+	receiver.reset();
 	if (watch || pid > 0) helper_gone("stopped");
 	auto targets = std::vector<Listener *>(listeners.begin(), listeners.end());
 	listeners.clear();
@@ -537,7 +543,9 @@ std::optional<int> hdmi_source_rate()
 	std::ifstream f(hdmi_rate_file);
 	// A kernel without the report: the capture is tried at the usual rate, as before.
 	if (!f) return sample_rate;
-	std::string text;
+	std::string status, text;
+	std::ifstream s(hdmi_status_file);
+	if (std::getline(s, status) && status == "disappear") return std::nullopt;
 	std::getline(f, text);
 	unsigned khz = 0;
 	auto [end, ec] = std::from_chars(text.data(), text.data() + text.size(), khz);

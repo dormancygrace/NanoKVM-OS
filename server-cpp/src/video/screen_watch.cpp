@@ -59,6 +59,7 @@ struct PlanesRead : std::enable_shared_from_this<PlanesRead> {
 		// read does not extend parking.
 		read = hdmi::BackgroundRead::acquire();
 		if (!read) return finish(std::nullopt);
+		deadline += hdmi::start_wait();
 		auto wait = read->ready_at() - Clock::now();
 		if (wait <= Clock::duration::zero()) return check_signal();
 		if (Clock::now() + wait >= deadline) return finish(std::nullopt);
@@ -323,7 +324,6 @@ void thumb_now(std::function<void(std::optional<Planes>, std::string)> done, Rea
 	if (hdmi::disabled()) return done(std::nullopt, "the screen capture is turned off");
 	auto read = std::make_shared<ThumbRead>();
 	read->deadline = Clock::now() + 3s;
-	if (limits.until && *limits.until < read->deadline) read->deadline = *limits.until;
 	read->until = limits.until;
 	read->given_up = std::move(limits.given_up);
 	read->out_of_time = std::move(limits.out_of_time);
@@ -331,6 +331,8 @@ void thumb_now(std::function<void(std::optional<Planes>, std::string)> done, Rea
 	// Before the lease: it would switch a parked capture on for a caller that is gone.
 	if (read->left()) return read->finish_out_of_time(gave_up);
 	read->lease = std::make_unique<hdmi::Lease>();
+	read->deadline += hdmi::start_wait();
+	if (limits.until && *limits.until < read->deadline) read->deadline = *limits.until;
 	read->fresh_claim = hdmi::needs_fresh_frame();
 	auto wait = read->lease->ready_at() - Clock::now();
 	if (Clock::now() + wait >= read->deadline) {

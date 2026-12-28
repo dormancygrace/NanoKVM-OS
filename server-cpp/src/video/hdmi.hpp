@@ -3,8 +3,10 @@
 // The HDMI capture's demand, as the Go server's service/vm/hdmi.go: viewers (per transport) and leases (a stream
 // session, a screenshot) keep it running. Without demand the VPSS outputs park after 20 s (at once before the first
 // viewer of this run), so the capture stops converting frames nobody reads; after the idle timeout
-// (/etc/nkos/hdmi_idle_timeout, minutes, 0 = never) the capture stops altogether until demand comes back. An
-// administrator can turn HDMI capture off (/etc/nkos/hdmi_disable). Loop thread only.
+// (/etc/nkos/hdmi_idle_timeout, minutes, 0 = never; without the file soc::chip.video.idle_timeout) the capture stops
+// altogether until demand comes back. An administrator can turn HDMI capture off (/etc/nkos/hdmi_disable). While the
+// capture is off or stopped, the receiver has no power where the chip can cut it (soc::chip.video.receiver_power).
+// Loop thread only.
 
 #include "http/router.hpp"
 
@@ -80,6 +82,16 @@ void add_keep_capture(std::function<bool()> keep);
 bool disabled();
 // The capture is stopped because nobody watched for the idle timeout.
 bool idle_stopped();
+
+// The receiver has no power while the capture is off or stopped.
+bool receiver_sleeps();
+// The receiver was without power and starts: there is no signal yet, whatever the computer sends.
+bool receiver_waking();
+// How much later than usual the capture that is coming on gives its first picture.
+std::chrono::steady_clock::duration start_wait();
+// The EDID tool powered the receiver, also while the capture is off: its power is cut again once the computer has seen
+// the EDID. Device thread.
+void receiver_powered();
 
 // The JSON of GET /api/vm/hdmi.
 std::string state_json();

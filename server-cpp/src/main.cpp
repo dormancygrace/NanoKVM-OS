@@ -336,6 +336,8 @@ int main(int argc, char **argv)
 			if (video::hdmi::disabled() || video::hdmi::idle_stopped()) return std::nullopt;
 			return video::vision::hdmi_signal_active();
 		});
+		// News of the signal needs the receiver, which stopping the capture would leave without power.
+		video::hdmi::add_keep_capture([] { return video::hdmi::receiver_sleeps() && notify::wants(notify::kind_hdmi); });
 		// StartScreenWatch: crashes on the host's screen, once the capture runs.
 		video::screen_watch::start();
 		video::rtsp::start();

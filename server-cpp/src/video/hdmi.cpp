@@ -7,11 +7,13 @@
 #include "auth/session.hpp"
 #include "common/log.hpp"
 #include "common/loop.hpp"
+#include "device/soc.hpp"
 #include "system/failsafe.hpp"
 #include "video/videogate.hpp"
 #include "video/vision.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <cerrno>
 #include <cstring>
 #include <deque>
@@ -40,6 +42,17 @@ constexpr auto first_park_delay = 0s;
 // Disabled pools can stay busy until the last VPSS job returns its frame.
 constexpr auto reclaim_delay = 1s;
 
+// A receiver that was without power gives its first picture this much later (measured: 3 s in all).
+constexpr auto receiver_start = 2500ms;
+// After its power came on, at boot or with a new EDID, the receiver keeps it this long, so that the computer sees the
+// monitor and reads the EDID.
+constexpr auto receiver_settle = 10s;
+
+bool (*receiver_power)(bool on) = soc::chip.video.receiver_power;
+std::atomic<bool> receiver_off = false;
+Clock::time_point receiver_settled_at{};   // device thread
+Clock::time_point receiver_waking_until{};
+
 std::map<std::string, int> viewers;
 int viewer_total = 0;
 int leases = 0;
@@ -62,7 +75,7 @@ bool has_demand() { return viewer_total > 0 || leases > 0; }
 int idle_timeout_minutes()
 {
 	std::ifstream in(idle_timeout_file);
-	if (!in) return 0;
+	if (!in) return soc::chip.video.idle_timeout;
 	std::string text;
 	std::getline(in, text);
 	char *end = nullptr;
@@ -126,23 +139,48 @@ void unpark()
 	});
 }
 
+// Before the capture comes on.
+void wake_receiver()
+{
+	if (!receiver_power) return;
+	receiver_waking_until = receiver_off ? Clock::now() + warmup + receiver_start : Clock::time_point{};
+	loop::device([] {
+		if (receiver_power(true)) receiver_off = false;
+		else log::error("failed to switch on the HDMI receiver");
+	});
+}
+
+// While the capture is off or stopped, once the receiver has settled.
+void rest_receiver()
+{
+	if (!receiver_power || !(disabled() || stopped_for_idle)) return;
+	loop::device([] {
+		auto left = receiver_settled_at - Clock::now();
+		if (left > Clock::duration::zero())
+			return loop::post([left] { loop::after(std::chrono::duration_cast<std::chrono::milliseconds>(left) + 1ms, rest_receiver); });
+		if (receiver_power(false)) receiver_off = true;
+		else log::error("failed to switch off the HDMI receiver");
+	});
+}
+
 // Ready a warm-up after the capture is on; until then the estimate covers turning it on (about 0.3 s).
 void mark_warming()
 {
-	capture_ready_at = Clock::now() + warmup + 500ms;
+	capture_ready_at = Clock::now() + start_wait() + warmup + 500ms;
 	needs_fresh = true;
 }
 
 std::function<void()> warmed(std::function<void()> done)
 {
 	return [done = std::move(done)] {
-		if (capture_ready_at != Clock::time_point{}) capture_ready_at = Clock::now() + warmup;
+		if (capture_ready_at != Clock::time_point{}) capture_ready_at = Clock::now() + start_wait() + warmup;
 		if (done) done();
 	};
 }
 
 void resume_capture()
 {
+	wake_receiver();
 	mark_warming();
 	vision::set_hdmi(true, warmed({}));
 	log::debug("resumed hdmi capture after viewer connected");
@@ -151,6 +189,18 @@ void resume_capture()
 } // namespace
 
 bool idle_stopped() { return stopped_for_idle; }
+
+bool receiver_sleeps() { return receiver_power != nullptr; }
+
+bool receiver_waking() { return Clock::now() < receiver_waking_until; }
+
+Clock::duration start_wait() { return receiver_waking() ? Clock::duration(receiver_start) : Clock::duration::zero(); }
+
+void receiver_powered()
+{
+	receiver_settled_at = Clock::now() + receiver_settle;
+	loop::post(rest_receiver);
+}
 
 namespace {
 
@@ -172,6 +222,7 @@ void schedule_idle()
 		vision::set_hdmi(false);
 		capture_ready_at = {};
 		stopped_for_idle = true;
+		rest_receiver();
 		log::debug("disabled hdmi capture after {} minutes without viewers", minutes);
 	});
 }
@@ -194,6 +245,7 @@ void reconcile()
 void enable_capture(std::function<void()> done = {})
 {
 	switches++;
+	wake_receiver();
 	mark_warming();
 	vision::set_hdmi(true, warmed(std::move(done)));
 	stopped_for_idle = false;
@@ -212,6 +264,7 @@ void disable_capture(std::function<void()> done = {})
 	stopped_for_idle = false;
 	generation++;
 	park_timer = idle_timer = false;
+	rest_receiver();
 }
 
 struct HdmiState {
@@ -219,6 +272,7 @@ struct HdmiState {
 	bool enabled = false;
 	bool signal = false;
 	int idleTimeout = 0;
+	bool receiverSleeps = false;  // the receiver has no power while the capture is off or stopped
 };
 
 } // namespace
@@ -234,6 +288,8 @@ bool disabled()
 void start()
 {
 	system::oled::publish_viewers(viewer_total);
+	// The device may have just booted.
+	loop::device(receiver_powered);
 	if (disabled()) disable_capture();
 	else enable_capture();
 	set_viewers("legacy", 0);
@@ -382,6 +438,7 @@ std::string state_json()
 	s.viewerCount = viewer_total;
 	s.signal = s.enabled && vision::hdmi_signal_active();
 	s.idleTimeout = idle_timeout_minutes();
+	s.receiverSleeps = receiver_sleeps();
 	std::string out;
 	(void)glz::write_json(s, out);
 	return out;

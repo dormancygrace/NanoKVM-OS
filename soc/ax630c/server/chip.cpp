@@ -6,7 +6,9 @@
 #include "video/screen.hpp"
 
 #include <cstdlib>
+#include <fcntl.h>
 #include <filesystem>
+#include <string_view>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -48,6 +50,18 @@ std::string hdmi_receiver()
 	if (chip_id == "lt6911uxc") return "ux";
 	if (chip_id == "lt6911d") return "d";
 	return "";
+}
+
+// The LT6911's rail alone. Never the splitter's (hdmi_power): powered up with the receiver off, it shows the computer no
+// monitor.
+bool receiver_power(bool on)
+{
+	const std::string_view state = on ? "on" : "off";
+	int fd = ::open("/proc/lt6911_info/power", O_WRONLY | O_CLOEXEC);
+	if (fd < 0) return false;
+	bool ok = ::write(fd, state.data(), state.size()) == static_cast<ssize_t>(state.size());
+	::close(fd);
+	return ok;
 }
 
 // COMM_ABORT_STATUS, which U-Boot passes on the command line. No bit is a power-on, but a loader that does not read

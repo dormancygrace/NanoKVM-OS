@@ -832,6 +832,17 @@ a rollback on failure. The server can run without the USB gadget.
   the interpolation leaves images 26 to 35 dB below a 5 to 8 kHz tone.
   The LT6911D audio path needs a hardware test.
   It loads `hantro-vpu` after VIN to register JENC and VENC.
+- The receiver is the largest source of heat at idle, so the server cuts its
+  power (`/proc/lt6911_info/power`) while nobody needs the picture: at once
+  when capture is turned off, and after five minutes without viewers.
+  **Settings → Video** changes the time (`/etc/nkos/hdmi_idle_timeout`,
+  minutes; 0 keeps the receiver on). The screen watch, the recorder, a
+  listener to HDMI audio and a notification channel that takes HDMI signal
+  events keep it on. The next viewer waits about three seconds for the
+  picture. The LT86102 splitter stays on: the computer keeps the monitor and
+  the HDMI output keeps working. Do not cycle `hdmi_power` while the receiver
+  is off: the splitter then shows the computer no monitor. An EDID change
+  powers the receiver for ten seconds, in which the computer reads it.
 - `nanokvm-app` is the service of the SG2002: its supervisor restarts the
   server, keeps the last exits for the video recovery page, and the first
   start writes the same default video settings. Direct and WebRTC are
@@ -941,8 +952,8 @@ written by `panel-assets.py` (Inter glyphs and Lucide icons as four-bit
 coverage masks; it needs Pillow, `rsvg-convert` and Inter 4.0) and is
 committed, as the boot logo is.
 
-The status shows the device's name, its address, the HDMI mode and what is
-connected. The knob drives a menu: a turn selects a line or changes a value,
+The status shows the device's name, its address, the HDMI mode (or that the
+capture is paused) and what is connected. The knob drives a menu: a turn selects a line or changes a value,
 a press opens or applies, a hold of the button goes back, and an action that
 cannot be taken back asks for a hold of two seconds on a screen of its own.
 After 30 seconds without the knob the status returns. What is drawn follows

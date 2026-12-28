@@ -70,6 +70,7 @@ struct Snapshot {
 // power cycle outstanding.
 struct VideoInputs {
 	bool enabled = false, signal = false;
+	bool idle = false;  // stopped without viewers: the signal is not known
 	video::edid::Hardware hardware;
 	bool power_cycle_pending = false;
 };

@@ -1,6 +1,7 @@
 #include "video/capture_status.hpp"
 
 #include "common/time.hpp"
+#include "video/hdmi.hpp"
 #include "video/vision.hpp"
 #include "video/screen.hpp"
 
@@ -76,6 +77,8 @@ std::string json(const Status &s)
 
 void update(const std::string &mode, int result)
 {
+	// Not a lost signal: the picture is on its way.
+	if (result == -1 && hdmi::receiver_waking() && !vision::hdmi_signal_active()) result = -5;
 	auto [message, severity] = message_of(result);
 	Status next{result >= 0, result, message, mode, severity, rfc3339nano(WallClock::now())};
 	// A missed frame can also occur with an active input, for example while switching encoders.

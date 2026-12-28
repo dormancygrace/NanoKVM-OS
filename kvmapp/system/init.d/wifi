@@ -7,6 +7,7 @@
 : "${NANOKVM_WIFI_KVM_DIR:=/kvmapp/kvm}"
 : "${NANOKVM_WIFI_RUN_DIR:=/run/nanokvm-wifi}"
 : "${NANOKVM_WIFI_AP_FLAG:=/run/nanokvm-wifiap}"
+: "${NANOKVM_WIFI_AP_RELOAD:=/run/nanokvm-wifiap.reload}"
 : "${NANOKVM_WIFI_UID_FILE:=/sys/class/cvi-base/base_uid}"
 : "${NANOKVM_WPA_PASSPHRASE:=wpa_passphrase}"
 : "${NANOKVM_WPA_SUPPLICANT:=wpa_supplicant}"
@@ -1066,8 +1067,13 @@ restart() {
 # comes back with them, also with Wi-Fi off. The server also runs this when the
 # chip stopped answering, so the setup access point of the button comes back too.
 reload_driver() {
+    # stop drops the flag: the mark brings the button's access point back also
+    # when only a later reload succeeds.
     setup_ap=
-    [ ! -e "$NANOKVM_WIFI_AP_FLAG" ] || setup_ap=1
+    if [ -e "$NANOKVM_WIFI_AP_FLAG" ] || [ -e "$NANOKVM_WIFI_AP_RELOAD" ]; then
+        setup_ap=1
+        touch "$NANOKVM_WIFI_AP_RELOAD"
+    fi
     # Bluetooth is wanted when its module is loaded or its setting is on
     # (the server's softdep file), so a reload that failed half-way and the
     # trial rollback after it still bring it back.
@@ -1088,7 +1094,7 @@ reload_driver() {
     fi
     if [ -z "$failed" ]; then
         if [ -n "$setup_ap" ]; then
-            { load_driver && apply_country && ap_start; } || failed=1
+            { load_driver && apply_country && ap_start && rm -f "$NANOKVM_WIFI_AP_RELOAD"; } || failed=1
         elif [ -e "$NANOKVM_WIFI_ETC_DIR/wifi.disabled" ]; then
             [ -z "$bt" ] || "$NANOKVM_WIFI_DRIVER_LOADER" start || failed=1
         else
@@ -1101,6 +1107,11 @@ reload_driver() {
     fi
     [ -z "$failed" ]
 }
+
+# Asked for something else after a reload that failed: that counts now.
+case "${1:-}" in
+    start|stop|disable|ap|restart) rm -f "$NANOKVM_WIFI_AP_RELOAD" ;;
+esac
 
 case "${1:-}" in
     start) start ;;

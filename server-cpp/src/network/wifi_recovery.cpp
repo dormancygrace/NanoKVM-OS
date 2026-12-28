@@ -44,8 +44,10 @@ void watch()
 	seconds pause = shortest_pause;
 	int failed_reloads = 0;
 	for (;; std::this_thread::sleep_for(check_interval)) {
-		// A reload that ended without wlan0 is tried again; Wi-Fi turned off meanwhile stays off.
-		bool missing = failed_reloads > 0 && failed_reloads < max_failed_reloads && wifi_control.enabled() && !wifi_control.present();
+		// A reload that ended without wlan0 is tried again; Wi-Fi turned off meanwhile stays off. The button's setup
+		// access point also runs with Wi-Fi turned off, and the script marks that it is still owed.
+		bool wanted = wifi_control.enabled() || exists("/run/nanokvm-wifiap.reload");
+		bool missing = failed_reloads > 0 && failed_reloads < max_failed_reloads && wanted && !wifi_control.present();
 		if (!firmware_failed() && !missing) continue;
 		if (last && steady_clock::now() - *last < pause) continue;
 		// A Wi-Fi change is being applied: look again after it.

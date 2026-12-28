@@ -1,0 +1,176 @@
+Subject: [PATCH] aic8800: clean up after a failed scan and a lost station
+
+A firmware command that fails during a scan start left the driver in a bad
+state. rwnx_send_msg() frees the message also when it fails, and
+rwnx_send_scanu_req() freed the vendor IE message a second time.
+rwnx_hw->scan_request kept pointing at the request, which cfg80211 frees when
+the scan does not start: a late confirmation, or closing the interface, then
+used freed memory. The "scanning" flag stayed set, so every later scan was
+refused as busy, and the error itself was replaced by -ENOMEM. Before 0004
+rwnx_send_msg() reported success for a failed command, which hid all this.
+
+The reorder timer of a station could outlive it. reord_deinit_sta() ended the
+timer only when it was pending, then waited for its work. The work started
+the timer again when frames were still missing, and a timer handler running
+at that moment queued the work again: both on memory freed right after. The
+work now leaves a disabled queue's timer alone, and the timer and the work
+are always waited for, also for a queue already disabled by a
+frame that needs no reordering.
+
+Adapted from the USB changes in radxa-pkg/aic8800:
+https://github.com/radxa-pkg/aic8800/pull/110 (NomDeTom)
+https://github.com/radxa-pkg/aic8800/pull/130 (NomDeTom)
+https://github.com/radxa-pkg/aic8800/pull/131 (Shen Mintao, NomDeTom)
+---
+diff --git a/aic8800_fdrv/rwnx_main.c b/aic8800_fdrv/rwnx_main.c
+index 362c1a4..1a49973 100644
+--- a/aic8800_fdrv/rwnx_main.c
++++ b/aic8800_fdrv/rwnx_main.c
+@@ -2289,8 +2289,11 @@ static int rwnx_cfg80211_scan(struct wiphy *wiphy,
+ 
+ 	rwnx_hw->scan_request = request;
+ 	error = rwnx_send_scanu_req(rwnx_hw, rwnx_vif, request);
+-	if (error)
++	if (error) {
++		/* cfg80211 frees the request of a scan that did not start. */
++		rwnx_hw->scan_request = NULL;
+ 		return error;
++	}
+ 
+ 	return 0;
+ }
+diff --git a/aic8800_fdrv/rwnx_msg_tx.c b/aic8800_fdrv/rwnx_msg_tx.c
+index 841961a..1d51cf9 100644
+--- a/aic8800_fdrv/rwnx_msg_tx.c
++++ b/aic8800_fdrv/rwnx_msg_tx.c
+@@ -3899,7 +3899,7 @@ int rwnx_send_scanu_req(struct rwnx_hw *rwnx_hw, struct rwnx_vif *rwnx_vif,
+ 	struct mm_add_if_cfm add_if_cfm;
+ 	int i;
+ 	uint8_t chan_flags = 0;
+-	int err;
++	int err = -ENOMEM;
+ 
+ 	RWNX_DBG(RWNX_FN_ENTRY_STR);
+ 
+@@ -3946,7 +3946,8 @@ int rwnx_send_scanu_req(struct rwnx_hw *rwnx_hw, struct rwnx_vif *rwnx_vif,
+ 				   goto error;
+ 
+ 				if (add_if_cfm.status != 0) {
+-					return -EIO;
++					err = -EIO;
++					goto error;
+ 				}
+ 
+ 				/* Save the index retrieved from LMAC */
+@@ -3980,7 +3981,9 @@ int rwnx_send_scanu_req(struct rwnx_hw *rwnx_hw, struct rwnx_vif *rwnx_vif,
+ 		ie_req = rwnx_msg_zalloc(SCANU_VENDOR_IE_REQ, TASK_SCANU, DRV_TASK_ID,
+ 							  sizeof(struct scanu_vendor_ie_req));
+-		if (!ie_req)
+-			return -ENOMEM;
++		if (!ie_req) {
++			err = -ENOMEM;
++			goto error;
++		}
+ 
+ 		ie_req->add_ie_len = param->ie_len;
+ 		ie_req->vif_idx = rwnx_vif->vif_index;
+@@ -3991,6 +3994,7 @@ int rwnx_send_scanu_req(struct rwnx_hw *rwnx_hw, struct rwnx_vif *rwnx_vif,
+ 		req->add_ie_len = 0;
+ 		req->add_ies = 0;
+ 
++		/* rwnx_send_msg() frees the message, also when it fails. */
+ 		err = rwnx_send_msg(rwnx_hw, ie_req, 1, SCANU_VENDOR_IE_CFM, NULL);
+ 		if (err)
+ 			goto error;
+@@ -4015,13 +4019,14 @@ int rwnx_send_scanu_req(struct rwnx_hw *rwnx_hw, struct rwnx_vif *rwnx_vif,
+ 	}
+ 
+ 	/* Send the SCANU_START_REQ message to LMAC FW */
+-	return rwnx_send_msg(rwnx_hw, req, 1,  SCANU_START_CFM_ADDTIONAL, NULL);
++	err = rwnx_send_msg(rwnx_hw, req, 1,  SCANU_START_CFM_ADDTIONAL, NULL);
++	if (err)
++		scanning = 0;
++	return err;
+ error:
+-	if (req != NULL)
+-		rwnx_msg_free(rwnx_hw, req);
+-	if (ie_req != NULL)
+-		rwnx_msg_free(rwnx_hw, ie_req);
+-	return -ENOMEM;
++	rwnx_msg_free(rwnx_hw, req);
++	scanning = 0;
++	return err;
+ }
+ 
+ int rwnx_send_scanu_cancel_req(struct rwnx_hw *rwnx_hw, struct scan_cancel_cfm *cfm)
+diff --git a/aic8800_fdrv/rwnx_rx.c b/aic8800_fdrv/rwnx_rx.c
+index d0d12a3..0c01c2a 100644
+--- a/aic8800_fdrv/rwnx_rx.c
++++ b/aic8800_fdrv/rwnx_rx.c
+@@ -1623,6 +1623,20 @@ struct reord_ctrl_info *reord_init_sta(struct aicwf_rx_priv *rx_priv, const u8 *
+ 	return reord_info;
+ }
+ 
++/* Ends the timer and its work. With enable off (set under reord_list_lock) the
++ * work does not start the timer again. Always wait: a handler that is running
++ * is not pending, and would still queue the work.
++ */
++static void reord_stop_timer(struct reord_ctrl *preorder_ctrl)
++{
++#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 15, 0)
++	timer_delete_sync(&preorder_ctrl->reord_timer);
++#else
++	del_timer_sync(&preorder_ctrl->reord_timer);
++#endif
++	cancel_work_sync(&preorder_ctrl->reord_timer_work);
++}
++
+ int reord_flush_tid(struct aicwf_rx_priv *rx_priv, struct sk_buff *skb, u8 tid)
+ {
+ 	struct reord_ctrl_info *reord_info;
+@@ -1676,13 +1690,7 @@ int reord_flush_tid(struct aicwf_rx_priv *rx_priv, struct sk_buff *skb, u8 tid)
+ 	AICWFDBG(LOGINFO, "flush:tid=%d", tid);
+ 	preorder_ctrl->enable = false;
+ 	spin_unlock_irqrestore(&preorder_ctrl->reord_list_lock, flags);
+-	if (timer_pending(&preorder_ctrl->reord_timer))
+-#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 15, 0)
+-		timer_delete_sync(&preorder_ctrl->reord_timer);
+-#else
+-		del_timer_sync(&preorder_ctrl->reord_timer);
+-#endif
+-	cancel_work_sync(&preorder_ctrl->reord_timer_work);
++	reord_stop_timer(preorder_ctrl);
+ 
+ 	return 0;
+ }
+@@ -1702,17 +1710,10 @@ void reord_deinit_sta(struct aicwf_rx_priv *rx_priv, struct reord_ctrl_info *reo
+ 	for (i = 0; i < 8; i++) {
+ 		struct recv_msdu *req, *next;
+ 		preorder_ctrl = &reord_info->preorder_ctrl[i];
+-		if(preorder_ctrl->enable){
+-			preorder_ctrl->enable = false;
+-			if (timer_pending(&preorder_ctrl->reord_timer)) {
+-#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 15, 0)
+- 				timer_delete_sync(&preorder_ctrl->reord_timer);
+-#else
+-				del_timer_sync(&preorder_ctrl->reord_timer);
+-#endif
+-			}
+-			cancel_work_sync(&preorder_ctrl->reord_timer_work);
+-		}
++		spin_lock_bh(&preorder_ctrl->reord_list_lock);
++		preorder_ctrl->enable = false;
++		spin_unlock_bh(&preorder_ctrl->reord_list_lock);
++		reord_stop_timer(preorder_ctrl);
+ 		spin_lock_irqsave(&preorder_ctrl->reord_list_lock, flags);
+ 		list_for_each_entry_safe(req, next, &preorder_ctrl->reord_list, reord_pending_list) {
+ 			list_del_init(&req->reord_pending_list);
+@@ -1946,7 +1947,7 @@ void reord_timeout_worker(struct work_struct *work)
+ 
+ 	spin_lock_bh(&preorder_ctrl->reord_list_lock);
+ #if 1//AIDEN
+-	if (reord_rxframes_process(rx_priv, preorder_ctrl, true)==true) {
++	if (reord_rxframes_process(rx_priv, preorder_ctrl, true)==true && preorder_ctrl->enable) {
+ 		mod_timer(&preorder_ctrl->reord_timer, jiffies + msecs_to_jiffies(reorder_timeout/*REORDER_UPDATE_TIME*/));
+ 	}
+ #endif

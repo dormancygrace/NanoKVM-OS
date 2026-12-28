@@ -12,7 +12,6 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
-#include <iterator>
 #include <random>
 #include <unistd.h>
 
@@ -221,46 +220,6 @@ void test_mp4()
 	CHECK(!mp4::file_head({*format, {}, {}, 0, 0}));
 }
 
-// recorder_test FIXTURES h264|h265 STREAM OUT: records an Annex B stream (one access unit delimiter before each
-// picture) and writes the MP4, to be looked at with a player.
-int convert(Codec codec, const char *from, const char *to)
-{
-	std::ifstream in(from, std::ios::binary);
-	std::string data((std::istreambuf_iterator<char>(in)), {});
-	auto units = mp4::nal_units(reinterpret_cast<const unsigned char *>(data.data()), data.size());
-	auto delimiter = [codec](Nal n) { return codec == Codec::h264 ? (n[0] & 31) == 9 : (n[0] >> 1 & 63) == 35; };
-	ClipStore store(64);
-	std::int64_t at = 0;
-	for (std::size_t i = 0; i < units.size(); at += frame_us) {
-		std::size_t next = i + 1;
-		while (next < units.size() && !delimiter(units[next])) next++;
-		std::vector<Nal> picture(units.begin() + static_cast<long>(i), units.begin() + static_cast<long>(next)), sample;
-		if (auto format = mp4::key_picture(codec, picture, sample)) CHECK(store.key(*format, at, frame_us, sample));
-		else CHECK(store.delta(at, frame_us, mp4::delta_picture(codec, picture)));
-		i = next;
-	}
-	mp4::Track track;
-	track.format = store.clip(store.gops().front().clip)->format;
-	track.created = 1'800'000'000;
-	std::string body;
-	for (auto &gop : store.gops()) {
-		track.gop_samples.push_back(gop.samples);
-		track.end_us = gop.end_us;
-		std::uint64_t p = gop.begin;
-		store.samples(gop, [&](const ClipStore::Sample &s) {
-			track.samples.push_back({s.size, s.at_us});
-			std::size_t had = body.size();
-			body.resize(had + s.size);
-			store.read(p + sizeof(ClipStore::Header), reinterpret_cast<unsigned char *>(body.data()) + had, s.size);
-			p += sizeof(ClipStore::Header) + s.size;
-		});
-	}
-	auto head = mp4::file_head(track);
-	CHECK(head);
-	if (head) std::ofstream(to, std::ios::binary) << *head << body;
-	return finish("recorder_test convert");
-}
-
 void test_saved()
 {
 	namespace fs = std::filesystem;
@@ -320,9 +279,8 @@ void test_saved()
 
 } // namespace
 
-int main(int argc, char **argv)
+int main()
 {
-	if (argc == 5) return convert(std::string(argv[2]) == "h264" ? Codec::h264 : Codec::h265, argv[3], argv[4]);
 	test_ring();
 	test_mp4();
 	test_saved();

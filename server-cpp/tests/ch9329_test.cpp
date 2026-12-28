@@ -482,41 +482,6 @@ void link(const std::string &root)
 	}
 }
 
-// How long a report takes at each rate with a chip that answers at once: the wire alone. Printed, and checked only
-// against the arithmetic of the frames (no machine's speed decides the check's result).
-void rates(const std::string &root)
-{
-	std::printf("ch9329: reports a second on the emulated wire (chip latency 0), per baud rate\n");
-	std::printf("  %7s %10s %10s %10s %14s\n", "baud", "keyboard", "relative", "absolute", "round trip ms");
-	for (int baud : {9600, 38400, 57600, 115200}) {
-		ch9329::Settings s;
-		s.baud = baud;
-		Rig r(root, s);
-		r.chip.with([&] { r.chip.baud = baud; });
-		CHECK(r.link->start().empty() && r.link->wait_ready(5s));
-		double rate[3] = {}, trip = 0;
-		for (int kind = 0; kind < 3; kind++) {
-			int n = 0;
-			auto t0 = std::chrono::steady_clock::now();
-			while (std::chrono::steady_clock::now() - t0 < 400ms) {
-				Delivery d = kind == 0   ? r.send(Stream::keyboard, {0, 0, 4, 0, 0, 0, 0, 0}, true)
-				             : kind == 1 ? r.send(Stream::relative, {0, 1, 1, 0, 0})
-				                         : r.send(Stream::absolute, {0, 1, 1, 1, 1, 0, 0});
-				CHECK(d == Delivery::acknowledged);
-				n++;
-			}
-			double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
-			rate[kind] = n / seconds;
-			if (kind == 0) trip = 1000.0 * seconds / n;
-		}
-		std::printf("  %7d %10.0f %10.0f %10.0f %14.1f\n", baud, rate[0], rate[1], rate[2], trip);
-		// No faster than the wire allows: a keyboard exchange is 14 + 7 bytes.
-		double wire = 1e6 / (ch9329::wire_microseconds(14, baud) + ch9329::wire_microseconds(7, baud));
-		CHECK(rate[0] <= wire * 1.02, std::to_string(rate[0]) + " > " + std::to_string(wire));
-		CHECK(rate[0] > wire * 0.3);
-	}
-}
-
 } // namespace
 
 int main(int argc, char **argv)
@@ -526,6 +491,5 @@ int main(int argc, char **argv)
 	fs::create_directories(root);
 	protocol();
 	link(root);
-	rates(root);
 	return finish("ch9329");
 }

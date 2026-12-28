@@ -3,7 +3,6 @@
 run.sh installs it as FIXTURES/zeroclaw; the test writes the mode to FIXTURES/zeroclaw.mode before each start:
   ok        answers each prompt after 0.3 s with one piece of text
   cancel    answers a prompt only when session/cancel comes (stopReason cancelled)
-  nocancel  never answers a prompt and ignores session/cancel
   noread    stops reading standard input after session/new
   noexit    never answers a prompt; ignores EOF and SIGTERM (only SIGKILL ends it)
 Every start appends "PID MODE" to FIXTURES/zeroclaw.pids."""

@@ -12,7 +12,7 @@ const smallest: Size = { width: 480, height: 300 };
 
 // The size the window opens with: the one it was last given, or most of this
 // display in the shape of the computer's picture. Never past the display.
-export function consoleWindowSize(display: Size, picture?: Size, last?: Size): Size {
+function consoleWindowSize(display: Size, picture?: Size, last?: Size): Size {
   const fit = (value: number, least: number, most: number) =>
     Math.round(Math.max(least, Math.min(value, most)));
   if (last)
@@ -32,7 +32,7 @@ export function consoleWindowSize(display: Size, picture?: Size, last?: Size): S
   };
 }
 
-export function parseSize(value: string | null): Size | undefined {
+function parseSize(value: string | null): Size | undefined {
   const [width, height] = (value ?? '').split('x').map(Number);
   return width > 0 && height > 0 ? { width, height } : undefined;
 }

@@ -295,8 +295,10 @@ tpu() {
     local cpu_flags cc cxx ar ranlib sysroot runtime libc
     patch -d "$src" -p1 --fuzz=0 <"$D/tpu.patch"
     cc=$B/bb-clang cxx=$B/cxx ar=$T/bin/llvm-ar ranlib=$T/bin/llvm-ranlib sysroot=$R
-    cpu_flags=(-O3)
-    runtime=(-Wl,--exclude-libs,ALL)
+    # LTO across the runtime and each program. The loop vectorizer then runs in LLD, which Clang does not tell about
+    # -fno-vectorize.
+    cpu_flags=(-O3 -flto=full)
+    runtime=(-Wl,--exclude-libs,ALL -Wl,-mllvm,-vectorize-loops=false)
     libc='[libc.musl-riscv64.so.1]'
     cat > "$build/toolchain.cmake" <<EOF
 set(CMAKE_SYSTEM_NAME Linux)

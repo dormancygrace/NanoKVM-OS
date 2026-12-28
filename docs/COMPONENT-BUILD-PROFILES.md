@@ -20,7 +20,8 @@ with upstream Clang and the C906 compiler of nanokvm-llvm where marked.
 | RustDesk | Rust opt-level=2, scalar XTHead | fat LTO; codegen-units=1; optimized with the recorded execution profile addons/rustdesk/pgo (added by scripts/build-rustdesk-addon.py) |
 | U-Boot/FIP and official Alpine packages (except zlib and OpenSSL) | Their own build policies | Not covered by these profiles |
 
-Both C loop vectorization and SLP are explicitly disabled. The userspace ISA
+Both C loop vectorization and SLP are explicitly disabled. With LTO, the server and the TPU programs also link with
+`-Wl,-mllvm,-vectorize-loops=false`: Clang hands `-fno-slp-vectorize` to LLD but not `-fno-vectorize`. The userspace ISA
 still includes xtheadvector: existing vendor/intrinsic/assembly implementations
 remain usable. Kernel ISA stays separate from userspace FP/vector ISA.
 

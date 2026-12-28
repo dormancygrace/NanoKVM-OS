@@ -12,6 +12,9 @@ set(CMAKE_SYSROOT "$R")
 set(CMAKE_FIND_ROOT_PATH_MODE_PROGRAM NEVER)
 set(CMAKE_C_FLAGS_RELEASE "-DNDEBUG" CACHE STRING "")
 set(CMAKE_CXX_FLAGS_RELEASE "-DNDEBUG" CACHE STRING "")
+# With LTO the loop vectorizer runs in LLD, which Clang does not tell about -fno-vectorize.
+set(CMAKE_EXE_LINKER_FLAGS_INIT "-Wl,-mllvm,-vectorize-loops=false")
+set(CMAKE_SHARED_LINKER_FLAGS_INIT "-Wl,-mllvm,-vectorize-loops=false")
 CMAKE
 # With XTheadVector: Clang compiles the vector paths (riscv_vector.h); the wrapper still disables vectorization.
 # Levels and LTO from soc/sg2002/cpu-profile.json: the server's own llvm_server_optimization and llvm_server_lto

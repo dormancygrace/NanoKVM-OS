@@ -2,7 +2,8 @@
 
 // GET /api/ws: the remote desktop page's socket, as the Go server's service/ws. The page sends keyboard and mouse
 // reports and control requests; the server sends heartbeats, which tab has input control (with that tab's input
-// lease), capture status and keyboard LED events. One tab at a time controls input; the others watch.
+// lease), capture status and keyboard LED events. One tab at a time controls input; the others watch. A tab that
+// gave control up reconnects with ?view-only=1 and gets none until it asks.
 //
 // From the page, binary: 0 heartbeat; 1 + 8-byte keyboard report; 2 + mouse report (relative 4/5, absolute 6/7
 // bytes); 3 + 0/1 give up / take control; 4 held-input keepalive (opts in to releasing held keys 300 ms after the

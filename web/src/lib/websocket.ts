@@ -54,6 +54,9 @@ export class WsClient {
   private captureInputEnabled = false;
   private controlEnabled = false;
   private inputLease = '';
+  // This page gave control up itself. Each new connection says so, or the
+  // device would hand it a free control again.
+  private viewOnly = false;
   private effectiveInputEnabled = false;
   private connectionStatus: InputConnectionStatus = 'idle';
   private readonly statusListeners = new Set<() => void>();
@@ -203,6 +206,7 @@ export class WsClient {
   public requestControl(enabled: boolean): boolean {
     if (!this.instance || !this.isConnected) return false;
     this.instance.send(new Uint8Array([MessageEvent.Control, enabled ? 1 : 0]));
+    this.viewOnly = !enabled;
     return true;
   }
 
@@ -265,6 +269,7 @@ export class WsClient {
     this.detachSocket();
     const url = new URL(this.options.url, window.location.href);
     url.searchParams.set('page', this.page);
+    if (this.viewOnly) url.searchParams.set('view-only', '1');
     const socket = new WebSocket(url.href);
     this.instance = socket;
     this.openedAt = null;

@@ -15,6 +15,10 @@
  * "low" acts only on an AX630C that the loader left at 0.80 V. The loader gives
  * other chips of the family, and faster memory, a higher voltage; they keep it.
  *
+ * "low" also waits for a boot that is confirmed (nkos-boot-ok.c): until then a
+ * reset starts the other slot, and an update that is being tried must not fail
+ * because of the voltage.
+ *
  * LOWERED is set in a register that survives a reset and not a power cut. If
  * "low" finds it, the last run ended without "default": in a crash or a
  * watchdog reset. The voltage then stays at 0.80 V until the power is cut, so
@@ -36,6 +40,9 @@
 #define BACKUP0		0x24
 #define BACKUP0_SET	0x28
 #define BACKUP0_CLR	0x2c
+#define SLOT_B		(1u << 3)
+#define SLOTA_BOOTABLE	(1u << 4)
+#define SLOTB_BOOTABLE	(1u << 5)
 /* Beside TRYING_B of nkos-boot-ok.c; the boot chain writes no bit here. */
 #define LOWERED		(1u << 27)
 
@@ -101,7 +108,7 @@ int main(int argc, char **argv)
 	volatile uint32_t *iram, *chipmode, *pad, *clock, *pwm;
 	int low = argc == 2 && !strcmp(argv[1], "low");
 	int normal = argc == 2 && !strcmp(argv[1], "default");
-	uint32_t high;
+	uint32_t high, state;
 	int fd;
 
 	if (argc > 1 && !low && !normal) {
@@ -137,7 +144,13 @@ int main(int argc, char **argv)
 			fprintf(stderr, "not an AX630C at 800 mV; the core voltage stays\n");
 			return 1;
 		}
-		if (chipmode[BACKUP0 / 4] & LOWERED) {
+		/* The loader clears the bit of the slot that it starts. */
+		state = chipmode[BACKUP0 / 4];
+		if (!(state & (state & SLOT_B ? SLOTB_BOOTABLE : SLOTA_BOOTABLE))) {
+			fprintf(stderr, "this boot is not confirmed; the core voltage stays\n");
+			return 1;
+		}
+		if (state & LOWERED) {
 			fprintf(stderr, "the last run at a lower core voltage did not end cleanly; "
 				"800 mV until the power is cut\n");
 			return 3;

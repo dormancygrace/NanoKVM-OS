@@ -262,8 +262,9 @@ around them (VDDCORE). PWM11 on the pad THM_AIN1 steers it. The first-stage
 loader sets 0.80 V in `set_pwm_volt()`, or 828 or 860 mV for faster memory
 and the AX631. The kernel does not touch it: the cpufreq table has no voltages.
 
-`nkos-vddcore` lowers it to 0.70 V, for all four CPU rates, once the boot is
-confirmed and `nanokvm-watchdog` runs. The loader and U-Boot always work at
+`nkos-vddcore` lowers it to 0.70 V, for all four CPU rates, after
+`nanokvm-watchdog` starts and only in a boot that is confirmed. A boot that
+tries an update stays at 0.80 V. The loader and U-Boot always work at
 their own voltage. The program acts only on an AX630C that the loader left at
 0.80 V. Any reset returns the PWM to the loader's setting.
 

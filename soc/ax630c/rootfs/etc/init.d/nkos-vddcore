@@ -1,7 +1,8 @@
 #!/sbin/openrc-run
 description="Lower core voltage"
-# After the boot is confirmed and the watchdog runs: a board that hangs at the
-# lower voltage resets, and nkos-vddcore leaves the next start at 0.80 V.
+# After the watchdog runs: a board that hangs at the lower voltage resets, and
+# nkos-vddcore leaves the next start at 0.80 V. It also refuses in a boot that
+# is not confirmed yet: an update on trial, or SSH that did not start.
 # Nothing depends on this service.
 
 depend() {

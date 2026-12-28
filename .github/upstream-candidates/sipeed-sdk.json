@@ -1,0 +1,20 @@
+{
+  "component": "sipeed-sdk",
+  "current": "d4003f15b35d43ad4842f427050ab2bba0114fa5",
+  "candidate": "f547536e215462abbc54b70cd1a779017c6d3bb3",
+  "candidate_key": "f547536e215462abbc54b70cd1a779017c6d3bb3",
+  "status": "pending-review",
+  "upstream": "https://github.com/sipeed/LicheeRV-Nano-Build/compare/d4003f15b35d43ad4842f427050ab2bba0114fa5...f547536e215462abbc54b70cd1a779017c6d3bb3",
+  "source_path": "soc/sg2002/sources.lock",
+  "strategy": "git-pin",
+  "evidence": {
+    "commit": "f547536e215462abbc54b70cd1a779017c6d3bb3",
+    "objects": {
+      "fsbl": "248ede3ec924b2a79d8cda9fa74e503a77dc7647",
+      "ramdisk/rootfs/common_musl_riscv64/usr/share/fw_vcodec": "60cc76a9d6afbe4d38a623ff81ae55bd1cd08362"
+    }
+  },
+  "pin_files_updated": [
+    "soc/sg2002/sources.lock"
+  ]
+}

@@ -1047,6 +1047,8 @@ stop() {
     fi
 
     stop_dhcp || true
+    # An access point's address would stay on the idle interface.
+    [ ! -e "$UDHCPD_CONFIG" ] || "$NANOKVM_IP" -4 addr flush dev wlan0 || true
 
     rm -f "$UDHCPD_PID" "$UDHCPD_LEASES" "$WPA_CONFIG" \
         "$HOSTAPD_CONFIG" "$UDHCPD_CONFIG" "$NANOKVM_WIFI_AP_FLAG" "$USER_AP_FLAG" "$AP_BAND_FILE"

@@ -16,6 +16,14 @@ fi
 rc-update add loopback boot > /dev/null
 # Updates on trial (added after 5.4.0).
 rc-update add nkos-safe-update default > /dev/null
+# Add nkos-vddcore once. Keep later changes to the runlevel.
+vddcore_marker=/var/lib/nanokvm/vddcore-service
+if [ ! -e "$vddcore_marker" ]; then
+    mkdir -p "${vddcore_marker%/*}" &&
+        rc-update add nkos-vddcore default > /dev/null &&
+        touch "$vddcore_marker" ||
+        echo "Could not finish setting up nkos-vddcore. The next upgrade will retry." >&2
+fi
 # Four services had names of their own up to 5.4.0. The links of the old names
 # stay in the runlevel: OpenRC passes over a service that is not installed, and
 # a return to an earlier release starts them again. Only the first upgrade adds

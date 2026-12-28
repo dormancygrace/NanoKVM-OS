@@ -262,20 +262,29 @@ around them (VDDCORE). PWM11 on the pad THM_AIN1 steers it. The first-stage
 loader sets 0.80 V in `set_pwm_volt()`, or 828 or 860 mV for faster memory
 and the AX631. The kernel does not touch it: the cpufreq table has no voltages.
 
-The service `nkos-vddcore` lowers it to 0.70 V, for all four CPU rates. It is
-off by default. One board was measured: it was 2 °C cooler under full load and
-made no error, but 0.70 V is the lowest setting, so the margin is unknown.
-Another board may need more, and too low a voltage can give wrong results
-without a hang. To turn it on, now and at every start:
+The `nkos-vddcore` service is enabled by default. It lowers the nominal
+voltage to 0.70 V at all four CPU rates. On existing installations, the
+first `nanokvm-base` upgrade with this default enables the service for the
+next boot. Later package upgrades keep your choice. Installing a new
+image restores the default.
 
+One board ran 2 °C cooler under full load with no observed errors. The
+voltage margin is unknown. Another board may need more voltage, and too
+little can cause incorrect results without a hang.
+
+To return to 0.80 V now and keep it on subsequent boots, run
+
+```sh
+rc-service nkos-vddcore stop
+rc-update del nkos-vddcore default
 ```
+
+To enable the lower voltage again, run
+
+```sh
 rc-update add nkos-vddcore default
 rc-service nkos-vddcore start
 ```
-
-`rc-service nkos-vddcore stop` returns to 0.80 V, and
-`rc-update del nkos-vddcore` keeps it there after a restart. A new image
-starts with the service off again.
 
 - The loader and U-Boot always work at their own voltage. The program acts
   only on an AX630C that the loader left at 0.80 V, and any reset returns the

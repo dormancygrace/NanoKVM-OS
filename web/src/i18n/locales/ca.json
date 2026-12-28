@@ -360,6 +360,8 @@
       "toLight": "Tema clar",
       "toDark": "Tema fosc",
       "menuBar": {
+        "inTitle": "Barra de menú al títol de la pàgina",
+        "inTitleDesc": "Si la finestra és prou ampla, la barra se situa al títol de la consola remota i no tapa res. A pantalla completa i en una finestra separada es queda sobre la imatge.",
         "mode": "Mode de visualització",
         "modeDesc": "Amaga automàticament: la barra apareix quan el ratolí arriba a la vora superior.",
         "modeAuto": "Ocultació automàtica",

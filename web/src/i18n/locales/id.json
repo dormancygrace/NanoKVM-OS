@@ -360,6 +360,8 @@
       "toLight": "Tema terang",
       "toDark": "Tema gelap",
       "menuBar": {
+        "inTitle": "Bilah menu di judul halaman",
+        "inTitleDesc": "Jika jendela cukup lebar, bilah berada di judul konsol jarak jauh dan tidak menutupi apa pun. Dalam layar penuh dan di jendela terpisah, bilah tetap di atas gambar.",
         "mode": "Mode Tampilan",
         "modeDesc": "Sembunyikan otomatis: bilah muncul saat mouse mencapai tepi atas.",
         "modeAuto": "Sembunyikan otomatis",

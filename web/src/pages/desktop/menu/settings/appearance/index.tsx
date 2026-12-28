@@ -9,6 +9,7 @@ import { HostLedStatusSetting } from './host-led-status.tsx';
 import { KeyboardLedStatusSetting } from './keyboard-led-status.tsx';
 import { Language } from './language.tsx';
 import { MenuIcons } from './menu-icons.tsx';
+import { MenuInTitle } from './menu-in-title.tsx';
 import { MenuMode } from './menu-mode.tsx';
 import { MenuPresetSetting } from './menu-preset.tsx';
 import { StartPage } from './start-page.tsx';
@@ -53,6 +54,7 @@ export const Toolbar = () => {
       title={t('settings.appearance.browser')}
       description={t('settings.appearance.browserDesc')}
     >
+      <MenuInTitle />
       <MenuMode />
       <MenuPresetSetting />
       <KeyboardLedStatusSetting />

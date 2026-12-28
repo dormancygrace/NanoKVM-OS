@@ -360,6 +360,8 @@
       "toLight": "Giao diện sáng",
       "toDark": "Giao diện tối",
       "menuBar": {
+        "inTitle": "Thanh menu trên tiêu đề trang",
+        "inTitleDesc": "Khi cửa sổ đủ rộng, thanh nằm trên tiêu đề của bảng điều khiển từ xa và không che gì. Ở chế độ toàn màn hình và trong cửa sổ riêng, thanh vẫn nằm trên hình ảnh.",
         "mode": "Chế độ hiển thị",
         "modeDesc": "Tự ẩn: thanh xuất hiện khi chuột chạm cạnh trên.",
         "modeAuto": "Tự động ẩn",

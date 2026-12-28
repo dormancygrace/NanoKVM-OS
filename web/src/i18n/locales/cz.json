@@ -898,6 +898,8 @@
           "minimalDesc": "Na liště je obrazovka, vstup, obraz disku a napájení. Ostatní zobrazí tlačítko Další (…).",
           "viewDesc": "Na liště je obrazovka, snímek, nahrávání a zvuk. Ostatní zobrazí tlačítko Další (…). Klávesnici a myš uvolní tlačítko se zámkem."
         },
+        "inTitle": "Lišta nabídky v záhlaví stránky",
+        "inTitleDesc": "Je-li okno dost široké, lišta je v záhlaví vzdálené konzole a nic nezakrývá. Na celé obrazovce a v samostatném okně zůstává přes obraz.",
         "mode": "Režim zobrazení",
         "modeDesc": "Automaticky skrýt: lišta se objeví, když myš dojede k hornímu okraji.",
         "modeAuto": "Automaticky skrývat",

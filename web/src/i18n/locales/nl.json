@@ -360,6 +360,8 @@
       "toLight": "Licht thema",
       "toDark": "Donker thema",
       "menuBar": {
+        "inTitle": "Menubalk in de paginatitel",
+        "inTitleDesc": "Als het venster breed genoeg is, staat de balk in de titel van de externe console en bedekt hij niets. In volledig scherm en in een apart venster blijft hij over het beeld staan.",
         "mode": "Weergavemodus",
         "modeDesc": "Automatisch verbergen: de balk verschijnt als de muis de bovenrand bereikt.",
         "modeAuto": "Automatisch verbergen",

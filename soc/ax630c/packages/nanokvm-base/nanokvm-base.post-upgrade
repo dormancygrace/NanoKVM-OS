@@ -16,12 +16,6 @@ fi
 rc-update add loopback boot > /dev/null
 # Updates on trial (added after 5.4.0).
 rc-update add nkos-safe-update default > /dev/null
-# The lower core voltage (added after 5.4.1), from the next start on. Only the
-# first upgrade adds it: who takes it out of the runlevel keeps 0.80 V.
-vddcore_marker=/var/lib/nanokvm/vddcore-service
-if [ ! -e "$vddcore_marker" ]; then
-    mkdir -p /var/lib/nanokvm && : > "$vddcore_marker" && rc-update add nkos-vddcore default > /dev/null
-fi
 # Four services had names of their own up to 5.4.0. The links of the old names
 # stay in the runlevel: OpenRC passes over a service that is not installed, and
 # a return to an earlier release starts them again. Only the first upgrade adds

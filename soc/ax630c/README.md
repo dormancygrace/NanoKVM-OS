@@ -262,16 +262,28 @@ around them (VDDCORE). PWM11 on the pad THM_AIN1 steers it. The first-stage
 loader sets 0.80 V in `set_pwm_volt()`, or 828 or 860 mV for faster memory
 and the AX631. The kernel does not touch it: the cpufreq table has no voltages.
 
-`nkos-vddcore` lowers it to 0.70 V, for all four CPU rates, after
-`nanokvm-watchdog` starts and only in a boot that is confirmed. A boot that
-tries an update stays at 0.80 V. The loader and U-Boot always work at
-their own voltage. The program acts only on an AX630C that the loader left at
-0.80 V. Any reset returns the PWM to the loader's setting.
+The service `nkos-vddcore` lowers it to 0.70 V, for all four CPU rates. It is
+off by default. One board was measured: it was 2 °C cooler under full load and
+made no error, but 0.70 V is the lowest setting, so the margin is unknown.
+Another board may need more, and too low a voltage can give wrong results
+without a hang. To turn it on, now and at every start:
 
-- `nkos-vddcore` prints the nominal voltage, computed from the PWM. The
-  board has no sensor for it.
-- `rc-service nkos-vddcore stop` returns to 0.80 V, and
-  `rc-update del nkos-vddcore` keeps it there after a restart.
+```
+rc-update add nkos-vddcore default
+rc-service nkos-vddcore start
+```
+
+`rc-service nkos-vddcore stop` returns to 0.80 V, and
+`rc-update del nkos-vddcore` keeps it there after a restart. A new image
+starts with the service off again.
+
+- The loader and U-Boot always work at their own voltage. The program acts
+  only on an AX630C that the loader left at 0.80 V, and any reset returns the
+  PWM to the loader's setting.
+- It starts after `nanokvm-watchdog` and only in a boot that is confirmed. A
+  boot that tries an update stays at 0.80 V.
+- `nkos-vddcore` without an argument prints the nominal voltage, computed from
+  the PWM. The board has no sensor for it.
 - After a crash or a watchdog reset at the lower voltage the board stays at
   0.80 V until its power is cut (`nkos-vddcore.c`), and the service shows as
   stopped.

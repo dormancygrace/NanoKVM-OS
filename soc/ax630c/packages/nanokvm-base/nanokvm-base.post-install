@@ -35,6 +35,8 @@ printf '\n%s\n%s\n' '# NanoKVM: after the persistent keys and policy' \
 # The settings of a new installation, as on the other devices. nkos-state
 # passes them over where the device has settings already.
 mkdir -p /etc/nkos/usb /var/lib/nanokvm/device
+# The runlevel has nkos-vddcore already (nanokvm-base.post-upgrade).
+: > /var/lib/nanokvm/vddcore-service
 while read -r name; do : > "/etc/nkos/$name"; done < /usr/share/nanokvm/first-settings
 : > /etc/nkos/usb/.layout-v1
 # The name of the settings directory in releases up to 5.4.

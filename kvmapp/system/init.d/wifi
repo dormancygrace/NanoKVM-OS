@@ -1178,17 +1178,22 @@ change() {
         restart) restart ;;
         reload-driver) reload_driver ;;
         # The server's, looked at again under the lock: another run may have
-        # brought Wi-Fi back meanwhile.
+        # brought Wi-Fi back meanwhile. After its last attempt nothing is to be
+        # brought back any more, unless the chip failed again.
         recover)
             if firmware_failed || [ -e "$NANOKVM_WIFI_RELOAD" ]; then
-                reload_driver
+                reload_driver && exit 0
+                if [ "${2:-}" = last ] && ! firmware_failed; then
+                    rm -f "$NANOKVM_WIFI_RELOAD"
+                fi
+                exit 1
             fi
             ;;
     esac
 }
 
 case "${1:-}" in
-    start|stop|disable|ap|restart|reload-driver|recover) one_at_a_time "$1" ;;
+    start|stop|disable|ap|restart|reload-driver|recover) one_at_a_time "$@" ;;
     ap-internet) ap_internet_apply ;;
     ap-uplinks) ap_uplinks_apply ;;
     # Run by wpa_cli -a (start_event_handler).

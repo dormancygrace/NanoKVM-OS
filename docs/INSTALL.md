@@ -1,6 +1,6 @@
 # Installing NanoKVM OS
 
-> **NanoKVM Pro owners** — This guide applies only to Lite, Cube and PCIe (SG2002). Do not use these files on a Pro. See [Pro development status](../PRO_STATUS.md).
+> This guide covers Lite, Cube and PCIe (SG2002). NanoKVM Pro uses a separate [eMMC installer](../soc/ax630c/migration.md) and [SD image](../soc/ax630c/sd-card.md).
 
 A full SD image replaces everything on the card. An existing v2.0-a2 or newer
 installation keeps its settings and data with [package updates](UPDATES.md)

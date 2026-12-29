@@ -7,7 +7,6 @@
 **Browser KVM, Internet over USB, remote access and a full Alpine system on NanoKVM hardware.**
 
 [![Latest NanoKVM OS](https://img.shields.io/github/v/release/dormancygrace/NanoKVM-OS?filter=v*&label=NanoKVM%20OS&color=blue)](https://github.com/dormancygrace/NanoKVM-OS/releases/latest)
-[![NanoKVM Pro stable](https://img.shields.io/badge/NanoKVM%20Pro-Stable-green)](https://github.com/dormancygrace/NanoKVM-OS/releases/tag/v6.0.0)
 [![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-green)](LICENSE)
 [![Sponsor](https://img.shields.io/badge/Sponsor-%E2%9D%A4-ea4aaa)](https://github.com/sponsors/dormancygrace)
 
@@ -21,17 +20,6 @@ Switch between four virtual computers and explore the settings right in your bro
 
 </div>
 
-> [!IMPORTANT]
-> ### 🚀 NanoKVM Pro is stable in 6.0.0
->
-> [Migrate from the factory OS on eMMC](soc/ax630c/migration.md). The new [Pro SD image](soc/ax630c/sd-card.md) **has not been tested on physical hardware**.
->
-> **Both standard migration packages erase all files in `/data`.** Back up your files first. On Lite, Cube and PCIe, the [SSH wizard](docs/STOCK-INSTALL.md#manual-migration) can keep an existing data partition.
->
-> Special thanks to [@WiesiDeluxe](https://github.com/WiesiDeluxe), [@KWottrich](https://github.com/KWottrich) and [@vlw](https://github.com/vlw) for making this possible. 💚
->
-> 🔎 [Pro hardware support](PRO_STATUS.md) · [Join the discussion](https://github.com/dormancygrace/NanoKVM-OS/discussions/1336) · [Support development](https://github.com/sponsors/dormancygrace)
-
 ## ✨ What is NanoKVM OS?
 
 NanoKVM OS is independent community firmware for **NanoKVM Lite, Cube, PCIe and Pro**. Open a browser on your laptop or phone to enter the BIOS, boot an installer or recover a computer that has lost its network connection. Connect the computer to your NanoKVM over HDMI and USB.
@@ -43,7 +31,7 @@ NanoKVM OS is independent community firmware for **NanoKVM Lite, Cube, PCIe and 
 
 ## 🚀 Highlights
 
-These features cover Lite, Cube and PCIe. See [Pro Desk support](PRO_STATUS.md) for hardware coverage.
+See [Pro video measurements](soc/ax630c/README.md#video-and-inference) for frame rates at 1080p, 1440p and 4K.
 
 | Feature | What you can do |
 | --- | --- |
@@ -116,7 +104,7 @@ The stable SD image detects Cube, Lite and PCIe (SG2002) automatically. Pro Desk
 | ✅ **NanoKVM Cube** | LT6911C, LT6911UXC or LT6911D | ATX and OLED | Alpha and serial-production board profiles. Thanks to [@gxcreator](https://github.com/dormancygrace/NanoKVM-OS/issues/2#issuecomment-5694454091) |
 | ✅ **NanoKVM Lite** | LT6911C, LT6911UXC or LT6911D | No ATX. An added OLED is detected | Base profile. Thanks to [@Korenchkin](https://github.com/dormancygrace/NanoKVM-OS/issues/215) |
 | ✅ **NanoKVM PCIe** | LT6911UXC or LT6911D. An LT6911C keeps its stock EDID | ATX and OLED | Board profile and receiver detection. Thanks to [@rockymtngeek](https://github.com/dormancygrace/NanoKVM-OS/issues/8#issuecomment-5825067894) |
-| ✅ **NanoKVM Pro Desk** | LT6911UXC tested | ATX pending · LCD status screen | [Stable release](https://github.com/dormancygrace/NanoKVM-OS/releases/tag/v6.0.0) · [Hardware progress](PRO_STATUS.md) |
+| ✅ **NanoKVM Pro Desk** | LT6911UXC tested | LCD, touchscreen and rotary encoder | [Installation](#install) · [AX630C hardware](soc/ax630c/README.md) |
 
 **Do not use the [SG2002 image](soc/sg2002/boards/README.md) on NanoKVM Pro or NanoKVM USB.**
 
@@ -124,6 +112,9 @@ The stable SD image detects Cube, Lite and PCIe (SG2002) automatically. Pro Desk
 <a id="updates"></a>
 
 ## 🚀 Get started
+
+> [!WARNING]
+> Both standard migration packages erase everything in `/data`. Back up your files first. On Lite, Cube and PCIe, the [SSH wizard](docs/STOCK-INSTALL.md#manual-migration) can keep an existing data partition.
 
 | Starting point | Next step |
 | --- | --- |
@@ -143,7 +134,7 @@ If NanoKVM OS makes your hardware more useful, consider [sponsoring Gleb Pesin o
 
 ### 💚 Community-funded hardware
 
-Development is underway on a remote Pro Desk provided by [vlw](https://github.com/vlw). A dedicated unit on my workbench would let me test HDMI capture, experiment with bootloaders and practise recovery without putting someone else’s hardware at risk. Small contributions add up, so no one needs to fund a whole device.
+I test Pro updates on a remote Pro Desk provided by [vlw](https://github.com/vlw). A dedicated unit on my workbench would let me test HDMI capture, experiment with bootloaders and practise recovery without putting someone else’s hardware at risk. Small contributions add up, so no one needs to fund a whole device.
 
 **NanoKVM Pro Desk · Wi-Fi + PoE** — $130 of $200
 
@@ -151,7 +142,7 @@ Development is underway on a remote Pro Desk provided by [vlw](https://github.co
 
 [Make a one-time contribution](https://github.com/sponsors/dormancygrace?frequency=one-time) · [Share your Pro hardware details or volunteer to test](https://github.com/dormancygrace/NanoKVM-OS/discussions/1336)
 
-The total counts one-time GitHub Sponsors contributions since this fundraiser opened on December 15, 2026. The goal includes shipping to Israel and possible import charges. There’s no release date yet.
+The total counts one-time GitHub Sponsors contributions since this fundraiser opened on December 15, 2026. The goal includes shipping to Israel and possible import charges.
 
 ### 💚 Thank you to our sponsors
 
@@ -160,6 +151,7 @@ The total counts one-time GitHub Sponsors contributions since this fundraiser op
 - **[Lady Galadriel](https://github.com/Lady-Galadriel)** generously supported NanoKVM OS development.
 - **[WiesiDeluxe](https://github.com/WiesiDeluxe)** generously contributed to the NanoKVM Pro Desk fundraiser, helping bring NanoKVM OS to new hardware.
 - **[KWottrich](https://github.com/KWottrich)** generously supported NanoKVM OS development.
+- **[Shadowhwk](https://github.com/Shadowhwk)** supported NanoKVM OS development.
 
 **[vlw](https://github.com/vlw) deserves a special thank you.** He took apart his own NanoKVM Pro Desk and worked out where he could solder the UART wires. Finding suitable points was hard enough. The pads were so tiny that soldering to them was a nightmare. He wired the console to a single-board computer and gave me VPN access to both devices, so I could watch the very first lines of boot output from miles away.
 
@@ -200,7 +192,7 @@ The [platform build](platform/README.md) uses **Buildroot 2026.11**, **U-Boot 20
 | [`parts/`](parts/README.md) | What devices with different chips share: the Wi-Fi driver patches, the board service `kvm_system`, monitor profiles |
 | `soc/sg2002/support/` | Native media integration and the EDID tool (MMF, `nanokvm_update_edid`) |
 | `soc/sg2002/tpu/` | TPU runtime integration and the OCR and screen-crash programs |
-| [`soc/ax630c/`](soc/ax630c/README.md) | NanoKVM Pro (ARM64) development builds, including U-Boot, Linux, Alpine and HDMI capture |
+| [`soc/ax630c/`](soc/ax630c/README.md) | NanoKVM Pro (ARM64) builds, including U-Boot, Linux, Alpine and HDMI capture |
 | `kvmapp/` | Init scripts and the AI agent's instructions |
 | `firmware/` | Alpine recipes, OpenRC integration, retained SDK inputs and board support |
 | `platform/`, `scripts/` | Pinned platform build, patches, packaging and image generation |

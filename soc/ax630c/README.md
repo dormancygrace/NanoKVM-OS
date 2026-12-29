@@ -1,5 +1,10 @@
 # AX630C (NanoKVM Pro)
 
+[Install on eMMC](migration.md) · [Boot from microSD](sd-card.md) · [Update NanoKVM OS](update.md)
+
+The eMMC installer was tested on a Pro Desk with LT6911UXC. Back up `/data` before migration and keep a recovery image available. The SD image has not yet been tested on hardware.
+If you still run a 5.4 beta, [return to factory slot A](slot-b.md#return-to-slot-a) before installing the stable release.
+
 The Sipeed NanoKVM Pro is built on the Axera AX630C (two Cortex-A53 cores,
 1 GiB DDR, 32 GB eMMC). This directory holds the mainline kernel for it, a
 mainline U-Boot that replaces the stock one, and the tools to boot both from
@@ -1499,3 +1504,30 @@ and the AArch64 Alpine branch in the shared source lock. The boot environment,
 server build and image use [the same package lists](alpine.sh) as the check.
 The upstream report shows available versions in main and community. The
 image inventory records the actual OpenSSL, zlib-ng and musl packages built locally.
+
+## Video and inference
+
+[Local encoder measurements](https://github.com/dormancygrace/NanoKVM-OS/pull/1531) on a Pro Desk with LT6911UXC, using a static HDMI test chart. These figures measure encoded frames per second before network transport and browser playback.
+
+| HDMI input | MJPEG | H.264 | H.265 |
+| --- | ---: | ---: | ---: |
+| 1920 × 1080 at 120 Hz | 74.0 | 109.0 | 110.1 |
+| 2560 × 1440 at 60 Hz | 45.5 | 60.5 | 60.6 |
+| 3840 × 2160 at 30 Hz | 19.6 | 29.9 | 29.5 |
+
+Video and the NPU share a 256 MiB CMA pool. In a concurrent test, MobileNetV2 averaged 1.842 ms per inference over 1,500 runs while the video path scaled to 1080p and encoded H.265 at 46.7 fps.
+
+## 📊 Early performance measurements
+
+These results come from a single Pro Desk running the experimental kernel and minimal initramfs in [#1412](https://github.com/dormancygrace/NanoKVM-OS/pull/1412).
+
+| Component | Result |
+|---|---:|
+| Ethernet link | 1 Gbit/s |
+| TCP receive | 113 MB/s |
+| TCP transmit | 118 MB/s |
+| eMMC sequential read, buffered | 234 MB/s (271 MB/s with a 2 MiB read-ahead) |
+| eMMC sequential write, buffered | 191 MB/s |
+| eMMC random 4 KiB read, QD1 | ~11,800 IOPS |
+| eMMC 4 KiB reads, 8 parallel streams | ~25,300 IOPS |
+| eMMC 4 KiB writes, 8 parallel streams | ~23,100 IOPS |

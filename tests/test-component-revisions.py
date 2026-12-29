@@ -62,7 +62,7 @@ class ComponentRevisions(TestCase):
         (root / 'platform').mkdir()
         (root / 'soc/sg2002/kernel').mkdir(parents=True)
         shutil.copyfile(ROOT / 'platform/sources.lock', root / 'platform/sources.lock')
-        for path in ('.github', 'README.md', 'PRO_STATUS.md', 'platform/README.md', 'platform/build.sh',
+        for path in ('.github', 'README.md', 'platform/README.md', 'platform/build.sh',
                      'firmware/sources.json', 'soc/ax630c'):
             (root / path).symlink_to(ROOT / path)
         (root / 'firmware/alpine/packages').symlink_to(self.recipes)

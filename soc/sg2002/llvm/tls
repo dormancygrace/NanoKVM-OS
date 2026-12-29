@@ -10,10 +10,10 @@ fi
 cd openssl-3.5.10
 # -Os from the CPU profile: its assembly does the bulk work at any level; smaller code saves 0.4-0.9 MB of RSS
 # per process that loads it (pgo/README.md, "The system libraries with Clang").
-# Functions and loops start on 4 bytes: at 2, small digests miss the instruction cache more often
-# (soc/sg2002/crypto/openssl-c906/README.md, "Function order").
+# Functions start on 4 bytes: in the GCC build small digests missed the instruction cache more often without it
+# (soc/sg2002/crypto/openssl-c906/README.md, "Function order"). At -Os Clang ignores -falign-loops.
 opt=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["llvm_openssl_optimization"])' "$repo/soc/sg2002/cpu-profile.json")
-export CFLAGS="$opt -g0 -falign-functions=4 -falign-loops=4 -fstack-protector-strong -fstack-clash-protection -Wformat -Werror=format-security -D_FORTIFY_SOURCE=2 -ffunction-sections -fdata-sections"
+export CFLAGS="$opt -g0 -falign-functions=4 -fstack-protector-strong -fstack-clash-protection -Wformat -Werror=format-security -D_FORTIFY_SOURCE=2 -ffunction-sections -fdata-sections"
 export LDFLAGS="-Wl,--as-needed,-O1,-z,relro,-z,now"
 # Configure's target and options, one per line.
 mapfile -t config < "$D/openssl.config"

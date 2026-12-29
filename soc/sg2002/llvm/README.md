@@ -176,7 +176,8 @@ rejects RISC-V ALIGN relocations in kernel modules.
 
 Clang compiles the vector paths written with the XTheadVector intrinsics of
 nanokvm-llvm (`riscv_vector.h`): the server, the OCR helper and OpenSSL's
-ML-KEM. The release still disables compiler vectorization. Where
+ML-KEM. The release disables compiler vectorization at compile time; full LTO
+still vectorizes loops when it links the server (docs/COMPONENT-BUILD-PROFILES.md). Where
 instructions written out in inline assembly measured faster on the SG2002
 than the intrinsics, Clang builds those instead: SRTP's four-lane SHA-1
 and OCR argmax and row sampling. WebSocket unmasking uses the intrinsics

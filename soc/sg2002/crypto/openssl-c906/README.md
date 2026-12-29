@@ -80,10 +80,9 @@ the key every time are about 1 us slower up to 256 bytes (the larger context).
 The GCC build linked libcrypto and libssl with a measured function order (the hot functions of each workload
 contiguous in the 2-way 32 KiB instruction cache; for example a 1400-byte ChaCha20-Poly1305 record took 24.6 us
 instead of 28.5 us). The LLVM build at `-Os` does not use it: the order went with the GCC build. It sets
-`-falign-functions=4 -falign-loops=4` (`soc/sg2002/llvm/tls`; Clang has no `-falign-jumps` and `-falign-labels`): in
-the GCC build, a 16-byte SHA-256 digest took 27-31 instruction-cache misses without the four alignment options
-instead of 10. After a change of OpenSSL, of the
-patches or of the flags, measure records and small digests again (`pgo.py measure libs`, pgo/README.md).
+`-falign-functions=4` (`soc/sg2002/llvm/tls`; Clang has no `-falign-jumps` and `-falign-labels`, and ignores
+`-falign-loops` at `-Os`): in the GCC build, a 16-byte SHA-256 digest took 27-31 instruction-cache misses without
+the four alignment options instead of 10. After a change of OpenSSL, of the patches or of the flags, measure records and small digests again (`pgo.py measure libs`, pgo/README.md).
 
 ## NIST curves
 

@@ -212,26 +212,41 @@ index 37a5af0..eaa9e58 100644
  void aicwf_sdio_exit(void);
  void aicwf_sdio_register(void);
 diff --git a/aic8800_fdrv/aicwf_tcp_ack.c b/aic8800_fdrv/aicwf_tcp_ack.c
-index d74bd8d..e3c68e0 100644
+index d74bd8d..c8f9e6d 100644
 --- a/aic8800_fdrv/aicwf_tcp_ack.c
 +++ b/aic8800_fdrv/aicwf_tcp_ack.c
-@@ -105,12 +105,13 @@ void tcp_ack_deinit(struct rwnx_hw *priv)
+@@ -105,15 +105,17 @@ void tcp_ack_deinit(struct rwnx_hw *priv)
  	for (i = 0; i < TCP_ACK_NUM; i++) {
  		drop_msg = NULL;
  
--		write_seqlock_bh(&ack_m->ack_info[i].seqlock);
-+		/* Not under the lock: the timer takes it. */
- #if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 15, 0)
++		/* Whoever takes the lock after this holds nothing back any more. */
+ 		write_seqlock_bh(&ack_m->ack_info[i].seqlock);
+-#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 15, 0)
 -		timer_delete(&ack_m->ack_info[i].timer);
-+		timer_delete_sync(&ack_m->ack_info[i].timer);
- #else
+-#else
 -		del_timer(&ack_m->ack_info[i].timer);
-+		del_timer_sync(&ack_m->ack_info[i].timer);
- #endif
-+		write_seqlock_bh(&ack_m->ack_info[i].seqlock);
+-#endif
  		drop_msg = ack_m->ack_info[i].msgbuf;
  		ack_m->ack_info[i].msgbuf = NULL;
  		write_sequnlock_bh(&ack_m->ack_info[i].seqlock);
++		/* Not under the lock: the timer takes it. */
++#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 15, 0)
++		timer_delete_sync(&ack_m->ack_info[i].timer);
++#else
++		del_timer_sync(&ack_m->ack_info[i].timer);
++#endif
+ 
+ 		if (drop_msg)
+ 			intf_tcp_drop_msg(priv, drop_msg);//drop skb
+@@ -478,7 +480,7 @@ int tcp_ack_handle_new(struct msg_buf *new_msgbuf,
+ 
+ 		ack->seq = ack_msg->seq;
+ 
+-		if(quick_ack || (!ack_info->in_send_msg &&
++		if(quick_ack || !atomic_read(&ack_m->enable) || (!ack_info->in_send_msg &&
+ 				  (ack_info->drop_cnt >=
+ 				   atomic_read(&ack_m->max_drop_cnt)))){
+ 			ack_info->drop_cnt = 0;
 diff --git a/aic8800_fdrv/aicwf_txrxif.c b/aic8800_fdrv/aicwf_txrxif.c
 index 868b2be..4d87cc1 100644
 --- a/aic8800_fdrv/aicwf_txrxif.c

@@ -113,10 +113,10 @@ index 46f1a0f..5a674f9 100644
  obj-$(CONFIG_RTC_DRV_CMOS)	+= rtc-cmos.o
 diff --git a/drivers/rtc/rtc-ax630c.c b/drivers/rtc/rtc-ax630c.c
 new file mode 100644
-index 0000000..81f4636
+index 0000000..732debd
 --- /dev/null
 +++ b/drivers/rtc/rtc-ax630c.c
-@@ -0,0 +1,207 @@
+@@ -0,0 +1,247 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
 + * RTC of the Axera AX630C (AX620E family)
@@ -141,6 +141,8 @@ index 0000000..81f4636
 +#include <linux/clk.h>
 +#include <linux/io.h>
 +#include <linux/iopoll.h>
++#include <linux/ktime.h>
++#include <linux/math.h>
 +#include <linux/mod_devicetable.h>
 +#include <linux/module.h>
 +#include <linux/platform_device.h>
@@ -176,8 +178,9 @@ index 0000000..81f4636
 +#define SECS_PER_HOUR		3600
 +#define SECS_PER_MIN		60
 +
-+/* From the write to the moment the counter takes the time */
-+#define RTC_SET_DELAY_MS	685
++#define RTC_STEP_MS		250
++/* The counter takes a new time three steps after the step before the write */
++#define RTC_SET_DELAY_MS	(3 * RTC_STEP_MS)
 +
 +struct ax630c_rtc {
 +	void __iomem *base;
@@ -221,25 +224,35 @@ index 0000000..81f4636
 +	return 0;
 +}
 +
++/*
++ * CFG_VALID reports that a new time was taken, and stays set until cleared. The
++ * clear has to be held until then, up to three steps: a shorter one can stay
++ * pending and swallow the next report.
++ */
++static int ax630c_rtc_clear_valid(struct ax630c_rtc *priv)
++{
++	u32 val;
++	int ret;
++
++	if (!(readl(priv->base + RTC_CFG_VALID_RSTAT) & RTC_FIELDS))
++		return 0;
++	writel(RTC_FIELDS, priv->base + RTC_CFG_VALID_CLR_INTR);
++	ret = readl_poll_timeout(priv->base + RTC_CFG_VALID_RSTAT, val,
++				 !(val & RTC_FIELDS), 1000, 2000000);
++	writel(0, priv->base + RTC_CFG_VALID_CLR_INTR);
++	return ret;
++}
++
 +static int ax630c_rtc_set_time(struct device *dev, struct rtc_time *tm)
 +{
 +	struct ax630c_rtc *priv = dev_get_drvdata(dev);
-+	/* See set_offset_nsec: the next second begins when it is taken over. */
-+	time64_t time = rtc_tm_to_time64(tm) + 1;
++	ktime_t start = ktime_get();
 +	bool was_set = ax630c_rtc_is_set(priv);
-+	u32 val, rem;
-+	u64 days;
++	u32 val, step, rem;
++	u64 days, steps;
 +	int ret;
 +
-+	days = div_u64_rem(time, SECS_PER_DAY, &rem);
-+	if (days > RTC_DAY_MAX)
-+		return -ERANGE;
-+
-+	/* The result of an earlier setting; the bits are held, not strobes. */
-+	writel(RTC_FIELDS, priv->base + RTC_CFG_VALID_CLR_INTR);
-+	ret = readl_poll_timeout(priv->base + RTC_CFG_VALID_RSTAT, val,
-+				 !(val & RTC_FIELDS), 1000, 1000000);
-+	writel(0, priv->base + RTC_CFG_VALID_CLR_INTR);
++	ret = ax630c_rtc_clear_valid(priv);
 +	if (ret)
 +		return ret;
 +
@@ -248,16 +261,39 @@ index 0000000..81f4636
 +		writel(BIT(0), priv->base + RTC_FAKE_32K_EB_SET);
 +	}
 +
-+	writel(rem % SECS_PER_MIN * RTC_STEPS_PER_SEC, priv->base + RTC_SET_SEC);
-+	writel(rem / SECS_PER_MIN % 60, priv->base + RTC_SET_MIN);
-+	writel(rem / SECS_PER_HOUR, priv->base + RTC_SET_HOUR);
++	/*
++	 * A new time does not move the steps. Write right after one, so that the
++	 * delay is known, and write the time that it will be after the delay.
++	 */
++	step = readl(priv->base + RTC_SEC_CCVR);
++	ret = readl_poll_timeout(priv->base + RTC_SEC_CCVR, val, val != step,
++				 1000, 1000000);
++	if (ret)
++		goto err;
++
++	steps = rtc_tm_to_time64(tm) * RTC_STEPS_PER_SEC +
++		DIV_ROUND_CLOSEST((u32)ktime_ms_delta(ktime_get(), start) +
++				  RTC_SET_DELAY_MS, RTC_STEP_MS);
++	days = div_u64_rem(steps, SECS_PER_DAY * RTC_STEPS_PER_SEC, &rem);
++	writel(rem % (SECS_PER_MIN * RTC_STEPS_PER_SEC), priv->base + RTC_SET_SEC);
++	rem /= SECS_PER_MIN * RTC_STEPS_PER_SEC;
++	writel(rem % 60, priv->base + RTC_SET_MIN);
++	writel(rem / 60, priv->base + RTC_SET_HOUR);
 +	writel(days, priv->base + RTC_SET_DAY);
 +	writel(RTC_FIELDS, priv->base + RTC_SET_SW);
 +
 +	ret = readl_poll_timeout(priv->base + RTC_CFG_VALID_RSTAT, val,
-+				 (val & RTC_FIELDS) == RTC_FIELDS, 1000, 3000000);
++				 (val & RTC_FIELDS) == RTC_FIELDS, 1000, 2000000);
++	if (ret)
++		goto err;
++
++	/* The time is set. If this fails, the next setting tries again. */
++	ax630c_rtc_clear_valid(priv);
++	return 0;
++
++err:
 +	/* Without the time the counter must not pass for set. */
-+	if (ret && !was_set)
++	if (!was_set)
 +		writel(BIT(0), priv->base + RTC_X32K_XIN_EN_SET);
 +	return ret;
 +}
@@ -293,15 +329,19 @@ index 0000000..81f4636
 +	if (readl(priv->base + RTC_PASSWORD) != RTC_PASSWORD_VALUE)
 +		return dev_err_probe(dev, -ENODEV, "the registers stay locked\n");
 +	writel(0, priv->base + RTC_ALARM_INTR_EN);
-+	writel(0, priv->base + RTC_CFG_VALID_INTR_EN);
++	/* CFG_VALID reports only the fields enabled here. No interrupt is requested. */
++	writel(RTC_FIELDS, priv->base + RTC_CFG_VALID_INTR_EN);
++	/* A reset can have interrupted a clear. */
++	writel(0, priv->base + RTC_CFG_VALID_CLR_INTR);
 +
 +	priv->rtc = devm_rtc_allocate_device(dev);
 +	if (IS_ERR(priv->rtc))
 +		return PTR_ERR(priv->rtc);
 +	priv->rtc->ops = &ax630c_rtc_ops;
-+	/* The second after the last one is written too. */
-+	priv->rtc->range_max = (RTC_DAY_MAX + 1ULL) * SECS_PER_DAY - 2;
-+	priv->rtc->set_offset_nsec = RTC_SET_DELAY_MS * NSEC_PER_MSEC;
++	/* Setting the time writes one a few seconds ahead. */
++	priv->rtc->range_max = (RTC_DAY_MAX + 1ULL) * SECS_PER_DAY - 10;
++	/* It allows for its own delay: call it when the second begins. */
++	priv->rtc->set_offset_nsec = NSEC_PER_SEC;
 +	clear_bit(RTC_FEATURE_ALARM, priv->rtc->features);
 +
 +	return devm_rtc_register_device(priv->rtc);

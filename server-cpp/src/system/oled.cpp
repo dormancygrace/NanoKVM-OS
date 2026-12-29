@@ -376,12 +376,14 @@ bool write_run_or_etc(const char *path, const std::string &data)
 struct SaverRequest {
 	std::string picture;
 	long long delay = 0;
+	std::optional<std::string> ping;
 	std::map<std::string, std::map<std::string, std::variant<bool, double>>> pictures;
 };
 
 std::string saver_json(const lcd_saver::Saver &saver)
 {
-	std::string out = std::format(R"({{"picture":"{}","delay":{},"pictures":{{)", lcd_saver::picture_names[saver.picture], saver.delay);
+	std::string out = std::format(R"({{"picture":"{}","delay":{},"ping":"{}","pictures":{{)", lcd_saver::picture_names[saver.picture],
+	                              saver.delay, saver.ping);
 	for (int picture = lcd_saver::OFF + 1; picture < lcd_saver::PICTURES; ++picture) {
 		out += std::format(R"({}"{}":{{)", picture > lcd_saver::OFF + 1 ? "," : "", lcd_saver::picture_names[picture]);
 		bool more = false;
@@ -404,6 +406,10 @@ bool set_saver(const SaverRequest &request, lcd_saver::Saver &saver)
 	if (chosen < 0 || !lcd_saver::among(lcd_saver::delays, request.delay)) return false;
 	saver.picture = chosen;
 	saver.delay = int(request.delay);
+	if (request.ping) {
+		if (!lcd_saver::valid_ping(*request.ping)) return false;
+		saver.ping = *request.ping;
+	}
 	for (auto &[name, settings] : request.pictures) {
 		const int picture = lcd_saver::picture_of(name.c_str());
 		if (picture < 0) return false;

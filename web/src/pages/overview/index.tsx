@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { useAuth } from '@/contexts/auth.ts';
 import { Button, Tooltip } from 'antd';
 import clsx from 'clsx';
@@ -11,6 +11,7 @@ import {
   MonitorIcon,
   SettingsIcon
 } from 'lucide-react';
+import { ErrorBoundary } from 'react-error-boundary';
 import { useTranslation } from 'react-i18next';
 import {
   Link,
@@ -26,6 +27,7 @@ import { atxLedsFromStatus } from '@/lib/atx.ts';
 import { adoptLiveCapture } from '@/lib/capture-control.ts';
 import { openConsoleWindow, rememberConsoleWindowSize } from '@/lib/console-window.ts';
 import { subscribeLiveStatus } from '@/lib/live-status.ts';
+import { retryableLazy } from '@/lib/retryable-lazy.ts';
 import { atxEnabledAtom, atxLedsAtom, atxLocalChange } from '@/jotai/atx.ts';
 import { brandingAtom, brandingFavicon } from '@/jotai/branding';
 import {
@@ -39,6 +41,7 @@ import { useMediaQuery } from '@/hooks/useMediaQuery.ts';
 import { useScenarios, type Scenarios } from '@/hooks/useScenarios.ts';
 import { Head } from '@/components/head.tsx';
 import { KvmChannelBadge } from '@/components/kvm-channel-badge.tsx';
+import { LazyError } from '@/components/lazy-error.tsx';
 import { ThemeToggle } from '@/components/theme-toggle.tsx';
 import { dismissConfirmations } from '@/components/ui/confirm.ts';
 import { PageLoading } from '@/components/ui/page-loading.tsx';
@@ -63,17 +66,22 @@ import { Sidebar } from './sidebar.tsx';
 import { UpdateTrialNotification } from './update-trial-notification.tsx';
 
 // The remote screen and the assistant come with their own chunks: the pages
-// around them do not wait for the video player.
-const Desktop = lazy(() =>
-  import('@/pages/desktop').then((module) => ({ default: module.Desktop }))
-);
-const AgentPage = lazy(() =>
-  import('@/pages/agent').then((module) => ({ default: module.AgentPage }))
-);
-
-const Terminal = lazy(() =>
-  import('@/pages/terminal').then((module) => ({ default: module.Terminal }))
-);
+// around them do not wait for the video player. An update of the device takes
+// the old chunks away: a page opened before it then offers to load the new one.
+const tools = {
+  screen: retryableLazy(() =>
+    import('@/pages/desktop').then((module) => ({ default: module.Desktop }))
+  ),
+  agent: retryableLazy(() =>
+    import('@/pages/agent').then((module) => ({ default: module.AgentPage }))
+  ),
+  terminal: retryableLazy(() =>
+    import('@/pages/terminal').then((module) => ({ default: module.Terminal }))
+  )
+};
+const Desktop = tools.screen.Component;
+const AgentPage = tools.agent.Component;
+const Terminal = tools.terminal.Component;
 
 type View = 'overview' | 'status' | 'settings' | 'screen' | 'agent' | 'media' | 'terminal';
 
@@ -464,15 +472,28 @@ const Layout = ({ frame, tab }: { frame: SettingsFrame; tab?: string }) => {
           )}
         >
           {tool && (
-            <Suspense fallback={<PageLoading className="h-full" />}>
-              {view === 'screen' ? (
-                <Desktop />
-              ) : view === 'terminal' ? (
-                <Terminal alone={alone} kind={terminal} />
-              ) : (
-                <AgentPage alone={alone} />
+            <ErrorBoundary
+              // another page has its own chunk and its own chance
+              resetKeys={[view]}
+              fallbackRender={({ resetErrorBoundary }) => (
+                <LazyError
+                  onRetry={() => {
+                    tools[view].retry();
+                    resetErrorBoundary();
+                  }}
+                />
               )}
-            </Suspense>
+            >
+              <Suspense fallback={<PageLoading className="h-full" />}>
+                {view === 'screen' ? (
+                  <Desktop />
+                ) : view === 'terminal' ? (
+                  <Terminal alone={alone} kind={terminal} />
+                ) : (
+                  <AgentPage alone={alone} />
+                )}
+              </Suspense>
+            </ErrorBoundary>
           )}
           {(view === 'overview' || view === 'status') && (
             <Overview

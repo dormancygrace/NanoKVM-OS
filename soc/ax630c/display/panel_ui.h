@@ -38,6 +38,10 @@ struct Status {
 	char eth_ip[16], wifi_ip[16]; // empty without an address
 	char mac[18];
 	bool eth_link, wifi_module, wifi_link, bluetooth, hdmi, usb, atx;
+	bool hdmi_out;       // a monitor on the output
+	bool keyboard, mouse; // the computer has them from us
+	bool sd;             // a card is in
+	bool internet;       // the screensaver's address answers; asked while it shows that
 	bool capture_paused; // the HDMI receiver has no power; hdmi: a cable is in
 	int viewers, width, height, fps;
 	const char *codec;   // "H.265", or nullptr while nothing is encoded

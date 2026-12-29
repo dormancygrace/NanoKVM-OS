@@ -16,6 +16,26 @@
     "title": "Přihlášení z nové adresy",
     "body": "Uživatel {user} se přihlásil z adresy {address}, která dosud nebyla vidět."
   },
+  "security.sign-in-no-groups": {
+    "title": "Přihlášení odmítnuto: žádné skupiny",
+    "body": "{via} neposlal skupiny uživatele {user} (adresa {address}), proto nelze přidělit roli. Mnoho poskytovatelů posílá skupiny jen s příslušným rozsahem (scope) nebo pod jiným názvem. Rozsahy: {scopes}. Údaj se skupinami: {claim}."
+  },
+  "security.sign-in-no-role": {
+    "title": "Přihlášení odmítnuto: žádná role",
+    "body": "Totožnost uživatele {user} (adresa {address}) byla ověřena přes {via}, ale žádná z jeho skupin zde nedává roli. Skupiny: {groups}."
+  },
+  "security.sign-in-name-taken": {
+    "title": "Přihlášení odmítnuto: jméno je obsazené",
+    "body": "Totožnost uživatele {user} (adresa {address}) byla ověřena přes {via}, ale toto jméno má na zařízení jiný účet."
+  },
+  "security.sign-in-account-disabled": {
+    "title": "Přihlášení odmítnuto: účet je vypnutý",
+    "body": "Totožnost uživatele {user} (adresa {address}) byla ověřena přes {via}, ale jeho účet na zařízení je vypnutý."
+  },
+  "security.sign-in-failed": {
+    "title": "Přihlášení se nezdařilo",
+    "body": "Přihlášení přes {via} z adresy {address} nebylo možné ověřit: {error}."
+  },
   "screen.bsod": { "title": "Modrá obrazovka na hostiteli", "body": "Windows se zastavil s chybou." },
   "screen.panic": { "title": "Kernel panic na hostiteli", "body": "Konzole hostitele zobrazuje pád systému." },
   "test": { "title": "Zkušební oznámení", "body": "Oznámení z tohoto NanoKVM dorazí do tohoto kanálu." },

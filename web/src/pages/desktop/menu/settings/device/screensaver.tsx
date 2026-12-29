@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Alert, Checkbox, Select, Switch } from 'antd';
+import { Alert, Checkbox, Input, Select, Switch } from 'antd';
 import clsx from 'clsx';
 import { CheckIcon, MonitorIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -21,7 +21,24 @@ const pictures: api.LCDSaver['picture'][] = [
 const delays = [30, 60, 180, 300, 600, 1800, 3600];
 const levels = [70, 50, 30, 20, 10, 5];
 const steps = [0, 1, 2];
-const marks = ['date', 'address', 'viewers', 'hdmi', 'usb', 'atx', 'wifi', 'bluetooth'] as const;
+const marks = [
+  'date',
+  'address',
+  'viewers',
+  'hdmi',
+  'hdmiOut',
+  'usb',
+  'keyboard',
+  'mouse',
+  'atx',
+  'sd',
+  'ethernet',
+  'wifi',
+  'bluetooth',
+  'internet'
+] as const;
+// As the device takes it (parts/panel/lcd_saver.hpp).
+const pingAddress = /^[\da-z.:][\da-z.:-]{0,252}$/i;
 
 // A screensaver as it looks on the device with its own settings. It moves
 // unless the system asks for less motion.
@@ -86,6 +103,7 @@ const Gallery = ({ initial, sleep }: { initial: api.LCDSaver; sleep: number }) =
   const { t } = useTranslation();
   const [saver, setSaver] = useState(initial);
   const [saving, setSaving] = useState(false);
+  const [ping, setPing] = useState(initial.ping);
   const { picture, delay } = saver;
   const own: api.LCDSaverSettings = picture === 'off' ? {} : saver.pictures[picture];
   const shows = marks.filter((name) => own[name] !== undefined);
@@ -104,7 +122,7 @@ const Gallery = ({ initial, sleep }: { initial: api.LCDSaver; sleep: number }) =
     }
   }
 
-  function choose(value: Partial<Omit<api.LCDSaver, 'pictures'>>) {
+  function choose(value: Partial<Pick<api.LCDSaver, 'picture' | 'delay' | 'ping'>>) {
     const chosen = { picture, delay, ...value };
     void save(chosen, { ...saver, ...chosen });
   }
@@ -116,6 +134,12 @@ const Gallery = ({ initial, sleep }: { initial: api.LCDSaver; sleep: number }) =
       { picture, delay, pictures: { [picture]: value } },
       { ...saver, pictures: { ...saver.pictures, [picture]: { ...own, ...value } } }
     );
+  }
+
+  function savePing() {
+    const address = ping.trim();
+    setPing(address);
+    if (pingAddress.test(address) && address !== saver.ping) choose({ ping: address });
   }
 
   const flag = (name: 'dim' | 'shift' | 'colour', help?: string) =>
@@ -239,6 +263,32 @@ const Gallery = ({ initial, sleep }: { initial: api.LCDSaver; sleep: number }) =
                       const now: string[] = chosen;
                       change(Object.fromEntries(shows.map((name) => [name, now.includes(name)])));
                     }}
+                  />
+                </SettingRow>
+              )}
+              {own.internet && (
+                <SettingRow
+                  label={t('settings.device.saver.ping')}
+                  description={
+                    pingAddress.test(ping.trim()) ? (
+                      t('settings.device.saver.pingHelp')
+                    ) : (
+                      <span className="text-danger">{t('settings.device.saver.pingInvalid')}</span>
+                    )
+                  }
+                  htmlFor="lcd-saver-ping"
+                >
+                  <Input
+                    id="lcd-saver-ping"
+                    aria-describedby="lcd-saver-ping-description"
+                    style={{ width: 180 }}
+                    maxLength={253}
+                    disabled={saving}
+                    value={ping}
+                    status={pingAddress.test(ping.trim()) ? undefined : 'error'}
+                    onChange={(event) => setPing(event.target.value)}
+                    onBlur={savePing}
+                    onPressEnter={savePing}
                   />
                 </SettingRow>
               )}

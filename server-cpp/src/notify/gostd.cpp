@@ -1,6 +1,7 @@
 #include "notify/gostd.hpp"
 
 #include "common/base64.hpp"
+#include "common/tz.hpp"
 
 #include <algorithm>
 #include <arpa/inet.h>
@@ -840,6 +841,7 @@ std::string zone_offset(const std::tm &tm, bool colon)
 
 std::string format_datetime_zone(Clock::time_point t)
 {
+	const auto zone = tz::hold();
 	std::tm tm = broken(t, false);
 	char buf[64];
 	std::strftime(buf, sizeof buf, "%Y-%m-%d %H:%M:%S ", &tm);

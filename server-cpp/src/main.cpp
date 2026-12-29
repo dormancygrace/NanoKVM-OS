@@ -76,6 +76,7 @@
 
 #include "common/loop.hpp"
 #include "common/process.hpp"
+#include "common/tz.hpp"
 
 #include <syslog.h>
 #include <cerrno>
@@ -154,6 +155,8 @@ int main(int argc, char **argv)
 	if (int status = system::run_cli(argc, argv); status >= 0) return status;
 	// Ahead of the other services while it starts (every thread created later inherits it).
 	system::startpriority::raise();
+	// Before there are threads.
+	tz::reload();
 	const config::Config &conf = config::load();
 	log::set_level(conf.logger.level);
 	// The native libraries (capture, HDMI receiver) write some messages with syslog(3): as nanokvm, not as lines

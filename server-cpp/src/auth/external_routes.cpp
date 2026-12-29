@@ -9,11 +9,13 @@
 #include "common/log.hpp"
 #include "common/loop.hpp"
 #include "config/config.hpp"
+#include "system/journal.hpp"
 
 #include <openssl/crypto.h>
 #include <openssl/evp.h>
 #include <openssl/rand.h>
 
+#include <algorithm>
 #include <chrono>
 #include <ctime>
 #include <map>
@@ -30,6 +32,7 @@ using http::Request;
 using http::Response;
 
 constexpr const char *attempt_cookie = "nano-kvm-oidc";
+constexpr const char *openid_connect = "OpenID Connect";  // in the event log
 constexpr const char *oidc_path = "/api/auth/oidc";
 constexpr auto attempt_lifetime = 10min;
 constexpr std::size_t max_attempts = 256;
@@ -51,7 +54,8 @@ std::map<std::string, Documents> documents;  // by issuer and certificate
 
 std::string document_key(const oidc::Settings &s) { return s.issuer + "\n" + s.ca; }
 
-std::optional<std::string> fetch(const oidc::Settings &s, http_client::Request request, std::string &error)
+// The provider's answer; refusal: the word it refused with (RFC 6749, 5.2), or "HTTP" and the status without one.
+std::optional<std::string> fetch(const oidc::Settings &s, http_client::Request request, std::string &error, std::string *refusal = nullptr)
 {
 	request.timeout = request_timeout;
 	request.connect_timeout = 5s;
@@ -70,6 +74,7 @@ std::optional<std::string> fetch(const oidc::Settings &s, http_client::Request r
 		if (json::read_bounded(problem, answer.body))
 			for (const auto &text : {problem.error, problem.error_description})
 				if (text) error += ", " + text->substr(0, 200);
+		if (refusal) *refusal = problem.error.value_or("HTTP " + std::to_string(answer.status));
 		return std::nullopt;
 	}
 	return answer.body;
@@ -177,15 +182,16 @@ void oidc_start(Request &req, Response &res)
 	running++;
 	res.pending = true;
 	const bool secure = external_address(req).second == "https";
-	loop::blocking([id = req.id, headers = res.headers, conf, attempt = std::move(attempt), confirm, secure]() mutable {
+	loop::blocking([id = req.id, headers = res.headers, conf, attempt = std::move(attempt), confirm, secure, address = client_address(req)]() mutable {
 		std::string error;
 		auto known = provider_documents(conf.provider, false, error);
-		loop::post([id, headers, conf, attempt = std::move(attempt), confirm, secure, known, error]() mutable {
+		loop::post([id, headers, conf, attempt = std::move(attempt), confirm, secure, address, known, error]() mutable {
 			running--;
 			Response out;
 			out.headers = headers;
 			if (!known) {
 				log::error("OpenID Connect sign-in: {}", error);
+				if (!confirm) external::record(external::sign_in_failed(error), openid_connect, address);
 				turned_away(out, confirm, "provider");
 				return http::complete(id, std::move(out));
 			}
@@ -211,6 +217,7 @@ struct Outcome {
 	std::optional<User> user;
 	bool role_changed = false;
 	std::string reason;  // why not, as in turned_away
+	external::Denial denial;
 };
 
 struct TokenAnswer {
@@ -233,6 +240,7 @@ Outcome redeem(const external::OidcSettings &conf, const Attempt &attempt, const
 	auto failed = [&](const std::string &reason, const std::string &why) {
 		log::warn("OpenID Connect sign-in refused: {}", why);
 		out.reason = reason;
+		if (out.denial.message.empty()) out.denial = external::sign_in_failed(why);
 		return out;
 	};
 	const auto &s = conf.provider;
@@ -245,8 +253,17 @@ Outcome redeem(const external::OidcSettings &conf, const Attempt &attempt, const
 	request.url = known->provider.token;
 	request.headers = exchange.headers;
 	request.body = exchange.body;
-	auto body = fetch(s, std::move(request), error);
-	if (!body) return failed("provider", error);
+	std::string refusal;
+	auto body = fetch(s, std::move(request), error, &refusal);
+	if (!body) {
+		failed("provider", error);
+		// Anyone can bring a code that is wrong: only what says that the settings or the provider are is for the event log.
+		static constexpr std::string_view known[] = {"invalid_client", "unauthorized_client", "invalid_scope", "unsupported_grant_type"};
+		if (std::ranges::find(known, refusal) != std::end(known) || refusal.starts_with("HTTP 5"))
+			out.denial = external::sign_in_failed("the provider answered " + refusal);
+		else if (!refusal.empty()) out.denial = {};
+		return out;
+	}
 	TokenAnswer tokens;
 	if (!json::read_bounded(tokens, *body) || !tokens.id_token) return failed("provider", "the provider gave no ID token");
 
@@ -301,10 +318,14 @@ Outcome redeem(const external::OidcSettings &conf, const Attempt &attempt, const
 		if (auto users = store().list(error))
 			for (const auto &u : *users)
 				if (u.password_hash == mark) external::lost_access(u.username, mark);
+		out.denial = external::denied(groups.empty() ? "no-groups" : "no-role", *username, groups);
+		if (groups.empty()) out.denial.vars.insert({{"claim", s.groupsClaim}, {"scopes", s.scopes}});
 		return failed("role", "none of the " + std::to_string(groups.size()) + " groups of " + *username + " gives a role");
 	}
 	out.user = store().sign_in_external(*username, mark, role, out.role_changed, error);
 	if (out.user) return out;
+	if (error == errors::name_taken) out.denial = external::denied("name-taken", *username);
+	if (error == errors::account_disabled) out.denial = external::denied("account-disabled", *username);
 	return failed(error == errors::name_taken ? "taken" : error == errors::account_disabled ? "disabled" : "failed", *username + ": " + error);
 }
 
@@ -326,18 +347,25 @@ void oidc_callback(Request &req, Response &res)
 	if (code.empty()) {
 		std::string error = req.query_value("error");
 		log::warn("OpenID Connect sign-in: the provider answered {}: {}", error.substr(0, 100), req.query_value("error_description").substr(0, 300));
+		// The browser brings this answer, so only the words the standard has for it go into the event log.
+		static constexpr std::string_view known[] = {"invalid_request", "unauthorized_client", "unsupported_response_type",
+		                                             "invalid_scope", "server_error", "temporarily_unavailable"};
+		if (!confirm && std::ranges::find(known, error) != std::end(known))
+			external::record(external::sign_in_failed("the provider answered " + error, "browser"), openid_connect, client_address(req));
 		return turned_away(res, confirm, error == "access_denied" ? "cancelled" : "provider");
 	}
 	if (running >= max_running) return turned_away(res, confirm, "busy");
 	running++;
 	res.pending = true;
-	loop::blocking([id = req.id, headers = res.headers, conf, attempt = std::move(attempt), code, confirm, open = session_opener(req)] {
+	loop::blocking([id = req.id, headers = res.headers, conf, attempt = std::move(attempt), code, confirm, address = client_address(req),
+	                open = session_opener(req)] {
 		auto outcome = redeem(conf, attempt, code);
-		loop::post([id, headers, attempt, confirm, open, outcome] {
+		loop::post([id, headers, attempt, confirm, address, open, outcome] {
 			running--;
 			Response out;
 			out.headers = headers;
 			if (!outcome.user) {
+				if (!confirm) external::record(outcome.denial, openid_connect, address);
 				turned_away(out, confirm, outcome.reason);
 			} else if (confirm) {
 				mark_recent_auth_key(attempt.session_key);
@@ -518,6 +546,24 @@ void test_oidc(Request &req, Response &res)
 }
 
 } // namespace
+
+void external::record(Denial denial, const std::string &via, const std::string &address)
+{
+	if (denial.message.empty()) return;
+	static std::map<std::string, Clock::time_point> held;  // until when
+	const auto now = Clock::now();
+	std::erase_if(held, [&](const auto &h) { return now >= h.second; });
+	const auto user = denial.vars.find("user");
+	const bool person = user != denial.vars.end();
+	if (!held.emplace(denial.message + "\n" + via + "\n" + (person ? user->second : denial.cause), now + (person ? 10min : 60min)).second) return;
+	denial.vars.insert({{"via", via}, {"address", address}});
+	system::journal::Entry entry;
+	entry.kind = "security";
+	entry.severity = "warning";
+	entry.message = std::move(denial.message);
+	entry.vars = std::move(denial.vars);
+	loop::blocking([entry = std::move(entry)] { system::journal::add(entry); });
+}
 
 void add_external_routes(http::Router &r)
 {

@@ -1,4 +1,4 @@
-import { ReactElement, useEffect, useState } from 'react';
+import { ReactElement, useCallback, useEffect, useState } from 'react';
 import { Button, Divider, Form, Input } from 'antd';
 import { useAtomValue } from 'jotai';
 import { KeyRoundIcon, LockIcon, UserIcon } from 'lucide-react';
@@ -7,13 +7,44 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 
 import * as api from '@/api/auth.ts';
 import { getSignInMethods, oidcStartPath } from '@/api/external-sign-in.ts';
+import type { ApiResponse } from '@/lib/http.ts';
 import { signInProblem } from '@/lib/sign-in-problem.ts';
+import { formatRemaining } from '@/lib/update-trial.ts';
 import { brandingAtom, brandingLogo } from '@/jotai/branding';
 import { themeAtom } from '@/jotai/settings.ts';
 import { Head } from '@/components/head.tsx';
 import { ThemeToggle } from '@/components/theme-toggle.tsx';
 
 import { Tips } from './tips.tsx';
+
+const secondsTo = (until: number) => Math.ceil((until - Date.now()) / 1000);
+
+// The time left of a lockout after too many wrong passwords, counted down.
+const LockedFor = ({ until, onEnd }: { until: number; onEnd: () => void }) => {
+  const { t } = useTranslation();
+  const [seconds, setSeconds] = useState(() => secondsTo(until));
+  const text = t('auth.lockedFor', { time: formatRemaining(seconds) });
+  const [announced] = useState(text);
+
+  useEffect(() => {
+    const timer = setInterval(() => {
+      const left = secondsTo(until);
+      if (left > 0) setSeconds(left);
+      else onEnd();
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [until, onEnd]);
+
+  return (
+    <>
+      {/* a screen reader says it once, not every second */}
+      <span className="sr-only">{announced}</span>
+      <span aria-hidden className="tabular-nums">
+        {text}
+      </span>
+    </>
+  );
+};
 
 export const Login = (): ReactElement => {
   const branding = useAtomValue(brandingAtom);
@@ -23,6 +54,9 @@ export const Login = (): ReactElement => {
 
   const [isLoading, setIsloading] = useState(false);
   const [msg, setMsg] = useState('');
+  // when this address may try again, 0: it is not locked out
+  const [lockedUntil, setLockedUntil] = useState(0);
+  const unlock = useCallback(() => setLockedUntil(0), []);
 
   useEffect(() => {
     api
@@ -56,6 +90,12 @@ export const Login = (): ReactElement => {
   // The login waiting for the second factor.
   const [challenge, setChallenge] = useState('');
 
+  function fail(rsp: ApiResponse, secondFactor: boolean) {
+    const wait = rsp.code === -5 ? (rsp.data as { retryAfter?: number } | null)?.retryAfter : 0;
+    setLockedUntil(wait ? Date.now() + wait * 1000 : 0);
+    setMsg(wait ? '' : failure(rsp.code, secondFactor));
+  }
+
   function failure(code: number, secondFactor: boolean) {
     if (code === -2) return t(secondFactor ? 'auth.totp.invalidCode' : 'auth.invalidUser');
     if (code === -5) return t('auth.locked');
@@ -82,7 +122,7 @@ export const Login = (): ReactElement => {
           return;
         }
         if (rsp.code !== 0) {
-          setMsg(failure(rsp.code, false));
+          fail(rsp, false);
           return;
         }
 
@@ -109,7 +149,7 @@ export const Login = (): ReactElement => {
           return;
         }
         if (rsp.code !== 0) {
-          setMsg(failure(rsp.code, true));
+          fail(rsp, true);
           return;
         }
         setMsg('');
@@ -148,7 +188,13 @@ export const Login = (): ReactElement => {
                 placeholder={t('auth.totp.placeholder')}
               />
             </Form.Item>
-            <div className="text-danger pb-1">{msg}</div>
+            <div className="text-danger pb-1">
+              {lockedUntil ? (
+                <LockedFor key={lockedUntil} until={lockedUntil} onEnd={unlock} />
+              ) : (
+                msg
+              )}
+            </div>
             <Form.Item>
               <Button type="primary" htmlType="submit" className="w-full" loading={isLoading}>
                 {t('auth.totp.verify')}
@@ -201,7 +247,11 @@ export const Login = (): ReactElement => {
             </Form.Item>
 
             <div role="alert" className="text-danger max-w-[300px] pb-1">
-              {msg || (problem && t(signInProblem(problem)))}
+              {lockedUntil ? (
+                <LockedFor key={lockedUntil} until={lockedUntil} onEnd={unlock} />
+              ) : (
+                msg || (problem && t(signInProblem(problem)))
+              )}
             </div>
 
             <Form.Item>

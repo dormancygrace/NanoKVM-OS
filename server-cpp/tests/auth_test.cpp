@@ -223,11 +223,17 @@ void lockout_tests()
 		for (int i = 0; i < n; i++) auth::record_login_failure(key, user);
 	};
 	const std::string ip = "192.0.2.10";
+	const auto before = std::chrono::steady_clock::now();
 	for (int i = 0; i < 5; i++) {
 		CHECK(!locked(ip), "before the threshold");
 		auth::record_login_failure(ip, "");
 	}
-	CHECK(locked(ip), "the threshold locks the client");
+	const auto after = std::chrono::steady_clock::now();
+	const auto refusal = auth::check_login_attempt(ip);
+	CHECK(refusal && refusal->code == -5, "the threshold locks the client");
+	constexpr auto duration = std::chrono::seconds(300);
+	CHECK(refusal && refusal->until && *refusal->until >= before + duration && *refusal->until <= after + duration,
+	      "the lockout deadline");
 	// A login clears only failures that were all its own account's.
 	fail("192.0.2.20", "admin", 2), auth::clear_login_attempt("192.0.2.20", "viewer"), fail("192.0.2.20", "admin", 3);
 	CHECK(locked("192.0.2.20"), "another account's login cleared the failures at admin");
@@ -251,7 +257,7 @@ void lockout_tests()
 	// A table full of active lockouts refuses new clients and keeps every lockout (unlocked records are evicted).
 	for (int i = 0; i < 3000; i++) fail("locked-" + std::to_string(i), "", 5);
 	auto refused = auth::check_login_attempt("192.0.2.200");
-	CHECK(refused && refused->code == -5, "a new client at saturation");
+	CHECK(refused && refused->code == -5 && !refused->until, "a new client at saturation");
 	CHECK(auth::record_login_failure("192.0.2.201", ""), "a new failure at saturation");
 	CHECK(locked(ip) && locked("192.0.2.20") && locked("locked-0"), "lockouts kept at saturation");
 }

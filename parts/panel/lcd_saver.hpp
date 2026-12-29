@@ -4,7 +4,7 @@
 // shows it and changes the settings from the display's menu, the server
 // (server-cpp/src/system/oled.cpp) from the web interface.
 //
-// A line a setting: "picture clock", "delay 300", and what each picture has of
+// A line a setting: "picture clock", "delay 300", "ping 1.1.1.1", and what each picture has of
 // its own, "clock.brightness 30". What is missing or makes no sense has its
 // default.
 
@@ -31,7 +31,9 @@ constexpr const char *picture_names[PICTURES] = {"off", "status", "clock", "cloc
 enum Option {
 	DIM,        // whether the backlight goes down; the status always does
 	BRIGHTNESS, // to how many per cent, never above the usual brightness
-	DATE, ADDRESS, VIEWERS, HDMI, USB, ATX, WIFI, BLUETOOTH, // what the clock shows with the time
+	// What the clock shows with the time. HDMI is the picture that comes in,
+	// HDMI_OUT a monitor on the output; INTERNET, whether Saver::ping answers.
+	DATE, ADDRESS, VIEWERS, HDMI, HDMI_OUT, USB, KEYBOARD, MOUSE, ATX, SD, ETHERNET, WIFI, BLUETOOTH, INTERNET,
 	SHIFT,      // the clock wanders, a pixel at a time
 	AMOUNT, SPEED, // 0 to 2, 1 is usual
 	COLOUR,     // the stars are tinted, the mark changes its colour at every edge
@@ -52,15 +54,22 @@ constexpr OptionInfo options[OPTIONS] = {
 	{"address", 1, true, clocks},
 	{"viewers", 1, true, clocks},
 	{"hdmi", 0, true, clocks},
+	{"hdmiOut", 0, true, clocks},
 	{"usb", 0, true, clocks},
+	{"keyboard", 0, true, clocks},
+	{"mouse", 0, true, clocks},
 	{"atx", 0, true, clocks},
+	{"sd", 0, true, clocks},
+	{"ethernet", 0, true, clocks},
 	{"wifi", 0, true, clocks},
 	{"bluetooth", 0, true, clocks},
+	{"internet", 0, true, clocks},
 	{"shift", 0, true, clocks},
 	{"amount", 1, false, skies},
 	{"speed", 1, false, skies | mark},
 	{"colour", 1, true, skies | mark},
 };
+constexpr const char *usual_ping = "1.1.1.1";
 constexpr int delays[] = {30, 60, 180, 300, 600, 1800, 3600}; // seconds
 constexpr int levels[] = {70, 50, 30, 20, 10, 5};             // per cent
 
@@ -76,6 +85,15 @@ constexpr bool valid(int option, long long value)
 {
 	if (option == BRIGHTNESS) return among(levels, value);
 	return value >= 0 && value <= (options[option].flag ? 1 : 2);
+}
+
+// An IP address or a host name, safe as an argument of ping.
+inline bool valid_ping(const std::string &address)
+{
+	if (address.empty() || address.size() > 253 || address[0] == '-') return false;
+	for (const char c : address)
+		if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '.' || c == ':' || c == '-')) return false;
+	return true;
 }
 
 inline int picture_of(const char *name)
@@ -95,6 +113,7 @@ inline int option_of(int picture, const char *name)
 struct Saver {
 	int picture = OFF;
 	int delay = 300; // seconds without the knob or a finger until it starts
+	std::string ping = usual_ping; // the address asked for INTERNET
 	int value[PICTURES][OPTIONS];
 
 	Saver()
@@ -133,6 +152,8 @@ inline Saver read_saver(const std::string &text)
 			if (picture >= 0) saver.picture = picture;
 		} else if (name == "delay") {
 			if (numeric && among(delays, number)) saver.delay = int(number);
+		} else if (name == "ping") {
+			if (valid_ping(given)) saver.ping = given;
 		} else if (numeric && dot < space) {
 			const int picture = picture_of(name.substr(0, dot).c_str());
 			const int option = picture < 0 ? -1 : option_of(picture, name.c_str() + dot + 1);
@@ -144,7 +165,7 @@ inline Saver read_saver(const std::string &text)
 
 inline std::string write_saver(const Saver &saver)
 {
-	std::string text = std::string("picture ") + picture_names[saver.picture] + "\ndelay " + std::to_string(saver.delay) + "\n";
+	std::string text = std::string("picture ") + picture_names[saver.picture] + "\ndelay " + std::to_string(saver.delay) + "\nping " + saver.ping + "\n";
 	for (int picture = 0; picture < PICTURES; ++picture)
 		for (int option = 0; option < OPTIONS; ++option)
 			if (has(picture, option))

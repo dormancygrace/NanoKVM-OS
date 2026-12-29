@@ -110,6 +110,21 @@ void fail(const std::shared_ptr<Call> &call, std::chrono::milliseconds delay, in
 	finish_after(call, delay);
 }
 
+struct LockedRsp {
+	std::int64_t retryAfter;
+};
+
+// Answers a refused attempt. A locked client learns in how many seconds, counted from the answer, it may try again.
+void refuse(const std::shared_ptr<Call> &call, std::chrono::milliseconds delay, const Refusal &refused)
+{
+	if (!refused.until) return fail(call, delay, refused.code, refused.message);
+	const auto left = std::chrono::ceil<std::chrono::seconds>(*refused.until - std::chrono::steady_clock::now() - delay);
+	std::string data;
+	(void)glz::write_json(LockedRsp{std::max<std::int64_t>(left.count(), 1)}, data);
+	api::send(call->response, refused.code, refused.message, data);
+	finish_after(call, delay);
+}
+
 // A new sign-in: set_session_cookie with what the call kept, and its entry in the list of sign-ins.
 void set_cookie(Call &call, const std::string &token)
 {
@@ -167,7 +182,7 @@ bool check_unfinished(const std::shared_ptr<Call> &call, const external::Check &
 // loginFailedFor.
 void login_failed(const std::shared_ptr<Call> &call, const std::string &username)
 {
-	if (auto refused = record_login_failure(call->client, username)) return fail(call, 2 * penalty, refused->code, refused->message);
+	if (auto refused = record_login_failure(call->client, username)) return refuse(call, 2 * penalty, *refused);
 	fail(call, 2 * penalty, -2, "invalid username or password");
 }
 
@@ -257,7 +272,7 @@ bool app_code_refused(const std::shared_ptr<Call> &call, const std::string &user
 void second_factor_failed(const std::shared_ptr<Call> &call, const std::string &username, const std::string &otp)
 {
 	if (totp::app_code(otp)) record_wrong_app_code(username);
-	if (auto refused = record_login_failure(call->client, username)) return fail(call, 2 * penalty, refused->code, refused->message);
+	if (auto refused = record_login_failure(call->client, username)) return refuse(call, 2 * penalty, *refused);
 	if (!clock_plausible()) return fail(call, 2 * penalty, -7, clock_error);
 	fail(call, 2 * penalty, -2, totp::invalid_code);
 }
@@ -299,7 +314,7 @@ void login_totp(Request &req, Response &res)
 	res.set_header("Vary", "X-NanoKVM-Return-Token");
 	auto call = start(req, res);
 	call->response.headers = res.headers;
-	if (auto refused = check_login_attempt(call->client)) return fail(call, 3 * penalty, refused->code, refused->message);
+	if (auto refused = check_login_attempt(call->client)) return refuse(call, 3 * penalty, *refused);
 	bool ok = true;
 	auto params = api::Params::bind(req);
 	std::optional<std::string> challenge, otp;
@@ -310,7 +325,7 @@ void login_totp(Request &req, Response &res)
 	if (!params || !ok || !challenge || challenge->empty() || !otp || otp->empty())
 		return fail(call, 3 * penalty, -1, "invalid parameters");
 	begin_login_attempt(call->client, [call, id = *challenge, otp = *otp](std::optional<Refusal> refused) {
-		if (refused) return fail(call, 3 * penalty, refused->code, refused->message);
+		if (refused) return refuse(call, 3 * penalty, *refused);
 		call->holds_slot = true;
 		auto c = take_challenge(id, call->client);
 		if (!c) return fail(call, 2 * penalty, -8, "the login expired; sign in again");
@@ -337,7 +352,7 @@ void login(Request &req, Response &res)
 	if (config::get().authentication == "disable") return api::ok(res);
 	auto call = start(req, res);
 	call->response.headers = res.headers;
-	if (auto refused = check_login_attempt(call->client)) return fail(call, 3 * penalty, refused->code, refused->message);
+	if (auto refused = check_login_attempt(call->client)) return refuse(call, 3 * penalty, *refused);
 	bool ok = true;
 	auto params = api::Params::bind(req);
 	std::optional<std::string> username, password, encoding, otp;
@@ -351,11 +366,12 @@ void login(Request &req, Response &res)
 		return fail(call, 3 * penalty, -1, "invalid parameters");
 	begin_login_attempt(call->client, [call, username = *username, password = *password, encoding = encoding.value_or(""),
 	                                   otp = otp.value_or("")](std::optional<Refusal> refused) {
-		if (refused) return fail(call, 3 * penalty, refused->code, refused->message);
+		if (refused) return refuse(call, 3 * penalty, *refused);
 		call->holds_slot = true;
 		auto plain = decode_credential(password, encoding);
 		if (!plain || plain->empty()) return login_failed(call, "");
 		external::check_password(username, *plain, [call, username, otp](const external::Check &check) {
+			external::record(check.denial, "LDAP", call->address);
 			if (!check.error.empty()) {
 				log::error("load account during login: {}", check.error);
 				return fail(call, 2 * penalty, -3, "authentication unavailable");
@@ -543,14 +559,14 @@ void change_password(Request &req, Response &res)
 		return finish(call);
 	}
 	begin_login_attempt(call->client, [call, username, current = *plain, apply](std::optional<Refusal> refused) {
-		if (refused) return fail(call, 3 * penalty, refused->code, refused->message);
+		if (refused) return refuse(call, 3 * penalty, *refused);
 		call->holds_slot = true;
 		external::check_password(username, current, [call, username, apply](const external::Check &check) {
 			if (!check.error.empty()) return fail(call, 0ms, -4, "authentication unavailable");
 			if (check_unfinished(call, check)) return;
 			if (!check.user) {
 				if (auto refused = record_login_failure(call->client, username))
-					return fail(call, 2 * penalty, refused->code, refused->message);
+					return refuse(call, 2 * penalty, *refused);
 				return fail(call, 2 * penalty, -3, "current password is incorrect");
 			}
 			apply();
@@ -845,14 +861,14 @@ void check_credentials(Request &req, Response &res, bool otp_required, bool requ
 	std::string username = req.auth->username;
 	begin_login_attempt(call->client, [call, username, plain = *plain, code = otp.value_or(""), require_second_factor,
 	                                   done](std::optional<Refusal> refused) {
-		if (refused) return fail(call, 3 * penalty, refused->code, refused->message);
+		if (refused) return refuse(call, 3 * penalty, *refused);
 		call->holds_slot = true;
 		external::check_password(username, plain, [call, username, code, require_second_factor, done](const external::Check &check) {
 			const auto &account = check.user;
 			if (!check.error.empty()) return fail(call, 0ms, -4, "authentication unavailable");
 			if (check_unfinished(call, check)) return;
 			if (!account) {
-				if (auto r = record_login_failure(call->client, username)) return fail(call, 2 * penalty, r->code, r->message);
+				if (auto r = record_login_failure(call->client, username)) return refuse(call, 2 * penalty, *r);
 				return fail(call, 2 * penalty, -3, "current password is incorrect");
 			}
 			// The checks are over: what follows is the caller's own work.

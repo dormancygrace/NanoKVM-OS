@@ -121,3 +121,7 @@ provider publishes (RS, PS or ES with SHA-256, 384 or 512).
 
 The `POST` requests need a recent confirmation of the password. `POST /api/auth/login` answers `-12`
 when the directory does not answer, and `-13` when the password is right and the person has no access.
+
+A person who is turned away sees only a short reason. The administrator finds the rest in the event log
+(Settings > System > Diagnostics > Event log): which groups came, or that none did
+([EVENTS.md](EVENTS.md)).

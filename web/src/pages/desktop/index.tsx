@@ -1,6 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { useAuth } from '@/contexts/auth';
 import { Alert, Button, notification, Spin, Splitter } from 'antd';
+import clsx from 'clsx';
 import { useAtom, useAtomValue, useSetAtom } from 'jotai';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
@@ -545,7 +546,11 @@ export const Desktop = () => {
       {!isBigScreen && isAgentChatOpen ? (
         <div
           ref={adoptAgent}
-          className="bg-panel fixed inset-x-0 top-14 bottom-0 overflow-hidden shadow-2xl"
+          className={clsx(
+            'bg-panel inset-x-0 top-14 bottom-0 overflow-hidden shadow-2xl',
+            // over the picture alone, clear of the bar and of the navigation
+            phoneBarRoom ? 'absolute' : 'fixed'
+          )}
           style={{
             zIndex: layer.agentPanel,
             ...(device.isMobilePortrait

@@ -125,13 +125,14 @@ const char *fit(const PanelFont &font, const char *text, int width, char *buffer
 	return buffer;
 }
 
-void chip(Canvas &canvas, int &x, int y, const char *label, bool on)
+// What is connected: an icon on a coloured ground, or only its outline.
+void chip(Canvas &canvas, int &x, int y, PanelIcon which, bool on)
 {
-	const int width = text_width(panel_font_small, label) + 16;
-	if (on) box(canvas, x, y, width, 22, 6, accent);
-	else frame(canvas, x, y, width, 22, 6, 1, faint);
-	text(canvas, panel_font_small, x + 8, y + 4, label, on ? on_accent : muted);
-	x += width + 6;
+	const int width = 38, height = 30, side = panel_icon_sizes[ICON_LARGE];
+	if (on) box(canvas, x, y, width, height, 7, accent);
+	else frame(canvas, x, y, width, height, 7, 1, faint);
+	icon(canvas, which, ICON_LARGE, x + (width - side) / 2, y + (height - side) / 2, on ? on_accent : muted);
+	x += width + 7;
 }
 
 void header(Canvas &canvas, const char *title)
@@ -927,13 +928,15 @@ void Menu::draw_home(Canvas &canvas) const
 {
 	char line[96], buffer[96];
 	icon(canvas, ICON_LOGO, ICON_SMALL, 14, 10, accent);
-	text(canvas, panel_font_small, 36, 9, fit(panel_font_small, status_.hostname, 150, buffer, sizeof(buffer)), muted);
-	int right = 306 - text(canvas, panel_font_small, 306, 9, status_.clock, muted, RIGHT) - 10;
+	// The digits end where the address' begin, a line below.
+	int right = 306 - text(canvas, panel_font_value, 306, 0, status_.clock, ink, RIGHT) - 10;
 	if (status_.viewers > 0) {
 		snprintf(line, sizeof(line), "%d", status_.viewers);
 		right -= text(canvas, panel_font_small, right, 9, line, muted, RIGHT) + 3 + panel_icon_sizes[ICON_SMALL];
 		icon(canvas, ICON_EYE, ICON_SMALL, right, 9, muted);
+		right -= 10;
 	}
+	text(canvas, panel_font_small, 36, 9, fit(panel_font_small, status_.hostname, right - 36, buffer, sizeof(buffer)), muted);
 
 	const bool eth = status_.eth_link && status_.eth_ip[0], wifi = !eth && status_.wifi_ip[0];
 	text(canvas, panel_font_small, 16, 38, eth ? "ETHERNET" : wifi ? "WI-FI" : tr(T_NO_NETWORK), muted);
@@ -954,10 +957,10 @@ void Menu::draw_home(Canvas &canvas) const
 	text(canvas, panel_font_text, 16, 100, line, soft);
 
 	int x = 16;
-	chip(canvas, x, 134, "HDMI", status_.hdmi);
-	chip(canvas, x, 134, "USB", status_.usb);
-	chip(canvas, x, 134, "ATX", status_.atx);
-	if (status_.wifi_module) chip(canvas, x, 134, "Wi-Fi", status_.wifi_link);
+	chip(canvas, x, 130, ICON_HDMI, status_.hdmi);
+	chip(canvas, x, 130, ICON_USB, status_.usb);
+	chip(canvas, x, 130, ICON_POWER, status_.atx);
+	if (status_.wifi_module) chip(canvas, x, 130, ICON_WIFI, status_.wifi_link);
 	right = 306 - text(canvas, panel_font_small, 306, 138, tr(T_MENU), muted, RIGHT) - 4 - panel_icon_sizes[ICON_SMALL];
 	icon(canvas, ICON_KNOB, ICON_SMALL, right, 138, muted);
 }
@@ -1301,8 +1304,9 @@ int Menu::saver_frame(Canvas &canvas, uint64_t shown)
 				 status_.day, months[settings_.language][clamp(status_.month, 0, 11)]);
 			const char *address = status_.eth_link && status_.eth_ip[0] ? status_.eth_ip : status_.wifi_ip;
 			next = draw_saver(canvas, settings_.saver,
-					  {status_.clock, date, address, status_.viewers, status_.hdmi, status_.usb, status_.atx,
-					   status_.wifi_module, status_.wifi_link, status_.bluetooth}, ms);
+					  {status_.clock, date, address, status_.viewers, status_.hdmi, status_.hdmi_out, status_.usb,
+					   status_.keyboard, status_.mouse, status_.atx, status_.sd, status_.eth_link,
+					   status_.wifi_module, status_.wifi_link, status_.bluetooth, status_.internet}, ms);
 		}
 		if (part < 1 && !(settings_.saver.picture == lcd_saver::STATUS && drawn_ == HOME)) dim(canvas, 2 - 2 * part);
 	}

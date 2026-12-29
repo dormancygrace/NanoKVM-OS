@@ -1,5 +1,6 @@
 #include "panel_saver.h"
 
+#include <algorithm>
 #include <math.h>
 #include <stdio.h>
 
@@ -29,10 +30,10 @@ struct Clock {
 	bool date, line, eye, row;
 	char viewers[16];
 	struct Mark {
-		const char *label;
+		PanelIcon icon;
 		bool on;
-	} marks[5];
-	int count = 0;
+	} marks[11];
+	int count = 0, mark_step = 0; // from one mark to the next
 	int line_width = 0, row_width = 0, width = 0; // width of the widest of the small ones
 	int x, top;         // its middle and the top of its digits
 	int small, bottom;  // where the small ones begin and end
@@ -40,10 +41,11 @@ struct Clock {
 
 // Of the digits and of the small lines, from the top of a capital letter to
 // the line it stands on, and the room before each.
-constexpr int digits_height = 55, date_height = 11, line_height = 10, row_height = 20;
-constexpr int first_gap = 16, next_gap = 12, eye_gap = 14, mark_gap = 6;
-
-int mark_width(const char *label) { return text_width(panel_font_small, label) + 14; }
+constexpr int digits_height = 55, date_height = 11, line_height = 10, row_height = 18;
+constexpr int first_gap = 16, next_gap = 12, eye_gap = 14;
+// The marks stand this far apart, closer when there are many: with the widest
+// row the clock can still wander.
+constexpr int mark_gap = 14, row_limit = 252;
 
 Clock lay_out(const lcd_saver::Saver &saver, const SaverScene &scene, uint64_t ms)
 {
@@ -52,12 +54,23 @@ Clock lay_out(const lcd_saver::Saver &saver, const SaverScene &scene, uint64_t m
 	const bool address = saver[lcd_saver::ADDRESS] && scene.address[0];
 	c.eye = saver[lcd_saver::VIEWERS] && scene.viewers > 0;
 	c.line = address || c.eye;
-	if (saver[lcd_saver::HDMI]) c.marks[c.count++] = {"HDMI", scene.hdmi};
-	if (saver[lcd_saver::USB]) c.marks[c.count++] = {"USB", scene.usb};
-	if (saver[lcd_saver::ATX]) c.marks[c.count++] = {"ATX", scene.atx};
-	if (saver[lcd_saver::WIFI] && scene.wifi_module) c.marks[c.count++] = {"Wi-Fi", scene.wifi};
-	// The Wi-Fi chip's other half.
-	if (saver[lcd_saver::BLUETOOTH] && scene.wifi_module) c.marks[c.count++] = {"BT", scene.bluetooth};
+	const auto mark = [&](lcd_saver::Option option, PanelIcon icon, bool on) {
+		if (saver[option]) c.marks[c.count++] = {icon, on};
+	};
+	mark(lcd_saver::HDMI, ICON_HDMI, scene.hdmi);
+	mark(lcd_saver::HDMI_OUT, ICON_MONITOR, scene.hdmi_out);
+	mark(lcd_saver::USB, ICON_USB, scene.usb);
+	mark(lcd_saver::KEYBOARD, ICON_KEYBOARD, scene.keyboard);
+	mark(lcd_saver::MOUSE, ICON_MOUSE, scene.mouse);
+	mark(lcd_saver::ATX, ICON_POWER, scene.atx);
+	mark(lcd_saver::SD, ICON_SD, scene.sd);
+	mark(lcd_saver::ETHERNET, ICON_ETHERNET, scene.ethernet);
+	if (scene.wifi_module) {
+		mark(lcd_saver::WIFI, ICON_WIFI, scene.wifi);
+		// The Wi-Fi chip's other half.
+		mark(lcd_saver::BLUETOOTH, ICON_BLUETOOTH, scene.bluetooth);
+	}
+	mark(lcd_saver::INTERNET, ICON_GLOBE, scene.internet);
 	c.row = c.count > 0;
 	int height = digits_height, gap = first_gap;
 	const auto add = [&](bool shown, int own) {
@@ -74,7 +87,11 @@ Clock lay_out(const lcd_saver::Saver &saver, const SaverScene &scene, uint64_t m
 		snprintf(c.viewers, sizeof(c.viewers), "%d", scene.viewers);
 		c.line_width += (address ? eye_gap : 0) + panel_icon_sizes[ICON_SMALL] + 4 + text_width(panel_font_text, c.viewers);
 	}
-	for (int i = 0; i < c.count; ++i) c.row_width += mark_width(c.marks[i].label) + (i ? mark_gap : 0);
+	if (c.row) {
+		c.mark_step = row_height + mark_gap;
+		if (c.count > 1) c.mark_step = std::min(c.mark_step, (row_limit - row_height) / (c.count - 1));
+		c.row_width = c.mark_step * (c.count - 1) + row_height;
+	}
 	if (c.line_width > c.width) c.width = c.line_width;
 	if (c.row_width > c.width) c.width = c.row_width;
 	c.x = face_width / 2;
@@ -139,12 +156,8 @@ void draw_clock(Canvas &canvas, const Clock &c, const lcd_saver::Saver &saver, c
 	}
 	int left = c.x - c.row_width / 2;
 	for (int i = 0; i < c.count; ++i) {
-		// Outlined, for they are less than the time.
-		const Colour colour = c.marks[i].on ? accent : faint;
-		const int width = mark_width(c.marks[i].label), y = base + gap;
-		frame(canvas, left, y, width, row_height, 6, 1, mix(0, colour, 0.6f));
-		text(canvas, panel_font_small, left + 7, y + 3, c.marks[i].label, colour);
-		left += width + mark_gap;
+		icon(canvas, c.marks[i].icon, ICON_MEDIUM, left, base + gap, c.marks[i].on ? accent : faint);
+		left += c.mark_step;
 	}
 }
 

@@ -2,8 +2,11 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstdlib>
+#include <ctime>
 #include <fstream>
 #include <iterator>
+#include <mutex>
 
 namespace nkos::tz {
 
@@ -229,6 +232,22 @@ Zone Zone::device()
 	if (!f) return utc();
 	std::string data((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
 	return parse(data);
+}
+
+namespace {
+std::shared_mutex zone_in_use;
+}
+
+std::shared_lock<std::shared_mutex> hold() { return std::shared_lock(zone_in_use); }
+
+void reload()
+{
+	std::unique_lock lock(zone_in_use);
+	// Use different paths to the same file. A leading colon may be stripped before the cache lookup.
+	static char names[2][20] = {"TZ=/etc/localtime", "TZ=/etc/./localtime"};
+	static unsigned turn = 0;
+	::putenv(names[turn++ & 1]);
+	::tzset();
 }
 
 Zone::Type Zone::rule_type(std::int64_t t) const

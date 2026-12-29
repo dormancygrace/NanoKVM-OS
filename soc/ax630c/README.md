@@ -956,8 +956,11 @@ written by `panel-assets.py` (Inter glyphs and Lucide icons as four-bit
 coverage masks; it needs Pillow, `rsvg-convert` and Inter 4.0) and is
 committed, as the boot logo is.
 
-The status shows the device's name, its address, the HDMI mode (or that the
-capture is paused) and what is connected. The knob drives a menu: a turn selects a line or changes a value,
+The status shows the device's name, the time, its address, the HDMI mode (or
+that the capture is paused) and, as icons that light up, what is connected:
+the HDMI input, USB, ATX and Wi-Fi. The time follows a zone set in the web
+interface at once: musl reads `/etc/localtime` once per process, so
+`panel_main.cpp` makes it read a changed file again. The knob drives a menu: a turn selects a line or changes a value,
 a press opens or applies, a hold of the button goes back, and an action that
 cannot be taken back asks for a hold of two seconds on a screen of its own.
 After 30 seconds without the knob the status returns. What is drawn follows
@@ -996,17 +999,23 @@ set, from 30 seconds to an hour, the status only gets darker, or one of the
 pictures takes its place: a clock, a clock in front of stars, the project's
 mark or a flight through stars. Each picture keeps settings of its own:
 whether the backlight goes down and to which brightness (never above the usual
-one), what the clock shows with the time (date, address, viewers, HDMI, USB,
-ATX, Wi-Fi, Bluetooth), whether it moves by a pixel now and then (off by
+one), what the clock shows with the time (date, address, viewers, and icons
+for the HDMI input, a monitor on the HDMI output, USB, the keyboard and the
+mouse the computer has from the NanoKVM, ATX, an SD card, Ethernet, Wi-Fi,
+Bluetooth and the internet), whether it moves by a pixel now and then (off by
 default), how many stars there are, their speed and colour, and the mark's.
 The web interface has all of them, the display's menu the picture, the time
 until it starts and the picture's brightness.
+
+The internet's icon is lit while an address answers a ping: 1.1.1.1 until
+another one is set in the web interface. It is asked only while the
+screensaver shows that icon, every 30 seconds, or 10 after no answer.
 
 The turn, press or touch that ends the screensaver does nothing else, and the
 menu, with an open power section, is closed when it starts. The time until
 sleep counts from the same moment, so a display that sleeps sooner never shows
 it; the menu and the web interface say so. The settings are in
-`/etc/nkos/lcd_saver`, one a line: `picture clock`, `delay 300` and, for each
+`/etc/nkos/lcd_saver`, one a line: `picture clock`, `delay 300`, `ping 1.1.1.1` and, for each
 picture, `clock.brightness 30`. What is missing or invalid has its default.
 [lcd_saver.hpp](../../parts/panel/lcd_saver.hpp), which
 the board service and the server share, lists the names and the values.

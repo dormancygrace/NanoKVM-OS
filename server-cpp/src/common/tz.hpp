@@ -2,10 +2,11 @@
 
 // A time zone from TZif data (RFC 8536, version 2 and later: the 64-bit block and the POSIX TZ footer for times
 // after the last transition). The device's zone is /etc/localtime read when asked: the C library loads its zone once
-// and would miss a change made in System > Date and time (the Go server's deviceLocation does the same).
+// and misses a change made in System > Date and time until reload().
 
 #include <cstdint>
 #include <optional>
+#include <shared_mutex>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -59,6 +60,12 @@ private:
 	Type rule_type(std::int64_t t) const;
 	std::optional<std::int64_t> rule_change(std::int64_t t) const;
 };
+
+// Makes localtime_r follow /etc/localtime as it is now: the C library reads the file again only when TZ is another one.
+// First called before there are threads: from then on TZ is in the environment, and a change only turns its pointer.
+void reload();
+// Keeps reload() away while the zone's name (tm_zone, %Z) of a localtime_r is in use: it points into the file read.
+std::shared_lock<std::shared_mutex> hold();
 
 // Days since 1970-01-01 of a civil date, and back.
 std::int64_t days_from_civil(int year, int month, int day);

@@ -7,6 +7,7 @@
 #include "common/log.hpp"
 #include "common/oserr.hpp"
 #include "common/process.hpp"
+#include "common/tz.hpp"
 #include "config/config.hpp"
 
 #include <glaze/glaze.hpp>
@@ -407,6 +408,7 @@ void add_time_routes(http::Router &router)
 				log::warn("save date and time settings: {}", *e);
 				return api::err(out, -2, "Cannot apply date and time settings; previous configuration was restored where possible");
 			}
+			tz::reload();
 			struct stat st{};
 			if (previous_zone != cfg.timezone || ::stat(crond_zone_stale, &st) == 0) {
 				if (auto e = restart_crond_for_zone()) {

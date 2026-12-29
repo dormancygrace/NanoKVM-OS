@@ -7,7 +7,7 @@
 : "${NANOKVM_WIFI_KVM_DIR:=/kvmapp/kvm}"
 : "${NANOKVM_WIFI_RUN_DIR:=/run/nanokvm-wifi}"
 : "${NANOKVM_WIFI_AP_FLAG:=/run/nanokvm-wifiap}"
-: "${NANOKVM_WIFI_AP_RELOAD:=/run/nanokvm-wifiap.reload}"
+: "${NANOKVM_WIFI_RELOAD:=/run/nanokvm-wifi.reload}"
 : "${NANOKVM_WIFI_LOCK:=/run/nanokvm-wifi.lock}"
 : "${NANOKVM_WIFI_UID_FILE:=/sys/class/cvi-base/base_uid}"
 : "${NANOKVM_WPA_PASSPHRASE:=wpa_passphrase}"
@@ -1070,12 +1070,16 @@ restart() {
 # comes back with them, also with Wi-Fi off. The server also runs this when the
 # chip stopped answering, so the setup access point of the button comes back too.
 reload_driver() {
-    # stop drops the flag: the mark brings the button's access point back also
-    # when only a later reload succeeds.
+    # The mark says that Wi-Fi is still to be brought back, and as what: "ap" is
+    # the button's access point, whose flag stop drops. It goes once Wi-Fi is as
+    # it was, or somebody asks for something else; until then the server tries
+    # again (recover).
     setup_ap=
-    if [ -e "$NANOKVM_WIFI_AP_FLAG" ] || [ -e "$NANOKVM_WIFI_AP_RELOAD" ]; then
+    if [ -e "$NANOKVM_WIFI_AP_FLAG" ] || grep -qs '^ap$' "$NANOKVM_WIFI_RELOAD"; then
         setup_ap=1
-        touch "$NANOKVM_WIFI_AP_RELOAD"
+        echo ap > "$NANOKVM_WIFI_RELOAD"
+    else
+        echo wifi > "$NANOKVM_WIFI_RELOAD"
     fi
     # Bluetooth is wanted when its module is loaded or its setting is on
     # (the server's softdep file), so a reload that failed half-way and the
@@ -1097,13 +1101,15 @@ reload_driver() {
     fi
     if [ -z "$failed" ]; then
         if [ -n "$setup_ap" ]; then
-            { load_driver && apply_country && ap_start && rm -f "$NANOKVM_WIFI_AP_RELOAD"; } || failed=1
+            { load_driver && apply_country && ap_start; } || failed=1
         elif [ -e "$NANOKVM_WIFI_ETC_DIR/wifi.disabled" ]; then
             [ -z "$bt" ] || "$NANOKVM_WIFI_DRIVER_LOADER" start || failed=1
         else
             start || failed=1
         fi
     fi
+    # Bluetooth alone is no reason to interrupt Wi-Fi once more.
+    [ -n "$failed" ] || rm -f "$NANOKVM_WIFI_RELOAD"
     # Also after a failure: the module loads the Wi-Fi driver it needs.
     if [ -n "$bt" ] && [ ! -d "$NANOKVM_SYS_MODULE_DIR/aic8800_btsdio" ]; then
         "$NANOKVM_MODPROBE" aic8800_btsdio || failed=1
@@ -1128,10 +1134,14 @@ one_at_a_time() {
     change "$@"
 }
 
+firmware_failed() {
+    grep -qs '^Y' "$NANOKVM_SYS_MODULE_DIR/aic8800_fdrv/parameters/firmware_failed"
+}
+
 change() {
     # Asked for something else after a reload that failed: that counts now.
     case "$1" in
-        start|stop|disable|restart) rm -f "$NANOKVM_WIFI_AP_RELOAD" ;;
+        start|stop|disable|restart) rm -f "$NANOKVM_WIFI_RELOAD" ;;
     esac
     case "$1" in
         start) start ;;
@@ -1147,28 +1157,38 @@ change() {
             "$NANOKVM_IP" link set dev wlan0 down
             ;;
         ap)
-            load_driver || exit 1
+            if ! load_driver; then
+                echo ap > "$NANOKVM_WIFI_RELOAD"
+                exit 1
+            fi
             stop
             if apply_country && ap_start; then
-                rm -f "$NANOKVM_WIFI_AP_RELOAD"
+                rm -f "$NANOKVM_WIFI_RELOAD"
                 exit 0
             fi
             # A chip that stopped answering may show it only now: the reload
             # that follows brings the access point up.
-            if grep -qs '^Y' "$NANOKVM_SYS_MODULE_DIR/aic8800_fdrv/parameters/firmware_failed"; then
-                touch "$NANOKVM_WIFI_AP_RELOAD"
+            if firmware_failed; then
+                echo ap > "$NANOKVM_WIFI_RELOAD"
             else
-                rm -f "$NANOKVM_WIFI_AP_RELOAD"
+                rm -f "$NANOKVM_WIFI_RELOAD"
             fi
             exit 1
             ;;
         restart) restart ;;
         reload-driver) reload_driver ;;
+        # The server's, looked at again under the lock: another run may have
+        # brought Wi-Fi back meanwhile.
+        recover)
+            if firmware_failed || [ -e "$NANOKVM_WIFI_RELOAD" ]; then
+                reload_driver
+            fi
+            ;;
     esac
 }
 
 case "${1:-}" in
-    start|stop|disable|ap|restart|reload-driver) one_at_a_time "$1" ;;
+    start|stop|disable|ap|restart|reload-driver|recover) one_at_a_time "$1" ;;
     ap-internet) ap_internet_apply ;;
     ap-uplinks) ap_uplinks_apply ;;
     # Run by wpa_cli -a (start_event_handler).

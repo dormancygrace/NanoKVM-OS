@@ -17,10 +17,11 @@ using std::chrono::seconds;
 using std::chrono::steady_clock;
 
 constexpr seconds check_interval{5};
-// Between two reloads: doubled up to the longest while the chip fails again within it, so that a broken chip does not
-// keep Wi-Fi and the SDIO bus busy.
+// Between two reloads: doubled up to the longest, so that a broken chip does not keep Wi-Fi and the SDIO bus busy, and
+// short again once Wi-Fi was well for the longest.
 constexpr seconds shortest_pause{30}, longest_pause{300};
-constexpr int max_failed_reloads = 5;
+// For a reload that did not bring Wi-Fi back although the chip answers: likely to fail the same way for ever.
+constexpr int max_incomplete = 5;
 
 bool firmware_failed()
 {
@@ -28,47 +29,44 @@ bool firmware_failed()
 	return value && value->starts_with('Y');
 }
 
-// Wi-Fi is on, the button's access point is still owed (the script's mark; it also runs with Wi-Fi off), or Bluetooth,
-// which needs the same driver, is on.
-bool driver_wanted()
-{
-	return wifi_control.enabled() || exists("/run/nanokvm-wifiap.reload") || exists("/etc/modprobe.d/nanokvm-bluetooth.conf");
-}
-
-Error reload_driver()
-{
-	auto r = wifi_control.run(wifi_script, {"reload-driver"});
-	return r.ok() ? Error{} : make_error(r.error);
-}
+// The script's mark: a reload has not brought back Wi-Fi yet, and nobody asked for something else since. wlan0 alone does
+// not tell: it is also there when only the access point or wpa_supplicant did not start, or when Bluetooth loaded the driver.
+bool reload_incomplete() { return exists("/run/nanokvm-wifi.reload"); }
 
 void watch()
 {
-	std::optional<steady_clock::time_point> last;
+	std::optional<steady_clock::time_point> next, well_since;
 	seconds pause = shortest_pause;
-	int failed_reloads = 0;
+	int incomplete = 0;
 	for (;; std::this_thread::sleep_for(check_interval)) {
+		auto now = steady_clock::now();
 		bool failed = firmware_failed();
-		// Back, by this or by someone else: the next failure gets all its attempts.
-		if (!failed && wifi_control.present()) failed_reloads = 0;
-		// A reload that ended without wlan0 is tried again; Wi-Fi turned off meanwhile stays off.
-		bool missing = failed_reloads > 0 && failed_reloads < max_failed_reloads && !wifi_control.present() && driver_wanted();
-		if (!failed && !missing) continue;
-		if (last && steady_clock::now() - *last < pause) continue;
+		if (!failed && !reload_incomplete()) {
+			incomplete = 0;
+			if (!well_since) well_since = now;
+			if (now - *well_since >= longest_pause) pause = shortest_pause;
+			continue;
+		}
+		well_since.reset();
+		if (!failed && incomplete >= max_incomplete) continue;
+		if (next && now < *next) continue;
 		// A Wi-Fi change is being applied: look again after it.
 		if (!reserve_wifi()) continue;
 		auto release = trial_work_begin();
-		log::warn("Wi-Fi: {}; loading the driver again", missing ? "still no wlan0" : "the chip stopped answering");
-		auto began = steady_clock::now();
-		pause = last && began - *last < longest_pause ? std::min(pause * 2, longest_pause) : shortest_pause;
-		auto err = reload_driver();
-		last = steady_clock::now();
-		auto took = std::chrono::duration_cast<std::chrono::milliseconds>(*last - began).count();
+		log::warn("Wi-Fi: {}; loading the driver again", failed ? "the chip stopped answering" : "not back yet");
+		// Does nothing if the reason is gone by the time it is the script's turn.
+		auto r = wifi_control.run(wifi_script, {"recover"});
+		auto err = r.ok() ? Error{} : make_error(r.error);
+		auto ended = steady_clock::now();
+		next = ended + pause;
+		pause = std::min(pause * 2, longest_pause);
+		auto took = std::chrono::duration_cast<std::chrono::milliseconds>(ended - now).count();
 		if (err) {
-			failed_reloads++;
-			log::error("Wi-Fi: the driver did not load again after {} ms: {}", took, err.text);
+			incomplete++;
+			log::error("Wi-Fi: not back after {} ms: {}", took, err.text);
 		} else {
-			failed_reloads = 0;
-			log::info("Wi-Fi: the driver is loaded again after {} ms", took);
+			incomplete = 0;
+			log::info("Wi-Fi: back after {} ms", took);
 		}
 		finish_wifi(err);
 		release();

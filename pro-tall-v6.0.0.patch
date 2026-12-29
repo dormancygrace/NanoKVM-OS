@@ -1,0 +1,969 @@
+diff --git a/parts/edid/build-portrait-edid.py b/parts/edid/build-portrait-edid.py
+index 734a502..27eefa3 100644
+--- a/parts/edid/build-portrait-edid.py
++++ b/parts/edid/build-portrait-edid.py
+@@ -6,9 +6,17 @@ import importlib.util
+ from pathlib import Path
+ 
+ HERE = Path(__file__).resolve().parent
+-spec = importlib.util.spec_from_file_location("monitor_edids", HERE / "build-monitor-edids.py")
+-builder = importlib.util.module_from_spec(spec)
+-spec.loader.exec_module(builder)
++
++
++def load(name):
++    spec = importlib.util.spec_from_file_location(name.replace("-", "_"), HERE / f"{name}.py")
++    module = importlib.util.module_from_spec(spec)
++    spec.loader.exec_module(module)
++    return module
++
++
++builder = load("build-monitor-edids")
++wide = load("build-wide-monitor-edids")
+ # Keep the established legacy fallback, but no landscape QHD/high-rate DTDs.
+ builder.MODES = builder.MODES[:1]
+ MODE = (1080, 1920, 183680, 160, 48, 32, 55, 3, 10, 0x1a)
+@@ -17,15 +25,30 @@ MAX_MODE = (1440, 2560, 208400, 160, 48, 32, 45, 3, 10, 0x1a)
+ LEGACY = {(720, 1280): (120, HD_MODE), (1080, 1920): (75, MODE),
+           (1440, 2560): (50, MAX_MODE)}
+ # Refresh rates of each portrait profile, fastest first, as landscape: the
+-# monitor follows the stream frame rate (server-cpp/src/video/monitor.cpp).
+-RATES = {1280: (120, 60, 30), 1920: (90, 75, 60, 30), 2560: (60, 50, 30)}
+-WIDTHS = {1280: 720, 1920: 1080, 2560: 1440}
++# monitor follows the stream frame rate (portraits in
++# server-cpp/src/video/edid_profiles.hpp). New ones go last: serial() counts.
++RATES = {
++    (720, 1280): (120, 60, 30), (1080, 1920): (90, 75, 60, 30), (1440, 2560): (60, 50, 30),
++    # 16:10 turned upright
++    (1050, 1680): (60, 50, 30), (1200, 1920): (60, 50, 30), (1600, 2560): (50, 30),
++    # 21:9 turned upright
++    (1080, 2560): (60, 50, 30), (1440, 3440): (40, 30),
++}
++
++
++def serial(width, height, rate):
++    """The monitor serial: height*100+rate for a 9:16 profile (at most 256060),
++    981000 + 1000 * their place in RATES + rate for the others (991000 and up
++    are build-wide-monitor-edids.py's)."""
++    if (width, height) in LEGACY:
++        return height * 100 + rate
++    return 981000 + 1000 * list(RATES).index((width, height)) + rate
+ 
+ 
+ def rate_mode(width, height, rate):
+     """The established timing at its own rate, else CVT reduced blanking with
+     the portrait vertical sync width of the established profiles."""
+-    legacy_rate, legacy = LEGACY[(width, height)]
++    legacy_rate, legacy = LEGACY.get((width, height), (0, None))
+     if rate == legacy_rate:
+         return legacy
+     htotal = width + 160
+@@ -41,16 +64,20 @@ def profile(source, mode=MODE, rate=None):
+     Windows reapplies the mode last used with an identity), by default the
+     rate of the established profile of that size."""
+     data = bytearray(builder.profile(source, mode))
+-    height_mm = 530
+-    data[21:23] = bytes((30, height_mm // 10))
+-    data[66:69] = bytes((300 & 255, height_mm & 255, (300 >> 8) << 4 | (height_mm >> 8)))
+     width, height = mode[0], mode[1]
++    # The screen size: 9:16 as established, the others 600 mm tall.
++    width_mm, height_mm = (300, 530) if (width, height) in LEGACY else (600 * width // height, 600)
++    data[21:23] = bytes((width_mm // 10, height_mm // 10))
++    data[66:69] = bytes((width_mm & 255, height_mm & 255, (width_mm >> 8) << 4 | (height_mm >> 8)))
++    if (width, height) not in LEGACY:
++        wide.prune_legacy_timings(data, width, height)
+     if rate is None:
+         rate = LEGACY[(width, height)][0]
+-    data[12:16] = (height * 100 + rate).to_bytes(4, "little")
++    data[12:16] = serial(width, height, rate).to_bytes(4, "little")
+     for pos in range(54, 126, 18):
+         if data[pos:pos + 4] == b"\0\0\0\xff":
+-            data[pos + 5:pos + 18] = f"NKVM{height}P{rate}\n".encode("ascii").ljust(13, b" ")
++            text = f"NKVM{height}P{rate}\n" if (width, height) in LEGACY else f"NKVM{width}x{height}"
++            data[pos + 5:pos + 18] = text.encode("ascii").ljust(13, b" ")
+     data[127] = (-sum(data[:127])) & 255
+     return bytes(data)
+ 
+@@ -65,9 +92,8 @@ def main():
+     if args.rates:
+         args.output.mkdir(parents=True, exist_ok=True)
+         source = args.input.read_bytes()
+-        for height, rates in RATES.items():
++        for (width, height), rates in RATES.items():
+             for rate in rates:
+-                width = WIDTHS[height]
+                 data = profile(source, rate_mode(width, height, rate), rate)
+                 target = args.output / f"NanoKVM-portrait-{width}x{height}-{rate}.bin"
+                 target.write_bytes(data)
+diff --git a/parts/edid/build-wide-monitor-edids.py b/parts/edid/build-wide-monitor-edids.py
+index b6e4985..d622d8f 100644
+--- a/parts/edid/build-wide-monitor-edids.py
++++ b/parts/edid/build-wide-monitor-edids.py
+@@ -33,6 +33,8 @@ PROFILES = {
+     (1280, 1440): (10, (60, 50, 30)),
+     # Two QHD screens one above the other: 7.4 Mpixel, less than 3840x2160.
+     (2560, 2880): (10, (30,)),
++    # 16:10 like the first two; last, because serial() counts the places.
++    (1680, 1050): (6, (60, 50, 30)),
+ }
+ # The highest pixel clock any of them may use (MHz), the LT6911UXC input limit
+ # the 16:9 profiles also respect.
+diff --git a/server-cpp/src/video/edid_profiles.cpp b/server-cpp/src/video/edid_profiles.cpp
+index 3815dc0..7e7e948 100644
+--- a/server-cpp/src/video/edid_profiles.cpp
++++ b/server-cpp/src/video/edid_profiles.cpp
+@@ -59,7 +59,8 @@ std::string hz_text(double hz) { return std::format("{:.0f}", hz); }
+ 
+ std::vector<int> wider_rates_for(const Hardware &hw, std::uint16_t id)
+ {
+-	if (!hw.profile_supported()) return {};
++	auto [w, h] = size(id);
++	if (!hw.profile_supported() || !board_takes(hw, w, h)) return {};
+ 	const auto &table = hw.high_refresh() ? wider_rates : slow_wider_rates;
+ 	auto it = table.find(id);
+ 	return it == table.end() ? std::vector<int>{} : it->second;
+@@ -76,15 +77,32 @@ std::pair<std::uint16_t, std::uint16_t> size(std::uint16_t id)
+ 	return {resolution_map.at(id), id};
+ }
+ 
+-std::string pool_need(std::uint16_t id)
++std::pair<std::uint16_t, std::uint16_t> portrait_size(std::uint16_t id)
+ {
+-	auto [w, h] = size(id);
+-	long pixels = static_cast<long>(w) * h;
++	auto it = portraits.find(id);
++	if (it == portraits.end()) return {0, 0};
++	return {it->second.size.width, it->second.size.height};
++}
++
++bool board_takes(const Hardware &hw, int width, int height)
++{
++	return hw.board != "pro" || (height <= 4096 && width % 4 == 0);
++}
++
++std::string pool_need(int width, int height)
++{
++	long pixels = static_cast<long>(width) * height;
+ 	if (pixels > 2560L * 1440) return "uhd";
+-	if (pixels > 1920L * 1088 || h > 1088) return "qhd";
++	if (pixels > 1920L * 1088 || height > 1088) return "qhd";
+ 	return "";
+ }
+ 
++std::string pool_need(std::uint16_t id)
++{
++	auto [w, h] = size(id);
++	return pool_need(w, h);
++}
++
+ std::uint16_t auto_height(const Hardware &hw) { return hw.high_refresh() ? 1080 : 0; }
+ 
+ std::vector<int> monitor_rates(const Hardware &hw, std::uint16_t height)
+@@ -123,11 +141,10 @@ std::string cube_profile_path(const std::string &dir, std::uint16_t height)
+ 	return std::format("{}/NanoKVM-cube-monitor-{}.bin", dir, height == 0 ? 1080 : height);
+ }
+ 
+-std::string portrait_edid_path(const std::string &dir, std::uint16_t resolution)
++std::string portrait_rate_path(const std::string &dir, std::uint16_t id, int rate)
+ {
+-	if (resolution == portrait_max) return dir + "/NanoKVM-portrait-1440x2560.bin";
+-	if (resolution == portrait_hd) return dir + "/NanoKVM-portrait-720x1280.bin";
+-	return dir + "/NanoKVM-portrait-1080x1920.bin";
++	auto [w, h] = portrait_size(id);
++	return std::format("{}/NanoKVM-portrait-{}x{}-{}.bin", dir, w, h, rate);
+ }
+ 
+ std::string profile_path(const Hardware &hw, const std::string &dir, std::uint16_t height)
+@@ -150,17 +167,9 @@ std::string profile_path_at(const Hardware &hw, const std::string &dir, std::uin
+ 	return profile_path(hw, dir, height);
+ }
+ 
+-std::string portrait_profile_path_at(const Hardware &hw, const std::string &dir, std::uint16_t resolution, int fps,
+-                                     const Exists &regular)
++std::string portrait_profile_path_at(const Hardware &hw, const std::string &dir, std::uint16_t id, int fps)
+ {
+-	auto rates = portrait_rate_table.find(resolution);
+-	if (rates != portrait_rate_table.end()) {
+-		if (int rate = slowest_rate_for(rates->second, profile_rate(hw, fps)); rate > 0) {
+-			std::string path = std::format("{}/NanoKVM-portrait-{}x{}-{}.bin", dir, portrait_widths.at(resolution), resolution, rate);
+-			if (regular(path)) return path;
+-		}
+-	}
+-	return portrait_edid_path(dir, resolution);
++	return portrait_rate_path(dir, id, slowest_rate_for(portraits.at(id).rates, profile_rate(hw, fps)));
+ }
+ 
+ std::optional<std::string> validate(const Identity &id)
+diff --git a/server-cpp/src/video/edid_profiles.hpp b/server-cpp/src/video/edid_profiles.hpp
+index 17c390c..5f36cfb 100644
+--- a/server-cpp/src/video/edid_profiles.hpp
++++ b/server-cpp/src/video/edid_profiles.hpp
+@@ -14,7 +14,7 @@
+ 
+ namespace nkos::video::edid {
+ 
+-inline constexpr std::uint16_t portrait_hd = 1280, portrait_default = 1920, portrait_max = 2560;
++inline constexpr std::uint16_t portrait_default = 1920, portrait_max = 2560;
+ inline constexpr std::uint16_t retired_portrait = 2304;
+ 
+ // Board and receiver from the SG2002 board probe or the Pro device tree and LT6911 driver.
+@@ -49,18 +49,32 @@ struct Size {
+ inline const std::map<std::uint16_t, Size> wider = {
+ 	{1200, {1920, 1200, "16:10"}}, {1600, {2560, 1600, "16:10"}}, {2560, {2560, 1080, "21:9"}},
+ 	{3440, {3440, 1440, "21:9"}},  {1280, {1280, 1440, "8:9"}},   {2880, {2560, 2880, "8:9"}},
++	{1050, {1680, 1050, "16:10"}},
+ };
+ inline const std::map<std::uint16_t, std::vector<int>> wider_rates = {
+ 	{1200, {60, 50, 30}}, {1600, {50, 30}}, {2560, {60, 50, 30}}, {3440, {40, 30}}, {1280, {60, 50, 30}}, {2880, {30}},
++	{1050, {60, 50, 30}},
+ };
+-// The LT6911C: the two sizes near 1920x1080 within its pixel clock.
+-inline const std::map<std::uint16_t, std::vector<int>> slow_wider_rates = {{1200, {50, 30}}, {2560, {30}}};
++// The LT6911C: the sizes up to about 1920x1080 at the rates within its pixel clock.
++inline const std::map<std::uint16_t, std::vector<int>> slow_wider_rates = {{1200, {50, 30}}, {2560, {30}}, {1050, {60}}};
+ inline const std::map<std::uint16_t, std::vector<int>> monitor_rate_table = {
+ 	{720, {120, 60, 30}}, {1080, {90, 75, 60, 30}}, {1440, {60, 50, 40, 30}}, {2160, {30}}};
+-inline const std::map<std::uint16_t, std::vector<int>> portrait_rate_table = {
+-	{portrait_hd, {120, 60, 30}}, {portrait_default, {90, 75, 60, 30}}, {portrait_max, {60, 50, 30}}};
+-inline const std::map<std::uint16_t, std::uint16_t> portrait_widths = {
+-	{portrait_hd, 720}, {portrait_default, 1080}, {portrait_max, 1440}};
++// The portrait profiles by id: the height of a 9:16 one, the width of the others. The aspect is that of the landscape
++// monitor turned upright. The 8:9 ones are upright as they are.
++struct Portrait {
++	Size size;
++	std::vector<int> rates;
++};
++inline const std::map<std::uint16_t, Portrait> portraits = {
++	{1280, {{720, 1280, "16:9"}, {120, 60, 30}}},
++	{portrait_default, {{1080, 1920, "16:9"}, {90, 75, 60, 30}}},
++	{portrait_max, {{1440, 2560, "16:9"}, {60, 50, 30}}},
++	{1050, {{1050, 1680, "16:10"}, {60, 50, 30}}},
++	{1200, {{1200, 1920, "16:10"}, {60, 50, 30}}},
++	{1600, {{1600, 2560, "16:10"}, {50, 30}}},
++	{1080, {{1080, 2560, "21:9"}, {60, 50, 30}}},
++	{1440, {{1440, 3440, "21:9"}, {40, 30}}},
++};
+ 
+ // The stream limits' heights and widths (ResolutionMap).
+ inline const std::map<std::uint16_t, std::uint16_t> resolution_map = {
+@@ -72,7 +86,13 @@ std::vector<int> wider_rates_for(const Hardware &hw, std::uint16_t id);
+ bool wider_profile(std::uint16_t id);
+ bool valid_profile(std::uint16_t id);
+ std::pair<std::uint16_t, std::uint16_t> size(std::uint16_t id);
++// 0x0 for an unknown portrait id.
++std::pair<std::uint16_t, std::uint16_t> portrait_size(std::uint16_t id);
++// Whether the board captures and encodes a monitor of this size. The Pro takes up to 2160 lines, and its encoders take
++// widths in steps of 4.
++bool board_takes(const Hardware &hw, int width, int height);
+ // "" for up to 1920x1088 pixels, "qhd" up to 2560x1440, else "uhd".
++std::string pool_need(int width, int height);
+ std::string pool_need(std::uint16_t id);
+ std::uint16_t auto_height(const Hardware &hw);
+ // The refresh rates of a monitor setting (0 Auto), fastest first; empty when fixed.
+@@ -83,13 +103,12 @@ int profile_rate(const Hardware &hw, int fps);
+ 
+ std::string rate_profile_path(const std::string &dir, std::uint16_t id, int rate);
+ std::string cube_profile_path(const std::string &dir, std::uint16_t height);
+-std::string portrait_edid_path(const std::string &dir, std::uint16_t resolution);
++std::string portrait_rate_path(const std::string &dir, std::uint16_t id, int rate);
+ // The single-rate profile of a setting (monitorProfilePath).
+ std::string profile_path(const Hardware &hw, const std::string &dir, std::uint16_t height);
+ // The profile for a setting at a stream rate, the single-rate one when no rate profile exists.
+ std::string profile_path_at(const Hardware &hw, const std::string &dir, std::uint16_t height, int fps, const Exists &regular);
+-std::string portrait_profile_path_at(const Hardware &hw, const std::string &dir, std::uint16_t resolution, int fps,
+-                                     const Exists &regular);
++std::string portrait_profile_path_at(const Hardware &hw, const std::string &dir, std::uint16_t id, int fps);
+ 
+ // The identity the profiles carry instead of NanoKVM's own.
+ struct Identity {
+diff --git a/server-cpp/src/video/monitor.cpp b/server-cpp/src/video/monitor.cpp
+index c1d6207..0cc802b 100644
+--- a/server-cpp/src/video/monitor.cpp
++++ b/server-cpp/src/video/monitor.cpp
+@@ -334,15 +334,6 @@ std::string apply_installed()
+ 	return "";
+ }
+ 
+-bool portrait_resolution_supported(std::uint16_t resolution, const VideoPool &pool)
+-{
+-	if (resolution == portrait_hd)
+-		return portrait_supported_for(pool) && regular(std::string(edid_dir) + "/NanoKVM-portrait-720x1280.bin");
+-	if (resolution == portrait_default) return portrait_supported_for(pool);
+-	if (resolution == portrait_max) return portrait_max_supported_for(pool);
+-	return false;
+-}
+-
+ std::string persist_identity(const std::optional<edid::Identity> &id)
+ {
+ 	if (!id) {
+@@ -380,7 +371,7 @@ std::string apply_locked(const Settings &update, int fps)
+ 	if (update.portrait) portrait = *update.portrait;
+ 	if (update.portrait_resolution) resolution = *update.portrait_resolution;
+ 	if (portrait || update.portrait_resolution) {
+-		if (!portrait_resolution_supported(resolution, booted_video_pool())) return "portrait monitor profile is unavailable";
++		if (!portrait_offered(resolution, booted_video_pool())) return "portrait monitor profile is unavailable";
+ 	}
+ 	auto identity = saved_identity();
+ 	if (update.set_identity) {
+@@ -390,7 +381,7 @@ std::string apply_locked(const Settings &update, int fps)
+ 	}
+ 	bool write = update.resolution || update.portrait || (portrait && update.portrait_resolution) || update.set_identity;
+ 	if (write || refresh) {
+-		auto path = portrait ? edid::portrait_profile_path_at(hw, edid_dir, resolution, fps, regular)
++		auto path = portrait ? edid::portrait_profile_path_at(hw, edid_dir, resolution, fps)
+ 		                     : edid::profile_path_at(hw, edid_dir, height, fps, regular);
+ 		if (write || !programmed(path, height) || replug_owed())
+ 			if (auto e = apply_profile(path, identity); !e.empty()) return e;
+@@ -612,7 +603,7 @@ std::string check_cube(bool read_at_start, std::string &path, bool &rgb_missing)
+ // The profile file the saved setting asks for at the stream rate.
+ std::string saved_profile_path(int fps)
+ {
+-	if (portrait_enabled()) return edid::portrait_profile_path_at(hardware(), edid_dir, portrait_resolution(), fps, regular);
++	if (portrait_enabled()) return edid::portrait_profile_path_at(hardware(), edid_dir, portrait_resolution(), fps);
+ 	return edid::profile_path_at(hardware(), edid_dir, selected_resolution(), fps, regular);
+ }
+ 
+@@ -641,7 +632,8 @@ bool migrate_retired_portrait(std::string &error)
+ 		error = "saving the portrait profile: " + oserr::errno_text(errno);
+ 		return false;
+ 	}
+-	log::info("the 1296x2304 portrait profile is retired; the portrait profile is now {}x{}", portrait_width(replacement), replacement);
++	auto [w, h] = portrait_size(replacement);
++	log::info("the 1296x2304 portrait profile is retired; the portrait profile is now {}x{}", w, h);
+ 	return true;
+ }
+ 
+@@ -662,6 +654,17 @@ bool fit_to_video_memory(int fps, std::string &error)
+ 	return error.empty();
+ }
+ 
++// The change that replaces a saved profile the board cannot capture: 6.0.1 offered 1440x2560 and 2560x2880 on a Pro.
++Settings without_refused_size()
++{
++	Settings update;
++	auto [w, h] = size(static_cast<std::uint16_t>(read_video_value(resolution_file)));
++	if (!board_takes(w, h)) update.resolution = 0;
++	auto [pw, ph] = portrait_size(portrait_resolution());
++	if (portrait_enabled() && !board_takes(pw, ph)) update.portrait = false;
++	return update;
++}
++
+ // RetireWindowsPointer: a device updated with the retired Windows absolute-pointer profile on still has its marker
+ // and USB ContainerID, and its receiver the recorded profile with a Microsoft block carrying that ContainerID. The
+ // recorded profile is programmed as shipped (only a PCIe board with an LT6911UXC carried the block), then the
+@@ -759,7 +762,7 @@ std::string program_on_first_start(bool read_at_start, int &fps, std::string &pa
+ 	}
+ 	// Fitting may have failed, or the saved state changed since: never advertise a profile this boot cannot capture.
+ 	if (auto e = fits_video_pool(state_after({}), booted_video_pool())) return *e;
+-	if (portrait_enabled() && !portrait_resolution_supported(portrait_resolution(), booted_video_pool()))
++	if (portrait_enabled() && !portrait_offered(portrait_resolution(), booted_video_pool()))
+ 		return "portrait monitor profile is unavailable";
+ 	std::string target = saved_profile_path(fps);
+ 	// On failure no profile is recorded, so the next start tries again.
+@@ -843,24 +846,21 @@ bool portrait_enabled()
+ 	return v == "1" || v == "true" || v == "yes" || v == "on";
+ }
+ 
+-bool portrait_supported_for(const VideoPool &p)
+-{
+-	bool stride = trim(read("/sys/module/cv181x_vi/parameters/yuv_bypass_aligned_stride").value_or("")) == "Y";
+-	return high_refresh_supported() && stride && profile_supported() && p.qhd() &&
+-	       regular(std::string(edid_dir) + "/NanoKVM-portrait-1080x1920.bin");
+-}
++bool board_takes(int width, int height) { return edid::board_takes(hardware(), width, height); }
+ 
+-bool portrait_max_supported_for(const VideoPool &p)
++bool portrait_offered(std::uint16_t id, const VideoPool &pool)
+ {
+-	return high_refresh_supported() && profile_supported() && p.mib >= 54 &&
+-	       regular(std::string(edid_dir) + "/NanoKVM-portrait-1440x2560.bin");
++	auto it = edid::portraits.find(id);
++	auto hw = hardware();
++	if (it == edid::portraits.end() || !hw.high_refresh()) return false;
++	const auto &p = it->second;
++	if (!edid::board_takes(hw, p.size.width, p.size.height) || fits_video_pool(State{0, true, id}, pool)) return false;
++	// The SG2002's capture takes a width that is no multiple of 64 only with this driver.
++	if (hw.board != "pro" && trim(read("/sys/module/cv181x_vi/parameters/yuv_bypass_aligned_stride").value_or("")) != "Y")
++		return false;
++	return regular(edid::portrait_rate_path(edid_dir, id, p.rates[0]));
+ }
+ 
+-bool portrait_supported() { return portrait_supported_for(booted_video_pool()); }
+-bool portrait_max_supported() { return portrait_max_supported_for(booted_video_pool()); }
+-bool portrait_supported_for_shared_pool() { return portrait_supported_for(VideoPool{144, true}); }
+-bool portrait_max_supported_for_shared_pool() { return portrait_max_supported_for(VideoPool{144, true}); }
+-
+ std::uint16_t portrait_resolution()
+ {
+ 	int value = read_video_value(portrait_resolution_file);
+@@ -868,30 +868,18 @@ std::uint16_t portrait_resolution()
+ 	auto r = static_cast<std::uint16_t>(value);
+ 	// Until the start has rewritten the file.
+ 	if (r == edid::retired_portrait) return retired_portrait_replacement();
+-	if (r != portrait_hd && r != portrait_default && r != portrait_max) return portrait_default;
+-	return r;
++	return edid::portraits.count(r) ? r : portrait_default;
+ }
+ 
+-std::uint16_t portrait_width(std::uint16_t resolution)
+-{
+-	auto it = edid::portrait_widths.find(resolution);
+-	return it == edid::portrait_widths.end() ? 0 : it->second;
+-}
+-
+-std::vector<int> portrait_rates(std::uint16_t resolution)
+-{
+-	auto it = edid::portrait_rate_table.find(resolution);
+-	return it == edid::portrait_rate_table.end() ? std::vector<int>{} : it->second;
+-}
++std::pair<std::uint16_t, std::uint16_t> portrait_size(std::uint16_t id) { return edid::portrait_size(id); }
+ 
+ int refresh_hz()
+ {
+ 	std::uint16_t height = selected_resolution();
+ 	if (portrait_enabled()) {
+ 		std::uint16_t r = portrait_resolution();
+-		for (int rate : portrait_rates(r))
+-			if (programmed(std::format("{}/NanoKVM-portrait-{}x{}-{}.bin", edid_dir, portrait_width(r), r, rate), height))
+-				return rate;
++		for (int rate : edid::portraits.at(r).rates)
++			if (programmed(edid::portrait_rate_path(edid_dir, r, rate), height)) return rate;
+ 		return 0;
+ 	}
+ 	for (int rate : rates(height)) {
+@@ -923,18 +911,15 @@ State state_after(const Settings &update)
+ 
+ std::optional<std::string> fits_video_pool(const State &s, const VideoPool &p)
+ {
+-	auto [w, h] = size(s.resolution);
+-	std::string need = pool_need(s.resolution);
+-	if (need == "uhd" && !p.uhd()) return std::format("the monitor resolution {}x{} needs the UHD video memory mode", w, h);
+-	if (need == "qhd" && !p.qhd()) return std::format("the monitor resolution {}x{} needs the QHD or UHD video memory mode", w, h);
+-	if (s.portrait) {
+-		if (s.portrait_resolution == portrait_max) {
+-			if (p.mib < 54) return std::string("the portrait monitor 1440x2560 needs the QHD or UHD video memory mode");
+-		} else if (!p.qhd()) {
+-			return std::string("the portrait monitor needs the QHD or UHD video memory mode");
+-		}
+-	}
+-	return std::nullopt;
++	auto check = [&](std::pair<int, int> size, const char *what) -> std::optional<std::string> {
++		auto [w, h] = size;
++		std::string need = edid::pool_need(w, h);
++		if (need == "uhd" && !p.uhd()) return std::format("the {} {}x{} needs the UHD video memory mode", what, w, h);
++		if (need == "qhd" && !p.qhd()) return std::format("the {} {}x{} needs the QHD or UHD video memory mode", what, w, h);
++		return std::nullopt;
++	};
++	if (auto e = check(size(s.resolution), "monitor resolution")) return e;
++	return s.portrait ? check(portrait_size(s.portrait_resolution), "portrait monitor") : std::nullopt;
+ }
+ 
+ bool refresh_write_needed(int fps)
+@@ -963,9 +948,17 @@ std::string clear_power_cycle_pending()
+ 
+ void start(bool hdmi_disabled, std::function<void()> restart)
+ {
+-	// The receiver keeps its EDID until an explicit selection: nothing below applies to it.
+-	if (soc::chip.video.receiver_stock_edid) return;
+ 	int fps = screen().fps;
++	// The receiver keeps its EDID until an explicit selection: nothing below applies to it.
++	if (soc::chip.video.receiver_stock_edid) {
++		Settings update = without_refused_size();
++		if (!update.resolution && !update.portrait) return;
++		vision::run_paused([update, fps] {
++			if (auto e = apply_locked(update, fps); !e.empty()) log::error("failed to replace the saved monitor profile: {}", e);
++			else log::info("replaced the saved monitor profile, which this board cannot capture");
++		});
++		return;
++	}
+ 	vision::run_paused([hdmi_disabled, fps, restart = std::move(restart)] {
+ 		std::string error;
+ 		bool migrated = migrate_retired_portrait(error);
+diff --git a/server-cpp/src/video/monitor.hpp b/server-cpp/src/video/monitor.hpp
+index a6096b8..e177951 100644
+--- a/server-cpp/src/video/monitor.hpp
++++ b/server-cpp/src/video/monitor.hpp
+@@ -33,8 +33,7 @@ bool power_cycle_pending();
+ bool refresh_follows_stream();
+ bool refresh_write_needed(int fps);
+ 
+-inline constexpr std::uint16_t portrait_hd = edid::portrait_hd, portrait_default = edid::portrait_default,
+-                               portrait_max = edid::portrait_max;
++inline constexpr std::uint16_t portrait_default = edid::portrait_default, portrait_max = edid::portrait_max;
+ 
+ std::pair<std::uint16_t, std::uint16_t> size(std::uint16_t id);
+ std::string aspect(std::uint16_t id);
+@@ -42,6 +41,7 @@ inline const std::vector<std::string> aspects{"16:9", "16:10", "21:9", "8:9"};
+ bool valid_profile(std::uint16_t id);
+ bool wider_profile(std::uint16_t id);
+ bool wider_profile_offered(std::uint16_t id);
++bool board_takes(int width, int height);
+ std::vector<int> rates(std::uint16_t height);
+ std::uint16_t auto_height();
+ // "uhd", "qhd" or "" (the video memory a profile needs).
+@@ -49,16 +49,11 @@ std::string pool_need(std::uint16_t id);
+ 
+ std::uint16_t selected_resolution();
+ bool portrait_enabled();
+-bool portrait_supported();
+-bool portrait_max_supported();
++// The saved portrait profile's id (edid::portraits) and a profile's size.
+ std::uint16_t portrait_resolution();
+-std::uint16_t portrait_width(std::uint16_t resolution);
+-std::vector<int> portrait_rates(std::uint16_t resolution);
+-// The pool the current boot images get (shared 144 MiB reusable CMA).
+-bool portrait_supported_for_shared_pool();
+-bool portrait_max_supported_for_shared_pool();
+-bool portrait_supported_for(const VideoPool &pool);
+-bool portrait_max_supported_for(const VideoPool &pool);
++std::pair<std::uint16_t, std::uint16_t> portrait_size(std::uint16_t id);
++// Whether the board, its receiver and this video memory take the portrait profile.
++bool portrait_offered(std::uint16_t id, const VideoPool &pool);
+ 
+ int refresh_hz();
+ bool stock_profile();
+diff --git a/server-cpp/src/video/screen.cpp b/server-cpp/src/video/screen.cpp
+index 4601331..63a9178 100644
+--- a/server-cpp/src/video/screen.cpp
++++ b/server-cpp/src/video/screen.cpp
+@@ -108,20 +108,17 @@ struct SourceTiming {
+ 
+ int applied_capture_fps = -1;
+ 
+-bool portrait_profile_input(int width, int height)
+-{
+-	return (width == 720 && height == 1280) || (width == 1080 && height == 1920) || (width == 1088 && height == 1920) ||
+-	       (width == 1440 && height == 2560);
+-}
++// Every portrait profile, and none of the 8:9 ones, is at least a third taller than wide (upright() in stream_size.hpp).
++bool portrait_input(int width, int height) { return width * 4 <= height * 3; }
+ 
+ // The size native capture encodes for an input and a stream limit (0 is the input size), as stream_size() in
+-// stream_size.hpp: the input fitted into the limit box, never enlarged; for the portrait profiles the box is
++// stream_size.hpp: the input fitted into the limit box, never enlarged; for a portrait input the box is
+ // turned upright. Rounding is left out: it cannot cross the H.264 limits.
+ std::pair<int, int> h264_output_size(int input_width, int input_height, std::uint16_t stream_height)
+ {
+ 	int box_width = resolution_width(stream_height), box_height = stream_height;
+ 	if (box_width == 0 || box_height == 0) return {input_width, input_height};
+-	if (portrait_profile_input(input_width, input_height)) std::swap(box_width, box_height);
++	if (portrait_input(input_width, input_height)) std::swap(box_width, box_height);
+ 	if (input_width <= box_width && input_height <= box_height) return {input_width, input_height};
+ 	if (box_width * input_height <= box_height * input_width) return {box_width, input_height * box_width / input_width};
+ 	return {input_width * box_height / input_height, box_height};
+@@ -131,7 +128,7 @@ std::pair<int, int> h264_output_size(int input_width, int input_height, std::uin
+ std::pair<int, int> stream_size(int input_width, int input_height, int box_width, int box_height)
+ {
+ 	if (input_width <= 0 || input_height <= 0) return {0, 0};
+-	if (portrait_profile_input(input_width, input_height) && box_width > 0 && box_height > 0) {
++	if (portrait_input(input_width, input_height) && box_width > 0 && box_height > 0) {
+ 		if (input_width == 1088 && input_height == 1920 && box_width >= 1920 && box_height >= 1080)
+ 			return {input_width, input_height};
+ 		int width = box_height;
+diff --git a/server-cpp/src/video/setters.cpp b/server-cpp/src/video/setters.cpp
+index 838a49e..4a36807 100644
+--- a/server-cpp/src/video/setters.cpp
++++ b/server-cpp/src/video/setters.cpp
+@@ -87,10 +87,7 @@ int hevc_direct()
+ std::pair<int, int> monitor_target_size()
+ {
+ 	if (!monitor::profile_supported()) return {0, 0};
+-	if (monitor::portrait_enabled()) {
+-		auto r = monitor::portrait_resolution();
+-		return {monitor::portrait_width(r), r};
+-	}
++	if (monitor::portrait_enabled()) return monitor::portrait_size(monitor::portrait_resolution());
+ 	auto id = monitor::selected_resolution();
+ 	if (id == 0) id = monitor::auto_height();
+ 	auto [w, h] = monitor::size(id);
+@@ -144,7 +141,7 @@ std::optional<std::pair<int, int>> batch_monitor_input(const VideoSettingsReq *b
+ 	for (const auto *v : {&batch->portraitResolution, &batch->monitor})
+ 		if (*v && (**v < 0 || **v > 65535)) return std::nullopt;
+ 	auto state = monitor::state_after(batch->monitor_settings());
+-	if (state.portrait) return std::pair<int, int>{monitor::portrait_width(state.portrait_resolution), state.portrait_resolution};
++	if (state.portrait) return monitor::portrait_size(state.portrait_resolution);
+ 	auto id = state.resolution == 0 ? monitor::auto_height() : state.resolution;
+ 	if (id == 0) return std::nullopt;
+ 	auto [w, h] = monitor::size(id);
+@@ -167,10 +164,10 @@ std::optional<Failure> validate(const Setting &s, const VideoSettingsReq *batch,
+ 	} else if (s.type == "portrait") {
+ 		if (s.value != 0 && s.value != 1) return Failure{-1, "portrait must be 0 or 1"};
+ 	} else if (s.type == "portrait_resolution") {
+-		if (s.value != 1280 && s.value != 1920 && s.value != 2560) return Failure{-1, "unsupported portrait monitor resolution"};
+-		if (s.value == 2560 && !monitor::portrait_max_supported_for(pool))
+-			return Failure{-3, "maximum portrait monitor profile is unavailable"};
+-		if (s.value != 2560 && !monitor::portrait_supported_for(pool)) return Failure{-3, "portrait monitor profile is unavailable"};
++		if (s.value < 0 || s.value > 65535 || !edid::portraits.count(static_cast<std::uint16_t>(s.value)))
++			return Failure{-1, "unsupported portrait monitor resolution"};
++		if (!monitor::portrait_offered(static_cast<std::uint16_t>(s.value), pool))
++			return Failure{-3, "portrait monitor profile is unavailable"};
+ 	} else if (s.type == "monitor") {
+ 		if (s.value < 0 || s.value > 65535 || !monitor::valid_profile(static_cast<std::uint16_t>(s.value)))
+ 			return Failure{-1, "unsupported monitor profile"};
+diff --git a/server-cpp/src/video/settings.cpp b/server-cpp/src/video/settings.cpp
+index 8c59571..eaa25c2 100644
+--- a/server-cpp/src/video/settings.cpp
++++ b/server-cpp/src/video/settings.cpp
+@@ -31,7 +31,8 @@ struct ModeCapability {
+ };
+ 
+ struct PortraitCapability {
+-	std::uint16_t resolution = 0, width = 0;
++	std::uint16_t resolution = 0, width = 0, height = 0;  // resolution is the profile's id
++	std::string aspect;
+ 	int rate = 0;
+ 	std::vector<int> rates;
+ 	std::vector<std::string> codecs, transports;
+@@ -104,28 +105,24 @@ std::string capabilities()
+ 	};
+ 	std::vector<ModeCapability> modes = {mode(0, false, true),     mode(2160, true, uhd),     mode(1440, true, qhd),
+ 	                                     mode(1080, false, true),  mode(720, false, true),    mode(1600, false, fits(1600)),
+-	                                     mode(1200, false, fits(1200)), mode(3440, false, fits(3440)),
+-	                                     mode(2560, false, fits(2560)), mode(2880, false, fits(2880)),
+-	                                     mode(1280, false, fits(1280))};
+-	bool portrait_supported = monitor::portrait_supported();
+-	auto portrait = [&](std::uint16_t resolution, std::uint16_t width, int rate, std::vector<std::string> codecs,
+-	                    std::vector<std::string> transports, bool ok) {
+-		PortraitCapability p{resolution, width, rate, monitor::portrait_rates(resolution), codecs, transports, ok, {}};
+-		if (!ok) {
+-			p.reason = "receiver";
+-			// Only when the current boot image would capture it.
+-			bool supported = resolution == 2560 ? monitor::portrait_max_supported_for_shared_pool()
+-			                                    : monitor::portrait_supported_for_shared_pool();
+-			if (live && programmable && supported) p.reason = "video-memory";
++	                                     mode(1200, false, fits(1200)), mode(1050, false, fits(1050)),
++	                                     mode(3440, false, fits(3440)), mode(2560, false, fits(2560)),
++	                                     mode(2880, false, fits(2880)), mode(1280, false, fits(1280))};
++	std::erase_if(modes, [](const ModeCapability &m) { return !monitor::board_takes(m.width, m.height); });
++	std::vector<PortraitCapability> portraits;
++	for (std::uint16_t id : {1280, 1920, 2560, 1050, 1200, 1600, 1080, 1440}) {
++		auto &[size, rates] = edid::portraits.at(id);
++		if (!monitor::board_takes(size.width, size.height)) continue;
++		PortraitCapability p{id, size.width, size.height, size.aspect, rates[0], rates, {"h265"}, {"direct", "webrtc"},
++		                     monitor::portrait_offered(id, pool), {}};
++		if (h264_allowed_for(size.width, size.height, 0)) {
++			p.codecs = {"mjpeg", "h264", "h265"};
++			p.transports.push_back("mjpeg");
+ 		}
+-		return p;
+-	};
+-	std::vector<std::string> all{"mjpeg", "h264", "h265"}, all_transports{"direct", "webrtc", "mjpeg"};
+-	std::vector<PortraitCapability> portraits = {
+-		portrait(1280, 720, 120, all, all_transports, portrait_supported),
+-		portrait(1920, 1080, 90, all, all_transports, portrait_supported),
+-		portrait(2560, 1440, 60, {"h265"}, {"direct", "webrtc"}, monitor::portrait_max_supported()),
+-	};
++		// The current boot images get 144 MiB of shared video memory.
++		if (!p.available) p.reason = monitor::portrait_offered(id, VideoPool{144, true}) ? "video-memory" : "receiver";
++		portraits.push_back(p);
++	}
+ 	auto limit = [](std::uint16_t h, bool ok) {
+ 		LimitCapability l{h, resolution_width(h), ok, {}};
+ 		if (!ok) l.reason = "video-memory";
+@@ -205,8 +202,9 @@ std::string screen_json()
+ 		mjpeg_width, monitor::selected_resolution(), monitor::high_refresh_supported(),
+ 		monitor::power_cycle_pending(), monitor::requires_power_cycle(), monitor::profile_supported(),
+ 		output_height, output_width,
+-		monitor::portrait_enabled(), monitor::portrait_max_supported(), monitor::portrait_resolution(),
+-		monitor::portrait_supported(), booted_video_pool().qhd(), s.quality,
++		monitor::portrait_enabled(), monitor::portrait_offered(edid::portrait_max, booted_video_pool()),
++		monitor::portrait_resolution(),
++		monitor::portrait_offered(edid::portrait_default, booted_video_pool()), booted_video_pool().qhd(), s.quality,
+ 		api::quote(stream_transport()), booted_video_pool().uhd(),
+ 		file_exists("/sys/module/cv181x_vi/parameters/nk_yuv420"), video_height,
+ 		video_width, video_path, s.width);
+diff --git a/soc/ax630c/rootfs/kvm_pro.c b/soc/ax630c/rootfs/kvm_pro.c
+index 4b1955e..972cf01 100644
+--- a/soc/ax630c/rootfs/kvm_pro.c
++++ b/soc/ax630c/rootfs/kvm_pro.c
+@@ -1196,7 +1196,7 @@ static int read_bgr(int width, int height, bool scaled, uint8_t *out, uint32_t s
+ 	}
+ 	if (scaled ? width > cap.width || height > cap.height : width != cap.width || height != cap.height) {
+ 		result = -13;
+-	} else if (!scaled && (width > 4096 || height > 2160)) {
++	} else if (!scaled && (width > 4096 || height > 4096)) {
+ 		result = -14;
+ 	} else if (image_supported(cap.width, cap.height, width, height, true)) {
+ 		result = transform_frame(index, width, height, out) < 0 ? -EIO : 0;
+diff --git a/soc/ax630c/rootfs/transform.c b/soc/ax630c/rootfs/transform.c
+index d686ffb..32e006e 100644
+--- a/soc/ax630c/rootfs/transform.c
++++ b/soc/ax630c/rootfs/transform.c
+@@ -107,7 +107,7 @@ static int prepare_layer(const struct overlay *osd, int w, int h)
+ 
+ bool image_supported(int sw, int sh, int w, int h, bool compose)
+ {
+-	if (sw > 4096 || sh > 2160 || w < 96 || h < 32 || w > sw || h > sh ||
++	if (sw > 4096 || sh > 4096 || sw * sh > 4096 * 2304 || w < 96 || h < 32 || w > sw || h > sh ||
+ 	    ((sw | w) & 15) || ((sh | h) & 1) || sw > 20 * w || sh > 20 * h)
+ 		return false;
+ 	if (sw > 2560 && ((sw | w) & 31))
+diff --git a/soc/ax630c/server/chip.hpp b/soc/ax630c/server/chip.hpp
+index d04f0ec..d2b434b 100644
+--- a/soc/ax630c/server/chip.hpp
++++ b/soc/ax630c/server/chip.hpp
+@@ -22,9 +22,9 @@ inline constexpr Chip chip{
+ 	.video = {
+ 		.mjpeg_max_long_side = 4096,
+ 		.h264_max_long_side = 3840,
+-		.h264_max_height = 2160,
++		.h264_max_height = 3840,
+ 		.mjpeg_blocked = "MJPEG on Pro supports an HDMI input up to 4096 pixels on its long side.",
+-		.h264_blocked = "H.264 on Pro supports up to 3840x2160. Choose a smaller stream resolution.",
++		.h264_blocked = "H.264 on Pro supports up to 3840x2160, or 2160x3840 in portrait. Choose a smaller stream resolution.",
+ 		.rate_tiers = rate_tiers,
+ 		.rate_follows_input = true,
+ 		.avc_macroblocks = 983040,
+@@ -42,9 +42,9 @@ inline constexpr Chip chip{
+ 		.detector = "ocr-det.axmodel",
+ 		.screen_model = "screen.axmodel",
+ 		.max_width = 4096,
+-		.max_height = 2160,
++		.max_height = 4096,
+ 		.max_pixels = 4096 * 2160,
+-		.limit_message = "text recognition works up to 4096x2160",
++		.limit_message = "text recognition works up to 4096x2160 or 2160x4096",
+ 	},
+ 	.cpu = {
+ 		.frequencies = frequencies,
+diff --git a/soc/sg2002/support/additional/kvm/include/stream_size.hpp b/soc/sg2002/support/additional/kvm/include/stream_size.hpp
+index 7b9d2d4..067739f 100644
+--- a/soc/sg2002/support/additional/kvm/include/stream_size.hpp
++++ b/soc/sg2002/support/additional/kvm/include/stream_size.hpp
+@@ -1,14 +1,10 @@
+ #pragma once
+ #include <cstdint>
+ namespace nanokvm {
+-// Portrait profiles share the ordinary landscape rate for their pixel tier.
+-inline unsigned portrait_fps_limit(unsigned w, unsigned h) {
+-    if (w == 720 && h == 1280) return 120;
+-    if (w == 1080 && h == 1920) return 75;
+-    if (w == 1088 && h == 1920) return 75;
+-    if (w == 1440 && h == 2560) return 50;
+-    return 0;
+-}
++// A portrait input, for which the stream presets stand upright: every portrait
++// profile, and none of the 8:9 ones, is at least a third taller than wide. The
++// server uses the same rule (server-cpp/src/video/screen.cpp).
++inline bool upright(uint32_t w, uint32_t h) { return w * 4 <= h * 3; }
+ struct StreamSize { uint16_t width; uint16_t height; };
+ inline StreamSize limit_stream_width(StreamSize size, uint16_t maximum) {
+     if (!maximum || size.width <= maximum) return size;
+@@ -19,8 +15,7 @@ inline StreamSize stream_size(uint16_t iw, uint16_t ih, uint16_t mw, uint16_t mh
+                               bool portrait_preset = true) {
+     uint32_t w = iw, h = ih;
+     if (!w || !h) return {0, 0};
+-    if (((iw == 720 && ih == 1280) || (iw == 1080 && ih == 1920) ||
+-         (iw == 1088 && ih == 1920) || (iw == 1440 && ih == 2560)) && mw && mh) {
++    if (upright(iw, ih) && mw && mh) {
+         // Stream presets are expressed in landscape coordinates. Keep the
+         // qualified full portrait at FHD or larger; smaller presets fit it
+         // without MMF silently widening/cropping an unaligned VPSS channel.
+@@ -44,7 +39,7 @@ inline StreamSize stream_size(uint16_t iw, uint16_t ih, uint16_t mw, uint16_t mh
+     return {uint16_t(w & ~1u), uint16_t(h & ~1u)};
+ }
+ // One-axis screenshot bounds are in image coordinates. The shared stream
+-// presets below are in landscape coordinates for the known portrait modes.
++// presets are in landscape coordinates, also for a portrait input.
+ inline StreamSize screenshot_size(uint16_t iw, uint16_t ih, uint16_t mw, uint16_t mh) {
+     if ((!mw) == (!mh)) return stream_size(iw, ih, mw, mh);
+     if (!mw) mw = UINT16_MAX;
+diff --git a/soc/sg2002/support/additional/kvm/src/kvm_vision.cpp b/soc/sg2002/support/additional/kvm/src/kvm_vision.cpp
+index 6e6ee4e..b76e113 100644
+--- a/soc/sg2002/support/additional/kvm/src/kvm_vision.cpp
++++ b/soc/sg2002/support/additional/kvm/src/kvm_vision.cpp
+@@ -358,6 +358,12 @@ uint16_t hdmi_res_list[][2] = {
+     {1080, 1920},
+     {1088, 1920},
+     {1440, 2560},
++    {1050, 1680},
++    {1200, 1920},
++    {1600, 2560},
++    {1080, 2560},
++    {1440, 3440},
++    {1680, 1050},
+     {1600, 900},
+     {1440, 1080},
+     {1440, 900},
+@@ -372,7 +378,6 @@ uint16_t hdmi_res_list[][2] = {
+ };
+ 
+ uint16_t hdmi_unsupported_res_list[][2] = {
+-    {1680, 1050},
+     {1440, 1050},
+     {1400, 1050},
+     {1368, 768},
+@@ -568,13 +573,8 @@ int get_manual_resolution(void)
+         nanokvm::write_small_uint(vi_width_path, tmp_width);
+         nanokvm::write_small_uint(vi_height_path, tmp_height);
+     }
+-    const bool portrait = (tmp_width == 720 && tmp_height == 1280)
+-        || (tmp_width == 1080 && tmp_height == 1920)
+-        || (tmp_width == 1088 && tmp_height == 1920)
+-        || (tmp_width == 1440 && tmp_height == 2560);
+-    // 8:9, two QHD screens one above the other: taller than vi_max_height too.
+-    const bool tall = tmp_width == 2560 && tmp_height == 2880;
+-    if(tmp_height > vi_max_height && !portrait && !tall){
++    // The listed portrait and 8:9 sizes may be taller.
++    if(tmp_height > vi_max_height && !listed_res(tmp_width, tmp_height)){
+         tmp_height = vi_max_height;
+         nanokvm::write_small_uint(vi_height_path, vi_max_height);
+     }
+diff --git a/web/src/lib/video-model.ts b/web/src/lib/video-model.ts
+index c94f1a8..9599b93 100644
+--- a/web/src/lib/video-model.ts
++++ b/web/src/lib/video-model.ts
+@@ -45,8 +45,15 @@ export type MonitorMode = {
+ };
+ 
+ export type PortraitProfile = {
++  // The value of the portrait setting: the height of a 9:16 profile, the width
++  // of any other.
+   resolution: number;
+   width: number;
++  // Absent on older servers, which offer 9:16 only (then resolution).
++  height?: number;
++  // The ratio of the landscape monitor turned upright: 16:9, 16:10 or 21:9;
++  // absent on older servers (16:9).
++  aspect?: string;
+   rate: number;
+   rates?: number[];
+   codecs: string[];
+@@ -131,7 +138,7 @@ export type BrowserSupport = {
+ 
+ export type VideoDraft = {
+   monitor: number; // 0 is Auto
+-  portrait: number; // 0 is landscape, otherwise the portrait profile height
++  portrait: number; // 0 is landscape, otherwise the portrait profile's resolution
+   height: number; // stream limit, 0 is the input size
+   fps: number;
+   // Explicitly apply a saved stream rate to a legacy, independent EDID.
+@@ -221,6 +228,10 @@ function portraitProfile(caps: VideoCapabilities, resolution: number) {
+   return caps.monitor.portrait.profiles.find((p) => p.resolution === resolution);
+ }
+ 
++function portraitSize(profile: PortraitProfile | undefined) {
++  return { width: profile?.width ?? 0, height: profile?.height ?? profile?.resolution ?? 0 };
++}
++
+ export const DEFAULT_ASPECT = '16:9';
+ 
+ // The monitor setting of a mode (see MonitorMode.id).
+@@ -237,28 +248,26 @@ export function monitorAspects(caps: VideoCapabilities) {
+   return caps.monitor.aspects?.length ? caps.monitor.aspects : [DEFAULT_ASPECT];
+ }
+ 
+-// The portrait profile inputs, for which the stream limit box stands upright
+-// (native stream_size, server-cpp/src/video/screen.cpp). Any other input, a tall
+-// 8:9 monitor too, is fitted into the landscape box.
+-const PORTRAIT_INPUTS = ['720x1280', '1080x1920', '1088x1920', '1440x2560'];
+-
+-// The size the encoder produces: the input fitted into the stream limit (a
+-// landscape box, upright for a portrait profile), never enlarged.
++// The size the encoder produces: the input fitted into the stream limit, never
++// enlarged. The limit's box stands upright for a portrait input, at least a
++// third taller than wide (native stream_size, server-cpp/src/video/screen.cpp);
++// an 8:9 monitor is fitted into the landscape box.
+ export function streamSize(draft: VideoDraft, caps: VideoCapabilities) {
+   const { width, height } = caps.input;
+   const limit = caps.stream.limits.find((l) => l.height === draft.height);
+   if (!width || !height) return { width: limit?.width ?? 0, height: draft.height };
+   if (!draft.height || !limit) return { width, height };
+-  const portrait = PORTRAIT_INPUTS.includes(`${width}x${height}`);
++  const portrait = width * 4 <= height * 3;
+   const [boxWidth, boxHeight] = portrait
+     ? [draft.height, limit.width]
+     : [limit.width, draft.height];
+   if (width <= boxWidth && height <= boxHeight) return { width, height };
+   // Even sizes, as the encoder takes them.
+   const even = (value: number) => Math.floor(value) & ~1;
+-  return boxWidth * height <= boxHeight * width
+-    ? { width: boxWidth, height: even((height * boxWidth) / width) }
+-    : { width: even((width * boxHeight) / height), height: boxHeight };
++  if (boxWidth * height <= boxHeight * width)
++    return { width: boxWidth, height: even((height * boxWidth) / width) };
++  const fitted = even((width * boxHeight) / height);
++  return { width: fitted, height: portrait ? even((height * fitted) / width) : boxHeight };
+ }
+ 
+ // The frame rate the device delivers for a draft: the request within the
+@@ -300,7 +309,7 @@ export function monitorTarget(draft: VideoDraft, caps: VideoCapabilities) {
+     for (const rate of rates) if (rate >= draft.fps) refresh = rate;
+   }
+   return draft.portrait
+-    ? { width: profile?.width ?? 0, height: draft.portrait, refresh }
++    ? { ...portraitSize(profile), refresh }
+     : { width: mode?.width ?? 0, height: mode?.height || draft.monitor, refresh };
+ }
+ 
+@@ -323,7 +332,7 @@ function draftInput(draft: VideoDraft, caps: VideoCapabilities) {
+   if (draft.portrait) {
+     if (monitor.portrait.enabled && monitor.portrait.resolution === draft.portrait)
+       return caps.input;
+-    return { width: portraitProfile(caps, draft.portrait)?.width ?? 0, height: draft.portrait };
++    return portraitSize(portraitProfile(caps, draft.portrait));
+   }
+   if (monitor.portrait.enabled || draft.monitor !== monitor.selected)
+     return monitorSize(monitorMode(caps, draft.monitor));
+@@ -456,7 +465,8 @@ type ResolutionChoice = {
+   key: string;
+   monitor: number; // the draft's monitor setting; ignored for portrait choices
+   portrait: number;
+-  // The monitor's aspect ratio; '' for portrait and fixed-receiver choices.
++  // The monitor's aspect ratio, of a portrait one as if it lay on its side; ''
++  // for a fixed receiver.
+   aspect: string;
+   width: number;
+   height: number;
+@@ -506,9 +516,8 @@ export function resolutionChoices(caps: VideoCapabilities): ResolutionChoice[] {
+       key: resolutionKey('p', profile.resolution),
+       monitor: caps.monitor.selected,
+       portrait: profile.resolution,
+-      aspect: '',
+-      width: profile.width,
+-      height: profile.resolution,
++      aspect: profile.aspect ?? DEFAULT_ASPECT,
++      ...portraitSize(profile),
+       rates: [...(profile.rates ?? [profile.rate])],
+       available: profile.available,
+       reason: profile.reason
+diff --git a/web/src/pages/desktop/menu/settings/video/form.tsx b/web/src/pages/desktop/menu/settings/video/form.tsx
+index 3c5cdac..885a2b5 100644
+--- a/web/src/pages/desktop/menu/settings/video/form.tsx
++++ b/web/src/pages/desktop/menu/settings/video/form.tsx
+@@ -193,9 +193,10 @@ export const VideoForm = ({
+       disabled: !c.available
+     };
+   };
+-  // The aspect ratio of the landscape monitor: the current resolution's, 16:9
+-  // in portrait or for a size no profile matches. Picking another one moves the
+-  // draft to that ratio's first available size.
++  // The aspect ratio of the monitor: the current resolution's, 16:9 for a size
++  // no profile matches. Picking another one moves the draft to that ratio's
++  // first available size, a portrait one while the monitor is in portrait and
++  // the ratio has one.
+   const aspects = monitorAspects(caps);
+   const aspect = current?.aspect || DEFAULT_ASPECT;
+   const aspectOptions = aspects.map((value) => ({
+@@ -204,7 +205,7 @@ export const VideoForm = ({
+     disabled: !choices.some((c) => !c.portrait && c.aspect === value && c.available)
+   }));
+   const landscape = choices.filter((c) => !c.portrait && (!c.aspect || c.aspect === aspect));
+-  const portrait = choices.filter((c) => c.portrait);
++  const portrait = choices.filter((c) => c.portrait && c.aspect === aspect);
+   const out = draftSize(draft, caps);
+   const resolutionOptions = [
+     ...(current
+@@ -278,9 +279,9 @@ export const VideoForm = ({
+               options={aspectOptions}
+               disabled={busy || !admin}
+               onChange={(value: string) => {
+-                const choice = choices.find(
+-                  (c) => !c.portrait && c.aspect === value && c.available
+-                );
++                const offered = choices.filter((c) => c.aspect === value && c.available);
++                const choice =
++                  offered.find((c) => !!c.portrait === !!current?.portrait) ?? offered[0];
+                 if (choice) setDraft((d) => withResolution(d, choice, caps));
+               }}
+             />

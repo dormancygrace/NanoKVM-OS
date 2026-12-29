@@ -714,7 +714,7 @@ start() {
         return 0
     fi
 
-    "$NANOKVM_WPA_SUPPLICANT" -B -i wlan0 -c "$WPA_CONFIG" || return 1
+    "$NANOKVM_WPA_SUPPLICANT" -B -i wlan0 -c "$WPA_CONFIG" 9>&- || return 1
     start_event_handler
     start_dhcp
 }
@@ -725,7 +725,7 @@ start_dhcp() {
     if value=$(dhcp_hostname); then
         set -- "$@" -x "hostname:$value" -F "$value"
     fi
-    "$NANOKVM_UDHCPC" "$@" >/dev/null 2>&1 &
+    "$NANOKVM_UDHCPC" "$@" >/dev/null 2>&1 9>&- &
 }
 
 # end_process FILE NAME ends the process NAME whose pid FILE holds and waits
@@ -781,7 +781,7 @@ start_event_handler() {
     fi
     rm -f "$ASSOCIATED_FILE"
     self=$(readlink -f "$0") || self=$0
-    "$NANOKVM_WPA_CLI" -B -i wlan0 -p "$NANOKVM_WPA_CTRL_DIR" -P "$WPA_CLI_PID" -a "$self" ||
+    "$NANOKVM_WPA_CLI" -B -i wlan0 -p "$NANOKVM_WPA_CTRL_DIR" -P "$WPA_CLI_PID" -a "$self" 9>&- ||
         echo "Could not start the WiFi event handler" >&2
 }
 
@@ -941,8 +941,8 @@ ap_start() {
         echo "Could not set the access point's forwarding rules" >&2
         return 1
     fi
-    "$NANOKVM_HOSTAPD" -B -i wlan0 "$HOSTAPD_CONFIG" || return 1
-    "$NANOKVM_UDHCPD" -S "$UDHCPD_CONFIG" || return 1
+    "$NANOKVM_HOSTAPD" -B -i wlan0 "$HOSTAPD_CONFIG" 9>&- || return 1
+    "$NANOKVM_UDHCPD" -S "$UDHCPD_CONFIG" 9>&- || return 1
 
     if [ "$mode" = user ]; then
         touch "$USER_AP_FLAG"
@@ -990,7 +990,7 @@ ap_internet_apply() {
     stop_ap_udhcpd wait
     umask 077
     gen_udhcpd_conf wlan0 "$ipv4_prefix" "$ap_internet" "$ap_dns" > "$UDHCPD_CONFIG" || return 1
-    "$NANOKVM_UDHCPD" -S "$UDHCPD_CONFIG" || return 1
+    "$NANOKVM_UDHCPD" -S "$UDHCPD_CONFIG" 9>&- || return 1
 }
 
 # ap-uplinks: Ethernet came up again (ethernet), perhaps on a new VLAN
@@ -1112,8 +1112,8 @@ reload_driver() {
 }
 
 # The server, its recovery after the chip stopped answering, the button and the
-# boot may ask at the same moment: one after the other. The lock is not handed
-# to the daemons started here. A run that hangs does not block Wi-Fi for ever.
+# boot may ask at the same moment: one after the other. The daemons started here
+# close the lock (9>&-). A run that hangs does not block Wi-Fi for ever.
 one_at_a_time() {
     exec 9>"$NANOKVM_WIFI_LOCK"
     waited=0
@@ -1125,7 +1125,7 @@ one_at_a_time() {
         sleep 1
         waited=$((waited + 1))
     done
-    ( exec 9>&-; change "$@" )
+    change "$@"
 }
 
 change() {
@@ -1147,13 +1147,20 @@ change() {
             "$NANOKVM_IP" link set dev wlan0 down
             ;;
         ap)
-            # Owed until it runs: a chip that stopped answering shows it only
-            # now, and the reload that follows brings the access point up.
-            touch "$NANOKVM_WIFI_AP_RELOAD"
             load_driver || exit 1
             stop
-            apply_country || exit 1
-            ap_start && rm -f "$NANOKVM_WIFI_AP_RELOAD"
+            if apply_country && ap_start; then
+                rm -f "$NANOKVM_WIFI_AP_RELOAD"
+                exit 0
+            fi
+            # A chip that stopped answering may show it only now: the reload
+            # that follows brings the access point up.
+            if grep -qs '^Y' "$NANOKVM_SYS_MODULE_DIR/aic8800_fdrv/parameters/firmware_failed"; then
+                touch "$NANOKVM_WIFI_AP_RELOAD"
+            else
+                rm -f "$NANOKVM_WIFI_AP_RELOAD"
+            fi
+            exit 1
             ;;
         restart) restart ;;
         reload-driver) reload_driver ;;

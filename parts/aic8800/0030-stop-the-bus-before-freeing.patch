@@ -28,10 +28,21 @@ The reorder state of a station was freed from three places without a lock,
 while the receive thread could be using it; both now take a mutex. A received
 frame that could not be reordered lost its descriptor.
 
+Found in a review of this change, and older than it:
+
+- The timer that sends a held back TCP ACK was stopped only after the
+  interfaces and the header cache were gone, and without waiting for it.
+- The interrupt handler repeated a failing read for ever while it held the
+  host. The unload, which needs the host, would have hung on a dead bus.
+- A bus thread that could not be started was still stopped later, and the
+  probe went on without it.
+- The first fragment of a frame allocated memory that may sleep under a
+  spinlock.
+
 Adapted from radxa-pkg/aic8800 PRs #130 and #131.
 
 diff --git a/aic8800_fdrv/aicwf_sdio.c b/aic8800_fdrv/aicwf_sdio.c
-index a0d5763..32f6fc3 100644
+index a0d5763..f1464cf 100644
 --- a/aic8800_fdrv/aicwf_sdio.c
 +++ b/aic8800_fdrv/aicwf_sdio.c
 @@ -1993,12 +1993,24 @@ void aicwf_sdio_tx_kick(struct aic_sdio_dev *sdiodev)
@@ -86,7 +97,24 @@ index a0d5763..32f6fc3 100644
          spin_unlock_bh(&sdiodev->tx_priv->txqlock);
          return -ENOSR;
  		goto flowctrl;
-@@ -3000,14 +3004,28 @@ static struct aicwf_bus_ops aicwf_sdio_bus_ops = {
+@@ -2868,12 +2872,11 @@ void aicwf_sdio_hal_irqhandler(struct sdio_func *func)
+     if (sdiodev->chipid == PRODUCT_ID_AIC8801 || sdiodev->chipid == PRODUCT_ID_AIC8800DC ||
+         sdiodev->chipid == PRODUCT_ID_AIC8800DW) {
+     	ret = aicwf_sdio_readb(sdiodev, sdiodev->sdio_reg.block_cnt_reg, &intstatus);
+-    	while (ret || (intstatus & SDIO_OTHER_INTERRUPT)) {
++    	if (ret || (intstatus & SDIO_OTHER_INTERRUPT)) {
+     		sdio_err("ret=%d, intstatus=%x\r\n", ret, intstatus);
+-		ret = aicwf_sdio_readb(sdiodev, sdiodev->sdio_reg.block_cnt_reg, &intstatus);
+-		if (!ret) {
+-			return;
+-		}
++		/* Not until it succeeds: this holds the host, and an unload waits for it. */
++		aicwf_sdio_readb(sdiodev, sdiodev->sdio_reg.block_cnt_reg, &intstatus);
++		return;
+     	}
+     	sdiodev->rx_priv->data_len = intstatus * SDIOWIFI_FUNC_BLOCKSIZE;
+ 
+@@ -3000,14 +3003,28 @@ static struct aicwf_bus_ops aicwf_sdio_bus_ops = {
  	.txmsg = aicwf_sdio_bus_txmsg,
  };
  
@@ -120,7 +148,7 @@ index a0d5763..32f6fc3 100644
  #ifdef CONFIG_OOB
  	if(sdiodev->oob_enable){
  		sdio_claim_host(sdiodev->func);
-@@ -3029,6 +3047,47 @@ void aicwf_sdio_release(struct aic_sdio_dev *sdiodev)
+@@ -3029,6 +3046,50 @@ void aicwf_sdio_release(struct aic_sdio_dev *sdiodev)
  	sdio_release_irq(sdiodev->func);
  	sdio_release_host(sdiodev->func);
  #endif
@@ -151,12 +179,15 @@ index a0d5763..32f6fc3 100644
 +			aicwf_sdio_free_frame(skb);
 +		atomic_set(&sdiodev->tx_priv->tx_pktcnt, 0);
 +		spin_unlock_bh(&sdiodev->tx_priv->txqlock);
-+		/* Sent, and the firmware will not confirm them any more. */
++		/* Sent, and the firmware will not confirm them any more. Under the lock
++		 * a frame just being refused is not in the table any more. */
++		spin_lock_bh(&rwnx_hw->tx_lock);
 +		for (i = 0; i < SDIO_TXDESC_CNT; i++) {
 +			skb = (struct sk_buff *)(unsigned long)rwnx_hw->sdio_env.tx_host_id[0][i];
 +			if (skb)
 +				aicwf_sdio_free_frame(skb);
 +		}
++		spin_unlock_bh(&rwnx_hw->tx_lock);
 +	}
 +}
 +
@@ -180,11 +211,52 @@ index 37a5af0..eaa9e58 100644
  void aicwf_sdio_release(struct aic_sdio_dev *sdiodev);
  void aicwf_sdio_exit(void);
  void aicwf_sdio_register(void);
+diff --git a/aic8800_fdrv/aicwf_tcp_ack.c b/aic8800_fdrv/aicwf_tcp_ack.c
+index d74bd8d..e3c68e0 100644
+--- a/aic8800_fdrv/aicwf_tcp_ack.c
++++ b/aic8800_fdrv/aicwf_tcp_ack.c
+@@ -105,12 +105,13 @@ void tcp_ack_deinit(struct rwnx_hw *priv)
+ 	for (i = 0; i < TCP_ACK_NUM; i++) {
+ 		drop_msg = NULL;
+ 
+-		write_seqlock_bh(&ack_m->ack_info[i].seqlock);
++		/* Not under the lock: the timer takes it. */
+ #if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 15, 0)
+-		timer_delete(&ack_m->ack_info[i].timer);
++		timer_delete_sync(&ack_m->ack_info[i].timer);
+ #else
+-		del_timer(&ack_m->ack_info[i].timer);
++		del_timer_sync(&ack_m->ack_info[i].timer);
+ #endif
++		write_seqlock_bh(&ack_m->ack_info[i].seqlock);
+ 		drop_msg = ack_m->ack_info[i].msgbuf;
+ 		ack_m->ack_info[i].msgbuf = NULL;
+ 		write_sequnlock_bh(&ack_m->ack_info[i].seqlock);
 diff --git a/aic8800_fdrv/aicwf_txrxif.c b/aic8800_fdrv/aicwf_txrxif.c
-index 868b2be..3b43b03 100644
+index 868b2be..4d87cc1 100644
 --- a/aic8800_fdrv/aicwf_txrxif.c
 +++ b/aic8800_fdrv/aicwf_txrxif.c
-@@ -662,6 +662,7 @@ struct aicwf_rx_priv *aicwf_rx_init(void *arg)
+@@ -142,14 +142,16 @@ int aicwf_bus_init(uint bus_hdrlen, struct device *dev)
+ 	if (IS_ERR(bus_if->bustx_thread)) {
+ 		bus_if->bustx_thread  = NULL;
+ 		txrx_err("aicwf_bustx_thread run fail\n");
+-		goto fail;
++		ret = -ENOMEM;
+ 	}
+ 
+ 	if (IS_ERR(bus_if->busrx_thread)) {
+ 		bus_if->busrx_thread  = NULL;
+-		txrx_err("aicwf_bustx_thread run fail\n");
+-		goto fail;
++		txrx_err("aicwf_busrx_thread run fail\n");
++		ret = -ENOMEM;
+ 	}
++	if (ret)
++		goto fail;
+ 
+ 	return ret;
+ fail:
+@@ -662,6 +664,7 @@ struct aicwf_rx_priv *aicwf_rx_init(void *arg)
  		return NULL;
  	}
  	spin_lock_init(&rx_priv->stas_reord_lock);
@@ -347,7 +419,7 @@ index c616be6..01888cb 100644
  int cmd_mgr_queue_force_defer(struct rwnx_cmd_mgr *cmd_mgr, struct rwnx_cmd *cmd);
  void aicwf_set_cmd_tx(void *dev, struct lmac_msg *msg, uint len);
 diff --git a/aic8800_fdrv/rwnx_main.c b/aic8800_fdrv/rwnx_main.c
-index 315009f..a504920 100644
+index 315009f..677e6d4 100644
 --- a/aic8800_fdrv/rwnx_main.c
 +++ b/aic8800_fdrv/rwnx_main.c
 @@ -1241,8 +1241,10 @@ static int rwnx_close(struct net_device *dev)
@@ -513,7 +585,7 @@ index 315009f..a504920 100644
  
  	RWNX_DBG(RWNX_FN_ENTRY_STR);
  
-@@ -6486,30 +6481,38 @@ void rwnx_cfg80211_deinit(struct rwnx_hw *rwnx_hw)
+@@ -6486,30 +6481,42 @@ void rwnx_cfg80211_deinit(struct rwnx_hw *rwnx_hw)
  	cancel_work_sync(&rwnx_hw->pwrloss_work);
  #endif
  
@@ -527,6 +599,10 @@ index 315009f..a504920 100644
 +#endif
 +#ifdef AICWF_SDIO_SUPPORT
 +	aicwf_sdio_quiesce(rwnx_hw->sdiodev);
++#endif
++#ifdef CONFIG_FILTER_TCP_ACK
++	/* A TCP ACK held back is sent by a timer, through the interface. */
++	tcp_ack_deinit(rwnx_hw);
 +#endif
 +
 +	do {
@@ -565,9 +641,13 @@ index 315009f..a504920 100644
  	flush_workqueue(rwnx_hw->apmStaloss_wq);
  	destroy_workqueue(rwnx_hw->apmStaloss_wq);
  
-@@ -6522,6 +6525,9 @@ void rwnx_cfg80211_deinit(struct rwnx_hw *rwnx_hw)
- 	tcp_ack_deinit(rwnx_hw);
- #endif
+@@ -6518,10 +6525,10 @@ void rwnx_cfg80211_deinit(struct rwnx_hw *rwnx_hw)
+ 	rwnx_radar_detection_deinit(&rwnx_hw->radar);
+ 	rwnx_platform_off(rwnx_hw, NULL);
+ 	kmem_cache_destroy(rwnx_hw->sw_txhdr_cache);
+-#ifdef CONFIG_FILTER_TCP_ACK
+-	tcp_ack_deinit(rwnx_hw);
+-#endif
      aicwf_wakeup_lock_deinit(rwnx_hw);
 +#ifdef AICWF_SDIO_SUPPORT
 +	rwnx_hw->sdiodev->rwnx_hw = NULL;
@@ -607,7 +687,7 @@ index 32b41dd..48205a7 100644
  		BUG();//should be not here: del_sta function
  	}
 diff --git a/aic8800_fdrv/rwnx_rx.c b/aic8800_fdrv/rwnx_rx.c
-index 0c01c2a..420af22 100644
+index 0c01c2a..618a12d 100644
 --- a/aic8800_fdrv/rwnx_rx.c
 +++ b/aic8800_fdrv/rwnx_rx.c
 @@ -1637,7 +1637,7 @@ static void reord_stop_timer(struct reord_ctrl *preorder_ctrl)
@@ -690,6 +770,23 @@ index 0c01c2a..420af22 100644
  int reord_need_check(struct reord_ctrl *preorder_ctrl, u16 seq_num)
  {
  	u8 wsize = preorder_ctrl->wsize_b;
+@@ -2727,14 +2760,14 @@ check_len_update:
+ 						spin_unlock_bh(&rwnx_hw->defrag_lock);
+ 						return 0;
+ 					} else {
+-						defrag_info = kzalloc(sizeof(struct defrag_ctrl_info), GFP_KERNEL);
++						defrag_info = kzalloc(sizeof(struct defrag_ctrl_info), GFP_ATOMIC);
+ 						if (defrag_info == NULL) {
+ 							printk("no defrag_ctrl_info\r\n");
+ 							dev_kfree_skb(skb);
+ 							spin_unlock_bh(&rwnx_hw->defrag_lock);
+ 							return 0;
+ 						}
+-						defrag_info->skb = __dev_alloc_skb(2000, GFP_KERNEL);
++						defrag_info->skb = __dev_alloc_skb(2000, GFP_ATOMIC);
+ 						if (defrag_info->skb == NULL) {
+ 							printk("no fragment skb\r\n");
+ 							dev_kfree_skb(skb);
 @@ -2826,14 +2859,16 @@ check_len_update:
  
  							skb_tmp = defrag_info->skb;

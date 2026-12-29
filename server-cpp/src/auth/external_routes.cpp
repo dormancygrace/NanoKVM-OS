@@ -380,7 +380,7 @@ Outcome redeem(const external::OidcSettings &conf, const Attempt &attempt, const
 	}
 	out.user = store().sign_in_external(username, mark, role, out.role_changed, error);
 	if (out.user) return out;
-	if (!named && error != errors::account_disabled) return failed("name", "no account name in the claim " + s.usernameClaim);
+	if (!named && error == validate_username(username)) return failed("name", "no account name in the claim " + s.usernameClaim);
 	const std::string who = named.value_or(text::quote(subject.substr(0, 60)));
 	if (error == errors::name_taken) out.denial = external::denied("name-taken", who);
 	if (error == errors::account_disabled) out.denial = external::denied("account-disabled", who);
@@ -687,7 +687,8 @@ void end_origin(const std::string &origin, const Request &req)
 		if (u.origin() == origin) external::lost_access(u.username, u.password_hash);
 		else if (origin == "oidc" && u.oidc_link && req.auth && u.username == req.auth->username) {
 			forget_challenges(u.username);
-			if (auto e = end_other_sign_ins(req)) log::warn("the other sign-ins of {} stay: {}", u.username, *e);
+			// One too old to be told from the others ends with them.
+			if (end_other_sign_ins(req)) external::link_lost_access(u.username, u.oidc_link->mark);
 		} else if (origin == "oidc" && u.oidc_link) external::link_lost_access(u.username, u.oidc_link->mark);
 	}
 }

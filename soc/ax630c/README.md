@@ -3,6 +3,7 @@
 [Install on eMMC](migration.md) · [Boot from microSD](sd-card.md) · [Update NanoKVM OS](update.md)
 
 The eMMC installer was tested on a Pro Desk with LT6911UXC. Back up `/data` before migration and keep a recovery image available. The SD image has not yet been tested on hardware.
+If you still run a 5.4 beta, [return to factory slot A](slot-b.md#return-to-slot-a) before installing the stable release.
 
 The Sipeed NanoKVM Pro is built on the Axera AX630C (two Cortex-A53 cores,
 1 GiB DDR, 32 GB eMMC). This directory holds the mainline kernel for it, a

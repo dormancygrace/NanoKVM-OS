@@ -58,9 +58,9 @@ class Toolchain:
 def target_flags(kind='userspace'):
     if kind not in ('userspace', 'smallcore', 'openssl'):
         raise ValueError(f'Unqualified Clang profile {kind}')
-    # GCC's own options leave: TSO fences, its vectorizer switches, and the OpenSSL profile's string and branch
-    # alignment options (Clang has no string strategy and ignores jump and label alignment).
-    gcc_only = ('-mno-fence-tso', '-fno-tree-vectorize', '-fno-tree-slp-vectorize', '-mstringop-strategy=scalar',
+    # GCC's own options leave: its vectorizer switches, and the OpenSSL profile's string and branch alignment
+    # options (Clang has no string strategy and ignores jump and label alignment).
+    gcc_only = ('-fno-tree-vectorize', '-fno-tree-slp-vectorize', '-mstringop-strategy=scalar',
                 '-falign-jumps=4', '-falign-labels=4')
     args = [flag for flag in cpu.flags(kind) if flag not in gcc_only]
     return args + ['-fno-vectorize', '-fno-slp-vectorize']

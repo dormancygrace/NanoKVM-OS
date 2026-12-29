@@ -33,8 +33,6 @@ def flags(kind='userspace'):
     result = [PROFILE.get(kind + '_optimization', PROFILE['optimization']),
               '-march=' + isa,
               '-mtune=' + PROFILE['tune'], '-mabi=' + PROFILE[isa_kind + '_abi']]
-    if not PROFILE['fence_tso']:
-        result.append('-mno-fence-tso')
     # The C906 performs misaligned loads and stores in hardware (the kernel's
     # boot probe measures them 4.3x faster than byte access). Clang also
     # defines __riscv_misaligned_fast for assembly only with this flag.

@@ -1,8 +1,10 @@
 diff --git a/drivers/staging/fbtft/fb_jd9853.c b/drivers/staging/fbtft/fb_jd9853.c
-index c171ec7..dc754f3 100644
+index 12a13f7..263b315 100644
 --- a/drivers/staging/fbtft/fb_jd9853.c
 +++ b/drivers/staging/fbtft/fb_jd9853.c
-@@ -153,7 +153,12 @@ static void set_addr_win(struct fbtft_par *par, int xs, int ys, int xe, int ye)
+@@ -151,9 +151,14 @@ static void set_addr_win(struct fbtft_par *par, int xs, int ys, int xe, int ye)
+ 	write_reg(par, MIPI_DCS_WRITE_MEMORY_START);
+ }
  
 +static bool force_init;
 +module_param(force_init, bool, 0444);
@@ -30,7 +32,7 @@ index c171ec7..dc754f3 100644
  	if (!cache->valid || first > last || last >= 320) {
  		left = top = 0;
  		right = 171;
-@@ -279,6 +292,15 @@ static int init_display(struct fbtft_par *par)
+@@ -289,6 +302,15 @@ static int init_display(struct fbtft_par *par)
  		par->extra = devm_kzalloc(par->info->device,
  					  sizeof(struct jd9853_cache), GFP_KERNEL);
  

@@ -1,5 +1,5 @@
 diff --git a/drivers/staging/fbtft/fb_jd9853.c b/drivers/staging/fbtft/fb_jd9853.c
-index 2803ed2..c171ec7 100644
+index 2803ed2..12a13f7 100644
 --- a/drivers/staging/fbtft/fb_jd9853.c
 +++ b/drivers/staging/fbtft/fb_jd9853.c
 @@ -30,10 +30,9 @@
@@ -43,7 +43,7 @@ index 2803ed2..c171ec7 100644
   */
  static void set_addr_win(struct fbtft_par *par, int xs, int ys, int xe, int ye)
  {
-@@ -150,21 +151,101 @@ static void set_addr_win(struct fbtft_par *par, int xs, int ys, int xe, int ye)
+@@ -150,21 +151,111 @@ static void set_addr_win(struct fbtft_par *par, int xs, int ys, int xe, int ye)
  	write_reg(par, MIPI_DCS_WRITE_MEMORY_START);
  }
  
@@ -125,6 +125,16 @@ index 2803ed2..c171ec7 100644
 +			return;
 +	}
 +
++	/* Send whole 16-byte DMA bursts: four columns by two rows at least.
++	 * A transfer that ends 10 bytes into a burst sometimes makes the PDMA
++	 * move the HDMI sound channel one period ahead. The full frame and
++	 * txbuflen in the device tree are multiples of 16 already.
++	 */
++	left = round_down(left, 4);
++	right |= 3;
++	top = round_down(top, 2);
++	bottom |= 1;
++
 +	for (y = top; y <= bottom; y++) {
 +		for (x = left; x <= right; x++) {
 +			u16 pixel = fb[y * 172 + x];
@@ -158,7 +168,7 @@ index 2803ed2..c171ec7 100644
  }
  
  /*
-@@ -191,6 +272,13 @@ static int init_display(struct fbtft_par *par)
+@@ -191,6 +282,13 @@ static int init_display(struct fbtft_par *par)
  {
  	int i;
  
@@ -172,7 +182,7 @@ index 2803ed2..c171ec7 100644
  	for (i = 0; i < 2; i++) {
  		mdelay(100);
  		par->fbtftops.reset(par);
-@@ -263,7 +351,7 @@ static struct fbtft_display display = {
+@@ -263,7 +361,7 @@ static struct fbtft_display display = {
  		.init_display = init_display,
  		.set_var = set_var,
  		.set_addr_win = set_addr_win,

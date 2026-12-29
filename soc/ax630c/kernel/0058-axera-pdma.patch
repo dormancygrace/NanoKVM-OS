@@ -99,10 +99,10 @@ index 14aa086..123d221 100644
  obj-$(CONFIG_DMA_ACPI) += acpi-dma.o
 diff --git a/drivers/dma/axera-pdma.c b/drivers/dma/axera-pdma.c
 new file mode 100644
-index 0000000..36fa288
+index 0000000..6c34eb8
 --- /dev/null
 +++ b/drivers/dma/axera-pdma.c
-@@ -0,0 +1,503 @@
+@@ -0,0 +1,510 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/* AX620E peripheral DMA. Each assigned request owns one physical channel. */
 +#include <linux/bitfield.h>
@@ -246,6 +246,13 @@ index 0000000..36fa288
 +		if (!len || len > FIELD_MAX(TRANSFERS) || !IS_ALIGNED(len | addr, width) ||
 +		    len > UINT_MAX - tx->bytes)
 +			goto fail;
++		/* LCD transfers that ended 10 bytes into a 16-byte burst
++		 * sometimes moved the running sound channel one period ahead.
++		 */
++		if (!period && len % bytes)
++			dev_warn_once(chan->device->dev,
++				      "channel %u: %zu bytes end in a partial burst\n",
++				      c->index, len);
 +		mem = 1U << __ffs(addr | len | bytes | 8);
 +		/* Keep TX byte order independent of the PDMA width converter. */
 +		rd = width;

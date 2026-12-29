@@ -13,7 +13,7 @@ set(CMAKE_FIND_ROOT_PATH_MODE_PROGRAM NEVER)
 set(CMAKE_C_FLAGS_RELEASE "-DNDEBUG" CACHE STRING "")
 set(CMAKE_CXX_FLAGS_RELEASE "-DNDEBUG" CACHE STRING "")
 CMAKE
-# With XTheadVector: Clang compiles the vector paths (riscv_vector.h); the wrapper still disables vectorization.
+# With XTheadVector: Clang compiles the vector paths (riscv_vector.h); the wrapper disables vectorization, but not that of LTO.
 # Levels and LTO from soc/sg2002/cpu-profile.json: the server's own llvm_server_optimization and llvm_server_lto
 # (without an execution profile; server_optimization is GCC's, with one), the libraries' torrent_, webrtc_ and
 # jpeg_optimization. For screening, SERVER_OPT, SERVER_LTO, TORRENT_OPT, WEBRTC_OPT and JPEG_OPT override them

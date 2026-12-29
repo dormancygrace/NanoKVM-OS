@@ -8,7 +8,7 @@ with upstream Clang and the C906 compiler of nanokvm-llvm where marked.
 | --- | --- | --- |
 | Linux and matching modules, including UAC | Clang, -O2, thead-c906, lp64, IR execution profile A (soc/sg2002/llvm/README.md) | Compiler vectorization off; ThinLTO |
 | Media libraries, MMF/capture, JSON/miniz and kvm_system | Clang, -O2, thead-c906, lp64d | Compiler vectorization off |
-| NanoKVM-Server and its helpers (server-cpp), with libdatachannel, libwebsockets, libjpeg-turbo, libspng, liblzma, libzstd and live555 | Clang (nanokvm-llvm), -Os, thead-c906, lp64d | Compiler vectorization off; full LTO across the server and these static libraries, optimized with the recorded execution profile server-cpp/profile/llvm (added by server-cpp/build.sh). The build uses the same profile for its link-time copy of libcurl. The device loads Alpine’s libcurl.so.4. libdatachannel with libjuice, libsrtp and usrsctp, and libjpeg-turbo, at -O3 (webrtc_optimization, jpeg_optimization); the BitTorrent helper nkos-torrent and its libtransmission at -O3 (torrent_optimization). |
+| NanoKVM-Server and its helpers (server-cpp), with libdatachannel, libwebsockets, libjpeg-turbo, libspng, liblzma, libzstd and live555 | Clang (nanokvm-llvm), -Os, thead-c906, lp64d | Compiler vectorization off at compile time, loops vectorized at link time where the level allows it; full LTO across the server and these static libraries, optimized with the recorded execution profile server-cpp/profile/llvm (added by server-cpp/build.sh). The build uses the same profile for its link-time copy of libcurl. The device loads Alpine’s libcurl.so.4. libdatachannel with libjuice, libsrtp and usrsctp, and libjpeg-turbo, at -O3 (webrtc_optimization, jpeg_optimization); the BitTorrent helper nkos-torrent and its libtransmission at -O3 (torrent_optimization). |
 | Source-owned network tools | Clang -O2 source profile | Compiler vectorization off |
 | BusyBox of the initramfs | Clang -Oz (BusyBox's own Makefile.flags comes after the profile) | Compiler vectorization off |
 | tinyalsa and usb-audio-capture | Clang -O2 audio profile | Compiler vectorization off |
@@ -16,12 +16,14 @@ with upstream Clang and the C906 compiler of nanokvm-llvm where marked.
 | zlib-ng (nanokvm-zlib, libz.so.1, loaded by NanoKVM-Server) | Clang -O2, thead-c906, lp64d, -mno-strict-align, without xtheadvector; soc/sg2002/zlib-ng patches | Compiler vectorization off; RVV and Zbc code off; no runtime CPU dispatch |
 | musl (nanokvm-musl, the C library and dynamic linker) | Clang (nanokvm-llvm), userspace ISA without xtheadvector, thead-c906, lp64d, musl's own -O2 profile; Alpine's patches; memcpy, memmove, memset (assembly) and memcmp for the C906 (soc/sg2002/musl) | Compiler vectorization not used; the assembly uses misaligned scalar accesses, not XTheadVector |
 | OpenSSL 3.5.10 LTS (nanokvm-openssl3) | Clang (nanokvm-llvm) -Os, thead-c906, lp64d, with xtheadvector | Compiler vectorization and LTO off; scalar inline memory operations; upstream crypto code with soc/sg2002/crypto/openssl-c906 patches |
-| TPU runtime (cviruntime, cvikernel; static in nanokvm-ocr and nanokvm-screen) | Clang -O3 tpu profile, thead-c906, lp64d, with xtheadvector | Upstream flags otherwise; LTO across the runtime and each program; the C++ library linked statically |
+| TPU runtime (cviruntime, cvikernel; static in nanokvm-ocr and nanokvm-screen) | Clang -O3 tpu profile, thead-c906, lp64d, with xtheadvector | Compiler vectorization off, except in cviruntime, whose own flags turn it on; LTO across the runtime and each program; the C++ library linked statically |
 | RustDesk | Rust opt-level=2, scalar XTHead | fat LTO; codegen-units=1; optimized with the recorded execution profile addons/rustdesk/pgo (added by scripts/build-rustdesk-addon.py) |
 | U-Boot/FIP and official Alpine packages (except zlib and OpenSSL) | Their own build policies | Not covered by these profiles |
 
-Both C loop vectorization and SLP are explicitly disabled. The userspace ISA
-still includes xtheadvector: existing vendor/intrinsic/assembly implementations
+Both C loop vectorization and SLP are explicitly disabled at compile time. With LTO, loops are still vectorized
+at link time (at -Os only those that need no scalar remainder): Clang hands `-fno-slp-vectorize` to LLD but not
+`-fno-vectorize`. The server's link leaves it so ("Why these profiles", nkos-torrent); the TPU programs link with `-Wl,-mllvm,-vectorize-loops=false`.
+The userspace ISA still includes xtheadvector: existing vendor/intrinsic/assembly implementations
 remain usable. Kernel ISA stays separate from userspace FP/vector ISA.
 
 soc/sg2002/cpu-profile.json supplies the defaults, written in GCC's spelling; scripts/nanokvm_cpu_profile.py
@@ -140,6 +142,9 @@ emit legacy RVV 0.7.1.
   | NanoKVM-Server / nkos-torrent on disk, MB | 7.83 / 2.33 | 8.67 / 2.27 | 9.98 / 2.81 |
 
   RTSP is equal within the rounds' spread (8.50-8.84, 8.36-8.90, 8.67-8.85).
+- nkos-torrent with Clang (2026-12-29, Cube, 24 MB from a seeder on the device, 12 runs of each build in rotated
+  pairs): with the loops vectorized at link time a download took 1.76 s of CPU, with
+  `-Wl,-mllvm,-vectorize-loops=false` 1.82 s (+3.4 %, standard error 0.6 %). The server was not measured this way.
 - TPU runtime and its programs: -O3. A recognition of a full 1920 x 1080 screen
   of text took about 12 % less CPU than at -O2 (user 0.65 s instead of 0.82 s),
   with the same text; the TPU's own time (about 31 s) is the same.

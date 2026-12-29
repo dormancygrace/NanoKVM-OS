@@ -79,9 +79,13 @@ the key every time are about 1 us slower up to 256 bytes (the larger context).
 
 The GCC build linked libcrypto and libssl with a measured function order (the hot functions of each workload
 contiguous in the 2-way 32 KiB instruction cache; for example a 1400-byte ChaCha20-Poly1305 record took 24.6 us
-instead of 28.5 us). The LLVM build at `-Os` does not use it: the order went with the GCC build. It keeps
-`-falign-functions=4 -falign-jumps=4 -falign-loops=4 -falign-labels=4` (`scripts/nanokvm_cpu_profile.py`): without
-them a 16-byte SHA-256 digest took 27-31 instruction-cache misses instead of 10. After a change of OpenSSL, of the
+instead of 28.5 us). The LLVM build at `-Os` does not use it: the order went with the GCC build. Nor does it
+set the alignment options of the GCC build. Measured on a Cube (2026-12-29, `openssl speed`, six rounds) with and
+without `-falign-functions=4`, each in the build's order of functions and in three shuffled ones, alignment gave no
+gain that held across the orders. In the build's order, 16-byte SHA-256 digests were 38 % slower with it (1.52
+against 2.45 MB/s) and 256-byte ones 27 % slower, 64-byte SHA-1 8 % and 1400-byte AES-GCM records 7 % faster; small
+AES-GCM records, ChaCha20-Poly1305, signatures and TLS handshakes were within 3 %. The order itself decides: between
+two orders of the same build, small digests differ by up to a factor of two. After a change of OpenSSL, of the
 patches or of the flags, measure records and small digests again (`pgo.py measure libs`, pgo/README.md).
 
 ## NIST curves

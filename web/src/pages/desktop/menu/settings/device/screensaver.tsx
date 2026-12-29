@@ -284,7 +284,6 @@ const Gallery = ({ initial, sleep }: { initial: api.LCDSaver; sleep: number }) =
                     style={{ width: 180 }}
                     maxLength={253}
                     value={ping}
-                    disabled={saving}
                     status={pingAddress.test(ping.trim()) ? undefined : 'error'}
                     onChange={(event) => setPing(event.target.value)}
                     onBlur={savePing}

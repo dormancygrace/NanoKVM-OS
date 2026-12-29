@@ -6,6 +6,7 @@
 
 #include <cstdint>
 #include <optional>
+#include <shared_mutex>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -63,6 +64,8 @@ private:
 // Makes localtime_r follow /etc/localtime as it is now: the C library reads the file again only when TZ is another one.
 // First called before there are threads: from then on TZ is in the environment, and a change only turns its pointer.
 void reload();
+// Keeps reload() away while the zone's name (tm_zone, %Z) of a localtime_r is in use: it points into the file read.
+std::shared_lock<std::shared_mutex> hold();
 
 // Days since 1970-01-01 of a civil date, and back.
 std::int64_t days_from_civil(int year, int month, int day);

@@ -6,6 +6,7 @@
 #include "common/log.hpp"
 #include "common/loop.hpp"
 #include "common/process.hpp"
+#include "common/tz.hpp"
 #include "config/config.hpp"
 #include "device/soc.hpp"
 #include "http/websocket.hpp"
@@ -581,6 +582,7 @@ std::string server_date()
 {
 	std::time_t t = std::time(nullptr);
 	std::tm tm{};
+	const auto zone = tz::hold();
 	localtime_r(&t, &tm);
 	char buf[64];
 	std::strftime(buf, sizeof buf, "%a, %d %b %Y %H:%M:%S %Z", &tm);

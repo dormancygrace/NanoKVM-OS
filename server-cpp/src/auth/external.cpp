@@ -181,7 +181,7 @@ std::string role_of(const Roles &roles, const std::vector<std::string> &groups)
 
 Denial denied(const std::string &what, const std::string &username, const std::vector<std::string> &groups)
 {
-	Denial out{"security.sign-in-" + what, {{"user", username}}};
+	Denial out{"security.sign-in-" + what, {{"user", username}}, ""};
 	if (what != "no-role") return out;
 	// Whole names, as many as a line of the log takes.
 	std::string list;
@@ -197,7 +197,7 @@ Denial denied(const std::string &what, const std::string &username, const std::v
 	return out;
 }
 
-Denial sign_in_failed(const std::string &why) { return {"security.sign-in-failed", {{"error", why}}}; }
+Denial sign_in_failed(const std::string &why, const std::string &cause) { return {"security.sign-in-failed", {{"error", why}}, cause}; }
 
 Check check_password(const std::string &username, const std::string &password)
 {

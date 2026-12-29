@@ -58,12 +58,13 @@ std::string role_of(const Roles &roles, const std::vector<std::string> &groups);
 struct Denial {
 	std::string message;
 	std::map<std::string, std::string> vars;
+	std::string cause;  // of one that takes no account: each has its own hour in record()
 };
 // Of username, who proved who they are and may not come in: "no-role" with the groups they are in, "name-taken",
 // "account-disabled".
 Denial denied(const std::string &what, const std::string &username, const std::vector<std::string> &groups = {});
 // Of nobody in particular: the directory or the provider could not be asked.
-Denial sign_in_failed(const std::string &why);
+Denial sign_in_failed(const std::string &why, const std::string &cause = "");
 // Records a denial of a sign-in through via ("LDAP", "OpenID Connect") from address. The same one is held back for ten
 // minutes, one that takes no account to cause for an hour. Loop thread. (external_routes.cpp)
 void record(Denial denial, const std::string &via, const std::string &address);

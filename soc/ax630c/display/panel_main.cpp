@@ -289,13 +289,18 @@ bool sd_card(void)
 }
 
 // Whether an address answers a ping, asked on a thread of its own and only
-// while the screensaver shows it.
+// while the screensaver shows it: every frame's status says so again, and none
+// is drawn while the display is off. Never destroyed, for the thread's sake.
 struct Internet {
 	std::mutex lock;
 	std::condition_variable changed;
 	std::string address; // empty: nobody wants to know
+	unsigned asked = 0;  // counts the times it was asked for anew
+	uint64_t wanted_at = 0;
 	bool started = false, answers = false;
-} internet;
+	bool wanted() const { return !address.empty() && now_ms() - wanted_at < 5000; }
+};
+Internet &internet = *new Internet;
 
 bool ping(const std::string &address)
 {
@@ -306,7 +311,7 @@ bool ping(const std::string &address)
 	posix_spawn_file_actions_adddup2(&quiet, 1, 2);
 	pid_t child;
 	int result = -1;
-	if (posix_spawnp(&child, arguments[0], &quiet, nullptr, const_cast<char *const *>(arguments), environ) == 0)
+	if (posix_spawn(&child, "/bin/ping", &quiet, nullptr, const_cast<char *const *>(arguments), environ) == 0)
 		while (waitpid(child, &result, 0) < 0 && errno == EINTR) {}
 	posix_spawn_file_actions_destroy(&quiet);
 	return result == 0;
@@ -316,14 +321,15 @@ void watch_internet(void)
 {
 	std::unique_lock<std::mutex> guard(internet.lock);
 	for (;;) {
-		internet.changed.wait(guard, [] { return !internet.address.empty(); });
+		internet.changed.wait(guard, [] { return internet.wanted(); });
 		const std::string address = internet.address;
+		const unsigned asked = internet.asked;
 		guard.unlock();
 		const bool answers = ping(address);
 		guard.lock();
-		if (internet.address != address) continue;
+		if (internet.asked != asked) continue;
 		internet.answers = answers;
-		internet.changed.wait_for(guard, std::chrono::seconds(answers ? 30 : 10), [&] { return internet.address != address; });
+		internet.changed.wait_for(guard, std::chrono::seconds(answers ? 30 : 10), [&] { return internet.asked != asked; });
 	}
 }
 
@@ -331,9 +337,12 @@ void watch_internet(void)
 bool internet_answers(const std::string &address)
 {
 	std::lock_guard<std::mutex> guard(internet.lock);
-	if (address != internet.address) {
+	const bool resumed = !internet.wanted();
+	internet.wanted_at = now_ms();
+	if (address != internet.address || (resumed && !address.empty())) {
 		internet.address = address;
 		internet.answers = false;
+		++internet.asked;
 		if (!internet.started && !address.empty()) {
 			internet.started = true;
 			std::thread(watch_internet).detach();

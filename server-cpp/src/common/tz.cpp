@@ -1,12 +1,12 @@
 #include "common/tz.hpp"
 
 #include <algorithm>
-#include <atomic>
 #include <cctype>
 #include <cstdlib>
 #include <ctime>
 #include <fstream>
 #include <iterator>
+#include <mutex>
 
 namespace nkos::tz {
 
@@ -234,11 +234,18 @@ Zone Zone::device()
 	return parse(data);
 }
 
+namespace {
+std::shared_mutex zone_in_use;
+}
+
+std::shared_lock<std::shared_mutex> hold() { return std::shared_lock(zone_in_use); }
+
 void reload()
 {
+	std::unique_lock lock(zone_in_use);
 	// Two names of the same file.
 	static char names[2][20] = {"TZ=/etc/localtime", "TZ=:/etc/localtime"};
-	static std::atomic<unsigned> turn{0};
+	static unsigned turn = 0;
 	::putenv(names[turn++ & 1]);
 	::tzset();
 }

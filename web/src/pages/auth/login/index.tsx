@@ -17,7 +17,7 @@ import { ThemeToggle } from '@/components/theme-toggle.tsx';
 
 import { Tips } from './tips.tsx';
 
-const secondsTo = (until: number) => Math.ceil((until - performance.now()) / 1000);
+const secondsTo = (until: number) => Math.ceil((until - Date.now()) / 1000);
 
 // The time left of a lockout after too many wrong passwords, counted down.
 const LockedFor = ({ until, onEnd }: { until: number; onEnd: () => void }) => {
@@ -54,7 +54,7 @@ export const Login = (): ReactElement => {
 
   const [isLoading, setIsloading] = useState(false);
   const [msg, setMsg] = useState('');
-  // performance.now() at which this address may try again
+  // when this address may try again, 0: it is not locked out
   const [lockedUntil, setLockedUntil] = useState(0);
   const unlock = useCallback(() => setLockedUntil(0), []);
 
@@ -92,7 +92,7 @@ export const Login = (): ReactElement => {
 
   function fail(rsp: ApiResponse, secondFactor: boolean) {
     const wait = rsp.code === -5 ? (rsp.data as { retryAfter?: number } | null)?.retryAfter : 0;
-    setLockedUntil(wait ? performance.now() + wait * 1000 : 0);
+    setLockedUntil(wait ? Date.now() + wait * 1000 : 0);
     setMsg(wait ? '' : failure(rsp.code, secondFactor));
   }
 

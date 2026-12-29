@@ -74,7 +74,7 @@ index fcc1d42..cc818d4 100644
      struct cfg80211_sched_scan_request *sched_scan_req;
  #endif
 diff --git a/aic8800_fdrv/rwnx_main.c b/aic8800_fdrv/rwnx_main.c
-index 677e6d4..74fc1a4 100644
+index 677e6d4..acc80c0 100644
 --- a/aic8800_fdrv/rwnx_main.c
 +++ b/aic8800_fdrv/rwnx_main.c
 @@ -1212,6 +1212,89 @@ static int rwnx_open(struct net_device *dev)
@@ -201,17 +201,46 @@ index 677e6d4..74fc1a4 100644
  		mdelay(35);//make sure firmware take affect
  		/* The interface still goes down. */
  		if (ret)
-@@ -2119,8 +2184,7 @@ static int rwnx_cfg80211_change_iface(struct wiphy *wiphy,
+@@ -2118,32 +2183,13 @@ static int rwnx_cfg80211_change_iface(struct wiphy *wiphy,
+ 		p2p = true;
  
  	if (vif->up) {
- 	/* Abort scan request on the vif */
+-	/* Abort scan request on the vif */
 -	    if (vif->rwnx_hw->scan_request &&
 -		vif->rwnx_hw->scan_request->wdev == &vif->wdev) {
-+	    if (rwnx_scan_is_on(vif->rwnx_hw, &vif->wdev)) {
- #if 0
- #if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 8, 0)
- 			struct cfg80211_scan_info info = {
-@@ -2200,19 +2264,8 @@ static void rwnx_cfgp2p_stop_p2p_device(struct wiphy *wiphy, struct wireless_dev
+-#if 0
+-#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 8, 0)
+-			struct cfg80211_scan_info info = {
+-				.aborted = true,
+-			};
+-
+-			cfg80211_scan_done(vif->rwnx_hw->scan_request, &info);
+-#else
+-			cfg80211_scan_done(vif->rwnx_hw->scan_request, true);
+-#endif
+-		ret = rwnx_send_scanu_cancel_req(vif->rwnx_hw, NULL);
+-		if (ret) {
+-			printk("scanu_cancel fail\n");
+-			return ret;
++		if (rwnx_scan_is_on(vif->rwnx_hw, &vif->wdev)) {
++			ret = rwnx_scan_stop(vif->rwnx_hw);
++			if (ret) {
++				AICWFDBG(LOGERROR, "scanu_cancel fail\n");
++				return ret;
++			}
+ 		}
+-		vif->rwnx_hw->scan_request = NULL;
+-#else
+-        if ((ret = rwnx_send_scanu_cancel_req(vif->rwnx_hw, NULL))) {
+-            AICWFDBG(LOGERROR, "scanu_cancel fail\n");
+-            return ret;
+-        }
+-#endif
+-	    }
+ 	    ret = rwnx_send_remove_if(vif->rwnx_hw, vif->vif_index, false);
+ 	    if (ret) {
+ 		printk("remove_if fail\n");
+@@ -2200,19 +2246,8 @@ static void rwnx_cfgp2p_stop_p2p_device(struct wiphy *wiphy, struct wireless_dev
  	struct rwnx_hw *rwnx_hw = wiphy_priv(wiphy);
  	struct rwnx_vif *rwnx_vif = container_of(wdev, struct rwnx_vif, wdev);
  	/* Abort scan request on the vif */
@@ -233,7 +262,7 @@ index 677e6d4..74fc1a4 100644
  		if (ret)
  			printk("scanu_cancel fail\n");
  	}
-@@ -2261,7 +2314,7 @@ static int rwnx_cfg80211_scan(struct wiphy *wiphy,
+@@ -2261,7 +2296,7 @@ static int rwnx_cfg80211_scan(struct wiphy *wiphy,
  
  	RWNX_DBG(RWNX_FN_ENTRY_STR);
  
@@ -242,7 +271,7 @@ index 677e6d4..74fc1a4 100644
  		return -EBUSY;
  	}
  
-@@ -2288,13 +2341,16 @@ static int rwnx_cfg80211_scan(struct wiphy *wiphy,
+@@ -2288,13 +2323,16 @@ static int rwnx_cfg80211_scan(struct wiphy *wiphy,
  		return -EBUSY;
  	}
  
@@ -264,7 +293,7 @@ index 677e6d4..74fc1a4 100644
  
  	return 0;
  }
-@@ -6093,6 +6149,8 @@ int rwnx_cfg80211_init(struct rwnx_plat *rwnx_plat, void **platform_data)
+@@ -6093,6 +6131,8 @@ int rwnx_cfg80211_init(struct rwnx_plat *rwnx_plat, void **platform_data)
  	spin_lock_init(&rwnx_hw->tx_lock);
  	spin_lock_init(&rwnx_hw->cb_lock);
  
@@ -273,7 +302,7 @@ index 677e6d4..74fc1a4 100644
  	INIT_WORK(&rwnx_hw->apmStalossWork, apm_staloss_work_process);
  	rwnx_hw->apmStaloss_wq = create_singlethread_workqueue("apmStaloss_wq");
  	if (!rwnx_hw->apmStaloss_wq) {
-@@ -6425,6 +6483,7 @@ int rwnx_cfg80211_init(struct rwnx_plat *rwnx_plat, void **platform_data)
+@@ -6425,6 +6465,7 @@ int rwnx_cfg80211_init(struct rwnx_plat *rwnx_plat, void **platform_data)
  	return 0;
  
  err_add_interface:
@@ -281,7 +310,7 @@ index 677e6d4..74fc1a4 100644
  #ifdef CONFIG_DEBUG_FS
  	rwnx_dbgfs_unregister(rwnx_hw);
  err_debugfs:
-@@ -6464,6 +6523,8 @@ void rwnx_cfg80211_deinit(struct rwnx_hw *rwnx_hw)
+@@ -6464,6 +6505,8 @@ void rwnx_cfg80211_deinit(struct rwnx_hw *rwnx_hw)
  
  	RWNX_DBG(RWNX_FN_ENTRY_STR);
  

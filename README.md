@@ -97,7 +97,7 @@ Start with a KVM, network, serial console, headless server, RustDesk or keyboard
 
 ## 🔌 Compatible devices
 
-The stable SD image detects Cube, Lite and PCIe (SG2002) automatically. NanoKVM Pro (AX630C) has its own eMMC installer and SD image.
+The stable SD image detects Cube, Lite and PCIe (SG2002) automatically. Pro Desk (AX630C) has its own eMMC installer and SD image.
 
 | Device | HDMI receiver | ATX / Display | Notes |
 | --- | --- | --- | --- |
@@ -134,11 +134,11 @@ If NanoKVM OS makes your hardware more useful, consider [sponsoring Gleb Pesin o
 
 ### 💚 Community-funded hardware
 
-I test Pro updates on a remote NanoKVM Pro provided by [vlw](https://github.com/vlw). A dedicated unit on my workbench would let me test HDMI capture, experiment with bootloaders and practise recovery without putting someone else’s hardware at risk. Small contributions add up, so no one needs to fund a whole device.
+I test Pro updates on a remote Pro Desk provided by [vlw](https://github.com/vlw). A dedicated unit on my workbench would let me test HDMI capture, experiment with bootloaders and practise recovery without putting someone else’s hardware at risk. Small contributions add up, so no one needs to fund a whole device.
 
-**NanoKVM Pro · Wi-Fi + PoE** — $130 of $200
+**NanoKVM Pro Desk · Wi-Fi + PoE** — $130 of $200
 
-![NanoKVM Pro funding progress](.github/assets/pro-desk.svg)
+![NanoKVM Pro Desk funding progress](.github/assets/pro-desk.svg)
 
 [Make a one-time contribution](https://github.com/sponsors/dormancygrace?frequency=one-time) · [Share your Pro hardware details or volunteer to test](https://github.com/dormancygrace/NanoKVM-OS/discussions/1336)
 
@@ -149,11 +149,11 @@ The total counts one-time GitHub Sponsors contributions since this fundraiser op
 - **[Pavel Borecki](https://github.com/p-bo)** funded a Sipeed NanoKVM Cube.
 - **[johnwicked2023](https://github.com/johnwicked2023)** donated an XH-HK4401 and a CH9329.
 - **[Lady Galadriel](https://github.com/Lady-Galadriel)** generously supported NanoKVM OS development.
-- **[WiesiDeluxe](https://github.com/WiesiDeluxe)** generously contributed to the NanoKVM Pro fundraiser, helping bring NanoKVM OS to new hardware.
+- **[WiesiDeluxe](https://github.com/WiesiDeluxe)** generously contributed to the NanoKVM Pro Desk fundraiser, helping bring NanoKVM OS to new hardware.
 - **[KWottrich](https://github.com/KWottrich)** generously supported NanoKVM OS development.
 - **[Shadowhwk](https://github.com/Shadowhwk)** supported NanoKVM OS development.
 
-**[vlw](https://github.com/vlw) deserves a special thank you.** He took apart his own NanoKVM Pro and worked out where he could solder the UART wires. Finding suitable points was hard enough. The pads were so tiny that soldering to them was a nightmare. He wired the console to a single-board computer and gave me VPN access to both devices, so I could watch the very first lines of boot output from miles away.
+**[vlw](https://github.com/vlw) deserves a special thank you.** He took apart his own NanoKVM Pro Desk and worked out where he could solder the UART wires. Finding suitable points was hard enough. The pads were so tiny that soldering to them was a nightmare. He wired the console to a single-board computer and gave me VPN access to both devices, so I could watch the very first lines of boot output from miles away.
 
 He even accepted that I might brick his Pro. Possibly more than once. 😄 His patience, skill and trust made our first successful kernel boot possible. Thank you, vlw. 💚
 

@@ -1,4 +1,4 @@
-"""Refresh the public Pro total without recording individual sponsorships."""
+"""Refresh the public Pro Desk total without recording individual sponsorships."""
 from datetime import datetime
 from decimal import Decimal
 import json
@@ -81,18 +81,18 @@ def update(cents):
     bar = Path('.github/assets/pro-desk.svg')
     text = readme.read_text()
     svg = bar.read_text()
-    label = '**NanoKVM Pro · Wi-Fi + PoE** — $'
+    label = '**NanoKVM Pro Desk · Wi-Fi + PoE** — $'
     pattern = '^' + re.escape(label) + r'([0-9]+(?:\.[0-9]{2})?) of \$' + dollars(GOAL) + '$'
     matches = re.findall(pattern, text, re.MULTILINE)
     if len(matches) != 1:
-        raise ValueError('Expected one Pro goal in README.md')
+        raise ValueError('Expected one Pro Desk goal in README.md')
     # New sponsorships are cumulative. Never erase a published amount on an incomplete read.
     if cents < Decimal(matches[0]) * 100:
         raise ValueError('Reported total decreased. Check Sponsors access and the campaign start date.')
     text = re.sub(pattern, label + dollars(cents) + ' of $' + dollars(GOAL), text, flags=re.MULTILINE)
     svg, count = re.subn(r'(<rect id="funded" width=")[0-9.]+(")', lambda m: m[1] + dollars(min(cents, GOAL)) + m[2], svg)
     if count != 1:
-        raise ValueError('Expected one Pro progress bar')
+        raise ValueError('Expected one Pro Desk progress bar')
     readme.write_text(text)
     bar.write_text(svg)
 

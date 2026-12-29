@@ -54,5 +54,11 @@ fi
 rc-update add nanokvm-rescue default > /dev/null
 rc-update add nanokvm-policy-late default > /dev/null
 rc-update add nanokvm-clock boot > /dev/null
+# The kernel sets the clock from the RTC (after 6.0.0); swclock would set it
+# back to the last shutdown.
+if [ -L /etc/runlevels/boot/swclock ]; then
+    rc-update add osclock boot > /dev/null
+    rc-update del swclock boot > /dev/null
+fi
 # Keep an HID-only composition, which pre-upgrade noted.
 exec /usr/libexec/nanokvm/usb-restore

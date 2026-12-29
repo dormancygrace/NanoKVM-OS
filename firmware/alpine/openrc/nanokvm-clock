@@ -27,10 +27,13 @@ start() {
 
 # At shutdown, remember the time of a synchronised clock for the next boot.
 # An unsynchronised clock is not kept: it may be the floor itself or wrong.
+# The kernel sets the clock from the RTC at boot and writes it back only every
+# 11 minutes. The file is for a boot after a power loss.
 stop() {
     yesno "$RC_GOINGDOWN" || return 0
     status=$(adjtimex 2>/dev/null | awk '$1 == "status:" { print $2 }')
     [ -n "$status" ] && [ $((status & 64)) -eq 0 ] || return 0
+    [ ! -e /dev/rtc0 ] || hwclock -w -u 2>/dev/null || ewarn "Could not save the time to the RTC"
     if ! { mkdir -p "${stamp%/*}" && touch "$stamp"; }; then
         ewarn "Could not keep the time for the next boot"
     fi

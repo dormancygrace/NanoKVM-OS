@@ -40,7 +40,7 @@ index 362c1a4..1a49973 100644
  	return 0;
  }
 diff --git a/aic8800_fdrv/rwnx_msg_tx.c b/aic8800_fdrv/rwnx_msg_tx.c
-index 841961a..e51b76d 100644
+index 841961a..1d51cf9 100644
 --- a/aic8800_fdrv/rwnx_msg_tx.c
 +++ b/aic8800_fdrv/rwnx_msg_tx.c
 @@ -3899,7 +3899,7 @@ int rwnx_send_scanu_req(struct rwnx_hw *rwnx_hw, struct rwnx_vif *rwnx_vif,
@@ -62,16 +62,19 @@ index 841961a..e51b76d 100644
  				}
  
  				/* Save the index retrieved from LMAC */
-@@ -3980,7 +3981,7 @@ int rwnx_send_scanu_req(struct rwnx_hw *rwnx_hw, struct rwnx_vif *rwnx_vif,
+@@ -3980,7 +3981,9 @@ int rwnx_send_scanu_req(struct rwnx_hw *rwnx_hw, struct rwnx_vif *rwnx_vif,
  		ie_req = rwnx_msg_zalloc(SCANU_VENDOR_IE_REQ, TASK_SCANU, DRV_TASK_ID,
  							  sizeof(struct scanu_vendor_ie_req));
- 		if (!ie_req)
+-		if (!ie_req)
 -			return -ENOMEM;
++		if (!ie_req) {
++			err = -ENOMEM;
 +			goto error;
++		}
  
  		ie_req->add_ie_len = param->ie_len;
  		ie_req->vif_idx = rwnx_vif->vif_index;
-@@ -3991,6 +3992,7 @@ int rwnx_send_scanu_req(struct rwnx_hw *rwnx_hw, struct rwnx_vif *rwnx_vif,
+@@ -3991,6 +3994,7 @@ int rwnx_send_scanu_req(struct rwnx_hw *rwnx_hw, struct rwnx_vif *rwnx_vif,
  		req->add_ie_len = 0;
  		req->add_ies = 0;
  
@@ -79,7 +82,7 @@ index 841961a..e51b76d 100644
  		err = rwnx_send_msg(rwnx_hw, ie_req, 1, SCANU_VENDOR_IE_CFM, NULL);
  		if (err)
  			goto error;
-@@ -4015,13 +4017,14 @@ int rwnx_send_scanu_req(struct rwnx_hw *rwnx_hw, struct rwnx_vif *rwnx_vif,
+@@ -4015,13 +4019,14 @@ int rwnx_send_scanu_req(struct rwnx_hw *rwnx_hw, struct rwnx_vif *rwnx_vif,
  	}
  
  	/* Send the SCANU_START_REQ message to LMAC FW */

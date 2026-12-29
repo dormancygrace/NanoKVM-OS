@@ -9,6 +9,9 @@ export type TwoFingerStep = {
   ratio: number;
 };
 
+// Sent on the console when a gesture belongs to the picture instead of the mouse.
+export const viewGestureEvent = 'nanokvm:view-gesture';
+
 // The same tolerance as in mouse/touch-chord.ts: less is still a tap.
 const SLOP = 8;
 // A drag turns into a pinch when the fingers clearly part after all.
@@ -42,7 +45,9 @@ export function createTwoFingers() {
       const now = measure(pair as Contact[]);
       const apart = Math.abs(now.spread - first.spread);
       const moved = Math.hypot(now.x - first.x, now.y - first.y);
-      travel += Math.hypot(now.x - last.x, now.y - last.y);
+      // While waiting, last is still the starting point. Count that distance only once.
+      if (kind === 'wait') travel = moved;
+      else travel += Math.hypot(now.x - last.x, now.y - last.y);
       if (kind === 'wait' && Math.max(apart, moved) >= SLOP) {
         kind = apart > moved ? 'pinch' : 'drag';
       } else if (kind === 'drag' && apart >= LATE_PINCH && apart > travel) {

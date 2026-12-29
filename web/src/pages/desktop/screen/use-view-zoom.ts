@@ -18,7 +18,7 @@ import {
 import { getMediaSize, getRenderedMediaRect, type MediaSize } from './geometry.ts';
 import { createPointerTracker, findChanges, toLuma } from './pointer-finder.ts';
 import { onPointerMove } from './pointer-moves.ts';
-import { createTwoFingers } from './two-fingers.ts';
+import { createTwoFingers, viewGestureEvent } from './two-fingers.ts';
 import {
   clampView,
   followView,
@@ -152,7 +152,9 @@ export function useViewZoom(containerRef: RefObject<HTMLDivElement | null>) {
       const bounds = container.getBoundingClientRect();
       return { x: x - bounds.left - bounds.width / 2, y: y - bounds.top - bounds.height / 2 };
     };
+    let claimed = false;
     const start = (event: TouchEvent) => {
+      claimed = false;
       const touches = inside(event);
       fingers.start(touches);
       // No mouse listens for a viewer: the browser must not enlarge the page.
@@ -165,6 +167,12 @@ export function useViewZoom(containerRef: RefObject<HTMLDivElement | null>) {
       if (event.cancelable) event.preventDefault();
       event.stopImmediatePropagation();
       if (step.kind === 'wait') return;
+      // The mouse sees no movement here. Cancel its pending right click even
+      // if both fingers return to their starting positions before lifting.
+      if (!claimed) {
+        claimed = true;
+        container.dispatchEvent(new Event(viewGestureEvent));
+      }
       const picture = getPicture(container, videoScale, resolution);
       if (!picture) return;
       const from = point(step.from);

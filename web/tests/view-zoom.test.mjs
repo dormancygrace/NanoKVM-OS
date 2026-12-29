@@ -69,11 +69,13 @@ test('two fingers: a pinch and a drag are told apart', () => {
   assert.equal(pinch.ratio, 1.4);
 
   fingers.start(touches([100, 100], [200, 100]));
+  // Slow steps before the drag threshold must not count the same distance repeatedly.
+  for (let dy = 1; dy <= 7; dy++) fingers.move(touches([100, 100 + dy], [200, 100 + dy]));
   const drag = fingers.move(touches([102, 120], [203, 122]));
   assert.deepEqual([drag.kind, drag.ratio], ['drag', 1]);
   assert.equal(drag.to.y - drag.from.y, 21);
   // The fingers part after all, without a jump of the scale.
-  const late = fingers.move(touches([60, 121], [243, 122]));
+  const late = fingers.move(touches([79, 121], [221, 122]));
   assert.deepEqual([late.kind, late.ratio], ['pinch', 1]);
 });
 
@@ -177,12 +179,12 @@ test('a wrong find is given up, a blinking caret is ignored', () => {
 test('a film is given up at once', () => {
   const tracker = createPointerTracker({ width: 1920, height: 1080 }, { x: 960, y: 540 });
   const film = Array.from({ length: 2000 }, (_, i) => spot((i % 50) * 38, Math.floor(i / 50) * 27));
-  const started = performance.now();
+  // A busy frame must be discarded by count alone. No wall-clock budget.
+  Object.defineProperty(film, 0, { get: () => assert.fail('inspected a spot in a busy frame') });
   for (let i = 1; i <= 50; i++) {
     tracker.moved(1, 0, i * 100);
     tracker.changed(film, (i - 1) * 100, i * 100);
   }
-  assert.ok(performance.now() - started < 200);
   assert.deepEqual(tracker.position, { x: 1010, y: 540 });
 });
 

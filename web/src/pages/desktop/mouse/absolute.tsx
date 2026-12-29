@@ -15,6 +15,7 @@ import {
   getRenderedMediaRect,
   MediaSize
 } from '../screen/geometry.ts';
+import { viewGestureEvent } from '../screen/two-fingers.ts';
 import { createTouchChord } from './touch-chord.ts';
 import { MouseAbsoluteEvent } from './types.ts';
 
@@ -88,6 +89,7 @@ export const Absolute = () => {
     const touchOptions: AddEventListenerOptions = { passive: false };
     if (enableTouchInput) {
       target.style.touchAction = 'none';
+      touchArea.addEventListener(viewGestureEvent, touchChord.reset);
       touchArea.addEventListener('touchstart', handleTouchStart, touchOptions);
       touchArea.addEventListener('touchmove', handleTouchMove, touchOptions);
       touchArea.addEventListener('touchend', handleTouchEnd, touchOptions);
@@ -595,6 +597,7 @@ export const Absolute = () => {
       document.removeEventListener('visibilitychange', handleVisibilityChange);
       if (enableTouchInput) {
         target.style.touchAction = previousTouchAction;
+        touchArea.removeEventListener(viewGestureEvent, touchChord.reset);
         touchArea.removeEventListener('touchstart', handleTouchStart, touchOptions.capture);
         touchArea.removeEventListener('touchmove', handleTouchMove, touchOptions.capture);
         touchArea.removeEventListener('touchend', handleTouchEnd, touchOptions.capture);

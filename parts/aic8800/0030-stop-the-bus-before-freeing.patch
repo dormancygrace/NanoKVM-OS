@@ -1,0 +1,837 @@
+Subject: [PATCH] aic8800: stop the bus before what it uses is freed
+
+The unload freed the interfaces, rwnx_hw and the memory of the transmit
+headers first, and only then stopped the interrupt, the command worker and the
+two bus threads. Whatever the firmware sent in between was handled with freed
+memory. The same happened when setting the driver up failed.
+
+aicwf_sdio_quiesce() now ends all of that first, in this order: no new frames,
+the interrupt, the commands, the threads, the reorder timers. The frames still
+queued, or sent and never confirmed, are freed with their headers, so the cache
+of the headers is empty when it is destroyed. rwnx_hw is published to the
+interrupt only once its lists and locks are ready.
+
+Also needed for an unload with a dead firmware:
+
+- The deferred commands behind one that timed out stayed queued for ever, and
+  the command worker could touch a command that was freed. They are dropped,
+  and the worker takes the command out of the queue under the lock.
+- rwnx_close() left out most of its work when the scan could not be cancelled,
+  and waited seconds for a disconnect nobody could report any more.
+- A station was not removed when the bus was down.
+- A frame refused by the bus while it waited for a confirmation stayed in the
+  table of confirmations after it was freed.
+- The unfinished fragments were freed while walking their list, and their
+  timers waited for under the lock the timers take.
+
+The reorder state of a station was freed from three places without a lock,
+while the receive thread could be using it; both now take a mutex. A received
+frame that could not be reordered lost its descriptor.
+
+Found in a review of this change, and older than it:
+
+- The timer that sends a held back TCP ACK was stopped only after the
+  interfaces and the header cache were gone, and without waiting for it.
+- The interrupt handler repeated a failing read for ever while it held the
+  host. The unload, which needs the host, would have hung on a dead bus.
+- A bus thread that could not be started was still stopped later, and the
+  probe went on without it.
+- The first fragment of a frame allocated memory that may sleep under a
+  spinlock.
+
+Adapted from radxa-pkg/aic8800 PRs #130 and #131.
+
+diff --git a/aic8800_fdrv/aicwf_sdio.c b/aic8800_fdrv/aicwf_sdio.c
+index a0d5763..f1464cf 100644
+--- a/aic8800_fdrv/aicwf_sdio.c
++++ b/aic8800_fdrv/aicwf_sdio.c
+@@ -1993,12 +1993,24 @@ void aicwf_sdio_tx_kick(struct aic_sdio_dev *sdiodev)
+ 	complete(&sdiodev->bus_if->bustx_trgg);
+ }
+ 
++/* Frees a frame that is not sent, and forgets the confirmation it waits for. */
++static void aicwf_sdio_free_frame(struct sk_buff *pkt)
++{
++	struct rwnx_sw_txhdr *sw_hdr = ((struct rwnx_txhdr *)pkt->data)->sw_hdr;
++	struct rwnx_hw *rwnx_hw = sw_hdr->rwnx_vif->rwnx_hw;
++	int headroom = sw_hdr->headroom;
++
++	if (sw_hdr->need_cfm)
++		rwnx_hw->sdio_env.tx_host_id[0][(sw_hdr->desc.host.hostid & ~(1U << 31)) % SDIO_TXDESC_CNT] = 0;
++	kmem_cache_free(rwnx_hw->sw_txhdr_cache, sw_hdr);
++	skb_pull(pkt, headroom);
++	consume_skb(pkt);
++}
++
+ static int aicwf_sdio_bus_txdata(struct device *dev, struct sk_buff *pkt)
+ {
+     uint prio;
+     int ret = -EBADE;
+-    struct rwnx_txhdr *txhdr = NULL;
+-    int headroom = 0;
+     struct aicwf_bus *bus_if = dev_get_drvdata(dev);
+     struct aic_sdio_dev *sdiodev = bus_if->bus_priv.sdio;
+ #ifdef CONFIG_TX_NETIF_FLOWCTRL
+@@ -2007,22 +2019,14 @@ static int aicwf_sdio_bus_txdata(struct device *dev, struct sk_buff *pkt)
+ 
+     if (bus_if->state == BUS_DOWN_ST) {
+         sdio_err("bus_if stopped\n");
+-        txhdr = (struct rwnx_txhdr *)pkt->data;
+-        headroom = txhdr->sw_hdr->headroom;
+-        kmem_cache_free(txhdr->sw_hdr->rwnx_vif->rwnx_hw->sw_txhdr_cache, txhdr->sw_hdr);
+-        skb_pull(pkt, headroom);
+-        consume_skb(pkt);
++        aicwf_sdio_free_frame(pkt);
+         return -1;
+     }
+ 
+     prio = (pkt->priority & 0x7);
+     spin_lock_bh(&sdiodev->tx_priv->txqlock);
+     if (!aicwf_frame_enq(sdiodev->dev, &sdiodev->tx_priv->txq, pkt, prio)) {
+-        txhdr = (struct rwnx_txhdr *)pkt->data;
+-        headroom = txhdr->sw_hdr->headroom;
+-        kmem_cache_free(txhdr->sw_hdr->rwnx_vif->rwnx_hw->sw_txhdr_cache, txhdr->sw_hdr);
+-        skb_pull(pkt, headroom);
+-        consume_skb(pkt);
++        aicwf_sdio_free_frame(pkt);
+         spin_unlock_bh(&sdiodev->tx_priv->txqlock);
+         return -ENOSR;
+ 		goto flowctrl;
+@@ -2868,12 +2872,11 @@ void aicwf_sdio_hal_irqhandler(struct sdio_func *func)
+     if (sdiodev->chipid == PRODUCT_ID_AIC8801 || sdiodev->chipid == PRODUCT_ID_AIC8800DC ||
+         sdiodev->chipid == PRODUCT_ID_AIC8800DW) {
+     	ret = aicwf_sdio_readb(sdiodev, sdiodev->sdio_reg.block_cnt_reg, &intstatus);
+-    	while (ret || (intstatus & SDIO_OTHER_INTERRUPT)) {
++    	if (ret || (intstatus & SDIO_OTHER_INTERRUPT)) {
+     		sdio_err("ret=%d, intstatus=%x\r\n", ret, intstatus);
+-		ret = aicwf_sdio_readb(sdiodev, sdiodev->sdio_reg.block_cnt_reg, &intstatus);
+-		if (!ret) {
+-			return;
+-		}
++		/* Not until it succeeds: this holds the host, and an unload waits for it. */
++		aicwf_sdio_readb(sdiodev, sdiodev->sdio_reg.block_cnt_reg, &intstatus);
++		return;
+     	}
+     	sdiodev->rx_priv->data_len = intstatus * SDIOWIFI_FUNC_BLOCKSIZE;
+ 
+@@ -3000,14 +3003,28 @@ static struct aicwf_bus_ops aicwf_sdio_bus_ops = {
+ 	.txmsg = aicwf_sdio_bus_txmsg,
+ };
+ 
+-void aicwf_sdio_release(struct aic_sdio_dev *sdiodev)
++/*
++ * Ends everything that runs on its own and uses rwnx_hw: the interrupt, the
++ * command worker, the transmit and receive threads and the reorder timers.
++ * What they held is freed. The interfaces and rwnx_hw go only after this.
++ * May sleep; a second call does nothing more.
++ */
++void aicwf_sdio_quiesce(struct aic_sdio_dev *sdiodev)
+ {
+-	struct aicwf_bus *bus_if;
+-    	int ret = 0;
+-	AICWFDBG(LOGINFO, "%s Enter\n", __func__);
++	struct aicwf_bus *bus_if = sdiodev->bus_if;
++	struct rwnx_hw *rwnx_hw = sdiodev->rwnx_hw;
++	struct reord_ctrl_info *reord_info, *tmp;
++	struct sk_buff *skb;
++	int ret = 0;
++	int i;
+ 
+-	bus_if = dev_get_drvdata(sdiodev->dev);
+ 	bus_if->state = BUS_DOWN_ST;
++	if (rwnx_hw) {
++		/* A frame being queued under this lock is in the queue now; every
++		 * later one finds the bus down. */
++		spin_lock_bh(&rwnx_hw->tx_lock);
++		spin_unlock_bh(&rwnx_hw->tx_lock);
++	}
+ #ifdef CONFIG_OOB
+ 	if(sdiodev->oob_enable){
+ 		sdio_claim_host(sdiodev->func);
+@@ -3029,6 +3046,50 @@ void aicwf_sdio_release(struct aic_sdio_dev *sdiodev)
+ 	sdio_release_irq(sdiodev->func);
+ 	sdio_release_host(sdiodev->func);
+ #endif
++
++	rwnx_cmd_mgr_stop(&sdiodev->cmd_mgr);
++
++	if (bus_if->bustx_thread) {
++		complete_all(&bus_if->bustx_trgg);
++		kthread_stop(bus_if->bustx_thread);
++		bus_if->bustx_thread = NULL;
++	}
++	if (bus_if->busrx_thread) {
++		complete_all(&bus_if->busrx_trgg);
++		kthread_stop(bus_if->busrx_thread);
++		bus_if->busrx_thread = NULL;
++	}
++
++	if (sdiodev->rx_priv) {
++		mutex_lock(&sdiodev->rx_priv->stas_reord_free_lock);
++		list_for_each_entry_safe(reord_info, tmp, &sdiodev->rx_priv->stas_reord_list, list)
++			reord_deinit_sta(sdiodev->rx_priv, reord_info);
++		mutex_unlock(&sdiodev->rx_priv->stas_reord_free_lock);
++	}
++
++	if (rwnx_hw && sdiodev->tx_priv) {
++		spin_lock_bh(&sdiodev->tx_priv->txqlock);
++		while ((skb = aicwf_frame_dequeue(&sdiodev->tx_priv->txq)))
++			aicwf_sdio_free_frame(skb);
++		atomic_set(&sdiodev->tx_priv->tx_pktcnt, 0);
++		spin_unlock_bh(&sdiodev->tx_priv->txqlock);
++		/* Sent, and the firmware will not confirm them any more. Under the lock
++		 * a frame just being refused is not in the table any more. */
++		spin_lock_bh(&rwnx_hw->tx_lock);
++		for (i = 0; i < SDIO_TXDESC_CNT; i++) {
++			skb = (struct sk_buff *)(unsigned long)rwnx_hw->sdio_env.tx_host_id[0][i];
++			if (skb)
++				aicwf_sdio_free_frame(skb);
++		}
++		spin_unlock_bh(&rwnx_hw->tx_lock);
++	}
++}
++
++void aicwf_sdio_release(struct aic_sdio_dev *sdiodev)
++{
++	AICWFDBG(LOGINFO, "%s Enter\n", __func__);
++
++	aicwf_sdio_quiesce(sdiodev);
+ 	if (sdiodev->dev)
+ 		aicwf_bus_deinit(sdiodev->dev);
+ 
+diff --git a/aic8800_fdrv/aicwf_sdio.h b/aic8800_fdrv/aicwf_sdio.h
+index 37a5af0..eaa9e58 100644
+--- a/aic8800_fdrv/aicwf_sdio.h
++++ b/aic8800_fdrv/aicwf_sdio.h
+@@ -212,6 +212,7 @@ int aicwf_sdio_recv_pkt(struct aic_sdio_dev *sdiodev, struct sk_buff *skbbuf, u3
+ #endif
+ int aicwf_sdio_send_pkt(struct aic_sdio_dev *sdiodev, u8 *buf, uint count);
+ void *aicwf_sdio_bus_init(struct aic_sdio_dev *sdiodev);
++void aicwf_sdio_quiesce(struct aic_sdio_dev *sdiodev);
+ void aicwf_sdio_release(struct aic_sdio_dev *sdiodev);
+ void aicwf_sdio_exit(void);
+ void aicwf_sdio_register(void);
+diff --git a/aic8800_fdrv/aicwf_tcp_ack.c b/aic8800_fdrv/aicwf_tcp_ack.c
+index d74bd8d..c8f9e6d 100644
+--- a/aic8800_fdrv/aicwf_tcp_ack.c
++++ b/aic8800_fdrv/aicwf_tcp_ack.c
+@@ -105,15 +105,17 @@ void tcp_ack_deinit(struct rwnx_hw *priv)
+ 	for (i = 0; i < TCP_ACK_NUM; i++) {
+ 		drop_msg = NULL;
+ 
++		/* Whoever takes the lock after this holds nothing back any more. */
+ 		write_seqlock_bh(&ack_m->ack_info[i].seqlock);
+-#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 15, 0)
+-		timer_delete(&ack_m->ack_info[i].timer);
+-#else
+-		del_timer(&ack_m->ack_info[i].timer);
+-#endif
+ 		drop_msg = ack_m->ack_info[i].msgbuf;
+ 		ack_m->ack_info[i].msgbuf = NULL;
+ 		write_sequnlock_bh(&ack_m->ack_info[i].seqlock);
++		/* Not under the lock: the timer takes it. */
++#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 15, 0)
++		timer_delete_sync(&ack_m->ack_info[i].timer);
++#else
++		del_timer_sync(&ack_m->ack_info[i].timer);
++#endif
+ 
+ 		if (drop_msg)
+ 			intf_tcp_drop_msg(priv, drop_msg);//drop skb
+@@ -478,7 +480,7 @@ int tcp_ack_handle_new(struct msg_buf *new_msgbuf,
+ 
+ 		ack->seq = ack_msg->seq;
+ 
+-		if(quick_ack || (!ack_info->in_send_msg &&
++		if(quick_ack || !atomic_read(&ack_m->enable) || (!ack_info->in_send_msg &&
+ 				  (ack_info->drop_cnt >=
+ 				   atomic_read(&ack_m->max_drop_cnt)))){
+ 			ack_info->drop_cnt = 0;
+diff --git a/aic8800_fdrv/aicwf_txrxif.c b/aic8800_fdrv/aicwf_txrxif.c
+index 868b2be..4d87cc1 100644
+--- a/aic8800_fdrv/aicwf_txrxif.c
++++ b/aic8800_fdrv/aicwf_txrxif.c
+@@ -142,14 +142,16 @@ int aicwf_bus_init(uint bus_hdrlen, struct device *dev)
+ 	if (IS_ERR(bus_if->bustx_thread)) {
+ 		bus_if->bustx_thread  = NULL;
+ 		txrx_err("aicwf_bustx_thread run fail\n");
+-		goto fail;
++		ret = -ENOMEM;
+ 	}
+ 
+ 	if (IS_ERR(bus_if->busrx_thread)) {
+ 		bus_if->busrx_thread  = NULL;
+-		txrx_err("aicwf_bustx_thread run fail\n");
+-		goto fail;
++		txrx_err("aicwf_busrx_thread run fail\n");
++		ret = -ENOMEM;
+ 	}
++	if (ret)
++		goto fail;
+ 
+ 	return ret;
+ fail:
+@@ -662,6 +664,7 @@ struct aicwf_rx_priv *aicwf_rx_init(void *arg)
+ 		return NULL;
+ 	}
+ 	spin_lock_init(&rx_priv->stas_reord_lock);
++	mutex_init(&rx_priv->stas_reord_free_lock);
+ 	INIT_LIST_HEAD(&rx_priv->stas_reord_list);
+ #endif
+ 
+diff --git a/aic8800_fdrv/aicwf_txrxif.h b/aic8800_fdrv/aicwf_txrxif.h
+index 9207e7c..cbdafba 100644
+--- a/aic8800_fdrv/aicwf_txrxif.h
++++ b/aic8800_fdrv/aicwf_txrxif.h
+@@ -227,6 +227,9 @@ struct aicwf_rx_priv {
+ 	struct list_head rxframes_freequeue;
+ 	struct list_head stas_reord_list;
+ 	spinlock_t stas_reord_lock;
++	/* Held while a station's reorder state is used or freed: freeing it
++	 * waits for its timer and work, which do not take this. */
++	struct mutex stas_reord_free_lock;
+ 	struct recv_msdu *recv_frames;
+ #endif
+ #ifdef CONFIG_PREALLOC_RX_SKB
+diff --git a/aic8800_fdrv/rwnx_cmds.c b/aic8800_fdrv/rwnx_cmds.c
+index 3dc6221..7a33402 100644
+--- a/aic8800_fdrv/rwnx_cmds.c
++++ b/aic8800_fdrv/rwnx_cmds.c
+@@ -131,6 +131,27 @@ static void aic8800_start_system_reset_flow(struct aic_sdio_dev *aic)
+ }
+ #endif
+ 
++/*
++ * The commands not yet sent have no waiter (cmd_mgr_queue returned at once)
++ * and still own their message. Called with the queue locked, when nothing is
++ * sent any more.
++ */
++static void cmd_drop_pending(struct rwnx_cmd_mgr *cmd_mgr)
++{
++	struct rwnx_cmd *cur, *nxt;
++
++	lockdep_assert_held(&cmd_mgr->lock);
++	list_for_each_entry_safe(cur, nxt, &cmd_mgr->cmds, list) {
++		if (!(cur->flags & RWNX_CMD_FLAG_WAIT_PUSH))
++			continue;
++		list_del_init(&cur->list);
++		cmd_mgr->queue_sz--;
++		kfree(cur->a2e_msg);
++		cur->a2e_msg = NULL;
++		rwnx_cmd_free(cur);
++	}
++}
++
+ /* Detach a synchronous waiter's response buffer before its caller can
+  * return. The RX path uses the same lock; a late confirmation cannot copy
+  * into a caller's expired stack. Resolve a confirmation at the deadline
+@@ -152,6 +173,8 @@ static int cmd_detach_waiter(struct rwnx_cmd_mgr *mgr, struct rwnx_cmd *cmd,
+ 		list_del_init(&cmd->list);
+ 		mgr->queue_sz--;
+ 	}
++	if (mgr->state == RWNX_CMD_MGR_STATE_CRASHED)
++		cmd_drop_pending(mgr);
+ 	spin_unlock_bh(&mgr->lock);
+ 	return result;
+ }
+@@ -378,6 +401,8 @@ void cmd_mgr_task_process(struct work_struct *work)
+ 		list_for_each_entry(cur, &cmd_mgr->cmds, list) {
+ 			if (cur->flags & RWNX_CMD_FLAG_WAIT_PUSH) { //just judge the first
+ 					next = cur;
++					/* Claimed: from here on this worker frees it. */
++					next->flags &= ~RWNX_CMD_FLAG_WAIT_PUSH;
+ 			}
+ 			break;
+ 		}
+@@ -393,8 +418,6 @@ void cmd_mgr_task_process(struct work_struct *work)
+ #ifdef AICWF_USB_SUPPORT
+ 			struct aic_usb_dev *usbdev = container_of(cmd_mgr, struct aic_usb_dev, cmd_mgr);
+ #endif
+-			next->flags &= ~RWNX_CMD_FLAG_WAIT_PUSH;
+-
+ 			//printk("cmd_process, cmd->id=%d, tkn=%d\r\n",next->reqid, next->tkn);
+ 			//rwnx_ipc_msg_push(rwnx_hw, next, RWNX_CMD_A2EMSG_LEN(next->a2e_msg));
+ #ifdef AICWF_SDIO_SUPPORT
+@@ -403,9 +426,11 @@ void cmd_mgr_task_process(struct work_struct *work)
+ 			aicwf_set_cmd_tx((void *)(usbdev), next->a2e_msg, sizeof(struct lmac_msg) + next->a2e_msg->param_len);
+ #endif
+ 			kfree(next->a2e_msg);
++			next->a2e_msg = NULL;
+ 
+ 			tout = msecs_to_jiffies(RWNX_80211_CMD_TIMEOUT_MS * cmd_mgr->queue_sz);
+-			if (!wait_for_completion_timeout(&next->complete, tout)) {
++			if (cmd_detach_waiter(cmd_mgr, next,
++					      !wait_for_completion_timeout(&next->complete, tout)) == -ETIMEDOUT) {
+ 				printk(KERN_CRIT"cmd timed-out\n");
+ #ifdef AICWF_SDIO_SUPPORT
+ 				if (aicwf_sdio_writeb(sdiodev, sdiodev->sdio_reg.wakeup_reg, 2) < 0) {
+@@ -415,20 +440,8 @@ void cmd_mgr_task_process(struct work_struct *work)
+ 				aic8800_start_system_reset_flow(sdiodev);
+ 
+ 				cmd_dump(next);
+-				spin_lock_bh(&cmd_mgr->lock);
+-				cmd_mgr->state = RWNX_CMD_MGR_STATE_CRASHED;
+-				if (!(next->flags & RWNX_CMD_FLAG_DONE)) {
+-					next->result = -ETIMEDOUT;
+-					cmd_complete(cmd_mgr, next);
+-				}
+-				spin_unlock_bh(&cmd_mgr->lock);
+-			} else {
+-				spin_lock_bh(&cmd_mgr->lock);
+-				list_del(&next->list);
+-				cmd_mgr->queue_sz--;
+-				spin_unlock_bh(&cmd_mgr->lock);
+-				rwnx_cmd_free(next);//kfree(next);
+ 			}
++			rwnx_cmd_free(next);//kfree(next);
+ 		}
+ 	}
+ 
+@@ -568,13 +581,29 @@ void rwnx_cmd_mgr_init(struct rwnx_cmd_mgr *cmd_mgr)
+ 	}
+ }
+ 
+-void rwnx_cmd_mgr_deinit(struct rwnx_cmd_mgr *cmd_mgr)
++/*
++ * No command is taken any more, the waiters return and the worker has ended,
++ * while the bus, its command buffer and rwnx_hw are still there.
++ */
++void rwnx_cmd_mgr_stop(struct rwnx_cmd_mgr *cmd_mgr)
+ {
+-	cmd_mgr->print(cmd_mgr);
++	if (cmd_mgr->state == RWNX_CMD_MGR_STATE_DEINIT)
++		return;
++	spin_lock_bh(&cmd_mgr->lock);
++	cmd_mgr->state = RWNX_CMD_MGR_STATE_CRASHED;
++	cmd_drop_pending(cmd_mgr);
++	spin_unlock_bh(&cmd_mgr->lock);
+ 	cmd_mgr->drain(cmd_mgr);
++	if (cmd_mgr->cmd_wq)
++		flush_workqueue(cmd_mgr->cmd_wq);
++}
++
++void rwnx_cmd_mgr_deinit(struct rwnx_cmd_mgr *cmd_mgr)
++{
+ 	cmd_mgr->print(cmd_mgr);
+-	flush_workqueue(cmd_mgr->cmd_wq);
+-	destroy_workqueue(cmd_mgr->cmd_wq);
++	rwnx_cmd_mgr_stop(cmd_mgr);
++	if (cmd_mgr->cmd_wq)
++		destroy_workqueue(cmd_mgr->cmd_wq);
+ 	memset(cmd_mgr, 0, sizeof(*cmd_mgr));
+ }
+ 
+diff --git a/aic8800_fdrv/rwnx_cmds.h b/aic8800_fdrv/rwnx_cmds.h
+index c616be6..01888cb 100644
+--- a/aic8800_fdrv/rwnx_cmds.h
++++ b/aic8800_fdrv/rwnx_cmds.h
+@@ -118,6 +118,7 @@ struct rwnx_cmd_mgr {
+ 	} while (0)
+ 
+ void rwnx_cmd_mgr_init(struct rwnx_cmd_mgr *cmd_mgr);
++void rwnx_cmd_mgr_stop(struct rwnx_cmd_mgr *cmd_mgr);
+ void rwnx_cmd_mgr_deinit(struct rwnx_cmd_mgr *cmd_mgr);
+ int cmd_mgr_queue_force_defer(struct rwnx_cmd_mgr *cmd_mgr, struct rwnx_cmd *cmd);
+ void aicwf_set_cmd_tx(void *dev, struct lmac_msg *msg, uint len);
+diff --git a/aic8800_fdrv/rwnx_main.c b/aic8800_fdrv/rwnx_main.c
+index 315009f..677e6d4 100644
+--- a/aic8800_fdrv/rwnx_main.c
++++ b/aic8800_fdrv/rwnx_main.c
+@@ -1241,8 +1241,10 @@ static int rwnx_close(struct net_device *dev)
+ 	RWNX_DBG(RWNX_FN_ENTRY_STR);
+ 
+ 	test_counter = waiting_counter;
+-	while(atomic_read(&rwnx_vif->drv_conn_state) == (int)RWNX_DRV_STATUS_DISCONNECTING||
+-		atomic_read(&rwnx_vif->drv_conn_state) == (int)RWNX_DRV_STATUS_CONNECTING){
++	/* Only while the firmware can still say how it ended. */
++	while((atomic_read(&rwnx_vif->drv_conn_state) == (int)RWNX_DRV_STATUS_DISCONNECTING||
++		atomic_read(&rwnx_vif->drv_conn_state) == (int)RWNX_DRV_STATUS_CONNECTING) &&
++		READ_ONCE(rwnx_hw->cmd_mgr->state) == RWNX_CMD_MGR_STATE_INITED){
+ 		AICWFDBG(LOGDEBUG, "%s wifi is connecting or disconnecting, waiting 200ms for state to stable\r\n", __func__);
+ 		msleep(200);
+ 		test_counter--;
+@@ -1279,10 +1281,9 @@ static int rwnx_close(struct net_device *dev)
+ 
+ 		ret = rwnx_send_scanu_cancel_req(rwnx_hw, NULL);
+ 		mdelay(35);//make sure firmware take affect
+-		if (ret) {
++		/* The interface still goes down. */
++		if (ret)
+ 			printk("scanu_cancel fail\n");
+-			return ret;
+-		}
+ 	}
+ 
+ 	if (rwnx_hw->roc_elem && (rwnx_hw->roc_elem->wdev == &rwnx_vif->wdev)) {
+@@ -1337,8 +1338,8 @@ static int rwnx_close(struct net_device *dev)
+ 				test_counter = waiting_counter;
+ 				if(atomic_read(&rwnx_vif->drv_conn_state) == (int)RWNX_DRV_STATUS_CONNECTED){
+ 					rwnx_set_conn_state(rwnx_vif, &rwnx_vif->drv_conn_state, RWNX_DRV_STATUS_DISCONNECTING);
+-					rwnx_send_sm_disconnect_req(rwnx_hw, rwnx_vif, 3);
+-					while (atomic_read(&rwnx_vif->drv_conn_state) == (int)RWNX_DRV_STATUS_DISCONNECTING) {
++					ret = rwnx_send_sm_disconnect_req(rwnx_hw, rwnx_vif, 3);
++					while (!ret && atomic_read(&rwnx_vif->drv_conn_state) == (int)RWNX_DRV_STATUS_DISCONNECTING) {
+ 						AICWFDBG(LOGDEBUG, "%s wifi is disconnecting, waiting 100ms for state to stable\r\n", __func__);
+ 						msleep(100);
+ 						test_counter--;
+@@ -3015,7 +3016,6 @@ static int rwnx_cfg80211_del_station_compat(struct wiphy *wiphy,
+     const u8 *mac = NULL;
+ #endif
+ #ifdef AICWF_RX_REORDER
+-    struct reord_ctrl_info *reord_info, *reord_tmp;
+     u8 *macaddr;
+     struct aicwf_rx_priv *rx_priv;
+ #endif
+@@ -3084,15 +3084,7 @@ static int rwnx_cfg80211_del_station_compat(struct wiphy *wiphy,
+ 				macaddr = cur->mac_addr;
+ 				printk("deinit:macaddr:%x,%x,%x,%x,%x,%x\r\n", macaddr[0],macaddr[1],macaddr[2], \
+ 									   macaddr[3],macaddr[4],macaddr[5]);
+-				list_for_each_entry_safe(reord_info, reord_tmp,
+-					&rx_priv->stas_reord_list, list) {
+-					printk("reord_mac:%x,%x,%x,%x,%x,%x\r\n", reord_info->mac_addr[0],reord_info->mac_addr[1],reord_info->mac_addr[2], \
+-										   reord_info->mac_addr[3],reord_info->mac_addr[4],reord_info->mac_addr[5]);
+-					if (!memcmp(reord_info->mac_addr, macaddr, 6)) {
+-						reord_deinit_sta(rx_priv, reord_info);
+-						break;
+-					}
+-				}
++				reord_free_sta(rx_priv, macaddr);
+ 			}
+ #endif
+ #ifdef CONFIG_BAND_STEERING
+@@ -3103,7 +3095,7 @@ static int rwnx_cfg80211_del_station_compat(struct wiphy *wiphy,
+ #endif
+ 			rwnx_txq_sta_deinit(rwnx_hw, cur);
+ 			error = rwnx_send_me_sta_del(rwnx_hw, cur->sta_idx, false);
+-			if ((error != 0) && (error != -EPIPE))
++			if ((error != 0) && (error != -EPIPE) && (error != -ENETDOWN))
+ 				return error;
+ 
+ #ifdef CONFIG_RWNX_BFMER
+@@ -3137,7 +3129,6 @@ void apm_staloss_work_process(struct work_struct *work)
+ 	int error = 0;
+ 
+ #ifdef AICWF_RX_REORDER
+-	struct reord_ctrl_info *reord_info, *reord_tmp;
+ 	u8 *macaddr;
+ 	struct aicwf_rx_priv *rx_priv;
+ #endif
+@@ -3203,21 +3194,13 @@ void apm_staloss_work_process(struct work_struct *work)
+ 			macaddr = cur->mac_addr;
+ 			printk("deinit:macaddr:%x,%x,%x,%x,%x,%x\r\n", macaddr[0], macaddr[1], macaddr[2], \
+ 								   macaddr[3], macaddr[4], macaddr[5]);
+-			list_for_each_entry_safe(reord_info, reord_tmp,
+-				&rx_priv->stas_reord_list, list) {
+-				printk("reord_mac:%x,%x,%x,%x,%x,%x\r\n", reord_info->mac_addr[0], reord_info->mac_addr[1], reord_info->mac_addr[2], \
+-									   reord_info->mac_addr[3], reord_info->mac_addr[4], reord_info->mac_addr[5]);
+-				if (!memcmp(reord_info->mac_addr, macaddr, 6)) {
+-					reord_deinit_sta(rx_priv, reord_info);
+-					break;
+-				}
+-			}
++			reord_free_sta(rx_priv, macaddr);
+ 		}
+ #endif
+ 
+ 		rwnx_txq_sta_deinit(rwnx_hw, cur);
+ 		error = rwnx_send_me_sta_del(rwnx_hw, cur->sta_idx, false);
+-		if ((error != 0) && (error != -EPIPE))
++		if ((error != 0) && (error != -EPIPE) && (error != -ENETDOWN))
+ 			return;
+ 
+ #ifdef CONFIG_RWNX_BFMER
+@@ -6032,7 +6015,6 @@ int rwnx_cfg80211_init(struct rwnx_plat *rwnx_plat, void **platform_data)
+ 	rwnx_hw->dev = rwnx_platform_get_dev(rwnx_plat);
+ #ifdef AICWF_SDIO_SUPPORT
+ 	rwnx_hw->sdiodev = rwnx_plat->sdiodev;
+-	rwnx_plat->sdiodev->rwnx_hw = rwnx_hw;
+ 	rwnx_hw->cmd_mgr = &rwnx_plat->sdiodev->cmd_mgr;
+ #else
+ 	rwnx_hw->usbdev = rwnx_plat->usbdev;
+@@ -6122,6 +6104,13 @@ int rwnx_cfg80211_init(struct rwnx_plat *rwnx_plat, void **platform_data)
+ 	wiphy->mgmt_stypes = rwnx_default_mgmt_stypes;
+ 	rwnx_hw->fwlog_en = feature.fwlog_en;
+ 
++	tasklet_init(&rwnx_hw->task, rwnx_task, (unsigned long)rwnx_hw);
++#ifdef AICWF_SDIO_SUPPORT
++	/* From here on the interrupt and the bus threads use rwnx_hw: what the
++	 * firmware sends finds the lists, locks, queues and the tasklet set up. */
++	smp_store_release(&rwnx_plat->sdiodev->rwnx_hw, rwnx_hw);
++#endif
++
+ 
+ 	//init ic system
+ 	if((ret = rwnx_ic_system_init(rwnx_hw))){
+@@ -6244,8 +6233,6 @@ int rwnx_cfg80211_init(struct rwnx_plat *rwnx_plat, void **platform_data)
+     wiphy->max_sched_scan_ie_len = 2048;
+ #endif//CONFIG_SCHED_SCAN
+ 
+-	tasklet_init(&rwnx_hw->task, rwnx_task, (unsigned long)rwnx_hw);
+-
+ 	//init ic rf
+ 	if((ret = rwnx_ic_rf_init(rwnx_hw))){
+ 		goto err_lmac_reqs;
+@@ -6441,11 +6428,18 @@ err_add_interface:
+ #ifdef CONFIG_DEBUG_FS
+ 	rwnx_dbgfs_unregister(rwnx_hw);
+ err_debugfs:
++#endif
++#ifdef AICWF_SDIO_SUPPORT
++	aicwf_sdio_quiesce(rwnx_hw->sdiodev);
+ #endif
+ 	wiphy_unregister(rwnx_hw->wiphy);
+ err_register_wiphy:
+ err_lmac_reqs:
+ 	printk("err_lmac_reqs\n");
++#ifdef AICWF_SDIO_SUPPORT
++	aicwf_sdio_quiesce(rwnx_hw->sdiodev);
++	rwnx_hw->sdiodev->rwnx_hw = NULL;
++#endif
+ 	destroy_workqueue(rwnx_hw->apmStaloss_wq);
+ err_apm_wq:
+ 	rwnx_platform_off(rwnx_hw, NULL);
+@@ -6465,7 +6459,8 @@ err_out:
+ void rwnx_cfg80211_deinit(struct rwnx_hw *rwnx_hw)
+ {
+ 	struct mm_set_stack_start_cfm set_start_cfm;
+-	struct defrag_ctrl_info *defrag_ctrl = NULL;
++	struct defrag_ctrl_info *defrag_ctrl;
++	bool empty;
+ 
+ 	RWNX_DBG(RWNX_FN_ENTRY_STR);
+ 
+@@ -6486,30 +6481,42 @@ void rwnx_cfg80211_deinit(struct rwnx_hw *rwnx_hw)
+ 	cancel_work_sync(&rwnx_hw->pwrloss_work);
+ #endif
+ 
+-	spin_lock_bh(&rwnx_hw->defrag_lock);
+-	if (!list_empty(&rwnx_hw->defrag_list)) {
+-		list_for_each_entry(defrag_ctrl, &rwnx_hw->defrag_list, list) {
+-			list_del_init(&defrag_ctrl->list);
+-			if (timer_pending(&defrag_ctrl->defrag_timer))
++#ifdef CONFIG_SDIO_BT
++	aicwf_bt_platform_down();
++#endif
++#ifdef AICWF_SDIO_SUPPORT
++	aicwf_sdio_quiesce(rwnx_hw->sdiodev);
++#endif
++#ifdef CONFIG_FILTER_TCP_ACK
++	/* A TCP ACK held back is sent by a timer, through the interface. */
++	tcp_ack_deinit(rwnx_hw);
++#endif
++
++	do {
++		spin_lock_bh(&rwnx_hw->defrag_lock);
++		defrag_ctrl = list_first_entry_or_null(&rwnx_hw->defrag_list, struct defrag_ctrl_info, list);
++		empty = !defrag_ctrl;
+ #if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 15, 0)
+-				timer_delete_sync(&defrag_ctrl->defrag_timer);
++		if (defrag_ctrl && !timer_delete(&defrag_ctrl->defrag_timer))
+ #else
+-				del_timer_sync(&defrag_ctrl->defrag_timer);
++		if (defrag_ctrl && !del_timer(&defrag_ctrl->defrag_timer))
+ #endif
++			defrag_ctrl = NULL;	/* its timer is running and frees it */
++		if (defrag_ctrl)
++			list_del_init(&defrag_ctrl->list);
++		spin_unlock_bh(&rwnx_hw->defrag_lock);
++		if (defrag_ctrl) {
+ 			dev_kfree_skb(defrag_ctrl->skb);
+ 			kfree(defrag_ctrl);
++		} else if (!empty) {
++			msleep(1);
+ 		}
+-	}
+-	spin_unlock_bh(&rwnx_hw->defrag_lock);
++	} while (!empty);
+ #ifdef CONFIG_DEBUG_FS
+ 	rwnx_dbgfs_unregister(rwnx_hw);
+ #endif
+ 	rwnx_hw->fwlog_en = 0;
+ 
+-#ifdef CONFIG_SDIO_BT
+-	aicwf_bt_platform_down();
+-#endif
+-
+ 	flush_workqueue(rwnx_hw->apmStaloss_wq);
+ 	destroy_workqueue(rwnx_hw->apmStaloss_wq);
+ 
+@@ -6518,10 +6525,10 @@ void rwnx_cfg80211_deinit(struct rwnx_hw *rwnx_hw)
+ 	rwnx_radar_detection_deinit(&rwnx_hw->radar);
+ 	rwnx_platform_off(rwnx_hw, NULL);
+ 	kmem_cache_destroy(rwnx_hw->sw_txhdr_cache);
+-#ifdef CONFIG_FILTER_TCP_ACK
+-	tcp_ack_deinit(rwnx_hw);
+-#endif
+     aicwf_wakeup_lock_deinit(rwnx_hw);
++#ifdef AICWF_SDIO_SUPPORT
++	rwnx_hw->sdiodev->rwnx_hw = NULL;
++#endif
+ 	wiphy_free(rwnx_hw->wiphy);
+ }
+ 
+diff --git a/aic8800_fdrv/rwnx_msg_rx.c b/aic8800_fdrv/rwnx_msg_rx.c
+index 32b41dd..48205a7 100644
+--- a/aic8800_fdrv/rwnx_msg_rx.c
++++ b/aic8800_fdrv/rwnx_msg_rx.c
+@@ -1088,7 +1088,6 @@ static inline int rwnx_rx_sm_disconnect_ind(struct rwnx_hw *rwnx_hw,
+ 	struct rwnx_vif *rwnx_vif = rwnx_hw->vif_table[ind->vif_idx];
+ 	struct net_device *dev;
+ #ifdef AICWF_RX_REORDER
+-	struct reord_ctrl_info *reord_info, *tmp;
+ 	u8 *macaddr;
+ 	struct aicwf_rx_priv *rx_priv;
+ #endif
+@@ -1151,17 +1150,7 @@ static inline int rwnx_rx_sm_disconnect_ind(struct rwnx_hw *rwnx_hw,
+ 		printk("deinit:macaddr:%x,%x,%x,%x,%x,%x\r\n", macaddr[0], macaddr[1], macaddr[2], \
+ 							   macaddr[3], macaddr[4], macaddr[5]);
+ 
+-		//spin_lock_bh(&rx_priv->stas_reord_lock);
+-		list_for_each_entry_safe(reord_info, tmp, &rx_priv->stas_reord_list, list) {
+-			macaddr = (u8*)rwnx_vif->ndev->dev_addr;
+-			printk("reord_mac:%x,%x,%x,%x,%x,%x\r\n", reord_info->mac_addr[0], reord_info->mac_addr[1], reord_info->mac_addr[2], \
+-								   reord_info->mac_addr[3], reord_info->mac_addr[4], reord_info->mac_addr[5]);
+-			if (!memcmp(reord_info->mac_addr, macaddr, 6)) {
+-				reord_deinit_sta(rx_priv, reord_info);
+-				break;
+-			}
+-		}
+-		//spin_unlock_bh(&rx_priv->stas_reord_lock);
++		reord_free_sta(rx_priv, macaddr);
+ 	} else if ((rwnx_vif->wdev.iftype == NL80211_IFTYPE_AP) || (rwnx_vif->wdev.iftype == NL80211_IFTYPE_P2P_GO)) {
+ 		BUG();//should be not here: del_sta function
+ 	}
+diff --git a/aic8800_fdrv/rwnx_rx.c b/aic8800_fdrv/rwnx_rx.c
+index 0c01c2a..618a12d 100644
+--- a/aic8800_fdrv/rwnx_rx.c
++++ b/aic8800_fdrv/rwnx_rx.c
+@@ -1637,7 +1637,7 @@ static void reord_stop_timer(struct reord_ctrl *preorder_ctrl)
+ 	cancel_work_sync(&preorder_ctrl->reord_timer_work);
+ }
+ 
+-int reord_flush_tid(struct aicwf_rx_priv *rx_priv, struct sk_buff *skb, u8 tid)
++static int reord_flush_tid_locked(struct aicwf_rx_priv *rx_priv, struct sk_buff *skb, u8 tid)
+ {
+ 	struct reord_ctrl_info *reord_info;
+ 	struct reord_ctrl *preorder_ctrl;
+@@ -1958,7 +1958,7 @@ void reord_timeout_worker(struct work_struct *work)
+     return ;
+ }
+ 
+-int reord_process_unit(struct aicwf_rx_priv *rx_priv, struct sk_buff *skb, u16 seq_num, u8 tid, u8 forward, u8 is_amsdu)
++static int reord_process_unit_locked(struct aicwf_rx_priv *rx_priv, struct sk_buff *skb, u16 seq_num, u8 tid, u8 forward, u8 is_amsdu)
+ {
+ 	int ret = 0;
+ 	u8 *mac;
+@@ -1997,8 +1997,7 @@ int reord_process_unit(struct aicwf_rx_priv *rx_priv, struct sk_buff *skb, u16 s
+ 	else if ((rwnx_vif->wdev.iftype == NL80211_IFTYPE_AP) || (rwnx_vif->wdev.iftype == NL80211_IFTYPE_P2P_GO))
+ 		mac = eh->h_source;
+ 	else {
+-		dev_kfree_skb(skb);
+-		return -1;
++		goto fail;
+ 	}
+ 
+ 	spin_lock_bh(&rx_priv->stas_reord_lock);
+@@ -2013,8 +2012,7 @@ int reord_process_unit(struct aicwf_rx_priv *rx_priv, struct sk_buff *skb, u16 s
+ 		reord_info = reord_init_sta(rx_priv, mac);
+ 		if (!reord_info) {
+ 			spin_unlock_bh(&rx_priv->stas_reord_lock);
+-			dev_kfree_skb(skb);
+-			return -1;
++			goto fail;
+ 		}
+ 		list_add_tail(&reord_info->list, &rx_priv->stas_reord_list);
+ 		preorder_ctrl = &reord_info->preorder_ctrl[pframe->tid];
+@@ -2096,6 +2094,41 @@ fail:
+ 	return ret;
+ }
+ 
++int reord_process_unit(struct aicwf_rx_priv *rx_priv, struct sk_buff *skb, u16 seq_num, u8 tid, u8 forward, u8 is_amsdu)
++{
++	int ret;
++
++	mutex_lock(&rx_priv->stas_reord_free_lock);
++	ret = reord_process_unit_locked(rx_priv, skb, seq_num, tid, forward, is_amsdu);
++	mutex_unlock(&rx_priv->stas_reord_free_lock);
++	return ret;
++}
++
++int reord_flush_tid(struct aicwf_rx_priv *rx_priv, struct sk_buff *skb, u8 tid)
++{
++	int ret;
++
++	mutex_lock(&rx_priv->stas_reord_free_lock);
++	ret = reord_flush_tid_locked(rx_priv, skb, tid);
++	mutex_unlock(&rx_priv->stas_reord_free_lock);
++	return ret;
++}
++
++/* The station with this address left. */
++void reord_free_sta(struct aicwf_rx_priv *rx_priv, const u8 *mac_addr)
++{
++	struct reord_ctrl_info *reord_info, *tmp;
++
++	mutex_lock(&rx_priv->stas_reord_free_lock);
++	list_for_each_entry_safe(reord_info, tmp, &rx_priv->stas_reord_list, list) {
++		if (!memcmp(reord_info->mac_addr, mac_addr, ETH_ALEN)) {
++			reord_deinit_sta(rx_priv, reord_info);
++			break;
++		}
++	}
++	mutex_unlock(&rx_priv->stas_reord_free_lock);
++}
++
+ int reord_need_check(struct reord_ctrl *preorder_ctrl, u16 seq_num)
+ {
+ 	u8 wsize = preorder_ctrl->wsize_b;
+@@ -2727,14 +2760,14 @@ check_len_update:
+ 						spin_unlock_bh(&rwnx_hw->defrag_lock);
+ 						return 0;
+ 					} else {
+-						defrag_info = kzalloc(sizeof(struct defrag_ctrl_info), GFP_KERNEL);
++						defrag_info = kzalloc(sizeof(struct defrag_ctrl_info), GFP_ATOMIC);
+ 						if (defrag_info == NULL) {
+ 							printk("no defrag_ctrl_info\r\n");
+ 							dev_kfree_skb(skb);
+ 							spin_unlock_bh(&rwnx_hw->defrag_lock);
+ 							return 0;
+ 						}
+-						defrag_info->skb = __dev_alloc_skb(2000, GFP_KERNEL);
++						defrag_info->skb = __dev_alloc_skb(2000, GFP_ATOMIC);
+ 						if (defrag_info->skb == NULL) {
+ 							printk("no fragment skb\r\n");
+ 							dev_kfree_skb(skb);
+@@ -2826,14 +2859,16 @@ check_len_update:
+ 
+ 							skb_tmp = defrag_info->skb;
+ 							list_del_init(&defrag_info->list);
+-							if (timer_pending(&defrag_info->defrag_timer)) {
++							/* A timer already running waits for the lock and
++							 * then frees defrag_info. */
+ #if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 15, 0)
+-								timer_delete(&defrag_info->defrag_timer);
++							if (timer_delete(&defrag_info->defrag_timer))
+ #else
+-								del_timer(&defrag_info->defrag_timer);
++							if (del_timer(&defrag_info->defrag_timer))
+ #endif
+-							}
+-							kfree(defrag_info);
++								kfree(defrag_info);
++							else
++								defrag_info->skb = NULL;
+ 							spin_unlock_bh(&rwnx_hw->defrag_lock);
+ 
+ 							if (!rwnx_rx_data_skb(rwnx_hw, rwnx_vif, skb_tmp, hw_rxhdr))
+diff --git a/aic8800_fdrv/rwnx_rx.h b/aic8800_fdrv/rwnx_rx.h
+index eb8cfaf..a072fad 100644
+--- a/aic8800_fdrv/rwnx_rx.h
++++ b/aic8800_fdrv/rwnx_rx.h
+@@ -394,4 +394,6 @@ struct element {
+ #endif
+ #endif
+ 
++void reord_free_sta(struct aicwf_rx_priv *rx_priv, const u8 *mac_addr);
++
+ #endif /* _RWNX_RX_H_ */

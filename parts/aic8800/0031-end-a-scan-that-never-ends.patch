@@ -1,0 +1,407 @@
+Subject: [PATCH] aic8800: notice a firmware that stops during a scan
+
+The end of a scan comes from the firmware. When it stopped during one,
+cfg80211 refused every new scan, an interface without a network sent no command
+that could time out, and nothing noticed the failure: firmware_failed stayed N
+and Wi-Fi did not come back by itself.
+
+A scan still running after 15 s is now cancelled (1.5 s are normal on the
+NanoKVM Pro, 2.7 s with an access point). A dead firmware does not answer that,
+which marks it as failed. A live one ends the scan; if its report is lost, the
+scan ends as aborted. When the cancel cannot even be sent, the driver marks the
+firmware as failed itself, as nothing else would end the scan.
+
+Every way to stop a scan now goes through rwnx_scan_stop(). Stopping a P2P scan
+left the driver busy for all later scans when the firmware's report was lost.
+
+The scan can now be completed from two threads, so whoever completes it takes
+the request out first. Its interface is kept apart from it, because cfg80211
+frees the request as soon as it is completed.
+
+diff --git a/aic8800_fdrv/rwnx_cmds.c b/aic8800_fdrv/rwnx_cmds.c
+index 7a33402..ab3b18e 100644
+--- a/aic8800_fdrv/rwnx_cmds.c
++++ b/aic8800_fdrv/rwnx_cmds.c
+@@ -598,6 +598,18 @@ void rwnx_cmd_mgr_stop(struct rwnx_cmd_mgr *cmd_mgr)
+ 		flush_workqueue(cmd_mgr->cmd_wq);
+ }
+ 
++/* As after a command that stayed unanswered: only loading the driver again helps. */
++void rwnx_cmd_mgr_fail(struct rwnx_cmd_mgr *cmd_mgr)
++{
++	spin_lock_bh(&cmd_mgr->lock);
++	if (cmd_mgr->state == RWNX_CMD_MGR_STATE_INITED) {
++		cmd_mgr->state = RWNX_CMD_MGR_STATE_CRASHED;
++		cmd_drop_pending(cmd_mgr);
++	}
++	spin_unlock_bh(&cmd_mgr->lock);
++	aic8800_start_system_reset_flow(container_of(cmd_mgr, struct aic_sdio_dev, cmd_mgr));
++}
++
+ void rwnx_cmd_mgr_deinit(struct rwnx_cmd_mgr *cmd_mgr)
+ {
+ 	cmd_mgr->print(cmd_mgr);
+diff --git a/aic8800_fdrv/rwnx_cmds.h b/aic8800_fdrv/rwnx_cmds.h
+index 01888cb..b7bf481 100644
+--- a/aic8800_fdrv/rwnx_cmds.h
++++ b/aic8800_fdrv/rwnx_cmds.h
+@@ -119,6 +119,7 @@ struct rwnx_cmd_mgr {
+ 
+ void rwnx_cmd_mgr_init(struct rwnx_cmd_mgr *cmd_mgr);
+ void rwnx_cmd_mgr_stop(struct rwnx_cmd_mgr *cmd_mgr);
++void rwnx_cmd_mgr_fail(struct rwnx_cmd_mgr *cmd_mgr);
+ void rwnx_cmd_mgr_deinit(struct rwnx_cmd_mgr *cmd_mgr);
+ int cmd_mgr_queue_force_defer(struct rwnx_cmd_mgr *cmd_mgr, struct rwnx_cmd *cmd);
+ void aicwf_set_cmd_tx(void *dev, struct lmac_msg *msg, uint len);
+diff --git a/aic8800_fdrv/rwnx_defs.h b/aic8800_fdrv/rwnx_defs.h
+index fcc1d42..cc818d4 100644
+--- a/aic8800_fdrv/rwnx_defs.h
++++ b/aic8800_fdrv/rwnx_defs.h
+@@ -703,7 +703,14 @@ struct rwnx_hw {
+ 	struct aic_sta aic_table[NX_REMOTE_STA_MAX + NX_VIRT_DEV_MAX];
+ #endif
+ 	struct rwnx_survey_info survey[SCAN_CHANNEL_MAX];
+-	struct cfg80211_scan_request *scan_request;
++	struct cfg80211_scan_request *scan_request;	/* who completes it takes it out with xchg */
++	struct wireless_dev *scan_wdev;			/* of the latest scan */
++	struct timer_list scan_timer;
++	struct work_struct scan_work;
++	unsigned long scan_start;
++	unsigned int scan_nr;
++	bool scan_closed;
++	bool scan_end_owed;				/* by the firmware, for a scan that was stopped */
+ #ifdef CONFIG_SCHED_SCAN
+     struct cfg80211_sched_scan_request *sched_scan_req;
+ #endif
+diff --git a/aic8800_fdrv/rwnx_main.c b/aic8800_fdrv/rwnx_main.c
+index 677e6d4..acc80c0 100644
+--- a/aic8800_fdrv/rwnx_main.c
++++ b/aic8800_fdrv/rwnx_main.c
+@@ -1212,6 +1212,89 @@ static int rwnx_open(struct net_device *dev)
+ 	return error;
+ }
+ 
++extern uint8_t scanning;
++
++/* The receive thread may complete the scan, and cfg80211 free its request, at any time. */
++static bool rwnx_scan_is_on(struct rwnx_hw *rwnx_hw, struct wireless_dev *wdev)
++{
++	return READ_ONCE(rwnx_hw->scan_request) && READ_ONCE(rwnx_hw->scan_wdev) == wdev;
++}
++
++/*
++ * Ends the scan as aborted, unless the firmware's own end of it came first. The
++ * firmware also reports the end of a cancelled scan. scanning keeps a new scan out
++ * until then, but for a second at most: the report may be lost. If it still comes
++ * later, scan_end_owed keeps it from ending the next scan. A firmware that cannot
++ * even be asked counts as failed: nothing else would end its scan. May sleep.
++ */
++static int rwnx_scan_stop(struct rwnx_hw *rwnx_hw)
++{
++	struct cfg80211_scan_info info = { .aborted = true };
++	struct cfg80211_scan_request *request;
++	unsigned int nr = READ_ONCE(rwnx_hw->scan_nr);
++	int i, ret;
++
++	timer_delete(&rwnx_hw->scan_timer);
++	request = xchg(&rwnx_hw->scan_request, NULL);
++	ret = rwnx_send_scanu_cancel_req(rwnx_hw, NULL);
++	/* Not sent for want of memory or of room in the queue. */
++	for (i = 0; i < 5 && ret == -ENOMEM; i++) {
++		msleep(200);
++		ret = rwnx_send_scanu_cancel_req(rwnx_hw, NULL);
++	}
++	for (i = 0; i < 20 && !ret && READ_ONCE(scanning) && READ_ONCE(rwnx_hw->scan_nr) == nr; i++)
++		msleep(50);
++	if (READ_ONCE(scanning) && READ_ONCE(rwnx_hw->scan_nr) == nr) {
++		WRITE_ONCE(rwnx_hw->scan_end_owed, true);
++		scanning = 0;
++	}
++	if (request)
++		cfg80211_scan_done(request, &info);
++	if (ret == -ENOMEM)
++		rwnx_cmd_mgr_fail(rwnx_hw->cmd_mgr);
++	return ret;
++}
++
++/*
++ * A firmware that stops during a scan never ends it. cfg80211 then refuses every
++ * new scan, no command is sent any more, and nobody notices the failure. So a scan
++ * that takes far too long (1.5 s are normal, 2.7 s with an access point) is
++ * cancelled: a dead firmware does not answer that, which marks it as failed.
++ */
++#define RWNX_SCAN_LIMIT msecs_to_jiffies(15000)
++
++static void rwnx_scan_timeout(struct timer_list *t)
++{
++	struct rwnx_hw *rwnx_hw = container_of(t, struct rwnx_hw, scan_timer);
++
++	schedule_work(&rwnx_hw->scan_work);
++}
++
++static void rwnx_scan_work(struct work_struct *work)
++{
++	struct rwnx_hw *rwnx_hw = container_of(work, struct rwnx_hw, scan_work);
++
++	/* No scan starts meanwhile. */
++	wiphy_lock(rwnx_hw->wiphy);
++	if (!READ_ONCE(rwnx_hw->scan_request) || time_before(jiffies, rwnx_hw->scan_start + RWNX_SCAN_LIMIT))
++		goto out;
++	wiphy_err(rwnx_hw->wiphy, "a scan did not end, cancelling it\n");
++	/* A firmware that does not answer is marked as failed by the timeout. */
++	rwnx_scan_stop(rwnx_hw);
++out:
++	wiphy_unlock(rwnx_hw->wiphy);
++}
++
++/* Before the bus stops: no scan starts from here on, and its timer and work are done. */
++static void rwnx_scan_close(struct rwnx_hw *rwnx_hw)
++{
++	wiphy_lock(rwnx_hw->wiphy);
++	rwnx_hw->scan_closed = true;
++	wiphy_unlock(rwnx_hw->wiphy);
++	timer_delete_sync(&rwnx_hw->scan_timer);
++	cancel_work_sync(&rwnx_hw->scan_work);
++}
++
+ /**
+  * int (*ndo_stop)(struct net_device *dev);
+  *     This function is called when network device transistions to the down
+@@ -1255,31 +1338,13 @@ static int rwnx_close(struct net_device *dev)
+ 		}
+ 	}
+ 
+-#if defined(AICWF_USB_SUPPORT) || defined(AICWF_SDIO_SUPPORT)
+-	if (scanning) {
+-		scanning = false;
+-	}
+-#endif
+-
+ 	netdev_info(dev, "CLOSE");
+ 
+ 	rwnx_radar_cancel_cac(&rwnx_hw->radar);
+ 
+ 	/* Abort scan request on the vif */
+-	if (rwnx_hw->scan_request &&
+-		rwnx_hw->scan_request->wdev == &rwnx_vif->wdev) {
+-#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 8, 0)
+-		struct cfg80211_scan_info info = {
+-			.aborted = true,
+-		};
+-
+-		cfg80211_scan_done(rwnx_hw->scan_request, &info);
+-#else
+-		cfg80211_scan_done(rwnx_hw->scan_request, true);
+-#endif
+-		rwnx_hw->scan_request = NULL;
+-
+-		ret = rwnx_send_scanu_cancel_req(rwnx_hw, NULL);
++	if (rwnx_scan_is_on(rwnx_hw, &rwnx_vif->wdev)) {
++		ret = rwnx_scan_stop(rwnx_hw);
+ 		mdelay(35);//make sure firmware take affect
+ 		/* The interface still goes down. */
+ 		if (ret)
+@@ -2118,32 +2183,13 @@ static int rwnx_cfg80211_change_iface(struct wiphy *wiphy,
+ 		p2p = true;
+ 
+ 	if (vif->up) {
+-	/* Abort scan request on the vif */
+-	    if (vif->rwnx_hw->scan_request &&
+-		vif->rwnx_hw->scan_request->wdev == &vif->wdev) {
+-#if 0
+-#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 8, 0)
+-			struct cfg80211_scan_info info = {
+-				.aborted = true,
+-			};
+-
+-			cfg80211_scan_done(vif->rwnx_hw->scan_request, &info);
+-#else
+-			cfg80211_scan_done(vif->rwnx_hw->scan_request, true);
+-#endif
+-		ret = rwnx_send_scanu_cancel_req(vif->rwnx_hw, NULL);
+-		if (ret) {
+-			printk("scanu_cancel fail\n");
+-			return ret;
++		if (rwnx_scan_is_on(vif->rwnx_hw, &vif->wdev)) {
++			ret = rwnx_scan_stop(vif->rwnx_hw);
++			if (ret) {
++				AICWFDBG(LOGERROR, "scanu_cancel fail\n");
++				return ret;
++			}
+ 		}
+-		vif->rwnx_hw->scan_request = NULL;
+-#else
+-        if ((ret = rwnx_send_scanu_cancel_req(vif->rwnx_hw, NULL))) {
+-            AICWFDBG(LOGERROR, "scanu_cancel fail\n");
+-            return ret;
+-        }
+-#endif
+-	    }
+ 	    ret = rwnx_send_remove_if(vif->rwnx_hw, vif->vif_index, false);
+ 	    if (ret) {
+ 		printk("remove_if fail\n");
+@@ -2200,19 +2246,8 @@ static void rwnx_cfgp2p_stop_p2p_device(struct wiphy *wiphy, struct wireless_dev
+ 	struct rwnx_hw *rwnx_hw = wiphy_priv(wiphy);
+ 	struct rwnx_vif *rwnx_vif = container_of(wdev, struct rwnx_vif, wdev);
+ 	/* Abort scan request on the vif */
+-	if (rwnx_hw->scan_request &&
+-		rwnx_hw->scan_request->wdev == &rwnx_vif->wdev) {
+-#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 8, 0)
+-		struct cfg80211_scan_info info = {
+-						.aborted = true,
+-				};
+-
+-		cfg80211_scan_done(rwnx_hw->scan_request, &info);
+-#else
+-		cfg80211_scan_done(rwnx_hw->scan_request, true);
+-#endif
+-		rwnx_hw->scan_request = NULL;
+-		ret = rwnx_send_scanu_cancel_req(rwnx_hw, NULL);
++	if (rwnx_scan_is_on(rwnx_hw, &rwnx_vif->wdev)) {
++		ret = rwnx_scan_stop(rwnx_hw);
+ 		if (ret)
+ 			printk("scanu_cancel fail\n");
+ 	}
+@@ -2261,7 +2296,7 @@ static int rwnx_cfg80211_scan(struct wiphy *wiphy,
+ 
+ 	RWNX_DBG(RWNX_FN_ENTRY_STR);
+ 
+-	if(testmode){
++	if(testmode || rwnx_hw->scan_closed){
+ 		return -EBUSY;
+ 	}
+ 
+@@ -2288,13 +2323,16 @@ static int rwnx_cfg80211_scan(struct wiphy *wiphy,
+ 		return -EBUSY;
+ 	}
+ 
++	rwnx_hw->scan_start = jiffies;
++	rwnx_hw->scan_nr++;
++	rwnx_hw->scan_wdev = request->wdev;
+ 	rwnx_hw->scan_request = request;
+ 	error = rwnx_send_scanu_req(rwnx_hw, rwnx_vif, request);
+-	if (error) {
+-		/* cfg80211 frees the request of a scan that did not start. */
+-		rwnx_hw->scan_request = NULL;
+-		return error;
+-	}
++	if (error)
++		/* cfg80211 frees the request of a scan that did not start, unless it was completed. */
++		return xchg(&rwnx_hw->scan_request, NULL) ? error : 0;
++	if (READ_ONCE(rwnx_hw->scan_request))
++		mod_timer(&rwnx_hw->scan_timer, rwnx_hw->scan_start + RWNX_SCAN_LIMIT);
+ 
+ 	return 0;
+ }
+@@ -6093,6 +6131,8 @@ int rwnx_cfg80211_init(struct rwnx_plat *rwnx_plat, void **platform_data)
+ 	spin_lock_init(&rwnx_hw->tx_lock);
+ 	spin_lock_init(&rwnx_hw->cb_lock);
+ 
++	INIT_WORK(&rwnx_hw->scan_work, rwnx_scan_work);
++	timer_setup(&rwnx_hw->scan_timer, rwnx_scan_timeout, 0);
+ 	INIT_WORK(&rwnx_hw->apmStalossWork, apm_staloss_work_process);
+ 	rwnx_hw->apmStaloss_wq = create_singlethread_workqueue("apmStaloss_wq");
+ 	if (!rwnx_hw->apmStaloss_wq) {
+@@ -6425,6 +6465,7 @@ int rwnx_cfg80211_init(struct rwnx_plat *rwnx_plat, void **platform_data)
+ 	return 0;
+ 
+ err_add_interface:
++	rwnx_scan_close(rwnx_hw);
+ #ifdef CONFIG_DEBUG_FS
+ 	rwnx_dbgfs_unregister(rwnx_hw);
+ err_debugfs:
+@@ -6464,6 +6505,8 @@ void rwnx_cfg80211_deinit(struct rwnx_hw *rwnx_hw)
+ 
+ 	RWNX_DBG(RWNX_FN_ENTRY_STR);
+ 
++	rwnx_scan_close(rwnx_hw);
++
+ #ifdef AICWF_USB_SUPPORT
+ 	if (rwnx_hw->usbdev->bus_if->state != BUS_DOWN_ST)
+ #else
+diff --git a/aic8800_fdrv/rwnx_msg_rx.c b/aic8800_fdrv/rwnx_msg_rx.c
+index 48205a7..f18687d 100644
+--- a/aic8800_fdrv/rwnx_msg_rx.c
++++ b/aic8800_fdrv/rwnx_msg_rx.c
+@@ -684,45 +684,46 @@ static inline int rwnx_rx_scanu_start_cfm(struct rwnx_hw *rwnx_hw,
+ 										  struct rwnx_cmd *cmd,
+ 										  struct ipc_e2a_msg *msg)
+ {
+-	RWNX_DBG(RWNX_FN_ENTRY_STR);
++	struct cfg80211_scan_info info = { .aborted = false };
++	struct cfg80211_scan_request *request;
+ 
+-	if (rwnx_hw->scan_request
+-#ifdef CONFIG_SCHED_SCAN
+-        && !rwnx_hw->is_sched_scan
+-#endif//CONFIG_SCHED_SCAN
+-        ) {
+-#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 8, 0)
+-		struct cfg80211_scan_info info = {
+-			.aborted = false,
+-		};
++	RWNX_DBG(RWNX_FN_ENTRY_STR);
+ 
+-		cfg80211_scan_done(rwnx_hw->scan_request, &info);
+-#else
+-		cfg80211_scan_done(rwnx_hw->scan_request, false);
+-#endif
+-	}
++	if (xchg(&rwnx_hw->scan_end_owed, false))
++		return 0;
++	timer_delete(&rwnx_hw->scan_timer);
++	scanning = 0;
++	request = xchg(&rwnx_hw->scan_request, NULL);
+ 
+ #ifdef CONFIG_SCHED_SCAN
+-    if(rwnx_hw->is_sched_scan){
+-
++	if (rwnx_hw->is_sched_scan) {
++		AICWFDBG(LOGINFO, "%s cfg80211_sched_scan_results \r\n", __func__);
+ #if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 12, 0)
+-        AICWFDBG(LOGINFO, "%s cfg80211_sched_scan_results \r\n", __func__);
+-        cfg80211_sched_scan_results(rwnx_hw->scan_request->wiphy, 
+-                rwnx_hw->sched_scan_req->reqid);
++		if (request)
++			cfg80211_sched_scan_results(request->wiphy, rwnx_hw->sched_scan_req->reqid);
+ #else
+-        cfg80211_sched_scan_results(rwnx_hw->sched_scan_req->wiphy);
+-#endif  
+-        kfree(rwnx_hw->scan_request);
+-        rwnx_hw->is_sched_scan = false;
+-    }
++		cfg80211_sched_scan_results(rwnx_hw->sched_scan_req->wiphy);
++#endif
++		kfree(request);
++		request = NULL;
++		rwnx_hw->is_sched_scan = false;
++	}
+ #endif//CONFIG_SCHED_SCAN
+ 
+-	rwnx_hw->scan_request = NULL;
+-	scanning = 0;
++	if (request)
++		cfg80211_scan_done(request, &info);
+ 
+ 	return 0;
+ }
+ 
++/* The firmware took a scan: the ends reported from here on are not of an earlier one. */
++static int rwnx_rx_scanu_started(struct rwnx_hw *rwnx_hw, struct rwnx_cmd *cmd,
++				 struct ipc_e2a_msg *msg)
++{
++	WRITE_ONCE(rwnx_hw->scan_end_owed, false);
++	return 0;
++}
++
+ static inline int rwnx_rx_scanu_result_ind(struct rwnx_hw *rwnx_hw,
+ 										   struct rwnx_cmd *cmd,
+ 										   struct ipc_e2a_msg *msg)
+@@ -1540,6 +1541,7 @@ static msg_cb_fct mm_hdlrs[MSG_I(MM_MAX)] = {
+ static msg_cb_fct scan_hdlrs[MSG_I(SCANU_MAX)] = {
+ 	[MSG_I(SCANU_START_CFM)]           = rwnx_rx_scanu_start_cfm,
+ 	[MSG_I(SCANU_RESULT_IND)]          = rwnx_rx_scanu_result_ind,
++	[MSG_I(SCANU_START_CFM_ADDTIONAL)] = rwnx_rx_scanu_started,
+ };
+ 
+ static msg_cb_fct me_hdlrs[MSG_I(ME_MAX)] = {

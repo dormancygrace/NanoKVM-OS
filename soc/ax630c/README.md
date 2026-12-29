@@ -192,11 +192,14 @@ On top of them:
   it and compares it afterwards. The touch driver binds only where the
   controller answers. The server names the model by the label, and without
   one by the touch controller.
-
-I saw no RTC counter progress in three 1.5-second samples with both
-clock gates open. The second register range overlaps the common clock
-controller. Check the 32 kHz source and backup supply before enabling
-the RTC. The system continues to use `swclock` and network time.
+- `0066` adds the RTC. Its registers read as zero until a password is
+  written, so the counter seems to stand still. The driver selects the RTC's
+  internal clock when the time is first set: the board seems to have no
+  32 kHz crystal, and with that input the counter runs 2.6 times too fast. On
+  a Desk-B the internal clock was within 3 ppm, and the time survived a
+  restart and a watchdog reset. A power cut is not tested. The kernel sets
+  the clock from the RTC at boot and writes it back every 11 minutes while
+  the clock is synchronised, `nanokvm-clock` at shutdown.
 
 I could read the root CoreSight ROM table. Reading the child component
 ID was followed by a board reset. I have no verified trace source,
@@ -463,9 +466,9 @@ the board restarts into slot A. An installation on the whole eMMC (`/nkos/carrie
 other system to return to and is confirmed at once.
 An explicit SSH disable also survives a reboot and counts as a successful
 policy decision. A boot that does not reach `nkos-boot-ok` ends in a watchdog reset to A after
-60 seconds. Confirmation does not require a DHCP lease. Without an RTC, `swclock` starts the clock at the
-last shutdown time, and `nanokvm-clock` not before the installed release,
-until chrony sets it.
+60 seconds. Confirmation does not require a DHCP lease. The kernel starts the clock at the time of the RTC.
+After a power loss `nanokvm-clock` starts it at the last shutdown with a synchronised clock, and
+not before the installed release, until chrony sets it.
 
 To install it from the stock system, after writing slot B as above:
 

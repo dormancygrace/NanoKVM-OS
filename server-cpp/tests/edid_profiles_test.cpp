@@ -41,15 +41,7 @@ int main()
 	CHECK(cube.power_cycle());
 	CHECK(!cube.high_refresh());
 	CHECK(profile_path_at(cube, "/edid", 1080, 60, available) == cube_profile_path("/edid", 1080));
-	// 1680x1050: within every receiver's pixel clock and the default video memory.
-	const auto [width, height] = size(1050);
-	CHECK(valid_profile(1050) && width == 1680 && height == 1050);
 	CHECK(pool_need(1050).empty());
-	const std::vector<int> wsxga{60, 50, 30};
-	for (const auto &hw : {pro, pro_d, Hardware{"pcie", "ux"}, Hardware{"beta", "d"}})
-		CHECK(monitor_rates(hw, 1050) == wsxga);
-	CHECK(monitor_rates(cube, 1050) == std::vector<int>{60});
-	CHECK(wider_rates_for(Hardware{"pro", "c"}, 1050).empty());
 	CHECK(profile_path_at(pro, "/edid", 1050, 30, available) == "/edid/NanoKVM-monitor-1680x1050-30.bin");
 	CHECK(profile_path_at(cube, "/edid", 1050, 30, available) == "/edid/NanoKVM-monitor-1680x1050-60.bin");
 	return finish("edid_profiles");

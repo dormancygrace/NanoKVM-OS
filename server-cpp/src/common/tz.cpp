@@ -1,7 +1,10 @@
 #include "common/tz.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <cctype>
+#include <cstdlib>
+#include <ctime>
 #include <fstream>
 #include <iterator>
 
@@ -229,6 +232,15 @@ Zone Zone::device()
 	if (!f) return utc();
 	std::string data((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
 	return parse(data);
+}
+
+void reload()
+{
+	// Two names of the same file.
+	static char names[2][20] = {"TZ=/etc/localtime", "TZ=:/etc/localtime"};
+	static std::atomic<unsigned> turn{0};
+	::putenv(names[turn++ & 1]);
+	::tzset();
 }
 
 Zone::Type Zone::rule_type(std::int64_t t) const

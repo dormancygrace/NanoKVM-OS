@@ -16,6 +16,26 @@
     "title": "Login from a new address",
     "body": "{user} logged in from {address}, an address not seen before."
   },
+  "security.sign-in-no-groups": {
+    "title": "Sign-in refused: no groups",
+    "body": "{via} sent no groups for {user} (from {address}), so no role could be given. Many providers send groups only when the scope for them is asked for, or under another name. Scopes: {scopes}. Claim: {claim}."
+  },
+  "security.sign-in-no-role": {
+    "title": "Sign-in refused: no role",
+    "body": "{user} (from {address}) proved who they are through {via}, but none of their groups gives a role here. Groups: {groups}."
+  },
+  "security.sign-in-name-taken": {
+    "title": "Sign-in refused: name taken",
+    "body": "{user} (from {address}) proved who they are through {via}, but another account on this device has that name."
+  },
+  "security.sign-in-account-disabled": {
+    "title": "Sign-in refused: account disabled",
+    "body": "{user} (from {address}) proved who they are through {via}, but their account on this device is disabled."
+  },
+  "security.sign-in-failed": {
+    "title": "Sign-in failed",
+    "body": "A sign-in through {via} from {address} could not be checked: {error}."
+  },
   "screen.bsod": { "title": "Blue screen on the host", "body": "Windows stopped with an error." },
   "screen.panic": { "title": "Kernel panic on the host", "body": "The host's console shows a crash." },
   "agent.message": { "title": "AI assistant: {subject}", "body": "A message from the AI assistant working through this NanoKVM." },

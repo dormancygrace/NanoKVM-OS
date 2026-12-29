@@ -4,6 +4,7 @@
 // lockout after security.loginMaxFailures failures within security.loginLockoutDuration, one login at a time per
 // client (a second one waits up to 10 s), at most 3000 records. Loop thread only.
 
+#include <chrono>
 #include <functional>
 #include <optional>
 #include <string>
@@ -13,6 +14,8 @@ namespace nkos::auth {
 struct Refusal {
 	int code;
 	std::string message;
+	// When a locked client may try again; nullopt for the other refusals.
+	std::optional<std::chrono::steady_clock::time_point> until = std::nullopt;
 };
 
 // The client's key: its address, or the /64 prefix of an IPv6 address.

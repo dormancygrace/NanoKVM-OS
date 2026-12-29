@@ -18,7 +18,8 @@ namespace nkos::auth {
 
 namespace {
 
-using Clock = std::chrono::system_clock;
+// Not the time of day: the clock is set by hand or by NTP, and a lockout must not end or stretch with it.
+using Clock = std::chrono::steady_clock;
 using TimePoint = Clock::time_point;
 
 struct Attempt {
@@ -127,7 +128,7 @@ std::optional<Refusal> check_login_attempt(const std::string &key)
 		Attempt &a = it->second;
 		if (now < a.lockout_end) {
 			log::debug("login blocked for IP {}: too many failed attempts", key);
-			return Refusal{-5, locked_message};
+			return Refusal{-5, locked_message, a.lockout_end};
 		}
 		if (a.lockout_end != TimePoint{}) {
 			a.failures = 0;

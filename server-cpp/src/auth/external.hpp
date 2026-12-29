@@ -11,6 +11,7 @@
 #include "auth/store.hpp"
 
 #include <functional>
+#include <map>
 #include <optional>
 #include <string>
 #include <vector>
@@ -53,6 +54,20 @@ std::optional<std::string> problem(const OidcSettings &settings);
 // The role of a person in groups; empty: none.
 std::string role_of(const Roles &roles, const std::vector<std::string> &groups);
 
+// A sign-in that was turned away, for the event log: a message of it with its values (empty: not for the log).
+struct Denial {
+	std::string message;
+	std::map<std::string, std::string> vars;
+};
+// Of username, who proved who they are and may not come in: "no-role" with the groups they are in, "name-taken",
+// "account-disabled".
+Denial denied(const std::string &what, const std::string &username, const std::vector<std::string> &groups = {});
+// Of nobody in particular: the directory or the provider could not be asked.
+Denial sign_in_failed(const std::string &why);
+// Records a denial of a sign-in through via ("LDAP", "OpenID Connect") from address. The same one is held back for ten
+// minutes, one that takes no account to cause for an hour. Loop thread. (external_routes.cpp)
+void record(Denial denial, const std::string &via, const std::string &address);
+
 struct Check {
 	enum class Refusal {
 		none,
@@ -62,6 +77,7 @@ struct Check {
 	std::optional<User> user;
 	Refusal refusal = Refusal::none;
 	std::string error;  // the account file cannot be used
+	Denial denial;
 };
 
 // Checks a password where the account is kept: the device's own accounts here, everyone else in the directory when

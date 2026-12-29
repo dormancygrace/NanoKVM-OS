@@ -90,7 +90,7 @@ Every profile identifies the monitor as NanoKVM's: manufacturer ID `SPD`, produc
 
 Without a fixed serial number each profile keeps its own, and the serial text becomes that number in decimal: Windows remembers the display mode per monitor identity, so distinct serials keep a mode chosen under one rate profile from returning after a switch to another. A fixed serial number lets a headless workstation see its usual monitor, at the cost of that behaviour.
 
-The server writes the identity into the base block of the profile it programs (through `/run/nanokvm-monitor-edid.bin`) and records the hash of what it wrote (`server-cpp/src/video/monitor.cpp`). The identity is saved in `/etc/nkos/monitor_identity` only after a successful write and applies to every later profile change. Restoring NanoKVM's identity deletes the file and writes the profile as shipped. Like any EDID write, it briefly reconnects HDMI, and a Cube or Lite with an LT6911C or LT6911UXC needs a power cycle afterwards.
+The server writes the identity into the base block of the profile it programs (through `/run/nanokvm-monitor-edid.bin`) and records the hash of what it wrote (`server-cpp/src/video/monitor.cpp`). The identity is saved in `/etc/nkos/monitor_identity` only after a successful write and applies to every later profile change. Restoring NanoKVM's identity deletes the file and writes the profile as shipped. Like any EDID write, it briefly reconnects HDMI, and a Cube or Lite with an LT6911C needs a power cycle afterwards.
 
 ### Refresh follows the frame rate
 

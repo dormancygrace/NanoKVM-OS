@@ -96,6 +96,9 @@ void confirm_password(const std::string &username, const std::string &client, co
 // Ends the sessions of username, whom the directory or the provider no longer lets in, if that is where the account is
 // from (mark as in the store). Off the event loop or on it.
 void lost_access(const std::string &username, const std::string &mark);
+// The same for an account of the device that is linked to the person of mark. Its API tokens stay: the account still has
+// its password.
+void link_lost_access(const std::string &username, const std::string &mark);
 void end_sessions(const std::string &username);
 
 } // namespace nkos::auth::external

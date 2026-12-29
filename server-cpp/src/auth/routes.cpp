@@ -668,6 +668,7 @@ struct UserInfo {
 	std::optional<bool> systemAccount;
 	std::optional<bool> totpEnabled;
 	std::optional<std::string> origin;
+	std::optional<std::string> oidcLink;  // the name of the person at the provider the account is linked to
 };
 struct ListUsersRsp {
 	std::vector<UserInfo> users;
@@ -680,10 +681,11 @@ void list_users(Request &, Response &res)
 	if (!users) return api::err(res, -1, "failed to load users");
 	ListUsersRsp data;
 	for (const auto &u : *users) {
-		UserInfo info{u.username, u.role, u.enabled, std::nullopt, std::nullopt, std::nullopt};
+		UserInfo info{u.username, u.role, u.enabled, std::nullopt, std::nullopt, std::nullopt, std::nullopt};
 		if (u.system_account) info.systemAccount = true;
 		if (u.totp) info.totpEnabled = true;
 		if (!u.origin().empty()) info.origin = u.origin();
+		if (u.oidc_link) info.oidcLink = u.oidc_link->name;
 		data.users.push_back(info);
 	}
 	api::ok(res, data);
@@ -921,13 +923,24 @@ void reset_user_totp(Request &req, Response &res)
 
 } // namespace
 
-std::function<bool(http::Response &, const User &)> session_opener(const http::Request &req)
+void forget_challenges(const std::string &username)
 {
-	return [call = keep(req)](http::Response &response, const User &user) {
+	std::erase_if(challenges, [&](const auto &c) { return c.second.username == username; });
+}
+
+std::function<std::optional<std::string>(http::Response &, const User &)> session_opener(const http::Request &req)
+{
+	return [call = keep(req)](http::Response &response, const User &user) -> std::optional<std::string> {
+		if (user.totp) {
+			auto id = new_challenge(user, call->client);
+			if (!id) return std::nullopt;
+			return "/auth/login?challenge=" + *id;
+		}
 		call->response = std::move(response);
 		bool opened = open_session(*call, user).has_value();
 		response = std::move(call->response);
-		return opened;
+		if (!opened) return std::nullopt;
+		return "/";
 	};
 }
 

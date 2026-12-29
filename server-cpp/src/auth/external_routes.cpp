@@ -8,6 +8,7 @@
 #include "common/json_read.hpp"
 #include "common/log.hpp"
 #include "common/loop.hpp"
+#include "common/text.hpp"
 #include "config/config.hpp"
 #include "system/journal.hpp"
 
@@ -41,6 +42,8 @@ constexpr auto provider_lifetime = 10min;
 constexpr auto request_timeout = 10s;
 // A confirmation is a sign-in at the provider this short before its token.
 constexpr std::int64_t confirm_window = 300;
+constexpr auto candidate_lifetime = 5min;
+constexpr const char *link_state = "link.";  // begins the state of an attempt to link
 
 // --- the provider's documents --------------------------------------------------------------------------------------
 
@@ -112,16 +115,30 @@ std::optional<Documents> provider_documents(const oidc::Settings &s, bool fresh,
 
 // --- the browser's way ---------------------------------------------------------------------------------------------
 
+// What the person goes to the provider for: a new session, a confirmation in the one they have, or to link their account
+// of the device to the one there.
+enum class Purpose { sign_in, confirm, link };
+
 struct Attempt {
 	oidc::Attempt oidc;
+	Purpose purpose = Purpose::sign_in;
 	std::string browser;  // the cookie that ties the answer to the browser that asked
 	Clock::time_point expires;
-	// Of a confirmation: whose, and in which session.
+	// Of a confirmation and a link: whose, and in which session.
 	std::string username, session_key;
 };
 // Loop thread.
 std::map<std::string, Attempt> attempts;  // by state
 int running = 0;
+
+// Who signed in at the provider for a link. The browser may have been signed in there as somebody else, so the link is
+// made only when the person has seen the name and says yes, in the session that asked.
+struct Candidate {
+	std::string id, username;
+	OidcLink link;
+	Clock::time_point expires;
+};
+std::map<std::string, Candidate> candidates;  // by session key; loop thread
 
 std::string random_text()
 {
@@ -141,9 +158,9 @@ void lead_to(Response &res, const std::string &place)
 }
 
 // reason: a key of the sign-in page's texts (auth.external.*).
-void turned_away(Response &res, bool confirm, const std::string &reason)
+void turned_away(Response &res, Purpose purpose, const std::string &reason)
 {
-	lead_to(res, confirm ? "/auth/confirmed?sso=" + reason : "/auth/login?sso=" + reason);
+	lead_to(res, (purpose == Purpose::confirm ? "/auth/confirmed?sso=" : purpose == Purpose::link ? "/auth/linked?sso=" : "/auth/login?sso=") + reason);
 }
 
 std::string attempt_cookie_line(const std::string &value, int max_age, bool secure)
@@ -158,41 +175,35 @@ std::string redirect_uri(const Request &req)
 	return scheme + "://" + host + oidc_path + "/callback";
 }
 
-void oidc_start(Request &req, Response &res)
+// Google refuses prompt=login and has nothing in its place.
+bool asks_to_sign_in(const external::OidcSettings &conf) { return !conf.provider.issuer.starts_with("https://accounts.google.com"); }
+
+// Begins an attempt; its purpose, person and session are set. go gets the address of the provider, or an empty one and the
+// reason why not (as in turned_away), with the response that the request then gets.
+void begin(Request &req, Response &res, const external::OidcSettings &conf, Attempt attempt,
+           std::function<void(Response &, const std::string &url, const std::string &reason)> go)
 {
-	const bool confirm = req.query_value("confirm") == "1";
-	const auto conf = external::settings().oidc;
-	if (!conf.enabled || config::get().authentication == "disable") return turned_away(res, confirm, "off");
-	Attempt attempt;
-	attempt.oidc = {random_text(), random_text(), random_text(), redirect_uri(req), confirm};
+	const bool secure = external_address(req).second == "https";
+	auto &o = attempt.oidc;
+	// Of an attempt that is over, the state still says which page the browser came from.
+	o.state = random_text(), o.nonce = random_text(), o.verifier = random_text(), o.redirect_uri = redirect_uri(req);
 	attempt.browser = random_text();
-	if (attempt.oidc.state.empty() || attempt.oidc.nonce.empty() || attempt.oidc.verifier.empty() || attempt.browser.empty())
-		return turned_away(res, confirm, "failed");
-	if (confirm) {
-		bool over = false;
-		std::string error;
-		auto user = authenticate(req, over) ? store().get(req.auth->username, error) : std::nullopt;
-		if (!user || user->origin() != "oidc" || !req.auth->has_token) return turned_away(res, confirm, "failed");
-		// Google refuses prompt=login and has nothing in its place.
-		if (conf.provider.issuer.starts_with("https://accounts.google.com")) return turned_away(res, confirm, "again");
-		attempt.username = user->username;
-		attempt.session_key = req.auth->session_key;
-	}
-	if (running >= max_running) return turned_away(res, confirm, "busy");
+	if (o.state.empty() || o.nonce.empty() || o.verifier.empty() || attempt.browser.empty()) return go(res, "", "failed");
+	if (attempt.purpose == Purpose::link) o.state = link_state + o.state;
+	if (running >= max_running) return go(res, "", "busy");
 	running++;
 	res.pending = true;
-	const bool secure = external_address(req).second == "https";
-	loop::blocking([id = req.id, headers = res.headers, conf, attempt = std::move(attempt), confirm, secure, address = client_address(req)]() mutable {
+	loop::blocking([id = req.id, headers = res.headers, conf, attempt = std::move(attempt), secure, go = std::move(go), address = client_address(req)]() mutable {
 		std::string error;
 		auto known = provider_documents(conf.provider, false, error);
-		loop::post([id, headers, conf, attempt = std::move(attempt), confirm, secure, address, known, error]() mutable {
+		loop::post([id, headers, conf, attempt = std::move(attempt), secure, go, address, known, error]() mutable {
 			running--;
 			Response out;
 			out.headers = headers;
 			if (!known) {
 				log::error("OpenID Connect sign-in: {}", error);
-				if (!confirm) external::record(external::sign_in_failed(error), openid_connect, address);
-				turned_away(out, confirm, "provider");
+				if (attempt.purpose != Purpose::confirm) external::record(external::sign_in_failed(error), openid_connect, address);
+				go(out, "", "provider");
 				return http::complete(id, std::move(out));
 			}
 			auto now = Clock::now();
@@ -206,15 +217,40 @@ void oidc_start(Request &req, Response &res)
 			attempt.expires = now + attempt_lifetime;
 			out.add_header("Set-Cookie", attempt_cookie_line(attempt.browser, static_cast<int>(std::chrono::seconds(attempt_lifetime).count()), secure));
 			out.set_header("Cache-Control", "no-store");
-			out.redirect(302, oidc::authorize_url(known->provider, conf.provider, attempt.oidc));
+			go(out, oidc::authorize_url(known->provider, conf.provider, attempt.oidc), "");
 			attempts[attempt.oidc.state] = std::move(attempt);
 			http::complete(id, std::move(out));
 		});
 	});
 }
 
+void oidc_start(Request &req, Response &res)
+{
+	Attempt attempt;
+	if (req.query_value("confirm") == "1") attempt.purpose = Purpose::confirm;
+	const Purpose purpose = attempt.purpose;
+	const auto conf = external::settings().oidc;
+	if (!conf.enabled || config::get().authentication == "disable") return turned_away(res, purpose, "off");
+	if (purpose == Purpose::confirm) {
+		bool over = false;
+		std::string error;
+		auto user = authenticate(req, over) ? store().get(req.auth->username, error) : std::nullopt;
+		// An account of the device confirms with its password, also when it is linked to a person at the provider.
+		if (!user || user->origin() != "oidc" || !req.auth->has_token) return turned_away(res, purpose, "failed");
+		if (!asks_to_sign_in(conf)) return turned_away(res, purpose, "again");
+		attempt.oidc.ask = oidc::Attempt::Ask::sign_in;
+		attempt.username = user->username;
+		attempt.session_key = req.auth->session_key;
+	}
+	begin(req, res, conf, std::move(attempt), [purpose](Response &out, const std::string &url, const std::string &reason) {
+		if (url.empty()) turned_away(out, purpose, reason);
+		else out.redirect(302, url);
+	});
+}
+
 struct Outcome {
 	std::optional<User> user;
+	std::optional<OidcLink> link;  // of an attempt to link: who it was, and no user
 	bool role_changed = false;
 	std::string reason;  // why not, as in turned_away
 	external::Denial denial;
@@ -279,7 +315,7 @@ Outcome redeem(const external::OidcSettings &conf, const Attempt &attempt, const
 	if (!claims) return failed(problem == oidc::TokenProblem::clock ? "clock" : "provider", error);
 	const std::string subject = oidc::claim(*claims, "sub").front(), mark = identity_mark(known->provider.issuer, subject);
 
-	if (attempt.oidc.confirm) {
+	if (attempt.purpose == Purpose::confirm) {
 		auto user = store().get(attempt.username, error);
 		if (!user || !user->enabled || user->password_hash != mark) return failed("person", "another person confirmed for " + attempt.username);
 		// A provider that took notice of max_age says when the sign-in was (OpenID Connect Core, 3.1.2.1). Without that
@@ -290,7 +326,7 @@ Outcome redeem(const external::OidcSettings &conf, const Attempt &attempt, const
 		return out;
 	}
 
-	auto names = oidc::claim(*claims, s.usernameClaim), groups = oidc::claim(*claims, s.groupsClaim);
+	std::vector<std::string> names = oidc::claim(*claims, s.usernameClaim), groups = oidc::claim(*claims, s.groupsClaim);
 	// What the ID token leaves out may be in the user information.
 	if ((names.empty() || groups.empty()) && !known->provider.userinfo.empty() && tokens.access_token) {
 		http_client::Request question;
@@ -310,39 +346,62 @@ Outcome redeem(const external::OidcSettings &conf, const Attempt &attempt, const
 			log::warn("OpenID Connect user information: {}", info_error);
 		}
 	}
-	auto username = names.empty() ? std::nullopt : oidc::account_name(names.front());
-	if (!username) return failed("name", "no account name in the claim " + s.usernameClaim);
+	auto no_role = [&](const std::string &who) {
+		auto denial = external::denied(groups.empty() ? "no-groups" : "no-role", who, groups);
+		if (groups.empty()) denial.vars.insert({{"claim", s.groupsClaim}, {"scopes", s.scopes}});
+		return denial;
+	};
 	std::string role = external::role_of(conf.roles, groups);
+	if (attempt.purpose == Purpose::link) {
+		// Nothing changes here, neither the account nor one that this person has already.
+		std::string name = names.empty() ? subject : names.front();
+		if (name.empty()) name = subject;
+		if (!text::valid_utf8(name) || name.size() > 200) name = text::quote(name.substr(0, 60));
+		if (role.empty()) {
+			out.denial = no_role(name);
+			return failed("role", "none of the " + std::to_string(groups.size()) + " groups of " + name + " gives a role");
+		}
+		out.link = OidcLink{mark, name};
+		return out;
+	}
+	// Who has an account already, or is linked to one, needs no name.
+	const auto named = names.empty() ? std::nullopt : oidc::account_name(names.front());
+	const std::string username = named.value_or("");
 	if (role.empty()) {
 		// Their account may have an older name than the provider gives now.
 		if (auto users = store().list(error))
-			for (const auto &u : *users)
+			for (const auto &u : *users) {
 				if (u.password_hash == mark) external::lost_access(u.username, mark);
-		out.denial = external::denied(groups.empty() ? "no-groups" : "no-role", *username, groups);
-		if (groups.empty()) out.denial.vars.insert({{"claim", s.groupsClaim}, {"scopes", s.scopes}});
-		return failed("role", "none of the " + std::to_string(groups.size()) + " groups of " + *username + " gives a role");
+				else if (u.oidc_link && u.oidc_link->mark == mark) external::link_lost_access(u.username, mark);
+			}
+		const std::string who = named.value_or(text::quote(subject.substr(0, 60)));
+		out.denial = no_role(who);
+		return failed("role", "none of the " + std::to_string(groups.size()) + " groups of " + who + " gives a role");
 	}
-	out.user = store().sign_in_external(*username, mark, role, out.role_changed, error);
+	out.user = store().sign_in_external(username, mark, role, out.role_changed, error);
 	if (out.user) return out;
-	if (error == errors::name_taken) out.denial = external::denied("name-taken", *username);
-	if (error == errors::account_disabled) out.denial = external::denied("account-disabled", *username);
-	return failed(error == errors::name_taken ? "taken" : error == errors::account_disabled ? "disabled" : "failed", *username + ": " + error);
+	if (!named && error != errors::account_disabled) return failed("name", "no account name in the claim " + s.usernameClaim);
+	const std::string who = named.value_or(text::quote(subject.substr(0, 60)));
+	if (error == errors::name_taken) out.denial = external::denied("name-taken", who);
+	if (error == errors::account_disabled) out.denial = external::denied("account-disabled", who);
+	return failed(error == errors::name_taken ? "taken" : error == errors::account_disabled ? "disabled" : "failed", who + ": " + error);
 }
 
 void oidc_callback(Request &req, Response &res)
 {
 	const bool secure = external_address(req).second == "https";
 	res.add_header("Set-Cookie", attempt_cookie_line("", 0, secure));
-	auto it = attempts.find(req.query_value("state"));
+	const std::string state = req.query_value("state");
+	auto it = attempts.find(state);
 	auto browser = request_cookie(req, attempt_cookie);
 	if (it == attempts.end() || Clock::now() >= it->second.expires || !browser || browser->size() != it->second.browser.size() ||
 	    CRYPTO_memcmp(browser->data(), it->second.browser.data(), browser->size()) != 0)
-		return turned_away(res, false, "expired");
+		return turned_away(res, state.starts_with(link_state) ? Purpose::link : Purpose::sign_in, "expired");
 	Attempt attempt = std::move(it->second);
 	attempts.erase(it);
-	const bool confirm = attempt.oidc.confirm;
+	const Purpose purpose = attempt.purpose;
 	const auto conf = external::settings().oidc;
-	if (!conf.enabled || config::get().authentication == "disable") return turned_away(res, confirm, "off");
+	if (!conf.enabled || config::get().authentication == "disable") return turned_away(res, purpose, "off");
 	std::string code = req.query_value("code");
 	if (code.empty()) {
 		std::string error = req.query_value("error");
@@ -350,24 +409,29 @@ void oidc_callback(Request &req, Response &res)
 		// The browser brings this answer, so only the words the standard has for it go into the event log.
 		static constexpr std::string_view known[] = {"invalid_request", "unauthorized_client", "unsupported_response_type",
 		                                             "invalid_scope", "server_error", "temporarily_unavailable"};
-		if (!confirm && std::ranges::find(known, error) != std::end(known))
+		if (purpose != Purpose::confirm && std::ranges::find(known, error) != std::end(known))
 			external::record(external::sign_in_failed("the provider answered " + error, "browser"), openid_connect, client_address(req));
-		return turned_away(res, confirm, error == "access_denied" ? "cancelled" : "provider");
+		return turned_away(res, purpose, error == "access_denied" ? "cancelled" : "provider");
 	}
-	if (running >= max_running) return turned_away(res, confirm, "busy");
+	if (running >= max_running) return turned_away(res, purpose, "busy");
 	running++;
 	res.pending = true;
-	loop::blocking([id = req.id, headers = res.headers, conf, attempt = std::move(attempt), code, confirm, address = client_address(req),
+	loop::blocking([id = req.id, headers = res.headers, conf, attempt = std::move(attempt), code, purpose, address = client_address(req),
 	                open = session_opener(req)] {
 		auto outcome = redeem(conf, attempt, code);
-		loop::post([id, headers, attempt, confirm, address, open, outcome] {
+		loop::post([id, headers, attempt, purpose, address, open, outcome] {
 			running--;
 			Response out;
 			out.headers = headers;
-			if (!outcome.user) {
-				if (!confirm) external::record(outcome.denial, openid_connect, address);
-				turned_away(out, confirm, outcome.reason);
-			} else if (confirm) {
+			if (outcome.link) {
+				const auto now = Clock::now();
+				std::erase_if(candidates, [&](const auto &c) { return now >= c.second.expires; });
+				candidates[attempt.session_key] = {random_text(), attempt.username, *outcome.link, now + candidate_lifetime};
+				lead_to(out, "/auth/linked");
+			} else if (!outcome.user) {
+				if (purpose != Purpose::confirm) external::record(outcome.denial, openid_connect, address);
+				turned_away(out, purpose, outcome.reason);
+			} else if (purpose == Purpose::confirm) {
 				mark_recent_auth_key(attempt.session_key);
 				lead_to(out, "/auth/confirmed");
 			} else {
@@ -375,12 +439,151 @@ void oidc_callback(Request &req, Response &res)
 					log::info("role of {} from the provider: {}", outcome.user->username, outcome.user->role);
 					revoke_user_sessions(outcome.user->username);
 				}
-				if (open(out, *outcome.user)) lead_to(out, "/");
-				else turned_away(out, false, "failed");
+				if (auto place = open(out, *outcome.user)) lead_to(out, *place);
+				else turned_away(out, purpose, "failed");
 			}
 			http::complete(id, std::move(out));
 		});
 	});
+}
+
+// --- links ---------------------------------------------------------------------------------------------------------
+
+struct LinkRsp {
+	struct Person {
+		std::string id, name;
+	};
+	std::optional<std::string> provider;  // the name on the sign-in button; absent: nobody can be linked now
+	std::optional<std::string> linked;    // the name at the provider
+	std::optional<Person> candidate;      // who signed in there and waits for the yes
+};
+
+// The candidate of the request's session, if there is one yet.
+Candidate *candidate_of(const Request &req)
+{
+	auto it = candidates.find(req.auth->session_key);
+	return it == candidates.end() || Clock::now() >= it->second.expires || it->second.username != req.auth->username ? nullptr : &it->second;
+}
+
+// In the event log: what user did with the link of the account username to the person name.
+void record_link(const Request &req, const std::string &what, const std::string &username, const std::string &name)
+{
+	log::info("account {} {} by {}: {}", username, what, req.auth->username, name);
+	system::journal::Entry entry;
+	entry.kind = "security";
+	entry.severity = "info";
+	entry.message = "security.account-" + what;
+	entry.vars = {{"user", username}, {"name", name}, {"via", openid_connect}, {"actor", req.auth->username}, {"address", client_address(req)}};
+	loop::blocking([entry = std::move(entry)] { system::journal::add(entry); });
+}
+
+void get_link(Request &req, Response &res)
+{
+	res.set_header("Cache-Control", "no-store");
+	LinkRsp data;
+	std::string error;
+	auto user = req.auth->has_token ? store().get(req.auth->username, error) : std::nullopt;
+	if (user && user->origin().empty()) {
+		const auto conf = external::settings().oidc;
+		if (conf.enabled) data.provider = conf.name.empty() ? openid_connect : conf.name;
+		if (user->oidc_link) data.linked = user->oidc_link->name;
+		else if (auto *c = candidate_of(req); c && conf.enabled) data.candidate = {c->id, c->link.name};
+	}
+	api::ok(res, data);
+}
+
+struct LinkStartRsp {
+	std::string url;
+};
+
+// The refusals of the two below: the message is a word as in turned_away.
+void start_link(Request &req, Response &res)
+{
+	res.set_header("Cache-Control", "no-store");
+	const auto conf = external::settings().oidc;
+	if (!conf.enabled) return api::err(res, -2, "off");
+	std::string error;
+	auto user = req.auth->has_token ? store().get(req.auth->username, error) : std::nullopt;
+	if (!user || !user->origin().empty() || user->oidc_link) return api::err(res, -2, "failed");
+	candidates.erase(req.auth->session_key);
+	Attempt attempt;
+	attempt.purpose = Purpose::link;
+	attempt.oidc.ask = asks_to_sign_in(conf) ? oidc::Attempt::Ask::sign_in : oidc::Attempt::Ask::account;
+	attempt.username = user->username;
+	attempt.session_key = req.auth->session_key;
+	begin(req, res, conf, std::move(attempt), [](Response &out, const std::string &url, const std::string &reason) {
+		if (url.empty()) api::err(out, -2, reason);
+		else api::ok(out, LinkStartRsp{url});
+	});
+}
+
+struct LinkConfirm {
+	std::string id;
+};
+
+void confirm_link(Request &req, Response &res)
+{
+	LinkConfirm body;
+	if (!json::read_bounded(body, req.body) || body.id.empty()) return api::err(res, -1, "invalid parameters");
+	auto *found = req.auth->has_token ? candidate_of(req) : nullptr;
+	// The id: the yes was to this person, not to one who signed in at the provider meanwhile.
+	if (!found || found->id != body.id) return api::err(res, -2, "expired");
+	const Candidate candidate = *found;
+	candidates.erase(req.auth->session_key);
+	if (!external::settings().oidc.enabled) return api::err(res, -2, "off");
+	std::string error;
+	if (!store().link_oidc(candidate.username, req.auth->token_version, candidate.link, error)) {
+		log::warn("account {} not linked: {}", candidate.username, error);
+		return api::err(res, -2, error == errors::identity_used ? "used" : "failed");
+	}
+	record_link(req, "linked", candidate.username, candidate.link.name);
+	api::ok(res);
+}
+
+// Takes the link of username away; its name, or nullopt: there was none, or error. end: its sessions end.
+std::optional<std::string> take_link(const std::string &username, bool end, std::string &error)
+{
+	std::optional<std::string> name;
+	auto user = store().modify(username, [&](User &u, bool &save) -> std::optional<std::string> {
+		if (!u.oidc_link) return std::nullopt;
+		name = u.oidc_link->name;
+		u.oidc_link.reset();
+		if (end) u.token_version++;
+		save = true;
+		return std::nullopt;
+	}, error);
+	return user ? name : std::nullopt;
+}
+
+void remove_link(Request &req, Response &res)
+{
+	// Without it the other sign-ins cannot be told from this one.
+	if (req.auth->has_token && req.auth->sign_in_id.empty()) return api::err(res, -3, "this sign-in is too old: sign in again first");
+	std::string error;
+	auto name = take_link(req.auth->username, false, error);
+	if (!error.empty()) return api::err(res, -2, error);
+	if (!name) return api::ok(res);
+	record_link(req, "unlinked", req.auth->username, *name);
+	// They may have been made through the provider.
+	forget_challenges(req.auth->username);
+	if (auto e = end_other_sign_ins(req)) return api::err(res, -3, *e);
+	api::ok(res);
+}
+
+void remove_user_link(Request &req, Response &res)
+{
+	std::string username = req.param("username"), error;
+	if (username == req.auth->username) return api::err(res, -1, "remove your own link in your account");
+	auto user = store().get(username, error);
+	if (!user) return api::err(res, -2, error);
+	if (user->system_account) return api::err(res, -3, "the device owner must remove its own link");
+	auto name = take_link(username, true, error);
+	if (!error.empty()) return api::err(res, -4, error);
+	if (name) {
+		revoke_user_sessions(username);
+		record_link(req, "unlinked", username, *name);
+	}
+	api::ok(res);
 }
 
 // --- settings ------------------------------------------------------------------------------------------------------
@@ -473,14 +676,20 @@ std::optional<Settings> read_form(const Request &req, Response &res, const Setti
 	return settings_of(form, old);
 }
 
-// Ends the sessions of everyone from an origin that is switched off.
-void end_origin(const std::string &origin)
+// Ends the sessions of everyone from an origin that is switched off, and of the accounts linked to it: which of theirs
+// were made there is not known. Of the account that does it the session of req stays, which has just confirmed the password.
+void end_origin(const std::string &origin, const Request &req)
 {
 	std::string error;
 	auto users = store().list(error);
 	if (!users) return;
-	for (const auto &u : *users)
+	for (const auto &u : *users) {
 		if (u.origin() == origin) external::lost_access(u.username, u.password_hash);
+		else if (origin == "oidc" && u.oidc_link && req.auth && u.username == req.auth->username) {
+			forget_challenges(u.username);
+			if (auto e = end_other_sign_ins(req)) log::warn("the other sign-ins of {} stay: {}", u.username, *e);
+		} else if (origin == "oidc" && u.oidc_link) external::link_lost_access(u.username, u.oidc_link->mark);
+	}
 }
 
 template <class Form, auto part>
@@ -499,7 +708,7 @@ void set_settings(Request &req, Response &res)
 	}
 	constexpr bool ldap = std::is_same_v<Form, LdapForm>;
 	log::info("sign-in through {} {} by {}", ldap ? "LDAP" : "OpenID Connect", next->enabled ? "set" : "switched off", req.auth ? req.auth->username : "");
-	if (off) end_origin(ldap ? "ldap" : "oidc");
+	if (off) end_origin(ldap ? "ldap" : "oidc", req);
 	answer_settings(req, res);
 }
 
@@ -571,6 +780,11 @@ void add_external_routes(http::Router &r)
 	r.add("GET", "/api/auth/methods", methods);
 	r.add("GET", "/api/auth/oidc/start", oidc_start);
 	r.add("GET", "/api/auth/oidc/callback", oidc_callback);
+	r.add("GET", "/api/auth/oidc/link", guarded(get_link, viewer_guard()));
+	r.add("POST", "/api/auth/oidc/link", guarded(start_link, Guard{.recent_auth = true, .viewer = true}));
+	r.add("POST", "/api/auth/oidc/link/confirm", guarded(confirm_link, Guard{.recent_auth = true, .viewer = true}));
+	r.add("DELETE", "/api/auth/oidc/link", guarded(remove_link, Guard{.recent_auth = true, .viewer = true}));
+	r.add("DELETE", "/api/auth/users/:username/oidc", guarded(remove_user_link, admin_recent));
 	r.add("GET", "/api/auth/external", guarded([](Request &req, Response &res) { answer_settings(req, res); }, admin));
 	r.add("POST", "/api/auth/external/ldap", guarded(set_settings<LdapForm, &external::Settings::ldap>, admin_recent));
 	r.add("POST", "/api/auth/external/oidc", guarded(set_settings<OidcForm, &external::Settings::oidc>, admin_recent));

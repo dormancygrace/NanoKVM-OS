@@ -36,6 +36,14 @@
     "title": "Вход не удался",
     "body": "Не удалось проверить вход через {via} с адреса {address}: {error}."
   },
+  "security.account-linked": {
+    "title": "Учётная запись привязана",
+    "body": "Пользователь {user} привязал свою учётную запись к {name} у провайдера ({via}), адрес {address}: этот человек может в неё входить."
+  },
+  "security.account-unlinked": {
+    "title": "Привязка учётной записи снята",
+    "body": "{actor}: снята привязка учётной записи {user} к {name} у провайдера ({via}), адрес {address}."
+  },
   "screen.bsod": { "title": "Синий экран на хосте", "body": "Windows остановилась с ошибкой." },
   "screen.panic": { "title": "Kernel panic на хосте", "body": "На консоли хоста — сбой." },
   "agent.message": { "title": "AI-ассистент: {subject}", "body": "Сообщение от AI-ассистента, работающего через этот NanoKVM." },

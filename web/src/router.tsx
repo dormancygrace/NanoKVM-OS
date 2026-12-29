@@ -61,6 +61,13 @@ export const router = createHashRouter([
             ]
           },
           {
+            path: 'auth/linked',
+            lazy: async () => {
+              const { Linked } = await import('./pages/auth/linked');
+              return { Component: Linked };
+            }
+          },
+          {
             path: 'auth/password',
             lazy: async () => {
               const { Password } = await import('./pages/auth/password');

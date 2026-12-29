@@ -258,6 +258,19 @@ void lost_access(const std::string &username, const std::string &mark)
 	end_sessions(username);
 }
 
+void link_lost_access(const std::string &username, const std::string &mark)
+{
+	std::string error;
+	bool ended = false;
+	store().modify(username, [&](User &u, bool &save) -> std::optional<std::string> {
+		if (!u.oidc_link || u.oidc_link->mark != mark) return std::nullopt;
+		u.token_version++;
+		save = ended = true;
+		return std::nullopt;
+	}, error);
+	if (ended) end_sessions(username);
+}
+
 void end_sessions(const std::string &username)
 {
 	loop::post([username] { revoke_user_sessions(username); });

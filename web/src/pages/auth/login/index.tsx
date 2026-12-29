@@ -70,7 +70,7 @@ export const Login = (): ReactElement => {
   }, [navigate]);
 
   // The OpenID Connect provider: its button, and why a sign-in there failed.
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const problem = searchParams.get('sso');
   const [provider, setProvider] = useState('');
   useEffect(() => {
@@ -88,7 +88,12 @@ export const Login = (): ReactElement => {
   }, [msg]);
 
   // The login waiting for the second factor.
-  const [challenge, setChallenge] = useState('');
+  // It comes in the address when the password was not needed: the account is
+  // linked to a person who has signed in at the provider.
+  const [challenge, setChallenge] = useState(() => searchParams.get('challenge') ?? '');
+  useEffect(() => {
+    if (searchParams.has('challenge')) setSearchParams({}, { replace: true });
+  }, [searchParams, setSearchParams]);
 
   function fail(rsp: ApiResponse, secondFactor: boolean) {
     const wait = rsp.code === -5 ? (rsp.data as { retryAfter?: number } | null)?.retryAfter : 0;

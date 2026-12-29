@@ -193,9 +193,10 @@ export const VideoForm = ({
       disabled: !c.available
     };
   };
-  // The aspect ratio of the landscape monitor: the current resolution's, 16:9
-  // in portrait or for a size no profile matches. Picking another one moves the
-  // draft to that ratio's first available size.
+  // The aspect ratio of the monitor: the current resolution's, 16:9 for a size
+  // no profile matches. Picking another one moves the draft to that ratio's
+  // first available size, a portrait one while the monitor is in portrait and
+  // the ratio has one.
   const aspects = monitorAspects(caps);
   const aspect = current?.aspect || DEFAULT_ASPECT;
   const aspectOptions = aspects.map((value) => ({
@@ -204,7 +205,7 @@ export const VideoForm = ({
     disabled: !choices.some((c) => !c.portrait && c.aspect === value && c.available)
   }));
   const landscape = choices.filter((c) => !c.portrait && (!c.aspect || c.aspect === aspect));
-  const portrait = choices.filter((c) => c.portrait);
+  const portrait = choices.filter((c) => c.portrait && c.aspect === aspect);
   const out = draftSize(draft, caps);
   const resolutionOptions = [
     ...(current
@@ -278,9 +279,9 @@ export const VideoForm = ({
               options={aspectOptions}
               disabled={busy || !admin}
               onChange={(value: string) => {
-                const choice = choices.find(
-                  (c) => !c.portrait && c.aspect === value && c.available
-                );
+                const offered = choices.filter((c) => c.aspect === value && c.available);
+                const choice =
+                  offered.find((c) => !!c.portrait === !!current?.portrait) ?? offered[0];
                 if (choice) setDraft((d) => withResolution(d, choice, caps));
               }}
             />

@@ -1,14 +1,10 @@
 #pragma once
 #include <cstdint>
 namespace nanokvm {
-// Portrait profiles share the ordinary landscape rate for their pixel tier.
-inline unsigned portrait_fps_limit(unsigned w, unsigned h) {
-    if (w == 720 && h == 1280) return 120;
-    if (w == 1080 && h == 1920) return 75;
-    if (w == 1088 && h == 1920) return 75;
-    if (w == 1440 && h == 2560) return 50;
-    return 0;
-}
+// A portrait input, for which the stream presets stand upright: every portrait
+// profile, and none of the 8:9 ones, is at least a third taller than wide. The
+// server uses the same rule (server-cpp/src/video/screen.cpp).
+inline bool upright(uint32_t w, uint32_t h) { return w * 4 <= h * 3; }
 struct StreamSize { uint16_t width; uint16_t height; };
 inline StreamSize limit_stream_width(StreamSize size, uint16_t maximum) {
     if (!maximum || size.width <= maximum) return size;
@@ -19,8 +15,7 @@ inline StreamSize stream_size(uint16_t iw, uint16_t ih, uint16_t mw, uint16_t mh
                               bool portrait_preset = true) {
     uint32_t w = iw, h = ih;
     if (!w || !h) return {0, 0};
-    if (((iw == 720 && ih == 1280) || (iw == 1080 && ih == 1920) ||
-         (iw == 1088 && ih == 1920) || (iw == 1440 && ih == 2560)) && mw && mh) {
+    if (upright(iw, ih) && mw && mh) {
         // Stream presets are expressed in landscape coordinates. Keep the
         // qualified full portrait at FHD or larger; smaller presets fit it
         // without MMF silently widening/cropping an unaligned VPSS channel.
@@ -44,7 +39,7 @@ inline StreamSize stream_size(uint16_t iw, uint16_t ih, uint16_t mw, uint16_t mh
     return {uint16_t(w & ~1u), uint16_t(h & ~1u)};
 }
 // One-axis screenshot bounds are in image coordinates. The shared stream
-// presets below are in landscape coordinates for the known portrait modes.
+// presets are in landscape coordinates, also for a portrait input.
 inline StreamSize screenshot_size(uint16_t iw, uint16_t ih, uint16_t mw, uint16_t mh) {
     if ((!mw) == (!mh)) return stream_size(iw, ih, mw, mh);
     if (!mw) mw = UINT16_MAX;

@@ -31,7 +31,8 @@ struct ModeCapability {
 };
 
 struct PortraitCapability {
-	std::uint16_t resolution = 0, width = 0;
+	std::uint16_t resolution = 0, width = 0, height = 0;  // resolution is the profile's id
+	std::string aspect;
 	int rate = 0;
 	std::vector<int> rates;
 	std::vector<std::string> codecs, transports;
@@ -107,25 +108,21 @@ std::string capabilities()
 	                                     mode(1200, false, fits(1200)), mode(1050, false, fits(1050)),
 	                                     mode(3440, false, fits(3440)), mode(2560, false, fits(2560)),
 	                                     mode(2880, false, fits(2880)), mode(1280, false, fits(1280))};
-	bool portrait_supported = monitor::portrait_supported();
-	auto portrait = [&](std::uint16_t resolution, std::uint16_t width, int rate, std::vector<std::string> codecs,
-	                    std::vector<std::string> transports, bool ok) {
-		PortraitCapability p{resolution, width, rate, monitor::portrait_rates(resolution), codecs, transports, ok, {}};
-		if (!ok) {
-			p.reason = "receiver";
-			// Only when the current boot image would capture it.
-			bool supported = resolution == 2560 ? monitor::portrait_max_supported_for_shared_pool()
-			                                    : monitor::portrait_supported_for_shared_pool();
-			if (live && programmable && supported) p.reason = "video-memory";
+	std::erase_if(modes, [](const ModeCapability &m) { return !monitor::board_takes(m.width, m.height); });
+	std::vector<PortraitCapability> portraits;
+	for (std::uint16_t id : {1280, 1920, 2560, 1050, 1200, 1600, 1080, 1440}) {
+		auto &[size, rates] = edid::portraits.at(id);
+		if (!monitor::board_takes(size.width, size.height)) continue;
+		PortraitCapability p{id, size.width, size.height, size.aspect, rates[0], rates, {"h265"}, {"direct", "webrtc"},
+		                     monitor::portrait_offered(id, pool), {}};
+		if (h264_allowed_for(size.width, size.height, 0)) {
+			p.codecs = {"mjpeg", "h264", "h265"};
+			p.transports.push_back("mjpeg");
 		}
-		return p;
-	};
-	std::vector<std::string> all{"mjpeg", "h264", "h265"}, all_transports{"direct", "webrtc", "mjpeg"};
-	std::vector<PortraitCapability> portraits = {
-		portrait(1280, 720, 120, all, all_transports, portrait_supported),
-		portrait(1920, 1080, 90, all, all_transports, portrait_supported),
-		portrait(2560, 1440, 60, {"h265"}, {"direct", "webrtc"}, monitor::portrait_max_supported()),
-	};
+		// The current boot images get 144 MiB of shared video memory.
+		if (!p.available) p.reason = monitor::portrait_offered(id, VideoPool{144, true}) ? "video-memory" : "receiver";
+		portraits.push_back(p);
+	}
 	auto limit = [](std::uint16_t h, bool ok) {
 		LimitCapability l{h, resolution_width(h), ok, {}};
 		if (!ok) l.reason = "video-memory";
@@ -205,8 +202,9 @@ std::string screen_json()
 		mjpeg_width, monitor::selected_resolution(), monitor::high_refresh_supported(),
 		monitor::power_cycle_pending(), monitor::requires_power_cycle(), monitor::profile_supported(),
 		output_height, output_width,
-		monitor::portrait_enabled(), monitor::portrait_max_supported(), monitor::portrait_resolution(),
-		monitor::portrait_supported(), booted_video_pool().qhd(), s.quality,
+		monitor::portrait_enabled(), monitor::portrait_offered(edid::portrait_max, booted_video_pool()),
+		monitor::portrait_resolution(),
+		monitor::portrait_offered(edid::portrait_default, booted_video_pool()), booted_video_pool().qhd(), s.quality,
 		api::quote(stream_transport()), booted_video_pool().uhd(),
 		file_exists("/sys/module/cv181x_vi/parameters/nk_yuv420"), video_height,
 		video_width, video_path, s.width);

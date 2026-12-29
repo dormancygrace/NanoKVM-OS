@@ -45,8 +45,15 @@ export type MonitorMode = {
 };
 
 export type PortraitProfile = {
+  // The value of the portrait setting: the height of a 9:16 profile, the width
+  // of any other.
   resolution: number;
   width: number;
+  // Absent on older servers, which offer 9:16 only (then resolution).
+  height?: number;
+  // The ratio of the landscape monitor turned upright: 16:9, 16:10 or 21:9;
+  // absent on older servers (16:9).
+  aspect?: string;
   rate: number;
   rates?: number[];
   codecs: string[];
@@ -131,7 +138,7 @@ export type BrowserSupport = {
 
 export type VideoDraft = {
   monitor: number; // 0 is Auto
-  portrait: number; // 0 is landscape, otherwise the portrait profile height
+  portrait: number; // 0 is landscape, otherwise the portrait profile's resolution
   height: number; // stream limit, 0 is the input size
   fps: number;
   // Explicitly apply a saved stream rate to a legacy, independent EDID.
@@ -221,6 +228,10 @@ function portraitProfile(caps: VideoCapabilities, resolution: number) {
   return caps.monitor.portrait.profiles.find((p) => p.resolution === resolution);
 }
 
+function portraitSize(profile: PortraitProfile | undefined) {
+  return { width: profile?.width ?? 0, height: profile?.height ?? profile?.resolution ?? 0 };
+}
+
 export const DEFAULT_ASPECT = '16:9';
 
 // The monitor setting of a mode (see MonitorMode.id).
@@ -237,28 +248,26 @@ export function monitorAspects(caps: VideoCapabilities) {
   return caps.monitor.aspects?.length ? caps.monitor.aspects : [DEFAULT_ASPECT];
 }
 
-// The portrait profile inputs, for which the stream limit box stands upright
-// (native stream_size, server-cpp/src/video/screen.cpp). Any other input, a tall
-// 8:9 monitor too, is fitted into the landscape box.
-const PORTRAIT_INPUTS = ['720x1280', '1080x1920', '1088x1920', '1440x2560'];
-
-// The size the encoder produces: the input fitted into the stream limit (a
-// landscape box, upright for a portrait profile), never enlarged.
+// The size the encoder produces: the input fitted into the stream limit, never
+// enlarged. The limit's box stands upright for a portrait input, at least a
+// third taller than wide (native stream_size, server-cpp/src/video/screen.cpp);
+// an 8:9 monitor is fitted into the landscape box.
 export function streamSize(draft: VideoDraft, caps: VideoCapabilities) {
   const { width, height } = caps.input;
   const limit = caps.stream.limits.find((l) => l.height === draft.height);
   if (!width || !height) return { width: limit?.width ?? 0, height: draft.height };
   if (!draft.height || !limit) return { width, height };
-  const portrait = PORTRAIT_INPUTS.includes(`${width}x${height}`);
+  const portrait = width * 4 <= height * 3;
   const [boxWidth, boxHeight] = portrait
     ? [draft.height, limit.width]
     : [limit.width, draft.height];
   if (width <= boxWidth && height <= boxHeight) return { width, height };
   // Even sizes, as the encoder takes them.
   const even = (value: number) => Math.floor(value) & ~1;
-  return boxWidth * height <= boxHeight * width
-    ? { width: boxWidth, height: even((height * boxWidth) / width) }
-    : { width: even((width * boxHeight) / height), height: boxHeight };
+  if (boxWidth * height <= boxHeight * width)
+    return { width: boxWidth, height: even((height * boxWidth) / width) };
+  const fitted = even((width * boxHeight) / height);
+  return { width: fitted, height: portrait ? even((height * fitted) / width) : boxHeight };
 }
 
 // The frame rate the device delivers for a draft: the request within the
@@ -300,7 +309,7 @@ export function monitorTarget(draft: VideoDraft, caps: VideoCapabilities) {
     for (const rate of rates) if (rate >= draft.fps) refresh = rate;
   }
   return draft.portrait
-    ? { width: profile?.width ?? 0, height: draft.portrait, refresh }
+    ? { ...portraitSize(profile), refresh }
     : { width: mode?.width ?? 0, height: mode?.height || draft.monitor, refresh };
 }
 
@@ -323,7 +332,7 @@ function draftInput(draft: VideoDraft, caps: VideoCapabilities) {
   if (draft.portrait) {
     if (monitor.portrait.enabled && monitor.portrait.resolution === draft.portrait)
       return caps.input;
-    return { width: portraitProfile(caps, draft.portrait)?.width ?? 0, height: draft.portrait };
+    return portraitSize(portraitProfile(caps, draft.portrait));
   }
   if (monitor.portrait.enabled || draft.monitor !== monitor.selected)
     return monitorSize(monitorMode(caps, draft.monitor));
@@ -456,7 +465,8 @@ type ResolutionChoice = {
   key: string;
   monitor: number; // the draft's monitor setting; ignored for portrait choices
   portrait: number;
-  // The monitor's aspect ratio; '' for portrait and fixed-receiver choices.
+  // The monitor's aspect ratio, of a portrait one as if it lay on its side; ''
+  // for a fixed receiver.
   aspect: string;
   width: number;
   height: number;
@@ -506,9 +516,8 @@ export function resolutionChoices(caps: VideoCapabilities): ResolutionChoice[] {
       key: resolutionKey('p', profile.resolution),
       monitor: caps.monitor.selected,
       portrait: profile.resolution,
-      aspect: '',
-      width: profile.width,
-      height: profile.resolution,
+      aspect: profile.aspect ?? DEFAULT_ASPECT,
+      ...portraitSize(profile),
       rates: [...(profile.rates ?? [profile.rate])],
       available: profile.available,
       reason: profile.reason

@@ -342,15 +342,6 @@ std::string apply_installed()
 	return "";
 }
 
-bool portrait_resolution_supported(std::uint16_t resolution, const VideoPool &pool)
-{
-	if (resolution == portrait_hd)
-		return portrait_supported_for(pool) && regular(std::string(edid_dir) + "/NanoKVM-portrait-720x1280.bin");
-	if (resolution == portrait_default) return portrait_supported_for(pool);
-	if (resolution == portrait_max) return portrait_max_supported_for(pool);
-	return false;
-}
-
 std::string persist_identity(const std::optional<edid::Identity> &id)
 {
 	if (!id) {
@@ -388,7 +379,7 @@ std::string apply_locked(const Settings &update, int fps)
 	if (update.portrait) portrait = *update.portrait;
 	if (update.portrait_resolution) resolution = *update.portrait_resolution;
 	if (portrait || update.portrait_resolution) {
-		if (!portrait_resolution_supported(resolution, booted_video_pool())) return "portrait monitor profile is unavailable";
+		if (!portrait_offered(resolution, booted_video_pool())) return "portrait monitor profile is unavailable";
 	}
 	auto identity = saved_identity();
 	if (update.set_identity) {
@@ -398,7 +389,7 @@ std::string apply_locked(const Settings &update, int fps)
 	}
 	bool write = update.resolution || update.portrait || (portrait && update.portrait_resolution) || update.set_identity;
 	if (write || refresh) {
-		auto path = portrait ? edid::portrait_profile_path_at(hw, edid_dir, resolution, fps, regular)
+		auto path = portrait ? edid::portrait_profile_path_at(hw, edid_dir, resolution, fps)
 		                     : edid::profile_path_at(hw, edid_dir, height, fps, regular);
 		if (write || !programmed(path, height) || replug_owed())
 			if (auto e = apply_profile(path, identity); !e.empty()) return e;
@@ -620,7 +611,7 @@ std::string check_cube(bool read_at_start, std::string &path, bool &rgb_missing)
 // The profile file the saved setting asks for at the stream rate.
 std::string saved_profile_path(int fps)
 {
-	if (portrait_enabled()) return edid::portrait_profile_path_at(hardware(), edid_dir, portrait_resolution(), fps, regular);
+	if (portrait_enabled()) return edid::portrait_profile_path_at(hardware(), edid_dir, portrait_resolution(), fps);
 	return edid::profile_path_at(hardware(), edid_dir, selected_resolution(), fps, regular);
 }
 
@@ -649,7 +640,8 @@ bool migrate_retired_portrait(std::string &error)
 		error = "saving the portrait profile: " + oserr::errno_text(errno);
 		return false;
 	}
-	log::info("the 1296x2304 portrait profile is retired; the portrait profile is now {}x{}", portrait_width(replacement), replacement);
+	auto [w, h] = portrait_size(replacement);
+	log::info("the 1296x2304 portrait profile is retired; the portrait profile is now {}x{}", w, h);
 	return true;
 }
 
@@ -668,6 +660,17 @@ bool fit_to_video_memory(int fps, std::string &error)
 	if ((!update.resolution && !update.portrait) || !profile_supported()) return false;
 	error = apply_locked(update, fps);
 	return error.empty();
+}
+
+// The change that replaces a saved profile the board cannot capture: 6.0.1 offered 1440x2560 and 2560x2880 on a Pro.
+Settings without_refused_size()
+{
+	Settings update;
+	auto [w, h] = size(static_cast<std::uint16_t>(read_video_value(resolution_file)));
+	if (!board_takes(w, h)) update.resolution = 0;
+	auto [pw, ph] = portrait_size(portrait_resolution());
+	if (portrait_enabled() && !board_takes(pw, ph)) update.portrait = false;
+	return update;
 }
 
 // RetireWindowsPointer: a device updated with the retired Windows absolute-pointer profile on still has its marker
@@ -767,7 +770,7 @@ std::string program_on_first_start(bool read_at_start, int &fps, std::string &pa
 	}
 	// Fitting may have failed, or the saved state changed since: never advertise a profile this boot cannot capture.
 	if (auto e = fits_video_pool(state_after({}), booted_video_pool())) return *e;
-	if (portrait_enabled() && !portrait_resolution_supported(portrait_resolution(), booted_video_pool()))
+	if (portrait_enabled() && !portrait_offered(portrait_resolution(), booted_video_pool()))
 		return "portrait monitor profile is unavailable";
 	std::string target = saved_profile_path(fps);
 	// On failure no profile is recorded, so the next start tries again.
@@ -851,23 +854,20 @@ bool portrait_enabled()
 	return v == "1" || v == "true" || v == "yes" || v == "on";
 }
 
-bool portrait_supported_for(const VideoPool &p)
-{
-	bool stride = trim(read("/sys/module/cv181x_vi/parameters/yuv_bypass_aligned_stride").value_or("")) == "Y";
-	return high_refresh_supported() && stride && profile_supported() && p.qhd() &&
-	       regular(std::string(edid_dir) + "/NanoKVM-portrait-1080x1920.bin");
-}
+bool board_takes(int width, int height) { return edid::board_takes(hardware(), width, height); }
 
-bool portrait_max_supported_for(const VideoPool &p)
+bool portrait_offered(std::uint16_t id, const VideoPool &pool)
 {
-	return high_refresh_supported() && profile_supported() && p.mib >= 54 &&
-	       regular(std::string(edid_dir) + "/NanoKVM-portrait-1440x2560.bin");
+	auto it = edid::portraits.find(id);
+	auto hw = hardware();
+	if (it == edid::portraits.end() || !hw.high_refresh()) return false;
+	const auto &p = it->second;
+	if (!edid::board_takes(hw, p.size.width, p.size.height) || fits_video_pool(State{0, true, id}, pool)) return false;
+	// The SG2002's capture takes a width that is no multiple of 64 only with this driver.
+	if (hw.board != "pro" && trim(read("/sys/module/cv181x_vi/parameters/yuv_bypass_aligned_stride").value_or("")) != "Y")
+		return false;
+	return regular(edid::portrait_rate_path(edid_dir, id, p.rates[0]));
 }
-
-bool portrait_supported() { return portrait_supported_for(booted_video_pool()); }
-bool portrait_max_supported() { return portrait_max_supported_for(booted_video_pool()); }
-bool portrait_supported_for_shared_pool() { return portrait_supported_for(VideoPool{144, true}); }
-bool portrait_max_supported_for_shared_pool() { return portrait_max_supported_for(VideoPool{144, true}); }
 
 std::uint16_t portrait_resolution()
 {
@@ -876,30 +876,18 @@ std::uint16_t portrait_resolution()
 	auto r = static_cast<std::uint16_t>(value);
 	// Until the start has rewritten the file.
 	if (r == edid::retired_portrait) return retired_portrait_replacement();
-	if (r != portrait_hd && r != portrait_default && r != portrait_max) return portrait_default;
-	return r;
+	return edid::portraits.count(r) ? r : portrait_default;
 }
 
-std::uint16_t portrait_width(std::uint16_t resolution)
-{
-	auto it = edid::portrait_widths.find(resolution);
-	return it == edid::portrait_widths.end() ? 0 : it->second;
-}
-
-std::vector<int> portrait_rates(std::uint16_t resolution)
-{
-	auto it = edid::portrait_rate_table.find(resolution);
-	return it == edid::portrait_rate_table.end() ? std::vector<int>{} : it->second;
-}
+std::pair<std::uint16_t, std::uint16_t> portrait_size(std::uint16_t id) { return edid::portrait_size(id); }
 
 int refresh_hz()
 {
 	std::uint16_t height = selected_resolution();
 	if (portrait_enabled()) {
 		std::uint16_t r = portrait_resolution();
-		for (int rate : portrait_rates(r))
-			if (programmed(std::format("{}/NanoKVM-portrait-{}x{}-{}.bin", edid_dir, portrait_width(r), r, rate), height))
-				return rate;
+		for (int rate : edid::portraits.at(r).rates)
+			if (programmed(edid::portrait_rate_path(edid_dir, r, rate), height)) return rate;
 		return 0;
 	}
 	for (int rate : rates(height)) {
@@ -931,18 +919,15 @@ State state_after(const Settings &update)
 
 std::optional<std::string> fits_video_pool(const State &s, const VideoPool &p)
 {
-	auto [w, h] = size(s.resolution);
-	std::string need = pool_need(s.resolution);
-	if (need == "uhd" && !p.uhd()) return std::format("the monitor resolution {}x{} needs the UHD video memory mode", w, h);
-	if (need == "qhd" && !p.qhd()) return std::format("the monitor resolution {}x{} needs the QHD or UHD video memory mode", w, h);
-	if (s.portrait) {
-		if (s.portrait_resolution == portrait_max) {
-			if (p.mib < 54) return std::string("the portrait monitor 1440x2560 needs the QHD or UHD video memory mode");
-		} else if (!p.qhd()) {
-			return std::string("the portrait monitor needs the QHD or UHD video memory mode");
-		}
-	}
-	return std::nullopt;
+	auto check = [&](std::pair<int, int> size, const char *what) -> std::optional<std::string> {
+		auto [w, h] = size;
+		std::string need = edid::pool_need(w, h);
+		if (need == "uhd" && !p.uhd()) return std::format("the {} {}x{} needs the UHD video memory mode", what, w, h);
+		if (need == "qhd" && !p.qhd()) return std::format("the {} {}x{} needs the QHD or UHD video memory mode", what, w, h);
+		return std::nullopt;
+	};
+	if (auto e = check(size(s.resolution), "monitor resolution")) return e;
+	return s.portrait ? check(portrait_size(s.portrait_resolution), "portrait monitor") : std::nullopt;
 }
 
 bool refresh_write_needed(int fps)
@@ -971,9 +956,17 @@ std::string clear_power_cycle_pending()
 
 void start(bool hdmi_disabled, std::function<void()> restart)
 {
-	// The receiver keeps its EDID until an explicit selection: nothing below applies to it.
-	if (soc::chip.video.receiver_stock_edid) return;
 	int fps = screen().fps;
+	// The receiver keeps its EDID until an explicit selection: nothing below applies to it.
+	if (soc::chip.video.receiver_stock_edid) {
+		Settings update = without_refused_size();
+		if (!update.resolution && !update.portrait) return;
+		vision::run_paused([update, fps] {
+			if (auto e = apply_locked(update, fps); !e.empty()) log::error("failed to replace the saved monitor profile: {}", e);
+			else log::info("replaced the saved monitor profile, which this board cannot capture");
+		});
+		return;
+	}
 	vision::run_paused([hdmi_disabled, fps, restart = std::move(restart)] {
 		std::string error;
 		bool migrated = migrate_retired_portrait(error);

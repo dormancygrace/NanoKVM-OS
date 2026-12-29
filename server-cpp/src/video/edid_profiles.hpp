@@ -14,7 +14,7 @@
 
 namespace nkos::video::edid {
 
-inline constexpr std::uint16_t portrait_hd = 1280, portrait_default = 1920, portrait_max = 2560;
+inline constexpr std::uint16_t portrait_default = 1920, portrait_max = 2560;
 inline constexpr std::uint16_t retired_portrait = 2304;
 
 // Board and receiver from the SG2002 board probe or the Pro device tree and LT6911 driver.
@@ -59,10 +59,22 @@ inline const std::map<std::uint16_t, std::vector<int>> wider_rates = {
 inline const std::map<std::uint16_t, std::vector<int>> slow_wider_rates = {{1200, {50, 30}}, {2560, {30}}, {1050, {60}}};
 inline const std::map<std::uint16_t, std::vector<int>> monitor_rate_table = {
 	{720, {120, 60, 30}}, {1080, {90, 75, 60, 30}}, {1440, {60, 50, 40, 30}}, {2160, {30}}};
-inline const std::map<std::uint16_t, std::vector<int>> portrait_rate_table = {
-	{portrait_hd, {120, 60, 30}}, {portrait_default, {90, 75, 60, 30}}, {portrait_max, {60, 50, 30}}};
-inline const std::map<std::uint16_t, std::uint16_t> portrait_widths = {
-	{portrait_hd, 720}, {portrait_default, 1080}, {portrait_max, 1440}};
+// The portrait profiles by id: the height of a 9:16 one, the width of the others. The aspect is that of the landscape
+// monitor turned upright. The 8:9 ones are upright as they are.
+struct Portrait {
+	Size size;
+	std::vector<int> rates;
+};
+inline const std::map<std::uint16_t, Portrait> portraits = {
+	{1280, {{720, 1280, "16:9"}, {120, 60, 30}}},
+	{portrait_default, {{1080, 1920, "16:9"}, {90, 75, 60, 30}}},
+	{portrait_max, {{1440, 2560, "16:9"}, {60, 50, 30}}},
+	{1050, {{1050, 1680, "16:10"}, {60, 50, 30}}},
+	{1200, {{1200, 1920, "16:10"}, {60, 50, 30}}},
+	{1600, {{1600, 2560, "16:10"}, {50, 30}}},
+	{1080, {{1080, 2560, "21:9"}, {60, 50, 30}}},
+	{1440, {{1440, 3440, "21:9"}, {40, 30}}},
+};
 
 // The stream limits' heights and widths (ResolutionMap).
 inline const std::map<std::uint16_t, std::uint16_t> resolution_map = {
@@ -74,7 +86,13 @@ std::vector<int> wider_rates_for(const Hardware &hw, std::uint16_t id);
 bool wider_profile(std::uint16_t id);
 bool valid_profile(std::uint16_t id);
 std::pair<std::uint16_t, std::uint16_t> size(std::uint16_t id);
+// 0x0 for an unknown portrait id.
+std::pair<std::uint16_t, std::uint16_t> portrait_size(std::uint16_t id);
+// Whether the board captures and encodes a monitor of this size. The Pro takes up to 2160 lines, and its encoders take
+// widths in steps of 4.
+bool board_takes(const Hardware &hw, int width, int height);
 // "" for up to 1920x1088 pixels, "qhd" up to 2560x1440, else "uhd".
+std::string pool_need(int width, int height);
 std::string pool_need(std::uint16_t id);
 std::uint16_t auto_height(const Hardware &hw);
 // The refresh rates of a monitor setting (0 Auto), fastest first; empty when fixed.
@@ -85,13 +103,12 @@ int profile_rate(const Hardware &hw, int fps);
 
 std::string rate_profile_path(const std::string &dir, std::uint16_t id, int rate);
 std::string cube_profile_path(const std::string &dir, std::uint16_t height);
-std::string portrait_edid_path(const std::string &dir, std::uint16_t resolution);
+std::string portrait_rate_path(const std::string &dir, std::uint16_t id, int rate);
 // The single-rate profile of a setting (monitorProfilePath).
 std::string profile_path(const Hardware &hw, const std::string &dir, std::uint16_t height);
 // The profile for a setting at a stream rate, the single-rate one when no rate profile exists.
 std::string profile_path_at(const Hardware &hw, const std::string &dir, std::uint16_t height, int fps, const Exists &regular);
-std::string portrait_profile_path_at(const Hardware &hw, const std::string &dir, std::uint16_t resolution, int fps,
-                                     const Exists &regular);
+std::string portrait_profile_path_at(const Hardware &hw, const std::string &dir, std::uint16_t id, int fps);
 
 // The identity the profiles carry instead of NanoKVM's own.
 struct Identity {

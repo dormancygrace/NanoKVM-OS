@@ -44,5 +44,18 @@ int main()
 	CHECK(pool_need(1050).empty());
 	CHECK(profile_path_at(pro, "/edid", 1050, 30, available) == "/edid/NanoKVM-monitor-1680x1050-30.bin");
 	CHECK(profile_path_at(cube, "/edid", 1050, 30, available) == "/edid/NanoKVM-monitor-1680x1050-60.bin");
+	// Every portrait profile turns a landscape one; the ids of the 16:10 and 21:9 ones are their widths.
+	for (auto &[id, p] : portraits) {
+		bool turned = p.size.aspect == std::string("16:9") && resolution_map.at(p.size.width) == p.size.height;
+		for (auto &[key, s] : wider) turned |= s.width == p.size.height && s.height == p.size.width && s.aspect == std::string(p.size.aspect);
+		CHECK(turned);
+		CHECK(id == (p.size.aspect == std::string("16:9") ? p.size.height : p.size.width));
+	}
+	CHECK(portrait_profile_path_at(pro, "/edid", 1200, 60) == "/edid/NanoKVM-portrait-1200x1920-60.bin");
+	CHECK(portrait_profile_path_at(cube, "/edid", 1440, 30) == "/edid/NanoKVM-portrait-1440x3440-40.bin");
+	CHECK(pool_need(1200, 1920) == "qhd" && pool_need(1600, 2560) == "uhd" && pool_need(1440, 3440) == "uhd");
+	// The Pro takes at most 2160 lines.
+	CHECK(board_takes(pro, 1200, 1920) && !board_takes(pro, 1440, 2560) && !board_takes(pro, 1050, 1680));
+	CHECK(wider_rates_for(pro, 2880).empty() && !wider_rates_for({"beta", "ux"}, 2880).empty());
 	return finish("edid_profiles");
 }

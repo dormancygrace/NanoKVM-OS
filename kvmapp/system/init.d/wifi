@@ -818,6 +818,13 @@ wifi_event() {
 # from kvm_system, /run/nanokvm-wifiap), or with "user" the administrator's, from
 # the wifi.ap.* settings.
 ap_start() {
+    ap_bring_up "$@" && return 0
+    # Half an access point: its address, or hostapd without DHCP, would stay.
+    stop
+    return 1
+}
+
+ap_bring_up() {
     mode=${1:-setup}
     echo "wifi mode: ap ($mode)"
     prepare_run_dir || return 1

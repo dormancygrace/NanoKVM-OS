@@ -58,8 +58,8 @@ export const ActionOverlay = () => {
       className="fixed"
       style={{
         zIndex: layer.agentAction,
-        left: rect.left + 12,
-        top: rect.top + 12
+        left: Math.max(0, rect.left) + 12,
+        top: Math.max(0, rect.top) + 12
       }}
     >
       <div className="text-fg ring-info/30 rounded-full bg-neutral-950/85 px-3 py-1 text-xs shadow-lg ring-1">

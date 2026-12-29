@@ -378,9 +378,18 @@
       "holdDesc": "Dotkněte se a držte prst v klidu asi 1 sekundu, aby levé tlačítko myši zůstalo stisknuté.",
       "dragTitle": "Po podržení pohybem přetáhnete",
       "dragDesc": "Jakmile je podržení aktivní, pohybem prstu přetáhnete se stisknutým levým tlačítkem.",
-      "screen": "Obrazovka"
+      "screen": "Obrazovka",
+      "zoomTitle": "Roztažením dvou prstů přiblížíte",
+      "zoomDesc": "Přiblížená obrazovka sleduje vzdálený ukazatel. Stažením prstů ji oddálíte.",
+      "scrollTitle": "Rolování dvěma prsty",
+      "scrollDesc": "Posunem dvou prstů stejným směrem otáčíte kolečkem myši."
     },
-    "resetHid": "Resetovat HID"
+    "resetHid": "Resetovat HID",
+    "zoom": {
+      "move": "Dva prsty: posun",
+      "scroll": "Dva prsty: rolování",
+      "reset": "Zobrazit celou obrazovku"
+    }
   },
   "image": {
     "title": "Obrazy",

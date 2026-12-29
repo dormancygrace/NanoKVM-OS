@@ -16,6 +16,7 @@ import { client } from '@/lib/websocket.ts';
 import { mouseStyleAtom } from '@/jotai/mouse';
 import {
   screenshotSourceAtom,
+  settledViewScaleAtom,
   videoDelayShownAtom,
   videoScaleAtom,
   viewerDelayAtom
@@ -47,6 +48,7 @@ export const H264Direct = ({
   const setStatus = useSetAtom(rendererStatusAtom);
   const initial = useRef(settings);
   const scale = useAtomValue(videoScaleAtom);
+  const viewScale = useAtomValue(settledViewScaleAtom);
   const delayShown = useAtomValue(videoDelayShownAtom);
   const delayShownRef = useRef(delayShown);
   const setViewerDelay = useSetAtom(viewerDelayAtom);
@@ -71,7 +73,7 @@ export const H264Direct = ({
       return observeDisplaySize(canvas, (display) =>
         workerRef.current?.postMessage({ type: 'resize', display })
       );
-  }, [scale]);
+  }, [scale, viewScale]);
   const screenshotRequests = useRef(
     new Map<
       number,

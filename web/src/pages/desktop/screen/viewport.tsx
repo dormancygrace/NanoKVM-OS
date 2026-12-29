@@ -5,8 +5,12 @@ import {
   controlRegionModeAtom,
   inputRegionAtom,
   inputRegionSelectingAtom,
-  videoScaleAtom
+  videoScaleAtom,
+  viewAtom
 } from '@/jotai/screen.ts';
+
+import { useViewZoom } from './use-view-zoom.ts';
+import { ViewZoomBar } from './view-zoom-bar.tsx';
 
 type ViewportSize = {
   width: number;
@@ -23,9 +27,11 @@ export const ScreenViewport = ({ children, layer }: ScreenViewportProps) => {
   const mode = useAtomValue(controlRegionModeAtom);
   const selecting = useAtomValue(inputRegionSelectingAtom);
   const videoScale = useAtomValue(videoScaleAtom);
+  const view = useAtomValue(viewAtom);
   const containerRef = useRef<HTMLDivElement>(null);
   const [containerSize, setContainerSize] = useState<ViewportSize>({ width: 0, height: 0 });
   const cropped = mode !== 'off' && !!inputRegion && !selecting;
+  useViewZoom(containerRef);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -78,30 +84,40 @@ export const ScreenViewport = ({ children, layer }: ScreenViewportProps) => {
         };
 
   return (
-    <div
-      ref={containerRef}
-      className="flex h-full min-h-0 w-full min-w-0 items-center justify-center overflow-hidden"
-    >
+    <>
       <div
-        id="screen-viewport"
-        className="relative overflow-hidden"
-        data-cropped={cropped ? 'true' : 'false'}
-        style={{
-          width: viewportWidth || '100%',
-          height: viewportHeight || '100%',
-          transform: `scale(${videoScale})`,
-          transformOrigin: 'center'
-        }}
+        ref={containerRef}
+        id="screen-container"
+        className="flex h-full min-h-0 w-full min-w-0 touch-none items-center justify-center overflow-hidden"
       >
-        {cloneElement(children, { style: mediaStyle })}
-        {layer && (
-          <div
-            aria-hidden
-            ref={layer}
-            style={{ left: 0, top: 0, ...mediaStyle, position: 'absolute', pointerEvents: 'none' }}
-          />
-        )}
+        <div
+          id="screen-viewport"
+          className="relative overflow-hidden"
+          data-cropped={cropped ? 'true' : 'false'}
+          style={{
+            width: viewportWidth || '100%',
+            height: viewportHeight || '100%',
+            transform: `translate(${view.x}px, ${view.y}px) scale(${videoScale * view.scale})`,
+            transformOrigin: 'center'
+          }}
+        >
+          {cloneElement(children, { style: mediaStyle })}
+          {layer && (
+            <div
+              aria-hidden
+              ref={layer}
+              style={{
+                left: 0,
+                top: 0,
+                ...mediaStyle,
+                position: 'absolute',
+                pointerEvents: 'none'
+              }}
+            />
+          )}
+        </div>
       </div>
-    </div>
+      <ViewZoomBar />
+    </>
   );
 };

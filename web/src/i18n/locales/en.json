@@ -1025,10 +1025,19 @@
       "holdTitle": "Hold for left button down",
       "holdDesc": "Touch and keep still for about 1 second to hold the left mouse button down.",
       "dragTitle": "Move after hold to drag",
-      "dragDesc": "After the hold is active, move your finger to drag with the left button held."
+      "dragDesc": "After the hold is active, move your finger to drag with the left button held.",
+      "zoomTitle": "Spread two fingers to zoom",
+      "zoomDesc": "While zoomed in, the screen follows the remote pointer. Pinch to zoom out.",
+      "scrollTitle": "Two fingers to scroll",
+      "scrollDesc": "Move two fingers together to turn the mouse wheel."
     },
     "resetHid": "Reset HID",
-    "ch9329Note": "Input goes through a CH9329: no horizontal scrolling or side buttons, and the USB HID reset does not apply."
+    "ch9329Note": "Input goes through a CH9329: no horizontal scrolling or side buttons, and the USB HID reset does not apply.",
+    "zoom": {
+      "move": "Two fingers: move",
+      "scroll": "Two fingers: scroll",
+      "reset": "Show the whole screen"
+    }
   },
   "image": {
     "remote": {

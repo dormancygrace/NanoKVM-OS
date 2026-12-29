@@ -15,6 +15,7 @@ import {
   getRenderedMediaRect,
   MediaSize
 } from '../screen/geometry.ts';
+import { viewGestureEvent } from '../screen/two-fingers.ts';
 import { createTouchChord } from './touch-chord.ts';
 import { MouseAbsoluteEvent } from './types.ts';
 
@@ -64,6 +65,9 @@ export const Absolute = () => {
     const screen = document.getElementById('screen');
     if (!screen) return;
     const target = screen;
+    // The bars beside the picture belong to a gesture too: on an upright phone
+    // they take most of the console.
+    const touchArea = document.getElementById('screen-container') ?? target;
     const mouse = mouseRef.current;
     const previousTouchAction = target.style.touchAction;
     const pressedMouseButtons = new Set<number>();
@@ -85,10 +89,11 @@ export const Absolute = () => {
     const touchOptions: AddEventListenerOptions = { passive: false };
     if (enableTouchInput) {
       target.style.touchAction = 'none';
-      target.addEventListener('touchstart', handleTouchStart, touchOptions);
-      target.addEventListener('touchmove', handleTouchMove, touchOptions);
-      target.addEventListener('touchend', handleTouchEnd, touchOptions);
-      target.addEventListener('touchcancel', handleTouchCancel, touchOptions);
+      touchArea.addEventListener(viewGestureEvent, touchChord.reset);
+      touchArea.addEventListener('touchstart', handleTouchStart, touchOptions);
+      touchArea.addEventListener('touchmove', handleTouchMove, touchOptions);
+      touchArea.addEventListener('touchend', handleTouchEnd, touchOptions);
+      touchArea.addEventListener('touchcancel', handleTouchCancel, touchOptions);
       window.addEventListener('blur', releaseTouchState);
       window.addEventListener('pagehide', releaseTouchState);
     }
@@ -592,10 +597,11 @@ export const Absolute = () => {
       document.removeEventListener('visibilitychange', handleVisibilityChange);
       if (enableTouchInput) {
         target.style.touchAction = previousTouchAction;
-        target.removeEventListener('touchstart', handleTouchStart, touchOptions.capture);
-        target.removeEventListener('touchmove', handleTouchMove, touchOptions.capture);
-        target.removeEventListener('touchend', handleTouchEnd, touchOptions.capture);
-        target.removeEventListener('touchcancel', handleTouchCancel, touchOptions.capture);
+        touchArea.removeEventListener(viewGestureEvent, touchChord.reset);
+        touchArea.removeEventListener('touchstart', handleTouchStart, touchOptions.capture);
+        touchArea.removeEventListener('touchmove', handleTouchMove, touchOptions.capture);
+        touchArea.removeEventListener('touchend', handleTouchEnd, touchOptions.capture);
+        touchArea.removeEventListener('touchcancel', handleTouchCancel, touchOptions.capture);
         window.removeEventListener('blur', releaseTouchState);
         window.removeEventListener('pagehide', releaseTouchState);
         releaseTouchState();

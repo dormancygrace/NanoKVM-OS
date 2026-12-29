@@ -659,10 +659,20 @@ The absolute pointer accepts these browser gestures:
 - Keep one finger on the video and tap with a second finger: right click at the
   first finger's pointer position. Lift the second finger within 350 ms and keep
   both fingers within an 8 CSS-pixel movement tolerance.
-- Move two fingers: vertical or horizontal scrolling. Small stationary jitter
-  does not scroll. Scrolling and pinching suppress the tap action.
+- Move two fingers the same way: vertical or horizontal scrolling. Small
+  stationary jitter does not scroll. Scrolling and pinching suppress the tap
+  action.
+- Spread or pinch two fingers: zoom the picture up to 800 %, in this browser
+  only. While it is zoomed in, two fingers that go the same way move the picture.
+  The button at the top right of the picture switches them back to scrolling, and
+  the percentage beside it returns to the whole screen.
 - Long press: existing right-button hold; lifting releases it.
 - Tap, then touch again and move: left-button drag; lifting releases it.
+
+The relative pointer zooms with the same gesture, and two fingers always scroll:
+the zoomed picture follows the computer's pointer by itself. The browser looks for
+the pointer in the video, because a relative mouse does not know where it is. Over
+a moving picture such as a film it estimates the position from the movement sent.
 
 Releasing the first finger after a two-finger gesture does not send a left click.
 A cancelled touch or leaving the page releases held buttons. The gestures apply

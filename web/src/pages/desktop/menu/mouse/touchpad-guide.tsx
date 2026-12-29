@@ -5,9 +5,11 @@ import {
   CircleDotIcon,
   HandIcon,
   HelpCircleIcon,
+  MouseIcon,
   MousePointerClickIcon,
   MoveIcon,
-  TimerIcon
+  TimerIcon,
+  ZoomInIcon
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
@@ -77,6 +79,26 @@ const DragDiagram = () => (
   </TouchpadArea>
 );
 
+const TwoFingersDiagram = ({ spread }: { spread: boolean }) => (
+  <TouchpadArea>
+    <>
+      <div className="absolute top-[52px] left-1/2 h-4 w-4 -translate-x-[34px] rounded-full bg-violet-400" />
+      <div className="absolute top-[52px] left-1/2 h-4 w-4 translate-x-[18px] rounded-full bg-violet-400" />
+      {spread ? (
+        <>
+          <div className="absolute top-[56px] left-1/2 h-2.5 w-2.5 -translate-x-[52px] -rotate-45 border-t-2 border-l-2 border-violet-400" />
+          <div className="absolute top-[56px] left-1/2 h-2.5 w-2.5 translate-x-[42px] rotate-45 border-t-2 border-r-2 border-violet-400" />
+        </>
+      ) : (
+        <>
+          <div className="absolute top-[38px] left-1/2 h-2.5 w-2.5 -translate-x-[31px] rotate-45 border-t-2 border-l-2 border-violet-400" />
+          <div className="absolute top-[38px] left-1/2 h-2.5 w-2.5 translate-x-[21px] rotate-45 border-t-2 border-l-2 border-violet-400" />
+        </>
+      )}
+    </>
+  </TouchpadArea>
+);
+
 export const TouchpadGuide = () => {
   const { t } = useTranslation();
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -108,6 +130,20 @@ export const TouchpadGuide = () => {
       title: t('mouse.touchpadGuide.dragTitle'),
       desc: t('mouse.touchpadGuide.dragDesc'),
       diagram: <DragDiagram />
+    },
+    {
+      key: 'scroll',
+      icon: <MouseIcon size={18} />,
+      title: t('mouse.touchpadGuide.scrollTitle'),
+      desc: t('mouse.touchpadGuide.scrollDesc'),
+      diagram: <TwoFingersDiagram spread={false} />
+    },
+    {
+      key: 'zoom',
+      icon: <ZoomInIcon size={18} />,
+      title: t('mouse.touchpadGuide.zoomTitle'),
+      desc: t('mouse.touchpadGuide.zoomDesc'),
+      diagram: <TwoFingersDiagram spread />
     }
   ];
 

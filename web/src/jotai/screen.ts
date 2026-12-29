@@ -6,6 +6,7 @@ import { captureOff, readCaptureOff } from '@/lib/capture-memory.ts';
 import { getVideoDelayShown, getVideoScale } from '@/lib/localstorage.ts';
 import type { ScreenshotSource } from '@/lib/screenshot.ts';
 import type { ViewerDelay } from '@/pages/desktop/screen/delay-meter.ts';
+import { wholeView, type View } from '@/pages/desktop/screen/view-zoom.ts';
 
 export const isHdmiEnabledAtom = atom(false);
 export const captureReadyAtom = atom(false);
@@ -31,6 +32,14 @@ export const videoSessionCountAtom = atom<number | null>(null);
 export const videoModeAtom = atom('');
 
 export const videoScaleAtom = atom<number>(getVideoScale() ?? 1);
+
+// The picture enlarged with two fingers: this page only, unlike the scale
+// above. The settled scale follows once the fingers rest, for the renderers.
+export const viewAtom = atom<View>(wholeView);
+export const settledViewScaleAtom = atom(1);
+// Two fingers that go the same way over an enlarged picture move the picture;
+// otherwise they turn the computer's wheel, as over the whole picture.
+export const twoFingersMoveViewAtom = atom(true);
 
 // browser screen resolution
 export const resolutionAtom = atom<Resolution | null>(null);

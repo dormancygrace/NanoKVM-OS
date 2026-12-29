@@ -9,6 +9,7 @@ import { client, MessageEvent } from '@/lib/websocket.ts';
 import { inputAdapterAtom, scrollDirectionAtom, scrollIntervalAtom } from '@/jotai/mouse.ts';
 import { resolutionAtom } from '@/jotai/screen.ts';
 
+import { reportPointerMove } from '../screen/pointer-moves.ts';
 import { MouseRelativeEvent } from './types.ts';
 
 export const Relative = () => {
@@ -55,6 +56,9 @@ export const Relative = () => {
     const screen = document.getElementById('screen');
     if (!screen) return;
     const target = screen;
+    // The bars beside the picture belong to a gesture too: on an upright phone
+    // they take most of the console.
+    const touchArea = document.getElementById('screen-container') ?? target;
     const mouse = mouseRef.current;
     // Mouse handler
     function handleMouseEvent(event: MouseRelativeEvent) {
@@ -75,6 +79,7 @@ export const Relative = () => {
           break;
         case 'move':
           report = mouse.buildReport(event.deltaX, event.deltaY);
+          reportPointerMove(event.deltaX, event.deltaY);
           break;
         default:
           report = mouse.buildReport(0, 0);
@@ -125,10 +130,10 @@ export const Relative = () => {
 
     const touchOptions: AddEventListenerOptions = { passive: false };
     if (useTouchpad) {
-      target.addEventListener('touchstart', handleTouchStart, touchOptions);
-      target.addEventListener('touchmove', handleTouchMove, touchOptions);
-      target.addEventListener('touchend', handleTouchEnd, touchOptions);
-      target.addEventListener('touchcancel', handleTouchCancel, touchOptions);
+      touchArea.addEventListener('touchstart', handleTouchStart, touchOptions);
+      touchArea.addEventListener('touchmove', handleTouchMove, touchOptions);
+      touchArea.addEventListener('touchend', handleTouchEnd, touchOptions);
+      touchArea.addEventListener('touchcancel', handleTouchCancel, touchOptions);
       window.addEventListener('blur', releaseTouchpadState);
       window.addEventListener('pagehide', releaseTouchpadState);
     }
@@ -386,10 +391,10 @@ export const Relative = () => {
       document.removeEventListener('visibilitychange', handleVisibilityChange);
       if (useTouchpad) {
         target.style.touchAction = previousTouchAction;
-        target.removeEventListener('touchstart', handleTouchStart, touchOptions.capture);
-        target.removeEventListener('touchmove', handleTouchMove, touchOptions.capture);
-        target.removeEventListener('touchend', handleTouchEnd, touchOptions.capture);
-        target.removeEventListener('touchcancel', handleTouchCancel, touchOptions.capture);
+        touchArea.removeEventListener('touchstart', handleTouchStart, touchOptions.capture);
+        touchArea.removeEventListener('touchmove', handleTouchMove, touchOptions.capture);
+        touchArea.removeEventListener('touchend', handleTouchEnd, touchOptions.capture);
+        touchArea.removeEventListener('touchcancel', handleTouchCancel, touchOptions.capture);
         window.removeEventListener('blur', releaseTouchpadState);
         window.removeEventListener('pagehide', releaseTouchpadState);
         releaseTouchpadState();

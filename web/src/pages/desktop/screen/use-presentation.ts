@@ -1,7 +1,7 @@
 import { useEffect, useRef, type RefObject } from 'react';
 import { useAtomValue, useSetAtom } from 'jotai';
 
-import { videoScaleAtom } from '@/jotai/screen';
+import { settledViewScaleAtom, videoScaleAtom } from '@/jotai/screen';
 
 import { measureDisplaySize, observeDisplaySize } from './display-size';
 import { rendererSettingsAtom, rendererStatusAtom } from './presentation-state';
@@ -20,6 +20,7 @@ export function usePresentation(
   const settings = useAtomValue(rendererSettingsAtom);
   const report = useSetAtom(rendererStatusAtom);
   const scale = useAtomValue(videoScaleAtom);
+  const viewScale = useAtomValue(settledViewScaleAtom);
   const resize = useRef(() => {});
   useEffect(() => {
     const source = ref.current;
@@ -135,6 +136,6 @@ export function usePresentation(
       document.removeEventListener('visibilitychange', visible);
     };
   }, [ref, kind, settings, report]);
-  useEffect(() => resize.current(), [scale]);
+  useEffect(() => resize.current(), [scale, viewScale]);
   return { layer, submit, output };
 }

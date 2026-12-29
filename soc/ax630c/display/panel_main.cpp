@@ -9,9 +9,14 @@
 #include <chrono>
 #include <string>
 #include <thread>
+#include <errno.h>
+#include <fcntl.h>
+#include <spawn.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <sys/sysinfo.h>
 #include <sys/un.h>
+#include <sys/wait.h>
 #include <time.h>
 
 extern "C" {
@@ -267,7 +272,95 @@ void address(char *out, size_t size, const uint8_t *from)
 	snprintf(out, size, "%.15s", reinterpret_cast<const char *>(from));
 }
 
-void status(panel::Status *s)
+bool is_link(const char *path)
+{
+	struct stat st;
+	return lstat(path, &st) == 0 && S_ISLNK(st.st_mode);
+}
+
+// A card in the slot. The system itself runs from the eMMC or from the card,
+// and whichever it is comes first: the kind tells them apart.
+bool sd_card(void)
+{
+	char kind[8];
+	for (const char *path : {"/sys/block/mmcblk0/device/type", "/sys/block/mmcblk1/device/type"})
+		if (read_line(path, kind, sizeof(kind)) && !strcmp(kind, "SD")) return true;
+	return false;
+}
+
+// Whether an address answers a ping, asked on a thread of its own and only
+// while the screensaver shows it.
+struct Internet {
+	std::mutex lock;
+	std::condition_variable changed;
+	std::string address; // empty: nobody wants to know
+	bool started = false, answers = false;
+} internet;
+
+bool ping(const std::string &address)
+{
+	const char *const arguments[] = {"ping", "-c", "2", "-W", "2", address.c_str(), nullptr};
+	posix_spawn_file_actions_t quiet;
+	posix_spawn_file_actions_init(&quiet);
+	posix_spawn_file_actions_addopen(&quiet, 1, "/dev/null", O_WRONLY, 0);
+	posix_spawn_file_actions_adddup2(&quiet, 1, 2);
+	pid_t child;
+	int result = -1;
+	if (posix_spawnp(&child, arguments[0], &quiet, nullptr, const_cast<char *const *>(arguments), environ) == 0)
+		while (waitpid(child, &result, 0) < 0 && errno == EINTR) {}
+	posix_spawn_file_actions_destroy(&quiet);
+	return result == 0;
+}
+
+void watch_internet(void)
+{
+	std::unique_lock<std::mutex> guard(internet.lock);
+	for (;;) {
+		internet.changed.wait(guard, [] { return !internet.address.empty(); });
+		const std::string address = internet.address;
+		guard.unlock();
+		const bool answers = ping(address);
+		guard.lock();
+		if (internet.address != address) continue;
+		internet.answers = answers;
+		internet.changed.wait_for(guard, std::chrono::seconds(answers ? 30 : 10), [&] { return internet.address != address; });
+	}
+}
+
+// The last answer of the address; "" when it is not wanted any more.
+bool internet_answers(const std::string &address)
+{
+	std::lock_guard<std::mutex> guard(internet.lock);
+	if (address != internet.address) {
+		internet.address = address;
+		internet.answers = false;
+		if (!internet.started && !address.empty()) {
+			internet.started = true;
+			std::thread(watch_internet).detach();
+		}
+		internet.changed.notify_one();
+	}
+	return internet.answers;
+}
+
+// The C library reads /etc/localtime once: it reads it again when TZ is
+// another one, here the other name of the same file. The first call puts TZ in
+// the environment, later ones only turn its pointer: other threads start
+// programs meanwhile.
+void follow_zone(void)
+{
+	static char names[2][20] = {"TZ=/etc/localtime", "TZ=:/etc/localtime"};
+	static unsigned turn;
+	static struct stat known;
+	struct stat now = {};
+	stat("/etc/localtime", &now);
+	if (turn && now.st_ino == known.st_ino && now.st_mtim.tv_sec == known.st_mtim.tv_sec &&
+	    now.st_mtim.tv_nsec == known.st_mtim.tv_nsec) return;
+	known = now;
+	putenv(names[turn++ & 1]);
+}
+
+void status(panel::Status *s, const lcd_saver::Saver &saver)
 {
 	*s = panel::Status();
 	if (gethostname(s->hostname, sizeof(s->hostname) - 1) != 0) snprintf(s->hostname, sizeof(s->hostname), "NanoKVM");
@@ -284,7 +377,13 @@ void status(panel::Status *s)
 	if (s->capture_paused)
 		s->hdmi = read_line("/proc/lt6911_info/hdmi_rx_status", receiver, sizeof(receiver)) && strcmp(receiver, "access") == 0;
 	s->usb = kvm_sys_state.usb_state == 1;
+	s->keyboard = s->usb && is_link("/sys/kernel/config/usb_gadget/g0/configs/c.1/hid.GS0");
+	s->mouse = s->usb && (is_link("/sys/kernel/config/usb_gadget/g0/configs/c.1/hid.GS1") ||
+			      is_link("/sys/kernel/config/usb_gadget/g0/configs/c.1/hid.GS2"));
 	s->atx = kvm_sys_state.atx == 1;
+	s->hdmi_out = read_line("/proc/lt6911_info/hdmi_tx_status", receiver, sizeof(receiver)) && strcmp(receiver, "access") == 0;
+	s->sd = sd_card();
+	s->internet = internet_answers(menu->saver_shown() && saver[lcd_saver::INTERNET] ? saver.ping : "");
 	s->viewers = kvm_sys_state.viewers;
 	s->width = kvm_sys_state.hdmi_width;
 	s->height = kvm_sys_state.hdmi_height;
@@ -296,6 +395,7 @@ void status(panel::Status *s)
 	s->temperature = millidegrees < 0 ? -1 : millidegrees / 1000;
 	struct sysinfo info = {};
 	s->uptime_minutes = sysinfo(&info) == 0 ? info.uptime / 60 : 0;
+	follow_zone();
 	const time_t now = time(nullptr);
 	struct tm local = {};
 	localtime_r(&now, &local);
@@ -343,6 +443,7 @@ bool paced;     // it was drawn for a pass of the panel
 void panel_start(bool (*held)(void))
 {
 	button_held = held;
+	follow_zone();
 	unsaved_brightness = read_number(started_file, 0);
 	if (unsaved_brightness < 1) save_number(started_file, unsaved_brightness = panel_brightness_now());
 	static const panel::Host host = {host_brightness, host_sleep, host_language, host_saver, host_reboot, host_knob_held,
@@ -399,8 +500,9 @@ int panel_frame(void)
 	const bool moves = in_motion || menu->saver_shown();
 	if (!status_at || computer_stale || now - status_at >= (moves ? 1000 : 250)) {
 		status_at = now;
-		menu->settings(settings());
-		status(&known_status);
+		const panel::Settings saved = settings();
+		menu->settings(saved);
+		status(&known_status, saved.saver);
 	}
 	const uint64_t pass = panel_aim();
 	Event pending[sizeof(events) / sizeof(*events)];

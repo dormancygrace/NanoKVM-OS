@@ -262,10 +262,16 @@ export type LCDSaverSettings = Partial<
     | 'address'
     | 'viewers'
     | 'hdmi'
+    | 'hdmiOut'
     | 'usb'
+    | 'keyboard'
+    | 'mouse'
     | 'atx'
+    | 'sd'
+    | 'ethernet'
     | 'wifi'
     | 'bluetooth'
+    | 'internet'
     | 'shift'
     | 'colour',
     boolean
@@ -274,16 +280,21 @@ export type LCDSaverSettings = Partial<
 >;
 export type LCDSaverPicture = 'status' | 'clock' | 'clock-stars' | 'logo' | 'stars';
 // The LCD's screensaver: `delay` is the seconds without the knob or a finger
-// until it starts.
+// until it starts, `ping` the address that says for the clocks whether there is
+// internet.
 export type LCDSaver = {
   picture: 'off' | LCDSaverPicture;
   delay: number;
+  ping: string;
   pictures: Record<LCDSaverPicture, LCDSaverSettings>;
 };
 
 // The settings of `pictures` that are left out stay as they are.
 export function setLCDSaver(
-  saver: Omit<LCDSaver, 'pictures'> & { pictures?: Partial<LCDSaver['pictures']> }
+  saver: Pick<LCDSaver, 'picture' | 'delay'> & {
+    ping?: string;
+    pictures?: Partial<LCDSaver['pictures']>;
+  }
 ) {
   return http.post('/api/vm/lcd/saver', saver);
 }

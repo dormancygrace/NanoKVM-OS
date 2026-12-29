@@ -10,6 +10,10 @@
 #include <mutex>
 #include <thread>
 
+#include <fcntl.h>
+#include <sys/file.h>
+#include <unistd.h>
+
 namespace nkos::network {
 namespace {
 
@@ -31,7 +35,16 @@ bool firmware_failed()
 
 // The script's mark: a reload has not brought back Wi-Fi yet, and nobody asked for something else since. wlan0 alone does
 // not tell: it is also there when only the access point or wpa_supplicant did not start, or when Bluetooth loaded the driver.
-bool reload_incomplete() { return exists("/run/nanokvm-wifi.reload"); }
+// While a run of the script holds its lock, the mark may only mean that Wi-Fi is just being reloaded.
+bool reload_incomplete()
+{
+	if (!exists("/run/nanokvm-wifi.reload")) return false;
+	int fd = ::open("/run/nanokvm-wifi.lock", O_RDONLY | O_CLOEXEC);
+	if (fd < 0) return true;
+	bool idle = ::flock(fd, LOCK_SH | LOCK_NB) == 0;
+	::close(fd);
+	return idle && exists("/run/nanokvm-wifi.reload");
+}
 
 void watch()
 {

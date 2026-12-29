@@ -69,3 +69,14 @@ The card has the partitions of the eMMC at the same places. The FAT volume with 
 The loader leaves a note in on-chip RAM that it came from a card. U-Boot then reads the card, swaps the two MMC aliases in the kernel's device tree, which makes the card `mmcblk0`, and adds the partitions of the eMMC to the command line. The U-Boot of the image does all this; one from before it starts the eMMC.
 
 Sipeed's [SD card image](https://wiki.sipeed.com/hardware/en/kvm/NanoKVM_Pro/faq.html) and [scpcom's](https://github.com/scpcom/ax620e-bsp-build) start the same way, with files on the FAT volume and the root file system in a second partition.
+
+## A card for files
+
+While the Pro runs from its eMMC, a card in the slot is a second place for files: Files, then SD card. The server mounts it when the page first asks for its files, exFAT or FAT, the largest such partition, without devices, set-user-ID and execution. This has not run on a board yet either.
+
+- **Eject** writes everything to the card and unmounts it. It refuses while a file on the card is open. The card stays unmounted until it is put in again or **Connect** is pressed.
+- **Format** erases the card and makes one exFAT volume, `NANOKVM-SD`, that starts at 4 MiB. The request names the card that the page showed by the kernel's number of its insertion, so a card that was exchanged meanwhile is refused.
+- A card pulled out without ejecting loses what was not written yet. The server drops its mount at the next look at the slot.
+- A card that starts NanoKVM OS is shown as such. Its files are not, and it can only be formatted.
+
+Nothing of this appears when the Pro runs from the card, or on Lite, Cube and PCIe, whose system is on the card itself.

@@ -2773,7 +2773,6 @@
     },
     "files": {
       "menu": "ファイル",
-      "title": "/data 内のファイル",
       "skipped": "スキップ（既に存在するか無効な名前）：{{names}}"
     },
     "hostSensors": {

@@ -999,8 +999,7 @@
       }
     },
     "files": {
-      "menu": "Fájlok",
-      "title": "Fájlok a /data mappában"
+      "menu": "Fájlok"
     },
     "hostSensors": {
       "cancel": "Mégse"

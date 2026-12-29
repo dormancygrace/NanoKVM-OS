@@ -158,6 +158,8 @@ Error list_images(std::vector<std::string> &images, std::map<std::string, std::i
 Error mounted_image(std::string &image, int drive = 0);
 Error image_unused(const std::string &path, int except_drive = -1);
 Error check_image_unused(const std::string &path);
+// No file below the folder is in a virtual drive. Callers hold the gadget lock, as for image_unused.
+Error folder_unused(const std::string &path);
 // The rename of a finished transfer; canceled is asked under the gadget lock (the commit point).
 Error sync_file(const std::string &path);
 Error install_image(const std::function<bool()> &canceled, const std::string &temp, const std::string &dest);

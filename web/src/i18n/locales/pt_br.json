@@ -977,8 +977,7 @@
       }
     },
     "files": {
-      "menu": "Arquivos",
-      "title": "Arquivos em /data"
+      "menu": "Arquivos"
     },
     "hostSensors": {
       "cancel": "Cancelar"

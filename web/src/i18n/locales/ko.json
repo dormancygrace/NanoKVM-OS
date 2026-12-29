@@ -977,8 +977,7 @@
       }
     },
     "files": {
-      "menu": "파일",
-      "title": "/data의 파일"
+      "menu": "파일"
     },
     "hostSensors": {
       "cancel": "취소"

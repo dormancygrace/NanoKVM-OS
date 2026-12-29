@@ -346,7 +346,9 @@ add_executable(NanoKVM-Server
   src/storage/smb.cpp
   src/storage/unpack.cpp
   src/storage/userdisk.cpp
+  src/storage/card.cpp
   src/storage/data_files.cpp
+  src/storage/file_jobs.cpp
   src/video/capture_status.cpp
   src/video/capture_worker.c
   src/video/clip_store.cpp

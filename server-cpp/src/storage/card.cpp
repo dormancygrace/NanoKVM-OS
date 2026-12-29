@@ -1,0 +1,415 @@
+#include "storage/card.hpp"
+
+#include "common/log.hpp"
+#include "common/loop.hpp"
+#include "common/process.hpp"
+#include "osupdate/osupdate.hpp"
+#include "storage/internal.hpp"
+
+#include <algorithm>
+#include <cerrno>
+#include <charconv>
+#include <chrono>
+#include <cstring>
+#include <dirent.h>
+#include <fcntl.h>
+#include <linux/fs.h>
+#include <mutex>
+#include <sys/ioctl.h>
+#include <sys/mount.h>
+#include <sys/stat.h>
+#include <sys/statvfs.h>
+#include <sys/sysmacros.h>
+#include <thread>
+#include <unistd.h>
+
+namespace nkos::storage::card {
+
+using go::Error;
+
+namespace {
+
+constexpr std::uint64_t sector = 512;
+constexpr const char *system_disk = "mmcblk0";
+
+// Mounting, ejecting and formatting, one at a time.
+std::mutex mu;
+
+struct Close {
+	int fd;
+	~Close()
+	{
+		if (fd >= 0) ::close(fd);
+	}
+};
+
+std::string text(const std::string &path)
+{
+	std::string s;
+	(void)go::read_file(path, s);
+	return go::trim_space(s);
+}
+
+std::uint64_t number(const std::string &s)
+{
+	std::uint64_t n = 0;
+	auto [end, ec] = std::from_chars(s.data(), s.data() + s.size(), n);
+	return ec == std::errc{} && end == s.data() + s.size() ? n : 0;
+}
+
+std::vector<std::string> entries(const std::string &dir)
+{
+	std::vector<std::string> names;
+	if (DIR *d = ::opendir(dir.c_str())) {
+		while (dirent *e = ::readdir(d))
+			if (std::string n = e->d_name; n != "." && n != "..") names.push_back(n);
+		::closedir(d);
+	}
+	std::sort(names.begin(), names.end());
+	return names;
+}
+
+// The disk's own device number and those of its partitions, as "179:8".
+std::vector<std::string> numbers(const std::string &disk)
+{
+	std::vector<std::string> out;
+	std::string base = sys_block + "/" + disk;
+	if (auto n = text(base + "/dev"); !n.empty()) out.push_back(n);
+	for (const auto &e : entries(base))
+		if (e.starts_with(disk + "p"))
+			if (auto n = text(base + "/" + e + "/dev"); !n.empty()) out.push_back(n);
+	return out;
+}
+
+struct Mounted {
+	std::string number, point;
+};
+std::vector<Mounted> mounts()
+{
+	std::vector<Mounted> out;
+	std::string data;
+	if (go::read_file(mountinfo_path, data)) return out;
+	for (std::size_t start = 0; start < data.size();) {
+		auto nl = data.find('\n', start);
+		auto f = go::fields(std::string_view(data).substr(start, nl == std::string::npos ? std::string::npos : nl - start));
+		if (f.size() > 4) out.push_back({f[2], f[4]});
+		if (nl == std::string::npos) break;
+		start = nl + 1;
+	}
+	return out;
+}
+
+std::uint64_t remembered(const char *what) { return number(text(state_dir + "/card-" + what)); }
+
+Error remember(const char *what, std::uint64_t sequence)
+{
+	std::string path = state_dir + "/card-" + what;
+	if (!sequence) return ::unlink(path.c_str()) == 0 || errno == ENOENT ? Error{} : Error::path("remove", path, errno);
+	::mkdir(state_dir.c_str(), 0755);
+	return go::write_file(path, std::to_string(sequence) + "\n", 0644);
+}
+
+// What is mounted at mount_point: nothing, the card in the slot, one that was pulled out, or something else. A mount
+// keeps the number of its disk from being given to the next one, so a number that is gone from sysfs is a removed card.
+enum class Point { free, current, stale, other };
+Point point(const std::optional<Disk> &disk)
+{
+	Point p = Point::free;
+	for (const auto &m : mounts()) {
+		if (m.point != mount_point) continue;
+		auto own = disk ? numbers(disk->name) : std::vector<std::string>{};
+		struct stat st{};
+		if (std::find(own.begin(), own.end(), m.number) != own.end()) p = Point::current;
+		else p = ::lstat((sys_numbers + "/" + m.number).c_str(), &st) != 0 && errno == ENOENT ? Point::stale : Point::other;
+	}
+	return p;
+}
+
+// A card pulled out while it was mounted leaves a mount nothing can flush. Holds mu.
+void drop_stale(const std::optional<Disk> &disk)
+{
+	for (int i = 0; i < 8 && point(disk) == Point::stale; i++) {
+		if (::umount2(mount_point.c_str(), MNT_DETACH) != 0) {
+			log::warn("SD card: cannot release the mount of a removed card: {}", go::errno_text(errno));
+			return;
+		}
+		log::info("SD card: removed without ejecting it");
+	}
+}
+
+Error unavailable(std::string why) { return Error::of("SD card: " + std::move(why), "unavailable"); }
+
+// Holds mu.
+Error mount_volume(const Disk &disk)
+{
+	bool system = false;
+	auto v = volume(disk, system);
+	if (!v) return unavailable(system ? "it starts NanoKVM OS" : "no exFAT or FAT file system");
+	if (auto used = uses(disk); !used.empty()) return unavailable("in use by " + used.front());
+	if (point(disk) != Point::free) return unavailable(mount_point + " is taken");
+	std::string dir;
+	for (std::size_t at = 0; at != std::string::npos;) {
+		at = mount_point.find('/', at + 1);
+		dir = mount_point.substr(0, at);
+		if (::mkdir(dir.c_str(), 0755) != 0 && errno != EEXIST) return Error::path("mkdir", dir, errno);
+	}
+	unsigned long flags = MS_NOATIME | MS_NODEV | MS_NOSUID | MS_NOEXEC | (disk.read_only ? MS_RDONLY : 0);
+	const char *options = v->type == "exfat" ? "iocharset=utf8,umask=0077" : "utf8=1,umask=0077";
+	if (::mount(v->device().c_str(), mount_point.c_str(), v->type.c_str(), flags, options) != 0)
+		return unavailable("mount " + v->name + ": " + go::errno_text(errno));
+	log::info("SD card: {} ({}) mounted", v->name, v->type);
+	return {};
+}
+
+// Never a lazy unmount: the page says that the card may be taken out. Holds mu.
+Error unmount()
+{
+	if (::umount2(mount_point.c_str(), 0) == 0) return {};
+	int e = errno;
+	if (e == EBUSY) return Error{"SD card: a file on it is in use", e, "inUse"};
+	return Error{"SD card: unmount: " + go::errno_text(e), e, {}};
+}
+
+Error write_at(int fd, std::uint64_t offset, std::string_view data)
+{
+	while (!data.empty()) {
+		ssize_t n = ::pwrite(fd, data.data(), data.size(), static_cast<off_t>(offset));
+		if (n < 0 && errno == EINTR) continue;
+		if (n <= 0) return Error{"SD card: write: " + go::errno_text(n < 0 ? errno : EIO), n < 0 ? errno : EIO, {}};
+		data.remove_prefix(static_cast<std::size_t>(n));
+		offset += static_cast<std::uint64_t>(n);
+	}
+	return {};
+}
+
+// The partition table alone on an otherwise blank start and end: no signature of the previous file system or of a
+// GPT is left, and the space where the new file system starts is blank too.
+Error write_table(const Disk &disk)
+{
+	// Fails while anything holds the disk or one of its partitions.
+	Close c{::open(disk.device().c_str(), O_RDWR | O_EXCL | O_CLOEXEC)};
+	if (c.fd < 0) return Error{"SD card: open: " + go::errno_text(errno), errno, errno == EBUSY ? "inUse" : ""};
+	// The name may have gone to another card since it was looked up; what is open now stays the same disk.
+	__u64 sequence = 0;
+	if (::ioctl(c.fd, BLKGETDISKSEQ, &sequence) != 0 || sequence != disk.sequence)
+		return Error::of("SD card: another card is in the slot", "changed");
+	std::string blank(1 << 20, '\0');
+	const std::uint64_t end = first_sector * sector + blank.size();
+	for (std::uint64_t at = 0; at < end; at += blank.size())
+		if (auto e = write_at(c.fd, at, blank)) return e;
+	if (auto e = write_at(c.fd, disk.bytes - blank.size(), blank)) return e;
+	if (::fsync(c.fd) != 0) return Error{"SD card: sync: " + go::errno_text(errno), errno, {}};
+	if (auto e = write_at(c.fd, 0, partition_table(disk.bytes / sector))) return e;
+	if (::fsync(c.fd) != 0) return Error{"SD card: sync: " + go::errno_text(errno), errno, {}};
+	if (::ioctl(c.fd, BLKRRPART) != 0) return Error{"SD card: read the partition table: " + go::errno_text(errno), errno, {}};
+	return {};
+}
+
+} // namespace
+
+bool disk_name(const std::string &name)
+{
+	return name.size() > 6 && name.starts_with("mmcblk") &&
+	       std::all_of(name.begin() + 6, name.end(), [](char c) { return c >= '0' && c <= '9'; });
+}
+
+bool slot() { return text(sys_block + "/" + system_disk + "/device/type") == "MMC"; }
+
+std::optional<Disk> find()
+{
+	if (!slot()) return std::nullopt;
+	for (const auto &name : entries(sys_block)) {
+		if (!disk_name(name) || name == system_disk) continue;
+		std::string base = sys_block + "/" + name;
+		if (text(base + "/device/type") != "SD") continue;
+		Disk d{name, number(text(base + "/diskseq")), number(text(base + "/size")) * sector, text(base + "/ro") == "1"};
+		// Being inserted, or on its way out.
+		if (!d.sequence || !d.bytes) continue;
+		return d;
+	}
+	return std::nullopt;
+}
+
+std::optional<Volume> volume(const Disk &disk, bool &system)
+{
+	system = false;
+	auto head = [](const std::string &device) {
+		std::string s(sector, '\0');
+		Close c{::open(device.c_str(), O_RDONLY | O_CLOEXEC)};
+		if (c.fd < 0 || ::pread(c.fd, s.data(), s.size(), 0) != static_cast<ssize_t>(s.size())) s.clear();
+		return s;
+	};
+	auto type = [&](const std::string &device) -> std::string {
+		std::string s = head(device);
+		if (s.empty()) return {};
+		if (s.compare(3, 8, "EXFAT   ") == 0) return "exfat";
+		if (s.compare(510, 2, "\x55\xaa") != 0) return {};
+		return s.compare(82, 5, "FAT32") == 0 || s.compare(54, 4, "FAT1") == 0 ? "vfat" : "";
+	};
+	// soc/ax630c/build-image.sh signs the card it makes.
+	if (std::string s = head(disk.device()); !s.empty() && s.compare(440, 4, "NKOS") == 0) {
+		system = true;
+		return std::nullopt;
+	}
+	std::optional<Volume> best;
+	bool partitions = false;
+	std::string base = sys_block + "/" + disk.name;
+	for (const auto &name : entries(base)) {
+		if (!name.starts_with(disk.name + "p")) continue;
+		partitions = true;
+		Volume v{name, type(dev_dir + "/" + name), number(text(base + "/" + name + "/size")) * sector};
+		if (!v.type.empty() && (!best || v.bytes > best->bytes)) best = v;
+	}
+	if (!partitions)
+		if (auto t = type(disk.device()); !t.empty()) best = Volume{disk.name, t, disk.bytes};
+	return best;
+}
+
+std::vector<std::string> uses(const Disk &disk)
+{
+	std::vector<std::string> out;
+	auto own = numbers(disk.name);
+	for (const auto &m : mounts())
+		if (m.point != mount_point && std::find(own.begin(), own.end(), m.number) != own.end()) out.push_back(m.point);
+	std::string swaps;
+	(void)go::read_file("/proc/swaps", swaps);
+	if (swaps.find("/" + disk.name) != std::string::npos) out.push_back("swap");
+	for (const auto &name : entries(sys_block)) {
+		std::string file = text(sys_block + "/" + name + "/loop/backing_file");
+		if (file.starts_with(disk.device()) || file.starts_with(mount_point + "/")) out.push_back(name);
+	}
+	std::string base = sys_block + "/" + disk.name;
+	for (const auto &h : entries(base + "/holders")) out.push_back(h);
+	for (const auto &p : entries(base))
+		if (p.starts_with(disk.name + "p"))
+			for (const auto &h : entries(base + "/" + p + "/holders")) out.push_back(h);
+	return out;
+}
+
+std::string partition_table(std::uint64_t sectors)
+{
+	std::string s(sector, '\0');
+	auto put = [&](std::size_t at, std::uint32_t v) {
+		for (int i = 0; i < 4; i++) s[at + static_cast<std::size_t>(i)] = static_cast<char>(v >> (8 * i));
+	};
+	// One partition of the type exFAT has, without CHS addresses (FE FF FF).
+	const char entry[] = {0, '\xfe', '\xff', '\xff', 7, '\xfe', '\xff', '\xff'};
+	std::memcpy(s.data() + 446, entry, sizeof entry);
+	put(454, static_cast<std::uint32_t>(first_sector));
+	put(458, static_cast<std::uint32_t>(sectors - first_sector));
+	s[510] = '\x55';
+	s[511] = '\xaa';
+	return s;
+}
+
+Status status()
+{
+	std::lock_guard lock(mu);
+	Status s;
+	s.slot = slot();
+	s.disk = find();
+	drop_stale(s.disk);
+	if (!s.disk) return s;
+	s.model = text(sys_block + "/" + s.disk->name + "/device/name");
+	bool system = false;
+	auto v = volume(*s.disk, system);
+	if (v) s.file_system = v->type;
+	if (point(s.disk) == Point::current) {
+		s.state = "mounted";
+		struct statvfs sv{};
+		if (::statvfs(mount_point.c_str(), &sv) == 0) {
+			s.free = std::uint64_t(sv.f_bavail) * sv.f_frsize;
+			s.total = std::uint64_t(sv.f_blocks) * sv.f_frsize;
+		}
+	} else if (system) {
+		s.state = "system";
+	} else if (!v) {
+		s.state = "unknown";
+	} else {
+		s.state = remembered("ejected") == s.disk->sequence ? "ejected" : "ready";
+	}
+	return s;
+}
+
+Error open(int &root)
+{
+	std::lock_guard lock(mu);
+	auto disk = find();
+	drop_stale(disk);
+	if (!disk) return unavailable("none in the slot");
+	if (point(disk) != Point::current) {
+		if (remembered("ejected") == disk->sequence) return unavailable("ejected");
+		if (auto e = mount_volume(*disk)) return e;
+	}
+	root = ::open(mount_point.c_str(), O_PATH | O_DIRECTORY | O_CLOEXEC);
+	return root < 0 ? unavailable(go::errno_text(errno)) : Error{};
+}
+
+Error mount()
+{
+	std::lock_guard lock(mu);
+	auto disk = find();
+	drop_stale(disk);
+	if (!disk) return unavailable("none in the slot");
+	if (point(disk) == Point::current) return {};
+	if (auto e = mount_volume(*disk)) return e;
+	return remember("ejected", 0);
+}
+
+Error eject()
+{
+	std::lock_guard lock(mu);
+	auto disk = find();
+	drop_stale(disk);
+	if (!disk) return unavailable("none in the slot");
+	if (point(disk) != Point::free)
+		if (auto e = unmount()) return e;
+	// Without it the next look at the files would mount the card again.
+	if (auto e = remember("ejected", disk->sequence)) return e;
+	log::info("SD card: ejected");
+	return {};
+}
+
+Error format(std::uint64_t sequence)
+{
+	// Neither an update, which may restart the server, nor a settings recovery runs meanwhile.
+	std::string why;
+	auto update = osupdate::lock(why);
+	if (!update) return Error::of("SD card: " + why, "busy");
+	std::lock_guard lock(mu);
+	auto disk = find();
+	drop_stale(disk);
+	if (!disk) return unavailable("none in the slot");
+	if (disk->sequence != sequence) return Error::of("SD card: another card is in the slot", "changed");
+	if (disk->read_only) return Error::of("SD card: it is write-protected", "readOnly");
+	// The table counts sectors in 32 bits.
+	if (disk->bytes < (64ull << 20) || disk->bytes / sector > 0xffffffffull)
+		return unavailable("a card of " + std::to_string(disk->bytes) + " bytes");
+	if (auto used = uses(*disk); !used.empty()) return Error::of("SD card: in use by " + used.front(), "inUse");
+	if (point(disk) != Point::free)
+		if (auto e = unmount()) return e;
+	log::info("SD card: formatting {} ({} bytes)", disk->name, disk->bytes);
+	if (auto e = write_table(*disk)) return e;
+	// The kernel has the partition when the ioctl returns; its node appears shortly after.
+	const Volume v{disk->name + "p1", "exfat", disk->bytes - first_sector * sector};
+	const std::string sys = sys_block + "/" + disk->name + "/" + v.name;
+	struct stat st{};
+	for (int i = 0; i < 50 && ::stat(v.device().c_str(), &st) != 0; i++) std::this_thread::sleep_for(std::chrono::milliseconds(100));
+	auto now = find();
+	if (!now || now->sequence != sequence || now->name != disk->name)
+		return Error::of("SD card: another card is in the slot", "changed");
+	if (number(text(sys + "/start")) != first_sector || number(text(sys + "/size")) * sector != v.bytes ||
+	    ::stat(v.device().c_str(), &st) != 0 || !S_ISBLK(st.st_mode))
+		return Error::of("SD card: the kernel does not show the new partition");
+	auto r = process::run({"mkfs.exfat", "-L", "NANOKVM-SD", v.device()},
+	                      {.timeout = std::chrono::minutes(5), .cancel = loop::stop_flag()});
+	if (!r.ok()) return Error::of("SD card: mkfs.exfat: " + (r.started ? go::trim_space(r.output) : r.error));
+	{
+		Close c{::open(v.device().c_str(), O_RDONLY | O_CLOEXEC)};
+		if (c.fd < 0 || ::fsync(c.fd) != 0) return Error{"SD card: sync: " + go::errno_text(errno), errno, {}};
+	}
+	if (auto e = remember("ejected", 0)) return e;
+	return mount_volume(*disk);
+}
+
+} // namespace nkos::storage::card

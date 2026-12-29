@@ -3048,20 +3048,60 @@
     },
     "files": {
       "menu": "Soubory",
-      "title": "Soubory v /data",
-      "hint": "Úložiště NanoKVM pro obrazy virtuálních disků, stažené soubory a další soubory. Při nahrávání se existující soubory nepřepisují. Mazat lze soubory a prázdné složky. Obraz ve virtuální jednotce je nejprve nutné vysunout.",
+      "hint": "Úložiště NanoKVM pro obrazy virtuálních disků, stažené soubory a další soubory. Existující soubory se zde nikdy nepřepisují. Obraz ve virtuální jednotce je nutné vysunout, než ho přesunete, přejmenujete nebo smažete.",
       "transferring": "Přenos a ukládání…",
       "skipped": "Přeskočeno (již existuje nebo neplatný název): {{names}}",
-      "deleteConfirm": "Smazat {{name}}? Smazat lze pouze soubory a prázdné složky.",
       "truncated": "Zobrazuje se pouze prvních 100 000 položek této složky.",
       "errors": {
         "path": "Název je neplatný nebo operaci na této cestě nelze provést.",
         "missing": "Soubor nebo složka už neexistuje. Obnovte stránku nebo přejděte do nadřazené složky.",
-        "space": "V /data není dostatek volného místa.",
-        "busy": "Právě probíhá jiné nahrávání do /data. Zkuste to po jeho dokončení.",
-        "inUse": "Tento obraz je ve virtuální jednotce. Nejdříve ho vysuňte.",
-        "unavailable": "Datový oddíl karty není připojen.",
-        "io": "Operace se nezdařila. Zkontrolujte systémové protokoly a obnovte stránku."
+        "space": "Není dostatek volného místa.",
+        "busy": "Právě probíhá jiná operace. Zkuste to po jejím dokončení.",
+        "inUse": "Používá se: obraz je ve virtuální jednotce nebo je soubor na kartě otevřený. Nejdříve ho vysuňte nebo zavřete.",
+        "unavailable": "Toto úložiště není dostupné. Zkontrolujte kartu.",
+        "io": "Operace se nezdařila. Zkontrolujte systémové protokoly a obnovte stránku.",
+        "tooLarge": "Soubor je pro souborový systém karty příliš velký: FAT32 přijímá soubory menší než 4 GiB. Naformátujte kartu na exFAT.",
+        "readOnly": "Karta je chráněna proti zápisu.",
+        "inside": "Složku nelze přesunout do ní samotné.",
+        "partial": "Zkopírováno, ale část zůstala na původním místě: mezitím se změnila nebo ji nelze kopírovat.",
+        "skipped": "Zkopírováno bez odkazů a speciálních souborů.",
+        "tooMany": "Příliš mnoho souborů nebo vnořených složek.",
+        "changed": "Ve slotu je teď jiná karta. Zkontrolujte ji a zkuste to znovu."
+      },
+      "manage": {
+        "selectAll": "Vybrat vše",
+        "selected": "Vybráno: {{value}}",
+        "move": "Přesunout",
+        "copy": "Kopírovat",
+        "rename": "Přejmenovat",
+        "taken": "Převzato: {{value}}. Otevřete složku, kam je chcete vložit.",
+        "put": "Vložit sem",
+        "deleteConfirm": "Smazat {{names}}? Složka se smaže se vším, co obsahuje."
+      },
+      "job": {
+        "copy": "Kopírování…",
+        "move": "Přesouvání…",
+        "delete": "Mazání…",
+        "rate": "{{value}} Mbit/s",
+        "done": "Hotovo: {{done}} z {{total}}",
+        "canceled": "Zrušeno. Hotovo: {{done}} z {{total}}"
+      },
+      "card": {
+        "title": "SD karta",
+        "none": "Ve slotu není žádná karta.",
+        "name": "SD karta {{model}}, {{size}}",
+        "eject": "Vysunout",
+        "mount": "Připojit",
+        "format": "Formátovat",
+        "readOnly": "Karta je chráněna proti zápisu.",
+        "formatTitle": "Naformátovat kartu?",
+        "formatConfirm": "Vše na kartě {{model}} ({{size}}) bude smazáno. Vznikne jeden svazek exFAT, který čtou Windows, macOS i Linux.",
+        "formatSystem": "Z této karty se spouští NanoKVM OS. Systém na ní, jeho nastavení i soubory budou smazány a zařízení z ní už nepůjde spustit. Vznikne jeden svazek exFAT o velikosti {{size}}.",
+        "states": {
+          "ejected": "Kartu lze vyjmout.",
+          "system": "Z této karty se spouští NanoKVM OS, proto zde její soubory nejsou zobrazeny.",
+          "unknown": "Na kartě není souborový systém exFAT ani FAT. Chcete-li ji zde používat, naformátujte ji."
+        }
       }
     },
     "hostSensors": {

@@ -975,8 +975,7 @@
       }
     },
     "files": {
-      "menu": "File",
-      "title": "File in /data"
+      "menu": "File"
     },
     "hostSensors": {
       "cancel": "Annulla"

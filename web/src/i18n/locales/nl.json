@@ -977,8 +977,7 @@
       }
     },
     "files": {
-      "menu": "Bestanden",
-      "title": "Bestanden in /data"
+      "menu": "Bestanden"
     },
     "hostSensors": {
       "cancel": "Annuleren"

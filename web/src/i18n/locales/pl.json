@@ -976,8 +976,7 @@
       }
     },
     "files": {
-      "menu": "Pliki",
-      "title": "Pliki w /data"
+      "menu": "Pliki"
     },
     "hostSensors": {
       "cancel": "Anuluj"

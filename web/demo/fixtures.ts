@@ -237,7 +237,8 @@ const settings: Record<string, object> = {
     schedule: { enabled: false, time: '03:00' },
     timezone: 'UTC'
   },
-  '/api/files/available': { available: true },
+  '/api/files/available': { available: true, card: false },
+  '/api/files/job': { state: 'none' },
   '/api/files': {
     path: '.',
     entries: [],

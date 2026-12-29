@@ -973,8 +973,7 @@
       }
     },
     "files": {
-      "menu": "檔案",
-      "title": "/data 中的檔案"
+      "menu": "檔案"
     },
     "hostSensors": {
       "cancel": "取消"

@@ -977,8 +977,7 @@
       }
     },
     "files": {
-      "menu": "Tệp",
-      "title": "Tệp trong /data"
+      "menu": "Tệp"
     },
     "hostSensors": {
       "cancel": "Hủy"

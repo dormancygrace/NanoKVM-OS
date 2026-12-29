@@ -81,7 +81,8 @@ std::vector<std::string> unprotected(std::vector<std::string> argv)
 
 std::optional<std::string> invalid_hostname(const std::string &name)
 {
-	if (name.empty() || name.size() > 253) return "hostname must be 1-253 characters";
+	// The kernel takes no longer name, and libexec/nanokvm/identity does not use one at the next boot.
+	if (name.empty() || name.size() > 64) return "hostname must be 1-64 characters";
 	std::size_t start = 0;
 	for (;;) {
 		auto dot = name.find('.', start);

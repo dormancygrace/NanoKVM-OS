@@ -104,9 +104,14 @@ uid=${uid%% *}
 suffix=$(printf '%s' "$uid" | cut -c1-4)
 prefix=kvm
 if [ -f "$NANOKVM_ID_BOOT/hostname.prefix" ]; then prefix=$(read_value "$NANOKVM_ID_BOOT/hostname.prefix"); fi
-new_hostname=$prefix-$suffix
-if [ -f "$NANOKVM_ID_BOOT/hostname" ]; then new_hostname=$(read_value "$NANOKVM_ID_BOOT/hostname"); fi
-valid_hostname "$new_hostname" || die 'invalid hostname'
+saved=$prefix-$suffix
+if [ -f "$NANOKVM_ID_BOOT/hostname" ]; then saved=$(read_value "$NANOKVM_ID_BOOT/hostname"); fi
+# Releases up to 6.0 saved names of up to 253 characters, and /boot is edited by
+# hand too. A name that cannot be used must not cost the device its MAC address.
+for new_hostname in "$saved" "$prefix-$suffix" "kvm-$suffix"; do
+    ! valid_hostname "$new_hostname" || break
+done
+[ "$new_hostname" = "$saved" ] || echo "identity: invalid hostname on /boot, using $new_hostname" >&2
 
 set_hostname() {
     old_hostname=

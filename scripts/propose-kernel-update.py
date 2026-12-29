@@ -127,11 +127,6 @@ def prepare(root=ROOT):
         if current not in text:
             raise ValueError('Missing documented kernel version in ' + name)
         files[name] = replace_version(re.sub(release_pattern, reset_release, text), current, latest)
-    # Only the current build badge changes. Keep the device milestones as tested.
-    name = 'PRO_STATUS.md'
-    badge = f'![Linux {current}](https://img.shields.io/badge/Linux-{current}-green)'
-    files[name] = replace_once((root / name).read_text(), '^' + re.escape(badge) + '$',
-                              replace_version(badge, current, latest))
     return dict(current=current, latest=latest, files=files, sha256=checksum,
                 checksum_url=checksum_url, url=url, changelog=directory + 'ChangeLog-' + latest)
 

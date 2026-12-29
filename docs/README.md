@@ -1,6 +1,6 @@
 # NanoKVM OS documentation
 
-The installation guides cover NanoKVM Lite, Cube and PCIe (SG2002). [NanoKVM Pro development status](../PRO_STATUS.md) tracks the experimental ARM64 port.
+For Lite, Cube and PCIe (SG2002), start with the installation guides below. For NanoKVM Pro (AX630C), see the [eMMC installer](../soc/ax630c/migration.md), [SD image](../soc/ax630c/sd-card.md) and [updates](../soc/ax630c/update.md).
 
 ## Installing and updating
 

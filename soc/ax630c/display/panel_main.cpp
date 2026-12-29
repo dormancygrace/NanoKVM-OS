@@ -358,7 +358,7 @@ bool internet_answers(const std::string &address)
 // programs meanwhile.
 void follow_zone(void)
 {
-	static char names[2][20] = {"TZ=/etc/localtime", "TZ=:/etc/localtime"};
+	static char names[2][20] = {"TZ=/etc/localtime", "TZ=/etc/./localtime"};
 	static unsigned turn;
 	static struct stat known;
 	struct stat now = {};
@@ -367,6 +367,7 @@ void follow_zone(void)
 	    now.st_mtim.tv_nsec == known.st_mtim.tv_nsec) return;
 	known = now;
 	putenv(names[turn++ & 1]);
+	tzset();
 }
 
 void status(panel::Status *s, const lcd_saver::Saver &saver)

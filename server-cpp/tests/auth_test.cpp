@@ -223,13 +223,17 @@ void lockout_tests()
 		for (int i = 0; i < n; i++) auth::record_login_failure(key, user);
 	};
 	const std::string ip = "192.0.2.10";
+	const auto before = std::chrono::steady_clock::now();
 	for (int i = 0; i < 5; i++) {
 		CHECK(!locked(ip), "before the threshold");
 		auth::record_login_failure(ip, "");
 	}
-	CHECK(locked(ip), "the threshold locks the client");
-	const auto left = auth::check_login_attempt(ip)->until.value() - std::chrono::steady_clock::now();
-	CHECK(left > std::chrono::seconds(290) && left <= std::chrono::seconds(300), "the time left of a lockout");
+	const auto after = std::chrono::steady_clock::now();
+	const auto refusal = auth::check_login_attempt(ip);
+	CHECK(refusal && refusal->code == -5, "the threshold locks the client");
+	constexpr auto duration = std::chrono::seconds(300);
+	CHECK(refusal && refusal->until && *refusal->until >= before + duration && *refusal->until <= after + duration,
+	      "the lockout deadline");
 	// A login clears only failures that were all its own account's.
 	fail("192.0.2.20", "admin", 2), auth::clear_login_attempt("192.0.2.20", "viewer"), fail("192.0.2.20", "admin", 3);
 	CHECK(locked("192.0.2.20"), "another account's login cleared the failures at admin");

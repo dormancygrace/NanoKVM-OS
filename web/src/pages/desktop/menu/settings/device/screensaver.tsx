@@ -283,6 +283,7 @@ const Gallery = ({ initial, sleep }: { initial: api.LCDSaver; sleep: number }) =
                     aria-describedby="lcd-saver-ping-description"
                     style={{ width: 180 }}
                     maxLength={253}
+                    disabled={saving}
                     value={ping}
                     status={pingAddress.test(ping.trim()) ? undefined : 'error'}
                     onChange={(event) => setPing(event.target.value)}

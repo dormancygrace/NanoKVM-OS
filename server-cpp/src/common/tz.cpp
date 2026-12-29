@@ -243,8 +243,8 @@ std::shared_lock<std::shared_mutex> hold() { return std::shared_lock(zone_in_use
 void reload()
 {
 	std::unique_lock lock(zone_in_use);
-	// Two names of the same file.
-	static char names[2][20] = {"TZ=/etc/localtime", "TZ=:/etc/localtime"};
+	// Use different paths to the same file. A leading colon may be stripped before the cache lookup.
+	static char names[2][20] = {"TZ=/etc/localtime", "TZ=/etc/./localtime"};
 	static unsigned turn = 0;
 	::putenv(names[turn++ & 1]);
 	::tzset();

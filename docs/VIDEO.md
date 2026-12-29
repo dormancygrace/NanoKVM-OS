@@ -72,7 +72,7 @@ After either replug the tool waits up to 6 s for the source to return and prints
 
 ### 16:10, 21:9 and 8:9
 
-An LT6911UXC or LT6911D also offers 1920×1200 and 2560×1600 (16:10), 2560×1080 and 3440×1440 (21:9), and 1280×1440 and 2560×2880 (8:9: half of a QHD screen, for a remote screen that fits beside other windows without scaling, and two QHD screens one above the other); a Cube or Lite with an LT6911UXC needs a power cycle after the write. On Cube / Lite, an LT6911C offers the two sizes near 1920×1080 at rates within its 148.5 MHz pixel clock: 1920×1200 at 50 and 30 Hz and 2560×1080 at 30 Hz (`slowWiderMonitorRates`). These LT6911C sizes are experimental.
+An LT6911UXC or LT6911D also offers 1680×1050, 1920×1200 and 2560×1600 (16:10), 2560×1080 and 3440×1440 (21:9), and 1280×1440 and 2560×2880 (8:9: half of a QHD screen, for a remote screen that fits beside other windows without scaling, and two QHD screens one above the other); a Cube or Lite with an LT6911UXC needs a power cycle after the write. On Cube / Lite, an LT6911C offers three of these sizes at rates within its 148.5 MHz pixel clock: 1680×1050 at 60 Hz, 1920×1200 at 50 Hz and 2560×1080 at 30 Hz (`slow_wider_rates`). These LT6911C sizes are experimental.
 
 **Settings → Video → Aspect ratio** picks the ratio, then **Resolution** the size. The default is 16:9, and the quick video menu lists the sizes of the current ratio. Each profile uses CVT reduced blanking with the 800×600 fallback, plus only those stock established and standard timings smaller than the profile in both directions, because a GPU otherwise outputs a mode as wide or as tall instead of the preferred one (`parts/edid/build-wide-monitor-edids.py`). A saved 16:10, 21:9 or 8:9 profile that the receiver does not take reads as Auto in both screen APIs.
 
@@ -101,7 +101,7 @@ When video settings are applied, the monitor uses the slowest refresh rate of it
 | 2560×1440 | 60, 50, 40, 30 |
 | 1440×2560 | 60, 50, 30 |
 | 3840×2160 | 30 |
-| 1920×1200, 2560×1080, 1280×1440 | 60, 50, 30 |
+| 1680×1050, 1920×1200, 2560×1080, 1280×1440 | 60, 50, 30 |
 | 2560×1600 | 50, 30 |
 | 3440×1440 | 40, 30 |
 | 2560×2880 | 30 |

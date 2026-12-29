@@ -104,9 +104,9 @@ std::string capabilities()
 	};
 	std::vector<ModeCapability> modes = {mode(0, false, true),     mode(2160, true, uhd),     mode(1440, true, qhd),
 	                                     mode(1080, false, true),  mode(720, false, true),    mode(1600, false, fits(1600)),
-	                                     mode(1200, false, fits(1200)), mode(3440, false, fits(3440)),
-	                                     mode(2560, false, fits(2560)), mode(2880, false, fits(2880)),
-	                                     mode(1280, false, fits(1280))};
+	                                     mode(1200, false, fits(1200)), mode(1050, false, fits(1050)),
+	                                     mode(3440, false, fits(3440)), mode(2560, false, fits(2560)),
+	                                     mode(2880, false, fits(2880)), mode(1280, false, fits(1280))};
 	bool portrait_supported = monitor::portrait_supported();
 	auto portrait = [&](std::uint16_t resolution, std::uint16_t width, int rate, std::vector<std::string> codecs,
 	                    std::vector<std::string> transports, bool ok) {

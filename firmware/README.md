@@ -17,7 +17,8 @@ in [docs/BUILD.md](../docs/BUILD.md) and [platform/README.md](../platform/README
 
 - The C906 implements XTheadVector, the T-Head draft vector extension, not
   RVV 1.0. Code built for standard RVV must not run on it.
-- Every NanoKVM-built C/C++ component uses `-mno-fence-tso`: the C906 raises
-  SIGILL on `fence.tso`. The flags come from `soc/sg2002/cpu-profile.json`
-  through `scripts/nanokvm_cpu_profile.py`. See the
+- The C906 has no `fence.tso`. nanokvm-llvm emits a full fence instead with
+  `-mtune=thead-c906`; OpenSBI emulates the instruction for code built
+  without that option. The flags come from
+  `soc/sg2002/cpu-profile.json` through `scripts/nanokvm_cpu_profile.py`. See the
   CPU profile section of [docs/BUILD.md](../docs/BUILD.md).

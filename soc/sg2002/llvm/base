@@ -16,7 +16,7 @@ if [ -z "${NK_FUNCTIONS:-}" ];then
 fi
 export NK_FUNCTIONS
 source "$NK_FUNCTIONS"
-llvm_flags(){ python3 "$repo/scripts/nanokvm_cpu_profile.py" "$1"|sed 's/ -mno-fence-tso//;s/_xtheadint//;s/-fno-tree-vectorize -fno-tree-slp-vectorize/-fno-vectorize -fno-slp-vectorize/'; }
+llvm_flags(){ python3 "$repo/scripts/nanokvm_cpu_profile.py" "$1"|sed 's/_xtheadint//;s/-fno-tree-vectorize -fno-tree-slp-vectorize/-fno-vectorize -fno-slp-vectorize/'; }
 llvm_build=1
 kernel_isa(){ llvm_flags kernel | sed 's/^-O3/-O2/;s/ -falign-functions=64//'; }
 # The debug kernel is not a performance kernel: its options change the code the release profile was trained on.

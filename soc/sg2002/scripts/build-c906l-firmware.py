@@ -58,7 +58,7 @@ def main():
     header = (src / 'c906l.h').read_text()
     program_max = int(re.search(r'#define C906L_PROGRAM_MAX\s+(0x[0-9a-f]+)', header).group(1), 16)
     profile = nanokvm_cpu_profile.flags('smallcore')
-    profile = [f for f in profile if f not in ('-mno-fence-tso', '-fno-tree-vectorize', '-fno-tree-slp-vectorize')]
+    profile = [f for f in profile if f not in ('-fno-tree-vectorize', '-fno-tree-slp-vectorize')]
     profile += ['-fno-vectorize', '-fno-slp-vectorize']
     cc = [str(a.clang), '--target=riscv64-unknown-linux-musl', f'--sysroot={a.sysroot}']
     common = profile + ['-mcmodel=medany', '-fPIE', '-fno-stack-protector', '-ffunction-sections', '-fdata-sections',

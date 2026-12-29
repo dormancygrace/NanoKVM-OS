@@ -38,7 +38,7 @@ uses Clang at `-O2` with ThinLTO and IR profile A for the kernel.
 `scripts/nanokvm_cpu_profile.py` supplies the flags to the native library, board
 service, USB audio, server and platform builders. Source-owned userspace uses
 `-O2`. Both use C906 scheduling
-and `-mno-fence-tso`. Official Alpine packages and prebuilt
+(`-mtune=thead-c906`). Official Alpine packages and prebuilt
 SOPHGO algorithm objects are not recompiled by this policy.
 
 Userspace enables the C906 T-Head extensions and XTheadVector. This permits

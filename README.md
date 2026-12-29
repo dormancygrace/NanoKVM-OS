@@ -104,7 +104,7 @@ The stable SD image detects Cube, Lite and PCIe (SG2002) automatically. Pro Desk
 | ✅ **NanoKVM Cube** | LT6911C, LT6911UXC or LT6911D | ATX and OLED | Alpha and serial-production board profiles. Thanks to [@gxcreator](https://github.com/dormancygrace/NanoKVM-OS/issues/2#issuecomment-5694454091) |
 | ✅ **NanoKVM Lite** | LT6911C, LT6911UXC or LT6911D | No ATX. An added OLED is detected | Base profile. Thanks to [@Korenchkin](https://github.com/dormancygrace/NanoKVM-OS/issues/215) |
 | ✅ **NanoKVM PCIe** | LT6911UXC or LT6911D. An LT6911C keeps its stock EDID | ATX and OLED | Board profile and receiver detection. Thanks to [@rockymtngeek](https://github.com/dormancygrace/NanoKVM-OS/issues/8#issuecomment-5825067894) |
-| ✅ **NanoKVM Pro Desk** | LT6911UXC tested | LCD, touchscreen and rotary encoder | [Installation](#install) · [AX630C hardware](soc/ax630c/README.md) |
+| ✅ **NanoKVM Pro** | LT6911UXC tested | LCD, touchscreen and rotary encoder | [Installation](#install) · [AX630C hardware](soc/ax630c/README.md) |
 
 **Do not use the [SG2002 image](soc/sg2002/boards/README.md) on NanoKVM Pro or NanoKVM USB.**
 

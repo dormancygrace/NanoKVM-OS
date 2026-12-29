@@ -190,6 +190,12 @@ void test_mp4()
 	const auto pack = annex_b({h264_sps, h264_pps}), whole = shown(pack, 1088, Crop::written);
 	auto uncropped = read_sps(Codec::h264, whole.substr(4, whole.size() - 4 - 4 - h264_pps.size()));
 	CHECK(uncropped && uncropped->height == 1088 && shown(whole, 1080, Crop::written) == pack);
+	// What the encoder wrote on a Cube: 1088 rows in High, 1056 in Main.
+	auto encoder = shown(annex_b({bytes({0x67, 0x64, 0x00, 0x2a, 0xac, 0x4d, 0x00, 0xf0, 0x04, 0x4c, 0x80})}), 1080, Crop::written);
+	CHECK(encoder == annex_b({bytes({0x67, 0x64, 0x00, 0x2a, 0xac, 0x4d, 0x00, 0xf0, 0x04, 0x4f, 0xca, 0x80})}));
+	encoder = shown(annex_b({bytes({0x67, 0x4d, 0x40, 0x2a, 0xa6, 0x80, 0x69, 0x02, 0x16, 0x40})}), 1050, Crop::written);
+	auto sps = read_sps(Codec::h264, encoder.substr(4));
+	CHECK(sps && sps->width == 1680 && sps->height == 1050);
 	shown(pack, 1050, Crop::failed);
 	shown(annex_b({h264_sps.substr(0, 9)}), 1080, Crop::failed);
 	shown(annex_b({slice(5000, 1, true), h264_sps}), 1080, Crop::none);

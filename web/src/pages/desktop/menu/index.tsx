@@ -425,14 +425,16 @@ export const Menu = () => {
   if (phoneBar) {
     // A phone: the bar along the bottom edge when held upright, along the
     // right edge when turned sideways, where the picture is limited by the
-    // height and loses nothing to it. The console page leaves the bar its room.
+    // height and loses nothing to it. The console page leaves the bar its room
+    // below or beside the picture, and the bar stands in that room, not at the
+    // window's edge: a tablet held upright has the navigation beside the page.
     // Its menus open towards the screen.
     const side = phoneBar === 'side';
     return (
       <div
         className={clsx(
-          'fixed transition-opacity duration-300',
-          side ? 'inset-y-0 right-0' : 'inset-x-0 bottom-0'
+          'absolute transition-opacity duration-300',
+          side ? 'inset-y-0 left-full' : 'inset-x-0 top-full'
         )}
         style={{
           zIndex: isKeyboardOpen ? 998 : 1000,

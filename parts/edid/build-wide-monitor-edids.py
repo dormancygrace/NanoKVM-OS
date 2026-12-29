@@ -33,6 +33,8 @@ PROFILES = {
     (1280, 1440): (10, (60, 50, 30)),
     # Two QHD screens one above the other: 7.4 Mpixel, less than 3840x2160.
     (2560, 2880): (10, (30,)),
+    # 16:10 like the first two; last, because serial() counts the places.
+    (1680, 1050): (6, (60, 50, 30)),
 }
 # The highest pixel clock any of them may use (MHz), the LT6911UXC input limit
 # the 16:9 profiles also respect.

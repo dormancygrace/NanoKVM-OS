@@ -72,7 +72,9 @@ After either replug the tool waits up to 6 s for the source to return and prints
 
 ### 16:10, 21:9 and 8:9
 
-An LT6911UXC or LT6911D also offers 1920×1200 and 2560×1600 (16:10), 2560×1080 and 3440×1440 (21:9), and 1280×1440 and 2560×2880 (8:9: half of a QHD screen, for a remote screen that fits beside other windows without scaling, and two QHD screens one above the other); a Cube or Lite with an LT6911UXC needs a power cycle after the write. On Cube / Lite, an LT6911C offers the two sizes near 1920×1080 at rates within its 148.5 MHz pixel clock: 1920×1200 at 50 and 30 Hz and 2560×1080 at 30 Hz (`slowWiderMonitorRates`). These LT6911C sizes are experimental.
+An LT6911UXC or LT6911D also offers 1680×1050, 1920×1200 and 2560×1600 (16:10), 2560×1080 and 3440×1440 (21:9), and 1280×1440 and 2560×2880 (8:9: half of a QHD screen, for a remote screen that fits beside other windows without scaling, and two QHD screens one above the other). On a Cube or Lite, both receivers reconnect the HDMI source in software.
+
+On a Cube or Lite with an LT6911C, three experimental profiles fit within its 148.5 MHz pixel clock limit. They are 1680×1050 at 60 Hz, 1920×1200 at 50 Hz and 2560×1080 at 30 Hz (`slow_wider_rates`). Power cycle the device after writing a profile to this receiver.
 
 **Settings → Video → Aspect ratio** picks the ratio, then **Resolution** the size. The default is 16:9, and the quick video menu lists the sizes of the current ratio. Each profile uses CVT reduced blanking with the 800×600 fallback, plus only those stock established and standard timings smaller than the profile in both directions, because a GPU otherwise outputs a mode as wide or as tall instead of the preferred one (`parts/edid/build-wide-monitor-edids.py`). A saved 16:10, 21:9 or 8:9 profile that the receiver does not take reads as Auto in both screen APIs.
 
@@ -88,7 +90,7 @@ Every profile identifies the monitor as NanoKVM's: manufacturer ID `SPD`, produc
 
 Without a fixed serial number each profile keeps its own, and the serial text becomes that number in decimal: Windows remembers the display mode per monitor identity, so distinct serials keep a mode chosen under one rate profile from returning after a switch to another. A fixed serial number lets a headless workstation see its usual monitor, at the cost of that behaviour.
 
-The server writes the identity into the base block of the profile it programs (through `/run/nanokvm-monitor-edid.bin`) and records the hash of what it wrote (`server-cpp/src/video/monitor.cpp`). The identity is saved in `/etc/nkos/monitor_identity` only after a successful write and applies to every later profile change. Restoring NanoKVM's identity deletes the file and writes the profile as shipped. Like any EDID write, it briefly reconnects HDMI, and a Cube or Lite with an LT6911C or LT6911UXC needs a power cycle afterwards.
+The server writes the identity into the base block of the profile it programs (through `/run/nanokvm-monitor-edid.bin`) and records the hash of what it wrote (`server-cpp/src/video/monitor.cpp`). The identity is saved in `/etc/nkos/monitor_identity` only after a successful write and applies to every later profile change. Restoring NanoKVM's identity deletes the file and writes the profile as shipped. Like any EDID write, it briefly reconnects HDMI, and a Cube or Lite with an LT6911C needs a power cycle afterwards.
 
 ### Refresh follows the frame rate
 
@@ -101,7 +103,7 @@ When video settings are applied, the monitor uses the slowest refresh rate of it
 | 2560×1440 | 60, 50, 40, 30 |
 | 1440×2560 | 60, 50, 30 |
 | 3840×2160 | 30 |
-| 1920×1200, 2560×1080, 1280×1440 | 60, 50, 30 |
+| 1680×1050, 1920×1200, 2560×1080, 1280×1440 | 60, 50, 30 |
 | 2560×1600 | 50, 30 |
 | 3440×1440 | 40, 30 |
 | 2560×2880 | 30 |

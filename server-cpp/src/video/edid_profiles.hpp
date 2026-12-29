@@ -49,12 +49,14 @@ struct Size {
 inline const std::map<std::uint16_t, Size> wider = {
 	{1200, {1920, 1200, "16:10"}}, {1600, {2560, 1600, "16:10"}}, {2560, {2560, 1080, "21:9"}},
 	{3440, {3440, 1440, "21:9"}},  {1280, {1280, 1440, "8:9"}},   {2880, {2560, 2880, "8:9"}},
+	{1050, {1680, 1050, "16:10"}},
 };
 inline const std::map<std::uint16_t, std::vector<int>> wider_rates = {
 	{1200, {60, 50, 30}}, {1600, {50, 30}}, {2560, {60, 50, 30}}, {3440, {40, 30}}, {1280, {60, 50, 30}}, {2880, {30}},
+	{1050, {60, 50, 30}},
 };
-// The LT6911C: the two sizes near 1920x1080 within its pixel clock.
-inline const std::map<std::uint16_t, std::vector<int>> slow_wider_rates = {{1200, {50, 30}}, {2560, {30}}};
+// The LT6911C: the sizes up to about 1920x1080 at the rates within its pixel clock.
+inline const std::map<std::uint16_t, std::vector<int>> slow_wider_rates = {{1200, {50, 30}}, {2560, {30}}, {1050, {60}}};
 inline const std::map<std::uint16_t, std::vector<int>> monitor_rate_table = {
 	{720, {120, 60, 30}}, {1080, {90, 75, 60, 30}}, {1440, {60, 50, 40, 30}}, {2160, {30}}};
 inline const std::map<std::uint16_t, std::vector<int>> portrait_rate_table = {

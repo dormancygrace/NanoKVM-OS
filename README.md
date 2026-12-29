@@ -63,6 +63,7 @@ See [Pro video measurements](soc/ax630c/README.md#video-and-inference) for frame
 | --- | --- |
 | **2560 × 1600** | **Up to 50 Hz** |
 | **1920 × 1200** | **Up to 60 Hz** |
+| **1680 × 1050** | **Up to 60 Hz** |
 
 #### 🌄 21:9 — Ultrawide
 

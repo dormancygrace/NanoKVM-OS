@@ -41,5 +41,8 @@ int main()
 	CHECK(cube.power_cycle());
 	CHECK(!cube.high_refresh());
 	CHECK(profile_path_at(cube, "/edid", 1080, 60, available) == cube_profile_path("/edid", 1080));
+	CHECK(pool_need(1050).empty());
+	CHECK(profile_path_at(pro, "/edid", 1050, 30, available) == "/edid/NanoKVM-monitor-1680x1050-30.bin");
+	CHECK(profile_path_at(cube, "/edid", 1050, 30, available) == "/edid/NanoKVM-monitor-1680x1050-60.bin");
 	return finish("edid_profiles");
 }

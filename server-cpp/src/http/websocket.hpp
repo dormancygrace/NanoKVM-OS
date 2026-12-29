@@ -55,6 +55,8 @@ public:
 	// Drops the connection without a close handshake (a stalled client).
 	void abort();
 	const Request &request() const { return request_; }
+	// The TCP socket that carries it, for its options and statistics; -1 when there is none.
+	int socket() const;
 	std::uint64_t id() const { return id_; }
 	// Messages larger than this close the connection (1009).
 	std::size_t max_message = 64 * 1024;

@@ -919,6 +919,12 @@ WebSocket::WebSocket(lws *wsi, Request request, std::shared_ptr<WsHandler> handl
 {
 }
 
+int WebSocket::socket() const
+{
+	lws *net = lws_get_network_wsi(wsi_);
+	return lws_get_socket_fd(net ? net : wsi_);
+}
+
 void WebSocket::send(Message message)
 {
 	if (closing_) return;

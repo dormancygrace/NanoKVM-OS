@@ -6,9 +6,13 @@
 #include "system/failsafe.hpp"
 #include "video/capture_status.hpp"
 #include "video/hdmi.hpp"
+#include "video/link_loss.hpp"
 #include "video/source.hpp"
 
+#include <netinet/in.h>
+#include <netinet/tcp.h>
 #include <openssl/rand.h>
+#include <sys/socket.h>
 
 #include <algorithm>
 #include <chrono>
@@ -256,6 +260,8 @@ public:
 	}
 
 	std::string summary() const { return diag_.summary(); }
+	// How often the viewer fell behind and lost pictures.
+	std::uint64_t stalls() const { return diag_.overflows + diag_.discontinuities; }
 
 private:
 	bool start_wait(const char *reason)
@@ -387,6 +393,9 @@ struct Client : http::WsHandler {
 	int flow = 0;
 	bool probe = false;
 	bool joined = false;
+	LinkLoss loss;
+	std::uint64_t stalls = 0;
+	bool bbr = false, fixed = false;  // fixed: the kernel refused the change
 
 	void opened(http::WebSocket &socket) override
 	{
@@ -405,6 +414,7 @@ struct Client : http::WsHandler {
 			return;
 		}
 		joined = true;
+		if (auto info = connection()) loss.start(info->tcpi_total_retrans);
 		log::debug("direct video websocket connected: {}", ws->request().peer);
 	}
 
@@ -454,6 +464,29 @@ struct Client : http::WsHandler {
 	{
 		if (queue.offer(frame) && ws && queue.writable()) ws->wake();
 	}
+	std::optional<tcp_info> connection() const
+	{
+		tcp_info info{};
+		socklen_t size = sizeof info;
+		if (::getsockopt(ws->socket(), IPPROTO_TCP, TCP_INFO, &info, &size) != 0) return std::nullopt;
+		return info;
+	}
+	// Sends with BBR while the pictures the viewer drops are due to packets the link loses.
+	void check_link()
+	{
+		if (!ws || fixed || queue.stalls() == stalls) return;
+		stalls = queue.stalls();
+		auto info = connection();
+		if (!info) return;
+		bool wanted = loss.stalled(info->tcpi_total_retrans, std::chrono::microseconds(info->tcpi_rtt),
+		                           std::chrono::microseconds(info->tcpi_min_rtt), Clock::now());
+		if (wanted == bbr) return;
+		bbr = wanted;
+		std::string_view name = bbr ? "bbr" : "cubic";
+		fixed = ::setsockopt(ws->socket(), IPPROTO_TCP, TCP_CONGESTION, name.data(), name.size()) != 0;
+		log::info("direct video client {}: {} {} (round trip {} ms, {} packets sent again)", ws->request().peer,
+		          fixed ? "cannot send with" : "now sends with", name, info->tcpi_rtt / 1000, info->tcpi_total_retrans);
+	}
 	void end(const std::string &reason)
 	{
 		joined = false;
@@ -494,7 +527,10 @@ void Streamer::frame(const Frame &frame)
 	if (!demand) {
 		// The shared source already advanced: a viewer whose whole window is in flight cannot resume on the next
 		// delta, which may reference the frame skipped here; it waits for the next key frame.
-		for (auto *c : clients_) c->queue.mark_discontinuity();
+		for (auto *c : clients_) {
+			c->queue.mark_discontinuity();
+			c->check_link();
+		}
 		return;
 	}
 	capture_status::update("direct", frame.result);
@@ -505,7 +541,10 @@ void Streamer::frame(const Frame &frame)
 	std::uint64_t ts = static_cast<std::uint64_t>(frame.timestamp);
 	std::memcpy(header + 1, &ts, 8);
 	auto targets = std::vector<Client *>(clients_.begin(), clients_.end());
-	for (auto *c : targets) c->offer(out);
+	for (auto *c : targets) {
+		c->offer(out);
+		c->check_link();
+	}
 }
 
 void Streamer::ended()

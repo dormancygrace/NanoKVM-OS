@@ -48,27 +48,35 @@ void watch()
 			continue;
 		}
 		well_since.reset();
-		if (!failed && incomplete >= max_incomplete) continue;
 		if (next && now < *next) continue;
 		// A Wi-Fi change is being applied: look again after it.
 		if (!reserve_wifi()) continue;
+		failed = firmware_failed();
+		if (!failed && !reload_incomplete()) {
+			finish_wifi({});
+			continue;
+		}
 		auto release = trial_work_begin();
 		log::warn("Wi-Fi: {}; loading the driver again", failed ? "the chip stopped answering" : "not back yet");
-		// Does nothing if the reason is gone by the time it is the script's turn.
-		auto r = wifi_control.run(wifi_script, {"recover"});
+		// After the last attempt the script forgets what it was to bring back.
+		bool last = incomplete + 1 >= max_incomplete;
+		auto r = wifi_control.run(wifi_script, {"recover", last ? "last" : ""});
 		auto err = r.ok() ? Error{} : make_error(r.error);
+		failed = firmware_failed();
+		bool back = !err || (!last && !failed && !reload_incomplete());
 		auto ended = steady_clock::now();
 		next = ended + pause;
 		pause = std::min(pause * 2, longest_pause);
 		auto took = std::chrono::duration_cast<std::chrono::milliseconds>(ended - now).count();
-		if (err) {
-			incomplete++;
+		if (!back) {
+			// A chip that does not answer may still come back: that has no limit.
+			if (!failed) incomplete++;
 			log::error("Wi-Fi: not back after {} ms: {}", took, err.text);
 		} else {
 			incomplete = 0;
-			log::info("Wi-Fi: back after {} ms", took);
+			log::info("Wi-Fi: back after {} ms{}", took, err ? ", but not Bluetooth" : "");
 		}
-		finish_wifi(err);
+		finish_wifi(back ? Error{} : err);
 		release();
 	}
 }

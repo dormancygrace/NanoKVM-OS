@@ -28,13 +28,16 @@ bool firmware_failed()
 	return value && value->starts_with('Y');
 }
 
+// Wi-Fi is on, the button's access point is still owed (the script's mark; it also runs with Wi-Fi off), or Bluetooth,
+// which needs the same driver, is on.
+bool driver_wanted()
+{
+	return wifi_control.enabled() || exists("/run/nanokvm-wifiap.reload") || exists("/etc/modprobe.d/nanokvm-bluetooth.conf");
+}
+
 Error reload_driver()
 {
-	RunOptions options;
-	// Longer than the Wi-Fi settings wait: the script must not end between unloading and loading.
-	options.timeout = seconds(90);
-	options.wait_delay = seconds(2);
-	auto r = run(unprotected(wifi_script, {"reload-driver"}), options);
+	auto r = wifi_control.run(wifi_script, {"reload-driver"});
 	return r.ok() ? Error{} : make_error(r.error);
 }
 
@@ -44,11 +47,12 @@ void watch()
 	seconds pause = shortest_pause;
 	int failed_reloads = 0;
 	for (;; std::this_thread::sleep_for(check_interval)) {
-		// A reload that ended without wlan0 is tried again; Wi-Fi turned off meanwhile stays off. The button's setup
-		// access point also runs with Wi-Fi turned off, and the script marks that it is still owed.
-		bool wanted = wifi_control.enabled() || exists("/run/nanokvm-wifiap.reload");
-		bool missing = failed_reloads > 0 && failed_reloads < max_failed_reloads && wanted && !wifi_control.present();
-		if (!firmware_failed() && !missing) continue;
+		bool failed = firmware_failed();
+		// Back, by this or by someone else: the next failure gets all its attempts.
+		if (!failed && wifi_control.present()) failed_reloads = 0;
+		// A reload that ended without wlan0 is tried again; Wi-Fi turned off meanwhile stays off.
+		bool missing = failed_reloads > 0 && failed_reloads < max_failed_reloads && !wifi_control.present() && driver_wanted();
+		if (!failed && !missing) continue;
 		if (last && steady_clock::now() - *last < pause) continue;
 		// A Wi-Fi change is being applied: look again after it.
 		if (!reserve_wifi()) continue;

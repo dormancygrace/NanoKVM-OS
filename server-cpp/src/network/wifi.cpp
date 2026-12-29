@@ -34,7 +34,8 @@ ApChannelCache ap_channel_cache;
 RunResult run_radio_command(const std::string &name, const std::vector<std::string> &args)
 {
 	RunOptions options;
-	options.timeout = std::chrono::seconds(20);
+	// The Wi-Fi script may wait for another run of itself and load the driver; ended half-way it leaves no Wi-Fi.
+	options.timeout = std::chrono::seconds(name == wifi_script ? 90 : 20);
 	options.wait_delay = std::chrono::seconds(2);
 	return network::run(unprotected(name, args), options);
 }

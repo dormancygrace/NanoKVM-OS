@@ -70,6 +70,34 @@ inline VIDEO_FRAME_INFO_S *allocate(VB_POOL pool, SIZE_S size, PIXEL_FORMAT_E fo
     memset(mapping, 0, layout.u32VBSize);
     return &owned->info;
 }
+// The rows the encoder reads for a picture of this height: H.264 codes 16 rows at a time, H.265 8. What is in the
+// rows after the picture is coded and then cropped by the decoder, but a browser that scales the chroma up in
+// hardware blends their colour into the last visible row. So they repeat that row.
+inline uint32_t coded_height(bool h264, uint32_t height) {
+    const uint32_t rows = h264 ? 16 : 8;
+    return (height + rows - 1) / rows * rows;
+}
+// Repeats the last row of a leased capture frame up to coded rows, inside its block of block_bytes. NV21 has its
+// chroma plane right after the luma rows, so only the chroma can go on, and it is the chroma that shows; for luma the
+// encoder reads the first chroma rows there.
+inline CVI_S32 repeat_last_row(const VIDEO_FRAME_S &frame, uint32_t coded, uint64_t block_bytes) {
+    if (coded <= frame.u32Height) return CVI_SUCCESS;
+    const bool packed = frame.enPixelFormat == PIXEL_FORMAT_UYVY;
+    if ((!packed && frame.enPixelFormat != PIXEL_FORMAT_NV21) || frame.u32Height < 2) return CVI_FAILURE;
+    const unsigned plane = packed ? 0 : 1, shift = packed ? 0 : 1;
+    const uint32_t stride = frame.u32Stride[plane], rows = frame.u32Height >> shift, wanted = coded >> shift;
+    const uint64_t last = frame.u64PhyAddr[plane] + static_cast<uint64_t>(stride) * (rows - 1);
+    const uint32_t bytes = stride * (wanted - rows + 1);
+    if (!stride || frame.u64PhyAddr[plane] < frame.u64PhyAddr[0]
+        || last + bytes - frame.u64PhyAddr[0] > block_bytes) return CVI_FAILURE;
+    // CVI_SYS_MmapCache invalidates the newly mapped range.
+    auto *mapping = static_cast<uint8_t *>(CVI_SYS_MmapCache(last, bytes));
+    if (!mapping) return CVI_FAILURE;
+    for (uint32_t row = 1; row <= wanted - rows; ++row) memcpy(mapping + row * stride, mapping, stride);
+    const CVI_S32 flushed = CVI_SYS_IonFlushCache(last, mapping, bytes);
+    const CVI_S32 unmapped = CVI_SYS_Munmap(mapping, bytes);
+    return flushed != CVI_SUCCESS ? flushed : unmapped;
+}
 struct Plane {
     const uint8_t *data;
     size_t length;
@@ -107,6 +135,10 @@ inline CVI_S32 copy_and_flush(VIDEO_FRAME_INFO_S *destination, const View &sourc
             memcpy(frame.pu8VirAddr[i] + row * frame.u32Stride[i],
                    source.planes[i].data + row * source.planes[i].stride, row_bytes);
         }
+        // A plane laid out for the coded height (coded_height) goes on with its last row.
+        for (size_t row = rows; (row + 1) * frame.u32Stride[i] <= frame.u32Length[i]; ++row)
+            memcpy(frame.pu8VirAddr[i] + row * frame.u32Stride[i],
+                   source.planes[i].data + (rows - 1) * source.planes[i].stride, row_bytes);
     }
     // Every CPU-written plane must reach memory before VENC/VPSS can read it.
     for (unsigned i = 0; i < planes; ++i) {

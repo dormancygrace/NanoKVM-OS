@@ -7,6 +7,7 @@
 #include "video/mp4.hpp"
 #include "video/parameter_sets.hpp"
 #include "video/saved_recordings.hpp"
+#include "../../soc/sg2002/support/additional/kvm_mmf/include/internal/h264_crop.hpp"
 
 #include <algorithm>
 #include <cstring>
@@ -178,6 +179,20 @@ void test_mp4()
 	auto info = read_sps(Codec::h264, h264_sps);
 	CHECK(info && info->width == 1920 && info->height == 1080);
 	CHECK(!read_sps(Codec::h264, h264_sps.substr(0, 6)));
+
+	// The SG2002 capture library puts the picture's height into the SPS of a channel opened with whole macroblocks.
+	using namespace nanokvm::media::h264;
+	auto shown = [](const std::string &pack, unsigned height, Crop result) {
+		Bytes out;
+		CHECK(crop_height(reinterpret_cast<const uint8_t *>(pack.data()), pack.size(), height, out) == result);
+		return std::string(out.begin(), out.end());
+	};
+	const auto pack = annex_b({h264_sps, h264_pps}), whole = shown(pack, 1088, Crop::written);
+	auto uncropped = read_sps(Codec::h264, whole.substr(4, whole.size() - 4 - 4 - h264_pps.size()));
+	CHECK(uncropped && uncropped->height == 1088 && shown(whole, 1080, Crop::written) == pack);
+	shown(pack, 1050, Crop::failed);
+	shown(annex_b({h264_sps.substr(0, 9)}), 1080, Crop::failed);
+	shown(annex_b({slice(5000, 1, true), h264_sps}), 1080, Crop::none);
 
 	auto key = slice(5000, 1, true);
 	auto picture = annex_b({bytes({0x09, 0x10}), h264_sps, h264_pps, key});

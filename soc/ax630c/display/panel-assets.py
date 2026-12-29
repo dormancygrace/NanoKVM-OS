@@ -77,12 +77,24 @@ ICONS = {
                 '<path d="M6 8v1"/><path d="M10 8v1"/><path d="M14 8v1"/><path d="M18 8v1"/>',
     # Lucide has no SD card: one in its manner.
     "sd": '<path d="M9 2h8a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6Z"/>'
-          '<path d="M10 7v3"/><path d="M13 7v3"/><path d="M16 7v3"/>',
+          '<path d="M9 7v3"/><path d="M12 7v3"/><path d="M15 7v3"/>',
     "monitor": '<rect width="20" height="14" x="2" y="3" rx="2"/><path d="M8 21h8"/><path d="M12 17v4"/>',
     "keyboard": '<path d="M10 8h.01"/><path d="M12 12h.01"/><path d="M14 8h.01"/><path d="M16 12h.01"/>'
                 '<path d="M18 8h.01"/><path d="M6 8h.01"/><path d="M7 16h10"/><path d="M8 12h.01"/>'
                 '<rect width="20" height="16" x="2" y="4" rx="2"/>',
     "mouse": '<rect x="5" y="2" width="14" height="20" rx="7"/><path d="M12 6v4"/>',
+}
+# Shapes of their own at 18 pixels, the saver's size, in a box of 18 with stroke
+# width 1.5: scaled down, the dots and short lines of these fall between pixels
+# and come out pale.
+FITTED = {
+    "wifi": '<path d="M1.5 6.615a11.25 11.25 0 0 1 15 0"/><path d="M3.75 9.644a7.5 7.5 0 0 1 10.5 0"/>'
+            '<path d="M6.375 12.322a3.75 3.75 0 0 1 5.25 0"/><path d="M8 15h2" stroke-width="2" stroke-linecap="butt"/>',
+    "sd": '<path d="M7.75 1.75h5a1.5 1.5 0 0 1 1.5 1.5v11.5a1.5 1.5 0 0 1-1.5 1.5h-6.5a1.5 1.5 0 0 1-1.5-1.5V4.75Z"/>'
+          '<path d="M7.5 6v2M9.5 6v2M11.5 6v2" stroke-width="1" stroke-linecap="butt"/>',
+    "keyboard": '<rect x="1.75" y="3.75" width="14.5" height="11.5" rx="1.5"/>'
+                '<path d="M4 6.5h1M7 6.5h1M10 6.5h1M13 6.5h1M4 9.5h1M7 9.5h1M10 9.5h1M13 9.5h1M6 12.5h6"'
+                ' stroke-width="1" stroke-linecap="butt"/>',
 }
 LOGO = ('<svg xmlns="http://www.w3.org/2000/svg" width="{0}" height="{0}" viewBox="0 0 64 64">'
         '<path d="M25 8 5 28 25 48M39 16 59 36 39 56" fill="none" stroke="#fff" stroke-width="10"'
@@ -90,6 +102,8 @@ LOGO = ('<svg xmlns="http://www.w3.org/2000/svg" width="{0}" height="{0}" viewBo
         ' fill="#fff"/></svg>')
 LUCIDE = ('<svg xmlns="http://www.w3.org/2000/svg" width="{0}" height="{0}" viewBox="0 0 24 24" fill="none"'
           ' stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">{1}</svg>')
+FITTED_SIZE = 18
+FITTED_SVG = LUCIDE.replace("0 0 24 24", "0 0 18 18").replace('stroke-width="2"', 'stroke-width="1.5"')
 
 
 def pack(image):
@@ -133,8 +147,12 @@ def font(name, path, size, characters):
     return "\n".join(out)
 
 
-def icon(shape, size):
-    svg = LOGO.format(size) if shape is None else LUCIDE.format(size, shape)
+def icon(name, size):
+    shape = ICONS[name]
+    if size == FITTED_SIZE and name in FITTED:
+        svg = FITTED_SVG.format(size, FITTED[name])
+    else:
+        svg = LOGO.format(size) if shape is None else LUCIDE.format(size, shape)
     png = subprocess.run(["rsvg-convert"], input=svg.encode(), stdout=subprocess.PIPE, check=True).stdout
     with Image.open(io.BytesIO(png)) as image:
         if image.size != (size, size):
@@ -150,10 +168,10 @@ def main():
     for name, file, size, characters in FONTS:
         out.append(font(name, fonts / file, size, characters))
     data, offsets = bytearray(), []
-    for shape in ICONS.values():
+    for name in ICONS:
         for size in ICON_SIZES:
             offsets.append(len(data))
-            data.extend(icon(shape, size))
+            data.extend(icon(name, size))
     out.append(array("icon_alpha", data))
     out.append("} // namespace")
     out.append(f"const uint8_t panel_icon_sizes[{len(ICON_SIZES)}] = {{{', '.join(map(str, ICON_SIZES))}}};")

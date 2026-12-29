@@ -283,6 +283,6 @@ files = [
     ":(exclude)addons/rustdesk/pgo", ":(exclude)addons/rustdesk/tests",
     "firmware/alpine/packages/nanokvm-rustdesk/nanokvm-rustdesk.initd",
 ]
-lines = { "soc/ax630c/build.conf" = "^rust_target=" }
+lines = { "soc/ax630c/build.conf" = "^(rust_target|rustdesk_revision)=" }
 keep = ["server/rustdesk/**", "server/rustdesk.version"]
 for = ["image"]

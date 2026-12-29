@@ -36,5 +36,8 @@ install -D -m 0755 "$binary" "$p/usr/bin/nanokvm-rustdesk"
 install -D -m 0755 "$package/nanokvm-rustdesk.initd" "$p/etc/init.d/nanokvm-rustdesk"
 install -D -m 0644 -t "$p/usr/share/licenses/nanokvm-rustdesk" LICENSE NOTICE
 install -D -m 0644 -t "$p/usr/share/nanokvm-rustdesk" upstream.json
-version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)-r0
-echo "$version" > "$server/rustdesk.version"
+version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)
+case ${rustdesk_revision:-} in
+    "$version"-r*) echo "$rustdesk_revision" ;;
+    *) echo "$version-r0" ;;
+esac > "$server/rustdesk.version"

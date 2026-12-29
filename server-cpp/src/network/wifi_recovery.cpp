@@ -26,6 +26,8 @@ constexpr seconds check_interval{5};
 constexpr seconds shortest_pause{30}, longest_pause{300};
 // For a reload that did not bring Wi-Fi back although the chip answers: likely to fail the same way for ever.
 constexpr int max_incomplete = 5;
+// A run of the script that takes longer hangs.
+constexpr seconds longest_run{120};
 
 bool firmware_failed()
 {
@@ -35,20 +37,21 @@ bool firmware_failed()
 
 // The script's mark: a reload has not brought back Wi-Fi yet, and nobody asked for something else since. wlan0 alone does
 // not tell: it is also there when only the access point or wpa_supplicant did not start, or when Bluetooth loaded the driver.
-// While a run of the script holds its lock, the mark may only mean that Wi-Fi is just being reloaded.
-bool reload_incomplete()
+bool reload_incomplete() { return exists("/run/nanokvm-wifi.reload"); }
+
+// The script holds this lock while it changes Wi-Fi: the mark may then only mean that a reload is under way.
+bool script_running()
 {
-	if (!exists("/run/nanokvm-wifi.reload")) return false;
 	int fd = ::open("/run/nanokvm-wifi.lock", O_RDONLY | O_CLOEXEC);
-	if (fd < 0) return true;
-	bool idle = ::flock(fd, LOCK_SH | LOCK_NB) == 0;
+	if (fd < 0) return false;
+	bool running = ::flock(fd, LOCK_SH | LOCK_NB) != 0;
 	::close(fd);
-	return idle && exists("/run/nanokvm-wifi.reload");
+	return running;
 }
 
 void watch()
 {
-	std::optional<steady_clock::time_point> next, well_since;
+	std::optional<steady_clock::time_point> next, well_since, running_since;
 	seconds pause = shortest_pause;
 	int incomplete = 0;
 	for (;; std::this_thread::sleep_for(check_interval)) {
@@ -61,6 +64,9 @@ void watch()
 			continue;
 		}
 		well_since.reset();
+		if (!script_running()) running_since.reset();
+		else if (!running_since) running_since = now;
+		if (!failed && running_since && now - *running_since < longest_run) continue;
 		if (next && now < *next) continue;
 		// A Wi-Fi change is being applied: look again after it.
 		if (!reserve_wifi()) continue;

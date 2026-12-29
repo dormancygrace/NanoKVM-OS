@@ -81,16 +81,19 @@ const instanceMessage = 5;
 // Page to server: [6][number, uint64 LE]; back: the same nine bytes and the
 // clock of the frames' timestamps, uint64 LE. Older servers ignore it.
 const clockMessage = 6;
+// The most frames the page takes ahead of its ACKs; most_flow_window in
+// server-cpp/src/video/flow_window.hpp is the same number. The server chooses
+// how many it sends from the round trip: 8 on a near connection, more on a
+// distant one.
+const flowControlWindow = 48;
 // ACKs go out as soon as a frame is handed to the decoder, so the window only
 // has to cover the round trip. They are withheld from decoderHighWatermark
-// queued chunks until the queue falls to decoderLowWatermark. Keep
-// decoderHighWatermark + flowControlWindow below maxPendingDecodes (the
-// unacknowledged frames still arrive while an ACK is held), and flowControlWindow
-// equal to max_flow_window of the server (server-cpp/src/video/direct.cpp).
-const flowControlWindow = 8;
+// queued chunks until the queue falls to decoderLowWatermark; the frames on
+// their way still arrive then, and maxPendingDecodes leaves room for them.
 const decoderHighWatermark = 6;
 const decoderLowWatermark = 3;
-const maxPendingDecodes = 16;
+// Without flow control nothing else holds the server back.
+const maxPendingDecodes = () => (flowControl ? decoderHighWatermark + flowControlWindow + 2 : 16);
 const frameQueue = new Queue<VideoFrame>();
 const frameChannel = new MessageChannel();
 
@@ -528,7 +531,7 @@ function handleWsMessage(message: ArrayBuffer) {
 
     // TCP already applies transport backpressure. Bound local decode work too:
     // a slow decoder must rejoin at an IDR, never accumulate a stale movie.
-    if (decoder && decoder.decodeQueueSize >= maxPendingDecodes) {
+    if (decoder && decoder.decodeQueueSize >= maxPendingDecodes()) {
       metrics?.count('decodeOverloads');
       requestStreamResync();
       resetDecoder();
@@ -581,7 +584,7 @@ function muxPicture(
   timestamp: number,
   data: Uint8Array
 ) {
-  if (target.pending.length >= maxPendingDecodes) {
+  if (target.pending.length >= maxPendingDecodes()) {
     resetDecoder();
     requestStreamResync();
     return;
@@ -893,12 +896,13 @@ function releaseDecodeBackpressure(source: VideoDecoder) {
   pendingAckKeyFrame = false;
 }
 
-// ACKs are cumulative and the window is flowControlWindow frames. Sending one
-// per frame costs the single-core device a TLS read and a writer wakeup per
-// frame, so acknowledge every ackBatch frames and at most ackDelayMs after the
-// first unacknowledged one; the device never runs out of credits on the way.
-// Releasing decoder backpressure acknowledges at once: the window may be full.
-const ackBatch = flowControlWindow / 2;
+// ACKs are cumulative and the server sends at least 8 frames ahead of them.
+// Sending one per frame costs the single-core device a TLS read and a writer
+// wakeup per frame, so acknowledge every ackBatch frames and at most ackDelayMs
+// after the first unacknowledged one; the device never runs out of credits on
+// the way. Releasing decoder backpressure acknowledges at once: the window may
+// be full.
+const ackBatch = 4;
 const ackDelayMs = 40;
 let unackedFrames = 0;
 let unackedTimestamp = 0;

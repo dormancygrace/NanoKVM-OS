@@ -5,6 +5,7 @@
 #include "http/websocket.hpp"
 #include "system/failsafe.hpp"
 #include "video/capture_status.hpp"
+#include "video/flow_window.hpp"
 #include "video/hdmi.hpp"
 #include "video/link_loss.hpp"
 #include "video/source.hpp"
@@ -54,8 +55,7 @@ constexpr auto relapse_window = 3s, relapse_calm = 10s, keyframe_request_interva
 // A frame over the byte limit suggests the next IDR will not fit either: requests pause, the pause doubling while
 // oversized frames keep arriving after it ran out, and forgotten after a whole maximum without one.
 constexpr auto oversized_backoff_min = 2s, oversized_backoff_max = 30s;
-// Keep in step with direct.worker.ts (decoderHighWatermark + flowControlWindow < maxPendingDecodes).
-constexpr int max_flow_window = 8;
+constexpr auto round_trip_interval = 1s;
 constexpr auto drop_log_interval = 1s;
 
 const std::uint32_t instance_id = [] {
@@ -128,13 +128,16 @@ public:
 	{
 		clear();
 		in_flight_.clear();
-		window_ = std::clamp(window, 1, max_flow_window);
+		asked_window_ = std::clamp(window, 1, most_flow_window);
 		flow_controlled_ = true;
 		waiting_for_keyframe_ = true;
 		lagging_ = false;
 		diag_.begin("join", Clock::now());
 		reset_oversized();
 	}
+
+	// As flow_window() takes it.
+	void set_round_trip(std::chrono::microseconds trip) { round_trip_ = trip; }
 
 	// active, flow controlled, can advance.
 	bool capture_demand() const
@@ -147,8 +150,16 @@ public:
 	bool offer(const Outbound &frame)
 	{
 		if (closed_) return false;
-		if (frame.frame.duration.count() > 0) max_frames_ = queue_depth_for(frame.frame.duration);
+		window_ = std::min(flow_window(round_trip_, frame.frame.duration), asked_window_);
 		auto now = Clock::now();
+		if (frame.key()) key_frame_at_ = now;
+		if (frame.frame.duration.count() > 0) {
+			max_frames_ = queue_depth_for(frame.frame.duration);
+			// Deeper for that long, then less and less while the viewer catches up.
+			auto delay = key_frame_delay(round_trip_);
+			if (auto left = key_frame_at_ + 2 * delay - now; left > Clock::duration{})
+				max_frames_ += static_cast<int>(std::min<Clock::duration>(delay, left) / frame.frame.duration);
+		}
 		if (frame.key()) {
 			std::size_t queued_frames = frames_.size(), queued_bytes = queued_bytes_;
 			clear();
@@ -358,10 +369,11 @@ private:
 	std::deque<std::int64_t> in_flight_;
 	int max_frames_ = default_queue_frames;
 	std::size_t max_bytes_ = default_queue_bytes;
-	int window_ = 0;
+	int asked_window_ = 0, window_ = 0;  // window_: how many may be in flight
+	std::chrono::microseconds round_trip_{};
 	bool flow_controlled_ = false, waiting_for_keyframe_ = true, closed_ = false;
 	bool lagging_ = false;  // dropped pictures; reported until an IDR resumes the viewer
-	Clock::time_point last_keyframe_request_{}, oversized_at_{}, recovered_at_{};
+	Clock::time_point last_keyframe_request_{}, oversized_at_{}, recovered_at_{}, key_frame_at_{};
 	Clock::duration request_interval_ = keyframe_request_interval;
 	Clock::duration oversized_backoff_{};
 	Diagnostics diag_;
@@ -396,6 +408,7 @@ struct Client : http::WsHandler {
 	LinkLoss loss;
 	std::uint64_t stalls = 0;
 	bool bbr = false, fixed = false;  // fixed: the kernel refused the change
+	Clock::time_point measured;       // when the queue got the round trip
 
 	void opened(http::WebSocket &socket) override
 	{
@@ -462,6 +475,10 @@ struct Client : http::WsHandler {
 
 	void offer(const Outbound &frame)
 	{
+		if (auto now = Clock::now(); ws && flow > 0 && now - measured >= round_trip_interval) {
+			measured = now;
+			if (auto info = connection()) queue.set_round_trip(std::chrono::microseconds(info->tcpi_min_rtt));
+		}
 		if (queue.offer(frame) && ws && queue.writable()) ws->wake();
 	}
 	std::optional<tcp_info> connection() const

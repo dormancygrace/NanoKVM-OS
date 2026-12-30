@@ -83,6 +83,11 @@ int main()
 			CHECK(!card.prepare(7, created) && card.trouble() == Archive::Trouble::foreign && fs::exists(on + slot + "/note.txt") && fs::exists(on + "/older"));
 			fs::remove(on + slot + "/note.txt");
 		}
+		fs::rename(on + "/previous", on + "/hidden");
+		add(on + "/previous", "mine");
+		CHECK(!card.prepare(7, created) && card.trouble() == Archive::Trouble::foreign && fs::is_regular_file(on + "/previous"));
+		fs::remove(on + "/previous");
+		fs::rename(on + "/hidden", on + "/previous");
 		fs::rename(on + "/previous/boot.json", on + "/hidden");
 		CHECK(!card.prepare(7, created) && card.trouble() == Archive::Trouble::foreign && fs::exists(on + "/previous") && fs::exists(on + "/older"));
 		fs::rename(on + "/hidden", on + "/previous/boot.json");

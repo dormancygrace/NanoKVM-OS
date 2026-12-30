@@ -90,7 +90,8 @@ bool Archive::contents(const std::string &slot, std::vector<std::string> &names)
 	const std::string path = dir + "/" + slot;
 	names.clear();
 	if (missing(path)) return true;
-	DIR *d = is_directory(path) ? ::opendir(path.c_str()) : nullptr;
+	if (!is_directory(path)) return trouble_ = reserve ? Trouble::foreign : Trouble::io, false;
+	DIR *d = ::opendir(path.c_str());
 	if (!d) return false;
 	errno = 0;
 	while (dirent *e = ::readdir(d))

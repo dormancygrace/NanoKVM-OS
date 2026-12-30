@@ -140,19 +140,23 @@ mode_t type_of(const std::string &path)
 	return ::lstat(path.c_str(), &st) == 0 ? st.st_mode & S_IFMT : 0;
 }
 
+// Whether this is the folder of a kernel crash with these names in it, all from here.
+bool crash_folder(const std::string &path, const std::vector<std::string> &all)
+{
+	return type_of(path) == S_IFDIR && std::all_of(all.begin(), all.end(), [&](std::string_view name) {
+		const mode_t type = type_of(path + "/" + std::string(name));
+		if (path.ends_with(unfinished) && name.ends_with(unfinished)) name.remove_suffix(unfinished.size());
+		return crash_file(name) && type == S_IFREG;
+	});
+}
+
 // Removes a copy with a name of ours: a file, or the folder of a kernel crash. Something else of that name, or a
 // folder with anything in it that is not from here, stays as it is.
 void remove_copy(const std::string &path, bool folder)
 {
-	if (type_of(path) != (folder ? S_IFDIR : S_IFREG)) return;
-	if (!folder) return (void)::unlink(path.c_str());
+	if (!folder) return (void)(type_of(path) == S_IFREG && ::unlink(path.c_str()));
 	std::vector<std::string> all;
-	if (list(path, all)) return;
-	for (const auto &name : all) {
-		std::string_view of = name;
-		if (path.ends_with(unfinished) && of.ends_with(unfinished)) of.remove_suffix(unfinished.size());
-		if (!crash_file(of) || type_of(path + "/" + name) != S_IFREG) return;
-	}
+	if (list(path, all) || !crash_folder(path, all)) return;
 	for (const auto &name : all) (void)::unlink((path + "/" + name).c_str());
 	(void)::rmdir(path.c_str());
 }
@@ -467,9 +471,10 @@ std::string copy_crashes(const std::string &recordings, const std::string &crash
 			(void)over(trouble);
 			continue;
 		}
-		// One that is still there has something in it that is not from here.
 		if (::mkdir(part.c_str(), 0700) != 0) {
-			if (over({errno == EEXIST ? "crashFolder" : reason_of(errno), errno == EEXIST})) return reason;
+			// Still there: something in it is not from here, or the card does not let go of it.
+			const int e = errno;
+			if (over({e != EEXIST ? reason_of(e) : list(part, all) == 0 && !crash_folder(part, all) ? "crashFolder" : "io", e == EEXIST})) return reason;
 			continue;
 		}
 		// All of it or, for now, nothing: the next pass begins again.

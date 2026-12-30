@@ -200,7 +200,7 @@ Failure open_root(Fd &root, const Where &where)
 Failure same_card(int root, const Where &where)
 {
 	if (where.place != Place::card || !where.card || root_for_check) return {};
-	if (auto e = card::same(root, where.card)) return {"changed", e.text};
+	if (auto e = card::same(root, where.card)) return {e.tag == "changed" ? "changed" : "unavailable", e.text};
 	return {};
 }
 

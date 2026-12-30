@@ -353,6 +353,7 @@ Error same(int root, std::uint64_t sequence)
 	const std::string sys = sys_numbers + "/" + std::to_string(major(st.st_dev)) + ":" + std::to_string(minor(st.st_dev));
 	auto now = number(text(sys + "/diskseq"));
 	if (!now) now = number(text(sys + "/../diskseq"));   // of a partition's disk
+	if (!now) return unavailable("it was taken out");
 	return now == sequence ? Error{} : Error::of("SD card: another card is in the slot", "changed");
 }
 

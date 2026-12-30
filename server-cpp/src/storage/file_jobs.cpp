@@ -293,16 +293,19 @@ bool same_bytes(int fd, std::uint64_t size, int to_root, const Where &copy)
 	}
 }
 
-// One entry of the source. kept: it stays, as it is not what was copied.
+// One entry of the source. kept: it stays, as it is not what was copied, or it is not there: it may have another name now.
 Failure remove_one(int root, const Where &where, const Identity &copied, int to_root, const Where &copy, bool &kept)
 {
-	auto gone = [](const Failure &f) { return std::string_view(f.reason) == "missing"; };
 	Parent p;
-	if (auto f = open_parent(root, where, p)) return gone(f) ? Failure{} : f;
+	if (auto f = open_parent(root, where, p)) {
+		if (std::string_view(f.reason) != "missing") return f;
+		kept = true;
+		return {};
+	}
 	Identity now;
 	if (copied.directory) {
 		std::lock_guard lock(gadget_mutex());
-		if (int e = identify(p.dir.fd, p.base.c_str(), now)) return e == ENOENT ? Failure{} : errno_failure("stat", where, e);
+		if (int e = identify(p.dir.fd, p.base.c_str(), now); e && e != ENOENT) return errno_failure("stat", where, e);
 		if (same_folder(copied, now) && ::unlinkat(p.dir.fd, p.base.c_str(), AT_REMOVEDIR) == 0) return {};
 		if (same_folder(copied, now) && errno != ENOTEMPTY && errno != EEXIST) return errno_failure("remove", where, errno);
 		kept = true;
@@ -310,7 +313,6 @@ Failure remove_one(int root, const Where &where, const Identity &copied, int to_
 	}
 	// While it is open its inode number stays.
 	Fd fd(::openat(p.dir.fd, p.base.c_str(), O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC));
-	if (fd.fd < 0 && errno == ENOENT) return {};
 	Identity open;
 	if (fd.fd < 0 || identify(fd.fd, "", open) != 0 || !open.file ||
 	    (!(copied.settled && same_file(copied, open)) && !same_bytes(fd.fd, open.size, to_root, copy))) {
@@ -332,6 +334,10 @@ Failure remove_copied(int root, const Where &from, int to_root, const Where &to,
 {
 	bool kept = copy.skipped > 0;
 	for (std::size_t i = copy.done.size(); i-- > 0;) {
+		if (canceled()) {
+			kept = true;
+			break;
+		}
 		std::string below;
 		for (std::size_t at = i; at; at = copy.done[at].folder) below = "/" + copy.done[at].name + below;
 		if (auto f = remove_one(root, {from.place, from.name + below, from.card}, copy.done[i].identity, to_root,

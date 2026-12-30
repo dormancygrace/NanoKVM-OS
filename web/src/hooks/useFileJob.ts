@@ -61,8 +61,9 @@ export const useFileJob = () => {
       const rsp = await files.startFileJob(request);
       reason = rsp.code === 0 ? '' : rsp.msg;
     } catch {
-      // Reported below. The answer may be lost and the job run all the same.
-      void read();
+      // The answer may be lost and the job run all the same.
+      const now = await read();
+      if (job && now && now.id !== job.id) reason = '';
     }
     setError(reason);
     if (reason) return false;

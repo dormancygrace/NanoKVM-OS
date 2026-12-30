@@ -113,6 +113,9 @@ int main(int, char **argv)
 		CHECK(text == "source" ? ok(job_status()) && !fs::exists(data / "m/x") : failed(job_status(), "partial") && get(data / "m/x") == text, job_status());
 		CHECK(get(sd / "x") == "source" && fs::remove(sd / "x"));
 	}
+	put(data / "m/x", "source");
+	on_sync = [&] { fs::rename(data / "m", data / "renamed"); };
+	CHECK(failed(run(Operation::move, {"m"}, card_root), "partial") && fs::exists(data / "renamed/x") && fs::remove_all(sd / "m"), job_status());
 	fs::create_directories(data / "n");
 	std::this_thread::sleep_for(std::chrono::milliseconds(20));
 	on_sync = [&] { fs::remove(data / "n"), fs::create_directory(data / "n"); };

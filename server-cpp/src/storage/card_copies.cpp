@@ -443,11 +443,18 @@ std::string copy_crashes(const std::string &recordings, const std::string &crash
 		if (!sync_folder(folder)) tell("io");
 		keep(folder, recording_key, kept_recordings);
 	}
+	// One that can be opened but not read is not written again every minute.
+	static std::string broken;
+	static std::chrono::steady_clock::time_point broken_at;
 	if (!look(kernel, there)) return reason;
 	(void)look(crashes, found);
 	for (const auto &name : found) {
 		if (crash_key(name).empty() || !wanted(there, name, crash_key, kept_crashes)) continue;
 		const std::string part = kernel + "/" + name + std::string(unfinished);
+		if (name == broken && std::chrono::steady_clock::now() - broken_at < retry_every) {
+			tell("io");
+			continue;
+		}
 		std::vector<std::string> all;
 		if (!look(crashes + "/" + name, all) || all.empty()) continue;
 		if (over({make_folder(kernel)})) return reason;
@@ -463,6 +470,7 @@ std::string copy_crashes(const std::string &recordings, const std::string &crash
 			auto copied = copy_file(crashes + "/" + name + "/" + file, part + "/" + file);
 			whole = whole && copied.reason.empty();
 			if (over(copied)) return reason;
+			if (copied.source && copied.reason == "io") broken = name, broken_at = std::chrono::steady_clock::now();
 			if (!whole) break;
 		}
 		if (!whole) continue;

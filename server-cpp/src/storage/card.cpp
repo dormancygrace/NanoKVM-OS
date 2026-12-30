@@ -427,7 +427,7 @@ std::string partition_table(std::uint64_t sectors)
 	return s;
 }
 
-Status status()
+Status status(bool shown)
 {
 	Status s;
 	s.slot = slot();
@@ -445,7 +445,7 @@ Status status()
 	}
 	if (remembered("shared") == s.disk->sequence) {
 		s.state = "returning";
-		told_unflushed = s.disk->sequence;
+		if (shown) told_unflushed = s.disk->sequence;
 		return s;
 	}
 	bool system = false;

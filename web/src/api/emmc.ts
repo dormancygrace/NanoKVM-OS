@@ -9,6 +9,7 @@ export type Emmc = {
   reason?: string;
   // Not while an installation runs, or when the eMMC cannot be read.
   system?: 'nanokvm' | 'stock' | 'none';
+  // Whether something is where its /data belongs, readable or not.
   data?: boolean;
   size?: number;
 };

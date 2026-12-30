@@ -3,15 +3,18 @@
 # (../sd-card.md).
 #
 #   nkos-install-emmc status          what the eMMC holds: its system (nanokvm,
-#                                     stock or none), whether it has a /data of
-#                                     NanoKVM OS, and its size in bytes
+#                                     stock or none), whether something is
+#                                     where NanoKVM OS has its /data, and its
+#                                     size in bytes
 #   nkos-install-emmc install [wipe]  replace the system there with a copy of
 #                                     this one and its settings. The files in
-#                                     /data stay, without "wipe" and if there
-#                                     are any that this system can use.
+#                                     /data stay, without "wipe" and unless
+#                                     the system there is the stock one.
+#   nkos-install-emmc idle            fails while an update or a recovery of the
+#                                     system that runs waits for a restart
 #
-# U-Boot's headers, the front of 5 and 6, go first and come back last. In
-# between nothing starts from the eMMC, and the installation can begin again,
+# U-Boot's headers, the first sectors of 5 and 6, go first and come back last,
+# when everything else is there and was compared. In between nothing starts from the eMMC, and the installation can begin again,
 # from the card only: after a power cut with the User button held.
 #
 # $run/state holds the phase: check, root, settings, verify, boot, "done", or
@@ -45,6 +48,7 @@ put() {
 }
 # PARTITION KIB
 blank() { put "$1" if=/dev/zero bs=1024 count="$2"; }
+blank_header() { put "$1" if=/dev/zero bs=512 count=1; }
 image() { [ "$(dd if="$1" bs=1 skip="$2" count=4 2> /dev/null | od -An -v -tx1 | tr -d ' \n')" = 22335455 ]; }
 
 # Where nkos-data will put /data, in sectors of the last partition.
@@ -54,7 +58,16 @@ data_start() {
     start=$(attribute "${emmc}p17" /start)
     echo $((((start + (mib << 11)) >> 13 << 13) - start))
 }
-has_data() { [ "$(dd if="${emmc}p17" bs=512 skip="$(data_start)" count=1 2> /dev/null | head -c 8 | tail -c 5)" = EXFAT ]; }
+# What is there: none when its start is blank, files for an exFAT volume, or
+# unknown, a damaged volume for example. Only "none" may be formatted unasked.
+data() {
+    first=$(dd if="${emmc}p17" bs=512 skip="$(data_start)" count=1 2> /dev/null | od -An -v -tx1 -N11 | tr -d ' \n')
+    left=$(dd if="${emmc}p17" bs=512 skip="$(data_start)" count=2048 2> /dev/null | tr -d '\000' | wc -c) || left=unread
+    if [ "$first" = eb76904558464154202020 ]; then echo files
+    elif [ "$first" = 0000000000000000000000 ] && [ "$left" -eq 0 ] 2> /dev/null; then echo none
+    else echo unknown
+    fi
+}
 system() {
     mkdir -p "$run/emmc"
     found=none
@@ -65,6 +78,15 @@ system() {
         umount "$run/emmc" || return 1
     fi
     echo $found
+}
+
+# An update that waits for its restart, or is on trial.
+unfinished() {
+    for f in "$nkos/update-state" "${root%/}/run/reboot-required" "${root%/}/var/lib/nanokvm-recovery/pending.json" \
+        "${root%/}"/var/lib/nkos-safe-update/activate "${root%/}"/var/lib/nkos-safe-update/pending; do
+        [ ! -e "$f" ] || { echo "$f"; return; }
+    done
+    return 1
 }
 
 check() {
@@ -85,11 +107,7 @@ check() {
     for name in mke2fs mkfs.f2fs fsck.f2fs sha256sum nkos-update; do
         command -v $name > /dev/null || stop source "$name is missing."
     done
-    # An update that waits for its restart, or is on trial.
-    for f in "$nkos/update-state" "${root%/}/run/reboot-required" "${root%/}/var/lib/nanokvm-recovery/pending.json" \
-        "${root%/}"/var/lib/nkos-safe-update/activate "${root%/}"/var/lib/nkos-safe-update/pending; do
-        [ ! -e "$f" ] || stop busy "An update or a recovery is not finished: $f"
-    done
+    ! f=$(unfinished) || stop busy "An update or a recovery is not finished: $f"
     # The first copy of the first stage has the card's partition table in its first sector.
     image "${card}p1" 131076 && image "${card}p2" 4 && image "${card}p5" 4 && same_slots &&
         [ "$(dd if="${card}p1" bs=512 skip=1 count=255 2> /dev/null | sha256sum)" = \
@@ -131,7 +149,7 @@ make_settings() {
     nkos-update settings-sync || return 1
     copy "$nkos/state" "$run/emmc/nkos/" && sums "$run/emmc/nkos" state > "$run/state.sums" || return 1
     [ ! -e "$nkos/staged-id" ] || cp "$nkos/staged-id" "$run/emmc/nkos/" || return 1
-    : > "$run/emmc/nkos/carrier" && : > "$run/emmc/nkos/boot-once" && echo new > "$run/emmc/nkos/data-state"
+    : > "$run/emmc/nkos/carrier" && : > "$run/emmc/nkos/boot-once" && echo "$data_state" > "$run/emmc/nkos/data-state"
 }
 
 release() {
@@ -169,24 +187,35 @@ boot_images() {
         put $n if="$card"p$n bs=1048576 && put $((n + 1)) if="$card"p$n bs=1048576 || return 1
     done
     # The environment, logos and /boot of a stock system.
-    put 5 if="${card}p5" bs=4096 skip=1 seek=1 && put 6 if="${card}p5" bs=4096 skip=1 seek=1 &&
+    put 5 if="${card}p5" bs=512 skip=1 seek=1 && put 6 if="${card}p5" bs=512 skip=1 seek=1 &&
         blank 7 1024 && blank 8 6144 && blank 9 6144 && blank 16 131072 && first_stage && settle || return 1
     for n in 3 10 12 14; do
         cmp -s "$card"p$n "$emmc"p$n && cmp -s "$card"p$n "$emmc"p$((n + 1)) || return 1
     done
-    cmp -s "${card}p5" "${emmc}p5" 4096 4096 && cmp -s "${card}p5" "${emmc}p6" 4096 4096
+    cmp -s "${card}p5" "${emmc}p5" 512 512 && cmp -s "${card}p5" "${emmc}p6" 512 512
 }
+# One sector each, which is written as a whole or not at all.
 headers() {
-    put 5 if="${card}p5" bs=4096 count=1 && put 6 if="${card}p5" bs=4096 count=1 && settle &&
+    put 5 if="${card}p5" bs=512 count=1 && put 6 if="${card}p5" bs=512 count=1 && settle &&
         cmp -s "${card}p5" "${emmc}p5" && cmp -s "${card}p5" "${emmc}p6"
 }
 
 install() {
     check
     [ "$(system)" != stock ] || wipe=wipe
+    # The new system may format what is blank or gets erased here. What it is to
+    # keep it only mounts (nkos-data), whatever happens to it until then.
+    data_state=new
+    if [ "$wipe" != wipe ]; then
+        case $(data) in
+            none) ;;
+            files) data_state=keep ;;
+            *) stop data "What is in /data on the eMMC cannot be read. It has to be repaired or erased (install wipe)." ;;
+        esac
+    fi
     # A migration that was prepared in the stock system would run from the initramfs.
     # Slot A is the last to go and the first to come back: without it an update has no way back.
-    blank 6 4 && blank 5 4 && blank 9 132 && settle || broken "The eMMC cannot be written."
+    blank_header 6 && blank_header 5 && blank 9 132 && settle || broken "The eMMC cannot be written."
     [ "$wipe" != wipe ] || put 17 if=/dev/zero bs=512 seek="$(data_start)" count=2048 || broken "The eMMC cannot be written."
     phase root
     make_root || broken "The system could not be copied."
@@ -219,7 +248,8 @@ case ${1:-} in
         is_emmc || exit 1
         found=$(system) || exit 1
         data=false
-        ! has_data || data=true
+        [ "$(data)" = none ] || data=true
         say "$found $data $(($(attribute "$emmc" /size) * 512))" ;;
-    *) sed -n 2,14p "$0" >&2; exit 2 ;;
+    idle) ! unfinished ;;
+    *) sed -n 2,18p "$0" >&2; exit 2 ;;
 esac

@@ -2631,7 +2631,8 @@
           "verify": "Na eMMC není to, co bylo zapsáno. Nainstalujte znovu. Pokud se to opakuje, je eMMC opotřebená.",
           "interrupted": "Instalace byla přerušena. Nainstalujte znovu.",
           "noSystem": "Na eMMC není systém, který se spustí.",
-          "reboot": "NanoKVM se nepodařilo restartovat."
+          "reboot": "NanoKVM se nepodařilo restartovat.",
+          "data": "Obsah /data na eMMC nelze přečíst. Pokud ho chcete zachovat, nejdříve ho opravte. Jinak nainstalujte znovu a zvolte jeho smazání."
         }
       }
     },

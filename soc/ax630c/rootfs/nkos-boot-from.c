@@ -44,6 +44,7 @@
 #define IMAGE_MAGIC	0x55543322u
 #define UBOOT_OFFSET	(1792 * 1024)
 #define UBOOT_B_OFFSET	(3328 * 1024)
+#define UBOOT_SIZE	(1536 * 1024)
 
 static volatile uint32_t *map(int fd, uint32_t page)
 {
@@ -70,17 +71,43 @@ static int image_at(const char *disk, off_t offset)
 }
 
 /*
+ * U-Boot of a slot: -1 without a header, 0 when it is damaged or not all
+ * there, 1 when both sums of the header are right (README.md, Axera's format).
+ */
+static int uboot_at(const char *disk, off_t offset)
+{
+	static uint32_t image[UBOOT_SIZE / 4];
+	uint32_t sum = 0, words;
+	unsigned int i;
+
+	if (!image_at(disk, offset))
+		return -1;
+	if (!read_at(disk, offset, image, sizeof(image)))
+		return 0;
+	for (i = 2; i < 254; i++)
+		sum += image[i];
+	words = image[3] / 4;
+	if (sum != image[0] || !words || image[3] % 4 || words > sizeof(image) / 4 - 256)
+		return 0;
+	for (sum = 0, i = 0; i < words; i++)
+		sum += image[256 + i];
+	return sum == image[5];
+}
+
+/*
  * The first stage of the eMMC, or build-image.sh's disk ID, and U-Boot in one
- * of the slots: nkos-install-emmc writes it last.
+ * of the slots: nkos-install-emmc writes it last. The first stage goes on with
+ * the other slot when one has no header, so what has one must be whole.
  */
 static int starts(const char *disk, int card)
 {
 	uint8_t mbr[512];
+	int a = uboot_at(disk, UBOOT_OFFSET), b = uboot_at(disk, UBOOT_B_OFFSET);
 
 	if (card && (!read_at(disk, 0, mbr, sizeof(mbr)) || memcmp(mbr + 440, "NKOS", 4) ||
 		     mbr[510] != 0x55 || mbr[511] != 0xaa))
 		return 0;
-	return (card || image_at(disk, 0)) && (image_at(disk, UBOOT_OFFSET) || image_at(disk, UBOOT_B_OFFSET));
+	return (card || image_at(disk, 0)) && a && b && (a > 0 || b > 0);
 }
 
 int main(int argc, char **argv)

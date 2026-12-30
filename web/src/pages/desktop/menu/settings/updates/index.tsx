@@ -43,6 +43,7 @@ export const Updates = () => {
   const { t } = useTranslation();
   const [state, setState] = useState<State | null>(null);
   const [busy, setBusy] = useState(false);
+  const [installing, setInstalling] = useState(false);
   const [reconnecting, setReconnecting] = useState(false);
   const mounted = useRef(false);
   const generation = useRef(0);
@@ -128,7 +129,10 @@ export const Updates = () => {
   const trial = state?.trial;
   const onTrial = trialActive(trial);
   const working =
-    busy || onTrial || ['checking', 'installing', 'rebooting'].includes(apkState || '');
+    busy ||
+    installing ||
+    onTrial ||
+    ['checking', 'installing', 'rebooting'].includes(apkState || '');
   return (
     <div className="space-y-4">
       <p className="text-fg-muted mt-0 text-sm">{t('settings.updates.description')}</p>
@@ -190,7 +194,7 @@ export const Updates = () => {
           notice={state.notice}
           components={state.components}
           trial={trial}
-          busy={busy || onTrial}
+          busy={busy || installing || onTrial}
           action={action}
           onChange={refresh}
         >
@@ -199,7 +203,7 @@ export const Updates = () => {
           )}
         </UpdateCard>
       )}
-      <EmmcInstall disabled={working} />
+      <EmmcInstall disabled={working} onBusy={setInstalling} />
       {state && (
         <Fold title={t('settings.updates.components.title')}>
           <ComponentList components={state.components} />

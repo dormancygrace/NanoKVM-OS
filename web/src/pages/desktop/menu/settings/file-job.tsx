@@ -12,10 +12,25 @@ export const FileJobPanel = ({ job: state }: { job: ReturnType<typeof useFileJob
   const { t } = useTranslation();
   const errorText = useFileError('settings.files.');
   const [closed, setClosed] = useState(0);
-  const { job, error, finished } = state;
+  const { job, pending, error, finished } = state;
   const failed = error && <Alert type="error" showIcon title={errorText(error)} />;
-  if (!job || job.state === 'none') return failed;
   const text = (key: string, options = {}) => t('settings.files.job.' + key, options);
+  const cancel = (
+    <div>
+      <Button onClick={() => void files.cancelFileJob().catch(() => undefined)}>
+        {t('settings.usb.userDisk.files.cancel')}
+      </Button>
+    </div>
+  );
+  if (pending) {
+    return (
+      <div className="text-fg flex flex-col gap-2">
+        <Progress percent={100} showInfo={false} status="active" />
+        {cancel}
+      </div>
+    );
+  }
+  if (!job || job.state === 'none') return failed;
 
   if (job.state === 'running') {
     const rate = job.elapsed > 1000 ? (job.bytes * 8) / job.elapsed / 1000 : 0;
@@ -37,11 +52,7 @@ export const FileJobPanel = ({ job: state }: { job: ReturnType<typeof useFileJob
             {rate > 0 && ' · ' + text('rate', { value: rate.toFixed(rate < 10 ? 1 : 0) })}
           </div>
         )}
-        <div>
-          <Button onClick={() => void files.cancelFileJob().catch(() => undefined)}>
-            {t('settings.usb.userDisk.files.cancel')}
-          </Button>
-        </div>
+        {cancel}
         {failed}
       </div>
     );

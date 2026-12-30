@@ -320,6 +320,7 @@ add_executable(NanoKVM-Server
   src/system/tls_x509.cpp
   src/system/tls.cpp
   src/system/ssh_keys.cpp
+  src/system/storage_health.cpp
   src/usb/printer.cpp
   src/usb/print_receiver.cpp
   src/usb/webcam.cpp

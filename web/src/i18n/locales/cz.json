@@ -1964,7 +1964,38 @@
         "rescueStop": "Zastavit SSH"
       },
       "access": "Uživatelé a zabezpečení",
-      "upkeep": "Aktualizace a balíčky"
+      "upkeep": "Aktualizace a balíčky",
+      "storage": {
+        "title": "Úložiště",
+        "speed": "Změřit rychlost",
+        "check": "Zkontrolovat chyby",
+        "checkHint": "Přečte celé úložiště a nic na něm nezmění. {{size}} trvá od několika minut po hodiny a NanoKVM zatím odpovídá pomaleji.",
+        "cancel": "Zastavit",
+        "system": "běží z něj NanoKVM OS",
+        "made": "vyrobeno {{date}}",
+        "life": "Opotřebení: {{value}}",
+        "lifeRange": "využito {{from}} až {{to}} % životnosti",
+        "lifeOver": "za očekávanou životností",
+        "spare": {
+          "2": "Je využito 80 % záložních bloků. Připravte se na výměnu úložiště.",
+          "3": "Záložní bloky téměř došly. Uložte si data."
+        },
+        "write": "Zápis testovacího souboru…",
+        "read": "Čtení…",
+        "result": "Zápis {{write}} Mbit/s, čtení {{read}} Mbit/s",
+        "clean": "Všechny sektory lze přečíst.",
+        "bad": "Oblasti po 1 MiB, které nelze přečíst: {{count}}. Zkopírujte si potřebná data a úložiště vyměňte.",
+        "errors": {
+          "busy": "Běží jiný test.",
+          "gone": "Úložiště bylo vyjmuto.",
+          "space": "Test potřebuje 128 MiB volného místa.",
+          "readOnly": "Úložiště je chráněno proti zápisu.",
+          "unavailable": "Na úložišti není souborový systém, který zde lze použít.",
+          "shared": "Kartu má počítač.",
+          "canceled": "Zastaveno.",
+          "io": "Úložiště ohlásilo chybu."
+        }
+      }
     },
     "software": {
       "search": "Hledat",

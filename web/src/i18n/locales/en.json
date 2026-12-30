@@ -1617,7 +1617,38 @@
         "rescueStop": "Stop SSH"
       },
       "access": "Users and security",
-      "upkeep": "Updates and packages"
+      "upkeep": "Updates and packages",
+      "storage": {
+        "title": "Storage",
+        "speed": "Test the speed",
+        "check": "Check for errors",
+        "checkHint": "Reads the whole disk and changes nothing. {{size}} can take from several minutes to hours, and the NanoKVM answers slower meanwhile.",
+        "cancel": "Stop",
+        "system": "NanoKVM OS runs from it",
+        "made": "made {{date}}",
+        "life": "Wear: {{value}}",
+        "lifeRange": "{{from}} to {{to}} % of its life used",
+        "lifeOver": "past its expected life",
+        "spare": {
+          "2": "80 % of the spare blocks are used. Plan to replace the device's storage.",
+          "3": "The spare blocks are almost used up. Save what is on it."
+        },
+        "write": "Writing the test file…",
+        "read": "Reading…",
+        "result": "Writes {{write}} Mbit/s, reads {{read}} Mbit/s",
+        "clean": "Every sector can be read.",
+        "bad": "{{count}} areas of 1 MiB cannot be read. Copy what you need from it and replace it.",
+        "errors": {
+          "busy": "Another test is running.",
+          "gone": "The disk was taken out.",
+          "space": "The test needs 128 MiB of free space.",
+          "readOnly": "The disk is write-protected.",
+          "unavailable": "The disk has no file system that can be used here.",
+          "shared": "The computer has the card.",
+          "canceled": "Stopped.",
+          "io": "The disk reported an error."
+        }
+      }
     },
     "title": "Settings",
     "back": "Back",

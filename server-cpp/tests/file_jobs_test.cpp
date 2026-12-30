@@ -6,6 +6,7 @@
 #include "storage/card_copies.hpp"
 #include "storage/card_image.hpp"
 #include "storage/data_files.hpp"
+#include "system/storage_health.hpp"
 
 #include <fcntl.h>
 #include <filesystem>
@@ -146,6 +147,23 @@ int main(int, char **argv)
 	CHECK(copies::copy_crashes(videos.string(), dumps.string(), to).empty());
 	CHECK(std::distance(fs::directory_iterator(there), {}) == 21 && get(there / "mine.mp4") == "mine" && get(there / "20261230T031209Z-bsod-1.mp4") == "video");
 	CHECK(get(sd / "NanoKVM/kernel-crashes/000001-20261230T031209Z/dmesg") == "oops");
+
+	// The disks and their tests.
+	namespace health = nkos::system::storage_health;
+	const std::string sys = (root / "disks").string();
+	for (const auto &[name, text] : {std::pair{"mmcblk0/device/type", "MMC"}, {"mmcblk0/size", "61071360"}, {"mmcblk0/device/life_time", "0x02 0x0b"},
+	                                 {"mmcblk0/device/pre_eol_info", "0x01"}, {"mmcblk0boot0/device/type", "MMC"}, {"loop0/size", "8"}})
+		put(root / "disks" / name, text);
+	auto found = health::disks(sys);
+	CHECK(found.size() == 1 && found[0].type == "eMMC" && found[0].system && found[0].life_a == 2 && found[0].life_b == 11 && found[0].spare == 1);
+	const health::Progress on = [](std::uint64_t) { return true; }, off = [](std::uint64_t) { return false; };
+	Fd folder(::open(sd.c_str(), O_PATH | O_DIRECTORY | O_CLOEXEC)), whole(::open(disk.c_str(), O_RDONLY | O_CLOEXEC));
+	const auto before = std::distance(fs::directory_iterator(sd), {});
+	auto speed = health::measure(folder.fd, on, on);
+	CHECK((speed.reason.empty() && speed.write && speed.read) || speed.reason == "space", speed.reason);
+	CHECK(health::measure(folder.fd, on, off).reason != "" && std::distance(fs::directory_iterator(sd), {}) == before);
+	CHECK(health::read_all(whole.fd, 4 << 20, on, [] { return true; }).bad == 0 && health::read_all(whole.fd, 6 << 20, on, [] { return true; }).bad == 2);
+	CHECK(health::read_all(whole.fd, 6 << 20, on, [] { return false; }).reason == "gone");
 
 	const std::string table = card::partition_table(0x03b80000);
 	CHECK(table.size() == 512 && table[450] == 7 && table.substr(454, 8) == std::string("\x00\x20\x00\x00\x00\xe0\xb7\x03", 8));

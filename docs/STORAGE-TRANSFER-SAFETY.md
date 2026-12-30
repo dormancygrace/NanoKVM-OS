@@ -38,6 +38,20 @@ the memory card in the slot ([SD card](../soc/ax630c/sd-card.md#a-card-for-files
 - 16 MiB of the volume stay free.
 - A shutdown waits for a running job up to 30 seconds and is then refused.
 
+## Storage health
+
+Settings, System, Device lists the disks of the NanoKVM: the SD card on the boards
+with an SG2002, the eMMC and a memory card on a NanoKVM Pro.
+
+- An eMMC reports the used part of its life in steps of 10 % and how many of its
+  spare blocks are left. SD cards report neither, so nothing is shown for them.
+- The speed test writes and reads 64 MiB in a file that has no name, so nothing is
+  left behind after a crash of the server. It needs 128 MiB of free space. Each half
+  ends after 15 seconds on a slow card. The result is in Mbit/s.
+- The check for errors reads every sector and writes nothing. It counts the areas of
+  1 MiB that cannot be read, and stops at 100 of them.
+- One test runs at a time, and it ends when the server stops.
+
 ## Transfer limits and formats
 
 Uploads, curl downloads and resumed downloads

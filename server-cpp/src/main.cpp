@@ -50,6 +50,7 @@
 #include "usb/host_sensors.hpp"
 #include "system/startpriority.hpp"
 #include "system/ssh_keys.hpp"
+#include "system/storage_health.hpp"
 #include "system/tls.hpp"
 #include "system/terminal.hpp"
 #include "usb/composition.hpp"
@@ -271,6 +272,7 @@ int main(int argc, char **argv)
 	system::add_memory_routes(router);
 	system::diagnostics::add_routes(router);
 	system::emmc_install::add_routes(router);
+	system::storage_health::add_routes(router);
 	system::add_dashboard_routes(router);
 	system::add_device_settings_routes(router);
 	system::add_bluetooth_routes(router);

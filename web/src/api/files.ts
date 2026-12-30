@@ -166,9 +166,15 @@ export type CardCopies = {
   recordings: boolean;
   logs: boolean;
 };
-// password: whether one is set; at: when everything was last on the card, in
-// seconds, 0 when not since the start; reason: why the last look failed.
-export type CardCopiesStatus = CardCopies & { password: boolean; at: number; reason: string };
+// password: whether one is set. Of the card in the slot, in seconds and 0 when
+// not since the start: at, when something was last copied, and checked, when
+// everything was last seen to be there. reason: why the last look failed.
+export type CardCopiesStatus = CardCopies & {
+  password: boolean;
+  at: number;
+  checked: number;
+  reason: string;
+};
 export function getCardCopies() {
   return http.get<CardCopiesStatus>('/api/storage/card/copies');
 }

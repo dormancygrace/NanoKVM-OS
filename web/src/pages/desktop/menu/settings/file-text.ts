@@ -38,6 +38,7 @@ const reasons = [
   'offline',
   'canceled',
   'password',
+  'logFolder',
   'clock',
   'takeBack'
 ];

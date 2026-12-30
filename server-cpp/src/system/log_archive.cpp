@@ -8,8 +8,10 @@
 #include <cerrno>
 #include <dirent.h>
 #include <fcntl.h>
+#include <iterator>
 #include <map>
 #include <sys/stat.h>
+#include <sys/statvfs.h>
 #include <unistd.h>
 
 namespace nkos::system::logs {
@@ -67,22 +69,59 @@ std::optional<SavedLog> tail(const std::string &path, std::size_t limit)
 	return out;
 }
 
-// Also what a write that was cut off left there.
-bool remove_slot(const std::string &path)
+// boot.json, SOURCE.log, or what a write of one that was cut off left.
+bool our_name(const std::string &name)
 {
+	const auto of = config::temporary_of(name);
+	const auto &file = of.empty() ? name : of;
+	return file == "boot.json" || std::any_of(std::begin(sources), std::end(sources), [&](std::string source) { return file == source + ".log"; });
+}
+
+bool is_file(const std::string &path)
+{
+	struct stat st{};
+	return ::lstat(path.c_str(), &st) == 0 && S_ISREG(st.st_mode);
+}
+
+} // namespace
+
+// Also what a write that was cut off left there.
+bool Archive::remove_slot(const std::string &slot)
+{
+	const std::string path = dir + "/" + slot;
 	if (missing(path)) return true;
 	DIR *d = is_directory(path) ? ::opendir(path.c_str()) : nullptr;
 	if (!d) return false;
 	std::vector<std::string> names;
+	errno = 0;
 	while (dirent *e = ::readdir(d))
 		if (std::string_view name = e->d_name; name != "." && name != "..") names.emplace_back(name);
+	const bool all = errno == 0;
 	::closedir(d);
+	if (reserve) {
+		// Ours as a whole, or only begun: then there is no more than a temporary file.
+		std::int64_t started = 0;
+		const bool known = boot_of(slot, started).has_value();
+		if (!all) return false;
+		for (const auto &name : names)
+			if (!our_name(name) || !is_file(path + "/" + name) || (!known && config::temporary_of(name).empty()))
+				return trouble_ = Trouble::foreign, false;
+	}
 	for (const auto &name : names)
 		if (::unlink((path + "/" + name).c_str()) != 0) return false;
 	return ::rmdir(path.c_str()) == 0;
 }
 
-} // namespace
+bool Archive::room(std::uint64_t bytes)
+{
+	struct statvfs sv{};
+	if (!reserve) return true;
+	if (::statvfs(dir.c_str(), &sv) != 0) return false;
+	// Beside the bytes: the clusters that a file and its folder begin.
+	if (std::uint64_t(sv.f_bavail) * sv.f_frsize >= bytes + 2 * std::uint64_t(sv.f_frsize) + reserve) return true;
+	trouble_ = Trouble::space;
+	return false;
+}
 
 std::string_view lines_after(std::string_view saved, std::string_view lines)
 {
@@ -111,13 +150,14 @@ std::optional<std::string> Archive::boot_of(const std::string &slot, std::int64_
 bool Archive::rotate()
 {
 	const std::string current = dir + "/current", previous = dir + "/previous", older = dir + "/older";
+	trouble_ = Trouble::io;
 	if (missing(current)) return true;
 	if (!is_directory(dir)) return false;
 	std::int64_t started = 0;
 	auto saved = boot_of("current", started);
 	if (saved == boot) return true;
-	if (!saved) return remove_slot(current);  // unreadable: which boot it was is not known
-	if (!remove_slot(older)) return false;
+	if (!saved) return remove_slot("current");  // unreadable: which boot it was is not known
+	if (!remove_slot("older")) return false;
 	if (!missing(previous) && ::rename(previous.c_str(), older.c_str()) != 0) return false;
 	return ::rename(current.c_str(), previous.c_str()) == 0;
 }
@@ -129,6 +169,7 @@ bool Archive::prepare(std::int64_t started_at, bool &created)
 	if (!rotate()) return false;
 	const std::string current = dir + "/current";
 	if (!missing(current)) return true;
+	if (!room(4096)) return false;
 	if (::chmod(dir.c_str(), 0700) != 0 || ::mkdir(current.c_str(), 0700) != 0) return false;
 	created = true;
 	Record record{boot, started_at, started_at, {}};
@@ -136,7 +177,7 @@ bool Archive::prepare(std::int64_t started_at, bool &created)
 	std::string json;
 	(void)glz::write_json(record, json);
 	if (config::atomic_write(current + "/boot.json", json, 0600)) return true;
-	(void)remove_slot(current);
+	(void)remove_slot("current");
 	return false;
 }
 
@@ -145,6 +186,8 @@ bool Archive::has(const std::string &source) const { return !missing(dir + "/cur
 bool Archive::write(const std::string &source, std::string_view lines, bool anew)
 {
 	const std::string path = dir + "/current/" + source + ".log";
+	trouble_ = Trouble::io;
+	if (!room(lines.size())) return false;
 	if (anew) return config::atomic_write(path, lines, 0600);
 	int fd = ::open(path.c_str(), O_WRONLY | O_APPEND | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
 	if (fd < 0) return false;
@@ -153,7 +196,8 @@ bool Archive::write(const std::string &source, std::string_view lines, bool anew
 	if (ok && static_cast<std::size_t>(st.st_size) + lines.size() > file_limit) {
 		::close(fd);
 		auto old = tail(path, kept);
-		return old && config::atomic_write(path, old->content.append(lines), 0600);
+		// Both files are there for a moment.
+		return old && room(old->content.size() + lines.size()) && config::atomic_write(path, old->content.append(lines), 0600);
 	}
 	// One append and one fsync: no new directory entry, which would make F2FS write a checkpoint.
 	std::size_t done = 0;

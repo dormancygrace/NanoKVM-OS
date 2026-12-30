@@ -501,20 +501,26 @@ void start()
 	schedule();
 }
 
-bool copy_to_card(const std::string &dir, std::uint64_t card)
+std::string copy_to_card(const std::string &dir, std::uint64_t card, std::uint64_t reserve, bool &made)
 {
 	std::lock_guard lock(keeper.mutex);
-	if (keeper.boot.empty()) return false;
+	if (keeper.boot.empty()) return "io";
 	for (const auto &log : all_logs) (void)copy_log(log);
 	if (keeper.state.card != card) {
 		keeper.state.card = card;
 		keeper.state.card_progress.clear();
 	}
-	Archive archive(dir, keeper.boot);
+	Archive archive(dir, keeper.boot, reserve);
 	bool created = false, ok = archive.prepare(boot_started_ms(), created);
-	for (const auto &log : all_logs) ok = ok && save_log(log, archive, keeper.state.card_progress[log.source]);
+	for (const auto &log : all_logs) {
+		auto &progress = keeper.state.card_progress[log.source];
+		const auto before = progress.saved;
+		ok = ok && save_log(log, archive, progress);
+		made = made || (ok && progress.saved != before);
+	}
 	keep_state();
-	return ok;
+	if (ok) return "";
+	return archive.trouble() == Archive::Trouble::space ? "space" : archive.trouble() == Archive::Trouble::foreign ? "logFolder" : "io";
 }
 
 void flush()

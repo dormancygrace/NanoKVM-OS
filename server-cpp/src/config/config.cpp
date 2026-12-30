@@ -204,6 +204,15 @@ Cert Cert::with_defaults() const
 	return c;
 }
 
+std::string temporary_of(std::string_view name)
+{
+	constexpr std::string_view mark = ".tmp-", random = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+	if (name.size() <= 1 + mark.size() + 6 || name[0] != '.' || !name.substr(0, name.size() - 6).ends_with(mark) ||
+	    name.substr(name.size() - 6).find_first_not_of(random) != name.npos)
+		return {};
+	return std::string(name.substr(1, name.size() - 7 - mark.size()));
+}
+
 bool atomic_write(const std::string &path, std::string_view data, unsigned mode, bool *replaced)
 {
 	if (replaced) *replaced = false;

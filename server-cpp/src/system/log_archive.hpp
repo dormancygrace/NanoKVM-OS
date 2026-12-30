@@ -30,7 +30,9 @@ class Archive {
 public:
 	static constexpr std::size_t file_limit = 2 * 1024 * 1024, kept = file_limit / 2;
 
-	Archive(std::string dir, std::string boot) : dir(std::move(dir)), boot(std::move(boot)) {}
+	// reserve: on a card with other people's files. So much stays free there, and a slot with anything in it that is not
+	// from here, or that cannot be read, stays as it is: rotate and prepare fail then.
+	Archive(std::string dir, std::string boot, std::uint64_t reserve = 0) : dir(std::move(dir)), boot(std::move(boot)), reserve(reserve) {}
 
 	// Moves what an earlier boot saved on by one slot; nothing when it is done or there is nothing.
 	bool rotate();
@@ -39,6 +41,9 @@ public:
 	// Appends lines to current/<source>.log, or makes the file anew. At the limit the newest half stays.
 	bool write(const std::string &source, std::string_view lines, bool anew);
 	bool has(const std::string &source) const;
+	// Why the last of these failed.
+	enum class Trouble { io, space, foreign };
+	Trouble trouble() const { return trouble_; }
 
 	std::vector<SavedBoot> boots() const;
 	std::optional<SavedLog> read(const std::string &slot, const std::string &source) const;
@@ -46,7 +51,12 @@ public:
 private:
 	std::optional<std::string> boot_of(const std::string &slot, std::int64_t &started_at) const;
 
+	bool remove_slot(const std::string &slot);
+	bool room(std::uint64_t bytes);
+
 	const std::string dir, boot;
+	const std::uint64_t reserve;
+	Trouble trouble_ = Trouble::io;
 };
 
 } // namespace nkos::system::logs

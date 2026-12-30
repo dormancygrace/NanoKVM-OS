@@ -248,15 +248,34 @@ int main(int, char **argv)
 	const auto videos = root / "recordings", dumps = root / "dumps", there = sd / "NanoKVM/crashes";
 	put(videos / "1798600329-bsod-1.mp4", "video");
 	put(videos / "1798600329-bsod-2.mp4.part", "unfinished");
-	put(dumps / "000001-20261230T031209Z/dmesg", "oops");
+	const std::string crash = "000001-20261230T031209Z", older = "000009-20250101T000000Z";
+	put(dumps / crash / "dmesg-ramoops-0", "oops");
+	put(dumps / crash / "reason", "watchdog");
 	// The user's own file is never one of the copies that make room, nor is what comes first by its name.
 	put(there / "mine.mp4", "mine");
 	for (int i = 10; i < 32; i++) put(there / ("202501" + std::to_string(i) + "T000000Z-panic-1.mp4"), "old");
-	CHECK(copies::copy_crashes(videos.string(), dumps.string(), to).empty());
+	put(there / "20250101T000000Z-holiday-1.mp4/diary.txt", "mine");
+	put(there / "20250101T000000Z-holiday-1.mp4.part", "mine");
+	put(there / "20250109T000000Z-panic-1.mp4/diary.txt", "mine");
+	// Of kernel crashes too: only what comes from the NanoKVM goes, and one that cannot be read as a whole waits.
+	const auto kernel = sd / "NanoKVM/kernel-crashes";
+	put(kernel / "letter-20250101T000000Z/diary.txt", "mine");
+	put(kernel / older / "diary.txt", "mine");
+	for (int i = 10; i < 30; i++) put(kernel / ("0000" + std::to_string(i) + "-202501" + std::to_string(i) + "T000000Z") / "reason", "watchdog");
+	bool made = false;
+	auto copy_all = [&] { return made = false, copies::copy_crashes(videos.string(), dumps.string(), to, made); };
+	fs::create_symlink("dmesg-ramoops-0", dumps / crash / "console-ramoops-0");
+	CHECK(copy_all() == "io" && made && !fs::exists(kernel / crash));
+	fs::remove(dumps / crash / "console-ramoops-0");
+	CHECK(copy_all().empty() && made && copy_all().empty() && !made);
+	CHECK(get(kernel / crash / "reason") == "watchdog" && get(kernel / older / "diary.txt") == "mine");
+	CHECK(fs::exists(kernel / "letter-20250101T000000Z/diary.txt") && !fs::exists(kernel / "000010-20250110T000000Z") && fs::exists(kernel / "000011-20250111T000000Z"));
+	CHECK(fs::exists(there / "20250101T000000Z-holiday-1.mp4/diary.txt") && fs::exists(there / "20250101T000000Z-holiday-1.mp4.part"));
+	CHECK(fs::exists(there / "20250109T000000Z-panic-1.mp4/diary.txt"));
 	fs::remove(videos / "1798600329-bsod-1.mp4");
-	CHECK(copies::copy_crashes(videos.string(), dumps.string(), to).empty());
-	CHECK(std::distance(fs::directory_iterator(there), {}) == 21 && get(there / "mine.mp4") == "mine" && get(there / "20261230T031209Z-bsod-1.mp4") == "video");
-	CHECK(get(sd / "NanoKVM/kernel-crashes/000001-20261230T031209Z/dmesg") == "oops");
+	CHECK(copy_all().empty() && !made);
+	CHECK(std::distance(fs::directory_iterator(there), {}) == 24 && get(there / "mine.mp4") == "mine" && get(there / "20261230T031209Z-bsod-1.mp4") == "video");
+	CHECK(get(kernel / crash / "dmesg-ramoops-0") == "oops");
 
 	const std::string table = card::partition_table(0x03b80000);
 	CHECK(table.size() == 512 && table[450] == 7 && table.substr(454, 8) == std::string("\x00\x20\x00\x00\x00\xe0\xb7\x03", 8));

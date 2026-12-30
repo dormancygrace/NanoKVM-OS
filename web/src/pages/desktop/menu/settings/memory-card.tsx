@@ -164,7 +164,7 @@ export const MemoryCardPanel = ({
       )}
       <CardImage card={card} disabled={disabled || !!action} onBusy={setWriting} />
       {error && <Alert type="error" showIcon title={errorText(error)} />}
-      <CardCopies ready={readable} />
+      <CardCopies ready={readable} sequence={sequence} />
     </section>
   );
 };

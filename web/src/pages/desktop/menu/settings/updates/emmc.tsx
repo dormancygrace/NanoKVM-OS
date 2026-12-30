@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import * as api from '@/api/emmc.ts';
 import { showRequestError } from '@/lib/show-request-error.ts';
 import { readWhileVisible } from '@/lib/visible-poll.ts';
+import { useOrder } from '@/hooks/useOrder.ts';
 import { useUntilRead } from '@/hooks/useUntilRead.ts';
 import { confirmAction } from '@/components/ui/confirm.ts';
 
@@ -44,17 +45,19 @@ export const EmmcInstall = ({
   const errorText = (reason: string) =>
     text('errors.' + (reasons.includes(reason) ? reason : 'write'));
 
+  const order = useOrder();
   const read = useCallback(async () => {
+    const question = order.ask();
     try {
       const rsp = await api.getEmmc();
-      if (rsp.code !== 0) return undefined;
+      if (rsp.code !== 0 || !order.take(question)) return undefined;
       setEmmc(rsp.data);
       return rsp.data;
     } catch {
       // The next read tells.
       return undefined;
     }
-  }, []);
+  }, [order]);
   const { pending, follow } = useUntilRead(read);
   const running = !!emmc?.running || pending;
   useEffect(() => onBusy(running), [running, onBusy]);
@@ -86,6 +89,7 @@ export const EmmcInstall = ({
   async function install() {
     const { done, lost } = await run(() => api.installOnEmmc(wipe));
     setOpen(false);
+    order.forget();
     // Without an answer it may run all the same.
     if (done || lost) follow(() => undefined);
     else await read();

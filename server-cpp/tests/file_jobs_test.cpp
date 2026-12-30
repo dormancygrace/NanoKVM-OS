@@ -154,7 +154,6 @@ int main(int, char **argv)
 	on_sync = [&] { fs::rename(data / "m", data / "renamed"); };
 	CHECK(failed(run(Operation::move, {"m"}, card_root), "partial") && fs::exists(data / "renamed/x") && fs::remove_all(sd / "m"), job_status());
 	fs::create_directories(data / "n");
-	std::this_thread::sleep_for(std::chrono::milliseconds(20));
 	on_sync = [&] { fs::remove(data / "n"), fs::create_directory(data / "n"); };
 	CHECK(failed(run(Operation::move, {"n"}, card_root), "partial") && fs::exists(data / "n") && fs::remove(sd / "n"), job_status());
 

@@ -37,6 +37,8 @@ lasts five minutes for that session:
 - creating, changing and deleting accounts, setting their passwords and
   resetting their second factor;
 - setting up two-factor authentication, which could shut the owner out;
+- linking the account to a person at the [OpenID Connect provider](EXTERNAL-SIGN-IN.md#linking-an-account-of-the-device),
+  and removing the link;
 - turning SSH on, including when root keeps its current password;
 - installing or removing a custom TLS certificate.
 

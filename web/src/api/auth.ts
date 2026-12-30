@@ -25,6 +25,9 @@ export type Account = {
 export type User = Omit<Account, 'mustChangePassword' | 'recoveryCodesLeft'> & {
   enabled: boolean;
   systemAccount?: boolean;
+  // The name at the OpenID Connect provider an account of the device is
+  // linked to.
+  oidcLink?: string;
 };
 
 // The login answer of an account with two-factor authentication: finish it

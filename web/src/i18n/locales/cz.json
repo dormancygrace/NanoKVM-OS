@@ -65,7 +65,8 @@
       "clock": "Hodiny zařízení jdou špatně, takže odpověď poskytovatele nelze ověřit. Přihlaste se účtem zařízení a nastavte datum a čas.",
       "name": "Poskytovatel nepředal jméno, které by zde účet mohl mít.",
       "role": "Váš účet nemá k tomuto zařízení přístup. Obraťte se na správce.",
-      "taken": "Zařízení má jiný účet s vaším jménem. Obraťte se na správce.",
+      "taken": "Zařízení má jiný účet s vaším jménem. Pokud je váš, přihlaste se jeho heslem a propojte ho v Nastavení > Uživatelé. Pokud ne, obraťte se na správce.",
+      "used": "Tato osoba se už přihlašuje k jinému účtu zařízení. Nejdřív odeberte ten účet nebo jeho propojení.",
       "disabled": "Váš účet je na tomto zařízení zakázán.",
       "person": "U poskytovatele se přihlásil někdo jiný než zde.",
       "again": "Poskytovatel vás nepožádal o nové přihlášení, takže to není potvrzení. Pro tuto akci použijte účet zařízení."
@@ -1746,7 +1747,9 @@
         "resetTotp": "Resetovat 2FA",
         "resetTotpConfirm": "Vypnout tomuto uživateli dvoufázové ověření? Bude se přihlašovat jen heslem, dokud ho znovu nenastaví.",
         "totpReset": "Dvoufázové ověření vypnuto",
-        "deleteExternalConfirm": "Smazat účet a ukončit jeho relace? Při dalším přihlášení této osoby vznikne znovu. Chcete-li jí přístup zakázat, účet vypněte."
+        "deleteExternalConfirm": "Smazat účet a ukončit jeho relace? Při dalším přihlášení této osoby vznikne znovu. Chcete-li jí přístup zakázat, účet vypněte.",
+        "linked": "OIDC: {{name}}",
+        "unlinkConfirm": "Zrušit propojení tohoto uživatele s poskytovatelem a ukončit jeho relace? Heslem se bude moci přihlásit dál."
       },
       "roles": {
         "admin": "Správce",
@@ -1822,6 +1825,18 @@
         "label": "Přihlášení přes",
         "ldapHint": "Heslo a role jsou z adresáře LDAP.",
         "oidcHint": "Heslo, druhý faktor a role jsou od poskytovatele."
+      },
+      "oidcLink": {
+        "label": "Přihlášení přes {{provider}}",
+        "off": "Propojte tento účet se svým účtem u poskytovatele a přihlašujte se bez hesla zařízení. Heslo bude fungovat dál a role se nezmění.",
+        "on": "Propojeno s {{name}}. Nové heslo propojení zruší.",
+        "link": "Propojit",
+        "unlink": "Zrušit propojení",
+        "unlinkConfirm": "Zrušit propojení? Vaše ostatní přihlášení skončí.",
+        "confirmTitle": "Propojit účet?",
+        "confirm": "Přes {{provider}} jste se přihlásili jako {{name}}. Propojit tuto osobu s účtem {{username}}?",
+        "confirmHint": "Bude se k němu moci přihlásit. Pokud to nejste vy, zrušte akci, odhlaste se u poskytovatele a zkuste to znovu.",
+        "done": "Účet je propojen"
       }
     },
     "security": {

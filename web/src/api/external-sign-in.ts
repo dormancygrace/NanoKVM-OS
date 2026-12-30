@@ -65,6 +65,38 @@ export function getSignInMethods() {
   return http.get<{ oidc?: string }>('/api/auth/methods');
 }
 
+// The link of the account that is signed in to a person at the provider.
+export type OidcLinkState = {
+  // The provider's name; absent: nobody can be linked now.
+  provider?: string;
+  // The person's name there, when the account is linked.
+  linked?: string;
+  // Who signed in there for a link that waits for the yes.
+  candidate?: { id: string; name: string };
+};
+
+export function getOidcLink() {
+  return http.get<OidcLinkState>('/api/auth/oidc/link');
+}
+
+// The answer is the provider's address, for the browser to go to. A refusal
+// of this and the next has its reason as the message (lib/sign-in-problem.ts).
+export function startOidcLink() {
+  return http.post<{ url: string }>('/api/auth/oidc/link');
+}
+
+export function confirmOidcLink(id: string) {
+  return http.post<null>('/api/auth/oidc/link/confirm', { id });
+}
+
+export function removeOidcLink() {
+  return http.delete<null>('/api/auth/oidc/link');
+}
+
+export function removeUserOidcLink(username: string) {
+  return http.delete<null>(`/api/auth/users/${encodeURIComponent(username)}/oidc`);
+}
+
 export function getExternalSignIn() {
   return http.get<ExternalSignIn>('/api/auth/external');
 }

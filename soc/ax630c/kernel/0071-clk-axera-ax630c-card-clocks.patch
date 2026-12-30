@@ -1,0 +1,121 @@
+From: Gleb Pesin <dormancygrace@gmail.com>
+Subject: [PATCH] clk: axera: ax630c: run the SD and SDIO cards from the PLL
+
+After a reset the card clocks of the SD and SDIO controllers come from the
+24 MHz oscillator, undivided. The vendor's boot loader moves them to npll_400m
+divided by 2. Ours does not, and the driver only described the dividers. The
+controllers take their base clock for 200 MHz, so a 50 MHz bus ran at 6 MHz and
+a card read 23 Mbit/s.
+
+Set both dividers and sources in the probe, before the MMC drivers take the
+clocks. A divider has to be written while its clock runs: with the gate closed
+the new value reads back but does not divide, and a card then got 100 MHz and
+CRC errors. The same writes on a running board took a card from 23 to
+165 Mbit/s, and Wi-Fi reception from 19 to 56.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ drivers/clk/axera/clk-ax630c-tables.c | 19 +++++++--------
+ drivers/clk/axera/clk-ax630c.c        | 45 +++++++++++++++++++++++++++++++++++
+ 2 files changed, 53 insertions(+), 11 deletions(-)
+
+diff --git a/drivers/clk/axera/clk-ax630c-tables.c b/drivers/clk/axera/clk-ax630c-tables.c
+index 8fda97f..0d0d5d3 100644
+--- a/drivers/clk/axera/clk-ax630c-tables.c
++++ b/drivers/clk/axera/clk-ax630c-tables.c
+@@ -727,16 +727,13 @@ static const struct ax630c_clk ax630c_flash_clks[] = {
+ 	 * we have, nothing reads their rates, and a plausible-looking guess
+ 	 * here would be indistinguishable from a measured fact later.
+ 	 *
+-	 * The two card muxes at 0x00[17:16] and [19:18] are NOT registered.
+-	 * Both read 3 = npll_400m (V, measured 2026-09-06, 0x10030000 =
+-	 * 0x003F0B60) and every writer in the vendor SDK hardcodes 3, but
+-	 * nothing names values 0-2: the vendor CCF skips both clocks, and the
+-	 * SDK manual that documents the eMMC mux (see the cpu table) covers
+-	 * eMMC only. CCF cannot register a 2-bit mux without all four parents,
+-	 * and a plausible-looking invented name would be indistinguishable
+-	 * from a measured one later -- so the dividers parent straight onto
+-	 * npll_400m, which is a complete description of every state this
+-	 * hardware is ever in. Register the muxes when someone can name 0-2.
++	 * The two card muxes at 0x00[17:16] (SD) and [19:18] (SDIO) are NOT
++	 * registered: CCF cannot register a 2-bit mux without all four parents,
++	 * and only two are known, 0 = 24 MHz (measured by the speed of a card)
++	 * and 3 = npll_400m (every writer in the vendor SDK). They come up as
++	 * 0, and only the vendor's boot loader moved them. The probe selects 3
++	 * and divides it by 2 (ax630c_card_clocks()), so npll_400m is what the
++	 * dividers below have for a parent.
+ 	 */
+ 	AX630C_GATE_C(AX630C_CLK_SD_CARD_EB, "clk_sd_card_eb", "clk_sd_card_divn", 0x04, 9, CLK_SET_RATE_PARENT),
+ 	AX630C_GATE_C(AX630C_CLK_SDIO_M_CARD_EB, "clk_sdio_m_card_eb", "clk_sdio_m_card_divn", 0x04, 10, CLK_SET_RATE_PARENT),
+@@ -793,7 +790,7 @@ static const struct ax630c_clk ax630c_flash_clks[] = {
+ 	AX630C_DIV_C(AX630C_CLK_NX_VO0_DIVN_FLASH, "clk_nx_vo0_divn_flash", "clk_nx_vo0_sel", 0x0c, 10, 4, 14),
+ 	AX630C_DIV_C(AX630C_CLK_1X_VO1_DIVN_FLASH, "clk_1x_vo1_divn_flash", "clk_1x_vo1_sel", 0x0c, 5, 4, 9),
+ 	AX630C_DIV_C(AX630C_CLK_1X_VO0_DIVN_FLASH, "clk_1x_vo0_divn_flash", "clk_1x_vo0_sel", 0x0c, 0, 4, 4),
+-	/* Both read 1 -> divide by 2 -> 200 MHz (V). */
++	/* Both 1 -> divide by 2 -> 200 MHz (V), set by ax630c_card_clocks(). */
+ 	AX630C_DIV_C(AX630C_CLK_SD_CARD_DIVN, "clk_sd_card_divn", "npll_400m", 0x0c, 20, 6, 26),
+ 	AX630C_DIV_C(AX630C_CLK_SDIO_M_CARD_DIVN, "clk_sdio_m_card_divn", "npll_400m", 0x10, 0, 6, 6),
+ };
+diff --git a/drivers/clk/axera/clk-ax630c.c b/drivers/clk/axera/clk-ax630c.c
+index 79e3b49..189c7ee 100644
+--- a/drivers/clk/axera/clk-ax630c.c
++++ b/drivers/clk/axera/clk-ax630c.c
+@@ -464,6 +464,45 @@ static struct clk_hw *ax630c_register_one(struct device *dev,
+ 	return &c->hw;
+ }
+ 
++/*
++ * The SD and SDIO card clocks: 200 MHz from npll_400m, as with the vendor's boot
++ * loader. After a reset both run at 24 MHz, undivided, while the
++ * controllers' capabilities say 200 MHz, so a 50 MHz card would get 6 MHz.
++ * A divider takes its new value only while its clock runs, so the gates are open
++ * for that; they are closed for the change of source, and the MMC driver opens
++ * them again.
++ */
++static int ax630c_card_clocks(struct regmap *regmap,
++			      const struct ax630c_clk_desc *desc)
++{
++	static const struct {
++		u32 offset, mask, val;
++		bool update;
++	} steps[] = {
++		{ 0x04, GENMASK(10, 9), GENMASK(10, 9) },
++		{ 0x0c, GENMASK(25, 20), BIT(20) },
++		{ 0x0c, BIT(26), BIT(26), true },
++		{ 0x0c, BIT(26), 0 },
++		{ 0x10, GENMASK(5, 0), BIT(0) },
++		{ 0x10, BIT(6), BIT(6), true },
++		{ 0x10, BIT(6), 0 },
++		{ 0x04, GENMASK(10, 9), 0 },
++		{ 0x00, GENMASK(19, 16), GENMASK(19, 16) },
++	};
++	unsigned int i;
++	int ret;
++
++	for (i = 0; i < ARRAY_SIZE(steps); i++) {
++		ret = ax630c_write_bits_regmap(regmap, desc, steps[i].offset,
++					       steps[i].mask, steps[i].val);
++		if (ret)
++			return ret;
++		fsleep(steps[i].update ? AX630C_DIV_UPDATE_US : 2);
++	}
++
++	return 0;
++}
++
+ static int ax630c_clk_probe(struct platform_device *pdev)
+ {
+ 	struct device *dev = &pdev->dev;
+@@ -492,6 +531,12 @@ static int ax630c_clk_probe(struct platform_device *pdev)
+ 		return dev_err_probe(dev, PTR_ERR(data->regmap),
+ 				     "no syscon regmap for the clock window\n");
+ 
++	if (desc == &ax630c_flash_desc) {
++		ret = ax630c_card_clocks(data->regmap, desc);
++		if (ret)
++			return dev_err_probe(dev, ret, "no card clocks\n");
++	}
++
+ 	data->onecell = devm_kzalloc(dev, struct_size(data->onecell, hws,
+ 						      desc->max_id + 1),
+ 				     GFP_KERNEL);

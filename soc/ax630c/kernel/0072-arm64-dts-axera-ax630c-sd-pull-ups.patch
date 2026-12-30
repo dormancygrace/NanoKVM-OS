@@ -1,0 +1,45 @@
+From: Gleb Pesin <dormancygrace@gmail.com>
+Subject: [PATCH] arm64: dts: axera: ax630c: pull up the SD card's lines
+
+Nothing pulled CMD and DAT0-3 up: the pad table has no pulls for them, and the
+stock U-Boot turns them on in its card driver, which ours does not do. At 6 MHz
+it did not matter. At 50 MHz a NanoKVM Pro had data CRC errors while writing
+and reading, up to I/O errors and a card that was dropped. With the pull-ups
+six runs of 800 MB each way had none.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ arch/arm64/boot/dts/axera/ax630c.dtsi | 15 ++++++++++++---
+ 1 file changed, 12 insertions(+), 3 deletions(-)
+
+diff --git a/arch/arm64/boot/dts/axera/ax630c.dtsi b/arch/arm64/boot/dts/axera/ax630c.dtsi
+index 57444c0..3a4c18e 100644
+--- a/arch/arm64/boot/dts/axera/ax630c.dtsi
++++ b/arch/arm64/boot/dts/axera/ax630c.dtsi
+@@ -398,14 +398,23 @@
+ 			};
+ 
+ 			sd_pins: sd-pins {
+-				sd-all {
+-					pins = "SD_CLK", "SD_CMD", "SD_DAT0",
+-					       "SD_DAT1", "SD_DAT2", "SD_DAT3";
++				sd-clk {
++					pins = "SD_CLK";
+ 					function = "sd";
+ 					drive-strength = <5>;
+ 					bias-disable;
+ 					input-schmitt-disable;
+ 				};
++
++				/* Without the pull-ups 50 MHz has CRC errors. */
++				sd-cmd-data {
++					pins = "SD_CMD", "SD_DAT0", "SD_DAT1",
++					       "SD_DAT2", "SD_DAT3";
++					function = "sd";
++					drive-strength = <5>;
++					bias-pull-up;
++					input-schmitt-disable;
++				};
+ 			};
+ 
+ 			sdio_pins: sdio-pins {

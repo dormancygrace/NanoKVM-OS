@@ -2,6 +2,7 @@
 // drive can take, the image on it, whether it is shown as an optical drive, putting one in or taking it out, and
 // deleting one. Also the routes' entry point for the whole family.
 
+#include "storage/card.hpp"
 #include "storage/internal.hpp"
 #include "storage/storage.hpp"
 
@@ -10,6 +11,7 @@
 #include "auth/session.hpp"
 #include "common/gojson.hpp"
 #include "common/log.hpp"
+#include "common/loop.hpp"
 
 #include <charconv>
 
@@ -46,6 +48,57 @@ MountError mount_image_locked(const std::string &name, bool cdrom, bool force, s
 	file.clear();
 	if (!name.empty() && image_file(name, file)) return {-2, "invalid image"};
 	return mount_local_image(file, cdrom, force, drive);
+}
+
+// The card in the slot as a USB disk of the computer, in a free drive: a disk rather than an optical one, whose change
+// of type would reconnect USB. The error's tag is a reason for the page.
+Error share_card()
+{
+	Service &s = service();
+	std::lock_guard lock(s.mu);
+	int free = -1;
+	{
+		std::lock_guard gadget(gadget_mutex());
+		if (auto e = require_active_usb_storage()) return Error::of(e.text, "usbOff");
+		for (int i = 0; i < image_drive_count; i++) {
+			ImageDriveStatus status;
+			if (s.drives[i].remote || s.drives[i].netboot || image_drive_status(i, status) || !status.file.empty()) continue;
+			if (free < 0) free = i;
+			if (status.cdrom) continue;
+			free = i;
+			break;
+		}
+	}
+	if (free < 0) return Error::of("no free virtual drive", "noDrive");
+	return card::share([free](const card::Disk &disk) {
+		auto e = mount_local_image(disk.device(), false, false, free);
+		return e ? Error::of(e.msg) : Error{};
+	});
+}
+
+Error unshare_card(bool force)
+{
+	{
+		std::lock_guard lock(service().mu);
+		int drive = card::shared_drive();
+		if (drive < 0) return {};
+		std::string file;
+		if (auto e = mount_image_locked("", false, force, file, drive)) return Error::of(e.msg, e.code == -4 ? "locked" : "");
+	}
+	// Flushes the card and reads its partitions again.
+	(void)card::status();
+	return {};
+}
+
+// Every few seconds on a board with a slot: a card may be pulled out with no page open.
+void watch_card()
+{
+	loop::after(std::chrono::seconds(5), [] {
+		loop::blocking([] {
+			card::watch();
+			loop::post(watch_card);
+		});
+	});
 }
 
 std::string images_json(const std::vector<std::string> &images, const std::map<std::string, std::int64_t> &sizes)
@@ -201,6 +254,22 @@ void add_routes(http::Router &router)
 			log::debug("delete image {} success", file);
 		});
 	}, admin));
+	auto card_route = [&](const char *path, Error (*change)(bool force)) {
+		router.add("POST", path, auth::guarded([change](http::Request &req, http::Response &res) {
+			http::defer(req, res, [change, force = req.query_value("force") == "1", actor = web_actor(req)](http::Response &out) {
+				auto e = change(force);
+				if (!e) {
+					record_medium(actor, change == unshare_card ? "" : "SD card");
+					return api::ok(out);
+				}
+				log::warn("SD card: {}", e.text);
+				api::err(out, -3, e.tag.empty() ? "io" : e.tag);
+			});
+		}, admin));
+	};
+	card_route("/api/storage/card/share", [](bool) { return share_card(); });
+	card_route("/api/storage/card/unshare", unshare_card);
+	if (card::slot()) loop::post(watch_card);
 	add_netboot_routes(router);
 	add_user_disk_routes(router);
 	add_data_file_routes(router);

@@ -97,6 +97,21 @@ int main(int, char **argv)
 	CHECK(parse_path("a/b c", where) && where.name == "a/b c");
 
 	CHECK(card::disk_name("mmcblk1") && !card::disk_name("mmcblk1p1") && !card::disk_name("mmcblk1boot0") && !card::disk_name("mmcblk"));
+	// A card the computer has, then pulled out: its drive is emptied, the others stay.
+	card::sys_block = (root / "sys").string();
+	card::state_dir = (root / "run").string();
+	for (const auto &[name, text] : {std::pair{"mmcblk0/device/type", "MMC"}, {"mmcblk1/device/type", "SD"}, {"mmcblk1/diskseq", "9"}, {"mmcblk1/size", "204800"}})
+		put(root / "sys" / name, text);
+	put(gadget / "lun.3/file", "/dev/mmcblk1\n");
+	put(gadget / "lun.3/ro", "0");
+	CHECK(card::status().state == "shared" && card::status().drive == 1);
+	CHECK(card::eject().tag == "shared" && card::format(9).tag == "inUse" && card::format(8).tag == "changed");
+	// Another card is in the slot already, under the same name.
+	put(root / "sys/mmcblk1/diskseq", "10");
+	put(gadget / "lun.3/file", "/dev/mmcblk1 (deleted)\n");
+	card::watch();
+	CHECK(get(gadget / "lun.3/file") == "\n" && get(gadget / "lun.0/file").contains("used.iso"));
+
 	const std::string table = card::partition_table(0x03b80000);
 	CHECK(table.size() == 512 && table[450] == 7 && table.substr(454, 8) == std::string("\x00\x20\x00\x00\x00\xe0\xb7\x03", 8));
 	CHECK(table.substr(510) == "\x55\xaa");

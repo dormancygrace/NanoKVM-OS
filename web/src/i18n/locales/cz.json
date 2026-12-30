@@ -3066,7 +3066,11 @@
         "partial": "Zkopírováno, ale část zůstala na původním místě: mezitím se změnila nebo ji nelze kopírovat.",
         "skipped": "Zkopírováno bez odkazů a speciálních souborů.",
         "tooMany": "Příliš mnoho souborů nebo vnořených složek.",
-        "changed": "Ve slotu je teď jiná karta. Zkontrolujte ji a zkuste to znovu."
+        "changed": "Ve slotu je teď jiná karta. Zkontrolujte ji a zkuste to znovu.",
+        "shared": "Kartu má počítač. Nejdříve ji vezměte zpět.",
+        "noDrive": "Všechny virtuální jednotky jsou obsazené. Nejdříve vysuňte obraz.",
+        "usbOff": "Virtuální disk je vypnutý. Zapněte ho v režimu USB.",
+        "locked": "Počítač kartu stále používá."
       },
       "manage": {
         "selectAll": "Vybrat vše",
@@ -3100,8 +3104,14 @@
         "states": {
           "ejected": "Kartu lze vyjmout.",
           "system": "Z této karty se spouští NanoKVM OS, proto zde její soubory nejsou zobrazeny.",
-          "unknown": "Na kartě není souborový systém exFAT ani FAT. Chcete-li ji zde používat, naformátujte ji."
-        }
+          "unknown": "Na kartě není souborový systém exFAT ani FAT. Chcete-li ji zde používat, naformátujte ji.",
+          "shared": "Kartu má počítač jako disk USB (jednotka {{drive}}). Než ji vezmete zpět, vysuňte disk na počítači."
+        },
+        "share": "Předat počítači",
+        "unshare": "Vzít zpět",
+        "shareTitle": "Předat kartu počítači?",
+        "shareConfirm": "Počítač uvidí celou kartu jako disk USB a může ji číst, měnit i formátovat. Její soubory se zde mezitím nezobrazují. Připojení USB se může na okamžik restartovat.",
+        "lockedConfirm": "Počítač kartu stále používá. Nejdříve na něm disk vysuňte, jinak se soubory na kartě mohou poškodit. Přesto ji vzít zpět?"
       }
     },
     "hostSensors": {

@@ -173,6 +173,7 @@ const std::vector<std::string> skipped = {
 	"/api/storage/image/mount", "/api/storage/remote/*",
 	"/api/storage/user-disk/files/*", "/api/storage/image/delete",
 	"/api/download/*", "/api/files/*", "/api/storage/card/mount", "/api/storage/card/eject",
+	"/api/storage/card/share", "/api/storage/card/unshare",
 	"/api/stream/state", "/api/stream/mjpeg/detect/stop",
 	"/api/network/wifi/verify",
 	"/api/vm/serial-console/test", "/api/vm/schedule/preview", "/api/vm/schedule/run",

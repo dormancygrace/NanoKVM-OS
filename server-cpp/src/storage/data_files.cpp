@@ -764,7 +764,7 @@ void add_card_routes(http::Router &router, const auth::Guard &admin)
 				json += ",\"sequence\":\"" + std::to_string(s.disk->sequence) + "\",\"size\":" + std::to_string(s.disk->bytes) +
 				        ",\"readOnly\":" + (s.disk->read_only ? "true" : "false") + ",\"model\":" + gojson::quote(s.model) +
 				        ",\"fileSystem\":" + gojson::quote(s.file_system) + ",\"free\":" + std::to_string(s.free) +
-				        ",\"total\":" + std::to_string(s.total);
+				        ",\"total\":" + std::to_string(s.total) + ",\"drive\":" + std::to_string(s.drive);
 			api::send(out, 0, "success", json + "}");
 		});
 	}, admin));

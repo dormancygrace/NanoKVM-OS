@@ -76,7 +76,9 @@ While the Pro runs from its eMMC, a card in the slot is a second place for files
 
 - **Eject** writes everything to the card and unmounts it. It refuses while a file on the card is open. The card stays unmounted until it is put in again or **Connect** is pressed.
 - **Format** erases the card and makes one exFAT volume, `NANOKVM-SD`, that starts at 4 MiB. The request names the card that the page showed by the kernel's number of its insertion, so a card that was exchanged meanwhile is refused.
-- A card pulled out without ejecting loses what was not written yet. The server drops its mount at the next look at the slot.
+- **Give to the computer** puts the whole card into a free virtual drive as a USB disk, which the computer can read, change and format. Meanwhile the NanoKVM neither mounts nor formats it. Eject the disk on the computer, then press **Take back**: the server flushes the card and reads its partitions again. Restarting the NanoKVM takes it back as well.
+- `.iso` and `.img` files on the card are listed in the Images menu next to those of `/data` and go into a virtual drive from there, without a copy on the eMMC.
+- A card pulled out without ejecting loses what was not written yet. The server looks every five seconds, drops its mount, and takes the card and the images on it out of the virtual drives.
 - A card that starts NanoKVM OS is shown as such. Its files are not, and it can only be formatted.
 
 Nothing of this appears when the Pro runs from the card, or on Lite, Cube and PCIe, whose system is on the card itself.

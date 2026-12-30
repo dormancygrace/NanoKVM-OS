@@ -89,12 +89,14 @@ export function cancelFileJob() {
 // (server-cpp/src/storage/card.cpp).
 export type MemoryCard = {
   slot: boolean;
-  state: 'none' | 'mounted' | 'ready' | 'ejected' | 'system' | 'unknown';
+  state: 'none' | 'mounted' | 'ready' | 'ejected' | 'shared' | 'system' | 'unknown';
   sequence?: string;
   size?: number;
   readOnly?: boolean;
   model?: string;
   fileSystem?: string;
+  // The virtual drive of a shared card, from 0.
+  drive?: number;
 };
 
 export function getMemoryCard() {
@@ -105,6 +107,13 @@ export function mountMemoryCard() {
 }
 export function ejectMemoryCard() {
   return http.post('/api/storage/card/eject');
+}
+// The whole card as a USB disk of the computer.
+export function shareMemoryCard() {
+  return http.post('/api/storage/card/share');
+}
+export function unshareMemoryCard(force = false) {
+  return http.post('/api/storage/card/unshare', null, { params: force ? { force: 1 } : {} });
 }
 // sequence: the card that was shown, so that another one is never formatted.
 export function formatMemoryCard(sequence: string) {

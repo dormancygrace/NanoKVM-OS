@@ -24,6 +24,11 @@ function imageSize(bytes: number) {
   return `${Math.max(1, Math.round(bytes / 1024))} KiB`;
 }
 
+// Images on the memory card of a NanoKVM Pro, and the card itself as the
+// computer's disk (server-cpp/src/storage/card.hpp).
+const onCard = (image: string) => image.startsWith('/media/card/');
+const isCard = (image: string) => image.startsWith('/dev/mmcblk');
+
 type ImagesProps = {
   drive: number;
   isOpen: boolean;
@@ -193,8 +198,10 @@ export const Images = ({
     );
   }
 
+  const shown = isCard(mountedImage) ? [mountedImage, ...images] : images;
+
   // empty image
-  if (images.length === 0) {
+  if (shown.length === 0) {
     return (
       <div className="text-fg-muted flex items-center justify-center space-x-2 py-5">
         <PackageSearchIcon size={18} />
@@ -206,7 +213,7 @@ export const Images = ({
   return (
     <>
       <div className="flex max-h-[400px] flex-col overflow-y-auto pb-2">
-        {images.map((image) => (
+        {shown.map((image) => (
           <div
             key={image}
             className={clsx(
@@ -221,7 +228,14 @@ export const Images = ({
               {mountingImage === image ? <Spinner size={18} /> : <PackageIcon size={18} />}
             </div>
 
-            <div className="flex-1 truncate">{image.replace(/^.*[\\/]/, '')}</div>
+            <div className="flex-1 truncate">
+              {isCard(image) ? t('settings.files.card.title') : image.replace(/^.*[\\/]/, '')}
+            </div>
+            {onCard(image) && (
+              <span className="text-fg-muted shrink-0 text-xs">
+                {t('settings.files.card.title')}
+              </span>
+            )}
             {mountedImages.includes(image) && (
               <span className="text-accent shrink-0 text-xs">
                 {t('image.drive', { number: mountedImages.indexOf(image) + 1 })}

@@ -125,9 +125,43 @@ Point point(const std::optional<Disk> &disk)
 	return p;
 }
 
-// A card pulled out while it was mounted leaves a mount nothing can flush. Holds mu.
+// The virtual drive that has the disk itself, or -1.
+int drive_of(const Disk &disk)
+{
+	for (int i = 0; i < image_drive_count; i++)
+		if (text(image_drive(i).file) == disk.device()) return i;
+	return -1;
+}
+
+// Takes what taken() says out of the virtual drives: the computer sees them empty.
+void clear_drives(const std::function<bool(const std::string &file)> &taken)
+{
+	for (int i = 0; i < image_drive_count; i++) {
+		auto dead = [&] {
+			std::string file = text(image_drive(i).file);
+			return !file.empty() && taken(file);
+		};
+		// A USB reconnect holds the lock for seconds: only for a drive to empty.
+		if (!dead()) continue;
+		std::lock_guard lock(gadget_mutex());
+		if (!dead()) continue;
+		if (auto e = eject_local_image(true, i)) log::warn("SD card: drive {}: {}", i + 1, e.text);
+		else log::info("SD card: removed, drive {} is empty now", i + 1);
+	}
+}
+
+// A card pulled out while the computer had it, or while it was mounted, leaves a dead medium and a mount nothing can
+// flush. Holds mu.
 void drop_stale(const std::optional<Disk> &disk)
 {
+	clear_drives([](const std::string &file) {
+		if (!file.starts_with(dev_dir + "/")) return false;
+		// "/dev/mmcblk1 (deleted)" once the disk is gone.
+		std::string name = file.substr(dev_dir.size() + 1);
+		name = name.substr(0, name.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789"));
+		return disk_name(name) && name != system_disk && (file.ends_with(" (deleted)") || !go::exists(sys_block + "/" + name));
+	});
+	if (point(disk) == Point::stale) clear_drives([](const std::string &file) { return file.starts_with(mount_point + "/"); });
 	for (int i = 0; i < 8 && point(disk) == Point::stale; i++) {
 		if (::umount2(mount_point.c_str(), MNT_DETACH) != 0) {
 			log::warn("SD card: cannot release the mount of a removed card: {}", go::errno_text(errno));
@@ -135,6 +169,25 @@ void drop_stale(const std::optional<Disk> &disk)
 		}
 		log::info("SD card: removed without ejecting it");
 	}
+}
+
+// What the computer did to the card is on it, and its partitions are read again. Holds mu.
+void take_back(const std::optional<Disk> &disk)
+{
+	if (!disk || remembered("shared") != disk->sequence || drive_of(*disk) >= 0) return;
+	Close c{::open(disk->device().c_str(), O_RDONLY | O_CLOEXEC)};
+	if (c.fd < 0 || ::fsync(c.fd) != 0 || ::ioctl(c.fd, BLKRRPART) != 0)
+		return log::warn("SD card: after the computer had it: {}", go::errno_text(errno));
+	if (auto e = remember("shared", 0)) log::warn("SD card: {}", e.text);
+}
+
+// The card in the slot, after what became of an earlier one is put right. Holds mu.
+std::optional<Disk> look()
+{
+	auto disk = find();
+	drop_stale(disk);
+	take_back(disk);
+	return disk;
 }
 
 Error unavailable(std::string why) { return Error::of("SD card: " + std::move(why), "unavailable"); }
@@ -146,6 +199,8 @@ Error mount_volume(const Disk &disk)
 	auto v = volume(disk, system);
 	if (!v) return unavailable(system ? "it starts NanoKVM OS" : "no exFAT or FAT file system");
 	if (auto used = uses(disk); !used.empty()) return unavailable("in use by " + used.front());
+	// The kernel may still have the partitions from before the computer had it.
+	if (remembered("shared") == disk.sequence) return unavailable("its partitions could not be read again");
 	if (point(disk) != Point::free) return unavailable(mount_point + " is taken");
 	std::string dir;
 	for (std::size_t at = 0; at != std::string::npos;) {
@@ -278,6 +333,7 @@ std::vector<std::string> uses(const Disk &disk)
 		std::string file = text(sys_block + "/" + name + "/loop/backing_file");
 		if (file.starts_with(disk.device()) || file.starts_with(mount_point + "/")) out.push_back(name);
 	}
+	if (int drive = drive_of(disk); drive >= 0) out.push_back("virtual drive " + std::to_string(drive + 1));
 	std::string base = sys_block + "/" + disk.name;
 	for (const auto &h : entries(base + "/holders")) out.push_back(h);
 	for (const auto &p : entries(base))
@@ -307,10 +363,13 @@ Status status()
 	std::lock_guard lock(mu);
 	Status s;
 	s.slot = slot();
-	s.disk = find();
-	drop_stale(s.disk);
+	s.disk = look();
 	if (!s.disk) return s;
 	s.model = text(sys_block + "/" + s.disk->name + "/device/name");
+	if (s.drive = drive_of(*s.disk); s.drive >= 0) {
+		s.state = "shared";
+		return s;
+	}
 	bool system = false;
 	auto v = volume(*s.disk, system);
 	if (v) s.file_system = v->type;
@@ -331,11 +390,12 @@ Status status()
 	return s;
 }
 
-Error open(int &root)
+Error open(int &root, bool wait)
 {
-	std::lock_guard lock(mu);
-	auto disk = find();
-	drop_stale(disk);
+	std::unique_lock lock(mu, std::defer_lock);
+	if (wait) lock.lock();
+	else if (!lock.try_lock()) return Error::of("SD card: busy", "busy");
+	auto disk = look();
 	if (!disk) return unavailable("none in the slot");
 	if (point(disk) != Point::current) {
 		if (remembered("ejected") == disk->sequence) return unavailable("ejected");
@@ -348,8 +408,7 @@ Error open(int &root)
 Error mount()
 {
 	std::lock_guard lock(mu);
-	auto disk = find();
-	drop_stale(disk);
+	auto disk = look();
 	if (!disk) return unavailable("none in the slot");
 	if (point(disk) == Point::current) return {};
 	if (auto e = mount_volume(*disk)) return e;
@@ -359,15 +418,44 @@ Error mount()
 Error eject()
 {
 	std::lock_guard lock(mu);
-	auto disk = find();
-	drop_stale(disk);
+	auto disk = look();
 	if (!disk) return unavailable("none in the slot");
+	if (drive_of(*disk) >= 0) return Error::of("SD card: the computer has it", "shared");
 	if (point(disk) != Point::free)
 		if (auto e = unmount()) return e;
 	// Without it the next look at the files would mount the card again.
 	if (auto e = remember("ejected", disk->sequence)) return e;
 	log::info("SD card: ejected");
 	return {};
+}
+
+Error share(const std::function<Error(const Disk &disk)> &give)
+{
+	std::unique_lock lock(mu, std::try_to_lock);
+	if (!lock) return Error::of("SD card: busy", "busy");
+	auto disk = look();
+	if (!disk) return unavailable("none in the slot");
+	if (auto used = uses(*disk); !used.empty()) return Error::of("SD card: in use by " + used.front(), "inUse");
+	if (point(disk) != Point::free)
+		if (auto e = unmount()) return e;
+	// First: what the computer changes must not be read from an old partition table, whatever happens in between.
+	if (auto e = remember("shared", disk->sequence)) return e;
+	if (auto e = give(*disk)) return e;
+	log::info("SD card: given to the computer");
+	return remember("ejected", 0);
+}
+
+int shared_drive()
+{
+	auto disk = find();
+	return disk ? drive_of(*disk) : -1;
+}
+
+void watch()
+{
+	// Whoever holds it looks too.
+	std::unique_lock lock(mu, std::try_to_lock);
+	if (lock) (void)look();
 }
 
 Error format(std::uint64_t sequence)
@@ -377,8 +465,7 @@ Error format(std::uint64_t sequence)
 	auto update = osupdate::lock(why);
 	if (!update) return Error::of("SD card: " + why, "busy");
 	std::lock_guard lock(mu);
-	auto disk = find();
-	drop_stale(disk);
+	auto disk = look();
 	if (!disk) return unavailable("none in the slot");
 	if (disk->sequence != sequence) return Error::of("SD card: another card is in the slot", "changed");
 	if (disk->read_only) return Error::of("SD card: it is write-protected", "readOnly");
@@ -390,6 +477,8 @@ Error format(std::uint64_t sequence)
 		if (auto e = unmount()) return e;
 	log::info("SD card: formatting {} ({} bytes)", disk->name, disk->bytes);
 	if (auto e = write_table(*disk)) return e;
+	// Its partitions were just read again.
+	if (auto e = remember("shared", 0)) return e;
 	// The kernel has the partition when the ioctl returns; its node appears shortly after.
 	const Volume v{disk->name + "p1", "exfat", disk->bytes - first_sector * sector};
 	const std::string sys = sys_block + "/" + disk->name + "/" + v.name;

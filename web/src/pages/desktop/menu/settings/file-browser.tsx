@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState, type DragEvent } from 'react';
-import { Alert, Button, Input, Progress } from 'antd';
-import { DownloadIcon, FileIcon, FolderIcon, Trash2Icon } from 'lucide-react';
+import { Alert, Button, Checkbox, Input, Modal, Progress } from 'antd';
+import { DownloadIcon, FileIcon, FolderIcon, PencilIcon, Trash2Icon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
 import type { UserDiskEntry, UserDiskListing } from '@/api/storage.ts';
 import { confirmAction } from '@/components/ui/confirm.ts';
 
+import { formatBytes, useFileError } from './file-text.ts';
 import {
   dropEntries,
   planFromDrop,
@@ -15,7 +16,7 @@ import {
 
 type Reply<T = unknown> = { code: number; msg: string; data: T };
 
-// Where the files are: the user disk or the NanoKVM's /data. Paths
+// Where the files are: the user disk, the NanoKVM's /data or its memory card. Paths
 // are relative to the source's root, "." for the root itself.
 export type FileSource = {
   list(path: string, offset: number): Promise<Reply<FileListing>>;
@@ -27,13 +28,24 @@ export type FileSource = {
   ): Promise<Reply>;
   mkdir(path: string, existsOk?: boolean): Promise<Reply>;
   remove(path: string): Promise<Reply>;
+  rename?(path: string, name: string): Promise<Reply>;
   downloadUrl(path: string): string;
 };
 
 export type FileListing = UserDiskListing & { truncated?: boolean };
 
-const bytes = (value: number) =>
-  value >= 1048576 ? (value / 1048576).toFixed(1) + ' MiB' : (value / 1024).toFixed(1) + ' KiB';
+// Work with several files and whole folders, which the NanoKVM does as a job
+// (file-job.tsx). What is taken in one folder is put into another one.
+export type FileManager = {
+  running: boolean;
+  // Grows with each finished job: the list is read again.
+  finished: number;
+  taken?: number;
+  take(operation: 'copy' | 'move', paths: string[]): void;
+  drop(): void;
+  put(folder: string): Promise<void>;
+  remove(paths: string[]): Promise<boolean>;
+};
 
 const shared = 'settings.usb.userDisk.files.';
 const pageSize = 200;
@@ -43,20 +55,24 @@ const pageSize = 200;
 // root: the name of the root in the path bar.
 export const FileBrowser = ({
   source,
+  title,
   texts,
   host = false,
   load = false,
   root = '/',
   busy,
-  onBusy
+  onBusy,
+  manage
 }: {
   source: FileSource;
+  title?: string;
   texts?: string;
   host?: boolean;
   load?: boolean;
   root?: string;
   busy: boolean;
   onBusy: (value: boolean) => void;
+  manage?: FileManager;
 }) => {
   const { t } = useTranslation();
   const [listing, setListing] = useState<FileListing>();
@@ -68,13 +84,16 @@ export const FileBrowser = ({
   const [count, setCount] = useState({ done: 0, total: 0 });
   const [summary, setSummary] = useState('');
   const [dragging, setDragging] = useState(false);
+  const [selected, setSelected] = useState<string[]>([]);
+  const [renaming, setRenaming] = useState({ from: '', to: '' });
   const running = useRef(false);
   const abort = useRef<AbortController | null>(null);
   const picker = useRef<HTMLInputElement>(null);
   const folderPicker = useRef<HTMLInputElement>(null);
   const text = (key: string, options: Record<string, unknown> = {}) =>
     t(texts ? [texts + key, shared + key] : shared + key, options);
-  const blocked = host || busy;
+  const errorText = useFileError(texts);
+  const blocked = host || busy || !!manage?.running;
   const join = (name: string) => (folder === '.' ? name : folder + '/' + name);
 
   useEffect(() => () => abort.current?.abort(), []);
@@ -88,20 +107,13 @@ export const FileBrowser = ({
     if (host) setListing(undefined);
   }, [host]);
 
-  function failure(reason: string) {
-    const known = [
-      'host',
-      'busy',
-      'path',
-      'exists',
-      'missing',
-      'space',
-      'notEmpty',
-      'inUse',
-      'unavailable'
-    ];
-    setError(text('errors.' + (known.includes(reason) ? reason : 'io')));
-  }
+  useEffect(() => {
+    if (manage?.finished) void run(() => refresh(folder));
+    // After each job, for the folder that is open then.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [manage?.finished]);
+
+  const failure = (reason: string) => setError(errorText(reason));
 
   async function refresh(path: string, offset = 0) {
     const rsp = await source.list(path, offset);
@@ -112,6 +124,7 @@ export const FileBrowser = ({
     }
     setFolder(path);
     setListing(rsp.data);
+    setSelected([]);
   }
 
   async function run(action: () => Promise<void>) {
@@ -207,7 +220,31 @@ export const FileBrowser = ({
     }
   };
 
+  async function rename() {
+    const { from, to } = renaming;
+    setRenaming({ from: '', to: '' });
+    if (!to || to === from) return;
+    await run(async () => {
+      const rsp = await source.rename!(join(from), to);
+      if (rsp.code !== 0) failure(rsp.msg);
+      await refresh(folder);
+    });
+  }
+
+  // With a manager: whole folders too, as a job.
+  async function removeSelected(manager: FileManager, names: string[]) {
+    const ok = await confirmAction({
+      title: text('deleteTitle'),
+      content: text('manage.deleteConfirm', {
+        names: names.slice(0, 10).join(', ') + (names.length > 10 ? ', …' : '')
+      }),
+      danger: true
+    });
+    if (ok) await manager.remove(names.map(join));
+  }
+
   async function remove(entry: UserDiskEntry) {
+    if (manage) return removeSelected(manage, [entry.name]);
     const ok = await confirmAction({
       title: text('deleteTitle'),
       content: text('deleteConfirm', { name: entry.name }),
@@ -229,7 +266,7 @@ export const FileBrowser = ({
       }
       {...dropProps}
     >
-      <div className="font-medium">{text('title')}</div>
+      <div className="font-medium">{title ?? text('title')}</div>
       {host ? (
         <Alert type="info" showIcon title={text('host')} />
       ) : (
@@ -323,7 +360,10 @@ export const FileBrowser = ({
                 })}
               </nav>
               <div className="text-fg-muted text-xs">
-                {text('space', { free: bytes(listing.free), total: bytes(listing.total) })}
+                {text('space', {
+                  free: formatBytes(listing.free),
+                  total: formatBytes(listing.total)
+                })}
               </div>
               <div className="flex flex-wrap gap-2">
                 <Input
@@ -348,12 +388,82 @@ export const FileBrowser = ({
                   {text('mkdir')}
                 </Button>
               </div>
+              {manage && !!listing.entries.length && (
+                <div className="flex flex-wrap items-center gap-2">
+                  <Checkbox
+                    disabled={blocked}
+                    checked={selected.length === listing.entries.length}
+                    indeterminate={!!selected.length && selected.length < listing.entries.length}
+                    onChange={(event) =>
+                      setSelected(
+                        event.target.checked ? listing.entries.map(({ name }) => name) : []
+                      )
+                    }
+                  >
+                    {selected.length
+                      ? text('manage.selected', { value: selected.length })
+                      : text('manage.selectAll')}
+                  </Checkbox>
+                  {!!selected.length && (
+                    <>
+                      {(['move', 'copy'] as const).map((operation) => (
+                        <Button
+                          key={operation}
+                          disabled={blocked}
+                          onClick={() => {
+                            manage.take(operation, selected.map(join));
+                            setSelected([]);
+                          }}
+                        >
+                          {text('manage.' + operation)}
+                        </Button>
+                      ))}
+                      <Button
+                        danger
+                        disabled={blocked}
+                        onClick={() => void removeSelected(manage, selected)}
+                      >
+                        {text('delete')}
+                      </Button>
+                    </>
+                  )}
+                </div>
+              )}
+              {!!manage?.taken && (
+                <div className="border-line flex flex-col gap-2 rounded-sm border p-3">
+                  <div>{text('manage.taken', { value: manage.taken })}</div>
+                  <div className="flex flex-wrap gap-2">
+                    <Button
+                      type="primary"
+                      disabled={blocked}
+                      onClick={() => void manage.put(folder)}
+                    >
+                      {text('manage.put')}
+                    </Button>
+                    <Button onClick={manage.drop}>{text('cancel')}</Button>
+                  </div>
+                </div>
+              )}
               <ul className="m-0 max-h-80 list-none overflow-y-auto p-0">
                 {listing.entries.map((entry) => (
                   <li
                     key={entry.name}
                     className="border-line flex min-w-0 flex-wrap items-center gap-2 border-b py-2"
                   >
+                    {manage && (
+                      <Checkbox
+                        disabled={blocked}
+                        checked={selected.includes(entry.name)}
+                        aria-label={entry.name}
+                        onChange={(event) =>
+                          setSelected(
+                            event.target.checked
+                              ? [...selected, entry.name]
+                              : selected.filter((name) => name !== entry.name)
+                          )
+                        }
+                      />
+                    )}
                     {entry.directory ? <FolderIcon size={18} /> : <FileIcon size={18} />}
                     <div className="min-w-0 flex-1 basis-1/2">
                       {entry.directory ? (
@@ -368,7 +478,7 @@ export const FileBrowser = ({
                         <span className="break-all">{entry.name}</span>
                       )}
                       <div className="text-fg-muted text-xs">
-                        {!entry.directory && bytes(entry.size) + ' · '}
+                        {!entry.directory && formatBytes(entry.size) + ' · '}
                         {new Date(entry.modifiedAt).toLocaleString()}
                       </div>
                     </div>
@@ -381,6 +491,15 @@ export const FileBrowser = ({
                         href={blocked ? undefined : source.downloadUrl(join(entry.name))}
                         target="_blank"
                         rel="noopener noreferrer"
+                      />
+                    )}
+                    {source.rename && (
+                      <Button
+                        type="text"
+                        disabled={blocked}
+                        icon={<PencilIcon size={16} />}
+                        aria-label={text('manage.rename') + ': ' + entry.name}
+                        onClick={() => setRenaming({ from: entry.name, to: entry.name })}
                       />
                     )}
                     <Button
@@ -428,6 +547,22 @@ export const FileBrowser = ({
         <Alert type="info" showIcon closable title={summary} onClose={() => setSummary('')} />
       )}
       {error && <Alert type="error" showIcon title={error} />}
+      <Modal
+        open={!!renaming.from}
+        title={text('manage.rename')}
+        okButtonProps={{ disabled: !renaming.to || /[/\\]/.test(renaming.to) }}
+        onOk={() => void rename()}
+        onCancel={() => setRenaming({ from: '', to: '' })}
+        destroyOnHidden
+      >
+        <Input
+          autoFocus
+          value={renaming.to}
+          aria-label={text('manage.rename')}
+          onChange={(event) => setRenaming({ ...renaming, to: event.target.value })}
+          onPressEnter={() => !/[/\\]/.test(renaming.to) && void rename()}
+        />
+      </Modal>
     </section>
   );
 };

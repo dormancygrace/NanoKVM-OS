@@ -2773,7 +2773,6 @@
     },
     "files": {
       "menu": "文件",
-      "title": "/data 中的文件",
       "skipped": "已跳过（已存在或名称无效）：{{names}}"
     },
     "hostSensors": {

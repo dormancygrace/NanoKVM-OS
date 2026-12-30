@@ -979,8 +979,7 @@
       }
     },
     "files": {
-      "menu": "Файли",
-      "title": "Файли в /data"
+      "menu": "Файли"
     },
     "hostSensors": {
       "cancel": "Скасувати"

@@ -974,8 +974,7 @@
       }
     },
     "files": {
-      "menu": "Berkas",
-      "title": "Berkas di /data"
+      "menu": "Berkas"
     },
     "hostSensors": {
       "cancel": "Batalkan"

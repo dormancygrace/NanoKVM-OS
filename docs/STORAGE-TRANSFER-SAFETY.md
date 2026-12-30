@@ -18,6 +18,34 @@ NanoKVM does not export the raw data partition or add live browsing of a
 filesystem owned by the connected computer. Root shell scripts that directly
 modify configfs must still coordinate with the application.
 
+## File page
+
+The page Files works on `/data` and, on a NanoKVM Pro that runs from its eMMC, on
+the memory card in the slot ([SD card](../soc/ax630c/sd-card.md#a-card-for-files)).
+
+- An upload or a copy is written to the hidden folder `.nanokvm-uploads` of the
+  volume it goes to and gets its name by a rename that replaces nothing. The next
+  upload or copy removes what a crash or a power cut left there.
+- Copying, moving and deleting several files and folders is one job on the
+  NanoKVM, which goes on when the page is closed. One job runs at a time.
+- A move within a volume is a rename. A move between the volumes copies and syncs
+  a file or a folder, publishes it, and only then removes what it copied: a file
+  that is still the one it read or has the same bytes as the copy, and a folder
+  that is still the same one and empty. Anything else stays where it was, and the
+  page says so. exFAT and FAT do not number their folders, so the job keeps them
+  open to know them again, up to half of the files the server may have open. The
+  folders beyond that stay, empty.
+- A job works on the card that the page showed. It keeps that card open until it
+  ends, and never reaches another one that is put in meanwhile.
+- A folder with more than 100,000 entries in it and below it, or whose names need
+  more than 32 MiB of memory, is not copied or moved to the other volume. It can be
+  deleted, unless its folders are nested more than 256 deep.
+- An image in a virtual drive, and a folder with one below it, is not moved,
+  renamed or deleted. The check and the change share the HID lock.
+- Symbolic links are neither followed nor copied. Deleting removes the link.
+- 16 MiB of the volume stay free.
+- A shutdown waits for a running job up to 30 seconds and is then refused.
+
 ## Transfer limits and formats
 
 Uploads, curl downloads and resumed downloads

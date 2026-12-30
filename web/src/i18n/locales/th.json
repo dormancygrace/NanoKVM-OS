@@ -976,8 +976,7 @@
       }
     },
     "files": {
-      "menu": "ไฟล์",
-      "title": "ไฟล์ใน /data"
+      "menu": "ไฟล์"
     },
     "hostSensors": {
       "cancel": "ยกเลิก"

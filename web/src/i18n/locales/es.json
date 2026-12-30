@@ -2773,7 +2773,6 @@
     },
     "files": {
       "menu": "Archivos",
-      "title": "Archivos en /data",
       "skipped": "Omitidos (ya existen o nombre no válido): {{names}}"
     },
     "hostSensors": {

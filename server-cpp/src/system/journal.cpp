@@ -172,7 +172,7 @@ const std::vector<std::string> skipped = {
 	"/api/vm/gpio", "/api/atx*", "/api/network/wol",
 	"/api/storage/image/mount", "/api/storage/remote/*",
 	"/api/storage/user-disk/files/*", "/api/storage/image/delete",
-	"/api/download/*",
+	"/api/download/*", "/api/files/*", "/api/storage/card/mount", "/api/storage/card/eject",
 	"/api/stream/state", "/api/stream/mjpeg/detect/stop",
 	"/api/network/wifi/verify",
 	"/api/vm/serial-console/test", "/api/vm/schedule/preview", "/api/vm/schedule/run",
@@ -188,6 +188,7 @@ const std::vector<std::string> skipped = {
 const std::map<std::string, std::string> system_actions = {
 	{"/api/vm/system/reboot", "reboot"},
 	{"/api/vm/hdmi/reset", "HDMI reset"},
+	{"/api/storage/card/format", "SD card format"},
 };
 
 bool skips(const std::string &route)

@@ -1,0 +1,80 @@
+#pragma once
+
+// The memory card in a slot the system does not run from: a NanoKVM Pro that started from its eMMC. The system is
+// always on mmcblk0 (soc/ax630c/uboot/0031, soc/sg2002), so the card is another mmcblkN of type SD. A board that
+// itself runs from a card has no such slot, and everything here answers "none".
+//
+// The card is mounted at mount_point when somebody first asks for its files, exFAT or FAT, without devices,
+// set-user-ID and execution. After eject() it stays unmounted until another card, or the same one, is put in. A card
+// is told apart by the kernel's sequence number of the disk, which every insertion raises: a format that was
+// confirmed for one card never reaches the next. Every function blocks: never on the loop thread.
+
+#include "storage/go.hpp"
+
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace nkos::storage::card {
+
+// Variables so that a check can point them at fixtures.
+inline std::string sys_block = "/sys/block";
+inline std::string sys_numbers = "/sys/dev/block";
+inline std::string dev_dir = "/dev";
+inline std::string mount_point = "/media/card";
+// The sequence number of the card that was ejected: kept across a server restart.
+inline std::string state_dir = "/run/nanokvm";
+
+struct Disk {
+	std::string name;               // mmcblk1
+	std::uint64_t sequence = 0;     // of this insertion
+	std::uint64_t bytes = 0;
+	bool read_only = false;
+	std::string device() const { return dev_dir + "/" + name; }
+};
+
+struct Volume {
+	std::string name;               // mmcblk1p1, or the disk itself without a partition table
+	std::string type;               // exfat, vfat
+	std::uint64_t bytes = 0;
+	std::string device() const { return dev_dir + "/" + name; }
+};
+
+// Whether the board has a slot for a card besides the disk its system runs from.
+bool slot();
+std::optional<Disk> find();
+// The largest file system the kernel can mount. system: the card starts NanoKVM OS, and its one FAT volume belongs to
+// the boot ROM.
+std::optional<Volume> volume(const Disk &disk, bool &system);
+
+struct Status {
+	bool slot = false;
+	// none, mounted, ready (not mounted yet), ejected, system (NanoKVM OS), unknown (no file system we can use)
+	std::string state = "none";
+	std::optional<Disk> disk;
+	std::string file_system, model;
+	std::uint64_t free = 0, total = 0;
+};
+Status status();
+
+// The card's root directory, mounted first when it is not. The error's tag is a reason for the page: "unavailable".
+go::Error open(int &root);
+// The open root is on the card of this sequence, and that is still in the slot. Tags: "changed", "unavailable".
+go::Error same(int root, std::uint64_t sequence);
+// Mounts an ejected card again.
+go::Error mount();
+// Unmounts it for good. Tags: "inUse" while a file on it is open, "unavailable" without a card.
+go::Error eject();
+// One exFAT partition over the whole card; everything on it is lost. sequence: the card this was confirmed for.
+// Tags: "changed" when another card is in the slot now, "inUse", "readOnly", "busy", "unavailable".
+go::Error format(std::uint64_t sequence);
+
+// What the checks use: the names a disk may have, the master boot record of format(), and whether a mount table line,
+// swap or loop device outside mount_point uses the disk.
+bool disk_name(const std::string &name);
+std::string partition_table(std::uint64_t sectors);
+inline constexpr std::uint64_t first_sector = 8192;   // 4 MiB
+std::vector<std::string> uses(const Disk &disk);
+
+} // namespace nkos::storage::card

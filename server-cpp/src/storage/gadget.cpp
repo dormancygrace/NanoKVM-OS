@@ -646,7 +646,8 @@ void sync_image_dir(const std::string &path)
 
 } // namespace
 
-Error image_unused(const std::string &path, int except_drive)
+// The files of the virtual drives, the user disk and the drive set up for the next start, "" for an empty one.
+static Error used_media(std::vector<std::string> &files, int except_drive = -1)
 {
 	std::string function = go::dir(go::dir(mount_device));
 	DIR *d = ::opendir(function.c_str());
@@ -666,15 +667,39 @@ Error image_unused(const std::string &path, int except_drive)
 		if (except_drive >= 0 && lun == go::base(go::dir(image_drive(except_drive).file))) continue;
 		std::string data;
 		if (auto e = go::read_file(function + "/" + lun + "/file", data)) return Error::of("read USB medium: " + e.text);
-		if (auto e = different_image(path, go::trim_space(data))) return e;
+		files.push_back(go::trim_space(data));
 	}
 	for (const char *marker : {"usb.disk0", "usb.userdisk"}) {
 		if (except_drive == 0 && std::string_view(marker) == "usb.disk0") continue;
 		std::string data;
 		if (auto e = go::read_file(usb_flags_dir + "/" + marker, data); e && e.sys != ENOENT)
 			return Error::of("read USB configuration: " + e.text);
-		if (auto e = different_image(path, go::trim_space(data))) return e;
+		files.push_back(go::trim_space(data));
 	}
+	return {};
+}
+
+Error image_unused(const std::string &path, int except_drive)
+{
+	std::vector<std::string> files;
+	if (auto e = used_media(files, except_drive)) return e;
+	for (const auto &file : files)
+		if (auto e = different_image(path, file)) return e;
+	return {};
+}
+
+Error folder_unused(const std::string &path)
+{
+	struct stat folder{}, above{};
+	if (::stat(path.c_str(), &folder) != 0) return Error::path("stat", path, errno);
+	std::vector<std::string> files;
+	if (auto e = used_media(files)) return e;
+	for (const auto &file : files)
+		for (std::string at = file; at.starts_with('/') && at != "/";) {
+			at = go::dir(at);
+			if (::stat(at.c_str(), &above) == 0 && above.st_dev == folder.st_dev && above.st_ino == folder.st_ino)
+				return Error::of(go::base(file) + " is in use by USB storage; eject it before moving or deleting its folder", "in-use");
+		}
 	return {};
 }
 

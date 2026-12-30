@@ -975,8 +975,7 @@
       }
     },
     "files": {
-      "menu": "Fitxers",
-      "title": "Fitxers a /data"
+      "menu": "Fitxers"
     },
     "hostSensors": {
       "cancel": "Cancel·la"

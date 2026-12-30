@@ -301,6 +301,10 @@ void start(const std::string &name, std::uint64_t sequence, bool speed, http::Re
 std::string status_json()
 {
 	std::string list;
+	const auto finished = [] {
+		std::lock_guard lock(mu);
+		return job.running ? 0 : job.id;
+	}();
 	const auto card = storage::card::slot() ? storage::card::status() : storage::card::Status{};
 	// Where open_place() finds room for the test file.
 	auto writable = [&](const Disk &d) {
@@ -311,7 +315,7 @@ std::string status_json()
 		                    d.type, gojson::quote(d.model), gojson::quote(d.date), d.bytes, d.system, writable(d), d.life_a, d.life_b, d.spare);
 	std::lock_guard lock(mu);
 	// A test that was refused because of where the card was is no news once it is back.
-	if (!job.running && ((job.reason == "ejected" && card.state != "ejected") || (job.reason == "shared" && card.state != "shared" && card.state != "returning")))
+	if (!job.running && job.id == finished && card.state != "busy" && ((job.reason == "ejected" && card.state != "ejected") || (job.reason == "shared" && card.state != "shared" && card.state != "returning")))
 		job = Job{.id = job.id};
 	auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>((job.running ? Clock::now() : job.to) - job.from).count();
 	return std::format(R"({{"disks":[{}],"job":{{"running":{},"id":{},"kind":"{}","disk":"{}","sequence":{},"phase":"{}","done":{},"total":{},"elapsed":{},"write":{},"read":{},"bad":{},"reason":"{}"}}}})",

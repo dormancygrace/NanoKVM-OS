@@ -6,6 +6,7 @@ import * as files from '@/api/files.ts';
 import { readWhileVisible } from '@/lib/visible-poll.ts';
 import { confirmAction } from '@/components/ui/confirm.ts';
 
+import { CardImage } from './card-image.tsx';
 import { formatBytes, useFileError } from './file-text.ts';
 
 // The memory card of a NanoKVM Pro: what is in the slot, taking it out and
@@ -22,6 +23,7 @@ export const MemoryCardPanel = ({
   const errorText = useFileError('settings.files.');
   const [card, setCard] = useState<files.MemoryCard>();
   const [action, setAction] = useState('');
+  const [writing, setWriting] = useState(false);
   const [error, setError] = useState('');
   const shown = useRef('');
   const text = (key: string, options = {}) => t('settings.files.card.' + key, options);
@@ -86,6 +88,7 @@ export const MemoryCardPanel = ({
   const { state, sequence = '', size = 0, model = '' } = card;
   const details = { size: formatBytes(size), model };
   const readable = state === 'mounted' || state === 'ready';
+  const locked = disabled || !!action || writing;
 
   async function format() {
     const ok = await confirmAction({
@@ -100,7 +103,7 @@ export const MemoryCardPanel = ({
 
   return (
     <section className="text-fg flex flex-col gap-3">
-      <div>
+      <div hidden={state === 'busy'}>
         {state === 'none' ? text('none') : text('name', details)}
         {card.fileSystem && (
           <span className="text-fg-muted">
@@ -116,11 +119,11 @@ export const MemoryCardPanel = ({
         />
       )}
       {card.readOnly && <p className="text-fg-muted m-0 text-xs">{text('readOnly')}</p>}
-      {state !== 'none' && (
+      {state !== 'none' && state !== 'busy' && (
         <div className="flex flex-wrap gap-2">
           {readable && (
             <Button
-              disabled={disabled || !!action}
+              disabled={locked}
               loading={action === 'eject'}
               onClick={() => void run('eject', files.ejectMemoryCard)}
             >
@@ -129,7 +132,7 @@ export const MemoryCardPanel = ({
           )}
           {state === 'ejected' && (
             <Button
-              disabled={disabled || !!action}
+              disabled={locked}
               loading={action === 'mount'}
               onClick={() => void run('mount', files.mountMemoryCard)}
             >
@@ -137,27 +140,19 @@ export const MemoryCardPanel = ({
             </Button>
           )}
           {(state === 'shared' || state === 'returning') && (
-            <Button
-              disabled={disabled || !!action}
-              loading={action === 'unshare'}
-              onClick={() => void unshare()}
-            >
+            <Button disabled={locked} loading={action === 'unshare'} onClick={() => void unshare()}>
               {text('unshare')}
             </Button>
           )}
           {state !== 'shared' && state !== 'returning' && (
-            <Button
-              disabled={disabled || !!action}
-              loading={action === 'share'}
-              onClick={() => void share()}
-            >
+            <Button disabled={locked} loading={action === 'share'} onClick={() => void share()}>
               {text('share')}
             </Button>
           )}
           {state !== 'shared' && (
             <Button
               danger
-              disabled={disabled || !!action || card.readOnly}
+              disabled={locked || card.readOnly}
               loading={action === 'format'}
               onClick={() => void format()}
             >
@@ -166,6 +161,7 @@ export const MemoryCardPanel = ({
           )}
         </div>
       )}
+      <CardImage card={card} disabled={disabled || !!action} onBusy={setWriting} />
       {error && <Alert type="error" showIcon title={errorText(error)} />}
     </section>
   );

@@ -159,6 +159,19 @@ Error list_images(std::vector<std::string> &images, std::map<std::string, std::i
 Error mounted_image(std::string &image, int drive = 0);
 Error image_unused(const std::string &path, int except_drive = -1);
 Error check_image_unused(const std::string &path);
+// Keeps an open image that is being read as a whole: no virtual drive takes it, and it is not deleted or replaced here,
+// until this goes. take is refused while a drive has it.
+class ImageReservation {
+public:
+	ImageReservation() = default;
+	ImageReservation(const ImageReservation &) = delete;
+	ImageReservation &operator=(const ImageReservation &) = delete;
+	~ImageReservation();
+	Error take(int fd);
+
+private:
+	bool held_ = false;
+};
 // No file below the folder is in a virtual drive. Callers hold the gadget lock, as for image_unused.
 Error folder_unused(const std::string &path);
 // The rename of a finished transfer; canceled is asked under the gadget lock (the commit point).
@@ -406,6 +419,11 @@ struct GithubRelease {
 	std::vector<GithubAsset> assets;
 };
 Error parse_github_release(const std::string &repo, const std::string &body, GithubRelease &release);
+using Canceled = std::function<bool()>;
+bool fetch_progress(const Canceled &canceled, SteadyClock::time_point deadline);
+// The latest stable release of a GitHub repository.
+Error latest_github_release(const std::string &repo, const Canceled &canceled, SteadyClock::time_point deadline,
+                            GithubRelease &release);
 Error ipxe_digests(const GithubRelease &rel, std::map<std::string, std::string> &digests);
 bool ipxe_tag(const std::string &s);
 bool netbootxyz_tag(const std::string &s);

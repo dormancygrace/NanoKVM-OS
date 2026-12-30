@@ -1,9 +1,11 @@
 // Copying, moving and deleting on the file page between two folders that stand for /data and the memory card: nothing
 // is replaced, no link is followed, an image in a virtual drive stays, and a move removes only what it copied. Also the
-// partition table and the disk names of the card.
+// card itself: its partition table, a virtual drive that has it, and an image written to it.
 #include "check.hpp"
 #include "storage/card.hpp"
+#include "storage/card_image.hpp"
 #include "storage/data_files.hpp"
+#include "storage/internal.hpp"
 
 #include <cerrno>
 #include <chrono>
@@ -171,6 +173,7 @@ int main(int, char **argv)
 	// A card the computer has, then pulled out: its drive is emptied, the others stay.
 	card::sys_block = (root / "sys").string();
 	card::state_dir = (root / "run").string();
+	card::update_lock = [](std::string &) { return std::optional(nkos::osupdate::UpdateLock{}); };
 	for (const auto &[name, text] : {std::pair{"mmcblk0/device/type", "MMC"}, {"mmcblk1/device/type", "SD"}, {"mmcblk1/diskseq", "9"}, {"mmcblk1/size", "204800"}})
 		put(root / "sys" / name, text);
 	put(gadget / "lun.3/file", "/dev/mmcblk1\n");
@@ -206,6 +209,50 @@ int main(int, char **argv)
 	sync_fails = true;
 	card::watch();
 	CHECK(!sync_fails && card::status().state == "returning" && card::take_back().tag == "takeBack" && !card::take_back() && card::status().state == "unknown");
+
+	// An image is all there or its start is blank.
+	const fs::path disk = root / "disk";
+	auto write_image = [&](const std::string &image, bool on = true) {
+		put(disk, std::string(4 << 20, 'o'));
+		Fd fd(::open(disk.c_str(), O_RDWR | O_CLOEXEC));
+		card::ImageWriter writer(fd.fd, 4 << 20, [&](std::uint64_t) { return on; });
+		auto e = writer.start();
+		for (std::size_t at = 0; at < image.size() && !e; at += 70001) e = writer.put(std::string_view(image).substr(at, 70001));
+		return e ? e.tag : (e = writer.finish([](std::uint64_t) {})) ? e.tag : "written";
+	};
+	std::string image(4 << 20, 'i');
+	image[5] = 'x';
+	CHECK(write_image(image) == "written" && get(disk) == image);
+	CHECK(write_image(image.substr(0, 5000)) == "written" && get(disk).starts_with(image.substr(0, 5000) + std::string(1000, '\0')));
+	const std::string blank(1 << 20, '\0');
+	CHECK(write_image(image + "i") == "imageTooLarge" && get(disk).starts_with(blank));
+	CHECK(write_image(image, false) == "canceled" && get(disk).starts_with(blank) && get(disk).ends_with(blank));
+
+	// From a file to the card in the slot.
+	const fs::path source = data / "source.img", slot = root / "dev/mmcblk1";
+	const std::string packed_nothing("\x1f\x8b\x08\0\0\0\0\0\0\x03\x03\0\0\0\0\0\0\0\0\0", 20);
+	auto write_file = [&](const std::string &text, bool packed) {
+		put(slot, "old system");
+		fs::resize_file(slot, 100 << 20);
+		put(source, text);
+		Fd fd(::open(source.c_str(), O_RDONLY | O_CLOEXEC));
+		auto e = card::write_image(fd.fd, packed, 10);
+		return e ? e.tag : "written";
+	};
+	auto untouched = [&] { return get(slot).starts_with("old system"); };
+	CHECK(write_file("", false) == "damaged" && untouched());
+	CHECK(write_file(packed_nothing, true) == "damaged" && untouched());
+	CHECK(write_file(image, true) == "damaged" && untouched());
+	put(gadget / "lun.0/file", source.string() + "\n");
+	CHECK(write_file(image, false) == "inUse" && untouched());
+	put(gadget / "lun.0/file", "\n");
+	CHECK(write_file(image, false) == "written" && get(slot).starts_with(image));
+	std::string reserved;
+	on_sync = [&] {
+		reserved = image_unused(source).tag;
+		std::fstream(source, std::ios::in | std::ios::out).seekp(5000) << "changed";
+	};
+	CHECK(write_file(image, false) == "imageChanged" && get(slot).starts_with(blank) && reserved == "in-use" && !image_unused(source));
 
 	const std::string table = card::partition_table(0x03b80000);
 	CHECK(table.size() == 512 && table[450] == 7 && table.substr(454, 8) == std::string("\x00\x20\x00\x00\x00\xe0\xb7\x03", 8));

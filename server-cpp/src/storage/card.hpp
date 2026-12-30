@@ -9,6 +9,7 @@
 // is told apart by the kernel's sequence number of the disk, which every insertion raises: a format that was
 // confirmed for one card never reaches the next. Every function blocks: never on the loop thread.
 
+#include "osupdate/osupdate.hpp"
 #include "storage/go.hpp"
 
 #include <cstdint>
@@ -26,6 +27,8 @@ inline std::string dev_dir = "/dev";
 inline std::string mount_point = "/media/card";
 // The sequence number of the card that was ejected, and of the one the computer had: kept across a server restart.
 inline std::string state_dir = "/run/nanokvm";
+// Held while the card is rewritten: neither an update nor a settings recovery runs meanwhile.
+inline std::optional<osupdate::UpdateLock> (*update_lock)(std::string &why) = osupdate::lock;
 
 struct Disk {
 	std::string name;               // mmcblk1
@@ -53,7 +56,7 @@ struct Status {
 	bool slot = false;
 	// none, mounted, ready (not mounted yet), ejected, shared (the computer has it), returning (the computer gave it back,
 	// but what it wrote is not all on the card or its partitions could not be read again: take_back()), system (NanoKVM
-	// OS), unknown (no file system we can use)
+	// OS), unknown (no file system we can use), busy (being written or formatted)
 	std::string state = "none";
 	std::optional<Disk> disk;
 	std::string file_system, model;
@@ -64,7 +67,7 @@ struct Status {
 Status status(bool shown = false);
 
 // The card's root directory, mounted first when it is not. The error's tag is a reason for the page: "unavailable".
-// wait: for a format or another long change of the card; "busy" otherwise.
+// wait: a few seconds for another change of the card. "busy" after that.
 go::Error open(int &root, bool wait = true);
 // The open root is on the card of this sequence, and that is still in the slot. Tags: "changed", "unavailable".
 go::Error same(int root, std::uint64_t sequence);
@@ -88,6 +91,8 @@ void watch();
 // One exFAT partition over the whole card; everything on it is lost. sequence: the card this was confirmed for.
 // Tags: "changed" when another card is in the slot now, "inUse", "readOnly", "busy", "unavailable".
 go::Error format(std::uint64_t sequence);
+// The same card rewritten by write, which gets the whole disk; nothing else holds it, and no update runs meanwhile.
+go::Error rewrite(std::uint64_t sequence, const std::function<go::Error(int fd, const Disk &disk)> &write);
 
 // What the checks use: the names a disk may have, the master boot record of format(), and whether a mount table line,
 // swap or loop device outside mount_point uses the disk.

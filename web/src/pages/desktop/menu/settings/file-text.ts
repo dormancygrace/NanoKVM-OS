@@ -30,6 +30,13 @@ const reasons = [
   'noDrive',
   'usbOff',
   'locked',
+  'imageTooLarge',
+  'imageChanged',
+  'damaged',
+  'verify',
+  'noRelease',
+  'offline',
+  'canceled',
   'takeBack'
 ];
 // texts: a key prefix whose keys replace the user disk's where they exist.

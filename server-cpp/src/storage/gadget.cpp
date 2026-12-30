@@ -511,6 +511,9 @@ MountError mount_local_image(const std::string &file, bool cdrom, bool force, in
 			log::warn("USB storage went away during the medium change: {}", e.text);
 			return {-3, "Enable USB storage before mounting an image"};
 		}
+		// It may have been taken in the meantime.
+		if (!file.starts_with(netboot_dir + "/"))
+			if (auto e = image_unused(file, drive)) return {-2, e.text, true};
 	}
 	// The kernel refuses some files image_file accepts (an empty one).
 	if (auto e = go::write_file(d.file, file, 0666)) {
@@ -689,8 +692,34 @@ static Error used_media(std::vector<std::string> &files, int except_drive = -1)
 	return {};
 }
 
+// The image that an ImageReservation keeps. Under the gadget lock.
+static std::optional<std::pair<dev_t, ino_t>> reserved_image;
+
+static bool reserved(const struct stat &st) { return reserved_image && *reserved_image == std::pair(st.st_dev, st.st_ino); }
+
+Error ImageReservation::take(int fd)
+{
+	std::lock_guard h(gadget_mutex());
+	struct stat st{};
+	if (::fstat(fd, &st) != 0) return Error::of("stat the image: " + go::errno_text(errno));
+	if (reserved_image) return Error::of("another image is being written to the SD card", "in-use");
+	if (auto e = image_unused("/proc/self/fd/" + std::to_string(fd))) return e;
+	reserved_image = {st.st_dev, st.st_ino};
+	held_ = true;
+	return {};
+}
+
+ImageReservation::~ImageReservation()
+{
+	if (!held_) return;
+	std::lock_guard h(gadget_mutex());
+	reserved_image.reset();
+}
+
 Error image_unused(const std::string &path, int except_drive)
 {
+	if (struct stat st{}; ::stat(path.c_str(), &st) == 0 && reserved(st))
+		return Error::of(go::base(path) + " is being written to the SD card", "in-use");
 	std::vector<std::string> files;
 	if (auto e = used_media(files, except_drive)) return e;
 	for (const auto &file : files)

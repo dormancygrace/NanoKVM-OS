@@ -673,7 +673,7 @@ std::shared_ptr<RequestWatch> watch_request(std::uint64_t id)
 	return w;
 }
 
-using Canceled = std::function<bool()>;
+} // namespace
 
 bool fetch_progress(const Canceled &canceled, SteadyClock::time_point deadline)
 {
@@ -695,6 +695,8 @@ Error latest_github_release(const std::string &repo, const Canceled &canceled, S
 	if (rsp.too_large) return Error::of("unexpected answer from GitHub for " + repo);
 	return parse_github_release(repo, rsp.body, release);
 }
+
+namespace {
 
 // Fetches url into path, which it takes only when its SHA-256 is digest. A partial or wrong file never does.
 Error download_verified(const std::string &url, const std::string &path, const std::string &digest, const Canceled &canceled,

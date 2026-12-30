@@ -3,7 +3,6 @@
 #include "common/log.hpp"
 #include "common/loop.hpp"
 #include "common/process.hpp"
-#include "osupdate/osupdate.hpp"
 #include "storage/internal.hpp"
 
 #include <algorithm>
@@ -32,8 +31,11 @@ namespace {
 constexpr std::uint64_t sector = 512;
 constexpr const char *system_disk = "mmcblk0";
 
-// Mounting, ejecting and formatting, one at a time.
-std::mutex mu;
+// Mounting, ejecting and rewriting, one at a time. A format takes seconds and an image minutes: whoever comes
+// meanwhile is told so instead of waiting to the end.
+std::timed_mutex mu;
+constexpr auto long_change = std::chrono::seconds(3);
+Error busy() { return Error::of("SD card: busy", "busy"); }
 
 struct Close {
 	int fd;
@@ -269,24 +271,57 @@ Error write_at(int fd, std::uint64_t offset, std::string_view data)
 	return {};
 }
 
+// The disk for writing, while nothing else holds it or one of its partitions.
+Error open_disk(const Disk &disk, Close &c)
+{
+	c.fd = ::open(disk.device().c_str(), O_RDWR | O_EXCL | O_CLOEXEC);
+	if (c.fd < 0) return Error{"SD card: open: " + go::errno_text(errno), errno, errno == EBUSY ? "inUse" : ""};
+	return is(c.fd, disk);
+}
+
 // The partition table alone on an otherwise blank start and end: no signature of the previous file system or of a
 // GPT is left, and the space where the new file system starts is blank too.
-Error write_table(const Disk &disk)
+Error write_table(int fd, const Disk &disk)
 {
-	// Fails while anything holds the disk or one of its partitions.
-	Close c{::open(disk.device().c_str(), O_RDWR | O_EXCL | O_CLOEXEC)};
-	if (c.fd < 0) return Error{"SD card: open: " + go::errno_text(errno), errno, errno == EBUSY ? "inUse" : ""};
-	if (auto e = is(c.fd, disk)) return e;
 	std::string blank(1 << 20, '\0');
 	const std::uint64_t end = first_sector * sector + blank.size();
 	for (std::uint64_t at = 0; at < end; at += blank.size())
-		if (auto e = write_at(c.fd, at, blank)) return e;
-	if (auto e = write_at(c.fd, disk.bytes - blank.size(), blank)) return e;
-	if (::fsync(c.fd) != 0) return Error{"SD card: sync: " + go::errno_text(errno), errno, {}};
-	if (auto e = write_at(c.fd, 0, partition_table(disk.bytes / sector))) return e;
-	if (::fsync(c.fd) != 0) return Error{"SD card: sync: " + go::errno_text(errno), errno, {}};
-	if (::ioctl(c.fd, BLKRRPART) != 0) return Error{"SD card: read the partition table: " + go::errno_text(errno), errno, {}};
-	return {};
+		if (auto e = write_at(fd, at, blank)) return e;
+	if (auto e = write_at(fd, disk.bytes - blank.size(), blank)) return e;
+	if (::fsync(fd) != 0) return Error{"SD card: sync: " + go::errno_text(errno), errno, {}};
+	return write_at(fd, 0, partition_table(disk.bytes / sector));
+}
+
+// The card of this sequence, unmounted, rewritten by write, and its partitions read again. Holds mu; update is
+// for the caller to keep.
+Error replace(std::uint64_t sequence, const std::function<Error(int fd, const Disk &disk)> &write, std::optional<Disk> &disk,
+              std::optional<osupdate::UpdateLock> &update)
+{
+	disk = look();
+	if (!disk) return unavailable("none in the slot");
+	if (disk->sequence != sequence) return Error::of("SD card: another card is in the slot", "changed");
+	if (disk->read_only) return Error::of("SD card: it is write-protected", "readOnly");
+	// The table counts sectors in 32 bits.
+	if (disk->bytes < (64ull << 20) || disk->bytes / sector > 0xffffffffull)
+		return unavailable("a card of " + std::to_string(disk->bytes) + " bytes");
+	if (auto used = uses(*disk); !used.empty()) return Error::of("SD card: in use by " + used.front(), "inUse");
+	// Neither an update, which may restart the server, nor a settings recovery runs meanwhile.
+	std::string why;
+	update = update_lock(why);
+	if (!update) return Error::of("SD card: " + why, "busy");
+	if (point(disk) != Point::free)
+		if (auto e = unmount()) return e;
+	Close c{-1};
+	if (auto e = open_disk(*disk, c)) return e;
+	log::info("SD card: rewriting {} ({} bytes)", disk->name, disk->bytes);
+	auto e = write(c.fd, *disk);
+	if (!e && ::fsync(c.fd) != 0) e = Error{"SD card: sync: " + go::errno_text(errno), errno, {}};
+	// Also after a failure: the old partitions are gone either way.
+	if (::ioctl(c.fd, BLKRRPART) != 0 && !e) e = Error{"SD card: read the partition table: " + go::errno_text(errno), errno, {}};
+	if (e) return e;
+	for (const char *what : {"unflushed", "shared"})
+		if (auto f = remember(what, 0)) return f;
+	return remember("ejected", 0);
 }
 
 } // namespace
@@ -389,9 +424,13 @@ std::string partition_table(std::uint64_t sectors)
 
 Status status(bool shown)
 {
-	std::lock_guard lock(mu);
 	Status s;
 	s.slot = slot();
+	std::unique_lock lock(mu, long_change);
+	if (!lock) {
+		s.state = "busy";
+		return s;
+	}
 	s.disk = look();
 	if (!s.disk) return s;
 	s.model = text(sys_block + "/" + s.disk->name + "/device/name");
@@ -427,8 +466,7 @@ Status status(bool shown)
 Error open(int &root, bool wait)
 {
 	std::unique_lock lock(mu, std::defer_lock);
-	if (wait) lock.lock();
-	else if (!lock.try_lock()) return Error::of("SD card: busy", "busy");
+	if (!(wait ? lock.try_lock_for(long_change) : lock.try_lock())) return busy();
 	auto disk = look();
 	if (!disk) return unavailable("none in the slot");
 	if (point(disk) != Point::current) {
@@ -458,7 +496,8 @@ Error same(int root, std::uint64_t sequence)
 
 Error mount()
 {
-	std::lock_guard lock(mu);
+	std::unique_lock lock(mu, long_change);
+	if (!lock) return busy();
 	auto disk = look();
 	if (!disk) return unavailable("none in the slot");
 	if (point(disk) == Point::current) return {};
@@ -468,7 +507,8 @@ Error mount()
 
 Error eject()
 {
-	std::lock_guard lock(mu);
+	std::unique_lock lock(mu, long_change);
+	if (!lock) return busy();
 	auto disk = look();
 	if (!disk) return unavailable("none in the slot");
 	if (drive_of(*disk) >= 0) return Error::of("SD card: the computer has it", "shared");
@@ -483,7 +523,7 @@ Error eject()
 Error share(std::uint64_t sequence, const std::function<Error(const std::string &path)> &give)
 {
 	std::unique_lock lock(mu, std::try_to_lock);
-	if (!lock) return Error::of("SD card: busy", "busy");
+	if (!lock) return busy();
 	auto disk = look();
 	if (!disk) return unavailable("none in the slot");
 	if (disk->sequence != sequence) return Error::of("SD card: another card is in the slot", "changed");
@@ -503,7 +543,8 @@ Error share(std::uint64_t sequence, const std::function<Error(const std::string 
 
 Error take_back()
 {
-	std::lock_guard lock(mu);
+	std::unique_lock lock(mu, long_change);
+	if (!lock) return busy();
 	auto disk = find();
 	drop_stale(disk);
 	return take_back(disk, true);
@@ -522,28 +563,22 @@ void watch()
 	if (lock) (void)look();
 }
 
+Error rewrite(std::uint64_t sequence, const std::function<Error(int fd, const Disk &disk)> &write)
+{
+	std::optional<osupdate::UpdateLock> update;
+	std::unique_lock lock(mu, long_change);
+	if (!lock) return busy();
+	std::optional<Disk> disk;
+	return replace(sequence, write, disk, update);
+}
+
 Error format(std::uint64_t sequence)
 {
-	std::lock_guard lock(mu);
-	auto disk = look();
-	if (!disk) return unavailable("none in the slot");
-	if (disk->sequence != sequence) return Error::of("SD card: another card is in the slot", "changed");
-	if (disk->read_only) return Error::of("SD card: it is write-protected", "readOnly");
-	// The table counts sectors in 32 bits.
-	if (disk->bytes < (64ull << 20) || disk->bytes / sector > 0xffffffffull)
-		return unavailable("a card of " + std::to_string(disk->bytes) + " bytes");
-	if (auto used = uses(*disk); !used.empty()) return Error::of("SD card: in use by " + used.front(), "inUse");
-	// Neither an update, which may restart the server, nor a settings recovery runs meanwhile.
-	std::string why;
-	auto update = osupdate::lock(why);
-	if (!update) return Error::of("SD card: " + why, "busy");
-	if (point(disk) != Point::free)
-		if (auto e = unmount()) return e;
-	log::info("SD card: formatting {} ({} bytes)", disk->name, disk->bytes);
-	if (auto e = write_table(*disk)) return e;
-	// Its partitions were just read again, and what the computer wrote is gone.
-	for (const char *what : {"unflushed", "shared"})
-		if (auto e = remember(what, 0)) return e;
+	std::optional<osupdate::UpdateLock> update;
+	std::unique_lock lock(mu, long_change);
+	if (!lock) return busy();
+	std::optional<Disk> disk;
+	if (auto e = replace(sequence, write_table, disk, update)) return e;
 	// The kernel has the partition when the ioctl returns; its node appears shortly after.
 	const Volume v{disk->name + "p1", "exfat", disk->bytes - first_sector * sector};
 	const std::string sys = sys_block + "/" + disk->name + "/" + v.name;
@@ -562,7 +597,6 @@ Error format(std::uint64_t sequence)
 	                      {.timeout = std::chrono::minutes(5), .cancel = loop::stop_flag()});
 	if (!r.ok()) return Error::of("SD card: mkfs.exfat: " + (r.started ? go::trim_space(r.output) : r.error));
 	if (::fsync(partition.fd) != 0) return Error{"SD card: sync: " + go::errno_text(errno), errno, {}};
-	if (auto e = remember("ejected", 0)) return e;
 	return mount_volume(*disk);
 }
 

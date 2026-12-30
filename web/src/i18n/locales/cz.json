@@ -3086,7 +3086,14 @@
         "noDrive": "Všechny virtuální jednotky jsou obsazené. Nejdříve vysuňte obraz.",
         "usbOff": "Virtuální disk je vypnutý. Zapněte ho v režimu USB.",
         "locked": "Počítač kartu stále používá.",
-        "takeBack": "Karta není připravena: nezapsalo se na ni vše, nebo ji nešlo znovu načíst. Zkuste to znovu a potom zkontrolujte soubory."
+        "imageTooLarge": "Obraz je větší než karta.",
+        "damaged": "Obraz je poškozený nebo to není obraz disku.",
+        "verify": "Na kartě není to, co bylo zapsáno. Karta je nejspíš vadná, použijte jinou.",
+        "noRelease": "Poslední vydání nemá obraz pro kartu.",
+        "offline": "Stažení se nezdařilo. Zkontrolujte připojení NanoKVM k internetu.",
+        "canceled": "Zrušeno. Pokud už zápis začal, na kartě teď není funkční systém.",
+        "takeBack": "Karta není připravena: nezapsalo se na ni vše, nebo ji nešlo znovu načíst. Zkuste to znovu a potom zkontrolujte soubory.",
+        "imageChanged": "Obraz se během zápisu změnil, na kartě proto není funkční systém. Zkuste to znovu, až soubor nic nebude měnit."
       },
       "manage": {
         "selectAll": "Vybrat vše",
@@ -3122,13 +3129,26 @@
           "system": "Z této karty se spouští NanoKVM OS, proto zde její soubory nejsou zobrazeny.",
           "unknown": "Na kartě není souborový systém exFAT ani FAT. Chcete-li ji zde používat, naformátujte ji.",
           "shared": "Kartu má počítač jako disk USB (jednotka {{drive}}). Než ji vezmete zpět, vysuňte disk na počítači.",
+          "busy": "Na kartu se právě zapisuje.",
           "returning": "Počítač kartu vrátil, ale nezapsalo se na ni vše, nebo ji nešlo znovu načíst. Stiskněte znovu „Vzít zpět“ a potom zkontrolujte soubory."
         },
         "share": "Předat počítači",
         "unshare": "Vzít zpět",
         "shareTitle": "Předat kartu počítači?",
         "shareConfirm": "Počítač uvidí celou kartu jako disk USB a může ji číst, měnit i formátovat. Její soubory se zde mezitím nezobrazují. Připojení USB se může na okamžik restartovat.",
-        "lockedConfirm": "Počítač kartu stále používá. Nejdříve na něm disk vysuňte, jinak se soubory na kartě mohou poškodit. Přesto ji vzít zpět?"
+        "lockedConfirm": "Počítač kartu stále používá. Nejdříve na něm disk vysuňte, jinak se soubory na kartě mohou poškodit. Přesto ji vzít zpět?",
+        "writeImage": "Zapsat obraz",
+        "writeHint": "Vše na kartě {{model}} ({{size}}) bude smazáno.",
+        "release": "NanoKVM OS, poslední vydání",
+        "releaseHint": "Stáhne obraz pro kartu, asi 100 MB, a před zápisem ho ověří. NanoKVM Pro se pak může z této karty spustit.",
+        "fromData": "Obrazy v /data: .img, také zabalené jako .gz, .xz nebo .zst",
+        "erase": "Smazat a zapsat",
+        "download": "Stahování…",
+        "write": "Zápis na kartu…",
+        "verify": "Kontrola zapsaných dat…",
+        "written": "{{name}}: zapsáno na kartu a ověřeno.",
+        "noImages": "Žádné tam nejsou.",
+        "starting": "Spouštění…"
       }
     },
     "hostSensors": {

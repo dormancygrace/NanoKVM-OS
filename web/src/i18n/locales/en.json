@@ -3631,7 +3631,14 @@
         "noDrive": "All virtual drives are in use. Eject an image first.",
         "usbOff": "The virtual disk is off. Turn it on in the USB mode.",
         "locked": "The computer is still using the card.",
-        "takeBack": "The card is not ready: not everything the computer wrote is on it, or it could not be read again. Try once more, then check the files."
+        "imageTooLarge": "The image is larger than the card.",
+        "damaged": "The image is damaged or not a disk image.",
+        "verify": "The card does not hold what was written. It is probably failing: use another one.",
+        "noRelease": "The latest release has no image for a card.",
+        "offline": "The download failed. Check the internet connection of the NanoKVM.",
+        "canceled": "Cancelled. The card has no usable system now if writing had begun.",
+        "takeBack": "The card is not ready: not everything the computer wrote is on it, or it could not be read again. Try once more, then check the files.",
+        "imageChanged": "The image changed while it was being written, so the card holds no usable system. Try again when nothing changes the file."
       },
       "manage": {
         "selectAll": "Select all",
@@ -3667,13 +3674,26 @@
           "system": "This card starts NanoKVM OS, so its files are not shown here.",
           "unknown": "There is no exFAT or FAT file system on the card. Format it to use it here.",
           "shared": "The computer has the card as a USB disk (Drive {{drive}}). Eject the disk on the computer before you take the card back.",
+          "busy": "The card is being written.",
           "returning": "The computer has given the card back, but not everything it wrote is on the card, or the card could not be read again. Press Take back to try once more, then check the files."
         },
         "share": "Give to the computer",
         "unshare": "Take back",
         "shareTitle": "Give the card to the computer?",
         "shareConfirm": "The computer sees the whole card as a USB disk and can read, change and format it. Its files are not shown here meanwhile. The USB connection may restart for a moment.",
-        "lockedConfirm": "The computer is still using the card. Eject the disk there first, or files on the card may be damaged. Take it back anyway?"
+        "lockedConfirm": "The computer is still using the card. Eject the disk there first, or files on the card may be damaged. Take it back anyway?",
+        "writeImage": "Write an image",
+        "writeHint": "Everything on the card {{model}} ({{size}}) will be erased.",
+        "release": "NanoKVM OS, latest release",
+        "releaseHint": "Downloads the image for a card, about 100 MB, and checks it before it writes. A NanoKVM Pro can then start from this card.",
+        "fromData": "Images in /data: .img, also packed as .gz, .xz or .zst",
+        "erase": "Erase and write",
+        "download": "Downloading…",
+        "write": "Writing to the card…",
+        "verify": "Checking what was written…",
+        "written": "{{name}} is on the card and was checked.",
+        "noImages": "There are none.",
+        "starting": "Starting…"
       }
     },
     "hostSensors": {

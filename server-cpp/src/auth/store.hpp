@@ -21,6 +21,13 @@ struct Totp {
 	std::vector<std::string> recovery_hashes;
 };
 
+// A person at the OpenID Connect provider who may sign in to an account of the device: its owner linked them
+// (docs/EXTERNAL-SIGN-IN.md).
+struct OidcLink {
+	std::string mark;  // as oidc_mark and what follows it
+	std::string name;  // at the provider when it was linked, only to be shown
+};
+
 struct User {
 	std::string username;
 	std::string password_hash;        // or, for an account that signs in elsewhere, its mark (external_mark)
@@ -30,6 +37,9 @@ struct User {
 	bool must_change_password = false;
 	bool system_account = false;
 	std::optional<Totp> totp;
+	// A second way in beside the password. It is no origin: the password, the role and the second factor stay the
+	// device's, and the provider confirms nothing for such an account.
+	std::optional<OidcLink> oidc_link = std::nullopt;
 
 	// Where the password is checked: "" here, "ldap" or "oidc" (auth/external.hpp).
 	std::string origin() const;
@@ -58,6 +68,8 @@ inline constexpr const char *session_revoked = "session revoked";
 inline constexpr const char *external_account = "the account's name, password and role come from the directory or the sign-in provider";
 inline constexpr const char *name_taken = "the device has another account with this name";
 inline constexpr const char *account_disabled = "the account is disabled on the device";
+inline constexpr const char *already_linked = "the account is linked already";
+inline constexpr const char *identity_used = "another account of the device signs in with this one";
 } // namespace errors
 
 std::optional<std::string> validate_username(const std::string &username);  // nullopt: valid, else the message
@@ -81,7 +93,8 @@ public:
 	std::optional<User> update(const std::string &actor, const std::string &username, const UserPatch &patch,
 	                           bool &changed, std::string &error);
 	bool remove(const std::string &actor, const std::string &username, std::string &error);
-	// Slow. expect (may be empty) is checked under the lock; after_commit runs after the write and, when it
+	// Slow. Takes the account's link to the provider away too: whoever knew the old password could have made it.
+	// expect (may be empty) is checked under the lock; after_commit runs after the write and, when it
 	// fails, the previous accounts are restored.
 	std::optional<User> set_password(const std::string &username, const std::string &password,
 	                                 const std::function<std::optional<std::string>(const User &)> &expect,
@@ -89,9 +102,14 @@ public:
 	std::optional<User> revoke(const std::string &username, std::string &error);
 	// The account of a person who signed in elsewhere: the one with this mark (oidc) or this name and mark (ldap), made
 	// at the first sign-in, with the role they have there now. role_changed: its sessions must end. An account made
-	// on the device is never taken over: a name that differs from one only in letter case is refused too.
+	// on the device is never taken over: a name that differs from one only in letter case is refused too. One that its
+	// owner linked to the person (oidc) is found by the link, and keeps its role. The name matters only when the person has
+	// no account yet.
 	std::optional<User> sign_in_external(const std::string &username, const std::string &mark, const std::string &role,
 	                                     bool &role_changed, std::string &error);
+	// Links the device's account username, as it was with token_version, to a person at the provider. A person has one
+	// account at most.
+	std::optional<User> link_oidc(const std::string &username, std::uint64_t token_version, const OidcLink &link, std::string &error);
 	// Changes a user under the lock; change sets save when the file must be written. An error from change is
 	// returned as is (TOTP enable/disable/use, revocation).
 	std::optional<User> modify(const std::string &username,

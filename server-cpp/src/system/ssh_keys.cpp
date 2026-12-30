@@ -573,14 +573,7 @@ Outcome set_keys_only(bool enabled, std::string &error)
 		}
 		if (write_policy(enabled)) {
 			auto effective = process::run({"/usr/sbin/sshd", "-G", "-f", sshd_config});
-			const std::string lines = "\n" + effective.output + "\n";
-			auto has = [&](std::string_view line) { return lines.find(line) != std::string::npos; };
-			if (effective.ok() &&
-			    (!enabled || (has("\nauthenticationmethods publickey\n") && has("\npasswordauthentication no\n") &&
-			     has("\nkbdinteractiveauthentication no\n") && has("\npubkeyauthentication yes\n") &&
-			     has("\nauthorizedkeysfile .ssh/authorized_keys\n") &&
-			     (has("\npermitrootlogin yes\n") || has("\npermitrootlogin without-password\n") ||
-			      has("\npermitrootlogin prohibit-password\n")))) && reload_ssh())
+			if (effective.ok() && (!enabled || only_keys_sign_in(effective.output)) && reload_ssh())
 				return Outcome::ok;
 		}
 		error = "cannot apply SSH authentication policy";

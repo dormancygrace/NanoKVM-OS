@@ -36,7 +36,9 @@ std::optional<Provider> parse_provider(std::string_view json, const std::string 
 
 struct Attempt {
 	std::string state, nonce, verifier, redirect_uri;
-	bool confirm = false;  // the person must sign in again (a confirmation, not a new session)
+	// What the provider asks the person for although they are signed in there: nothing, to sign in again, or which of
+	// their accounts it is.
+	enum class Ask { nothing, sign_in, account } ask = Ask::nothing;
 };
 std::string authorize_url(const Provider &provider, const Settings &settings, const Attempt &attempt);
 

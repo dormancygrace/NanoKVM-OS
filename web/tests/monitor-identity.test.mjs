@@ -104,7 +104,7 @@ test('an empty fixed serial number stays fixed and invalid', () => {
   assert.equal(identity.identityIssue(fixed), 'serialNumber');
 });
 
-test('an identity change rewrites the monitor and is sent once', () => {
+test('identity and portrait changes rewrite the monitor and are sent once', () => {
   const caps = {
     input: { width: 1920, height: 1080, fps: 60, maxFps: 60 },
     monitor: {
@@ -168,4 +168,28 @@ test('an identity change rewrites the monitor and is sent once', () => {
     'identity'
   );
   assert.equal(model.settingsRequest(saved, saved).monitorIdentity, undefined);
+
+  // A 21:9 portrait monitor: its id is not its height, and H.264 needs a lower
+  // stream resolution.
+  caps.monitor.portrait.profiles.push({
+    resolution: 1440,
+    width: 1440,
+    height: 3440,
+    aspect: '21:9',
+    rates: [40, 30],
+    codecs: ['h265'],
+    transports: ['direct', 'webrtc'],
+    available: true
+  });
+  caps.stream.h264 = { maxLongSide: 2560, maxHeight: 1920 };
+  caps.stream.limits.push({ height: 1080, width: 1920, available: true });
+  const choice = model.resolutionChoices(caps).find((c) => c.portrait);
+  assert.equal(choice.aspect, '21:9');
+  const upright = model.withResolution(saved, choice, caps);
+  assert.deepEqual([upright.codec, upright.fps], ['h265', 40]);
+  assert.deepEqual(model.draftSize(upright, caps), { width: 1440, height: 3440 });
+  const limited = { ...upright, codec: 'h264', height: 1080 };
+  assert.equal(model.h264Blocked(limited, caps), false);
+  assert.deepEqual(model.draftSize(limited, caps), { width: 802, height: 1914 });
+  assert.equal(model.settingsRequest(saved, upright).portraitResolution, 1440);
 });

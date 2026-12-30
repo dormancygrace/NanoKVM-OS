@@ -55,8 +55,7 @@ export const Images = ({
   const [sizes, setSizes] = useState<Record<string, number>>({});
   const [mountingImage, setMountingImage] = useState('');
   const mountedImage = mountedImages[drive] ?? '';
-  const [isModalOpen, setIsModalOpen] = useState(false);
-  const [selectedImage, setSelectedImage] = useState('');
+  const [selectedImage, setSelectedImage] = useState<{ path: string; card?: string }>();
   const [deletingImage, setDeletingImage] = useState('');
   const [forceEjectImage, setForceEjectImage] = useState('');
 
@@ -151,19 +150,18 @@ export const Images = ({
       return;
     }
 
-    setSelectedImage(image);
-    setIsModalOpen(true);
+    // The list can refresh while the confirmation is open. Keep the card that owned the image.
+    setSelectedImage({ path: image, card });
   }
 
   // delete image
   function deleteImage() {
     if (!selectedImage || !!deletingImage) return;
-    setDeletingImage(selectedImage);
-
-    setIsModalOpen(false);
+    setDeletingImage(selectedImage.path);
+    setSelectedImage(undefined);
 
     api
-      .deleteImage(selectedImage, card)
+      .deleteImage(selectedImage.path, selectedImage.card)
       .then((rsp) => {
         if (rsp.code !== 0) {
           showRequestError(rsp);
@@ -171,8 +169,6 @@ export const Images = ({
         }
 
         getImages();
-
-        setSelectedImage('');
       })
       .catch((err) => showRequestError(err))
       .finally(() => {
@@ -280,20 +276,20 @@ export const Images = ({
 
       <Modal
         title={t('image.attention')}
-        open={isModalOpen}
+        open={!!selectedImage}
         footer={null}
-        onCancel={() => setIsModalOpen(false)}
+        onCancel={() => setSelectedImage(undefined)}
       >
         <div className="flex flex-col items-center pb-10">
           <p>{t('image.deleteConfirm')}</p>
-          <Typography.Text code>{selectedImage}</Typography.Text>
+          <Typography.Text code>{selectedImage?.path}</Typography.Text>
         </div>
 
         <div className="flex justify-center space-x-3 pb-3">
           <Button type="primary" danger onClick={deleteImage}>
             {t('image.okBtn')}
           </Button>
-          <Button onClick={() => setIsModalOpen(false)}>{t('image.cancelBtn')}</Button>
+          <Button onClick={() => setSelectedImage(undefined)}>{t('image.cancelBtn')}</Button>
         </div>
       </Modal>
 

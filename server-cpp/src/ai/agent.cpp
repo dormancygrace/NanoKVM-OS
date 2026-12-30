@@ -499,7 +499,7 @@ std::optional<Error> capture_screenshot(const control::Cancel &cancel, const Scr
 		result = platform().read_screenshot ? platform().read_screenshot(width, height, quality, jpeg) : -1;
 		// Cancelled while the read waited (the prompt was stopped): its picture is not used.
 		if (cancel.cancelled()) return canceled();
-		if (result == -8) return make_error(code_screenshot_failed, "MJPEG is unavailable while the HDMI input is 3840x2160: use H.264 or H.265");
+		if (result == -8) return make_error(code_screenshot_failed, "MJPEG takes an HDMI input of at most 2560 pixels on its long side: use H.264 or H.265");
 		// A one-shot read bypasses Frame Detect. Treat an empty-frame status (5) as retryable too.
 		// The sink or capture can be busy (-3, -4, -5), or no frame acquired yet (-1). The last
 		// is what the first read gets after the capture was parked for want of viewers (after a server start, or

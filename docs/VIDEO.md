@@ -48,7 +48,7 @@ Register maps: [Rockchip C](https://github.com/rockchip-linux/kernel/blob/e81982
 
 ## Monitor profiles
 
-The monitor profile advertises a preferred mode and lower fallbacks through EDID. The landscape profiles prefer 3840×2160, 2560×1440, 1920×1080 or 1280×720; the portrait profiles 720×1280, 1080×1920 and 1440×2560 are in the same list. 1080×1920 is the tallest portrait H.264 encodes; 1440×2560 needs H.265, over Direct or WebRTC. A saved 1296×2304 portrait profile is replaced by 1440×2560 (1080×1920 when the device codec is H.264) on the next start.
+The monitor profile advertises a preferred mode and lower fallbacks through EDID. The landscape profiles prefer 3840×2160, 2560×1440, 1920×1080 or 1280×720; the [portrait profiles](#portrait) are in the same list. A saved 1296×2304 portrait profile is replaced by 1440×2560 (1080×1920 when the device codec is H.264) on the next start.
 
 Each profile is single-rate: at or above its own resolution it lists only its preferred timing (1920×1080 at 75 Hz lists no other 1080p, 1080i or 1440p timing). Windows GPU drivers can ignore the preferred timing and output another listed mode at that resolution, such as 1080p50 or 2560×1440 at 50 Hz. Lower-resolution fallbacks (VGA, 800×600, 720p, and 1024×768 or 1280×1024 where lower than the profile) stay, so a source that cannot drive the chosen timing falls back to a lower resolution; choose a slower profile to get the larger one back. The source may still choose any other supported resolution.
 
@@ -70,13 +70,27 @@ After either replug the tool waits up to 6 s for the source to return and prints
 
 **Receiver checks at start.** A Cube or Lite receiver keeps its EDID in flash across reinstalls. A fresh installation on a Cube or Lite with an LT6911UXC requests the 60 Hz profile once the receiver is identified, even if a previous card left it at 90 Hz. On the first start of a Cube with an LT6911C, the server reads it once; if it advertises a mode beyond 720p/1080p at 60 Hz, it programs the saved 60 Hz profile and asks for a power cycle. On a PCIe board with an LT6911UXC or LT6911D, and on a Cube or Lite with an LT6911D, the server reads the receiver on the first boot after an installation or system update and programs the saved profile again when the receiver holds another EDID; on PCIe this resets the receiver and delays the first frames by about 1.25 s. `/var/lib/nanokvm/device/monitor_edid_verified` records the profile and system version last confirmed. A profile deferred by a video-memory switch is applied after the new image boots; a failed write is retried on the next server start.
 
+### Portrait
+
+Every aspect ratio except 8:9, which is upright as it is, has portrait profiles: its landscape sizes turned upright.
+
+| Aspect ratio | Portrait profiles (`portraitResolution`) |
+|---|---|
+| 16:9 | 720×1280 (1280), 1080×1920 (1920), 1440×2560 (2560) |
+| 16:10 | 1050×1680 (1050), 1200×1920 (1200), 1600×2560 (1600) |
+| 21:9 | 1080×2560 (1080), 1440×3440 (1440) |
+
+The id is the height of a 9:16 profile and the width of the others. A size of up to 1920 lines works with every codec and transport; a taller one needs H.265, over Direct or WebRTC, or H.264 with a lower stream resolution. The box of the stream resolution stands upright for a portrait input. 3840×2160 has no portrait counterpart: 2160×3840 at 30 Hz needs a pixel clock of 271 MHz, and the receivers take 270 MHz.
+
+On a NanoKVM Pro the taller sizes work with every codec too. It does not offer 1050×1680: its encoders take widths in steps of 4.
+
 ### 16:10, 21:9 and 8:9
 
 An LT6911UXC or LT6911D also offers 1680×1050, 1920×1200 and 2560×1600 (16:10), 2560×1080 and 3440×1440 (21:9), and 1280×1440 and 2560×2880 (8:9: half of a QHD screen, for a remote screen that fits beside other windows without scaling, and two QHD screens one above the other). On a Cube or Lite, both receivers reconnect the HDMI source in software.
 
 On a Cube or Lite with an LT6911C, three experimental profiles fit within its 148.5 MHz pixel clock limit. They are 1680×1050 at 60 Hz, 1920×1200 at 50 Hz and 2560×1080 at 30 Hz (`slow_wider_rates`). Power cycle the device after writing a profile to this receiver.
 
-**Settings → Video → Aspect ratio** picks the ratio, then **Resolution** the size. The default is 16:9, and the quick video menu lists the sizes of the current ratio. Each profile uses CVT reduced blanking with the 800×600 fallback, plus only those stock established and standard timings smaller than the profile in both directions, because a GPU otherwise outputs a mode as wide or as tall instead of the preferred one (`parts/edid/build-wide-monitor-edids.py`). A saved 16:10, 21:9 or 8:9 profile that the receiver does not take reads as Auto in both screen APIs.
+**Settings → Video → Aspect ratio** picks the ratio, then **Resolution** the size, landscape or portrait. The default is 16:9, and the quick video menu lists the sizes of the current ratio. Each profile uses CVT reduced blanking with the 800×600 fallback, plus only those stock established and standard timings smaller than the profile in both directions, because a GPU otherwise outputs a mode as wide or as tall instead of the preferred one (`parts/edid/build-wide-monitor-edids.py`). A saved 16:10, 21:9 or 8:9 profile that the receiver does not take reads as Auto in both screen APIs.
 
 The `monitor` setting (`/etc/nkos/monitor_resolution`, the API's `monitor`) holds a profile id: the height of a 16:9 or 16:10 profile, or the width of a 21:9 one and of 1280×1440 (2560 is 2560×1080, 3440 is 3440×1440, 1280 is 1280×1440); 2880 is 2560×2880. 1280×1440 needs the QHD video memory although it has fewer pixels than 1920×1080: the capture takes more than 1080 lines only with it. `/api/vm/video/capabilities` lists each mode's `id`, size and `aspect`.
 
@@ -103,9 +117,9 @@ When video settings are applied, the monitor uses the slowest refresh rate of it
 | 2560×1440 | 60, 50, 40, 30 |
 | 1440×2560 | 60, 50, 30 |
 | 3840×2160 | 30 |
-| 1680×1050, 1920×1200, 2560×1080, 1280×1440 | 60, 50, 30 |
-| 2560×1600 | 50, 30 |
-| 3440×1440 | 40, 30 |
+| 1680×1050, 1920×1200, 2560×1080, 1280×1440, 1050×1680, 1200×1920, 1080×2560 | 60, 50, 30 |
+| 2560×1600, 1600×2560 | 50, 30 |
+| 3440×1440, 1440×3440 | 40, 30 |
 | 2560×2880 | 30 |
 
 A 30 fps stream therefore makes the computer render and send 30 frames per second instead of 90. Changing the frame rate through the single-setting API also resynchronizes the EDID, when a different timing results.
@@ -173,13 +187,13 @@ Classic and tiled MJPEG share one JPEG capture, regardless of viewer count. Whil
 
 The frame rate is capped by the larger of the input and the encoded size, in either orientation: up to 1280×720 at 120 fps, up to 1920×1088 at 100 fps, up to 2560×1440 at 60 fps, larger sizes at 30 fps. With the video overclock the encoder sustains about 250 million pixels per second: 3840×2160 at 30 and 2560×1440 at 60 fps. At 1920×1080 a fixed per-frame cost limits it to about 109 fps, so the 1080p monitor is offered at up to 90 Hz. The server and the native capture library use one table (`server-cpp/src/video/screen.cpp`, `kvm_mmf/include/internal/capture_rate.hpp`). The saved request is kept across source changes and restored when the source allows it again. Settings show the delivered rate when it is below the request.
 
-**MJPEG** is unavailable while the HDMI input is 3840×2160, whatever the stream limit: next to a 4K stream the JPEG channel wedges the hardware encoder until reboot, and with the stream limited to 1440p it produces no frames. The MJPEG stream, MCP and screenshots, and selecting MJPEG are refused with a message, and `stream.mjpeg` in the capabilities is unavailable with the reason `mjpeg-4k`. Use H.265, or H.264 with a stream resolution of 1440p or lower.
+**MJPEG** is unavailable while a side of the HDMI input is longer than 2560 pixels (3840×2160, 3440×1440, 1440×3440), whatever the stream limit: next to a 4K stream the JPEG channel wedges the hardware encoder until reboot, and with the stream limited to 1440p it produces no frames. The MJPEG stream, MCP and screenshots, and selecting MJPEG are refused with a message, and `stream.mjpeg` in the capabilities is unavailable with the reason `mjpeg-4k`. Use H.265, or H.264 with a stream resolution of 1440p or lower.
 
-**H.264** encodes pictures up to 2560×1440, and 1080×1920 in portrait: a long side of at most 2560 and a height of at most 1920, after the stream resolution. At 3840×2160 the H.264 encoder writes corrupted blocks into the stream (white blocks where the picture changes); the vendor gives 2880×1620 as its largest frame. A 4K input therefore needs H.265, or H.264 with a stream resolution of 1440p or lower (encoded as 2560×1440). The 1440×2560 portrait needs H.265, or H.264 with a stream resolution of 1080p or lower (encoded as 1080×1920). A larger picture is refused for H.264 with a message: a viewer or RustDesk client asking for H.264, selecting H.264 as the device codec, and the native capture library itself. The video settings switch such a resolution to H.265 and mark H.264 unavailable with the reason `h264-4k` (`portrait` for a portrait picture).
+**H.264** encodes pictures up to 2560×1440, and 1080×1920 in portrait: a long side of at most 2560 and a height of at most 1920, after the stream resolution. At 3840×2160 the H.264 encoder writes corrupted blocks into the stream (white blocks where the picture changes); the vendor gives 2880×1620 as its largest frame. A 4K input therefore needs H.265, or H.264 with a stream resolution of 1440p or lower (encoded as 2560×1440). A portrait taller than 1920 lines, such as 1440×2560, needs H.265, or H.264 with a stream resolution of 1080p or lower (encoded as 1080×1920). A larger picture is refused for H.264 with a message: a viewer or RustDesk client asking for H.264, selecting H.264 as the device codec, and the native capture library itself. The video settings switch such a resolution to H.265 and mark H.264 unavailable with the reason `h264-4k` (`portrait` for a portrait picture).
 
 ## API
 
-- `GET /api/vm/video/capabilities` lists every monitor mode with its refresh rates, the portrait profiles with the codecs and transports they need, the stream limits, the frame-rate table, the input size and rate, the codecs per transport, the codecs each monitor mode can be encoded with at the Auto stream limit (`codecs`: H.265 only for 3840×2160), MJPEG and H.264 availability for the current input and stream limit (`stream.mjpeg`, `stream.h264` with its size limits), the device transport (`stream.transport`), the monitor identity the profiles carry (`monitor.identity`, null for NanoKVM's own) and the size of the video memory (`videoMemoryMiB`). Unavailable entries carry a reason: `video-memory` (a size the booted video memory cannot capture, before the restart after a kernel update), `receiver`, `mjpeg-4k` or `h264-4k`.
+- `GET /api/vm/video/capabilities` lists every monitor mode with its refresh rates, the portrait profiles with their size, aspect ratio and the codecs and transports they need, the stream limits, the frame-rate table, the input size and rate, the codecs per transport, the codecs each monitor mode can be encoded with at the Auto stream limit (`codecs`: H.265 only for 3840×2160), MJPEG and H.264 availability for the current input and stream limit (`stream.mjpeg`, `stream.h264` with its size limits), the device transport (`stream.transport`), the monitor identity the profiles carry (`monitor.identity`, null for NanoKVM's own) and the size of the video memory (`videoMemoryMiB`). Unavailable entries carry a reason: `video-memory` (a size the booted video memory cannot capture, before the restart after a kernel update), `receiver`, `mjpeg-4k` or `h264-4k`.
 - `mjpegChromaSelectable` in the capabilities response tells clients whether to offer a JPEG sampling choice. On the [NanoKVM Pro](../soc/ax630c/README.md#server), VIN captures YUYV 4:2:2 and JENC produces JPEG 4:2:0. The server treats old 422 preferences as 420 and rejects requests to set 422.
 - `POST /api/vm/video` (administrators) applies several settings together: `type`, `quality` (MJPEG), `bitRate` (kbit/s, 0 for Auto), `mjpegChroma`, `height`, `fps`, `portraitResolution`, `portrait`, `monitor`, `monitorIdentity` (`custom: false` restores NanoKVM's identity; otherwise `custom: true` with `manufacturer`, `productCode`, `name`, `serialNumber` (null: each profile's own), `serialText`, `week` and `year`), `confirmPowerCycle`. Every setting is validated before any is applied; the EDID is written at most once, last, and follows `fps`. It returns the new capabilities.
 - `GET /api/stream/timing` (viewers too) gives the H.264/H.265 stream of the last second: `active`, `captureMs` and `encodeMs` (averages; null or absent when unknown), `fps` and `kbps`.
@@ -259,6 +273,8 @@ MJPEG uses the VPSS for full-range JPEG colour in both sampling modes. This appl
 With the 144 MiB shared CMA region, inputs up to 2560×1440 use four VI source buffers and a ready queue of one frame: a reader delayed by CPU work takes the latest completed frame, and an unread frame is replaced rather than queued, so no backlog builds up. Larger inputs, and smaller or fixed video memory, use fewer buffers and no ready queue. Startup logs the buffer count, queue depth and reason.
 
 A VPSS output that is turned off (video straight from capture, or no readers) releases its private buffer pool once the encoder has returned its last frame, and gets it back before it is enabled again.
+
+The encoders code whole blocks: H.264 in steps of 16 rows and columns, H.265 in steps of 8. 1080 rows are followed by 8 more in H.264, 1050 by 6 in both codecs. The stream tells the decoder to cut them off, but Chrome with hardware decoding blends their colour into the last visible row and column. `libkvm_mmf` therefore repeats the colour of the picture's last row and column in them, and the capture buffers have room for them. For that it opens the H.264 encoder with the full 1088 rows (given 1080, the stream has green in the others, whatever is in memory) and writes the picture's size into the stream's SPS.
 
 Once the detector reports no HDMI signal, video reads are refused. Before that, a reader can still receive the last frame completed before the source stopped.
 

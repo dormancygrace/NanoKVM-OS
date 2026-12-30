@@ -3,5 +3,8 @@
   "type": "module",
   "dependencies": {
     "@actions/cache": "6.3.0"
+  },
+  "overrides": {
+    "minimatch": "^11.0.28"
   }
 }

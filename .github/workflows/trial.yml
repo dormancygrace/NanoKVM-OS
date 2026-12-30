@@ -1,0 +1,32 @@
+# Temporary: v6.0.1 with #1766 and #1753, for one check on a Cube.
+name: Trial build
+on:
+  push:
+    branches: [tmp/cube-edge-trial]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 330
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/components
+        with:
+          table: soc/sg2002/components.toml
+          for: payloads
+          output: ${{ runner.temp }}/llvm/os
+          run: |
+            bash soc/sg2002/llvm/build --payloads
+            cd "$NK_OUT/boardbuild/images"
+            ls
+            mkdir "$RUNNER_TEMP/trial"
+            cp -r boot SHA256SUMS native/libkvm_mmf.so "$RUNNER_TEMP/trial/"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: trial
+          path: ${{ runner.temp }}/trial
+          retention-days: 7

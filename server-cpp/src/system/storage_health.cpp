@@ -18,6 +18,9 @@
 #include <format>
 #include <memory>
 #include <mutex>
+#include <linux/fs.h>
+#include <optional>
+#include <sys/ioctl.h>
 #include <sys/random.h>
 #include <sys/stat.h>
 #include <sys/statvfs.h>
@@ -147,12 +150,18 @@ Speed measure(int directory, const Progress &reading, const Progress &writing)
 	return s;
 }
 
+// What the block layer answers for sectors that the disk could not read.
+static bool medium_error(int e)
+{
+	return e == EIO || e == ENODATA || e == EILSEQ || e == ETIMEDOUT || e == EREMOTEIO || e == EBADMSG;
+}
+
 Check read_all(int disk, std::uint64_t bytes, const Progress &progress, const std::function<bool()> &there)
 {
 	Check c;
 	auto data = buffer();
 	if (!data) return {0, "io"};
-	(void)direct(disk, true);
+	bool uncached = direct(disk, true);
 	bool before = false;   // whether the area before this one was bad
 	for (std::uint64_t at = 0; at < bytes;) {
 		const auto size = std::min<std::uint64_t>(block, bytes - at);
@@ -161,7 +170,14 @@ Check read_all(int disk, std::uint64_t bytes, const Progress &progress, const st
 		while (have < size && !bad) {
 			ssize_t n = ::pread(disk, data.get() + have, size - have, static_cast<off_t>(at + have));
 			if (n < 0 && errno == EINTR) continue;
-			bad = n <= 0;
+			if (n < 0 && errno == EINVAL && uncached) {
+				uncached = false;
+				(void)direct(disk, false);
+				continue;
+			}
+			// Anything else says nothing about the medium, nor does an early end.
+			bad = n < 0 && medium_error(errno);
+			if (n <= 0 && !bad) return {c.bad, there() ? "io" : "gone"};
 			if (n > 0) have += static_cast<std::uint64_t>(n);
 		}
 		if (bad) {
@@ -170,6 +186,7 @@ Check read_all(int disk, std::uint64_t bytes, const Progress &progress, const st
 			if (!there()) return {c.bad, "gone"};
 			if (++c.bad >= most_bad) return c;
 		}
+		if (!uncached) (void)::posix_fadvise(disk, static_cast<off_t>(at), static_cast<off_t>(size), POSIX_FADV_DONTNEED);
 		before = bad;
 		at += size;
 		if (!progress(at)) return {c.bad, "canceled"};
@@ -208,10 +225,24 @@ std::string open_place(const Disk &disk, Fd &root)
 	if (!card) return "unavailable";   // the eMMC of a Pro that runs from its card
 	if (card->sequence != disk.sequence) return "gone";
 	auto e = storage::card::open(root.fd);
-	if (!e) return "";
+	// Another one may have come in between.
+	if (!e) return storage::card::same(root.fd, disk.sequence) ? "gone" : "";
 	if (e.tag == "busy") return "cardBusy";
 	auto state = storage::card::status().state;
 	return state == "shared" || state == "ejected" ? state : "unavailable";
+}
+
+// The disk itself. The memory card stays in place until reading goes.
+std::string open_disk(const Disk &disk, Fd &fd, storage::card::Reading &reading)
+{
+	if (auto card = disk.system ? std::nullopt : storage::card::find(); card && card->sequence == disk.sequence) {
+		auto e = reading.take(disk.sequence, fd.fd);
+		return !e ? "" : e.tag == "changed" ? "gone" : e.tag == "busy" ? "cardBusy" : e.tag.empty() ? "io" : e.tag;
+	}
+	fd.fd = ::open(("/dev/" + disk.name).c_str(), O_RDONLY | O_CLOEXEC);
+	if (fd.fd < 0) return errno == ENOENT || errno == ENXIO ? "gone" : "io";
+	std::uint64_t sequence = 0;
+	return ::ioctl(fd.fd, BLKGETDISKSEQ, &sequence) != 0 ? "io" : sequence == disk.sequence ? "" : "gone";
 }
 
 void run(const Disk &disk, bool speed)
@@ -228,10 +259,10 @@ void run(const Disk &disk, bool speed)
 			if (!there()) s.reason = "gone";
 		}
 	} else {
-		Fd fd(::open(("/dev/" + disk.name).c_str(), O_RDONLY | O_CLOEXEC));
-		if (!there()) c.reason = "gone";
-		else if (fd.fd < 0) c.reason = "io";
-		else c = read_all(fd.fd, disk.bytes, [step = progress("read")](std::uint64_t bytes) {
+		storage::card::Reading reading;
+		Fd fd;
+		c.reason = open_disk(disk, fd, reading);
+		if (c.reason.empty()) c = read_all(fd.fd, disk.bytes, [step = progress("read")](std::uint64_t bytes) {
 			// Room for the system, which may run from this disk.
 			std::this_thread::sleep_for(std::chrono::milliseconds(5));
 			return step(bytes);
@@ -250,11 +281,12 @@ void run(const Disk &disk, bool speed)
 	else log::warn("{}: the {} ended: {}", disk.name, speed ? "speed test" : "check", job.reason);
 }
 
-void start(const std::string &name, bool speed, http::Response &res)
+// sequence: of the disk that was shown.
+void start(const std::string &name, std::uint64_t sequence, bool speed, http::Response &res)
 {
 	Disk disk;
 	for (auto &d : disks())
-		if (d.name == name) disk = std::move(d);
+		if (d.name == name && d.sequence == sequence) disk = std::move(d);
 	if (disk.name.empty()) return api::err(res, -1, "gone");
 	{
 		std::lock_guard lock(mu);
@@ -269,9 +301,14 @@ void start(const std::string &name, bool speed, http::Response &res)
 std::string status_json()
 {
 	std::string list;
+	const auto card = storage::card::slot() ? storage::card::status() : storage::card::Status{};
+	// Where open_place() finds room for the test file.
+	auto writable = [&](const Disk &d) {
+		return d.system || (card.disk && card.disk->sequence == d.sequence && !card.disk->read_only && (card.state == "mounted" || card.state == "ready"));
+	};
 	for (const auto &d : disks())
-		list += std::format(R"({}{{"name":"{}","sequence":{},"type":"{}","model":{},"date":{},"size":{},"system":{},"life":[{},{}],"spare":{}}})", list.empty() ? "" : ",", d.name, d.sequence,
-		                    d.type, gojson::quote(d.model), gojson::quote(d.date), d.bytes, d.system, d.life_a, d.life_b, d.spare);
+		list += std::format(R"({}{{"name":"{}","sequence":{},"type":"{}","model":{},"date":{},"size":{},"system":{},"speed":{},"life":[{},{}],"spare":{}}})", list.empty() ? "" : ",", d.name, d.sequence,
+		                    d.type, gojson::quote(d.model), gojson::quote(d.date), d.bytes, d.system, writable(d), d.life_a, d.life_b, d.spare);
 	std::lock_guard lock(mu);
 	auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>((job.running ? Clock::now() : job.to) - job.from).count();
 	return std::format(R"({{"disks":[{}],"job":{{"running":{},"id":{},"kind":"{}","disk":"{}","sequence":{},"phase":"{}","done":{},"total":{},"elapsed":{},"write":{},"read":{},"bad":{},"reason":"{}"}}}})",
@@ -289,7 +326,7 @@ void add_routes(http::Router &router)
 	}, admin));
 	for (bool speed : {true, false})
 		router.add("POST", speed ? "/api/system/storage/speed" : "/api/system/storage/check", auth::guarded([speed](http::Request &req, http::Response &res) {
-			http::defer(req, res, [speed, name = req.query_value("disk")](http::Response &out) { start(name, speed, out); });
+			http::defer(req, res, [speed, name = req.query_value("disk"), sequence = number(req.query_value("sequence"))](http::Response &out) { start(name, sequence, speed, out); });
 		}, admin));
 	router.add("POST", "/api/system/storage/cancel", auth::guarded([](http::Request &, http::Response &res) {
 		{

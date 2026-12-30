@@ -37,6 +37,8 @@ constexpr const char *system_disk = "mmcblk0";
 std::timed_mutex mu;
 constexpr auto long_change = std::chrono::seconds(3);
 Error busy() { return Error::of("SD card: busy", "busy"); }
+std::uint64_t reading = 0;   // the card that a Reading keeps in place, under mu
+Error checking() { return Error::of("SD card: it is being read as a whole", "checking"); }
 
 struct Close {
 	int fd;
@@ -294,6 +296,7 @@ Error replace(std::uint64_t sequence, const std::function<Error(int fd, const Di
 	disk = look();
 	if (!disk) return unavailable("none in the slot");
 	if (disk->sequence != sequence) return Error::of("SD card: another card is in the slot", "changed");
+	if (reading == sequence) return checking();
 	if (disk->read_only) return Error::of("SD card: it is write-protected", "readOnly");
 	// The table counts sectors in 32 bits.
 	if (disk->bytes < (64ull << 20) || disk->bytes / sector > 0xffffffffull)
@@ -487,6 +490,31 @@ Error same(int root, std::uint64_t sequence)
 	return now == sequence ? Error{} : Error::of("SD card: another card is in the slot", "changed");
 }
 
+Error Reading::take(std::uint64_t sequence, int &fd)
+{
+	std::unique_lock lock(mu, long_change);
+	if (!lock) return busy();
+	auto disk = look();
+	if (!disk || disk->sequence != sequence) return Error::of("SD card: another card is in the slot, or none", "changed");
+	if (reading == sequence) return checking();
+	if (drive_of(*disk) >= 0 || remembered("shared") == sequence) return Error::of("SD card: the computer has it", "shared");
+	// As status() says it: a card with nothing to mount cannot be ejected, though it is remembered after an image.
+	bool system = false;
+	if (volume(*disk, system) && remembered("ejected") == sequence) return Error::of("SD card: ejected", "ejected");
+	fd = ::open(disk->device().c_str(), O_RDONLY | O_CLOEXEC);
+	if (fd < 0) return Error{"SD card: open: " + go::errno_text(errno), errno, {}};
+	if (auto e = is(fd, *disk)) return e;
+	reading = sequence_ = sequence;
+	return {};
+}
+
+Reading::~Reading()
+{
+	if (!sequence_) return;
+	std::lock_guard lock(mu);
+	if (reading == sequence_) reading = 0;
+}
+
 Error mount()
 {
 	std::unique_lock lock(mu, long_change);
@@ -505,6 +533,7 @@ Error eject()
 	auto disk = look();
 	if (!disk) return unavailable("none in the slot");
 	if (drive_of(*disk) >= 0) return Error::of("SD card: the computer has it", "shared");
+	if (reading == disk->sequence) return checking();
 	if (point(disk) != Point::free)
 		if (auto e = unmount()) return e;
 	// Without it the next look at the files would mount the card again.
@@ -520,6 +549,7 @@ Error share(std::uint64_t sequence, const std::function<Error(const std::string 
 	auto disk = look();
 	if (!disk) return unavailable("none in the slot");
 	if (disk->sequence != sequence) return Error::of("SD card: another card is in the slot", "changed");
+	if (reading == sequence) return checking();
 	if (auto used = uses(*disk); !used.empty()) return Error::of("SD card: in use by " + used.front(), "inUse");
 	// Open until the drive has it: its number, which the path below leads to, goes to no other card.
 	Close c{::open(disk->device().c_str(), O_RDONLY | O_CLOEXEC)};

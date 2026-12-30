@@ -30,7 +30,7 @@ export const StorageHealth = () => {
   const { t } = useTranslation();
   const [state, setState] = useState<{ disks: api.StorageDisk[]; job: api.StorageJob }>();
   const [starting, setStarting] = useState('');
-  const [error, setError] = useState<{ disk: string; reason: string }>();
+  const [error, setError] = useState<{ sequence: number; reason: string }>();
   const text = (key: string, options = {}) => t('settings.system.storage.' + key, options);
   const errorText = (reason: string) =>
     text('errors.' + (reasons.includes(reason) ? reason : 'io'));
@@ -63,8 +63,8 @@ export const StorageHealth = () => {
     setStarting(kind + disk.name);
     setError(undefined);
     try {
-      const rsp = await api.testStorage(kind, disk.name);
-      if (rsp.code !== 0) setError({ disk: disk.name, reason: rsp.msg });
+      const rsp = await api.testStorage(kind, disk);
+      if (rsp.code !== 0) setError({ sequence: disk.sequence, reason: rsp.msg });
     } catch (e) {
       showRequestError(e);
     }
@@ -139,18 +139,20 @@ export const StorageHealth = () => {
             ) : (
               <>
                 <div className="flex flex-wrap gap-2">
-                  {(['speed', 'check'] as const).map((kind) => (
-                    <Button
-                      key={kind}
-                      disabled={running || !!starting}
-                      loading={starting === kind + disk.name}
-                      onClick={() => void start(kind, disk)}
-                    >
-                      {text(kind)}
-                    </Button>
-                  ))}
+                  {(disk.speed ? (['speed', 'check'] as const) : (['check'] as const)).map(
+                    (kind) => (
+                      <Button
+                        key={kind}
+                        disabled={running || !!starting}
+                        loading={starting === kind + disk.name}
+                        onClick={() => void start(kind, disk)}
+                      >
+                        {text(kind)}
+                      </Button>
+                    )
+                  )}
                 </div>
-                {error?.disk === disk.name ? (
+                {error?.sequence === disk.sequence ? (
                   <Alert type="error" showIcon title={errorText(error.reason)} />
                 ) : (
                   mine && (

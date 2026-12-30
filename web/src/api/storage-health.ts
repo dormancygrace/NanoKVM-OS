@@ -11,6 +11,8 @@ export type StorageDisk = {
   date: string;
   size: number;
   system: boolean;
+  // Whether there is a file system on it now that the speed test can write to.
+  speed: boolean;
   // Of an eMMC: the used part of its life in steps of 10 %, 11 past it, of its
   // two kinds of memory; 0 when it does not say.
   life: [number, number];
@@ -37,8 +39,9 @@ export type StorageJob = {
 export function getStorageHealth() {
   return http.get<{ disks: StorageDisk[]; job: StorageJob }>('/api/system/storage');
 }
-export function testStorage(kind: 'speed' | 'check', disk: string) {
-  return http.post('/api/system/storage/' + kind, null, { params: { disk } });
+// The disk that was shown, so that another card is never tested instead.
+export function testStorage(kind: 'speed' | 'check', { name, sequence }: StorageDisk) {
+  return http.post('/api/system/storage/' + kind, null, { params: { disk: name, sequence } });
 }
 export function cancelStorageTest() {
   return http.post('/api/system/storage/cancel');

@@ -56,7 +56,13 @@ with an SG2002, the eMMC and a memory card on a NanoKVM Pro.
   taken until the volume is checked. It needs 128 MiB of free space. Each half
   ends after 15 seconds on a slow card. The result is in Mbit/s.
 - The check for errors reads every sector and writes nothing. It counts the areas of
-  1 MiB that cannot be read, and stops at 100 of them.
+  1 MiB that the disk reports as unreadable, and stops at 100 of them. Any other
+  trouble ends the check with an error. While a memory card is checked it cannot
+  be ejected, given to the computer, formatted or rewritten, and one that is
+  ejected or that the computer has is not checked.
+- Both tests run only on the disk that the page showed, never on a card that took
+  its place. The speed test is offered where NanoKVM OS has a file system to write
+  to, so not for the eMMC of a Pro that runs from its card.
 - One test runs at a time. A shutdown or a restart does not wait for it to finish:
   it is stopped.
 

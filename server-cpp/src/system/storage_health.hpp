@@ -4,8 +4,8 @@
 // Pro. What they are, how worn the eMMC says it is, a speed test and a check that reads every sector.
 //
 //   GET  /api/system/storage         the disks, and the test that runs or ran last
-//   POST /api/system/storage/speed   disk=mmcblk0: writes and reads a file of 64 MiB there
-//   POST /api/system/storage/check   disk=mmcblk0: reads the whole disk; changes nothing on it
+//   POST /api/system/storage/speed   disk=mmcblk0, sequence=N of the disk that was shown: writes and reads a file of 64 MiB there
+//   POST /api/system/storage/check   the same: reads the whole disk; changes nothing on it
 //   POST /api/system/storage/cancel
 
 #include "http/router.hpp"
@@ -41,7 +41,8 @@ struct Check {
 	std::uint64_t bad = 0;    // areas of 1 MiB that cannot be read
 	std::string reason;
 };
-// there: whether the disk is still the same one.
+// there: whether the disk is still the same one. A trouble that says nothing about the disk's sectors is a reason, and
+// counts no area.
 Check read_all(int disk, std::uint64_t bytes, const Progress &progress, const std::function<bool()> &there);
 
 void add_routes(http::Router &router);

@@ -37,6 +37,7 @@ const reasons = [
   'noRelease',
   'offline',
   'canceled',
+  'checking',
   'password',
   'logFolder',
   'clock',

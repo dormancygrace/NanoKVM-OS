@@ -33,12 +33,16 @@ static std::uint64_t device_sequence = 0;
 static bool reread = true;
 extern "C" int ioctl(int fd, unsigned long request, ...) noexcept
 {
+	if (request == BLKRRPART) return reread ? 0 : (errno = EBUSY, -1);
 	va_list list;
 	va_start(list, request);
+	if (request == BLKGETDISKSEQ) {
+		*va_arg(list, __u64 *) = device_sequence;
+		va_end(list);
+		return 0;
+	}
 	void *argument = va_arg(list, void *);
 	va_end(list);
-	if (request == BLKGETDISKSEQ) return *static_cast<std::uint64_t *>(argument) = device_sequence, 0;
-	if (request == BLKRRPART) return reread ? 0 : (errno = EBUSY, -1);
 	return static_cast<int>(::syscall(SYS_ioctl, fd, request, argument));
 }
 

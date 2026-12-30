@@ -1042,7 +1042,7 @@
   },
   "image": {
     "remote": {
-      "device": "From SD",
+      "device": "From NanoKVM",
       "browser": "From this computer",
       "hint": "Mount an ISO from this computer as a read-only CD/DVD. Only requested blocks are transferred. Keep this tab open while using the image.",
       "select": "Select ISO file",
@@ -1057,7 +1057,7 @@
       "source": "Image source",
       "rebootRequired": "Restart NanoKVM to enable browser, HTTP(S) and SMB images in this drive.",
       "url": "From URL",
-      "urlHint": "Mount an HTTP(S) or SMB ISO as a read-only CD/DVD without saving it to the SD card. HTTP servers must support byte ranges. For SMB, use smb://server/share/image.iso. You can close this page; disconnect the image when finished. Restarting NanoKVM disconnects it.",
+      "urlHint": "Mount an HTTP(S) or SMB ISO as a read-only CD/DVD without saving it on the NanoKVM. HTTP servers must support byte ranges. For SMB, use smb://server/share/image.iso. You can close this page; disconnect the image when finished. Restarting NanoKVM disconnects it.",
       "urlAddress": "Image URL",
       "username": "Username",
       "password": "Password",
@@ -2185,7 +2185,7 @@
       },
       "userDisk": {
         "title": "User disk",
-        "description": "A writable FAT32 drive the computer sees next to the virtual CD/disk: BIOS update files, profiles, logs. Stored on the SD card.",
+        "description": "A writable FAT32 drive the computer sees next to the virtual CD/disk: BIOS update files, profiles, logs. Stored on the NanoKVM.",
         "needsDisk": "Enable the virtual disk to get the user disk; it is a third drive of the same USB device.",
         "states": {
           "none": "No image yet",
@@ -2199,7 +2199,7 @@
         "recreateConfirm": "Everything on it is erased.",
         "delete": "Delete",
         "deleteTitle": "Delete the user disk?",
-        "deleteConfirm": "The image and everything on it are removed from the SD card.",
+        "deleteConfirm": "The image and everything on it are removed from the NanoKVM.",
         "enableTitle": "Turn the user disk on?",
         "reconnect": "The USB devices reconnect, so the computer loses and regains the NanoKVM drives for a moment.",
         "disableTitle": "Turn the user disk off?",
@@ -2209,7 +2209,7 @@
         "busy": "The disk is busy. Wait for the current operation and try again.",
         "missing": "The user disk image is gone. Create it again.",
         "failed": "The user disk request failed.",
-        "notice": "Changing the virtual drive between disk and CD reconnects the USB devices too; the computer sees the user disk again afterwards with what it wrote. The whole image is allocated on the SD card at creation, so the large sizes take a while.",
+        "notice": "Changing the virtual drive between disk and CD reconnects the USB devices too; the computer sees the user disk again afterwards with what it wrote. The whole image is allocated on the NanoKVM at creation, so the large sizes take a while.",
         "files": {
           "title": "Files on the user disk",
           "host": "Eject this drive on the computer, then turn the user disk off above to manage its files.",

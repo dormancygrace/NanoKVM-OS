@@ -17,18 +17,33 @@ Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
 diff --git a/mm/char-mem.c b/mm/char-mem.c
 --- a/mm/char-mem.c
 +++ b/mm/char-mem.c
-@@ -274,8 +274,13 @@
- #ifdef pgprot_noncached
+@@ -268,6 +268,20 @@
+ }
+ #endif
+ 
++#ifdef pgprot_noncached
++/*
++ * RAM does not need the strict order of device registers. Not inlined: the
++ * build's profile (soc/sg2002/llvm) matches mmap_mem_prepare() by its shape.
++ */
++static noinline pgprot_t uncached_prot(unsigned long pfn, unsigned long size,
++				       pgprot_t vma_prot)
++{
++	if (page_is_ram(pfn) && page_is_ram(pfn + ((size - 1) >> PAGE_SHIFT)))
++		return pgprot_writecombine(vma_prot);
++	return pgprot_noncached(vma_prot);
++}
++#endif
++
+ static pgprot_t phys_mem_access_prot(struct file *file, unsigned long pfn,
+ 				     unsigned long size, pgprot_t vma_prot)
+ {
+@@ -275,7 +289,7 @@
  	phys_addr_t offset = PFN_PHYS(pfn);
  
--	if (uncached_access(file, offset))
-+	if (uncached_access(file, offset)) {
-+		/* RAM does not need the strict order of device registers. */
-+		if (page_is_ram(pfn) &&
-+		    page_is_ram(pfn + ((size - 1) >> PAGE_SHIFT)))
-+			return pgprot_writecombine(vma_prot);
- 		return pgprot_noncached(vma_prot);
-+	}
+ 	if (uncached_access(file, offset))
+-		return pgprot_noncached(vma_prot);
++		return uncached_prot(pfn, size, vma_prot);
  #endif
  	return vma_prot;
  }

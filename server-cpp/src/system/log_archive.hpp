@@ -51,6 +51,8 @@ public:
 private:
 	std::optional<std::string> boot_of(const std::string &slot, std::int64_t &started_at) const;
 
+	// The names in a slot, none when it is not there. On a card false too when anything in it is not from here.
+	bool contents(const std::string &slot, std::vector<std::string> &names);
 	bool remove_slot(const std::string &slot);
 	bool room(std::uint64_t bytes);
 

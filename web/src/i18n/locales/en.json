@@ -3701,7 +3701,8 @@
         "takeBack": "The card is not ready: not everything the computer wrote is on it, or it could not be read again. Try once more, then check the files.",
         "imageChanged": "The image changed while it was being written, so the card holds no usable system. Try again when nothing changes the file.",
         "logFolder": "The folder NanoKVM/logs on the card has files that are not from the NanoKVM, or logs it cannot read. Nothing there was changed. Move or rename the folder, and the logs are copied again.",
-        "checking": "The card is being checked for errors. Wait, or stop the check in Settings > System."
+        "checking": "The card is being checked for errors. Wait, or stop the check in Settings > System.",
+        "crashFolder": "The folder NanoKVM/kernel-crashes on the card has an unfinished copy (.part) with files that are not from the NanoKVM. Nothing there was changed. Move or rename that copy, and the crash is copied again."
       },
       "manage": {
         "selectAll": "Select all",

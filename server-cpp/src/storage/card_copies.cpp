@@ -118,10 +118,11 @@ std::string crash_key(std::string_view name)
 // What is in such a folder: the records of the kernel's pstore, and why the chip came on.
 bool crash_file(std::string_view name)
 {
-	if (name.ends_with(unfinished)) name.remove_suffix(unfinished.size());
 	if (name == "reason") return true;
+	// A record that the kernel could not unpack.
+	if (constexpr std::string_view packed = ".enc.z"; name.starts_with("dmesg-") && name.ends_with(packed)) name.remove_suffix(packed.size());
 	for (std::string_view kind : {"dmesg-ramoops-", "console-ramoops-", "ftrace-ramoops-", "pmsg-ramoops-"})
-		if (name.starts_with(kind) && name.size() > kind.size() && digits.contains(name[kind.size()])) return true;
+		if (name.starts_with(kind) && name.size() > kind.size() && name.find_first_not_of(digits, kind.size()) == name.npos) return true;
 	return false;
 }
 
@@ -139,16 +140,23 @@ mode_t type_of(const std::string &path)
 	return ::lstat(path.c_str(), &st) == 0 ? st.st_mode & S_IFMT : 0;
 }
 
+// Whether this is the folder of a kernel crash with these names in it, all from here.
+bool crash_folder(const std::string &path, const std::vector<std::string> &all)
+{
+	return type_of(path) == S_IFDIR && std::all_of(all.begin(), all.end(), [&](std::string_view name) {
+		const mode_t type = type_of(path + "/" + std::string(name));
+		if (path.ends_with(unfinished) && name.ends_with(unfinished)) name.remove_suffix(unfinished.size());
+		return crash_file(name) && type == S_IFREG;
+	});
+}
+
 // Removes a copy with a name of ours: a file, or the folder of a kernel crash. Something else of that name, or a
 // folder with anything in it that is not from here, stays as it is.
 void remove_copy(const std::string &path, bool folder)
 {
-	if (type_of(path) != (folder ? S_IFDIR : S_IFREG)) return;
-	if (!folder) return (void)::unlink(path.c_str());
+	if (!folder) return (void)(type_of(path) == S_IFREG && ::unlink(path.c_str()));
 	std::vector<std::string> all;
-	if (list(path, all)) return;
-	for (const auto &name : all)
-		if (!crash_file(name) || type_of(path + "/" + name) != S_IFREG) return;
+	if (list(path, all) || !crash_folder(path, all)) return;
 	for (const auto &name : all) (void)::unlink((path + "/" + name).c_str());
 	(void)::rmdir(path.c_str());
 }
@@ -463,7 +471,12 @@ std::string copy_crashes(const std::string &recordings, const std::string &crash
 			(void)over(trouble);
 			continue;
 		}
-		if (over({make_folder(part)})) return reason;
+		if (::mkdir(part.c_str(), 0700) != 0) {
+			// Still there: something in it is not from here, or the card does not let go of it.
+			const int e = errno;
+			if (over({e != EEXIST ? reason_of(e) : list(part, all) == 0 && !crash_folder(part, all) ? "crashFolder" : "io", e == EEXIST})) return reason;
+			continue;
+		}
 		// All of it or, for now, nothing: the next pass begins again.
 		bool whole = true;
 		for (const auto &file : all) {

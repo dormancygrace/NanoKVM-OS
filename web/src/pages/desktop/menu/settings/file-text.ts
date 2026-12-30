@@ -40,6 +40,7 @@ const reasons = [
   'checking',
   'password',
   'logFolder',
+  'crashFolder',
   'clock',
   'takeBack'
 ];

@@ -1637,7 +1637,7 @@
         "read": "Reading…",
         "result": "Writes {{write}} Mbit/s, reads {{read}} Mbit/s",
         "clean": "Every sector can be read.",
-        "bad": "{{count}} areas of 1 MiB cannot be read. Copy what you need from it and replace it.",
+        "bad": "Areas of 1 MiB that cannot be read: {{count}}. Copy what you need from it and replace it.",
         "errors": {
           "busy": "Another test is running.",
           "gone": "The disk was taken out.",
@@ -1646,8 +1646,11 @@
           "unavailable": "The disk has no file system that can be used here.",
           "shared": "The computer has the card.",
           "canceled": "Stopped.",
-          "io": "The disk reported an error."
-        }
+          "io": "The disk reported an error.",
+          "cardBusy": "The card is being changed.",
+          "ejected": "The card is ejected. Connect it on the page Files first."
+        },
+        "rest": "The rest was not checked."
       }
     },
     "title": "Settings",

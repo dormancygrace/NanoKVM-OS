@@ -3,6 +3,8 @@ import { http } from '@/lib/http.ts';
 // The device's own disks (server-cpp/src/system/storage_health.cpp).
 export type StorageDisk = {
   name: string;
+  // Another card gets the same name, but not the same number.
+  sequence: number;
   type: 'SD' | 'eMMC';
   model: string;
   // MM/YYYY
@@ -20,6 +22,7 @@ export type StorageJob = {
   id: number;
   kind: 'speed' | 'check' | '';
   disk: string;
+  sequence: number;
   phase: 'write' | 'read' | '';
   done: number;
   total: number;

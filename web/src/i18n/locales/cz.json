@@ -1993,8 +1993,11 @@
           "unavailable": "Na úložišti není souborový systém, který zde lze použít.",
           "shared": "Kartu má počítač.",
           "canceled": "Zastaveno.",
-          "io": "Úložiště ohlásilo chybu."
-        }
+          "io": "Úložiště ohlásilo chybu.",
+          "cardBusy": "S kartou právě probíhá jiná operace.",
+          "ejected": "Karta je odpojena. Nejprve ji připojte na stránce Soubory."
+        },
+        "rest": "Zbytek nebyl zkontrolován."
       }
     },
     "software": {

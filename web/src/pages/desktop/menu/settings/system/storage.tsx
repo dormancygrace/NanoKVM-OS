@@ -10,7 +10,18 @@ import { SettingsSection } from '@/components/ui/settings.tsx';
 
 import { formatBytes } from '../file-text.ts';
 
-const reasons = ['busy', 'gone', 'space', 'readOnly', 'unavailable', 'shared', 'canceled', 'io'];
+const reasons = [
+  'busy',
+  'cardBusy',
+  'ejected',
+  'gone',
+  'space',
+  'readOnly',
+  'unavailable',
+  'shared',
+  'canceled',
+  'io'
+];
 const megabits = (value: number) => (value / 1e6).toFixed(value < 1e7 ? 1 : 0);
 
 // The device's disks: what they are, how worn an eMMC is, their speed and
@@ -36,7 +47,8 @@ export const StorageHealth = () => {
   useEffect(() => {
     void read();
   }, [read]);
-  useEffect(() => (running ? readWhileVisible(read, 1000) : undefined), [running, read]);
+  // Slowly while no test runs: a card may come or go.
+  useEffect(() => readWhileVisible(read, running ? 1000 : 5000), [running, read]);
 
   async function start(kind: 'speed' | 'check', disk: api.StorageDisk) {
     if (
@@ -63,7 +75,8 @@ export const StorageHealth = () => {
   function result(job: api.StorageJob) {
     if (job.kind === 'speed' && !job.reason)
       return text('result', { write: megabits(job.write), read: megabits(job.read) });
-    if (job.bad) return text('bad', { count: job.bad });
+    if (job.bad)
+      return text('bad', { count: job.bad }) + (job.done < job.total ? ' ' + text('rest') : '');
     return job.reason ? errorText(job.reason) : text('clean');
   }
 
@@ -73,7 +86,7 @@ export const StorageHealth = () => {
     <SettingsSection title={text('title')}>
       {disks.map((disk) => {
         const life = Math.max(...disk.life);
-        const mine = job.id > 0 && job.disk === disk.name;
+        const mine = job.id > 0 && job.sequence === disk.sequence;
         const failed = !!job.bad || (!!job.reason && job.reason !== 'canceled');
         // Bits in a millisecond are kilobits in a second.
         const rate = job.elapsed > 1000 ? ((job.done * 8) / job.elapsed) * 1000 : 0;

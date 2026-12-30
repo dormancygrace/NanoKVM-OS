@@ -75,6 +75,8 @@ std::vector<Disk> disks(const std::string &sys_block)
 		Disk d{.name = it->path().filename().string()};
 		const std::string base = sys_block + "/" + d.name, type = text(base + "/device/type");
 		if (!storage::card::disk_name(d.name) || (type != "SD" && type != "MMC")) continue;
+		// Old MultiMediaCards say MMC too, but only an eMMC has boot partitions.
+		if (type == "MMC" && !std::filesystem::exists(sys_block + "/" + d.name + "boot0", e)) continue;
 		d.type = type == "SD" ? "SD" : "eMMC";
 		d.model = text(base + "/device/name");
 		d.date = text(base + "/device/date");
@@ -106,7 +108,7 @@ Speed measure(int directory, const Progress &reading, const Progress &writing)
 	const std::string name = ".nanokvm-speed-" + storage::files::random_text();
 	Fd fd(::openat(directory, name.c_str(), O_RDWR | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600));
 	if (fd.fd < 0) return {0, 0, reason_of(errno)};
-	(void)::unlinkat(directory, name.c_str(), 0);
+	if (::unlinkat(directory, name.c_str(), 0) != 0) return {0, 0, reason_of(errno)};
 	auto data = buffer();
 	if (!data) return {0, 0, "io"};
 	// Noise: a file system or a card that compresses must not look faster.
@@ -151,6 +153,7 @@ Check read_all(int disk, std::uint64_t bytes, const Progress &progress, const st
 	auto data = buffer();
 	if (!data) return {0, "io"};
 	(void)direct(disk, true);
+	bool before = false;   // whether the area before this one was bad
 	for (std::uint64_t at = 0; at < bytes;) {
 		const auto size = std::min<std::uint64_t>(block, bytes - at);
 		std::uint64_t have = 0;
@@ -162,9 +165,12 @@ Check read_all(int disk, std::uint64_t bytes, const Progress &progress, const st
 			if (n > 0) have += static_cast<std::uint64_t>(n);
 		}
 		if (bad) {
+			// The kernel notices that a card is gone a moment after its reads begin to fail.
+			if (before) std::this_thread::sleep_for(std::chrono::milliseconds(500));
 			if (!there()) return {c.bad, "gone"};
 			if (++c.bad >= most_bad) return c;
 		}
+		before = bad;
 		at += size;
 		if (!progress(at)) return {c.bad, "canceled"};
 	}
@@ -177,6 +183,7 @@ struct Job {
 	bool running = false, canceled = false;
 	std::uint64_t id = 0;
 	std::string kind, disk, phase, reason;   // kind: speed or check; phase of a speed test: write, read
+	std::uint64_t sequence = 0;              // of the disk: another card gets the same name
 	std::uint64_t done = 0, total = 0, write = 0, read = 0, bad = 0;
 	Clock::time_point from, to;
 };
@@ -198,23 +205,32 @@ std::string open_place(const Disk &disk, Fd &root)
 {
 	if (disk.system) return storage::files::open_checked(root, {}) ? "unavailable" : "";
 	auto card = storage::card::find();
-	if (!card || card->name != disk.name) return "unavailable";
+	if (!card) return "unavailable";   // the eMMC of a Pro that runs from its card
+	if (card->sequence != disk.sequence) return "gone";
 	auto e = storage::card::open(root.fd);
-	return !e ? "" : e.tag.empty() ? "io" : e.tag;
+	if (!e) return "";
+	if (e.tag == "busy") return "cardBusy";
+	auto state = storage::card::status().state;
+	return state == "shared" || state == "ejected" ? state : "unavailable";
 }
 
 void run(const Disk &disk, bool speed)
 {
 	Speed s;
 	Check c;
+	auto there = [&] { return number(text("/sys/block/" + disk.name + "/diskseq")) == disk.sequence; };
 	if (speed) {
 		Fd root;
 		s.reason = open_place(disk, root);
 		if (s.reason.empty()) s = measure(root.fd, progress("read"), progress("write"));
+		if (s.reason == "io") {
+			std::this_thread::sleep_for(std::chrono::milliseconds(500));
+			if (!there()) s.reason = "gone";
+		}
 	} else {
 		Fd fd(::open(("/dev/" + disk.name).c_str(), O_RDONLY | O_CLOEXEC));
-		auto there = [&] { return number(text("/sys/block/" + disk.name + "/diskseq")) == disk.sequence; };
-		if (fd.fd < 0 || !there()) c.reason = "gone";
+		if (!there()) c.reason = "gone";
+		else if (fd.fd < 0) c.reason = "io";
 		else c = read_all(fd.fd, disk.bytes, [step = progress("read")](std::uint64_t bytes) {
 			// Room for the system, which may run from this disk.
 			std::this_thread::sleep_for(std::chrono::milliseconds(5));
@@ -243,7 +259,7 @@ void start(const std::string &name, bool speed, http::Response &res)
 	{
 		std::lock_guard lock(mu);
 		if (job.running) return api::err(res, -2, "busy");
-		job = Job{.running = true, .id = job.id + 1, .kind = speed ? "speed" : "check", .disk = disk.name, .phase = speed ? "write" : "read",
+		job = Job{.running = true, .id = job.id + 1, .kind = speed ? "speed" : "check", .disk = disk.name, .phase = speed ? "write" : "read", .sequence = disk.sequence,
 		          .total = speed ? test_bytes : disk.bytes, .from = Clock::now()};
 	}
 	loop::blocking([disk, speed] { run(disk, speed); });
@@ -254,12 +270,12 @@ std::string status_json()
 {
 	std::string list;
 	for (const auto &d : disks())
-		list += std::format(R"({}{{"name":"{}","type":"{}","model":{},"date":{},"size":{},"system":{},"life":[{},{}],"spare":{}}})", list.empty() ? "" : ",", d.name,
+		list += std::format(R"({}{{"name":"{}","sequence":{},"type":"{}","model":{},"date":{},"size":{},"system":{},"life":[{},{}],"spare":{}}})", list.empty() ? "" : ",", d.name, d.sequence,
 		                    d.type, gojson::quote(d.model), gojson::quote(d.date), d.bytes, d.system, d.life_a, d.life_b, d.spare);
 	std::lock_guard lock(mu);
 	auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>((job.running ? Clock::now() : job.to) - job.from).count();
-	return std::format(R"({{"disks":[{}],"job":{{"running":{},"id":{},"kind":"{}","disk":"{}","phase":"{}","done":{},"total":{},"elapsed":{},"write":{},"read":{},"bad":{},"reason":"{}"}}}})",
-	                   list, job.running, job.id, job.kind, job.disk, job.phase, job.done, job.total, elapsed, job.write, job.read, job.bad, job.reason);
+	return std::format(R"({{"disks":[{}],"job":{{"running":{},"id":{},"kind":"{}","disk":"{}","sequence":{},"phase":"{}","done":{},"total":{},"elapsed":{},"write":{},"read":{},"bad":{},"reason":"{}"}}}})",
+	                   list, job.running, job.id, job.kind, job.disk, job.sequence, job.phase, job.done, job.total, elapsed, job.write, job.read, job.bad, job.reason);
 }
 
 } // namespace

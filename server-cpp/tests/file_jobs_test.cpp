@@ -152,7 +152,8 @@ int main(int, char **argv)
 	namespace health = nkos::system::storage_health;
 	const std::string sys = (root / "disks").string();
 	for (const auto &[name, text] : {std::pair{"mmcblk0/device/type", "MMC"}, {"mmcblk0/size", "61071360"}, {"mmcblk0/device/life_time", "0x02 0x0b"},
-	                                 {"mmcblk0/device/pre_eol_info", "0x01"}, {"mmcblk0boot0/device/type", "MMC"}, {"loop0/size", "8"}})
+	                                 {"mmcblk0/device/pre_eol_info", "0x01"}, {"mmcblk0boot0/device/type", "MMC"}, {"mmcblk0boot0/size", "8192"},
+	                                 {"mmcblk1/device/type", "MMC"}, {"mmcblk1/size", "8192"}})
 		put(root / "disks" / name, text);
 	auto found = health::disks(sys);
 	CHECK(found.size() == 1 && found[0].type == "eMMC" && found[0].system && found[0].life_a == 2 && found[0].life_b == 11 && found[0].spare == 1);

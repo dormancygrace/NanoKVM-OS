@@ -9,13 +9,14 @@ import { confirmAction } from '@/components/ui/confirm.ts';
 import { formatBytes, useFileError } from './file-text.ts';
 
 // The memory card of a NanoKVM Pro: what is in the slot, taking it out and
-// formatting it. onChange: whether its files can be read, after each change.
+// formatting it. onChange: whether its files can be read, and which card it is,
+// after each change.
 export const MemoryCardPanel = ({
   disabled,
   onChange
 }: {
   disabled: boolean;
-  onChange: (readable: boolean) => void;
+  onChange: (readable: boolean, sequence?: string) => void;
 }) => {
   const { t } = useTranslation();
   const errorText = useFileError('settings.files.');
@@ -34,7 +35,7 @@ export const MemoryCardPanel = ({
       const now = `${rsp.data.sequence} ${readable}`;
       if (shown.current === now) return;
       shown.current = now;
-      onChange(readable);
+      onChange(readable, rsp.data.sequence);
     } catch {
       // The next read tells.
     }

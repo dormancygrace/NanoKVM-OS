@@ -28,16 +28,23 @@ export const CardImage = ({ card, disabled }: { card: files.MemoryCard; disabled
   const read = useCallback(async () => {
     try {
       const rsp = await files.getCardImageJob();
-      if (rsp.code !== 0) return;
+      if (rsp.code !== 0) return undefined;
       setJob(rsp.data);
       if (rsp.data.running) setSeen(rsp.data.id);
+      return rsp.data.id;
     } catch {
       // The next read tells.
+      return undefined;
     }
   }, []);
   const running = !!job?.running;
-  useEffect(() => void read(), [read]);
-  useEffect(() => (running ? readWhileVisible(read, 1000) : undefined), [running, read]);
+  useEffect(() => {
+    void read();
+  }, [read]);
+  useEffect(
+    () => (running ? readWhileVisible(async () => void (await read()), 1000) : undefined),
+    [running, read]
+  );
 
   function open() {
     setTarget(card);
@@ -58,11 +65,11 @@ export const CardImage = ({ card, disabled }: { card: files.MemoryCard; disabled
         choice === release ? undefined : choice
       );
       if (rsp.code !== 0) setError(rsp.msg);
-      else setSeen((job?.id ?? 0) + 1);
+      // One that has failed by now is this one too.
+      else setSeen((await read()) ?? 0);
     } catch {
       setError('io');
     }
-    await read();
     setStarting(false);
     setTarget(undefined);
   }

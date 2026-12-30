@@ -32,6 +32,7 @@ public:
 private:
 	struct Hash;
 	go::Error flush();
+	go::Error finish_head();
 	int fd_;
 	std::uint64_t capacity_, at_ = 0, flushed_ = 0;
 	std::function<bool(std::uint64_t)> moved_;

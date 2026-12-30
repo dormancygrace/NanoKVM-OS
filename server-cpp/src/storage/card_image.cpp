@@ -23,10 +23,12 @@
 #include <cerrno>
 #include <charconv>
 #include <fcntl.h>
+#include <limits>
 #include <linux/fs.h>
 #include <mutex>
 #include <sys/ioctl.h>
 #include <sys/stat.h>
+#include <system_error>
 #include <thread>
 #include <unistd.h>
 
@@ -72,10 +74,12 @@ Error read_some(int fd, std::uint64_t offset, std::string &data, std::size_t siz
 }
 
 // What is read next comes from the disk, not from memory.
-void forget_cache(int fd)
+Error forget_cache(int fd)
 {
-	(void)::ioctl(fd, BLKFLSBUF);
+	struct stat st{};
+	if (::fstat(fd, &st) != 0 || (S_ISBLK(st.st_mode) && ::ioctl(fd, BLKFLSBUF) != 0)) return failed("flush");
 	(void)::posix_fadvise(fd, 0, 0, POSIX_FADV_DONTNEED);
+	return {};
 }
 
 } // namespace
@@ -139,7 +143,7 @@ Error ImageWriter::finish(const std::function<void(std::uint64_t bytes)> &verify
 	if (head_.size() < 512) return Error::of("SD card image: no disk image", "damaged");
 	if (auto e = flush()) return e;
 	if (::fsync(fd_) != 0) return failed("sync");
-	forget_cache(fd_);
+	if (auto e = forget_cache(fd_)) return e;
 	const std::uint64_t end = std::max<std::uint64_t>(at_, mib);
 	verify(end - mib);
 	Sha256 back;
@@ -151,13 +155,23 @@ Error ImageWriter::finish(const std::function<void(std::uint64_t bytes)> &verify
 		if (!moved_(data.size())) return canceled_error();
 	}
 	if (back.digest() != hash_->digest()) return Error::of("SD card image: the card does not hold what was written", "verify");
-	if (auto e = write_all(fd_, 0, head_)) return e;
+	auto e = finish_head();
+	if (e) (void)start();
+	return e;
+}
+
+// The first sector, with the partition table, goes last.
+Error ImageWriter::finish_head()
+{
+	const std::string_view head = head_;
+	if (auto e = write_all(fd_, 512, head.substr(512))) return e;
 	if (::fsync(fd_) != 0) return failed("sync");
-	forget_cache(fd_);
+	if (auto e = write_all(fd_, 0, head.substr(0, 512))) return e;
+	if (::fsync(fd_) != 0) return failed("sync");
+	if (auto e = forget_cache(fd_)) return e;
+	std::string data;
 	if (auto e = read_some(fd_, 0, data, head_.size())) return e;
-	if (data == head_) return {};
-	(void)start();
-	return Error::of("SD card image: the card does not hold what was written", "verify");
+	return data == head_ ? Error{} : Error::of("SD card image: the card does not hold what was written", "verify");
 }
 
 namespace {
@@ -256,10 +270,12 @@ Error write(int file, bool packed, std::uint64_t sequence)
 	return rewrite(sequence, [&](int fd, const Disk &disk) -> Error {
 		// Nothing on the card has changed yet.
 		if (!packed && size > disk.bytes) return Error::of("SD card image: larger than the card", "imageTooLarge");
+		if (!packed && size < 512) return Error::of("SD card image: no disk image", "damaged");
+		if (canceled()) return canceled_error();
 		begin_phase("write", size);
 		bool verifying = false;
 		ImageWriter writer(fd, disk.bytes, [&](std::uint64_t bytes) { return progress(verifying ? bytes : 0); });
-		Unpacker unpacker(static_cast<std::int64_t>(disk.bytes) + 1);
+		Unpacker unpacker(std::numeric_limits<std::int64_t>::max()); // the writer has the limit
 		auto put = [&](std::string_view data) { return writer.put(data); };
 		// What the writer or the card says is told; anything else is the packed file's own fault.
 		auto told = [](Error e) { return e && e.tag.empty() && !e.sys ? Error::of(e.text, "damaged") : e; };
@@ -327,7 +343,11 @@ void start(http::Request &req, http::Response &res)
 	loop::blocking([where, sequence] {
 		Error e;
 		// The unpacker lowers its thread's priority for good.
-		std::thread([&] { e = run(where, sequence); }).join();
+		try {
+			std::thread([&] { e = run(where, sequence); }).join();
+		} catch (const std::system_error &no_thread) {
+			e = Error::of(std::string("SD card image: ") + no_thread.what(), "io");
+		}
 		if (e) log::warn("{}", e.text);
 		else log::info("SD card: the image is written and verified");
 		{

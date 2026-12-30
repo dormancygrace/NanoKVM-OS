@@ -61,6 +61,8 @@ using Clock = std::chrono::steady_clock;
 
 constexpr std::size_t page_size = 200;                 // the user disk's page
 constexpr std::size_t max_entries = 100000;            // a directory is read whole, to be sorted
+constexpr std::size_t names_at_once = 256;             // of a folder that is removed
+constexpr int max_depth = 256;                         // each level keeps a descriptor
 constexpr std::uint64_t space_check = 4ull << 20;      // free space read again after this much of an upload
 constexpr auto upload_stall = std::chrono::seconds(60);
 // Read by the capture library through /mnt/data (firmware/alpine/openrc/nanokvm-storage).
@@ -79,38 +81,6 @@ bool own_entry(std::string_view name, Place place, bool top)
 	       (top && place == Place::data && go::equal_fold(std::string(name), std::string(capture_settings)));
 }
 
-// The card's data partition for one operation: not the root file system's /data directory or the tmpfs put there
-// without the card.
-Failure open_root(Fd &root, Place place)
-{
-	if (root_for_check) return root_for_check(root, place);
-	if (place == Place::card) {
-		if (auto e = card::open(root.fd)) return {"unavailable", e.text};
-		return {};
-	}
-	root.fd = ::open(image_directory.c_str(), O_PATH | O_DIRECTORY | O_CLOEXEC);
-	if (root.fd < 0) return {"unavailable", "open " + image_directory + ": " + go::errno_text(errno)};
-	struct stat data{}, top{};
-	struct statfs fs{};
-	if (::fstat(root.fd, &data) != 0 || ::stat("/", &top) != 0 || ::fstatfs(root.fd, &fs) != 0)
-		return {"unavailable", "stat " + image_directory + ": " + go::errno_text(errno)};
-	if (data.st_dev == top.st_dev || fs.f_type == TMPFS_MAGIC)
-		return {"unavailable", image_directory + " is not the card's data partition"};
-	return {};
-}
-
-// name's first element is not the capture settings under another spelling exFAT takes for the same file.
-Failure guard_top(int root, const Where &where)
-{
-	if (where.name == "." || where.place != Place::data) return {};
-	std::string first = where.name.substr(0, where.name.find('/'));
-	struct stat entry{}, settings{};
-	if (::fstatat(root, first.c_str(), &entry, AT_SYMLINK_NOFOLLOW) != 0) return {};
-	if (::fstatat(root, std::string(capture_settings).c_str(), &settings, AT_SYMLINK_NOFOLLOW) != 0) return {};
-	if (entry.st_dev == settings.st_dev && entry.st_ino == settings.st_ino) return path_failure();
-	return {};
-}
-
 } // namespace
 
 namespace files {
@@ -124,6 +94,12 @@ bool parse_place(const std::string &value, Place &place)
 {
 	place = value == "card" ? Place::card : Place::data;
 	return value.empty() || value == "data" || value == "card";
+}
+
+bool parse_sequence(const std::string &value, std::uint64_t &sequence)
+{
+	auto [end, ec] = std::from_chars(value.data(), value.data() + value.size(), sequence);
+	return ec == std::errc{} && end == value.data() + value.size() && sequence;
 }
 
 std::string Where::absolute() const
@@ -201,10 +177,49 @@ std::string folder_of(const std::string &name)
 	return slash == std::string::npos ? "." : name.substr(0, slash);
 }
 
+// The card's data partition for one operation: not the root file system's /data directory or the tmpfs put there
+// without the card.
+Failure open_root(Fd &root, const Where &where)
+{
+	if (root_for_check) return root_for_check(root, where.place);
+	if (where.place == Place::card) {
+		if (auto e = card::open(root.fd)) return {"unavailable", e.text};
+		return same_card(root.fd, where);
+	}
+	root.fd = ::open(image_directory.c_str(), O_PATH | O_DIRECTORY | O_CLOEXEC);
+	if (root.fd < 0) return {"unavailable", "open " + image_directory + ": " + go::errno_text(errno)};
+	struct stat data{}, top{};
+	struct statfs fs{};
+	if (::fstat(root.fd, &data) != 0 || ::stat("/", &top) != 0 || ::fstatfs(root.fd, &fs) != 0)
+		return {"unavailable", "stat " + image_directory + ": " + go::errno_text(errno)};
+	if (data.st_dev == top.st_dev || fs.f_type == TMPFS_MAGIC)
+		return {"unavailable", image_directory + " is not the card's data partition"};
+	return {};
+}
+
+Failure same_card(int root, const Where &where)
+{
+	if (where.place != Place::card || !where.card || root_for_check) return {};
+	if (auto e = card::same(root, where.card)) return {e.tag == "changed" ? "changed" : "unavailable", e.text};
+	return {};
+}
+
+// name's first element is not the capture settings under another spelling exFAT takes for the same file.
+Failure guard_top(int root, const Where &where)
+{
+	if (where.name == "." || where.place != Place::data) return {};
+	std::string first = where.name.substr(0, where.name.find('/'));
+	struct stat entry{}, settings{};
+	if (::fstatat(root, first.c_str(), &entry, AT_SYMLINK_NOFOLLOW) != 0) return {};
+	if (::fstatat(root, std::string(capture_settings).c_str(), &settings, AT_SYMLINK_NOFOLLOW) != 0) return {};
+	if (entry.st_dev == settings.st_dev && entry.st_ino == settings.st_ino) return path_failure();
+	return {};
+}
+
 // The place and the first element checked: what every operation starts with.
 Failure open_checked(Fd &root, const Where &where)
 {
-	if (auto f = open_root(root, where.place)) return f;
+	if (auto f = open_root(root, where)) return f;
 	return guard_top(root.fd, where);
 }
 
@@ -226,7 +241,7 @@ std::string random_text()
 	return s;
 }
 
-Failure names_in(int dir, const Where &where, std::vector<std::string> &names)
+Failure names_in(int dir, const Where &where, std::vector<std::string> &names, const std::function<bool(std::size_t length)> &more)
 {
 	int fd = ::openat(dir, ".", O_RDONLY | O_DIRECTORY | O_CLOEXEC);
 	DIR *d = fd < 0 ? nullptr : ::fdopendir(fd);
@@ -235,19 +250,29 @@ Failure names_in(int dir, const Where &where, std::vector<std::string> &names)
 		if (fd >= 0) ::close(fd);
 		return errno_failure("read", where, e);
 	}
+	int e = 0;
 	for (;;) {
 		errno = 0;
 		dirent *de = ::readdir(d);
-		if (!de) break;
-		if (std::string_view(de->d_name) != "." && std::string_view(de->d_name) != "..") names.push_back(de->d_name);
+		if (!de) {
+			e = errno;
+			break;
+		}
+		const std::string_view name = de->d_name;
+		if (name == "." || name == "..") continue;
+		if (more && !more(name.size())) break;
+		names.emplace_back(name);
 	}
-	int e = errno;
 	::closedir(d);
 	return e ? errno_failure("read", where, e) : Failure{};
 }
 
-Failure remove_tree(int dir, const std::string &name, const Where &where, const std::function<Failure(const std::string &path)> &each)
+Failure remove_tree(int dir, const std::string &name, const Where &where, const std::function<Failure(const std::string &path)> &each,
+                    const std::function<Failure()> &go_on, int depth)
 {
+	if (go_on)
+		if (auto f = go_on()) return f;
+	if (depth > max_depth) return {"tooMany", where.absolute() + " has too many levels"};
 	Fd fd(::openat(dir, name.c_str(), O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC));
 	if (fd.fd < 0) {
 		if (errno != ENOTDIR && errno != ELOOP) return errno_failure("open", where, errno);
@@ -259,10 +284,13 @@ Failure remove_tree(int dir, const std::string &name, const Where &where, const 
 		}
 		return ::unlinkat(dir, name.c_str(), 0) == 0 ? Failure{} : errno_failure("remove", where, errno);
 	}
-	std::vector<std::string> names;
-	if (auto f = names_in(fd.fd, where, names)) return f;
-	for (const auto &n : names)
-		if (auto f = remove_tree(fd.fd, n, where.child(n), each)) return f;
+	// Some at a time: a folder may hold more names than there is memory for.
+	for (std::vector<std::string> names;; names.clear()) {
+		if (auto f = names_in(fd.fd, where, names, [&](std::size_t) { return names.size() < names_at_once; })) return f;
+		if (names.empty()) break;
+		for (const auto &n : names)
+			if (auto f = remove_tree(fd.fd, n, where.child(n), each, go_on, depth + 1)) return f;
+	}
 	return ::unlinkat(dir, name.c_str(), AT_REMOVEDIR) == 0 ? Failure{} : errno_failure("remove", where, errno);
 }
 
@@ -297,9 +325,15 @@ Failure move_entry(int from_root, const Where &from, int to_root, const Where &t
 	return {};
 }
 
-Failure Staged::open()
+Failure Staged::open(int opened)
 {
-	if (auto f = open_checked(root, where)) return f;
+	if (opened < 0) {
+		if (auto f = open_checked(root, where)) return f;
+	} else {
+		root.fd = ::fcntl(opened, F_DUPFD_CLOEXEC, 3);
+		if (root.fd < 0) return errno_failure("open", where, errno);
+		if (auto f = guard_top(root.fd, where)) return f;
+	}
 	if (auto f = open_parent(root.fd, where, parent)) return f;
 	struct stat st{};
 	if (::fstatat(parent.dir.fd, parent.base.c_str(), &st, AT_SYMLINK_NOFOLLOW) == 0) return errno_failure("create", where, EEXIST);
@@ -310,7 +344,7 @@ Failure Staged::open()
 	// What a crash, a power loss or a card pulled out left there goes first: it counts against the free space.
 	std::lock_guard lock(staged_mutex);
 	std::vector<std::string> names;
-	if (auto f = names_in(stage.fd, folder, names)) return f;
+	if (auto f = names_in(stage.fd, folder, names, [&](std::size_t) { return names.size() < names_at_once; })) return f;
 	for (const auto &n : names) {
 		if (staged.contains(n)) continue;
 		if (auto f = remove_tree(stage.fd, n, folder.child(n))) return f;
@@ -594,11 +628,19 @@ private:
 	}
 };
 
+// volume, path and, for the card, the sequence it was chosen on.
+bool parse_where(const http::Request &req, Where &where)
+{
+	auto raw = req.query_value("sequence");
+	if (!raw.empty() && !parse_sequence(raw, where.card)) return false;
+	return parse_place(req.query_value("volume"), where.place) && parse_path(req.query_value("path"), where);
+}
+
 // The upload of a request: nullptr with the refusal in res. hold: the body is still to come (the upload route).
 std::shared_ptr<Upload> begin_upload(http::Request &req, http::Response &res, bool hold)
 {
 	Where where;
-	if (!parse_place(req.query_value("volume"), where.place) || !parse_path(req.query_value("path"), where) || where.name == ".") {
+	if (!parse_where(req, where) || where.name == ".") {
 		answer(res, path_failure());
 		return nullptr;
 	}
@@ -667,7 +709,7 @@ http::Handler change(std::function<Failure(const Where &where, const std::string
 {
 	return [fn, option](http::Request &req, http::Response &res) {
 		Where where;
-		if (!parse_place(req.query_value("volume"), where.place) || !parse_path(req.query_value("path"), where) || where.name == ".")
+		if (!parse_where(req, where) || where.name == ".")
 			return answer(res, path_failure());
 		http::defer(req, res, [fn, where, value = req.query_value(option)](http::Response &out) {
 			if (auto f = fn(where, value)) return answer(out, f);
@@ -681,7 +723,7 @@ http::Handler change(std::function<Failure(const Where &where, const std::string
 void download(http::Request &req, http::Response &res)
 {
 	Where where;
-	if (!parse_place(req.query_value("volume"), where.place) || !parse_path(req.query_value("path"), where) || where.name == ".")
+	if (!parse_where(req, where) || where.name == ".")
 		return answer(res, path_failure());
 	res.pending = true;
 	auto stream = std::make_shared<http::Stream>();
@@ -735,7 +777,7 @@ void download(http::Request &req, http::Response &res)
 Failure rename_entry(const Where &where, const std::string &name)
 {
 	if (!parse_name(name, where.place, folder_of(where.name) == ".")) return path_failure();
-	const Where to = Where{where.place, folder_of(where.name)}.child(name);
+	const Where folder{where.place, folder_of(where.name), where.card}, to = folder.child(name);
 	Fd root;
 	if (auto f = open_checked(root, where)) return f;
 	if (auto f = move_entry(root.fd, where, root.fd, to); std::string_view(f ? f.reason : "") != "exists") return f;
@@ -745,7 +787,7 @@ Failure rename_entry(const Where &where, const std::string &name)
 	if (name == p.base || ::fstatat(p.dir.fd, p.base.c_str(), &a, AT_SYMLINK_NOFOLLOW) != 0 ||
 	    ::fstatat(p.dir.fd, name.c_str(), &b, AT_SYMLINK_NOFOLLOW) != 0 || a.st_dev != b.st_dev || a.st_ino != b.st_ino)
 		return errno_failure("rename", to, EEXIST);
-	const Where between = Where{where.place, folder_of(where.name)}.child(random_text());
+	const Where between = folder.child(random_text());
 	if (auto f = move_entry(root.fd, where, root.fd, between)) return f;
 	auto f = move_entry(root.fd, between, root.fd, to);
 	if (f) (void)move_entry(root.fd, between, root.fd, where);
@@ -794,14 +836,14 @@ void add_data_file_routes(http::Router &router)
 	router.add("GET", "/api/files/available", auth::guarded([](http::Request &req, http::Response &res) {
 		http::defer(req, res, [](http::Response &out) {
 			Fd root;
-			bool available = !open_root(root, Place::data);
+			bool available = !open_root(root, {});
 			api::send(out, 0, "success", std::string("{\"available\":") + (available ? "true" : "false") + ",\"card\":" +
 			                                  (card::slot() ? "true" : "false") + "}");
 		});
 	}, admin));
 	router.add("GET", "/api/files", auth::guarded([](http::Request &req, http::Response &res) {
 		Where where;
-		if (!parse_place(req.query_value("volume"), where.place) || !parse_path(req.query_value("path"), where))
+		if (!parse_where(req, where))
 			return answer(res, path_failure());
 		std::size_t offset = 0;
 		if (auto raw = req.query_value("offset"); !raw.empty()) {

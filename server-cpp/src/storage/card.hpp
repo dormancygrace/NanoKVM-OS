@@ -64,6 +64,8 @@ Status status();
 // The card's root directory, mounted first when it is not. The error's tag is a reason for the page: "unavailable".
 // wait: for a format or another long change of the card; "busy" otherwise.
 go::Error open(int &root, bool wait = true);
+// The open root is on the card of this sequence, and that is still in the slot. Tags: "changed", "unavailable".
+go::Error same(int root, std::uint64_t sequence);
 // Mounts an ejected card again.
 go::Error mount();
 // Unmounts it for good. Tags: "inUse" while a file on it is open, "unavailable" without a card.

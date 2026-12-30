@@ -260,7 +260,7 @@ Error fetch(const std::string &url, int fd, std::uint64_t size, SteadyClock::tim
 				if (!on()) return fail(Error::of("download " + url + ": stopped", "offline"));
 				if (at > from) left = tries;
 				else if (--left == 0)
-					return fail(Error::of("download " + url + ": " + (rsp.error.empty() ? std::to_string(rsp.status) : rsp.error), "offline"));
+					return fail(Error::of("download " + url + ": " + (!rsp.error.empty() ? rsp.error : rsp.status == 206 ? "stalled" : std::to_string(rsp.status)), "offline"));
 				std::this_thread::sleep_for(std::chrono::seconds(1));
 			}
 		}

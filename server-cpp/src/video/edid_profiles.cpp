@@ -59,8 +59,7 @@ std::string hz_text(double hz) { return std::format("{:.0f}", hz); }
 
 std::vector<int> wider_rates_for(const Hardware &hw, std::uint16_t id)
 {
-	auto [w, h] = size(id);
-	if (!hw.profile_supported() || !board_takes(hw, w, h)) return {};
+	if (!hw.profile_supported()) return {};
 	const auto &table = hw.high_refresh() ? wider_rates : slow_wider_rates;
 	auto it = table.find(id);
 	return it == table.end() ? std::vector<int>{} : it->second;
@@ -84,9 +83,9 @@ std::pair<std::uint16_t, std::uint16_t> portrait_size(std::uint16_t id)
 	return {it->second.size.width, it->second.size.height};
 }
 
-bool board_takes(const Hardware &hw, int width, int height)
+bool board_takes(const Hardware &hw, int width)
 {
-	return hw.board != "pro" || (height <= 2160 && width % 4 == 0);
+	return hw.board != "pro" || width % 4 == 0;
 }
 
 std::string pool_need(int width, int height)

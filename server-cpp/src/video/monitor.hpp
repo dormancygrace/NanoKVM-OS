@@ -41,7 +41,7 @@ inline const std::vector<std::string> aspects{"16:9", "16:10", "21:9", "8:9"};
 bool valid_profile(std::uint16_t id);
 bool wider_profile(std::uint16_t id);
 bool wider_profile_offered(std::uint16_t id);
-bool board_takes(int width, int height);
+bool board_takes(int width);
 std::vector<int> rates(std::uint16_t height);
 std::uint16_t auto_height();
 // "uhd", "qhd" or "" (the video memory a profile needs).

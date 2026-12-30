@@ -108,11 +108,10 @@ std::string capabilities()
 	                                     mode(1200, false, fits(1200)), mode(1050, false, fits(1050)),
 	                                     mode(3440, false, fits(3440)), mode(2560, false, fits(2560)),
 	                                     mode(2880, false, fits(2880)), mode(1280, false, fits(1280))};
-	std::erase_if(modes, [](const ModeCapability &m) { return !monitor::board_takes(m.width, m.height); });
 	std::vector<PortraitCapability> portraits;
 	for (std::uint16_t id : {1280, 1920, 2560, 1050, 1200, 1600, 1080, 1440}) {
 		auto &[size, rates] = edid::portraits.at(id);
-		if (!monitor::board_takes(size.width, size.height)) continue;
+		if (!monitor::board_takes(size.width)) continue;
 		PortraitCapability p{id, size.width, size.height, size.aspect, rates[0], rates, {"h265"}, {"direct", "webrtc"},
 		                     monitor::portrait_offered(id, pool), {}};
 		if (h264_allowed_for(size.width, size.height, 0)) {

@@ -662,17 +662,6 @@ bool fit_to_video_memory(int fps, std::string &error)
 	return error.empty();
 }
 
-// The change that replaces a saved profile the board cannot capture: 6.0.1 offered 1440x2560 and 2560x2880 on a Pro.
-Settings without_refused_size()
-{
-	Settings update;
-	auto [w, h] = size(static_cast<std::uint16_t>(read_video_value(resolution_file)));
-	if (!board_takes(w, h)) update.resolution = 0;
-	auto [pw, ph] = portrait_size(portrait_resolution());
-	if (portrait_enabled() && !board_takes(pw, ph)) update.portrait = false;
-	return update;
-}
-
 // RetireWindowsPointer: a device updated with the retired Windows absolute-pointer profile on still has its marker
 // and USB ContainerID, and its receiver the recorded profile with a Microsoft block carrying that ContainerID. The
 // recorded profile is programmed as shipped (only a PCIe board with an LT6911UXC carried the block), then the
@@ -854,7 +843,7 @@ bool portrait_enabled()
 	return v == "1" || v == "true" || v == "yes" || v == "on";
 }
 
-bool board_takes(int width, int height) { return edid::board_takes(hardware(), width, height); }
+bool board_takes(int width) { return edid::board_takes(hardware(), width); }
 
 bool portrait_offered(std::uint16_t id, const VideoPool &pool)
 {
@@ -862,7 +851,7 @@ bool portrait_offered(std::uint16_t id, const VideoPool &pool)
 	auto hw = hardware();
 	if (it == edid::portraits.end() || !hw.high_refresh()) return false;
 	const auto &p = it->second;
-	if (!edid::board_takes(hw, p.size.width, p.size.height) || fits_video_pool(State{0, true, id}, pool)) return false;
+	if (!edid::board_takes(hw, p.size.width) || fits_video_pool(State{0, true, id}, pool)) return false;
 	// The SG2002's capture takes a width that is no multiple of 64 only with this driver.
 	if (hw.board != "pro" && trim(read("/sys/module/cv181x_vi/parameters/yuv_bypass_aligned_stride").value_or("")) != "Y")
 		return false;
@@ -956,17 +945,9 @@ std::string clear_power_cycle_pending()
 
 void start(bool hdmi_disabled, std::function<void()> restart)
 {
-	int fps = screen().fps;
 	// The receiver keeps its EDID until an explicit selection: nothing below applies to it.
-	if (soc::chip.video.receiver_stock_edid) {
-		Settings update = without_refused_size();
-		if (!update.resolution && !update.portrait) return;
-		vision::run_paused([update, fps] {
-			if (auto e = apply_locked(update, fps); !e.empty()) log::error("failed to replace the saved monitor profile: {}", e);
-			else log::info("replaced the saved monitor profile, which this board cannot capture");
-		});
-		return;
-	}
+	if (soc::chip.video.receiver_stock_edid) return;
+	int fps = screen().fps;
 	vision::run_paused([hdmi_disabled, fps, restart = std::move(restart)] {
 		std::string error;
 		bool migrated = migrate_retired_portrait(error);

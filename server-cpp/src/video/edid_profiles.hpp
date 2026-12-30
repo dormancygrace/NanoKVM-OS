@@ -88,9 +88,8 @@ bool valid_profile(std::uint16_t id);
 std::pair<std::uint16_t, std::uint16_t> size(std::uint16_t id);
 // 0x0 for an unknown portrait id.
 std::pair<std::uint16_t, std::uint16_t> portrait_size(std::uint16_t id);
-// Whether the board captures and encodes a monitor of this size. The Pro takes up to 2160 lines, and its encoders take
-// widths in steps of 4.
-bool board_takes(const Hardware &hw, int width, int height);
+// Whether the board encodes a monitor this wide: the Pro's encoders take widths in steps of 4.
+bool board_takes(const Hardware &hw, int width);
 // "" for up to 1920x1088 pixels, "qhd" up to 2560x1440, else "uhd".
 std::string pool_need(int width, int height);
 std::string pool_need(std::uint16_t id);

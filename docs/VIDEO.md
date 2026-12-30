@@ -82,7 +82,7 @@ Every aspect ratio except 8:9, which is upright as it is, has portrait profiles:
 
 The id is the height of a 9:16 profile and the width of the others. A size of up to 1920 lines works with every codec and transport; a taller one needs H.265, over Direct or WebRTC, or H.264 with a lower stream resolution. The box of the stream resolution stands upright for a portrait input. 3840×2160 has no portrait counterpart: 2160×3840 at 30 Hz needs a pixel clock of 271 MHz, and the receivers take 270 MHz.
 
-A NanoKVM Pro takes at most 2160 lines, and its encoders widths in steps of 4. It offers 720×1280, 1080×1920 and 1200×1920, and no 2560×2880. A saved profile it cannot capture is replaced when the server starts.
+On a NanoKVM Pro the taller sizes work with every codec too. It does not offer 1050×1680: its encoders take widths in steps of 4.
 
 ### 16:10, 21:9 and 8:9
 

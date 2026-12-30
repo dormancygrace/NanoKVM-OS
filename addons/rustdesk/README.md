@@ -15,7 +15,7 @@ selected/active codec (H.265 by default when idle without a selection). Old add-
 codec preferences are ignored. Reconnect after changing the device codec; a client
 without support receives a clear error. Device bitrate, GOP and
 frame rate remain in the existing Screen settings. No additional codec runs on
-the SoC. Maximum 1440x2560 portrait output uses H.265 and requires client support.
+the SoC. Portrait output taller than 1920 lines uses H.265 and requires client support.
 
 Files, clipboard, chat and ATX are not implemented. RustDesk 1.5
 sessions attempt encrypted direct TCP by ID using LAN address exchange and NAT

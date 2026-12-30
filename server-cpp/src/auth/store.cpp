@@ -25,6 +25,9 @@ struct FileTotp {
 	std::optional<std::int64_t> lastStep;
 	std::optional<std::vector<std::string>> recoveryHashes;
 };
+struct FileLink {
+	std::string mark, name;
+};
 struct FileUser {
 	std::string username;
 	std::string password;
@@ -34,6 +37,7 @@ struct FileUser {
 	std::optional<bool> mustChangePassword;
 	std::optional<bool> systemAccount;
 	std::optional<FileTotp> totp;
+	std::optional<FileLink> oidcLink;
 };
 struct FileDatabase {
 	int version = 0;
@@ -60,12 +64,13 @@ User from_file(const FileUser &f)
 	User u{f.username, f.password, f.role, f.enabled, f.tokenVersion, f.mustChangePassword.value_or(false),
 	       f.systemAccount.value_or(false), std::nullopt};
 	if (f.totp) u.totp = Totp{f.totp->secret, f.totp->lastStep.value_or(0), f.totp->recoveryHashes.value_or(std::vector<std::string>{})};
+	if (f.oidcLink) u.oidc_link = OidcLink{f.oidcLink->mark, f.oidcLink->name};
 	return u;
 }
 
 FileUser to_file(const User &u)
 {
-	FileUser f{u.username, u.password_hash, u.role, u.enabled, u.token_version, std::nullopt, std::nullopt, std::nullopt};
+	FileUser f{u.username, u.password_hash, u.role, u.enabled, u.token_version, std::nullopt, std::nullopt, std::nullopt, std::nullopt};
 	if (u.must_change_password) f.mustChangePassword = true;
 	if (u.system_account) f.systemAccount = true;
 	if (u.totp) {
@@ -73,6 +78,7 @@ FileUser to_file(const User &u)
 		if (u.totp->last_step) f.totp->lastStep = u.totp->last_step;
 		if (!u.totp->recovery_hashes.empty()) f.totp->recoveryHashes = u.totp->recovery_hashes;
 	}
+	if (u.oidc_link) f.oidcLink = FileLink{u.oidc_link->mark, u.oidc_link->name};
 	return f;
 }
 
@@ -91,6 +97,22 @@ int index_of(const std::vector<User> &users, const std::string &username)
 	for (size_t i = 0; i < users.size(); i++)
 		if (users[i].username == username) return static_cast<int>(i);
 	return -1;
+}
+
+// Drops the links that must not be there: to nobody, of an account that is the provider's itself or waits for a new
+// password, or to a person who has an account already. A restored file, or one that an older release has written in
+// between, can have them, and that is no reason to let nobody sign in.
+void check_links(std::vector<User> &users)
+{
+	for (auto &u : users) {
+		if (!u.oidc_link) continue;
+		const std::string mark = u.oidc_link->mark;
+		bool good = mark.size() > std::strlen(oidc_mark) && mark.starts_with(oidc_mark) && u.origin().empty() && !u.must_change_password;
+		// Of two links to one person the first counts.
+		for (const auto &other : users)
+			good = good && other.password_hash != mark && !(&other < &u && other.oidc_link && other.oidc_link->mark == mark);
+		if (!good) u.oidc_link.reset();
+	}
 }
 
 // validateDatabase; also fills a zero token version with 1.
@@ -113,6 +135,7 @@ std::optional<std::string> validate(int version, std::vector<User> &users)
 		}
 	}
 	if (enabled_admins(users) == 0) return std::string(errors::last_admin);
+	check_links(users);
 	return std::nullopt;
 }
 
@@ -451,6 +474,7 @@ std::optional<User> Store::set_password(const std::string &username, const std::
 	User &u = db->users[static_cast<size_t>(i)];
 	u.password_hash = *hash;
 	u.must_change_password = false;
+	u.oidc_link.reset();
 	u.token_version++;
 	if (!save(*db, error)) return std::nullopt;
 	if (after_commit) {
@@ -477,7 +501,6 @@ std::optional<User> Store::sign_in_external(const std::string &username, const s
                                             bool &role_changed, std::string &error)
 {
 	role_changed = false;
-	if (auto e = validate_username(username)) return error = *e, std::nullopt;
 	if (!valid_role(role)) return error = "invalid role", std::nullopt;
 	std::lock_guard lock(mutex_);
 	auto db = load(true, error);
@@ -485,7 +508,7 @@ std::optional<User> Store::sign_in_external(const std::string &username, const s
 	User *found = nullptr;
 	if (mark != ldap_mark)
 		for (auto &u : db->users)
-			if (u.password_hash == mark) found = &u;
+			if (u.password_hash == mark || (u.oidc_link && u.oidc_link->mark == mark)) found = &u;
 	for (auto &u : db->users) {
 		if (found) break;
 		if (!same_name(u.username, username)) continue;
@@ -493,18 +516,37 @@ std::optional<User> Store::sign_in_external(const std::string &username, const s
 		found = &u;
 	}
 	if (!found) {
+		if (auto e = validate_username(username)) return error = *e, std::nullopt;
 		db->users.push_back(User{username, mark, role, true, new_token_version(), false, false, std::nullopt});
 		if (!save(*db, error)) return std::nullopt;
 		return db->users.back();
 	}
 	if (!found->enabled) return error = errors::account_disabled, std::nullopt;
-	if (found->role == role) return *found;
+	if (found->role == role || found->origin().empty()) return *found;
 	User user = *found;
 	user.role = role;
 	user.token_version++;
 	*found = user;
 	if (!save(*db, error)) return std::nullopt;
 	role_changed = true;
+	return user;
+}
+
+std::optional<User> Store::link_oidc(const std::string &username, std::uint64_t token_version, const OidcLink &link, std::string &error)
+{
+	std::lock_guard lock(mutex_);
+	auto db = load(true, error);
+	if (!db) return std::nullopt;
+	int i = index_of(db->users, username);
+	if (i < 0) return error = errors::user_not_found, std::nullopt;
+	User &user = db->users[static_cast<size_t>(i)];
+	if (!user.enabled || user.must_change_password || user.token_version != token_version) return error = errors::session_revoked, std::nullopt;
+	if (!user.origin().empty()) return error = errors::external_account, std::nullopt;
+	if (user.oidc_link) return error = errors::already_linked, std::nullopt;
+	for (const auto &u : db->users)
+		if (u.password_hash == link.mark || (u.oidc_link && u.oidc_link->mark == link.mark)) return error = errors::identity_used, std::nullopt;
+	user.oidc_link = link;
+	if (!save(*db, error)) return std::nullopt;
 	return user;
 }
 

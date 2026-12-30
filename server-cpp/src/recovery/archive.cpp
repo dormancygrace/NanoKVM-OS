@@ -214,6 +214,14 @@ Error validate_accounts(const std::string &data)
 									} else if (uv.kind != K::null) {
 										te.add(uv, field(at + ".totp"), "authn.TOTP");
 									}
+								} else if (godecode::key_matches(uk, "oidcLink")) {
+									if (uv.kind == K::object) {
+										for (const auto &[lk, lv] : uv.members)
+											for (const char *name : {"mark", "name"})
+												if (std::string s; godecode::key_matches(lk, name) && !godecode::get(lv, s)) te.add(lv, field(at + ".oidcLink." + name), "string");
+									} else if (uv.kind != K::null) {
+										te.add(uv, field(at + ".oidcLink"), "auth.OidcLink");
+									}
 								}
 							}
 						} else if (item.kind != K::null) {

@@ -13,6 +13,7 @@
 #include "http/multipart.hpp"
 #include "storage/internal.hpp"
 #include "system/ssh_keys.hpp"
+#include "system/ssh_service.hpp"
 #include "system/tls_x509.hpp"
 
 #include <filesystem>
@@ -117,6 +118,22 @@ void ssh_tests()
 		CHECK(system::ssh_keys::import_keys(target, a, r, e) != Outcome::ok, kind);
 		CHECK(read(out / "outside") == "unchanged", kind);
 		for (auto &d : {h, out, links}) fs::remove_all(d);
+	}
+}
+
+// The output of `sshd -G`: OpenSSH 10.4 and later print keywords in mixed case, earlier versions in lowercase.
+void sshd_output_tests()
+{
+	const std::string set = "Port 22\nListenAddress [::]:22\nPermitRootLogin yes\nPubkeyAuthentication yes\nPasswordAuthentication no\n"
+	                        "KbdInteractiveAuthentication no\nAuthorizedKeysFile .ssh/authorized_keys\nAuthenticationMethods publickey\n";
+	CHECK(system::single_ssh_port(set) == 22 && system::single_ssh_port("port 2222\nlistenaddress [::]:2222\n") == 2222);
+	CHECK(!system::single_ssh_port(set + "Port 2222\n") && !system::single_ssh_port(set + "ListenAddress 192.0.2.1:2222\n"));
+	CHECK(system::only_keys_sign_in(set) && system::only_keys_sign_in(system::lowercase_keywords(set)));
+	for (std::string line : {"PasswordAuthentication no", "KbdInteractiveAuthentication no", "PubkeyAuthentication yes",
+	                         "PermitRootLogin yes", "AuthenticationMethods publickey", "AuthorizedKeysFile .ssh/a"}) {
+		std::string changed = set;
+		changed.insert(changed.find(line) + line.size() - 1, "X");
+		CHECK(!system::only_keys_sign_in(changed), line);
 	}
 }
 
@@ -229,6 +246,7 @@ int main(int argc, char **argv)
 	dir = argv[1];
 	log::set_level("error");
 	ssh_tests();
+	sshd_output_tests();
 	tls_tests();
 	multipart_tests();
 	name_tests();

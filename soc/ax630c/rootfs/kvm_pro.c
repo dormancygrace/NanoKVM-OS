@@ -300,11 +300,20 @@ static int frame(int *index)
 	return 0;
 }
 
-/* stream_size of the server: the input fitted into width x height, never enlarged, even. */
+/*
+ * stream_size of the server: the input fitted into width x height, never enlarged, even. The box stands upright for a
+ * portrait input.
+ */
 static void output_size(int box_width, int box_height, int *width, int *height)
 {
 	int w = cap.width, h = cap.height;
 
+	if (w * 4 <= h * 3) {
+		int swap = box_width;
+
+		box_width = box_height;
+		box_height = swap;
+	}
 	if (box_width > 0 && box_height > 0 && (w > box_width || h > box_height)) {
 		if ((long)box_width * h <= (long)box_height * w) {
 			h = (int)((long)h * box_width / w);
@@ -1207,7 +1216,7 @@ static int read_bgr(int width, int height, bool scaled, uint8_t *out, uint32_t s
 	}
 	if (scaled ? width > cap.width || height > cap.height : width != cap.width || height != cap.height) {
 		result = -13;
-	} else if (!scaled && (width > 4096 || height > 2160)) {
+	} else if (!scaled && (width > 4096 || height > 4096)) {
 		result = -14;
 	} else if (image_supported(cap.width, cap.height, width, height, true)) {
 		result = transform_frame(index, width, height, out) < 0 ? -EIO : 0;

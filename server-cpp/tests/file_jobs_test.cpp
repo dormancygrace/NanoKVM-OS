@@ -201,7 +201,7 @@ int main(int, char **argv)
 	CHECK(!card::share(10, give) && given == 2);
 	sync_fails = true;
 	card::watch();
-	CHECK(!sync_fails && card::take_back().tag == "takeBack" && !card::take_back() && card::status().state == "unknown");
+	CHECK(!sync_fails && card::status().state == "returning" && card::take_back().tag == "takeBack" && !card::take_back() && card::status().state == "unknown");
 
 	const std::string table = card::partition_table(0x03b80000);
 	CHECK(table.size() == 512 && table[450] == 7 && table.substr(454, 8) == std::string("\x00\x20\x00\x00\x00\xe0\xb7\x03", 8));

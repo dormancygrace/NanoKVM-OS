@@ -60,7 +60,8 @@ struct Status {
 	std::uint64_t free = 0, total = 0;
 	int drive = -1;   // the virtual drive of a shared card
 };
-Status status();
+// shown: this goes to the user, who learns from it what take_back() would say otherwise.
+Status status(bool shown = false);
 
 // The card's root directory, mounted first when it is not. The error's tag is a reason for the page: "unavailable".
 // wait: for a format or another long change of the card; "busy" otherwise.

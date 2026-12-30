@@ -715,7 +715,7 @@
   },
   "image": {
     "remote": {
-      "device": "Von SD",
+      "device": "Vom NanoKVM",
       "browser": "Von diesem Computer",
       "hint": "Binden Sie eine ISO von diesem Computer als schreibgeschützte CD/DVD ein. Es werden nur angeforderte Blöcke übertragen. Lassen Sie diesen Tab geöffnet, während Sie das Image verwenden.",
       "select": "ISO-Datei auswählen",

@@ -299,6 +299,7 @@ Error write_image(int file, bool packed, std::uint64_t sequence)
 		return ::fstat(file, &now) == 0 && now.st_size == st.st_size && now.st_mtim.tv_sec == st.st_mtim.tv_sec &&
 		       now.st_mtim.tv_nsec == st.st_mtim.tv_nsec;
 	};
+	auto changed = [] { return Error::of("SD card image: the image changed while it was read", "imageChanged"); };
 	if (auto e = check_image(file, size, packed)) return e;
 	return rewrite(sequence, [&](int fd, const Disk &disk) -> Error {
 		// Nothing on the card has changed yet.
@@ -313,6 +314,7 @@ Error write_image(int file, bool packed, std::uint64_t sequence)
 		std::string data;
 		for (std::uint64_t at = 0; at < size; at += data.size()) {
 			if (auto e = read_some(file, at, data, mib)) return e;
+			if (!same()) return changed();
 			if (data.empty()) return Error::of("SD card image: the file ends early", "damaged");
 			if (auto e = packed ? told(unpacker.feed(data, put)) : put(data)) return e;
 			if (!progress(data.size())) return canceled_error();
@@ -320,7 +322,7 @@ Error write_image(int file, bool packed, std::uint64_t sequence)
 		if (packed)
 			if (auto e = told(unpacker.finish(put))) return e;
 		// Everything is read. The card has no partition table yet, and gets none of a mixture.
-		if (!same()) return Error::of("SD card image: the image changed while it was read", "imageChanged");
+		if (!same()) return changed();
 		return writer.finish([&](std::uint64_t bytes) {
 			begin_phase("verify", bytes);
 			verifying = true;

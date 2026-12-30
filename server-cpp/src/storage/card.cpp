@@ -265,8 +265,10 @@ Error write_table(int fd, const Disk &disk)
 	return write_at(fd, 0, partition_table(disk.bytes / sector));
 }
 
-// The card of this sequence, unmounted, rewritten by write, and its partitions read again. Holds mu and the update lock.
-Error replace(std::uint64_t sequence, const std::function<Error(int fd, const Disk &disk)> &write, std::optional<Disk> &disk)
+// The card of this sequence, unmounted, rewritten by write, and its partitions read again. Holds mu; update is
+// for the caller to keep.
+Error replace(std::uint64_t sequence, const std::function<Error(int fd, const Disk &disk)> &write, std::optional<Disk> &disk,
+              std::optional<osupdate::UpdateLock> &update)
 {
 	disk = look();
 	if (!disk) return unavailable("none in the slot");
@@ -276,6 +278,10 @@ Error replace(std::uint64_t sequence, const std::function<Error(int fd, const Di
 	if (disk->bytes < (64ull << 20) || disk->bytes / sector > 0xffffffffull)
 		return unavailable("a card of " + std::to_string(disk->bytes) + " bytes");
 	if (auto used = uses(*disk); !used.empty()) return Error::of("SD card: in use by " + used.front(), "inUse");
+	// Neither an update, which may restart the server, nor a settings recovery runs meanwhile.
+	std::string why;
+	update = osupdate::lock(why);
+	if (!update) return Error::of("SD card: " + why, "busy");
 	if (point(disk) != Point::free)
 		if (auto e = unmount()) return e;
 	Close c{-1};
@@ -495,25 +501,20 @@ void watch()
 
 Error rewrite(std::uint64_t sequence, const std::function<Error(int fd, const Disk &disk)> &write)
 {
-	std::string why;
-	auto update = osupdate::lock(why);
-	if (!update) return Error::of("SD card: " + why, "busy");
+	std::optional<osupdate::UpdateLock> update;
 	std::unique_lock lock(mu, long_change);
 	if (!lock) return busy();
 	std::optional<Disk> disk;
-	return replace(sequence, write, disk);
+	return replace(sequence, write, disk, update);
 }
 
 Error format(std::uint64_t sequence)
 {
-	// Neither an update, which may restart the server, nor a settings recovery runs meanwhile.
-	std::string why;
-	auto update = osupdate::lock(why);
-	if (!update) return Error::of("SD card: " + why, "busy");
+	std::optional<osupdate::UpdateLock> update;
 	std::unique_lock lock(mu, long_change);
 	if (!lock) return busy();
 	std::optional<Disk> disk;
-	if (auto e = replace(sequence, write_table, disk)) return e;
+	if (auto e = replace(sequence, write_table, disk, update)) return e;
 	// The kernel has the partition when the ioctl returns; its node appears shortly after.
 	const Volume v{disk->name + "p1", "exfat", disk->bytes - first_sector * sector};
 	const std::string sys = sys_block + "/" + disk->name + "/" + v.name;

@@ -95,7 +95,16 @@ export function cancelFileJob() {
 // (server-cpp/src/storage/card.cpp).
 export type MemoryCard = {
   slot: boolean;
-  state: 'none' | 'mounted' | 'ready' | 'ejected' | 'shared' | 'system' | 'unknown' | 'busy';
+  state:
+    | 'none'
+    | 'mounted'
+    | 'ready'
+    | 'ejected'
+    | 'shared'
+    | 'returning'
+    | 'system'
+    | 'unknown'
+    | 'busy';
   sequence?: string;
   size?: number;
   readOnly?: boolean;
@@ -114,9 +123,10 @@ export function mountMemoryCard() {
 export function ejectMemoryCard() {
   return http.post('/api/storage/card/eject');
 }
-// The whole card as a USB disk of the computer.
-export function shareMemoryCard() {
-  return http.post('/api/storage/card/share');
+// The whole card as a USB disk of the computer. sequence: the card that was
+// shown. Taking it back can fail after the computer has let go of it: again.
+export function shareMemoryCard(sequence: string) {
+  return http.post('/api/storage/card/share', null, { params: { sequence } });
 }
 export function unshareMemoryCard(force = false) {
   return http.post('/api/storage/card/unshare', null, { params: force ? { force: 1 } : {} });
@@ -141,7 +151,7 @@ export function getCardImageJob() {
 }
 // path: an image in /data; without it the card image of the latest NanoKVM OS.
 export function writeCardImage(sequence: string, path?: string) {
-  return http.post('/api/storage/card/image', null, {
+  return http.post<{ id: number }>('/api/storage/card/image', null, {
     params: path ? { sequence, path } : { sequence, release: 1 }
   });
 }

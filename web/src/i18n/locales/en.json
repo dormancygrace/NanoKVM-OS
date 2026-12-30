@@ -1463,7 +1463,8 @@
           "verify": "The eMMC does not hold what was written. Install again; if it repeats, the eMMC is worn out.",
           "interrupted": "The installation was interrupted. Install again.",
           "noSystem": "The eMMC has no system that starts.",
-          "reboot": "The NanoKVM could not be restarted."
+          "reboot": "The NanoKVM could not be restarted.",
+          "data": "What is in /data on the eMMC cannot be read. To keep it, repair it first. Otherwise install again and choose to erase it."
         }
       }
     },
@@ -3662,7 +3663,9 @@
         "offline": "The download failed. Check the internet connection of the NanoKVM.",
         "canceled": "Cancelled. The card has no usable system now if writing had begun.",
         "password": "Set a password of 6 to 256 characters.",
-        "clock": "The clock of the NanoKVM is not set."
+        "clock": "The clock of the NanoKVM is not set.",
+        "takeBack": "The card is not ready: not everything the computer wrote is on it, or it could not be read again. Try once more, then check the files.",
+        "imageChanged": "The image changed while it was being written, so the card holds no usable system. Try again when nothing changes the file."
       },
       "manage": {
         "selectAll": "Select all",
@@ -3698,7 +3701,8 @@
           "system": "This card starts NanoKVM OS, so its files are not shown here.",
           "unknown": "There is no exFAT or FAT file system on the card. Format it to use it here.",
           "shared": "The computer has the card as a USB disk (Drive {{drive}}). Eject the disk on the computer before you take the card back.",
-          "busy": "The card is being written."
+          "busy": "The card is being written.",
+          "returning": "The computer has given the card back, but not everything it wrote is on the card, or the card could not be read again. Press Take back to try once more, then check the files."
         },
         "share": "Give to the computer",
         "unshare": "Take back",
@@ -3734,7 +3738,8 @@
           "save": "Save",
           "now": "Copy now",
           "done": "Everything was on the card at {{time}}."
-        }
+        },
+        "starting": "Starting…"
       }
     },
     "hostSensors": {

@@ -31,13 +31,15 @@ const reasons = [
   'usbOff',
   'locked',
   'imageTooLarge',
+  'imageChanged',
   'damaged',
   'verify',
   'noRelease',
   'offline',
   'canceled',
   'password',
-  'clock'
+  'clock',
+  'takeBack'
 ];
 // texts: a key prefix whose keys replace the user disk's where they exist.
 export const useFileError = (texts?: string) => {

@@ -40,6 +40,10 @@ private:
 	std::unique_ptr<Hash> hash_;
 };
 
+// The open image file, maybe packed, to the card of this sequence. The card stays as it was unless the file's first sector
+// can be read and unpacked, and gets no partition table when the file changes meanwhile or a virtual drive has it.
+go::Error write_image(int file, bool packed, std::uint64_t sequence);
+
 void add_image_routes(http::Router &router);
 
 } // namespace nkos::storage::card

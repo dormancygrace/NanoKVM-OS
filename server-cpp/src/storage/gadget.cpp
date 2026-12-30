@@ -583,7 +583,7 @@ Error walk(const std::string &dir, std::vector<std::string> &images, std::map<st
 
 } // namespace
 
-Error list_images(std::vector<std::string> &images, std::map<std::string, std::int64_t> &sizes)
+Error list_images(std::vector<std::string> &images, std::map<std::string, std::int64_t> &sizes, std::uint64_t *card)
 {
 	images.clear();
 	sizes.clear();
@@ -601,6 +601,7 @@ Error list_images(std::vector<std::string> &images, std::map<std::string, std::i
 	// The card's follow those of /data. A card that cannot be read does not hide them.
 	int root = -1;
 	if (!card::slot() || card::open(root, false)) return {};
+	if (card) *card = card::sequence_of(root);
 	if (auto e = walk(card::mount_point, images, sizes)) log::warn("images of the SD card: {}", e.text);
 	::close(root);
 	return {};

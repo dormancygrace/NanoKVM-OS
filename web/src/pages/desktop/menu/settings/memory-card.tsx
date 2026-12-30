@@ -67,7 +67,7 @@ export const MemoryCardPanel = ({
       content: text('shareConfirm'),
       okText: text('share')
     });
-    if (ok) await run('share', files.shareMemoryCard);
+    if (ok) await run('share', () => files.shareMemoryCard(sequence));
   }
 
   async function unshare() {
@@ -136,7 +136,7 @@ export const MemoryCardPanel = ({
               {text('mount')}
             </Button>
           )}
-          {state === 'shared' ? (
+          {(state === 'shared' || state === 'returning') && (
             <Button
               disabled={disabled || !!action}
               loading={action === 'unshare'}
@@ -144,24 +144,25 @@ export const MemoryCardPanel = ({
             >
               {text('unshare')}
             </Button>
-          ) : (
-            <>
-              <Button
-                disabled={disabled || !!action}
-                loading={action === 'share'}
-                onClick={() => void share()}
-              >
-                {text('share')}
-              </Button>
-              <Button
-                danger
-                disabled={disabled || !!action || card.readOnly}
-                loading={action === 'format'}
-                onClick={() => void format()}
-              >
-                {text('format')}
-              </Button>
-            </>
+          )}
+          {state !== 'shared' && state !== 'returning' && (
+            <Button
+              disabled={disabled || !!action}
+              loading={action === 'share'}
+              onClick={() => void share()}
+            >
+              {text('share')}
+            </Button>
+          )}
+          {state !== 'shared' && (
+            <Button
+              danger
+              disabled={disabled || !!action || card.readOnly}
+              loading={action === 'format'}
+              onClick={() => void format()}
+            >
+              {text('format')}
+            </Button>
           )}
         </div>
       )}

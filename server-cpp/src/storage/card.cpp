@@ -171,14 +171,35 @@ void drop_stale(const std::optional<Disk> &disk)
 	}
 }
 
-// What the computer did to the card is on it, and its partitions are read again. Holds mu.
-void take_back(const std::optional<Disk> &disk)
+// The name may have gone to another card since it was looked up; what is open stays the same disk.
+Error is(int fd, const Disk &disk)
 {
-	if (!disk || remembered("shared") != disk->sequence || drive_of(*disk) >= 0) return;
+	__u64 sequence = 0;
+	if (::ioctl(fd, BLKGETDISKSEQ, &sequence) != 0 || sequence != disk.sequence)
+		return Error::of("SD card: another card is in the slot", "changed");
+	return {};
+}
+
+// What the computer did to the card is on it, and its partitions are read again. The kernel tells about lost writes only
+// once, so that is remembered until the user has seen it: again. Holds mu.
+Error take_back(const std::optional<Disk> &disk, bool again)
+{
+	if (!disk || remembered("shared") != disk->sequence || drive_of(*disk) >= 0) return {};
+	auto failed = [](const char *op, int e) {
+		return Error{"SD card: after the computer had it: " + std::string(op) + ": " + go::errno_text(e), e, "takeBack"};
+	};
+	if (!again && remembered("unflushed") == disk->sequence) return failed("sync", EIO);
 	Close c{::open(disk->device().c_str(), O_RDONLY | O_CLOEXEC)};
-	if (c.fd < 0 || ::fsync(c.fd) != 0 || ::ioctl(c.fd, BLKRRPART) != 0)
-		return log::warn("SD card: after the computer had it: {}", go::errno_text(errno));
-	if (auto e = remember("shared", 0)) log::warn("SD card: {}", e.text);
+	if (c.fd < 0) return failed("open", errno);
+	if (auto e = is(c.fd, *disk)) return e;
+	if (::fsync(c.fd) != 0) {
+		auto e = failed("sync", errno);
+		if (auto f = remember("unflushed", disk->sequence)) log::warn("SD card: {}", f.text);
+		return e;
+	}
+	if (::ioctl(c.fd, BLKRRPART) != 0) return failed("read the partition table", errno);
+	if (auto e = remember("unflushed", 0)) return e;
+	return remember("shared", 0);
 }
 
 // The card in the slot, after what became of an earlier one is put right. Holds mu.
@@ -186,7 +207,11 @@ std::optional<Disk> look()
 {
 	auto disk = find();
 	drop_stale(disk);
-	take_back(disk);
+	static std::uint64_t told = 0;   // this comes every few seconds
+	if (auto e = take_back(disk, false); e && told != disk->sequence) {
+		told = disk->sequence;
+		log::warn("{}", e.text);
+	}
 	return disk;
 }
 
@@ -244,10 +269,7 @@ Error write_table(const Disk &disk)
 	// Fails while anything holds the disk or one of its partitions.
 	Close c{::open(disk.device().c_str(), O_RDWR | O_EXCL | O_CLOEXEC)};
 	if (c.fd < 0) return Error{"SD card: open: " + go::errno_text(errno), errno, errno == EBUSY ? "inUse" : ""};
-	// The name may have gone to another card since it was looked up; what is open now stays the same disk.
-	__u64 sequence = 0;
-	if (::ioctl(c.fd, BLKGETDISKSEQ, &sequence) != 0 || sequence != disk.sequence)
-		return Error::of("SD card: another card is in the slot", "changed");
+	if (auto e = is(c.fd, disk)) return e;
 	std::string blank(1 << 20, '\0');
 	const std::uint64_t end = first_sector * sector + blank.size();
 	for (std::uint64_t at = 0; at < end; at += blank.size())
@@ -370,6 +392,10 @@ Status status()
 		s.state = "shared";
 		return s;
 	}
+	if (remembered("shared") == s.disk->sequence) {
+		s.state = "returning";
+		return s;
+	}
 	bool system = false;
 	auto v = volume(*s.disk, system);
 	if (v) s.file_system = v->type;
@@ -405,14 +431,19 @@ Error open(int &root, bool wait)
 	return root < 0 ? unavailable(go::errno_text(errno)) : Error{};
 }
 
-Error same(int root, std::uint64_t sequence)
+std::uint64_t sequence_of(int root)
 {
 	struct stat st{};
-	if (::fstat(root, &st) != 0) return unavailable(go::errno_text(errno));
+	if (::fstat(root, &st) != 0) return 0;
 	// What is mounted or open keeps its number, so this is the disk itself and not one that came to its name since.
 	const std::string sys = sys_numbers + "/" + std::to_string(major(st.st_dev)) + ":" + std::to_string(minor(st.st_dev));
 	auto now = number(text(sys + "/diskseq"));
-	if (!now) now = number(text(sys + "/../diskseq"));   // of a partition's disk
+	return now ? now : number(text(sys + "/../diskseq"));   // of a partition's disk
+}
+
+Error same(int root, std::uint64_t sequence)
+{
+	auto now = sequence_of(root);
 	if (!now) return unavailable("it was taken out");
 	return now == sequence ? Error{} : Error::of("SD card: another card is in the slot", "changed");
 }
@@ -441,20 +472,33 @@ Error eject()
 	return {};
 }
 
-Error share(const std::function<Error(const Disk &disk)> &give)
+Error share(std::uint64_t sequence, const std::function<Error(const std::string &path)> &give)
 {
 	std::unique_lock lock(mu, std::try_to_lock);
 	if (!lock) return Error::of("SD card: busy", "busy");
 	auto disk = look();
 	if (!disk) return unavailable("none in the slot");
+	if (disk->sequence != sequence) return Error::of("SD card: another card is in the slot", "changed");
 	if (auto used = uses(*disk); !used.empty()) return Error::of("SD card: in use by " + used.front(), "inUse");
+	// Open until the drive has it: its number, which the path below leads to, goes to no other card.
+	Close c{::open(disk->device().c_str(), O_RDONLY | O_CLOEXEC)};
+	if (c.fd < 0) return Error{"SD card: open: " + go::errno_text(errno), errno, {}};
+	if (auto e = is(c.fd, *disk)) return e;
 	if (point(disk) != Point::free)
 		if (auto e = unmount()) return e;
 	// First: what the computer changes must not be read from an old partition table, whatever happens in between.
 	if (auto e = remember("shared", disk->sequence)) return e;
-	if (auto e = give(*disk)) return e;
+	if (auto e = give("/proc/self/fd/" + std::to_string(c.fd))) return e;
 	log::info("SD card: given to the computer");
 	return remember("ejected", 0);
+}
+
+Error take_back()
+{
+	std::lock_guard lock(mu);
+	auto disk = find();
+	drop_stale(disk);
+	return take_back(disk, true);
 }
 
 int shared_drive()
@@ -489,8 +533,9 @@ Error format(std::uint64_t sequence)
 		if (auto e = unmount()) return e;
 	log::info("SD card: formatting {} ({} bytes)", disk->name, disk->bytes);
 	if (auto e = write_table(*disk)) return e;
-	// Its partitions were just read again.
-	if (auto e = remember("shared", 0)) return e;
+	// Its partitions were just read again, and what the computer wrote is gone.
+	for (const char *what : {"unflushed", "shared"})
+		if (auto e = remember(what, 0)) return e;
 	// The kernel has the partition when the ioctl returns; its node appears shortly after.
 	const Volume v{disk->name + "p1", "exfat", disk->bytes - first_sector * sector};
 	const std::string sys = sys_block + "/" + disk->name + "/" + v.name;
@@ -499,11 +544,10 @@ Error format(std::uint64_t sequence)
 	// Checked and kept open until the end. mkfs.exfat gets this descriptor and not the name, which goes to the next card:
 	// it opens the same device number again, and the kernel gives that to no other disk while this one is open.
 	Close partition{::open(v.device().c_str(), O_RDONLY | O_CLOEXEC)};
-	__u64 opened = 0, bytes = 0;
+	__u64 bytes = 0;
 	if (partition.fd < 0 || ::fstat(partition.fd, &st) != 0 || !S_ISBLK(st.st_mode))
 		return Error::of("SD card: the kernel does not show the new partition");
-	if (::ioctl(partition.fd, BLKGETDISKSEQ, &opened) != 0 || opened != sequence)
-		return Error::of("SD card: another card is in the slot", "changed");
+	if (auto e = is(partition.fd, *disk)) return e;
 	if (number(text(sys + "/start")) != first_sector || ::ioctl(partition.fd, BLKGETSIZE64, &bytes) != 0 || bytes != v.bytes)
 		return Error::of("SD card: the kernel does not show the new partition");
 	auto r = process::run({"mkfs.exfat", "-L", "NANOKVM-SD", "/proc/" + std::to_string(::getpid()) + "/fd/" + std::to_string(partition.fd)},

@@ -29,7 +29,8 @@ const reasons = [
   'shared',
   'noDrive',
   'usbOff',
-  'locked'
+  'locked',
+  'takeBack'
 ];
 // texts: a key prefix whose keys replace the user disk's where they exist.
 export const useFileError = (texts?: string) => {

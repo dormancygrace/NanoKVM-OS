@@ -3070,7 +3070,8 @@
         "shared": "Kartu má počítač. Nejdříve ji vezměte zpět.",
         "noDrive": "Všechny virtuální jednotky jsou obsazené. Nejdříve vysuňte obraz.",
         "usbOff": "Virtuální disk je vypnutý. Zapněte ho v režimu USB.",
-        "locked": "Počítač kartu stále používá."
+        "locked": "Počítač kartu stále používá.",
+        "takeBack": "Karta není připravena: nezapsalo se na ni vše, nebo ji nešlo znovu načíst. Zkuste to znovu a potom zkontrolujte soubory."
       },
       "manage": {
         "selectAll": "Vybrat vše",
@@ -3105,7 +3106,8 @@
           "ejected": "Kartu lze vyjmout.",
           "system": "Z této karty se spouští NanoKVM OS, proto zde její soubory nejsou zobrazeny.",
           "unknown": "Na kartě není souborový systém exFAT ani FAT. Chcete-li ji zde používat, naformátujte ji.",
-          "shared": "Kartu má počítač jako disk USB (jednotka {{drive}}). Než ji vezmete zpět, vysuňte disk na počítači."
+          "shared": "Kartu má počítač jako disk USB (jednotka {{drive}}). Než ji vezmete zpět, vysuňte disk na počítači.",
+          "returning": "Počítač kartu vrátil, ale nezapsalo se na ni vše, nebo ji nešlo znovu načíst. Stiskněte znovu „Vzít zpět“ a potom zkontrolujte soubory."
         },
         "share": "Předat počítači",
         "unshare": "Vzít zpět",

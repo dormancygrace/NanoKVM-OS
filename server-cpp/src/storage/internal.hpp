@@ -154,7 +154,8 @@ struct MountError {
 MountError mount_local_image(const std::string &file, bool cdrom, bool force, int drive = 0);
 
 Error image_file(const std::string &name, std::string &path);
-Error list_images(std::vector<std::string> &images, std::map<std::string, std::int64_t> &sizes);
+// card: the memory card whose images are among them (card::Disk::sequence).
+Error list_images(std::vector<std::string> &images, std::map<std::string, std::int64_t> &sizes, std::uint64_t *card = nullptr);
 Error mounted_image(std::string &image, int drive = 0);
 Error image_unused(const std::string &path, int except_drive = -1);
 Error check_image_unused(const std::string &path);

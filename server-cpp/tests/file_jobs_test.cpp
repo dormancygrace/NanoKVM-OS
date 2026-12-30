@@ -5,11 +5,15 @@
 #include "storage/card.hpp"
 #include "storage/data_files.hpp"
 
+#include <cerrno>
 #include <chrono>
+#include <cstdarg>
 #include <fcntl.h>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <linux/fs.h>
+#include <sys/ioctl.h>
 #include <sys/syscall.h>
 #include <thread>
 #include <unistd.h>
@@ -20,6 +24,20 @@ extern "C" int fsync(int fd)
 {
 	if (auto change = std::exchange(on_sync, nullptr)) change();
 	return static_cast<int>(::syscall(SYS_fsync, fd));
+}
+
+// Files stand in for the card's device.
+static std::uint64_t device_sequence = 0;
+static bool reread = true;
+extern "C" int ioctl(int fd, unsigned long request, ...) noexcept
+{
+	va_list list;
+	va_start(list, request);
+	void *argument = va_arg(list, void *);
+	va_end(list);
+	if (request == BLKGETDISKSEQ) return *static_cast<std::uint64_t *>(argument) = device_sequence, 0;
+	if (request == BLKRRPART) return reread ? 0 : (errno = EBUSY, -1);
+	return static_cast<int>(::syscall(SYS_ioctl, fd, request, argument));
 }
 
 using namespace nkos::storage;
@@ -159,6 +177,24 @@ int main(int, char **argv)
 	put(gadget / "lun.3/file", "/dev/mmcblk1 (deleted)\n");
 	card::watch();
 	CHECK(get(gadget / "lun.3/file") == "\n" && get(gadget / "lun.0/file").contains("used.iso"));
+
+	// Only the card that was shown goes to the computer, and one that cannot be read again is not ready.
+	card::dev_dir = (root / "dev").string();
+	put(root / "dev/mmcblk1", std::string(4096, '\0'));
+	int given = 0;
+	auto give = [&](const std::string &path) {
+		CHECK(fs::equivalent(path, root / "dev/mmcblk1") && !given++);
+		return Error{};
+	};
+	device_sequence = 10;
+	CHECK(card::share(9, give).tag == "changed" && !given);
+	device_sequence = 11;
+	CHECK(card::share(10, give).tag == "changed" && !given);
+	device_sequence = 10, reread = false;
+	CHECK(!card::share(10, give) && given == 1);
+	CHECK(card::status().state == "returning" && card::take_back().tag == "takeBack" && card::status().state == "returning");
+	reread = true;
+	CHECK(!card::take_back() && card::status().state == "unknown", card::status().state);
 
 	const std::string table = card::partition_table(0x03b80000);
 	CHECK(table.size() == 512 && table[450] == 7 && table.substr(454, 8) == std::string("\x00\x20\x00\x00\x00\xe0\xb7\x03", 8));

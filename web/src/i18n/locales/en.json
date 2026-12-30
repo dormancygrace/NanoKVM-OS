@@ -3615,7 +3615,8 @@
         "shared": "The computer has the card. Take it back first.",
         "noDrive": "All virtual drives are in use. Eject an image first.",
         "usbOff": "The virtual disk is off. Turn it on in the USB mode.",
-        "locked": "The computer is still using the card."
+        "locked": "The computer is still using the card.",
+        "takeBack": "The card is not ready: not everything the computer wrote is on it, or it could not be read again. Try once more, then check the files."
       },
       "manage": {
         "selectAll": "Select all",
@@ -3650,7 +3651,8 @@
           "ejected": "The card can be taken out.",
           "system": "This card starts NanoKVM OS, so its files are not shown here.",
           "unknown": "There is no exFAT or FAT file system on the card. Format it to use it here.",
-          "shared": "The computer has the card as a USB disk (Drive {{drive}}). Eject the disk on the computer before you take the card back."
+          "shared": "The computer has the card as a USB disk (Drive {{drive}}). Eject the disk on the computer before you take the card back.",
+          "returning": "The computer has given the card back, but not everything it wrote is on the card, or the card could not be read again. Press Take back to try once more, then check the files."
         },
         "share": "Give to the computer",
         "unshare": "Take back",

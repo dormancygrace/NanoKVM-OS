@@ -2,6 +2,7 @@
 #include "cvi_buffer.h"
 #include "cvi_sys.h"
 #include "cvi_vb.h"
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
@@ -70,12 +71,47 @@ inline VIDEO_FRAME_INFO_S *allocate(VB_POOL pool, SIZE_S size, PIXEL_FORMAT_E fo
     memset(mapping, 0, layout.u32VBSize);
     return &owned->info;
 }
-// The rows the encoder reads for a picture of this height: H.264 codes 16 rows at a time, H.265 8. What is in the
-// rows after the picture is coded and then cropped by the decoder, but a browser that scales the chroma up in
-// hardware blends their colour into the last visible row. So they repeat that row.
-inline uint32_t coded_height(bool h264, uint32_t height) {
-    const uint32_t rows = h264 ? 16 : 8;
-    return (height + rows - 1) / rows * rows;
+// The rows or columns the encoder reads for a picture of this height or width: H.264 codes 16 at a time, H.265 8.
+// What is in those after the picture is coded and then cropped by the decoder, but a browser that scales the chroma up
+// in hardware blends their colour into the last visible row and column. So they repeat it.
+inline uint32_t coded_size(bool h264, uint32_t size) {
+    const uint32_t block = h264 ? 16 : 8;
+    return (size + block - 1) / block * block;
+}
+// Repeats the last column of a leased capture frame up to coded columns, in the padding of its rows. Luma only when
+// the picture ends inside an 8x8 transform block, whose visible part the step would disturb. The mapping is uncached
+// (every access is slow, so whole words): cache maintenance would go over the whole plane.
+inline CVI_S32 repeat_last_column(const VIDEO_FRAME_S &frame, uint32_t coded, uint64_t block_bytes) {
+    if (coded <= frame.u32Width) return CVI_SUCCESS;
+    const bool packed = frame.enPixelFormat == PIXEL_FORMAT_UYVY;
+    if ((!packed && frame.enPixelFormat != PIXEL_FORMAT_NV21) || !frame.u32Width || frame.u32Width % 2)
+        return CVI_FAILURE;
+    const uint32_t from = frame.u32Width << packed, to = coded << packed; // bytes in a row
+    for (unsigned plane = packed || frame.u32Width % 8 ? 0 : 1; plane < (packed ? 1 : 2); ++plane) {
+        const uint32_t stride = frame.u32Stride[plane], rows = plane ? frame.u32Height / 2 : frame.u32Height;
+        const uint32_t bytes = stride * rows;
+        if (!bytes || stride % 8 || to % 8 || to > stride || frame.u64PhyAddr[plane] % 8
+            || frame.u64PhyAddr[plane] < frame.u64PhyAddr[0]
+            || frame.u64PhyAddr[plane] + bytes - frame.u64PhyAddr[0] > block_bytes) return CVI_FAILURE;
+        auto *mapping = static_cast<uint8_t *>(CVI_SYS_Mmap(frame.u64PhyAddr[plane], bytes));
+        if (!mapping) return CVI_FAILURE;
+        // What repeats: a UYVY pair, a VU pair or a luma pixel, spread over a word.
+        const uint32_t unit = packed ? 4 : plane ? 2 : 1;
+        const uint64_t mask = (uint64_t{1} << unit * 8) - 1, spread = ~uint64_t{0} / mask;
+        for (uint32_t row = 0; row < rows; ++row) {
+            auto *line = reinterpret_cast<volatile uint64_t *>(mapping + static_cast<size_t>(row) * stride);
+            const uint64_t last = line[(from - 1) / 8], fill = (last >> (from - unit) % 8 * 8 & mask) * spread;
+            if (from % 8) {
+                const uint64_t shown = (uint64_t{1} << from % 8 * 8) - 1;
+                line[from / 8] = (last & shown) | (fill & ~shown);
+            }
+            for (uint32_t at = (from + 7) / 8; at < to / 8; ++at) line[at] = fill;
+        }
+        __sync_synchronize();
+        const CVI_S32 unmapped = CVI_SYS_Munmap(mapping, bytes);
+        if (unmapped != CVI_SUCCESS) return unmapped;
+    }
+    return CVI_SUCCESS;
 }
 // Repeats the last row of a leased capture frame up to coded rows, inside its block of block_bytes. NV21 has its
 // chroma plane right after the luma rows, so only the chroma can go on, and it is the chroma that shows; for luma the
@@ -121,7 +157,7 @@ inline CVI_S32 copy_and_flush(VIDEO_FRAME_INFO_S *destination, const View &sourc
     if (source.format != PIXEL_FORMAT_NV21 || frame.enPixelFormat != PIXEL_FORMAT_NV21
         || source.width % 2 || source.height % 2) return CVI_FAILURE;
     const unsigned planes = 2;
-    const size_t row_bytes = source.width;
+    const size_t row_bytes = source.width, coded_bytes = std::min<size_t>((row_bytes + 15) / 16 * 16, frame.u32Stride[0]);
     // Validate all planes before writing any destination data or flushing.
     for (unsigned i = 0; i < planes; ++i) {
         const size_t rows = i == 0 ? source.height : source.height / 2;
@@ -132,13 +168,14 @@ inline CVI_S32 copy_and_flush(VIDEO_FRAME_INFO_S *destination, const View &sourc
     for (unsigned i = 0; i < planes; ++i) {
         const size_t rows = i == 0 ? source.height : source.height / 2;
         for (size_t row = 0; row < rows; ++row) {
-            memcpy(frame.pu8VirAddr[i] + row * frame.u32Stride[i],
-                   source.planes[i].data + row * source.planes[i].stride, row_bytes);
+            auto *line = frame.pu8VirAddr[i] + row * frame.u32Stride[i];
+            memcpy(line, source.planes[i].data + row * source.planes[i].stride, row_bytes);
+            // The columns and rows the encoder reads after the picture (coded_size) repeat its last.
+            for (size_t at = row_bytes; at < coded_bytes; ++at) line[at] = line[at - 1 - i];
         }
-        // A plane laid out for the coded height (coded_height) goes on with its last row.
         for (size_t row = rows; (row + 1) * frame.u32Stride[i] <= frame.u32Length[i]; ++row)
             memcpy(frame.pu8VirAddr[i] + row * frame.u32Stride[i],
-                   source.planes[i].data + (rows - 1) * source.planes[i].stride, row_bytes);
+                   frame.pu8VirAddr[i] + (rows - 1) * frame.u32Stride[i], coded_bytes);
     }
     // Every CPU-written plane must reach memory before VENC/VPSS can read it.
     for (unsigned i = 0; i < planes; ++i) {

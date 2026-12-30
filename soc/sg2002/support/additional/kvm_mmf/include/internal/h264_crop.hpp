@@ -3,8 +3,8 @@
 #include <cstdint>
 #include <vector>
 
-// The bottom crop of an H.264 stream whose channel is opened with the height of whole macroblocks: the vendor
-// driver writes an SPS without it, so the SPS is rewritten with the height of the picture.
+// The crop of an H.264 stream whose channel is opened with the size of whole macroblocks: the vendor driver writes an
+// SPS without it, so the SPS is rewritten with the size of the picture.
 namespace nanokvm::media::h264 {
 using Bytes = std::vector<uint8_t>;
 
@@ -43,7 +43,7 @@ struct Bits {
 
 struct Sps {
     size_t crop_at = 0, crop_end = 0; // bit positions of the cropping flag and of what follows the crop
-    uint32_t coded_height = 0;
+    uint32_t coded_width = 0, coded_height = 0;
     uint32_t left = 0, right = 0, top = 0, bottom = 0; // in units of two pixels
 };
 
@@ -66,7 +66,7 @@ inline bool read_sps(Bits &r, Sps &sps) {
     else if (order != 2) return false;
     r.ue();                               // max_num_ref_frames
     r.get();                              // gaps_in_frame_num_value_allowed_flag
-    r.ue();                               // pic_width_in_mbs_minus1
+    sps.coded_width = (r.ue() + 1) * 16;  // pic_width_in_mbs_minus1
     sps.coded_height = (r.ue() + 1) * 16; // pic_height_in_map_units_minus1
     if (!r.get()) return false;           // frame_mbs_only_flag
     r.get();                              // direct_8x8_inference_flag
@@ -95,8 +95,14 @@ inline Bytes unescape(const uint8_t *data, size_t size) {
 enum class Crop { none, written, failed };
 
 // Annex B data of an encoder pack. With an SPS before its first slice, out gets the pack with that SPS showing
-// height lines (written); failed when the SPS is not one this can give that height, which ends in its last macroblocks.
-inline Crop crop_height(const uint8_t *data, size_t size, uint32_t height, Bytes &out) {
+// width x height (written); failed when the SPS is not one this can give that size, which ends in its last macroblocks.
+inline Crop crop_picture(const uint8_t *data, size_t size, uint32_t width, uint32_t height, Bytes &out) {
+    // What to crop at the end, in units of two pixels; false when the picture does not end in the last macroblock.
+    auto rest = [](uint32_t coded, uint32_t start, uint32_t shown, uint32_t &crop) {
+        if (shown % 2 || start * 2 + shown > coded || start * 2 + shown + 16 <= coded) return false;
+        crop = coded / 2 - start - shown / 2;
+        return true;
+    };
     auto start_code = [&](size_t at) {
         while (at + 3 <= size && (data[at] || data[at + 1] || data[at + 2] != 1)) ++at;
         return at + 3 <= size ? at : size;
@@ -111,19 +117,18 @@ inline Crop crop_height(const uint8_t *data, size_t size, uint32_t height, Bytes
         while (end > nal && data[end - 1] == 0) --end; // the rest of a four-byte start code
         Bits in{unescape(data + nal + 1, end - nal - 1)};
         Sps sps;
-        if (!read_sps(in, sps) || height % 2 || sps.top * 2 + height > sps.coded_height
-            || sps.top * 2 + height + 16 <= sps.coded_height || in.data.empty()
+        if (!read_sps(in, sps) || !rest(sps.coded_width, sps.left, width, sps.right)
+            || !rest(sps.coded_height, sps.top, height, sps.bottom) || in.data.empty()
             || !in.data.back()) return Crop::failed;
         size_t stop = in.data.size() * 8 - 1; // rbsp_stop_one_bit
         while (!(in.data[stop / 8] >> (7 - stop % 8) & 1)) --stop;
         if (stop <= sps.crop_end) return Crop::failed;
-        const uint32_t bottom = sps.coded_height / 2 - sps.top - height / 2;
         Bits w;
         in.pos = 0;
         while (in.pos < sps.crop_at) w.put(in.get());
-        const bool cropped = sps.left || sps.right || sps.top || bottom;
+        const bool cropped = sps.left || sps.right || sps.top || sps.bottom;
         w.put(cropped);
-        if (cropped) for (uint32_t side : {sps.left, sps.right, sps.top, bottom}) w.put_ue(side);
+        if (cropped) for (uint32_t side : {sps.left, sps.right, sps.top, sps.bottom}) w.put_ue(side);
         in.pos = sps.crop_end;
         while (in.pos <= stop) w.put(in.get());
         out.assign(data, data + nal + 1);

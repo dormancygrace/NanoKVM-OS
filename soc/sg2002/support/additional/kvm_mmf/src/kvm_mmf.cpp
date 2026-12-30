@@ -57,7 +57,7 @@ typedef struct {
 	VIDEO_FRAME_INFO_S *capture_frame;
 	VENC_STREAM_S capture_stream;
 	mmf_venc_cfg_t cfg;
-	uint32_t coded_h;	// the rows the encoder reads and codes (nanokvm::media::coded_height); cfg.h are shown
+	uint32_t coded_w, coded_h;	// what the encoder reads and codes (nanokvm::media::coded_size); cfg.w x cfg.h is shown
 	uint32_t pool_id;
 } venc_info_t;
 
@@ -1061,7 +1061,7 @@ static void *_mmf_map_vi_frame(int ch)
 // The block of a capture picture, with room for the rows a video encoder reads after it.
 static uint32_t _picture_block_bytes(uint32_t width, uint32_t height, PIXEL_FORMAT_E format)
 {
-	return COMMON_GetPicBufferSize(width, nanokvm::media::coded_height(true, height), format,
+	return COMMON_GetPicBufferSize(width, nanokvm::media::coded_size(true, height), format,
 		DATA_BITWIDTH_8, COMPRESS_MODE_NONE, DEFAULT_ALIGN);
 }
 
@@ -3208,19 +3208,20 @@ int mmf_add_venc_channel_v3(int ch, mmf_venc_cfg_t *cfg) {
 		fflush(stderr);
 		return -1;
 	}
-	const uint32_t coded_h = nanokvm::media::coded_height(cfg->type == 2, cfg->h);
-	// Given another height, the H.264 encoder codes zeros (green) in the rows after it, whatever is in the frame.
-	// Opened with whole macroblocks it reads them from the frame (_mmf_venc_send_vi), and mmf_venc_pop puts the
-	// picture's height into the SPS. The H.265 driver reads them and writes the height as it is.
-	const uint32_t open_h = cfg->type == 2 ? coded_h : cfg->h;
+	const uint32_t coded_w = nanokvm::media::coded_size(cfg->type == 2, cfg->w);
+	const uint32_t coded_h = nanokvm::media::coded_size(cfg->type == 2, cfg->h);
+	// Given another size, the H.264 encoder codes zeros (green) in the rows and columns after it, whatever is in the
+	// frame. Opened with whole macroblocks it reads them from the frame (_mmf_venc_send_vi), and mmf_venc_pop puts
+	// the picture's size into the SPS. The H.265 driver reads them and writes the size as it is.
+	const uint32_t open_w = cfg->type == 2 ? coded_w : cfg->w, open_h = cfg->type == 2 ? coded_h : cfg->h;
 	VENC_CHN_ATTR_S stVencChnAttr;
 	memset(&stVencChnAttr, 0, sizeof(VENC_CHN_ATTR_S));
 	stVencChnAttr.stVencAttr.enType = cfg->type == 1 ? PT_H265 : PT_H264;
-	stVencChnAttr.stVencAttr.u32MaxPicWidth = cfg->w;
+	stVencChnAttr.stVencAttr.u32MaxPicWidth = open_w;
 	stVencChnAttr.stVencAttr.u32MaxPicHeight = open_h;
 	stVencChnAttr.stVencAttr.u32BufSize = venc_stream_buffer(cfg);
 	stVencChnAttr.stVencAttr.bByFrame = CVI_TRUE;
-	stVencChnAttr.stVencAttr.u32PicWidth = cfg->w;
+	stVencChnAttr.stVencAttr.u32PicWidth = open_w;
 	stVencChnAttr.stVencAttr.u32PicHeight = open_h;
 	stVencChnAttr.stVencAttr.bEsBufQueueEn = CVI_TRUE;
 	stVencChnAttr.stVencAttr.bIsoSendFrmEn = CVI_TRUE;
@@ -3249,6 +3250,7 @@ int mmf_add_venc_channel_v3(int ch, mmf_venc_cfg_t *cfg) {
 	priv.venc_stream_acquired[ch] = false;
 	priv.venc_input_vi_ch[ch] = -1;
 	memcpy(&info->cfg, cfg, sizeof(mmf_venc_cfg_t));
+	info->coded_w = coded_w;
 	info->coded_h = coded_h;
 	info->is_used = 1;
 	info->is_inited = 1;
@@ -3491,18 +3493,24 @@ static int _mmf_venc_push_copy(int ch, uint8_t *data, int w, int h, int format,
     return sent;
 }
 
-// Sends the frame leased on a capture output, with the rows the encoder reads after the picture filled.
+// Sends the frame leased on a capture output, with the rows and columns the encoder reads after the picture filled.
 static CVI_S32 _mmf_venc_send_vi(int ch, int vi_ch)
 {
 	VIDEO_FRAME_INFO_S *frame = &priv.vi_frame[vi_ch];
 	const int pool = priv.vi_chn_pool_id[vi_ch];
 	const uint32_t block = vi_frame_from_vi[vi_ch] ? priv.vi_block_bytes
 		: pool >= 0 && pool < VB_MAX_COMM_POOLS ? priv.vb_pool_bytes[pool] : 0;
-	if ((int)frame->stVFrame.u32Height == priv.venc[ch].cfg.h
-		&& nanokvm::media::repeat_last_row(frame->stVFrame, priv.venc[ch].coded_h, block) != CVI_SUCCESS) {
-		// The picture itself is whole: only its last row may show the colour of what is there.
+	const venc_info_t *info = &priv.venc[ch];
+	CVI_S32 columns = CVI_SUCCESS, rows = CVI_SUCCESS;
+	if ((int)frame->stVFrame.u32Width == info->cfg.w && (int)frame->stVFrame.u32Height == info->cfg.h) {
+		// The columns first: the last row is repeated with them.
+		columns = nanokvm::media::repeat_last_column(frame->stVFrame, info->coded_w, block);
+		rows = nanokvm::media::repeat_last_row(frame->stVFrame, info->coded_h, block);
+	}
+	if (columns != CVI_SUCCESS || rows != CVI_SUCCESS) {
+		// The picture itself is whole: only its last row or column may show the colour of what is there.
 		static bool logged;
-		if (!logged) fprintf(stderr, "[kvm_mmf] rows after a %ux%u picture not filled (block of %u bytes)\n",
+		if (!logged) fprintf(stderr, "[kvm_mmf] the edge after a %ux%u picture not filled (block of %u bytes)\n",
 			frame->stVFrame.u32Width, frame->stVFrame.u32Height, block);
 		logged = true;
 	}
@@ -3987,16 +3995,16 @@ int mmf_venc_pop(int ch, mmf_stream_t *stream) {
 				}
 				continue;
 			}
-			if (info->type != 2 || info->coded_h == (uint32_t)info->cfg.h) continue;
-			const auto cropped = nanokvm::media::h264::crop_height(stream->data[i], stream->data_size[i],
-				info->cfg.h, venc_sps_pack[ch]);
+			if (info->type != 2 || (info->coded_w == (uint32_t)info->cfg.w && info->coded_h == (uint32_t)info->cfg.h)) continue;
+			const auto cropped = nanokvm::media::h264::crop_picture(stream->data[i], stream->data_size[i],
+				info->cfg.w, info->cfg.h, venc_sps_pack[ch]);
 			if (cropped == nanokvm::media::h264::Crop::written) {
 				stream->data[i] = venc_sps_pack[ch].data();
 				stream->data_size[i] = (int)venc_sps_pack[ch].size();
 			} else if (cropped == nanokvm::media::h264::Crop::failed) {
 				// Without its crop a viewer would get rows that are not the picture's.
-				fprintf(stderr, "[kvm_mmf] VENC channel %d: SPS of %d bytes cannot be cropped to %d rows\n",
-					ch, stream->data_size[i], info->cfg.h);
+				fprintf(stderr, "[kvm_mmf] VENC channel %d: SPS of %d bytes cannot be cropped to %dx%d\n",
+					ch, stream->data_size[i], info->cfg.w, info->cfg.h);
 				fflush(stderr);
 				const int released = mmf_venc_free(ch);
 				return released != CVI_SUCCESS ? released : -1;

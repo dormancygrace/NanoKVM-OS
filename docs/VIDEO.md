@@ -260,7 +260,7 @@ With the 144 MiB shared CMA region, inputs up to 2560×1440 use four VI source b
 
 A VPSS output that is turned off (video straight from capture, or no readers) releases its private buffer pool once the encoder has returned its last frame, and gets it back before it is enabled again.
 
-The encoders code whole blocks: H.264 in steps of 16 rows, H.265 in steps of 8. 1080 rows are followed by 8 more in H.264, 1050 by 6 in both codecs. The stream tells the decoder to cut them off, but Chrome with hardware decoding blends their colour into the last visible row. `libkvm_mmf` therefore repeats the colour of the picture's last row in them, and the capture buffers have room for them. For that it opens the H.264 encoder with the full 1088 rows (given 1080, the stream has green in the others, whatever is in memory) and writes the picture's height into the stream's SPS.
+The encoders code whole blocks: H.264 in steps of 16 rows and columns, H.265 in steps of 8. 1080 rows are followed by 8 more in H.264, 1050 by 6 in both codecs. The stream tells the decoder to cut them off, but Chrome with hardware decoding blends their colour into the last visible row and column. `libkvm_mmf` therefore repeats the colour of the picture's last row and column in them, and the capture buffers have room for them. For that it opens the H.264 encoder with the full 1088 rows (given 1080, the stream has green in the others, whatever is in memory) and writes the picture's size into the stream's SPS.
 
 Once the detector reports no HDMI signal, video reads are refused. Before that, a reader can still receive the last frame completed before the source stopped.
 

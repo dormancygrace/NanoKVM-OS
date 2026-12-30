@@ -48,6 +48,7 @@ base  file  /usr/libexec/nanokvm/usb-role                 0755  soc/ax630c/rootf
 base  file  /usr/sbin/nkos-slots                          0755  soc/ax630c/rootfs/nkos-slots
 base  file  /usr/sbin/nkos-boot-from                      0755  @tools/nkos-boot-from
 base  file  /usr/sbin/nkos-boot-ok                        0755  @tools/nkos-boot-ok
+base  file  /usr/sbin/nkos-install-emmc                   0755  soc/ax630c/rootfs/nkos-install-emmc
 base  file  /usr/sbin/nkos-optee                          0755  @tools/nkos-optee
 base  file  /usr/sbin/nkos-shutdown                       0755  @tools/nkos-shutdown
 base  file  /usr/sbin/nkos-vddcore                        0755  @tools/nkos-vddcore

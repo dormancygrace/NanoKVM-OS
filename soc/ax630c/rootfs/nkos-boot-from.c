@@ -43,6 +43,7 @@
 
 #define IMAGE_MAGIC	0x55543322u
 #define UBOOT_OFFSET	(1792 * 1024)
+#define UBOOT_B_OFFSET	(3328 * 1024)
 
 static volatile uint32_t *map(int fd, uint32_t page)
 {
@@ -61,16 +62,25 @@ static int read_at(const char *disk, off_t offset, void *buf, size_t size)
 	return n == (ssize_t)size;
 }
 
-/* The first stage of the eMMC, or build-image.sh's disk ID and U-Boot. */
+static int image_at(const char *disk, off_t offset)
+{
+	uint32_t header[2];
+
+	return read_at(disk, offset, header, sizeof(header)) && header[1] == IMAGE_MAGIC;
+}
+
+/*
+ * The first stage of the eMMC, or build-image.sh's disk ID, and U-Boot in one
+ * of the slots: nkos-install-emmc writes it last.
+ */
 static int starts(const char *disk, int card)
 {
 	uint8_t mbr[512];
-	uint32_t header[2];
 
 	if (card && (!read_at(disk, 0, mbr, sizeof(mbr)) || memcmp(mbr + 440, "NKOS", 4) ||
 		     mbr[510] != 0x55 || mbr[511] != 0xaa))
 		return 0;
-	return read_at(disk, card ? UBOOT_OFFSET : 0, header, sizeof(header)) && header[1] == IMAGE_MAGIC;
+	return (card || image_at(disk, 0)) && (image_at(disk, UBOOT_OFFSET) || image_at(disk, UBOOT_B_OFFSET));
 }
 
 int main(int argc, char **argv)
@@ -95,7 +105,7 @@ int main(int argc, char **argv)
 	}
 	/* What the system runs from is mmcblk0, and the other one mmcblk1. */
 	if (!starts(card == from_card ? "/dev/mmcblk0" : "/dev/mmcblk1", card)) {
-		fputs(card ? "There is no card with NanoKVM OS.\n" : "The eMMC has no boot loader.\n", stderr);
+		fputs(card ? "There is no card with NanoKVM OS.\n" : "The eMMC has no system that starts.\n", stderr);
 		return 1;
 	}
 	chipmode[SW_PORT_SET / 4] = 1;

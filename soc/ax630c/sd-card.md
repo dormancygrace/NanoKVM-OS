@@ -46,6 +46,19 @@ It holds until the power is cut. `nkos-boot-from card` refuses a card without Na
 
 The system always runs from `mmcblk0`. Started from the card, that is the card, and the eMMC is `mmcblk1` with the same partition numbers. Updates, settings and `/data` stay on the card.
 
+### Install it there
+
+**Settings → System → Updates → eMMC** puts the system of the card on the eMMC, with its settings, passwords and keys, and then restarts from there. Nothing is downloaded. As root, `nkos-install-emmc install` does the same, and `nkos-install-emmc status` tells what the eMMC holds. **This has not run on a board yet, and neither has the start from a card that it needs.**
+
+- A stock system is erased completely, its files in `/data` too. The `/data` of an earlier NanoKVM OS stays, unless you choose to erase it (`install wipe`).
+- It refuses while an update waits for its restart, and when the two boot slots of the card differ.
+- U-Boot's headers in both slots go first and come back last, after the copy has been read back and compared. In between, the eMMC does not start. After a power cut hold the User button while you connect the power, and install again from the card. `tests/test-install-emmc.py` cuts the power at every write and checks that the eMMC then holds either no system that starts or a whole one.
+- The first-stage loader of the eMMC stays if both its copies are the same and it has the security firmware that kernel updates need. Otherwise the one of the card replaces it.
+
+`nkos-boot-from emmc` refuses an eMMC on which the installation did not finish.
+
+### By hand
+
 To inspect the eMMC of a NanoKVM OS or stock system without replaying the ext4 journal, mount it read-only. If the system did not shut down cleanly, the files may be inconsistent.
 
 ```sh

@@ -1426,6 +1426,45 @@
         "settingDescription": "An installed update has to be kept within 15 minutes. Otherwise the device restarts and returns to the previous version, also when the update made it unreachable.",
         "kernelFailed": "Kernel {{version}} did not work",
         "kernelFailedDescription": "The device runs the previous kernel: the new one did not start, or the web interface or the network did not come up on it. The next kernel update is tried again."
+      },
+      "emmc": {
+        "title": "eMMC",
+        "running": "NanoKVM OS runs from the SD card.",
+        "holds": {
+          "nanokvm": "The eMMC ({{size}}) has NanoKVM OS too.",
+          "stock": "The eMMC ({{size}}) has the stock system.",
+          "none": "The eMMC ({{size}}) has no system that can be read."
+        },
+        "install": "Install on the eMMC",
+        "warning": "This replaces the system on the eMMC with a copy of the one on the card, settings and passwords included.",
+        "stockWarning": "The stock system, its settings and its files in /data are erased.",
+        "wipe": "Erase the files in /data on the eMMC too",
+        "power": "It takes several minutes. Keep the power on. After a power cut the eMMC does not start: hold the USR button while you connect the power, and install again from the card.",
+        "confirm": "Erase and install",
+        "phases": {
+          "check": "Checking the card and the eMMC…",
+          "root": "Copying the system…",
+          "settings": "Copying the settings…",
+          "verify": "Comparing the copy…",
+          "boot": "Writing the boot images…"
+        },
+        "done": "NanoKVM OS is on the eMMC. Restart from there to use it. The files in /data on the card stay on the card.",
+        "failed": "The installation did not finish.",
+        "start": "Restart from the eMMC",
+        "startConfirm": "The NanoKVM restarts and runs the system on the eMMC. The card can stay in the slot.",
+        "restarting": "The NanoKVM is restarting from the eMMC. Its IP address and password may be other ones there.",
+        "errors": {
+          "source": "The system on the card is not complete, or its two boot slots differ. Restart from the card and try again.",
+          "target": "The eMMC was not found or has other partitions.",
+          "inUse": "The eMMC is in use.",
+          "busy": "An update or a restart is waiting. Finish it and try again.",
+          "space": "The settings are too large to copy.",
+          "write": "The eMMC could not be written. Install again.",
+          "verify": "The eMMC does not hold what was written. Install again; if it repeats, the eMMC is worn out.",
+          "interrupted": "The installation was interrupted. Install again.",
+          "noSystem": "The eMMC has no system that starts.",
+          "reboot": "The NanoKVM could not be restarted."
+        }
       }
     },
     "memory": {

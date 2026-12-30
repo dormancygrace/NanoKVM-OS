@@ -20,6 +20,7 @@ import { UpdateTrialActions, UpdateTrialText } from '@/components/update-trial.t
 
 import { UpdateCard, type APKState } from './card';
 import { ComponentList, Fold } from './components';
+import { EmmcInstall } from './emmc';
 import { OfflineUpdate } from './offline';
 
 type State = {
@@ -198,6 +199,7 @@ export const Updates = () => {
           )}
         </UpdateCard>
       )}
+      <EmmcInstall disabled={working} />
       {state && (
         <Fold title={t('settings.updates.components.title')}>
           <ComponentList components={state.components} />

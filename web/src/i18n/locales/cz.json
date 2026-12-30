@@ -2594,6 +2594,45 @@
         "settingDescription": "Nainstalovanou aktualizaci je potřeba do 15 minut ponechat. Jinak se zařízení restartuje a vrátí se k předchozí verzi, i když se po aktualizaci stalo nedostupným.",
         "kernelFailed": "Jádro {{version}} nefungovalo",
         "kernelFailedDescription": "Zařízení běží na předchozím jádře: nové se nespustilo nebo na něm nenaběhlo webové rozhraní či síť. Příští aktualizace jádra se vyzkouší znovu."
+      },
+      "emmc": {
+        "title": "eMMC",
+        "running": "NanoKVM OS běží z SD karty.",
+        "holds": {
+          "nanokvm": "Na eMMC ({{size}}) je také NanoKVM OS.",
+          "stock": "Na eMMC ({{size}}) je původní systém.",
+          "none": "Na eMMC ({{size}}) není systém, který by šlo přečíst."
+        },
+        "install": "Nainstalovat na eMMC",
+        "warning": "Systém na eMMC nahradí kopie systému z karty včetně nastavení a hesel.",
+        "stockWarning": "Původní systém, jeho nastavení a soubory v /data budou smazány.",
+        "wipe": "Smazat i soubory v /data na eMMC",
+        "power": "Trvá to několik minut. Neodpojujte napájení. Po výpadku se z eMMC nespustí: připojte napájení se stisknutým tlačítkem USR a nainstalujte znovu z karty.",
+        "confirm": "Smazat a nainstalovat",
+        "phases": {
+          "check": "Kontrola karty a eMMC…",
+          "root": "Kopírování systému…",
+          "settings": "Kopírování nastavení…",
+          "verify": "Porovnávání kopie…",
+          "boot": "Zápis zaváděcích obrazů…"
+        },
+        "done": "NanoKVM OS je na eMMC. Začnete ji používat restartem z eMMC. Soubory v /data na kartě zůstaly na kartě.",
+        "failed": "Instalace nebyla dokončena.",
+        "start": "Restartovat z eMMC",
+        "startConfirm": "NanoKVM se restartuje se systémem na eMMC. Karta může zůstat ve slotu.",
+        "restarting": "NanoKVM se restartuje z eMMC. IP adresa a heslo tam mohou být jiné.",
+        "errors": {
+          "source": "Systém na kartě není úplný nebo se jeho zaváděcí sloty liší. Restartujte z karty a zkuste to znovu.",
+          "target": "eMMC nebyla nalezena nebo má jiné oddíly.",
+          "inUse": "eMMC se používá.",
+          "busy": "Čeká aktualizace nebo restart. Dokončete je a zkuste to znovu.",
+          "space": "Nastavení je pro kopírování příliš velké.",
+          "write": "Na eMMC se nepodařilo zapsat. Nainstalujte znovu.",
+          "verify": "Na eMMC není to, co bylo zapsáno. Nainstalujte znovu. Pokud se to opakuje, je eMMC opotřebená.",
+          "interrupted": "Instalace byla přerušena. Nainstalujte znovu.",
+          "noSystem": "Na eMMC není systém, který se spustí.",
+          "reboot": "NanoKVM se nepodařilo restartovat."
+        }
       }
     },
     "extensions": {

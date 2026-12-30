@@ -191,6 +191,8 @@ const std::map<std::string, std::string> system_actions = {
 	{"/api/vm/hdmi/reset", "HDMI reset"},
 	{"/api/storage/card/format", "SD card format"},
 	{"/api/storage/card/image", "SD card image"},
+	{"/api/system/emmc/install", "installation on the eMMC"},
+	{"/api/system/emmc/start", "restart from the eMMC"},
 };
 
 bool skips(const std::string &route)

@@ -9,7 +9,7 @@ namespace nkos::ai::capture {
 namespace {
 std::mutex capture_slot;
 constexpr std::size_t max_jpeg = 1 << 20;
-constexpr const char *blocked_message = "MJPEG is unavailable while the HDMI input is 3840x2160: use H.264 or H.265";
+constexpr const char *blocked_message = "MJPEG takes an HDMI input of at most 2560 pixels on its long side: use H.264 or H.265";
 } // namespace
 
 bool jpeg_size(const std::string &d, int &width, int &height)

@@ -358,6 +358,11 @@ uint16_t hdmi_res_list[][2] = {
     {1080, 1920},
     {1088, 1920},
     {1440, 2560},
+    {1050, 1680},
+    {1200, 1920},
+    {1600, 2560},
+    {1080, 2560},
+    {1440, 3440},
     {1680, 1050},
     {1600, 900},
     {1440, 1080},
@@ -568,13 +573,8 @@ int get_manual_resolution(void)
         nanokvm::write_small_uint(vi_width_path, tmp_width);
         nanokvm::write_small_uint(vi_height_path, tmp_height);
     }
-    const bool portrait = (tmp_width == 720 && tmp_height == 1280)
-        || (tmp_width == 1080 && tmp_height == 1920)
-        || (tmp_width == 1088 && tmp_height == 1920)
-        || (tmp_width == 1440 && tmp_height == 2560);
-    // 8:9, two QHD screens one above the other: taller than vi_max_height too.
-    const bool tall = tmp_width == 2560 && tmp_height == 2880;
-    if(tmp_height > vi_max_height && !portrait && !tall){
+    // The listed portrait and 8:9 sizes may be taller.
+    if(tmp_height > vi_max_height && !listed_res(tmp_width, tmp_height)){
         tmp_height = vi_max_height;
         nanokvm::write_small_uint(vi_height_path, vi_max_height);
     }

@@ -108,20 +108,17 @@ struct SourceTiming {
 
 int applied_capture_fps = -1;
 
-bool portrait_profile_input(int width, int height)
-{
-	return (width == 720 && height == 1280) || (width == 1080 && height == 1920) || (width == 1088 && height == 1920) ||
-	       (width == 1440 && height == 2560);
-}
+// Every portrait profile, and none of the 8:9 ones, is at least a third taller than wide (upright() in stream_size.hpp).
+bool portrait_input(int width, int height) { return width * 4 <= height * 3; }
 
 // The size native capture encodes for an input and a stream limit (0 is the input size), as stream_size() in
-// stream_size.hpp: the input fitted into the limit box, never enlarged; for the portrait profiles the box is
+// stream_size.hpp: the input fitted into the limit box, never enlarged; for a portrait input the box is
 // turned upright. Rounding is left out: it cannot cross the H.264 limits.
 std::pair<int, int> h264_output_size(int input_width, int input_height, std::uint16_t stream_height)
 {
 	int box_width = resolution_width(stream_height), box_height = stream_height;
 	if (box_width == 0 || box_height == 0) return {input_width, input_height};
-	if (portrait_profile_input(input_width, input_height)) std::swap(box_width, box_height);
+	if (portrait_input(input_width, input_height)) std::swap(box_width, box_height);
 	if (input_width <= box_width && input_height <= box_height) return {input_width, input_height};
 	if (box_width * input_height <= box_height * input_width) return {box_width, input_height * box_width / input_width};
 	return {input_width * box_height / input_height, box_height};
@@ -131,7 +128,7 @@ std::pair<int, int> h264_output_size(int input_width, int input_height, std::uin
 std::pair<int, int> stream_size(int input_width, int input_height, int box_width, int box_height)
 {
 	if (input_width <= 0 || input_height <= 0) return {0, 0};
-	if (portrait_profile_input(input_width, input_height) && box_width > 0 && box_height > 0) {
+	if (portrait_input(input_width, input_height) && box_width > 0 && box_height > 0) {
 		if (input_width == 1088 && input_height == 1920 && box_width >= 1920 && box_height >= 1080)
 			return {input_width, input_height};
 		int width = box_height;
@@ -221,7 +218,11 @@ int hdmi_rate_limit(int fps)
 int avc_rate_limit(const Screen &s, int width, int height)
 {
 	if (width <= 0 || height <= 0) return s.fps;
-	auto [w, h] = stream_size(width, height, s.width, s.height);
+	// The Pro's Hantro encoder counts blocks after fitting the box and
+	// aligning the result, as in kvmv_read_video_sink_v3().
+	auto [w, h] = h264_output_size(width, height, s.height);
+	w &= ~3;
+	h &= ~1;
 	if (w <= 0 || h <= 0) return s.fps;
 	int blocks = ((w + 15) / 16) * ((h + 15) / 16);
 	return std::min(s.fps, std::max(1, soc::chip.video.avc_macroblocks / blocks));

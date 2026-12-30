@@ -460,10 +460,6 @@ void watch()
 
 Error format(std::uint64_t sequence)
 {
-	// Neither an update, which may restart the server, nor a settings recovery runs meanwhile.
-	std::string why;
-	auto update = osupdate::lock(why);
-	if (!update) return Error::of("SD card: " + why, "busy");
 	std::lock_guard lock(mu);
 	auto disk = look();
 	if (!disk) return unavailable("none in the slot");
@@ -473,6 +469,10 @@ Error format(std::uint64_t sequence)
 	if (disk->bytes < (64ull << 20) || disk->bytes / sector > 0xffffffffull)
 		return unavailable("a card of " + std::to_string(disk->bytes) + " bytes");
 	if (auto used = uses(*disk); !used.empty()) return Error::of("SD card: in use by " + used.front(), "inUse");
+	// Neither an update, which may restart the server, nor a settings recovery runs meanwhile.
+	std::string why;
+	auto update = osupdate::lock(why);
+	if (!update) return Error::of("SD card: " + why, "busy");
 	if (point(disk) != Point::free)
 		if (auto e = unmount()) return e;
 	log::info("SD card: formatting {} ({} bytes)", disk->name, disk->bytes);

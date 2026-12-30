@@ -36,6 +36,14 @@
     "title": "Přihlášení se nezdařilo",
     "body": "Přihlášení přes {via} z adresy {address} nebylo možné ověřit: {error}."
   },
+  "security.account-linked": {
+    "title": "Účet propojen",
+    "body": "{user} propojil(a) svůj účet s {name} u poskytovatele ({via}), z adresy {address}: tato osoba se k němu může přihlásit."
+  },
+  "security.account-unlinked": {
+    "title": "Propojení účtu zrušeno",
+    "body": "{actor}: zrušeno propojení účtu {user} s {name} u poskytovatele ({via}), z adresy {address}."
+  },
   "screen.bsod": { "title": "Modrá obrazovka na hostiteli", "body": "Windows se zastavil s chybou." },
   "screen.panic": { "title": "Kernel panic na hostiteli", "body": "Konzole hostitele zobrazuje pád systému." },
   "test": { "title": "Zkušební oznámení", "body": "Oznámení z tohoto NanoKVM dorazí do tohoto kanálu." },

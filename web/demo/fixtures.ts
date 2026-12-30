@@ -300,6 +300,7 @@ const settings: Record<string, object> = {
     error: '',
     streaming: false
   },
+  '/api/auth/oidc/link': {},
   '/api/auth/external': {
     ldap: {
       enabled: false,

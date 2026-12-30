@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 
 import * as api from '@/api/auth.ts';
 import { parseRole, User, UserRole } from '@/api/auth.ts';
+import { removeUserOidcLink } from '@/api/external-sign-in.ts';
 import { notifyAuthExpired } from '@/lib/auth-events.ts';
 import { Panel, SettingsSection } from '@/components/ui/settings.tsx';
 import { UsernameHint } from '@/components/username-hint.tsx';
@@ -59,7 +60,8 @@ export const Users = () => {
           enabled: user.enabled !== false,
           systemAccount: user.systemAccount === true,
           totpEnabled: user.totpEnabled === true,
-          origin: user.origin
+          origin: user.origin,
+          oidcLink: user.oidcLink
         }))
       );
       setLoadFailed(false);
@@ -153,6 +155,18 @@ export const Users = () => {
     }
   }
 
+  async function unlink(username: string) {
+    setIsLoading(true);
+    try {
+      const rsp = await removeUserOidcLink(username);
+      if (rsp.code !== 0) throw new Error(rsp.msg);
+      await loadUsers();
+    } catch {
+      messageApi.error(t('settings.account.users.saveFailed'));
+      setIsLoading(false);
+    }
+  }
+
   async function resetPassword(values: PasswordValues) {
     if (!passwordUser) return;
     setIsLoading(true);
@@ -206,6 +220,11 @@ export const Users = () => {
                           {user.origin === 'ldap' ? 'LDAP' : 'OpenID Connect'}
                         </span>
                       )}
+                      {user.oidcLink && (
+                        <span className="text-fg-muted ml-2 text-xs">
+                          {t('settings.account.users.linked', { name: user.oidcLink })}
+                        </span>
+                      )}
                       {user.totpEnabled && (
                         <span className="text-fg-muted ml-2 text-xs">
                           {t('settings.account.users.totpOn')}
@@ -246,6 +265,18 @@ export const Users = () => {
                     >
                       {t('settings.account.users.resetPassword')}
                     </Button>
+                    {user.oidcLink && !isProtected && (
+                      <Popconfirm
+                        title={t('settings.account.users.unlinkConfirm')}
+                        okText={t('settings.account.okBtn')}
+                        cancelText={t('settings.account.cancelBtn')}
+                        onConfirm={() => unlink(user.username)}
+                      >
+                        <Button size="small" disabled={isLoading}>
+                          {t('settings.account.oidcLink.unlink')}
+                        </Button>
+                      </Popconfirm>
+                    )}
                     {user.totpEnabled && (
                       <Popconfirm
                         title={t('settings.account.users.resetTotpConfirm')}

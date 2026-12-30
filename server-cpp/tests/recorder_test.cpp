@@ -7,6 +7,7 @@
 #include "video/mp4.hpp"
 #include "video/parameter_sets.hpp"
 #include "video/saved_recordings.hpp"
+#include "../../soc/sg2002/support/additional/kvm_mmf/include/internal/h264_crop.hpp"
 
 #include <algorithm>
 #include <cstring>
@@ -178,6 +179,27 @@ void test_mp4()
 	auto info = read_sps(Codec::h264, h264_sps);
 	CHECK(info && info->width == 1920 && info->height == 1080);
 	CHECK(!read_sps(Codec::h264, h264_sps.substr(0, 6)));
+
+	// The SG2002 capture library puts the picture's size into the SPS of a channel opened with whole macroblocks.
+	using namespace nanokvm::media::h264;
+	auto shown = [](const std::string &pack, unsigned height, Crop result, unsigned width = 1920) {
+		Bytes out;
+		CHECK(crop_picture(reinterpret_cast<const uint8_t *>(pack.data()), pack.size(), width, height, out) == result);
+		return std::string(out.begin(), out.end());
+	};
+	const auto pack = annex_b({h264_sps, h264_pps}), whole = shown(pack, 1088, Crop::written);
+	auto uncropped = read_sps(Codec::h264, whole.substr(4, whole.size() - 4 - 4 - h264_pps.size()));
+	CHECK(uncropped && uncropped->height == 1088 && shown(whole, 1080, Crop::written) == pack);
+	// What the encoder wrote on a Cube: 1088 rows in High, 1056 in Main.
+	auto encoder = shown(annex_b({bytes({0x67, 0x64, 0x00, 0x2a, 0xac, 0x4d, 0x00, 0xf0, 0x04, 0x4c, 0x80})}), 1080, Crop::written);
+	CHECK(encoder == annex_b({bytes({0x67, 0x64, 0x00, 0x2a, 0xac, 0x4d, 0x00, 0xf0, 0x04, 0x4f, 0xca, 0x80})}));
+	encoder = shown(annex_b({bytes({0x67, 0x4d, 0x40, 0x2a, 0xa6, 0x80, 0x69, 0x02, 0x16, 0x40})}), 1050, Crop::written, 1674);
+	auto sps = read_sps(Codec::h264, encoder.substr(4));
+	CHECK(sps && sps->width == 1674 && sps->height == 1050);
+	shown(pack, 1080, Crop::failed, 1904);
+	shown(pack, 1050, Crop::failed);
+	shown(annex_b({h264_sps.substr(0, 9)}), 1080, Crop::failed);
+	shown(annex_b({slice(5000, 1, true), h264_sps}), 1080, Crop::none);
 
 	auto key = slice(5000, 1, true);
 	auto picture = annex_b({bytes({0x09, 0x10}), h264_sps, h264_pps, key});

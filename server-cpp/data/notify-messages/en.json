@@ -36,6 +36,14 @@
     "title": "Sign-in failed",
     "body": "A sign-in through {via} from {address} could not be checked: {error}."
   },
+  "security.account-linked": {
+    "title": "Account linked",
+    "body": "{user} linked their account to {name} at the provider ({via}), from {address}: this person can sign in to it."
+  },
+  "security.account-unlinked": {
+    "title": "Account's link removed",
+    "body": "{actor} removed the link of the account {user} to {name} at the provider ({via}), from {address}."
+  },
   "screen.bsod": { "title": "Blue screen on the host", "body": "Windows stopped with an error." },
   "screen.panic": { "title": "Kernel panic on the host", "body": "The host's console shows a crash." },
   "agent.message": { "title": "AI assistant: {subject}", "body": "A message from the AI assistant working through this NanoKVM." },

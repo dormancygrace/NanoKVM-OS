@@ -87,10 +87,7 @@ int hevc_direct()
 std::pair<int, int> monitor_target_size()
 {
 	if (!monitor::profile_supported()) return {0, 0};
-	if (monitor::portrait_enabled()) {
-		auto r = monitor::portrait_resolution();
-		return {monitor::portrait_width(r), r};
-	}
+	if (monitor::portrait_enabled()) return monitor::portrait_size(monitor::portrait_resolution());
 	auto id = monitor::selected_resolution();
 	if (id == 0) id = monitor::auto_height();
 	auto [w, h] = monitor::size(id);
@@ -144,7 +141,7 @@ std::optional<std::pair<int, int>> batch_monitor_input(const VideoSettingsReq *b
 	for (const auto *v : {&batch->portraitResolution, &batch->monitor})
 		if (*v && (**v < 0 || **v > 65535)) return std::nullopt;
 	auto state = monitor::state_after(batch->monitor_settings());
-	if (state.portrait) return std::pair<int, int>{monitor::portrait_width(state.portrait_resolution), state.portrait_resolution};
+	if (state.portrait) return monitor::portrait_size(state.portrait_resolution);
 	auto id = state.resolution == 0 ? monitor::auto_height() : state.resolution;
 	if (id == 0) return std::nullopt;
 	auto [w, h] = monitor::size(id);
@@ -167,10 +164,10 @@ std::optional<Failure> validate(const Setting &s, const VideoSettingsReq *batch,
 	} else if (s.type == "portrait") {
 		if (s.value != 0 && s.value != 1) return Failure{-1, "portrait must be 0 or 1"};
 	} else if (s.type == "portrait_resolution") {
-		if (s.value != 1280 && s.value != 1920 && s.value != 2560) return Failure{-1, "unsupported portrait monitor resolution"};
-		if (s.value == 2560 && !monitor::portrait_max_supported_for(pool))
-			return Failure{-3, "maximum portrait monitor profile is unavailable"};
-		if (s.value != 2560 && !monitor::portrait_supported_for(pool)) return Failure{-3, "portrait monitor profile is unavailable"};
+		if (s.value < 0 || s.value > 65535 || !edid::portraits.count(static_cast<std::uint16_t>(s.value)))
+			return Failure{-1, "unsupported portrait monitor resolution"};
+		if (!monitor::portrait_offered(static_cast<std::uint16_t>(s.value), pool))
+			return Failure{-3, "portrait monitor profile is unavailable"};
 	} else if (s.type == "monitor") {
 		if (s.value < 0 || s.value > 65535 || !monitor::valid_profile(static_cast<std::uint16_t>(s.value)))
 			return Failure{-1, "unsupported monitor profile"};

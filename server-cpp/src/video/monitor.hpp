@@ -33,8 +33,7 @@ bool power_cycle_pending();
 bool refresh_follows_stream();
 bool refresh_write_needed(int fps);
 
-inline constexpr std::uint16_t portrait_hd = edid::portrait_hd, portrait_default = edid::portrait_default,
-                               portrait_max = edid::portrait_max;
+inline constexpr std::uint16_t portrait_default = edid::portrait_default, portrait_max = edid::portrait_max;
 
 std::pair<std::uint16_t, std::uint16_t> size(std::uint16_t id);
 std::string aspect(std::uint16_t id);
@@ -42,6 +41,7 @@ inline const std::vector<std::string> aspects{"16:9", "16:10", "21:9", "8:9"};
 bool valid_profile(std::uint16_t id);
 bool wider_profile(std::uint16_t id);
 bool wider_profile_offered(std::uint16_t id);
+bool board_takes(int width);
 std::vector<int> rates(std::uint16_t height);
 std::uint16_t auto_height();
 // "uhd", "qhd" or "" (the video memory a profile needs).
@@ -49,16 +49,11 @@ std::string pool_need(std::uint16_t id);
 
 std::uint16_t selected_resolution();
 bool portrait_enabled();
-bool portrait_supported();
-bool portrait_max_supported();
+// The saved portrait profile's id (edid::portraits) and a profile's size.
 std::uint16_t portrait_resolution();
-std::uint16_t portrait_width(std::uint16_t resolution);
-std::vector<int> portrait_rates(std::uint16_t resolution);
-// The pool the current boot images get (shared 144 MiB reusable CMA).
-bool portrait_supported_for_shared_pool();
-bool portrait_max_supported_for_shared_pool();
-bool portrait_supported_for(const VideoPool &pool);
-bool portrait_max_supported_for(const VideoPool &pool);
+std::pair<std::uint16_t, std::uint16_t> portrait_size(std::uint16_t id);
+// Whether the board, its receiver and this video memory take the portrait profile.
+bool portrait_offered(std::uint16_t id, const VideoPool &pool);
 
 int refresh_hz();
 bool stock_profile();

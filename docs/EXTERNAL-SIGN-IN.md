@@ -25,8 +25,10 @@ origin; its name, password and role are not changed there.
   group gives a role any more.
 - **Names** are in lower case. Of an e-mail address the part before `@` is taken, and characters an
   account name cannot have become `_`. A name that an account of the device or another person already
-  has is refused, never taken over.
+  has is refused, never taken over. The owner of that account can [link](#linking-an-account-of-the-device) it.
 - **Switching LDAP or OpenID Connect off** ends the sessions of its accounts and deletes their API tokens.
+  With OpenID Connect the sessions of the linked accounts end too, except the one it is switched off in; the
+  links and the tokens of these accounts stay.
 
 ## LDAP
 
@@ -91,6 +93,29 @@ it opens a window at the provider, which has to ask the person to sign in again 
 restore, and importing and removing SSH keys, take the password in the same request: use an account of
 the device for them.
 
+### Linking an account of the device
+
+Someone who has an account on the device and one at the provider can use both ways into the first:
+**Settings → System → Users and security → Users → Sign-in through …** (**Settings → Users** for a user or a
+viewer) → **Link**. The page asks for the password, and the second factor if there is one, sends the person
+to the provider with the request to sign in there again (Google only lets them choose the account), and then
+shows the name they came back with. The link is made only when they confirm that name: not every provider asks
+again, and the browser may have been signed in there as somebody else. The
+name alone never links anything.
+
+- **The account stays the device's.** Its name, role, password and second factor do not change. The groups at
+  the provider only decide whether the person may come in: one whose groups give no role is refused, and the
+  account's sessions end then, but its password keeps working. To keep someone out, disable the account.
+- **A second factor of the device** is asked for after the provider too.
+- **Actions that act as root** are confirmed with the device's password.
+- **One person, one account.** Somebody who has already signed in under another name has an account from the
+  provider; an administrator deletes that one first.
+- **Unlink** ends the account's other sign-ins. Setting a new password, by the person or an administrator,
+  removes the link: whoever knew the old one could have made it. An administrator can remove the link of
+  another account in the list of users, except the device owner's.
+
+Linking and unlinking are in the event log. An account from LDAP cannot be linked.
+
 The device's clock must be right to within two minutes, since the provider's answers are valid for a
 short time.
 
@@ -104,6 +129,10 @@ In `/etc/nkos/pwd` an account from outside has `!ldap`, or `!oidc:` and a digest
 at the provider, in place of a password hash. No password matches it, in a release without this feature
 either: there these accounts stay in the list and cannot sign in.
 
+An account linked to a person has the same digest, and the name to show, in `oidcLink` beside its password
+hash. A release without links ignores it and drops it when it writes the file. Restoring a backup brings back
+the links it holds; one to a person who has another account there is left out.
+
 The LDAP client (`server-cpp/src/auth/ldap.cpp`) knows the simple bind, the search and StartTLS; it does
 not follow referrals. OpenID Connect (`oidc.cpp`, `external_routes.cpp`) is the authorization code flow
 with PKCE, `state` tied to the browser by a cookie, and `nonce`; ID tokens must be signed with a key the
@@ -114,6 +143,11 @@ provider publishes (RS, PS or ES with SHA-256, 384 or 512).
 | `GET /api/auth/methods` | anyone | | `oidc`: the name on the button |
 | `GET /api/auth/oidc/start` | anyone | | leads the browser to the provider; `?confirm=1` for a confirmation |
 | `GET /api/auth/oidc/callback` | anyone | | the provider leads the browser back here |
+| `GET /api/auth/oidc/link` | signed in | | `provider`, `linked` (the name there), `candidate` (`id`, `name`: who signed in there and waits for the confirmation, five minutes) |
+| `POST /api/auth/oidc/link` | signed in, after a confirmation | | `url` of the provider for the browser to go to |
+| `POST /api/auth/oidc/link/confirm` | signed in, after a confirmation, in the same session | `id` | |
+| `DELETE /api/auth/oidc/link` | signed in, after a confirmation | | |
+| `DELETE /api/auth/users/:username/oidc` | administrators, after a confirmation | | not for the device owner |
 | `GET /api/auth/external` | administrators | | `ldap`, `oidc`, `redirectUri` |
 | `POST /api/auth/external/ldap`, `/oidc` | administrators | the fields to change | as `GET` |
 | `POST /api/auth/external/ldap/test` | administrators | `username`, `password`, `settings` | `result` (`ok`, `wrong`, `failed`), `detail`, `dn`, `groups`, `role` |

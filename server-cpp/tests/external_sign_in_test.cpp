@@ -28,6 +28,7 @@
 #include <chrono>
 #include <cstdlib>
 #include <filesystem>
+#include <fstream>
 #include <functional>
 #include <thread>
 
@@ -498,11 +499,16 @@ void tokens()
 	CHECK(!oidc::parse_provider(described("https://sso.example", "http"), "https://sso.example", error));
 	CHECK(!oidc::parse_provider("<html>", "https://sso.example", error) && !oidc::parse_provider("{}", "https://sso.example", error));
 	if (p) {
-		oidc::Attempt attempt{"s&t", "n", "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk", "https://kvm/cb", false};
+		oidc::Attempt attempt{"s&t", "n", "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk", "https://kvm/cb"};
 		auto url = oidc::authorize_url(*p, settings, attempt);
 		CHECK(url.starts_with("https://sso.example/auth?x=1&response_type=code&client_id=kvm&"), url);
 		CHECK(url.find("&state=s%26t&") != std::string::npos && url.find("prompt") == std::string::npos, url);
 		CHECK(url.find("code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM&") != std::string::npos, "RFC 7636, appendix B");
+		using Ask = oidc::Attempt::Ask;
+		attempt.ask = Ask::sign_in;
+		CHECK(oidc::authorize_url(*p, settings, attempt).ends_with("&prompt=login&max_age=0"));
+		attempt.ask = Ask::account;
+		CHECK(oidc::authorize_url(*p, settings, attempt).ends_with("&prompt=select_account"));
 		settings.clientSecret = "a b%";
 		auto body = oidc::token_request(*p, settings, attempt, "c d");
 		CHECK(body.body.find("&client_secret=a%20b%25") != std::string::npos && body.body.find("code=c%20d&") != std::string::npos, body.body);
@@ -559,6 +565,75 @@ void accounts(const std::string &dir)
 	CHECK(kept && kept->origin() == "oidc" && kept->role == "admin", error);
 }
 
+// An account of the device that its owner has linked to a person at the provider.
+void links(const std::string &dir)
+{
+	const std::string path = dir + "/linked";
+	auth::Store s(path);
+	std::string error;
+	bool changed = false;
+	const std::string one = std::string(auth::oidc_mark) + "one", two = std::string(auth::oidc_mark) + "two";
+	CHECK(s.create("oleg", "a-password", "user", error) && s.create("boss", "a-password", "admin", error), error);
+	auto version = [&](const char *name) { return s.get(name, error)->token_version; };
+	auto linked = [&](const char *name) { return s.get(name, error)->oidc_link.has_value(); };
+
+	CHECK(!s.sign_in_external("oleg", one, "admin", changed, error) && error == auth::errors::name_taken, "the same name is no link");
+	CHECK(!s.link_oidc("oleg", version("oleg") + 1, {one, "Oleg"}, error) && error == auth::errors::session_revoked, "another state of the account");
+	CHECK(!s.link_oidc("nobody", 1, {one, "Oleg"}, error) && error == auth::errors::user_not_found);
+	const auto before = version("oleg");
+	CHECK(s.link_oidc("oleg", before, {one, "Oleg"}, error), error);
+	CHECK(!s.link_oidc("oleg", before, {two, "Olga"}, error) && error == auth::errors::already_linked);
+	CHECK(!s.link_oidc("boss", version("boss"), {one, "Oleg"}, error) && error == auth::errors::identity_used, "one account for a person");
+
+	// The account stays the device's: its name, its role, its password and its sessions.
+	auto in = s.sign_in_external("other-name", one, "viewer", changed, error);
+	CHECK(in && !changed && in->username == "oleg" && in->role == "user" && in->origin().empty() && in->token_version == before, error);
+	CHECK(s.sign_in_external("", one, "viewer", changed, error), "a person with an account needs no name");
+	CHECK(!s.sign_in_external("", two, "viewer", changed, error) && error != auth::errors::name_taken);
+	CHECK(s.authenticate("oleg", "a-password", error), "the password still works");
+	CHECK(!s.sign_in_external("oleg", two, "admin", changed, error) && error == auth::errors::name_taken, "another person with the name");
+	CHECK(!s.sign_in_external("oleg", auth::ldap_mark, "admin", changed, error) && error == auth::errors::name_taken);
+	// One who has an account already cannot be linked to another.
+	CHECK(s.sign_in_external("olga", two, "viewer", changed, error), error);
+	CHECK(!s.link_oidc("boss", version("boss"), {two, "Olga"}, error) && error == auth::errors::identity_used);
+	CHECK(!s.link_oidc("olga", version("olga"), {one + "x", "x"}, error) && error == auth::errors::external_account);
+
+	// A new name and role go with it; a disabled account does not open.
+	auth::UserPatch patch;
+	patch.username = "oleg2", patch.role = "viewer";
+	CHECK(s.update("boss", "oleg", patch, changed, error) && linked("oleg2"), error);
+	patch = {};
+	patch.enabled = false;
+	CHECK(s.update("boss", "oleg2", patch, changed, error), error);
+	CHECK(!s.sign_in_external("oleg", one, "admin", changed, error) && error == auth::errors::account_disabled);
+	patch.enabled = true;
+	CHECK(s.update("boss", "oleg2", patch, changed, error), error);
+
+	// Kept in the file; a new password takes the link away, whoever sets it.
+	{
+		auth::Store again(path);
+		auto kept = again.get("oleg2", error);
+		CHECK(kept && kept->oidc_link && kept->oidc_link->mark == one && kept->oidc_link->name == "Oleg", error);
+	}
+	CHECK(s.set_password("oleg2", "new-password", {}, {}, error) && !linked("oleg2"), error);
+	CHECK(s.sign_in_external("oleg", one, "viewer", changed, error)->username == "oleg", "the person is a new one again");
+
+	// Links that a restored file must not have are left out, and the accounts stay.
+	auto user = [](const std::string &name, const std::string &password, const std::string &rest) {
+		return R"({"username":")" + name + R"(","password":")" + password + R"(","role":"admin","enabled":true,"tokenVersion":5)" + rest + "}";
+	};
+	auto link = [](const std::string &mark) { return R"(,"oidcLink":{"mark":")" + mark + R"(","name":"x"})"; };
+	const std::string text = R"({"version":1,"users":[)" + user("a", "x", link(one)) + "," + user("b", two, "") + "," + user("c", "x", link(two)) + "," +
+	                         user("d", "x", link("x")) + "," + user("e", "x", link(auth::oidc_mark)) + "," + user("f", std::string(auth::oidc_mark) + "f", link(two + "2")) + "," +
+	                         user("g", "x", link(two + "3") + R"(,"mustChangePassword":true)") + "," + user("h", "x", R"(,"oidcLink":null)") + "," + user("i", "x", link(one)) + "]}";
+	std::ofstream(dir + "/restored") << text;
+	auth::Store restored(dir + "/restored");
+	auto users = restored.list(error);
+	CHECK(users && users->size() == 9, error);
+	if (users)
+		for (const auto &u : *users) CHECK(u.oidc_link.has_value() == (u.username == "a"), u.username);
+}
+
 void settings()
 {
 	using namespace auth::external;
@@ -607,6 +682,7 @@ int main()
 	directory();
 	tokens();
 	accounts(dir);
+	links(dir);
 	settings();
 	std::filesystem::remove_all(dir);
 	return finish("external sign-in");

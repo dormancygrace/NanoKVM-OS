@@ -1,0 +1,126 @@
+From: Claude <noreply@anthropic.com>
+Subject: [PATCH] media: hantro: vc8000e: repeat the picture's edge up to the
+ coded size
+
+The encoders code whole blocks: 1080 lines are 1088 in H.264, and 1050 are
+1056. The driver never told them where the picture ends, so they coded the
+lines below it from the buffer. Nobody writes those, and zeros are green.
+Browsers that decode in hardware mix them into the colour of the last visible
+line. Program the overfill registers, as the vendor's encoder does: the
+hardware then repeats the last visible line and column.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+diff --git a/drivers/media/platform/verisilicon/hantro_hw.h b/drivers/media/platform/verisilicon/hantro_hw.h
+--- a/drivers/media/platform/verisilicon/hantro_hw.h
++++ b/drivers/media/platform/verisilicon/hantro_hw.h
+@@ -485,6 +485,9 @@
+ 
+ irqreturn_t hantro_vc8000e_irq(int irq, void *dev_id);
+ void hantro_vc8000e_areas_disable(struct hantro_vc8000e_regs *regs);
++void hantro_vc8000e_fill(struct hantro_ctx *ctx,
++			 struct hantro_vc8000e_regs *regs,
++			 unsigned int coded_width, unsigned int coded_height);
+ int hantro_vc8000e_h264_enc_init(struct hantro_ctx *ctx);
+ void hantro_vc8000e_h264_enc_exit(struct hantro_ctx *ctx);
+ void hantro_vc8000e_h264_enc_done(struct hantro_ctx *ctx);
+diff --git a/drivers/media/platform/verisilicon/hantro_vc8000e.c b/drivers/media/platform/verisilicon/hantro_vc8000e.c
+--- a/drivers/media/platform/verisilicon/hantro_vc8000e.c
++++ b/drivers/media/platform/verisilicon/hantro_vc8000e.c
+@@ -72,6 +72,26 @@
+ 	return IRQ_HANDLED;
+ }
+ 
++/*
++ * The encoder codes whole blocks. Have it repeat the last visible column and
++ * line up to the coded size instead of coding what the buffer holds there:
++ * viewers that scale the chroma of a decoded frame mix it into the picture's
++ * last line.
++ */
++void hantro_vc8000e_fill(struct hantro_ctx *ctx,
++			 struct hantro_vc8000e_regs *regs,
++			 unsigned int coded_width, unsigned int coded_height)
++{
++	/* Columns count in pairs, and 4:2:0 needs an even number of lines. */
++	unsigned int x = (coded_width - ctx->dst_fmt.width) / 2;
++	unsigned int y = (coded_height - ctx->dst_fmt.height) & ~1;
++
++	regs->swreg38.xfill = x & 3;
++	regs->swreg193.xfill_msb = x >> 2;
++	regs->swreg38.yfill = y & 7;
++	regs->swreg193.yfill_msb = y >> 3;
++}
++
+ /* Empty intra, IPCM and ROI areas: none of them applies. */
+ void hantro_vc8000e_areas_disable(struct hantro_vc8000e_regs *regs)
+ {
+diff --git a/drivers/media/platform/verisilicon/hantro_vc8000e_h264_enc.c b/drivers/media/platform/verisilicon/hantro_vc8000e_h264_enc.c
+--- a/drivers/media/platform/verisilicon/hantro_vc8000e_h264_enc.c
++++ b/drivers/media/platform/verisilicon/hantro_vc8000e_h264_enc.c
+@@ -559,6 +559,7 @@
+ 	regs->swreg5.pic_width = src_fmt->width / 8;
+ 	regs->swreg5.pic_height = src_fmt->height / 8;
+ 	regs->swreg38.rowlength = src_fmt->width;
++	hantro_vc8000e_fill(ctx, regs, src_fmt->width, src_fmt->height);
+ 
+ 	regs->swreg281.chroma_format_idc = sps->chroma_format_idc;
+ 	regs->swreg38.output_bitwidth_lum =
+diff --git a/drivers/media/platform/verisilicon/hantro_vc8000e_hevc_enc.c b/drivers/media/platform/verisilicon/hantro_vc8000e_hevc_enc.c
+--- a/drivers/media/platform/verisilicon/hantro_vc8000e_hevc_enc.c
++++ b/drivers/media/platform/verisilicon/hantro_vc8000e_hevc_enc.c
+@@ -413,6 +413,8 @@
+ 
+ 	regs->swreg5.pic_width = coded_width / 8;
+ 	regs->swreg5.pic_height = sps->pic_height_in_luma_samples / 8;
++	hantro_vc8000e_fill(ctx, regs, coded_width,
++			    sps->pic_height_in_luma_samples);
+ 	regs->swreg281.chroma_format_idc = sps->chroma_format_idc;
+ 	regs->swreg38.output_bitwidth_lum =
+ 		HANTRO_VC8000E_SWREG38_OUTPUT_BITWIDTH_LUM_8_BIT;
+diff --git a/drivers/media/platform/verisilicon/hantro_vc8000e_jpeg_enc.c b/drivers/media/platform/verisilicon/hantro_vc8000e_jpeg_enc.c
+--- a/drivers/media/platform/verisilicon/hantro_vc8000e_jpeg_enc.c
++++ b/drivers/media/platform/verisilicon/hantro_vc8000e_jpeg_enc.c
+@@ -43,10 +43,15 @@
+ #define   VC8000E_JPEG_ROWLENGTH		GENMASK(31, 17)
+ #define VC8000E_REG_INPUT_FMT			VC8000E_REG(38)
+ #define   VC8000E_INPUT_FORMAT			GENMASK(31, 28)
++#define   VC8000E_XFILL				GENMASK(5, 4)
++#define   VC8000E_YFILL				GENMASK(3, 1)
+ #define VC8000E_REG_AXI_BURST			VC8000E_REG(81)
+ #define   VC8000E_MAX_BURST			GENMASK(31, 24)
+ #define VC8000E_REG_JPEG_LUMA_QUANT(i)		VC8000E_REG(83 + (i))
+ #define VC8000E_REG_JPEG_CHROMA_QUANT(i)	VC8000E_REG(99 + (i))
++#define VC8000E_REG_FILL_MSB			VC8000E_REG(193)
++#define   VC8000E_XFILL_MSB			GENMASK(7, 6)
++#define   VC8000E_YFILL_MSB			GENMASK(5, 4)
+ #define VC8000E_REG_SYNC			VC8000E_REG(196)
+ #define VC8000E_REG_INPUT_STRIDE		VC8000E_REG(210)
+ #define   VC8000E_INPUT_LU_STRIDE		GENMASK(31, 12)
+@@ -102,7 +107,7 @@
+ 	unsigned int header_size = ctx->vpu_dst_fmt->header_size;
+ 	struct vb2_v4l2_buffer *src_buf, *dst_buf;
+ 	struct hantro_jpeg_ctx jpeg_ctx;
+-	u32 row_pixels, size_left;
++	u32 row_pixels, size_left, xfill, yfill;
+ 	dma_addr_t dst;
+ 	unsigned int i;
+ 
+@@ -152,9 +157,17 @@
+ 			   VC8000E_REG_JPEG_ROW);
+ 	vepu_write_relaxed(vpu, FIELD_PREP(VC8000E_INPUT_LU_STRIDE, row_pixels),
+ 			   VC8000E_REG_INPUT_STRIDE);
++	/* Repeat the edge of the picture up to the coded size. */
++	xfill = (src_fmt->width - ctx->dst_fmt.width) / 2;
++	yfill = (src_fmt->height - ctx->dst_fmt.height) & ~1;
+ 	vepu_write_relaxed(vpu, FIELD_PREP(VC8000E_INPUT_FORMAT,
+-					   ctx->vpu_src_fmt->enc_fmt),
++					   ctx->vpu_src_fmt->enc_fmt) |
++				FIELD_PREP(VC8000E_XFILL, xfill & 3) |
++				FIELD_PREP(VC8000E_YFILL, yfill & 7),
+ 			   VC8000E_REG_INPUT_FMT);
++	vepu_write_relaxed(vpu, FIELD_PREP(VC8000E_XFILL_MSB, xfill >> 2) |
++				FIELD_PREP(VC8000E_YFILL_MSB, yfill >> 3),
++			   VC8000E_REG_FILL_MSB);
+ 	vepu_write_relaxed(vpu, FIELD_PREP(VC8000E_MAX_BURST, 16),
+ 			   VC8000E_REG_AXI_BURST);
+ 

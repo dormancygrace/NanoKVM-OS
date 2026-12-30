@@ -229,6 +229,20 @@ Copied copy_file(const std::string &from, const std::string &to)
 	return {source ? "io" : reason_of(failure), source};
 }
 
+// Whether all these files can be opened, and fit on the card together.
+Copied readable(const std::string &folder, const std::vector<std::string> &all, const std::string &to)
+{
+	std::uint64_t bytes = 0;
+	for (const auto &name : all) {
+		Fd in(::open((folder + "/" + name).c_str(), O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC));
+		struct stat st{};
+		if (in.fd < 0 || ::fstat(in.fd, &st) != 0) return {errno == ENOENT ? "gone" : "io", true};
+		if (!S_ISREG(st.st_mode)) return {"io", true};
+		bytes += static_cast<std::uint64_t>(st.st_size);
+	}
+	return {room(to, bytes) ? "" : "space"};
+}
+
 // "1767064329-bsod-1.mp4" as 20261230T031209Z-bsod-1.mp4
 std::string recording_name(const std::string &name)
 {
@@ -436,6 +450,12 @@ std::string copy_crashes(const std::string &recordings, const std::string &crash
 		const std::string part = kernel + "/" + name + std::string(unfinished);
 		std::vector<std::string> all;
 		if (!look(crashes + "/" + name, all) || all.empty()) continue;
+		if (over({make_folder(kernel)})) return reason;
+		// Looked at first: what cannot be copied as a whole is not written to the card again every minute.
+		if (auto trouble = readable(crashes + "/" + name, all, kernel); !trouble.reason.empty()) {
+			(void)over(trouble);
+			continue;
+		}
 		if (over({make_folder(part)})) return reason;
 		// All of it or, for now, nothing: the next pass begins again.
 		bool whole = true;
@@ -443,6 +463,7 @@ std::string copy_crashes(const std::string &recordings, const std::string &crash
 			auto copied = copy_file(crashes + "/" + name + "/" + file, part + "/" + file);
 			whole = whole && copied.reason.empty();
 			if (over(copied)) return reason;
+			if (!whole) break;
 		}
 		if (!whole) continue;
 		if (!sync_folder(part) || ::rename(part.c_str(), (kernel + "/" + name).c_str()) != 0) return reason_of(errno);

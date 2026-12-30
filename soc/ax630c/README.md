@@ -581,7 +581,8 @@ AArch64. This setting does not affect the JENC hardware encoder.
   into a second DMA-BUF that the encoder imports. The application owns
   both buffers exclusively until the synchronous job completes. The driver
   computes the sampling steps and eight phases of bilinear filter weights.
-- VPP accepts input up to 4096×2160 and output from 96×32 with at most
+- VPP accepts input up to 4096 pixels on either side, at most the area of
+  4096×2304, and output from 96×32 with at most
   20:1 reduction on each axis. Both heights must be even. Widths must
   be multiples of 16, or 32 when the input is wider than 2560. In that
   case I split the image vertically down the middle to fit the line
@@ -705,7 +706,7 @@ service handles MCP and agent requests. The Pro image carries the models
 locally. Both OCR passes and classification run on the device.
 
 The [PP-OCRv6 small detector](https://huggingface.co/AXERA-TECH/PPOCR_v6/tree/932f227f22b4f838d2cff2b54161aafe30d77a80)
-scans planar BGR images up to 4096×2160 in overlapping tiles with a
+scans planar BGR images up to 4096×2160 or 2160×4096 in overlapping tiles with a
 512-pixel stride. The helper skips uniform tiles, merges overlapping boxes
 and estimates the slope of long lines. It straightens angled crops and
 separates adjacent horizontal rows at blank scanlines.

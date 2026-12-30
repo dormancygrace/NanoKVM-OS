@@ -1,0 +1,33 @@
+From: Claude <noreply@anthropic.com>
+Subject: [PATCH] media: hantro: vc8000e: round the HEVC reference strides up
+
+The reference strides were the coded width, which is a multiple of 8. At 1080
+columns, the width of a portrait monitor, the core did not finish a single
+picture: "frame processing timed out!" for each. Every width that worked is a
+multiple of 16. The vendor's encoder rounds the width up to 64 columns for all
+three strides. Do the same: the buffers are already allocated for that width.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+diff --git a/drivers/media/platform/verisilicon/hantro_vc8000e_hevc_enc.c b/drivers/media/platform/verisilicon/hantro_vc8000e_hevc_enc.c
+--- a/drivers/media/platform/verisilicon/hantro_vc8000e_hevc_enc.c
++++ b/drivers/media/platform/verisilicon/hantro_vc8000e_hevc_enc.c
+@@ -439,11 +439,14 @@
+ 	regs->swreg4.sao_enable =
+ 		!!(sps->flags & V4L2_HEVC_SPS_FLAG_SAMPLE_ADAPTIVE_OFFSET);
+ 
+-	/* Reconstruction, in 4x4 tiles: a stride covers four lines. */
++	/*
++	 * Reconstruction, in 4x4 tiles: a stride covers four lines of whole
++	 * coding tree blocks, as in the vendor's encoder.
++	 */
+ 
+-	regs->swreg212.ref_lu_stride = coded_width * 4;
+-	regs->swreg237.ref_ch_stride = coded_width * 4;
+-	regs->swreg213.ref_ds_lu_stride = coded_width;
++	regs->swreg212.ref_lu_stride = ALIGN(coded_width, 64) * 4;
++	regs->swreg237.ref_ch_stride = ALIGN(coded_width, 64) * 4;
++	regs->swreg213.ref_ds_lu_stride = ALIGN(coded_width, 64);
+ 
+ 	rec_buf = enc->ref.buffer_current.private_data;
+ 	regs->swreg15.recon_y_base = rec_buf->luma.dma;

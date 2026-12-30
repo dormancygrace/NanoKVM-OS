@@ -76,13 +76,30 @@ std::pair<std::uint16_t, std::uint16_t> size(std::uint16_t id)
 	return {resolution_map.at(id), id};
 }
 
+std::pair<std::uint16_t, std::uint16_t> portrait_size(std::uint16_t id)
+{
+	auto it = portraits.find(id);
+	if (it == portraits.end()) return {0, 0};
+	return {it->second.size.width, it->second.size.height};
+}
+
+bool board_takes(const Hardware &hw, int width)
+{
+	return hw.board != "pro" || width % 4 == 0;
+}
+
+std::string pool_need(int width, int height)
+{
+	long pixels = static_cast<long>(width) * height;
+	if (pixels > 2560L * 1440) return "uhd";
+	if (pixels > 1920L * 1088 || height > 1088) return "qhd";
+	return "";
+}
+
 std::string pool_need(std::uint16_t id)
 {
 	auto [w, h] = size(id);
-	long pixels = static_cast<long>(w) * h;
-	if (pixels > 2560L * 1440) return "uhd";
-	if (pixels > 1920L * 1088 || h > 1088) return "qhd";
-	return "";
+	return pool_need(w, h);
 }
 
 std::uint16_t auto_height(const Hardware &hw) { return hw.high_refresh() ? 1080 : 0; }
@@ -123,11 +140,10 @@ std::string cube_profile_path(const std::string &dir, std::uint16_t height)
 	return std::format("{}/NanoKVM-cube-monitor-{}.bin", dir, height == 0 ? 1080 : height);
 }
 
-std::string portrait_edid_path(const std::string &dir, std::uint16_t resolution)
+std::string portrait_rate_path(const std::string &dir, std::uint16_t id, int rate)
 {
-	if (resolution == portrait_max) return dir + "/NanoKVM-portrait-1440x2560.bin";
-	if (resolution == portrait_hd) return dir + "/NanoKVM-portrait-720x1280.bin";
-	return dir + "/NanoKVM-portrait-1080x1920.bin";
+	auto [w, h] = portrait_size(id);
+	return std::format("{}/NanoKVM-portrait-{}x{}-{}.bin", dir, w, h, rate);
 }
 
 std::string profile_path(const Hardware &hw, const std::string &dir, std::uint16_t height)
@@ -150,17 +166,9 @@ std::string profile_path_at(const Hardware &hw, const std::string &dir, std::uin
 	return profile_path(hw, dir, height);
 }
 
-std::string portrait_profile_path_at(const Hardware &hw, const std::string &dir, std::uint16_t resolution, int fps,
-                                     const Exists &regular)
+std::string portrait_profile_path_at(const Hardware &hw, const std::string &dir, std::uint16_t id, int fps)
 {
-	auto rates = portrait_rate_table.find(resolution);
-	if (rates != portrait_rate_table.end()) {
-		if (int rate = slowest_rate_for(rates->second, profile_rate(hw, fps)); rate > 0) {
-			std::string path = std::format("{}/NanoKVM-portrait-{}x{}-{}.bin", dir, portrait_widths.at(resolution), resolution, rate);
-			if (regular(path)) return path;
-		}
-	}
-	return portrait_edid_path(dir, resolution);
+	return portrait_rate_path(dir, id, slowest_rate_for(portraits.at(id).rates, profile_rate(hw, fps)));
 }
 
 std::optional<std::string> validate(const Identity &id)

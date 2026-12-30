@@ -712,7 +712,8 @@
       "clock": "The device's clock is wrong, so the provider's answer cannot be checked. Sign in with an account of the device and set the date and time.",
       "name": "The provider gave no name that an account here can have.",
       "role": "Your account has no access to this device. Ask its administrator.",
-      "taken": "The device has another account with your name. Ask its administrator.",
+      "taken": "The device has another account with your name. If it is yours, sign in with its password and link it in Settings > Users. If not, ask the administrator.",
+      "used": "Another account of this device already signs in as this person. Remove that account or its link first.",
       "disabled": "Your account is disabled on this device.",
       "person": "Another person signed in at the provider than here.",
       "again": "The provider did not ask you to sign in again, so this is no confirmation. Use an account of the device for this action."
@@ -3085,7 +3086,9 @@
         "resetTotp": "Reset 2FA",
         "resetTotpConfirm": "Turn off two-factor authentication for this user? They sign in with the password only until they set it up again.",
         "totpReset": "Two-factor authentication turned off",
-        "deleteExternalConfirm": "Delete the account and end its sessions? It is made again if this person signs in. To keep them out, disable it."
+        "deleteExternalConfirm": "Delete the account and end its sessions? It is made again if this person signs in. To keep them out, disable it.",
+        "linked": "OIDC: {{name}}",
+        "unlinkConfirm": "Remove this user's link to the sign-in provider and end their sessions? They can still sign in with the password."
       },
       "totp": {
         "title": "Two-factor authentication",
@@ -3154,6 +3157,18 @@
         "label": "Signs in through",
         "ldapHint": "The password and the role come from the LDAP directory.",
         "oidcHint": "The password, the second factor and the role come from the provider."
+      },
+      "oidcLink": {
+        "label": "Sign-in through {{provider}}",
+        "off": "Link this account to yours at the provider to sign in without the password of the device. The password keeps working, and the role stays.",
+        "on": "Linked to {{name}}. A new password removes the link.",
+        "link": "Link",
+        "unlink": "Unlink",
+        "unlinkConfirm": "Remove the link? Your other sign-ins end.",
+        "confirmTitle": "Link the account?",
+        "confirm": "You signed in through {{provider}} as {{name}}. Link this person to the account {{username}}?",
+        "confirmHint": "They will be able to sign in to it. If this is not you, cancel, sign out at the provider and try again.",
+        "done": "The account is linked"
       }
     },
     "security": {

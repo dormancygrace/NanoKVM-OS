@@ -1,0 +1,35 @@
+From: Claude <noreply@anthropic.com>
+Subject: [PATCH] media: hantro: suspend the device before its data goes away
+
+The driver core resumes a device to remove its driver, and autosuspend leaves
+it running for another 100 ms. hantro_remove() then unprepared clocks that
+were on, and turned autosuspend off only after v4l2_device_unregister() had
+cleared the driver data. The suspend that followed read a null pointer, so an
+rmmod of hantro-vpu with the default power settings crashed the kernel.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+diff --git a/drivers/media/platform/verisilicon/hantro_drv.c b/drivers/media/platform/verisilicon/hantro_drv.c
+--- a/drivers/media/platform/verisilicon/hantro_drv.c
++++ b/drivers/media/platform/verisilicon/hantro_drv.c
+@@ -1501,10 +1501,18 @@
+ 	hantro_remove_enc_func(vpu);
+ 	media_device_cleanup(&vpu->mdev);
+ 	v4l2_m2m_put(vpu->m2m_dev);
+-	v4l2_device_unregister(&vpu->v4l2_dev);
+-	clk_bulk_unprepare(vpu->variant->num_clocks, vpu->clocks);
++
++	/*
++	 * The driver core has just resumed the device. Suspend it while the
++	 * driver data is there: v4l2_device_unregister() clears it.
++	 */
+ 	pm_runtime_dont_use_autosuspend(vpu->dev);
+ 	pm_runtime_disable(vpu->dev);
++	if (!pm_runtime_status_suspended(vpu->dev))
++		clk_bulk_disable(vpu->variant->num_clocks, vpu->clocks);
++
++	v4l2_device_unregister(&vpu->v4l2_dev);
++	clk_bulk_unprepare(vpu->variant->num_clocks, vpu->clocks);
+ 	reset_control_assert(vpu->resets);
+ }
+ 

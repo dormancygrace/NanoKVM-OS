@@ -1,0 +1,59 @@
+From: Claude <noreply@anthropic.com>
+Subject: [PATCH] mm: /dev/mem: map RAM weakly ordered with O_SYNC
+
+A /dev/mem mapping opened with O_SYNC is strongly ordered on RISC-V, for RAM
+as for device registers: the C906 waits for every access to finish, and
+faults on a vector load. arm64 maps RAM write combining there
+(phys_mem_access_prot()). Do the same for a mapping that lies wholly in
+RAM, which is how the video libraries reach a frame uncached. Registers,
+no-map memory, a range that touches either, and cached mappings stay as they
+are.
+
+Measured on the SG2002, one read and one write in each row of a frame:
+213 ns a row before, 172 with this type, and 53 with eight reads before
+eight writes.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+diff --git a/mm/char-mem.c b/mm/char-mem.c
+--- a/mm/char-mem.c
++++ b/mm/char-mem.c
+@@ -268,6 +268,29 @@
+ }
+ #endif
+ 
++#ifdef pgprot_noncached
++/* 1 if the first piece of RAM found is all of the *arg pages, or stop. */
++static int all_ram(unsigned long pfn, unsigned long nr_pages, void *arg)
++{
++	return nr_pages == *(unsigned long *)arg ? 1 : -1;
++}
++
++/*
++ * RAM does not need the strict order of device registers. One type serves the
++ * whole mapping, so all of it must be RAM, without a gap. Not inlined: the
++ * build's profile (soc/sg2002/llvm) matches mmap_mem_prepare() by its shape.
++ */
++static noinline pgprot_t uncached_prot(unsigned long pfn, unsigned long size,
++				       pgprot_t vma_prot)
++{
++	unsigned long nr_pages = PFN_UP(size);
++
++	if (walk_system_ram_range(pfn, nr_pages, &nr_pages, all_ram) == 1)
++		return pgprot_writecombine(vma_prot);
++	return pgprot_noncached(vma_prot);
++}
++#endif
++
+ static pgprot_t phys_mem_access_prot(struct file *file, unsigned long pfn,
+ 				     unsigned long size, pgprot_t vma_prot)
+ {
+@@ -275,7 +298,7 @@
+ 	phys_addr_t offset = PFN_PHYS(pfn);
+ 
+ 	if (uncached_access(file, offset))
+-		return pgprot_noncached(vma_prot);
++		return uncached_prot(pfn, size, vma_prot);
+ #endif
+ 	return vma_prot;
+ }

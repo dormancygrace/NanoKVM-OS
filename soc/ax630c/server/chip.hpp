@@ -23,9 +23,9 @@ inline constexpr Chip chip{
 	.video = {
 		.mjpeg_max_long_side = 4096,
 		.h264_max_long_side = 3840,
-		.h264_max_height = 2160,
+		.h264_max_height = 3840,
 		.mjpeg_blocked = "MJPEG on Pro supports an HDMI input up to 4096 pixels on its long side.",
-		.h264_blocked = "H.264 on Pro supports up to 3840x2160. Choose a smaller stream resolution.",
+		.h264_blocked = "H.264 on Pro supports up to 3840x2160, or 2160x3840 in portrait. Choose a smaller stream resolution.",
 		.rate_tiers = rate_tiers,
 		.rate_follows_input = true,
 		.avc_macroblocks = 983040,
@@ -47,9 +47,9 @@ inline constexpr Chip chip{
 		.detector = "ocr-det.axmodel",
 		.screen_model = "screen.axmodel",
 		.max_width = 4096,
-		.max_height = 2160,
+		.max_height = 4096,
 		.max_pixels = 4096 * 2160,
-		.limit_message = "text recognition works up to 4096x2160",
+		.limit_message = "text recognition works up to 4096x2160 or 2160x4096",
 	},
 	.cpu = {
 		.frequencies = frequencies,

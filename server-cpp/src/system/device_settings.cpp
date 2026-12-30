@@ -16,7 +16,6 @@
 #include "config/config.hpp"
 
 #include <algorithm>
-#include <charconv>
 #include <crypt.h>
 #include <cerrno>
 #include <fcntl.h>
@@ -210,27 +209,7 @@ constexpr const char *sshd = "/usr/sbin/sshd";
 std::optional<int> effective_ssh_port(const std::string &path)
 {
 	auto r = process::run({sshd, "-G", "-f", path});
-	if (!r.ok()) return std::nullopt;
-	std::istringstream lines(r.output);
-	std::optional<int> port;
-	std::vector<int> listen_ports;
-	for (std::string line; std::getline(lines, line);) {
-		std::string_view value;
-		if (line.starts_with("port ")) value = std::string_view(line).substr(5);
-		else if (line.starts_with("listenaddress ") && line.find_last_of(':') != std::string::npos)
-			value = std::string_view(line).substr(line.find_last_of(':') + 1);
-		else continue;
-		int number = 0;
-		auto [end, ec] = std::from_chars(value.data(), value.data() + value.size(), number);
-		if (ec != std::errc{} || end != value.data() + value.size() || number < 1 || number > 65535)
-			return std::nullopt;
-		if (line.starts_with("listenaddress ")) listen_ports.push_back(number);
-		else if (port && *port != number) return std::nullopt;
-		else port = number;
-	}
-	if (!port || std::any_of(listen_ports.begin(), listen_ports.end(), [&](int bound) { return bound != *port; }))
-		return std::nullopt;
-	return port;
+	return r.ok() ? single_ssh_port(r.output) : std::nullopt;
 }
 
 std::string change_ssh_port(std::string_view input, int port)

@@ -10,6 +10,7 @@ const problems = [
   'name',
   'role',
   'taken',
+  'used',
   'disabled',
   'person',
   'again'

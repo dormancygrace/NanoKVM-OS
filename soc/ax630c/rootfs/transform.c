@@ -107,7 +107,7 @@ static int prepare_layer(const struct overlay *osd, int w, int h)
 
 bool image_supported(int sw, int sh, int w, int h, bool compose)
 {
-	if (sw > 4096 || sh > 2160 || w < 96 || h < 32 || w > sw || h > sh ||
+	if (sw > 4096 || sh > 4096 || sw * sh > 4096 * 2304 || w < 96 || h < 32 || w > sw || h > sh ||
 	    ((sw | w) & 15) || ((sh | h) & 1) || sw > 20 * w || sh > 20 * h)
 		return false;
 	if (sw > 2560 && ((sw | w) & 31))

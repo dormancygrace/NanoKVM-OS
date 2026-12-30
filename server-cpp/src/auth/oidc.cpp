@@ -209,7 +209,8 @@ std::string authorize_url(const Provider &provider, const Settings &settings, co
 	url += "response_type=code&client_id=" + form_encode(settings.clientId) + "&redirect_uri=" + form_encode(attempt.redirect_uri) +
 	       "&scope=" + form_encode(settings.scopes) + "&state=" + form_encode(attempt.state) + "&nonce=" + form_encode(attempt.nonce) +
 	       "&code_challenge=" + base64url(hash, size) + "&code_challenge_method=S256";
-	if (attempt.confirm) url += "&prompt=login&max_age=0";
+	if (attempt.ask == Attempt::Ask::sign_in) url += "&prompt=login&max_age=0";
+	if (attempt.ask == Attempt::Ask::account) url += "&prompt=select_account";
 	return url;
 }
 

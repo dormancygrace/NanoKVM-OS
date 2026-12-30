@@ -78,6 +78,11 @@ int main()
 		Archive card(on, "b4", 1), full(on, "b4", UINT64_MAX / 2);
 		CHECK(!card.prepare(7, created) && card.trouble() == Archive::Trouble::foreign && fs::exists(on + "/older/mine.txt"));
 		fs::remove(on + "/older/mine.txt");
+		for (std::string slot : {"/current", "/previous"}) {
+			add(on + slot + "/note.txt", "mine");
+			CHECK(!card.prepare(7, created) && card.trouble() == Archive::Trouble::foreign && fs::exists(on + slot + "/note.txt") && fs::exists(on + "/older"));
+			fs::remove(on + slot + "/note.txt");
+		}
 		fs::rename(on + "/previous/boot.json", on + "/hidden");
 		CHECK(!card.prepare(7, created) && card.trouble() == Archive::Trouble::foreign && fs::exists(on + "/previous") && fs::exists(on + "/older"));
 		fs::rename(on + "/hidden", on + "/previous/boot.json");

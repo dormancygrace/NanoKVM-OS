@@ -270,11 +270,17 @@ int main(int, char **argv)
 	put(kernel / "letter-20250101T000000Z/diary.txt", "mine");
 	put(kernel / older / "diary.txt", "mine");
 	for (int i = 10; i < 30; i++) put(kernel / ("0000" + std::to_string(i) + "-202501" + std::to_string(i) + "T000000Z") / "reason", "watchdog");
+	put(kernel / "000008-20250102T000000Z/dmesg-ramoops-0 my note", "mine");
+	const auto left = kernel / (crash + ".part");
+	put(left / "reason", "note");
+	put(left / "diary.txt", "mine");
 	bool made = false;
 	auto copy_all = [&] { return made = false, copies::copy_crashes(videos.string(), dumps.string(), to, made); };
 	fs::create_symlink("dmesg-ramoops-0", dumps / crash / "console-ramoops-0");
 	CHECK(copy_all() == "io" && made && !fs::exists(kernel / crash));
 	fs::remove(dumps / crash / "console-ramoops-0");
+	CHECK(copy_all() == "crashFolder" && get(left / "reason") == "note" && get(left / "diary.txt") == "mine" && !fs::exists(kernel / crash));
+	fs::remove(left / "diary.txt");
 	CHECK(copy_all().empty() && made && copy_all().empty() && !made);
 	CHECK(get(kernel / crash / "reason") == "watchdog" && get(kernel / older / "diary.txt") == "mine");
 	CHECK(fs::exists(kernel / "letter-20250101T000000Z/diary.txt") && !fs::exists(kernel / "000010-20250110T000000Z") && fs::exists(kernel / "000011-20250111T000000Z"));
@@ -283,7 +289,7 @@ int main(int, char **argv)
 	fs::remove(videos / "1798600329-bsod-1.mp4");
 	CHECK(copy_all().empty() && !made);
 	CHECK(std::distance(fs::directory_iterator(there), {}) == 24 && get(there / "mine.mp4") == "mine" && get(there / "20261230T031209Z-bsod-1.mp4") == "video");
-	CHECK(get(kernel / crash / "dmesg-ramoops-0") == "oops");
+	CHECK(get(kernel / crash / "dmesg-ramoops-0") == "oops" && get(kernel / "000008-20250102T000000Z/dmesg-ramoops-0 my note") == "mine");
 
 	const std::string table = card::partition_table(0x03b80000);
 	CHECK(table.size() == 512 && table[450] == 7 && table.substr(454, 8) == std::string("\x00\x20\x00\x00\x00\xe0\xb7\x03", 8));

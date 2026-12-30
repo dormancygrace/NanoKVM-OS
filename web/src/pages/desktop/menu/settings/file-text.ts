@@ -39,6 +39,7 @@ const reasons = [
   'canceled',
   'password',
   'logFolder',
+  'crashFolder',
   'clock',
   'takeBack'
 ];

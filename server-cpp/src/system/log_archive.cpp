@@ -85,28 +85,36 @@ bool is_file(const std::string &path)
 
 } // namespace
 
-// Also what a write that was cut off left there.
-bool Archive::remove_slot(const std::string &slot)
+bool Archive::contents(const std::string &slot, std::vector<std::string> &names)
 {
 	const std::string path = dir + "/" + slot;
+	names.clear();
 	if (missing(path)) return true;
 	DIR *d = is_directory(path) ? ::opendir(path.c_str()) : nullptr;
 	if (!d) return false;
-	std::vector<std::string> names;
 	errno = 0;
 	while (dirent *e = ::readdir(d))
 		if (std::string_view name = e->d_name; name != "." && name != "..") names.emplace_back(name);
 	const bool all = errno == 0;
 	::closedir(d);
-	if (reserve) {
-		// Ours as a whole, or only begun: then there is no more than a temporary file.
-		std::int64_t started = 0;
-		const bool known = boot_of(slot, started).has_value();
-		if (!all) return false;
-		for (const auto &name : names)
-			if (!our_name(name) || !is_file(path + "/" + name) || (!known && config::temporary_of(name).empty()))
-				return trouble_ = Trouble::foreign, false;
-	}
+	if (!reserve) return true;
+	// Ours as a whole, or only begun: then there is no more than a temporary file.
+	std::int64_t started = 0;
+	const bool known = boot_of(slot, started).has_value();
+	if (!all) return false;
+	for (const auto &name : names)
+		if (!our_name(name) || !is_file(path + "/" + name) || (!known && config::temporary_of(name).empty()))
+			return trouble_ = Trouble::foreign, false;
+	return true;
+}
+
+// Also what a write that was cut off left there.
+bool Archive::remove_slot(const std::string &slot)
+{
+	const std::string path = dir + "/" + slot;
+	std::vector<std::string> names;
+	if (!contents(slot, names)) return false;
+	if (missing(path)) return true;
 	for (const auto &name : names)
 		if (::unlink((path + "/" + name).c_str()) != 0) return false;
 	return ::rmdir(path.c_str()) == 0;
@@ -157,8 +165,10 @@ bool Archive::rotate()
 	auto saved = boot_of("current", started);
 	if (saved == boot) return true;
 	if (!saved) return remove_slot("current");  // unreadable: which boot it was is not known
-	// On a card, one that is not from here does not move either.
-	if (reserve && !missing(previous) && !boot_of("previous", started)) return trouble_ = Trouble::foreign, false;
+	// On a card nothing moves unless all of it is from here.
+	std::vector<std::string> names;
+	for (const char *slot : slots)
+		if (reserve && !contents(slot, names)) return false;
 	if (!remove_slot("older")) return false;
 	if (!missing(previous) && ::rename(previous.c_str(), older.c_str()) != 0) return false;
 	return ::rename(current.c_str(), previous.c_str()) == 0;

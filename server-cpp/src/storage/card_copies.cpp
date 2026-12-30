@@ -118,10 +118,11 @@ std::string crash_key(std::string_view name)
 // What is in such a folder: the records of the kernel's pstore, and why the chip came on.
 bool crash_file(std::string_view name)
 {
-	if (name.ends_with(unfinished)) name.remove_suffix(unfinished.size());
 	if (name == "reason") return true;
+	// A record that the kernel could not unpack.
+	if (constexpr std::string_view packed = ".enc.z"; name.starts_with("dmesg-") && name.ends_with(packed)) name.remove_suffix(packed.size());
 	for (std::string_view kind : {"dmesg-ramoops-", "console-ramoops-", "ftrace-ramoops-", "pmsg-ramoops-"})
-		if (name.starts_with(kind) && name.size() > kind.size() && digits.contains(name[kind.size()])) return true;
+		if (name.starts_with(kind) && name.size() > kind.size() && name.find_first_not_of(digits, kind.size()) == name.npos) return true;
 	return false;
 }
 
@@ -147,8 +148,11 @@ void remove_copy(const std::string &path, bool folder)
 	if (!folder) return (void)::unlink(path.c_str());
 	std::vector<std::string> all;
 	if (list(path, all)) return;
-	for (const auto &name : all)
-		if (!crash_file(name) || type_of(path + "/" + name) != S_IFREG) return;
+	for (const auto &name : all) {
+		std::string_view of = name;
+		if (path.ends_with(unfinished) && of.ends_with(unfinished)) of.remove_suffix(unfinished.size());
+		if (!crash_file(of) || type_of(path + "/" + name) != S_IFREG) return;
+	}
 	for (const auto &name : all) (void)::unlink((path + "/" + name).c_str());
 	(void)::rmdir(path.c_str());
 }
@@ -463,7 +467,11 @@ std::string copy_crashes(const std::string &recordings, const std::string &crash
 			(void)over(trouble);
 			continue;
 		}
-		if (over({make_folder(part)})) return reason;
+		// One that is still there has something in it that is not from here.
+		if (::mkdir(part.c_str(), 0700) != 0) {
+			if (over({errno == EEXIST ? "crashFolder" : reason_of(errno), errno == EEXIST})) return reason;
+			continue;
+		}
 		// All of it or, for now, nothing: the next pass begins again.
 		bool whole = true;
 		for (const auto &file : all) {

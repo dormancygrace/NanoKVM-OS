@@ -310,6 +310,9 @@ std::string status_json()
 		list += std::format(R"({}{{"name":"{}","sequence":{},"type":"{}","model":{},"date":{},"size":{},"system":{},"speed":{},"life":[{},{}],"spare":{}}})", list.empty() ? "" : ",", d.name, d.sequence,
 		                    d.type, gojson::quote(d.model), gojson::quote(d.date), d.bytes, d.system, writable(d), d.life_a, d.life_b, d.spare);
 	std::lock_guard lock(mu);
+	// A test that was refused because of where the card was is no news once it is back.
+	if (!job.running && ((job.reason == "ejected" && card.state != "ejected") || (job.reason == "shared" && card.state != "shared" && card.state != "returning")))
+		job = Job{.id = job.id};
 	auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>((job.running ? Clock::now() : job.to) - job.from).count();
 	return std::format(R"({{"disks":[{}],"job":{{"running":{},"id":{},"kind":"{}","disk":"{}","sequence":{},"phase":"{}","done":{},"total":{},"elapsed":{},"write":{},"read":{},"bad":{},"reason":"{}"}}}})",
 	                   list, job.running, job.id, job.kind, job.disk, job.sequence, job.phase, job.done, job.total, elapsed, job.write, job.read, job.bad, job.reason);

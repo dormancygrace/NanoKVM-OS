@@ -715,7 +715,7 @@
   },
   "image": {
     "remote": {
-      "device": "Desde la SD",
+      "device": "Desde NanoKVM",
       "browser": "Desde este equipo",
       "hint": "Monta una ISO de este equipo como CD/DVD de solo lectura. Solo se transfieren los bloques solicitados. Mantén esta pestaña abierta mientras usas la imagen.",
       "select": "Seleccionar archivo ISO",

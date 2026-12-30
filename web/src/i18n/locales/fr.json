@@ -715,7 +715,7 @@
   },
   "image": {
     "remote": {
-      "device": "Depuis la carte SD",
+      "device": "Depuis NanoKVM",
       "browser": "Depuis cet ordinateur",
       "hint": "Montez un ISO de cet ordinateur comme CD/DVD en lecture seule. Seuls les blocs demandés sont transférés. Gardez cet onglet ouvert pendant l'utilisation de l'image.",
       "select": "Sélectionner un fichier ISO",

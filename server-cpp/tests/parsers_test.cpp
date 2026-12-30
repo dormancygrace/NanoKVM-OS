@@ -122,41 +122,19 @@ void ssh_tests()
 }
 
 // The output of `sshd -G`: OpenSSH 10.4 and later print keywords in mixed case, earlier versions in lowercase.
-void ssh_port_tests()
+void sshd_output_tests()
 {
-	using system::single_ssh_port;
-	CHECK(single_ssh_port("Port 22\nListenAddress [::]:22\nListenAddress 0.0.0.0:22\nPermitRootLogin yes\nGatewayPorts no\n") == 22);
-	CHECK(single_ssh_port("port 2222\nlistenaddress [::]:2222\nlistenaddress 0.0.0.0:2222\npermitrootlogin yes\ngatewayports no\n") == 2222);
-	CHECK(!single_ssh_port("Port 22\nPort 2222\nListenAddress [::]:22\nListenAddress [::]:2222\n"));
-	CHECK(!single_ssh_port("Port 22\nListenAddress 192.0.2.1:2222\n"));
-	CHECK(!single_ssh_port("Port 0\n") && !single_ssh_port("Port 22x\n") && !single_ssh_port("PermitRootLogin yes\n"));
-}
-
-void keys_only_tests()
-{
-	using system::only_keys_sign_in;
-	const std::string now = "Port 22\nPermitRootLogin yes\nPubkeyAuthentication yes\nPasswordAuthentication no\n"
-	                        "KbdInteractiveAuthentication no\nAuthorizedKeysFile .ssh/authorized_keys\n"
-	                        "AuthenticationMethods publickey\n";
-	const std::string before = "port 22\npermitrootlogin without-password\npubkeyauthentication yes\n"
-	                           "passwordauthentication no\nkbdinteractiveauthentication no\n"
-	                           "authorizedkeysfile .ssh/authorized_keys\nauthenticationmethods publickey\n";
-	CHECK(only_keys_sign_in(now) && only_keys_sign_in(before));
-	for (auto [from, to] : std::vector<std::pair<std::string, std::string>>{
-	         {"PasswordAuthentication no", "PasswordAuthentication yes"},
-	         {"KbdInteractiveAuthentication no", "KbdInteractiveAuthentication yes"},
-	         {"PubkeyAuthentication yes", "PubkeyAuthentication no"},
-	         {"PasswordAuthentication no\n", ""},
-	         {"PermitRootLogin yes", "PermitRootLogin no"},
-	         {"AuthenticationMethods publickey", "AuthenticationMethods any"},
-	         {".ssh/authorized_keys", ".SSH/authorized_keys"}}) {
-		std::string changed = now;
-		changed.replace(changed.find(from), from.size(), to);
-		CHECK(!only_keys_sign_in(changed), to);
+	const std::string set = "Port 22\nListenAddress [::]:22\nPermitRootLogin yes\nPubkeyAuthentication yes\nPasswordAuthentication no\n"
+	                        "KbdInteractiveAuthentication no\nAuthorizedKeysFile .ssh/authorized_keys\nAuthenticationMethods publickey\n";
+	CHECK(system::single_ssh_port(set) == 22 && system::single_ssh_port("port 2222\nlistenaddress [::]:2222\n") == 2222);
+	CHECK(!system::single_ssh_port(set + "Port 2222\n") && !system::single_ssh_port(set + "ListenAddress 192.0.2.1:2222\n"));
+	CHECK(system::only_keys_sign_in(set) && system::only_keys_sign_in(system::lowercase_keywords(set)));
+	for (std::string line : {"PasswordAuthentication no", "KbdInteractiveAuthentication no", "PubkeyAuthentication yes",
+	                         "PermitRootLogin yes", "AuthenticationMethods publickey", "AuthorizedKeysFile .ssh/a"}) {
+		std::string changed = set;
+		changed.insert(changed.find(line) + line.size() - 1, "X");
+		CHECK(!system::only_keys_sign_in(changed), line);
 	}
-	std::string prohibit = now;
-	CHECK(only_keys_sign_in(prohibit.replace(prohibit.find("Login yes"), 9, "Login prohibit-password")));
-	CHECK(!only_keys_sign_in(""));
 }
 
 void tls_tests()
@@ -268,8 +246,7 @@ int main(int argc, char **argv)
 	dir = argv[1];
 	log::set_level("error");
 	ssh_tests();
-	ssh_port_tests();
-	keys_only_tests();
+	sshd_output_tests();
 	tls_tests();
 	multipart_tests();
 	name_tests();

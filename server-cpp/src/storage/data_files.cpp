@@ -802,7 +802,7 @@ void add_card_routes(http::Router &router, const auth::Guard &admin)
 	router.add("GET", "/api/storage/card", auth::guarded([](http::Request &req, http::Response &res) {
 		res.set_header("Cache-Control", "no-store");
 		http::defer(req, res, [](http::Response &out) {
-			auto s = card::status();
+			auto s = card::status(true);
 			std::string json = std::string("{\"slot\":") + (s.slot ? "true" : "false") + ",\"state\":" + gojson::quote(s.state);
 			if (s.disk)
 				json += ",\"sequence\":\"" + std::to_string(s.disk->sequence) + "\",\"size\":" + std::to_string(s.disk->bytes) +

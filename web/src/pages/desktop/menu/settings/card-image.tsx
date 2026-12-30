@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Alert, Button, Modal, Progress, Radio } from 'antd';
+import { Alert, Button, Modal, Progress, Radio, Spin } from 'antd';
 import { useTranslation } from 'react-i18next';
 
 import * as files from '@/api/files.ts';
 import { readWhileVisible } from '@/lib/visible-poll.ts';
+import { useUntilRead } from '@/hooks/useUntilRead.ts';
 
 import { formatBytes, useFileError } from './file-text.ts';
 
@@ -11,7 +12,16 @@ const release = '.';
 
 // Writing a disk image to the memory card: an image in /data or NanoKVM OS.
 // It goes on without this page, which finds it again when it is opened.
-export const CardImage = ({ card, disabled }: { card: files.MemoryCard; disabled: boolean }) => {
+// onBusy: whether one is on its way, for the other controls of the card.
+export const CardImage = ({
+  card,
+  disabled,
+  onBusy
+}: {
+  card: files.MemoryCard;
+  disabled: boolean;
+  onBusy: (busy: boolean) => void;
+}) => {
   const { t } = useTranslation();
   const errorText = useFileError('settings.files.');
   const [job, setJob] = useState<files.CardImageJob>();
@@ -31,13 +41,16 @@ export const CardImage = ({ card, disabled }: { card: files.MemoryCard; disabled
       if (rsp.code !== 0) return undefined;
       setJob(rsp.data);
       if (rsp.data.running) setSeen(rsp.data.id);
-      return rsp.data.id;
+      return rsp.data;
     } catch {
       // The next read tells.
       return undefined;
     }
   }, []);
+  const { pending, follow } = useUntilRead(read);
   const running = !!job?.running;
+  const busy = running || pending;
+  useEffect(() => onBusy(busy), [busy, onBusy]);
   useEffect(() => {
     void read();
   }, [read]);
@@ -64,17 +77,27 @@ export const CardImage = ({ card, disabled }: { card: files.MemoryCard; disabled
         target?.sequence ?? '',
         choice === release ? undefined : choice
       );
+      // One that has ended by the first answer is this one too.
       if (rsp.code !== 0) setError(rsp.msg);
-      // One that has failed by now is this one too.
-      else setSeen((await read()) ?? 0);
+      else follow(() => setSeen(rsp.data.id));
     } catch {
-      setError('io');
+      // The answer may be lost and the job run all the same.
+      follow((now) => (job && now.id !== job.id ? setSeen(now.id) : setError('io')));
     }
     setStarting(false);
     setTarget(undefined);
   }
 
-  if (job?.running) {
+  if (pending || !job) {
+    if (!pending) return null;
+    return (
+      <div className="flex items-center gap-3">
+        <Spin size="small" />
+        {text('starting')}
+      </div>
+    );
+  }
+  if (job.running) {
     const rate = job.elapsed > 1000 ? (job.bytes * 8) / job.elapsed / 1000 : 0;
     return (
       <div className="flex flex-col gap-2">
@@ -109,7 +132,7 @@ export const CardImage = ({ card, disabled }: { card: files.MemoryCard; disabled
         </div>
       )}
       {error && <Alert type="error" showIcon title={errorText(error)} />}
-      {!error && !!job?.id && seen === job.id && (
+      {!error && job.id > 0 && seen === job.id && (
         <Alert
           type={job.reason ? 'error' : 'success'}
           showIcon

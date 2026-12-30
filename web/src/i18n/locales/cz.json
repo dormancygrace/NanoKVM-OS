@@ -3076,7 +3076,9 @@
         "verify": "Na kartě není to, co bylo zapsáno. Karta je nejspíš vadná, použijte jinou.",
         "noRelease": "Poslední vydání nemá obraz pro kartu.",
         "offline": "Stažení se nezdařilo. Zkontrolujte připojení NanoKVM k internetu.",
-        "canceled": "Zrušeno. Pokud už zápis začal, na kartě teď není funkční systém."
+        "canceled": "Zrušeno. Pokud už zápis začal, na kartě teď není funkční systém.",
+        "takeBack": "Karta není připravena: nezapsalo se na ni vše, nebo ji nešlo znovu načíst. Zkuste to znovu a potom zkontrolujte soubory.",
+        "imageChanged": "Obraz se během zápisu změnil, na kartě proto není funkční systém. Zkuste to znovu, až soubor nic nebude měnit."
       },
       "manage": {
         "selectAll": "Vybrat vše",
@@ -3112,7 +3114,8 @@
           "system": "Z této karty se spouští NanoKVM OS, proto zde její soubory nejsou zobrazeny.",
           "unknown": "Na kartě není souborový systém exFAT ani FAT. Chcete-li ji zde používat, naformátujte ji.",
           "shared": "Kartu má počítač jako disk USB (jednotka {{drive}}). Než ji vezmete zpět, vysuňte disk na počítači.",
-          "busy": "Na kartu se právě zapisuje."
+          "busy": "Na kartu se právě zapisuje.",
+          "returning": "Počítač kartu vrátil, ale nezapsalo se na ni vše, nebo ji nešlo znovu načíst. Stiskněte znovu „Vzít zpět“ a potom zkontrolujte soubory."
         },
         "share": "Předat počítači",
         "unshare": "Vzít zpět",
@@ -3129,7 +3132,8 @@
         "write": "Zápis na kartu…",
         "verify": "Kontrola zapsaných dat…",
         "written": "{{name}}: zapsáno na kartu a ověřeno.",
-        "noImages": "Žádné tam nejsou."
+        "noImages": "Žádné tam nejsou.",
+        "starting": "Spouštění…"
       }
     },
     "hostSensors": {

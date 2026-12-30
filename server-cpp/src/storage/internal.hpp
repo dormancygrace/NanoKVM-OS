@@ -154,10 +154,24 @@ struct MountError {
 MountError mount_local_image(const std::string &file, bool cdrom, bool force, int drive = 0);
 
 Error image_file(const std::string &name, std::string &path);
-Error list_images(std::vector<std::string> &images, std::map<std::string, std::int64_t> &sizes);
+// card: the memory card whose images are among them (card::Disk::sequence).
+Error list_images(std::vector<std::string> &images, std::map<std::string, std::int64_t> &sizes, std::uint64_t *card = nullptr);
 Error mounted_image(std::string &image, int drive = 0);
 Error image_unused(const std::string &path, int except_drive = -1);
 Error check_image_unused(const std::string &path);
+// Keeps an open image that is being read as a whole: no virtual drive takes it, and it is not deleted or replaced here,
+// until this goes. take is refused while a drive has it.
+class ImageReservation {
+public:
+	ImageReservation() = default;
+	ImageReservation(const ImageReservation &) = delete;
+	ImageReservation &operator=(const ImageReservation &) = delete;
+	~ImageReservation();
+	Error take(int fd);
+
+private:
+	bool held_ = false;
+};
 // No file below the folder is in a virtual drive. Callers hold the gadget lock, as for image_unused.
 Error folder_unused(const std::string &path);
 // The rename of a finished transfer; canceled is asked under the gadget lock (the commit point).

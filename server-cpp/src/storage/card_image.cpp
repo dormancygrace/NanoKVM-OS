@@ -38,7 +38,7 @@ using go::Error;
 
 namespace {
 
-constexpr std::size_t mib = 1 << 20;
+constexpr std::size_t mib = 1 << 20, sector = 512;
 constexpr std::uint64_t flush_every = 16 * mib;
 
 Error failed(const char *op) { return Error{std::string("SD card image: ") + op + ": " + go::errno_text(errno), errno, {}}; }
@@ -140,7 +140,7 @@ Error ImageWriter::put(std::string_view data)
 
 Error ImageWriter::finish(const std::function<void(std::uint64_t bytes)> &verify)
 {
-	if (head_.size() < 512) return Error::of("SD card image: no disk image", "damaged");
+	if (head_.size() < sector) return Error::of("SD card image: no disk image", "damaged");
 	if (auto e = flush()) return e;
 	if (::fsync(fd_) != 0) return failed("sync");
 	if (auto e = forget_cache(fd_)) return e;
@@ -261,24 +261,54 @@ Error download(files::Staged &file, int &fd)
 	return {};
 }
 
-// The open image file to the card.
-Error write(int file, bool packed, std::uint64_t sequence)
+// What the writer or the card says is told; anything else is the packed file's own fault.
+Error told(Error e) { return e && e.tag.empty() && !e.sys ? Error::of(e.text, "damaged") : e; }
+
+// Reads and unpacks the file until its first sector is there.
+Error check_image(int file, std::uint64_t size, bool packed)
 {
+	constexpr const char *enough = "enough";
+	std::uint64_t have = 0;
+	auto count = [&](std::string_view data) { return (have += data.size()) < sector ? Error{} : Error::of(enough, enough); };
+	Unpacker unpacker(std::numeric_limits<std::int64_t>::max());
+	std::string data;
+	Error e;
+	for (std::uint64_t at = 0; at < size && !e; at += data.size()) {
+		if (canceled()) return canceled_error();
+		if (auto f = read_some(file, at, data, 64 << 10)) return f;
+		if (data.empty()) break;
+		e = packed ? unpacker.feed(data, count) : count(data);
+	}
+	if (!e && packed) e = unpacker.finish(count);
+	if (e.tag == enough) return {};
+	return e ? told(e) : Error::of("SD card image: no disk image", "damaged");
+}
+
+} // namespace
+
+Error write_image(int file, bool packed, std::uint64_t sequence)
+{
+	// Nothing in this server writes to the file from here on. Whoever else does is seen by its time.
+	ImageReservation reservation;
+	if (auto e = reservation.take(file)) return Error::of(e.text, e.tag == "in-use" ? "inUse" : "io");
 	struct stat st{};
 	if (::fstat(file, &st) != 0) return failed("stat");
 	const auto size = static_cast<std::uint64_t>(st.st_size);
+	auto same = [&] {
+		struct stat now{};
+		return ::fstat(file, &now) == 0 && now.st_size == st.st_size && now.st_mtim.tv_sec == st.st_mtim.tv_sec &&
+		       now.st_mtim.tv_nsec == st.st_mtim.tv_nsec;
+	};
+	if (auto e = check_image(file, size, packed)) return e;
 	return rewrite(sequence, [&](int fd, const Disk &disk) -> Error {
 		// Nothing on the card has changed yet.
 		if (!packed && size > disk.bytes) return Error::of("SD card image: larger than the card", "imageTooLarge");
-		if (!packed && size < 512) return Error::of("SD card image: no disk image", "damaged");
 		if (canceled()) return canceled_error();
 		begin_phase("write", size);
 		bool verifying = false;
 		ImageWriter writer(fd, disk.bytes, [&](std::uint64_t bytes) { return progress(verifying ? bytes : 0); });
 		Unpacker unpacker(std::numeric_limits<std::int64_t>::max()); // the writer has the limit
 		auto put = [&](std::string_view data) { return writer.put(data); };
-		// What the writer or the card says is told; anything else is the packed file's own fault.
-		auto told = [](Error e) { return e && e.tag.empty() && !e.sys ? Error::of(e.text, "damaged") : e; };
 		if (auto e = writer.start()) return e;
 		std::string data;
 		for (std::uint64_t at = 0; at < size; at += data.size()) {
@@ -289,12 +319,16 @@ Error write(int file, bool packed, std::uint64_t sequence)
 		}
 		if (packed)
 			if (auto e = told(unpacker.finish(put))) return e;
+		// Everything is read. The card has no partition table yet, and gets none of a mixture.
+		if (!same()) return Error::of("SD card image: the image changed while it was read", "imageChanged");
 		return writer.finish([&](std::uint64_t bytes) {
 			begin_phase("verify", bytes);
 			verifying = true;
 		});
 	});
 }
+
+namespace {
 
 bool image_name(const std::string &name, bool &packed) { return go::to_lower(unpacked_name(name, packed)).ends_with(".img"); }
 
@@ -305,14 +339,14 @@ Error run(const files::Where &where, std::uint64_t sequence)
 		files::Staged staged;
 		files::Fd file;
 		if (auto e = download(staged, file.fd)) return e;
-		return write(file.fd, packed, sequence);
+		return write_image(file.fd, packed, sequence);
 	}
 	files::Fd root, file;
 	if (auto f = files::open_checked(root, where)) return from_failure(f);
 	if (auto e = beneath_open(root.fd, where.name, O_RDONLY | O_NONBLOCK, file.fd)) return from_failure(files::error_failure("open", where, e));
 	struct stat st{};
 	if (!image_name(where.name, packed) || ::fstat(file.fd, &st) != 0 || !S_ISREG(st.st_mode)) return Error::of("not an image", "path");
-	return write(file.fd, packed, sequence);
+	return write_image(file.fd, packed, sequence);
 }
 
 void start(http::Request &req, http::Response &res)
@@ -325,6 +359,7 @@ void start(http::Request &req, http::Response &res)
 	if (!sequence || (!release && (!files::parse_path(req.query_value("path"), where) || where.name == ".")))
 		return files::answer(res, files::path_failure());
 	if (!standby::requests().enter(true)) return files::answer(res, {"busy", "a shutdown is being prepared"});
+	std::uint64_t id = 0;
 	{
 		std::lock_guard lock(state.mu);
 		if (state.running) {
@@ -333,7 +368,7 @@ void start(http::Request &req, http::Response &res)
 		}
 		state.running = true;
 		state.canceled = false;
-		state.id++;
+		id = ++state.id;
 		state.name = release ? "" : files::base_name(where.name);
 		state.reason.clear();
 		state.phase = release ? "download" : "write";
@@ -357,7 +392,7 @@ void start(http::Request &req, http::Response &res)
 		}
 		standby::requests().leave(true);
 	});
-	api::ok(res);
+	api::send(res, 0, "success", "{\"id\":" + std::to_string(id) + "}");
 }
 
 std::string status_json()

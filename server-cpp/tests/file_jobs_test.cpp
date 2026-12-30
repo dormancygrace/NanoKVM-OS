@@ -8,10 +8,22 @@
 #include "storage/data_files.hpp"
 #include "system/storage_health.hpp"
 
+#include <chrono>
 #include <fcntl.h>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <sys/syscall.h>
+#include <thread>
+#include <unistd.h>
+
+// Once, at the next flush: a change in the middle of a job.
+static std::function<void()> on_sync;
+extern "C" int fsync(int fd)
+{
+	if (auto change = std::exchange(on_sync, nullptr)) change();
+	return static_cast<int>(::syscall(SYS_fsync, fd));
+}
 
 using namespace nkos::storage;
 using namespace nkos::storage::files;
@@ -90,6 +102,42 @@ int main(int, char **argv)
 	CHECK(failed(run(Operation::move, {"a"}, {Place::card, "a"}), "partial"), job_status());
 	CHECK(fs::is_symlink(data / "a/link") && !fs::exists(data / "a/one") && !fs::exists(sd / "a/a/link") && fs::exists(sd / "a/a/one"));
 	CHECK(ok(run(Operation::remove, {"a"})) && !fs::exists(data / "a") && get(outside / "secret") == "secret", job_status());
+
+	// What took the source's place during a move stays; the same bytes, as after exFAT read an entry anew, do not.
+	for (const std::string text : {"theirs", "source"}) {
+		put(data / "m/x", "source");
+		on_sync = [&] {
+			auto time = fs::last_write_time(data / "m/x");
+			fs::remove(data / "m/x");
+			put(data / "m/x", text);
+			fs::last_write_time(data / "m/x", time);
+		};
+		run(Operation::move, {"m/x"}, card_root);
+		CHECK(text == "source" ? ok(job_status()) && !fs::exists(data / "m/x") : failed(job_status(), "partial") && get(data / "m/x") == text, job_status());
+		CHECK(get(sd / "x") == "source" && fs::remove(sd / "x"));
+	}
+	put(data / "m/x", "source");
+	on_sync = [&] { fs::rename(data / "m", data / "renamed"); };
+	CHECK(failed(run(Operation::move, {"m"}, card_root), "partial") && fs::exists(data / "renamed/x") && fs::remove_all(sd / "m"), job_status());
+	fs::create_directories(data / "n");
+	std::this_thread::sleep_for(std::chrono::milliseconds(20));
+	on_sync = [&] { fs::remove(data / "n"), fs::create_directory(data / "n"); };
+	CHECK(failed(run(Operation::move, {"n"}, card_root), "partial") && fs::exists(data / "n") && fs::remove(sd / "n"), job_status());
+
+	// Another card in the slot after the job opened the first one. More names than are read at once.
+	const fs::path first = sd, second = root / "second";
+	for (const auto &card : {first, second})
+		for (int i = 0; i < 600; i++) put(card / "many" / std::to_string(i), "x");
+	put(first / "last", "x"), put(second / "last", "x");
+	const auto usual = root_for_check;
+	root_for_check = [&](Fd &fd, Place place) {
+		auto f = usual(fd, place);
+		sd = second;
+		return f;
+	};
+	CHECK(ok(run(Operation::remove, {"many", "last"}, {}, Place::card)) && !fs::exists(first / "many") && !fs::exists(first / "last"), job_status());
+	CHECK(fs::exists(second / "many/599") && fs::exists(second / "last"));
+	root_for_check = usual, sd = first;
 
 	// The capture settings' name at the top of /data belongs to the NanoKVM.
 	put(sd / "x/sensor_cfg.ini", "x");

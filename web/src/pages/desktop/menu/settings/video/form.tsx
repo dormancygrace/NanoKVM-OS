@@ -2,7 +2,9 @@ import { useEffect, useRef, useState } from 'react';
 import { Alert, Button, Collapse, message, Select, Switch } from 'antd';
 import { useTranslation } from 'react-i18next';
 
+import { getHardware } from '@/api/vm.ts';
 import { playsDirectH265AsVideo } from '@/lib/encoder';
+import { showRequestError } from '@/lib/show-request-error.ts';
 import {
   BITRATE_AUTO,
   BITRATE_CHOICES,
@@ -66,6 +68,17 @@ export const VideoForm = ({
   const [busy, setBusy] = useState(false);
   const applying = useRef(false);
   const syncAtoms = useSyncStreamAtoms();
+
+  // The stream size preview and the HDMI reset button share one board lookup.
+  const [version, setVersion] = useState<string>();
+  useEffect(() => {
+    void getHardware()
+      .then((rsp) => {
+        if (rsp.code === 0) setVersion(rsp.data.version);
+      })
+      .catch((err) => showRequestError(err));
+  }, []);
+  const pro = version === 'Pro';
 
   // Follow device changes made elsewhere; an edit in progress stays.
   const savedKey = JSON.stringify(saved);
@@ -206,7 +219,7 @@ export const VideoForm = ({
   }));
   const landscape = choices.filter((c) => !c.portrait && (!c.aspect || c.aspect === aspect));
   const portrait = choices.filter((c) => c.portrait && c.aspect === aspect);
-  const out = draftSize(draft, caps);
+  const out = draftSize(draft, caps, pro);
   const resolutionOptions = [
     ...(current
       ? []
@@ -253,7 +266,7 @@ export const VideoForm = ({
       label: t('videoSettings.fpsValue', { value: saved.fps }) + ' · ' + rate
     });
   }
-  const delivered = effectiveFps(draft, caps);
+  const delivered = effectiveFps(draft, caps, pro);
   const mjpeg = draft.transport === 'mjpeg';
   // Played by a video element, which has no choice of playback.
   const asVideo =
@@ -557,7 +570,7 @@ export const VideoForm = ({
                     />,
                     t('screen.frameDetectTip')
                   )}
-                {admin && (
+                {admin && version === 'PCIE' && (
                   <div className={busy ? 'pointer-events-none opacity-40' : ''}>
                     <Reset />
                   </div>

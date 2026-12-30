@@ -218,7 +218,11 @@ int hdmi_rate_limit(int fps)
 int avc_rate_limit(const Screen &s, int width, int height)
 {
 	if (width <= 0 || height <= 0) return s.fps;
-	auto [w, h] = stream_size(width, height, s.width, s.height);
+	// The Pro's Hantro encoder counts blocks after fitting the box and
+	// aligning the result, as in kvmv_read_video_sink_v3().
+	auto [w, h] = h264_output_size(width, height, s.height);
+	w &= ~3;
+	h &= ~1;
 	if (w <= 0 || h <= 0) return s.fps;
 	int blocks = ((w + 15) / 16) * ((h + 15) / 16);
 	return std::min(s.fps, std::max(1, soc::chip.video.avc_macroblocks / blocks));

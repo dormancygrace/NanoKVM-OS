@@ -252,7 +252,7 @@ export function monitorAspects(caps: VideoCapabilities) {
 // enlarged. The limit's box stands upright for a portrait input, at least a
 // third taller than wide (native stream_size, server-cpp/src/video/screen.cpp);
 // an 8:9 monitor is fitted into the landscape box.
-export function streamSize(draft: VideoDraft, caps: VideoCapabilities) {
+export function streamSize(draft: VideoDraft, caps: VideoCapabilities, pro = false) {
   const { width, height } = caps.input;
   const limit = caps.stream.limits.find((l) => l.height === draft.height);
   if (!width || !height) return { width: limit?.width ?? 0, height: draft.height };
@@ -261,19 +261,27 @@ export function streamSize(draft: VideoDraft, caps: VideoCapabilities) {
   const [boxWidth, boxHeight] = portrait
     ? [draft.height, limit.width]
     : [limit.width, draft.height];
+  // SG2002 derives the portrait height from the rounded width. Its legacy
+  // 1088-wide profile has a 64-pixel stride and keeps full size at FHD.
+  if (portrait && !pro) {
+    if (width === 1088 && height === 1920 && boxWidth >= 1080 && boxHeight >= 1920)
+      return { width, height };
+    const mask = width === 1088 ? ~63 : ~1;
+    const fitted = Math.min(width, boxWidth, (width * boxHeight) / height) & mask;
+    return { width: fitted, height: ((height * fitted) / width) & ~1 };
+  }
   if (width <= boxWidth && height <= boxHeight) return { width, height };
-  // Even sizes, as the encoder takes them.
-  const even = (value: number) => Math.floor(value) & ~1;
+  // The Pro fits both axes first, then aligns the width to four pixels
+  // (output_size and the two readers in kvm_pro.c).
   if (boxWidth * height <= boxHeight * width)
-    return { width: boxWidth, height: even((height * boxWidth) / width) };
-  const fitted = even((width * boxHeight) / height);
-  return { width: fitted, height: portrait ? even((height * fitted) / width) : boxHeight };
+    return { width: boxWidth, height: ((height * boxWidth) / width) & ~1 };
+  return { width: ((width * boxHeight) / height) & (pro ? ~3 : ~1), height: boxHeight };
 }
 
 // The frame rate the device delivers for a draft: the request within the
 // limits of the input and output sizes and of a portrait profile.
-export function effectiveFps(draft: VideoDraft, caps: VideoCapabilities) {
-  const out = streamSize(draft, caps);
+export function effectiveFps(draft: VideoDraft, caps: VideoCapabilities, pro = false) {
+  const out = streamSize(draft, caps, pro);
   let fps = Math.min(
     draft.fps,
     rateLimit(caps.stream.rateTiers, caps.input.width, caps.input.height),
@@ -584,8 +592,8 @@ function prospectiveCaps(draft: VideoDraft, caps: VideoCapabilities): VideoCapab
 
 // The size a draft streams: its resolution (the monitor it writes), else the
 // current input, within the stream limit.
-export function draftSize(draft: VideoDraft, caps: VideoCapabilities) {
-  return streamSize(draft, prospectiveCaps(draft, caps));
+export function draftSize(draft: VideoDraft, caps: VideoCapabilities, pro = false) {
+  return streamSize(draft, prospectiveCaps(draft, caps), pro);
 }
 
 type DraftChange = {

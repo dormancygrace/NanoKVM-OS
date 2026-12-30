@@ -31,6 +31,7 @@
 #include <system_error>
 #include <thread>
 #include <unistd.h>
+#include <vector>
 
 namespace nkos::storage::card {
 
@@ -210,6 +211,73 @@ bool progress(std::uint64_t bytes)
 
 Error from_failure(const files::Failure &f) { return f ? Error::of(f.detail, f.reason) : Error{}; }
 
+// The size bytes at url into the file. GitHub can give one connection a small part of what the line carries, so several
+// take the file in pieces. A piece that breaks off goes on from where it was.
+Error fetch(const std::string &url, int fd, std::uint64_t size, SteadyClock::time_point deadline)
+{
+	constexpr std::uint64_t piece = 4 * mib;
+	constexpr int connections = 8, tries = 3;
+	std::mutex mu;
+	std::uint64_t next = 0;
+	Error error;
+	auto on = [&] {
+		std::lock_guard lock(mu);
+		return !error && fetch_progress(canceled, deadline);
+	};
+	auto fail = [&](Error e) {
+		std::lock_guard lock(mu);
+		if (!error) error = std::move(e);
+	};
+	auto work = [&] {
+		while (on()) {
+			std::uint64_t at, end;
+			{
+				std::lock_guard lock(mu);
+				if (next >= size) return;
+				at = next;
+				end = next = std::min(size, at + piece);
+			}
+			for (int left = tries; at < end;) {
+				auto heard = SteadyClock::now();
+				const auto from = at;
+				Error disk;
+				http_client::Request req;
+				req.url = url;
+				req.headers = {{"User-Agent", "NanoKVM-OS"}, {"Range", "bytes=" + std::to_string(at) + "-" + std::to_string(end - 1)}};
+				req.timeout = std::chrono::hours(2);
+				req.on_headers = [](int code, const auto &) { return code == 206; };
+				req.sink = [&](std::string_view data) {
+					if (data.size() > end - at) return false;
+					if ((disk = write_all(fd, at, data))) return false;
+					at += data.size();
+					heard = SteadyClock::now();
+					return progress(data.size());
+				};
+				req.progress = [&](std::int64_t, std::int64_t) { return on() && SteadyClock::now() - heard < std::chrono::minutes(1); };
+				auto rsp = http_client::perform(req);
+				if (disk) return fail(disk.sys == ENOSPC ? Error{disk.text, disk.sys, "space"} : disk);
+				if (at == end) break;
+				if (!on()) return fail(Error::of("download " + url + ": stopped", "offline"));
+				if (at > from) left = tries;
+				else if (--left == 0)
+					return fail(Error::of("download " + url + ": " + (rsp.error.empty() ? std::to_string(rsp.status) : rsp.error), "offline"));
+				std::this_thread::sleep_for(std::chrono::seconds(1));
+			}
+		}
+	};
+	{
+		std::vector<std::jthread> others;
+		try {
+			while (others.size() + 1 < connections) others.emplace_back(work);
+		} catch (const std::system_error &) {
+			// Fewer connections, then.
+		}
+		work();
+	}
+	if (!error && next < size) error = Error::of("download " + url + ": stopped", "offline");
+	return error;
+}
+
 // The latest release's card image, checked, in the staging folder of /data.
 Error download(files::Staged &file, int &fd)
 {
@@ -235,28 +303,18 @@ Error download(files::Staged &file, int &fd)
 	if (static_cast<std::uint64_t>(asset->size) > room) return Error::of("no room in /data for " + name, "space");
 	fd = ::openat(file.stage.fd, file.temp.c_str(), O_RDWR | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600);
 	if (fd < 0) return failed("create");
+	const auto size = static_cast<std::uint64_t>(asset->size);
+	if (auto e = fetch("https://github.com/dormancygrace/NanoKVM-OS/releases/download/" + release.tag + "/" + name, fd, size, deadline))
+		return canceled() ? canceled_error() : e;
 	Sha256 hash;
-	std::uint64_t size = 0;
-	Error error;
-	http_client::Request req;
-	req.url = "https://github.com/dormancygrace/NanoKVM-OS/releases/download/" + release.tag + "/" + name;
-	req.headers = {{"User-Agent", "NanoKVM-OS"}};
-	req.timeout = std::chrono::hours(2);
-	int status = 0;
-	req.on_headers = [&](int code, const auto &) { return (status = code) == 200; };
-	req.sink = [&](std::string_view data) {
-		if (size + data.size() > static_cast<std::uint64_t>(asset->size)) return false;
-		if ((error = write_all(fd, size, data))) return false;
+	std::string data;
+	for (std::uint64_t at = 0; at < size; at += data.size()) {
+		if (auto e = read_some(fd, at, data, mib)) return e;
+		if (data.empty()) break;
 		hash.update(data);
-		size += data.size();
-		return progress(data.size());
-	};
-	req.progress = [&](std::int64_t, std::int64_t) { return fetch_progress(canceled, deadline); };
-	auto rsp = http_client::perform(req);
-	if (canceled()) return canceled_error();
-	if (error) return error.sys == ENOSPC ? Error{error.text, error.sys, "space"} : error;
-	if (status != 200 || !rsp.error.empty()) return Error::of("download " + name + ": " + (rsp.error.empty() ? std::to_string(status) : rsp.error), "offline");
-	if (size != static_cast<std::uint64_t>(asset->size) || "sha256:" + Sha256::hex(hash.digest()) != asset->digest)
+		if (canceled()) return canceled_error();
+	}
+	if ("sha256:" + Sha256::hex(hash.digest()) != asset->digest)
 		return Error::of("download " + name + ": its SHA-256 is not the published one", "damaged");
 	return {};
 }

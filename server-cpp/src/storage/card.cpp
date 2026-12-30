@@ -3,7 +3,6 @@
 #include "common/log.hpp"
 #include "common/loop.hpp"
 #include "common/process.hpp"
-#include "osupdate/osupdate.hpp"
 #include "storage/internal.hpp"
 
 #include <algorithm>
@@ -312,7 +311,7 @@ Error replace(std::uint64_t sequence, const std::function<Error(int fd, const Di
 	if (auto used = uses(*disk); !used.empty()) return Error::of("SD card: in use by " + used.front(), "inUse");
 	// Neither an update, which may restart the server, nor a settings recovery runs meanwhile.
 	std::string why;
-	update = osupdate::lock(why);
+	update = update_lock(why);
 	if (!update) return Error::of("SD card: " + why, "busy");
 	if (point(disk) != Point::free)
 		if (auto e = unmount()) return e;

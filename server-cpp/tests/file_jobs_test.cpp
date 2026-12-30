@@ -184,6 +184,7 @@ int main(int, char **argv)
 	// A card the computer has, then pulled out: its drive is emptied, the others stay.
 	card::sys_block = (root / "sys").string();
 	card::state_dir = (root / "run").string();
+	card::update_lock = [](std::string &) { return std::optional(nkos::osupdate::UpdateLock{}); };
 	for (const auto &[name, text] : {std::pair{"mmcblk0/device/type", "MMC"}, {"mmcblk1/device/type", "SD"}, {"mmcblk1/diskseq", "9"}, {"mmcblk1/size", "204800"}})
 		put(root / "sys" / name, text);
 	put(gadget / "lun.3/file", "/dev/mmcblk1\n");

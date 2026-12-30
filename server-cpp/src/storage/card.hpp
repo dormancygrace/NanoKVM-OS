@@ -9,6 +9,7 @@
 // is told apart by the kernel's sequence number of the disk, which every insertion raises: a format that was
 // confirmed for one card never reaches the next. Every function blocks: never on the loop thread.
 
+#include "osupdate/osupdate.hpp"
 #include "storage/go.hpp"
 
 #include <cstdint>
@@ -26,6 +27,8 @@ inline std::string dev_dir = "/dev";
 inline std::string mount_point = "/media/card";
 // The sequence number of the card that was ejected, and of the one the computer had: kept across a server restart.
 inline std::string state_dir = "/run/nanokvm";
+// Held while the card is rewritten: neither an update nor a settings recovery runs meanwhile.
+inline std::optional<osupdate::UpdateLock> (*update_lock)(std::string &why) = osupdate::lock;
 
 struct Disk {
 	std::string name;               // mmcblk1

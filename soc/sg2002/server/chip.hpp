@@ -26,7 +26,7 @@ inline constexpr Chip chip{
 		.mjpeg_max_long_side = 2560,
 		.h264_max_long_side = 2560,
 		.h264_max_height = 1920,
-		.mjpeg_blocked = "MJPEG is unavailable while the HDMI input is 3840x2160: use H.264 or H.265",
+		.mjpeg_blocked = "MJPEG takes an HDMI input of at most 2560 pixels on its long side: use H.264 or H.265",
 		.h264_blocked = "H.264 takes at most 2560x1440 (1080x1920 in portrait): use H.265 or a stream resolution of "
 		                "1440 or lower (1080 or lower in portrait)",
 		// The native capture_rate.hpp table: with the video overclock the encoder sustains about 250 Mpix/s.

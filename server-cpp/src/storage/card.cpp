@@ -180,6 +180,8 @@ Error is(int fd, const Disk &disk)
 	return {};
 }
 
+// The card whose lost writes the user has been told about.
+std::uint64_t told_unflushed = 0;
 // What the computer did to the card is on it, and its partitions are read again. The kernel tells about lost writes only
 // once, so that is remembered until the user has seen it: again. Holds mu.
 Error take_back(const std::optional<Disk> &disk, bool again)
@@ -188,17 +190,22 @@ Error take_back(const std::optional<Disk> &disk, bool again)
 	auto failed = [](const char *op, int e) {
 		return Error{"SD card: after the computer had it: " + std::string(op) + ": " + go::errno_text(e), e, "takeBack"};
 	};
-	if (!again && remembered("unflushed") == disk->sequence) return failed("sync", EIO);
+	if (remembered("unflushed") == disk->sequence && (!again || told_unflushed != disk->sequence)) {
+		if (again) told_unflushed = disk->sequence;
+		return failed("sync", EIO);
+	}
 	Close c{::open(disk->device().c_str(), O_RDONLY | O_CLOEXEC)};
 	if (c.fd < 0) return failed("open", errno);
 	if (auto e = is(c.fd, *disk)) return e;
 	if (::fsync(c.fd) != 0) {
 		auto e = failed("sync", errno);
 		if (auto f = remember("unflushed", disk->sequence)) log::warn("SD card: {}", f.text);
+		if (again) told_unflushed = disk->sequence;
 		return e;
 	}
 	if (::ioctl(c.fd, BLKRRPART) != 0) return failed("read the partition table", errno);
 	if (auto e = remember("unflushed", 0)) return e;
+	told_unflushed = 0;
 	return remember("shared", 0);
 }
 
@@ -394,6 +401,7 @@ Status status()
 	}
 	if (remembered("shared") == s.disk->sequence) {
 		s.state = "returning";
+		told_unflushed = s.disk->sequence;
 		return s;
 	}
 	bool system = false;

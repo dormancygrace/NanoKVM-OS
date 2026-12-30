@@ -20,9 +20,11 @@
 
 // Once, at the next flush: a change in the middle of a job.
 static std::function<void()> on_sync;
+static bool sync_fails = false;
 extern "C" int fsync(int fd)
 {
 	if (auto change = std::exchange(on_sync, nullptr)) change();
+	if (std::exchange(sync_fails, false)) return errno = EIO, -1;
 	return static_cast<int>(::syscall(SYS_fsync, fd));
 }
 
@@ -183,7 +185,8 @@ int main(int, char **argv)
 	put(root / "dev/mmcblk1", std::string(4096, '\0'));
 	int given = 0;
 	auto give = [&](const std::string &path) {
-		CHECK(fs::equivalent(path, root / "dev/mmcblk1") && !given++);
+		CHECK(fs::equivalent(path, root / "dev/mmcblk1"));
+		given++;
 		return Error{};
 	};
 	device_sequence = 10;
@@ -195,6 +198,11 @@ int main(int, char **argv)
 	CHECK(card::status().state == "returning" && card::take_back().tag == "takeBack" && card::status().state == "returning");
 	reread = true;
 	CHECK(!card::take_back() && card::status().state == "unknown", card::status().state);
+	// Lost writes are told once to whoever takes it back, also when they were noticed before.
+	CHECK(!card::share(10, give) && given == 2);
+	sync_fails = true;
+	card::watch();
+	CHECK(!sync_fails && card::take_back().tag == "takeBack" && !card::take_back() && card::status().state == "unknown");
 
 	const std::string table = card::partition_table(0x03b80000);
 	CHECK(table.size() == 512 && table[450] == 7 && table.substr(454, 8) == std::string("\x00\x20\x00\x00\x00\xe0\xb7\x03", 8));

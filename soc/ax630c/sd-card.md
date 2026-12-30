@@ -12,7 +12,7 @@ The card needs 1 GB or more, and everything on it is erased. The image takes 892
 xz -dc Pro-SD-NanoKVM-OS-v6.0.0.img.xz | sudo dd of=/dev/sdX bs=4M conv=fsync status=progress
 ```
 
-A NanoKVM Pro that runs from its eMMC can write the card itself: **Files → SD card → Write an image → NanoKVM OS, latest release**. It downloads the image to `/data`, checks the SHA-256 that GitHub publishes, and only then changes the card. It also writes other `.img` files from `/data`, packed with gzip, xz or zstd too. The first MiB comes last, after the rest has been read back and compared, so a card whose writing was cut short does not look like a system.
+A NanoKVM Pro that runs from its eMMC can write the card itself: **Files → SD card → Write an image → NanoKVM OS, latest release**. It downloads the image to `/data`, checks the SHA-256 that GitHub publishes, and only then changes the card. It also writes other `.img` files from `/data`, packed with gzip, xz or zstd too. An image that a virtual drive has is refused, and the start of the file is read and unpacked before anything on the card changes. The first MiB comes last, after the rest has been read back and compared, so a card whose writing was cut short does not look like a system. If the file changed while it was read, the card gets no first MiB either.
 
 A computer then shows one small volume, `NANOKVM`, with the file `boot.bin`. Leave both as they are.
 
@@ -50,12 +50,12 @@ The system always runs from `mmcblk0`. Started from the card, that is the card, 
 
 **Settings → System → Updates → eMMC** puts the system of the card on the eMMC, with its settings, passwords and keys, and then restarts from there. Nothing is downloaded. As root, `nkos-install-emmc install` does the same, and `nkos-install-emmc status` tells what the eMMC holds. **This has not run on a board yet, and neither has the start from a card that it needs.**
 
-- A stock system is erased completely, its files in `/data` too. The `/data` of an earlier NanoKVM OS stays, unless you choose to erase it (`install wipe`).
+- A stock system is erased completely, its files in `/data` too. The `/data` of an earlier NanoKVM OS stays, unless you choose to erase it (`install wipe`). The new system then only mounts it and never formats it. If the volume there cannot be recognized, the installation stops before it changes anything, and you choose between repairing and erasing it.
 - It refuses while an update waits for its restart, and when the two boot slots of the card differ.
-- U-Boot's headers in both slots go first and come back last, after the copy has been read back and compared. In between, the eMMC does not start. After a power cut hold the User button while you connect the power, and install again from the card. `tests/test-install-emmc.py` cuts the power at every write and checks that the eMMC then holds either no system that starts or a whole one.
+- U-Boot's headers in both slots go first and come back last, one sector each, after everything else has been read back and compared. In between, the eMMC does not start. After a power cut hold the User button while you connect the power, and install again from the card. `tests/test-install-emmc.py` cuts the power at every write and checks that the eMMC then holds either no system that starts or a whole one.
 - The first-stage loader of the eMMC stays if both its copies are the same and it has the security firmware that kernel updates need. Otherwise the one of the card replaces it.
 
-`nkos-boot-from emmc` refuses an eMMC on which the installation did not finish.
+`nkos-boot-from emmc` refuses an eMMC on which the installation did not finish: it checks both sums of U-Boot in each slot. The button in the web interface also refuses while an update or a settings recovery of the system on the card runs or waits for its restart.
 
 ### By hand
 
@@ -91,11 +91,11 @@ While the Pro runs from its eMMC, a card in the slot is a second place for files
 
 - **Eject** writes everything to the card and unmounts it. It refuses while a file on the card is open. The card stays unmounted until it is put in again or **Connect** is pressed.
 - **Format** erases the card and makes one exFAT volume, `NANOKVM-SD`, that starts at 4 MiB. The request names the card that the page showed by the kernel's number of its insertion, so a card that was exchanged meanwhile is refused.
-- **Give to the computer** puts the whole card into a free virtual drive as a USB disk, which the computer can read, change and format. Meanwhile the NanoKVM neither mounts nor formats it. Eject the disk on the computer, then press **Take back**: the server flushes the card and reads its partitions again. Restarting the NanoKVM takes it back as well.
+- **Give to the computer** puts the whole card into a free virtual drive as a USB disk, which the computer can read, change and format. Meanwhile the NanoKVM neither mounts nor formats it. Eject the disk on the computer, then press **Take back**: the server flushes the card and reads its partitions again. If either fails, the page says so and the card stays unavailable until **Take back** succeeds or the card is formatted. Restarting the NanoKVM takes it back as well.
 - `.iso` and `.img` files on the card are listed in the Images menu next to those of `/data` and go into a virtual drive from there, without a copy on the eMMC.
-- **Automatic copies** go to the folder `NanoKVM` on the card. Each kind has its own switch, and all are off at first. A new card gets everything at once, and an ejected card is left alone.
+- **Automatic copies** go to the folder `NanoKVM` on the card. Each kind has its own switch, and all are off at first. A new card gets everything at once, and an ejected card is left alone. Old copies make room for new ones, 64 MiB stay free, and files that are not from the NanoKVM are never touched. With such files in `NanoKVM/logs` no logs are copied until you move them.
   - `settings`: a backup every day or week, encrypted with a password you choose. The last 10 stay. **Settings → System → Backup & reset** restores one. The password is kept on the NanoKVM in `/etc/nkos/card-copies.json`, which only root can read.
-  - `crashes`: the videos that the incident recorder saved, up to 20, and `kernel-crashes`, the logs of the NanoKVM's own kernel crashes. They stay on the card after they are deleted on the NanoKVM.
+  - `crashes`: the videos that the incident recorder saved, up to 20, and `kernel-crashes`, the logs of the NanoKVM's own kernel crashes. They stay on the card after they are deleted on the NanoKVM. A kernel crash appears on the card only when all of its files are there.
   - `logs`: the system, kernel and application logs of the last three starts, every 10 minutes, without the lines that may hold a password or key. They are not encrypted.
 - A card pulled out without ejecting loses what was not written yet. The server looks every five seconds, drops its mount, and takes the card and the images on it out of the virtual drives.
 - A card that starts NanoKVM OS is shown as such. Its files are not, and it can only be formatted.

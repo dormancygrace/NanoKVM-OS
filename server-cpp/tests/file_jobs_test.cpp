@@ -6,13 +6,18 @@
 #include "storage/card_copies.hpp"
 #include "storage/card_image.hpp"
 #include "storage/data_files.hpp"
+#include "storage/internal.hpp"
 #include "system/storage_health.hpp"
 
+#include <cerrno>
 #include <chrono>
+#include <cstdarg>
 #include <fcntl.h>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <linux/fs.h>
+#include <sys/ioctl.h>
 #include <sys/syscall.h>
 #include <thread>
 #include <unistd.h>
@@ -23,6 +28,20 @@ extern "C" int fsync(int fd)
 {
 	if (auto change = std::exchange(on_sync, nullptr)) change();
 	return static_cast<int>(::syscall(SYS_fsync, fd));
+}
+
+// Files stand in for the card's device.
+static std::uint64_t device_sequence = 0;
+static bool reread = true;
+extern "C" int ioctl(int fd, unsigned long request, ...) noexcept
+{
+	va_list list;
+	va_start(list, request);
+	void *argument = va_arg(list, void *);
+	va_end(list);
+	if (request == BLKGETDISKSEQ) return *static_cast<std::uint64_t *>(argument) = device_sequence, 0;
+	if (request == BLKRRPART) return reread ? 0 : (errno = EBUSY, -1);
+	return static_cast<int>(::syscall(SYS_ioctl, fd, request, argument));
 }
 
 using namespace nkos::storage;
@@ -163,6 +182,24 @@ int main(int, char **argv)
 	card::watch();
 	CHECK(get(gadget / "lun.3/file") == "\n" && get(gadget / "lun.0/file").contains("used.iso"));
 
+	// Only the card that was shown goes to the computer, and one that cannot be read again is not ready.
+	card::dev_dir = (root / "dev").string();
+	put(root / "dev/mmcblk1", std::string(4096, '\0'));
+	int given = 0;
+	auto give = [&](const std::string &path) {
+		CHECK(fs::equivalent(path, root / "dev/mmcblk1") && !given++);
+		return Error{};
+	};
+	device_sequence = 10;
+	CHECK(card::share(9, give).tag == "changed" && !given);
+	device_sequence = 11;
+	CHECK(card::share(10, give).tag == "changed" && !given);
+	device_sequence = 10, reread = false;
+	CHECK(!card::share(10, give) && given == 1);
+	CHECK(card::status().state == "returning" && card::take_back().tag == "takeBack" && card::status().state == "returning");
+	reread = true;
+	CHECK(!card::take_back() && card::status().state == "unknown", card::status().state);
+
 	// An image is all there or its start is blank.
 	const fs::path disk = root / "disk";
 	auto write_image = [&](const std::string &image, bool on = true) {
@@ -181,20 +218,65 @@ int main(int, char **argv)
 	CHECK(write_image(image + "i") == "imageTooLarge" && get(disk).starts_with(blank));
 	CHECK(write_image(image, false) == "canceled" && get(disk).starts_with(blank) && get(disk).ends_with(blank));
 
+	// From a file to the card in the slot.
+	const fs::path source = data / "source.img", slot = root / "dev/mmcblk1";
+	const std::string packed_nothing("\x1f\x8b\x08\0\0\0\0\0\0\x03\x03\0\0\0\0\0\0\0\0\0", 20);
+	auto write_file = [&](const std::string &text, bool packed) {
+		put(slot, "old system");
+		fs::resize_file(slot, 100 << 20);
+		put(source, text);
+		Fd fd(::open(source.c_str(), O_RDONLY | O_CLOEXEC));
+		auto e = card::write_image(fd.fd, packed, 10);
+		return e ? e.tag : "written";
+	};
+	auto untouched = [&] { return get(slot).starts_with("old system"); };
+	CHECK(write_file("", false) == "damaged" && untouched());
+	CHECK(write_file(packed_nothing, true) == "damaged" && untouched());
+	CHECK(write_file(image, true) == "damaged" && untouched());
+	put(gadget / "lun.0/file", source.string() + "\n");
+	CHECK(write_file(image, false) == "inUse" && untouched());
+	put(gadget / "lun.0/file", "\n");
+	CHECK(write_file(image, false) == "written" && get(slot).starts_with(image));
+	std::string reserved;
+	on_sync = [&] {
+		reserved = image_unused(source).tag;
+		std::fstream(source, std::ios::in | std::ios::out).seekp(5000) << "changed";
+	};
+	CHECK(write_file(image, false) == "imageChanged" && get(slot).starts_with(blank) && reserved == "in-use" && !image_unused(source));
+
 	// Copies of crashes: each once, whole, and one that the user deleted on the NanoKVM stays on the card.
 	const copies::Target to{(sd / "NanoKVM").string(), 1};
 	const auto videos = root / "recordings", dumps = root / "dumps", there = sd / "NanoKVM/crashes";
 	put(videos / "1798600329-bsod-1.mp4", "video");
 	put(videos / "1798600329-bsod-2.mp4.part", "unfinished");
-	put(dumps / "000001-20261230T031209Z/dmesg", "oops");
+	const std::string crash = "000001-20261230T031209Z", older = "000009-20250101T000000Z";
+	put(dumps / crash / "dmesg-ramoops-0", "oops");
+	put(dumps / crash / "reason", "watchdog");
 	// The user's own file is never one of the copies that make room, nor is what comes first by its name.
 	put(there / "mine.mp4", "mine");
 	for (int i = 10; i < 32; i++) put(there / ("202501" + std::to_string(i) + "T000000Z-panic-1.mp4"), "old");
-	CHECK(copies::copy_crashes(videos.string(), dumps.string(), to).empty());
+	put(there / "20250101T000000Z-holiday-1.mp4/diary.txt", "mine");
+	put(there / "20250101T000000Z-holiday-1.mp4.part", "mine");
+	put(there / "20250109T000000Z-panic-1.mp4/diary.txt", "mine");
+	// Of kernel crashes too: only what comes from the NanoKVM goes, and one that cannot be read as a whole waits.
+	const auto kernel = sd / "NanoKVM/kernel-crashes";
+	put(kernel / "letter-20250101T000000Z/diary.txt", "mine");
+	put(kernel / older / "diary.txt", "mine");
+	for (int i = 10; i < 30; i++) put(kernel / ("0000" + std::to_string(i) + "-202501" + std::to_string(i) + "T000000Z") / "reason", "watchdog");
+	bool made = false;
+	auto copy_all = [&] { return made = false, copies::copy_crashes(videos.string(), dumps.string(), to, made); };
+	fs::create_symlink("dmesg-ramoops-0", dumps / crash / "console-ramoops-0");
+	CHECK(copy_all() == "io" && made && !fs::exists(kernel / crash));
+	fs::remove(dumps / crash / "console-ramoops-0");
+	CHECK(copy_all().empty() && made && copy_all().empty() && !made);
+	CHECK(get(kernel / crash / "reason") == "watchdog" && get(kernel / older / "diary.txt") == "mine");
+	CHECK(fs::exists(kernel / "letter-20250101T000000Z/diary.txt") && !fs::exists(kernel / "000010-20250110T000000Z") && fs::exists(kernel / "000011-20250111T000000Z"));
+	CHECK(fs::exists(there / "20250101T000000Z-holiday-1.mp4/diary.txt") && fs::exists(there / "20250101T000000Z-holiday-1.mp4.part"));
+	CHECK(fs::exists(there / "20250109T000000Z-panic-1.mp4/diary.txt"));
 	fs::remove(videos / "1798600329-bsod-1.mp4");
-	CHECK(copies::copy_crashes(videos.string(), dumps.string(), to).empty());
-	CHECK(std::distance(fs::directory_iterator(there), {}) == 21 && get(there / "mine.mp4") == "mine" && get(there / "20261230T031209Z-bsod-1.mp4") == "video");
-	CHECK(get(sd / "NanoKVM/kernel-crashes/000001-20261230T031209Z/dmesg") == "oops");
+	CHECK(copy_all().empty() && !made);
+	CHECK(std::distance(fs::directory_iterator(there), {}) == 24 && get(there / "mine.mp4") == "mine" && get(there / "20261230T031209Z-bsod-1.mp4") == "video");
+	CHECK(get(kernel / crash / "dmesg-ramoops-0") == "oops");
 
 	// The disks and their tests.
 	namespace health = nkos::system::storage_health;

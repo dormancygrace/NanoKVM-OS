@@ -5,7 +5,10 @@ const driveUrl = (path: string, drive: number) => `${path}?drive=${drive}`;
 
 // get image list
 export function getImages() {
-  return http.get<{ files: string[]; sizes?: Record<string, number> }>('/api/storage/image');
+  // card: the sequence number of the memory card some of them are on.
+  return http.get<{ files: string[]; sizes?: Record<string, number>; card?: string }>(
+    '/api/storage/image'
+  );
 }
 
 export type MountedImages = {
@@ -109,14 +112,21 @@ export async function requireImageDrive(
 }
 
 // mount/unmount image
-export async function mountImage(file?: string, cdrom?: boolean, force = false, drive = 0) {
+// sequence: the card the list came with, for an image on it.
+export async function mountImage(
+  file?: string,
+  cdrom?: boolean,
+  force = false,
+  drive = 0,
+  sequence?: string
+) {
   await requireImageDrive(drive, { connect: !!file });
   const data = {
     file: file ? file : '',
     cdrom: cdrom,
     force
   };
-  return http.post(driveUrl('/api/storage/image/mount', drive), data);
+  return http.post(driveUrl('/api/storage/image/mount', drive), data, { params: { sequence } });
 }
 
 // get CD-ROM flag
@@ -124,11 +134,11 @@ export function getCdRom(drive = 0) {
   return http.get<{ cdrom: number }>(driveUrl('/api/storage/cdrom', drive));
 }
 
-export function deleteImage(file: string) {
+export function deleteImage(file: string, sequence?: string) {
   const data = {
     file
   };
-  return http.post('/api/storage/image/delete', data);
+  return http.post('/api/storage/image/delete', data, { params: { sequence } });
 }
 
 // The writable FAT32 user disk (a third LUN of the virtual storage).

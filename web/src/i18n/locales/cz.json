@@ -2665,7 +2665,8 @@
           "verify": "Na eMMC není to, co bylo zapsáno. Nainstalujte znovu. Pokud se to opakuje, je eMMC opotřebená.",
           "interrupted": "Instalace byla přerušena. Nainstalujte znovu.",
           "noSystem": "Na eMMC není systém, který se spustí.",
-          "reboot": "NanoKVM se nepodařilo restartovat."
+          "reboot": "NanoKVM se nepodařilo restartovat.",
+          "data": "Obsah /data na eMMC nelze přečíst. Pokud ho chcete zachovat, nejdříve ho opravte. Jinak nainstalujte znovu a zvolte jeho smazání."
         }
       }
     },
@@ -3151,7 +3152,10 @@
         "offline": "Stažení se nezdařilo. Zkontrolujte připojení NanoKVM k internetu.",
         "canceled": "Zrušeno. Pokud už zápis začal, na kartě teď není funkční systém.",
         "password": "Nastavte heslo o délce 6 až 256 znaků.",
-        "clock": "Hodiny NanoKVM nejsou nastavené."
+        "clock": "Hodiny NanoKVM nejsou nastavené.",
+        "takeBack": "Karta není připravena: nezapsalo se na ni vše, nebo ji nešlo znovu načíst. Zkuste to znovu a potom zkontrolujte soubory.",
+        "imageChanged": "Obraz se během zápisu změnil, na kartě proto není funkční systém. Zkuste to znovu, až soubor nic nebude měnit.",
+        "logFolder": "Ve složce NanoKVM/logs na kartě jsou cizí soubory nebo protokoly, které nelze přečíst. Nic se tam nezměnilo. Složku přesuňte nebo přejmenujte a protokoly se budou znovu kopírovat."
       },
       "manage": {
         "selectAll": "Vybrat vše",
@@ -3187,7 +3191,8 @@
           "system": "Z této karty se spouští NanoKVM OS, proto zde její soubory nejsou zobrazeny.",
           "unknown": "Na kartě není souborový systém exFAT ani FAT. Chcete-li ji zde používat, naformátujte ji.",
           "shared": "Kartu má počítač jako disk USB (jednotka {{drive}}). Než ji vezmete zpět, vysuňte disk na počítači.",
-          "busy": "Na kartu se právě zapisuje."
+          "busy": "Na kartu se právě zapisuje.",
+          "returning": "Počítač kartu vrátil, ale nezapsalo se na ni vše, nebo ji nešlo znovu načíst. Stiskněte znovu „Vzít zpět“ a potom zkontrolujte soubory."
         },
         "share": "Předat počítači",
         "unshare": "Vzít zpět",
@@ -3222,8 +3227,10 @@
           "logsHint": "Z posledních tří startů, každých 10 minut. Řádky s hesly a klíči se vynechají.",
           "save": "Uložit",
           "now": "Kopírovat nyní",
-          "done": "Vše bylo na kartě: {{time}}."
-        }
+          "done": "Poslední kopie: {{time}}.",
+          "checked": "Vše bylo na kartě: {{time}}."
+        },
+        "starting": "Spouštění…"
       }
     },
     "hostSensors": {

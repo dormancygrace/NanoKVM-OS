@@ -66,6 +66,29 @@ int main()
 		CHECK(archive.rotate() && archive.prepare(7, created) && created && archive.write("system", boot + "\n", true));
 		add(dir + "/current/.system.log.tmp-abc", "cut off");  // must not keep the slot from going
 	}
+	{
+		// On a memory card: what is not from here stays, and so much stays free.
+		const std::string on = root + "/card", mine = on + "/current/mine.txt", note = on + "/current/boot.json";
+		for (std::string boot : {"b1", "b2", "b3"}) {
+			Archive card(on, boot, 1);
+			CHECK(card.prepare(7, created) && created && card.write("system", boot + "\n", true));
+		}
+		add(on + "/current/.system.log.tmp-abcDE1", "cut off");
+		add(on + "/older/mine.txt", "mine");
+		Archive card(on, "b4", 1), full(on, "b4", UINT64_MAX / 2);
+		CHECK(!card.prepare(7, created) && card.trouble() == Archive::Trouble::foreign && fs::exists(on + "/older/mine.txt"));
+		fs::remove(on + "/older/mine.txt");
+		CHECK(!full.prepare(7, created) && full.trouble() == Archive::Trouble::space);
+		CHECK(card.prepare(7, created) && created && card.boots().size() == 3 && card.write("system", "b4\n", true));
+		CHECK(!full.write("system", "x\n", false) && full.trouble() == Archive::Trouble::space);
+		fs::remove_all(on + "/current");
+		fs::create_directory(on + "/current");
+		add(on + "/current/.boot.json.tmp-abcDE1", "cut off");
+		CHECK(card.prepare(7, created) && created);
+		add(mine, "mine");
+		fs::remove(note);
+		CHECK(!card.prepare(7, created) && card.trouble() == Archive::Trouble::foreign && fs::exists(mine));
+	}
 	Archive archive(dir, "b4");
 	CHECK(archive.rotate() && archive.prepare(7, created) && !created && archive.write("system", "next\n", false));
 	CHECK(archive.boots().size() == 3 && archive.boots()[0].started_at == 7);

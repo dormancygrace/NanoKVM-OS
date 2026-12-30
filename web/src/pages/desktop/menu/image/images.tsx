@@ -51,6 +51,7 @@ export const Images = ({
 
   const [isLoading, setIsLoading] = useState(false);
   const [images, setImages] = useState<string[]>([]);
+  const [card, setCard] = useState<string>();
   const [sizes, setSizes] = useState<Record<string, number>>({});
   const [mountingImage, setMountingImage] = useState('');
   const mountedImage = mountedImages[drive] ?? '';
@@ -81,6 +82,7 @@ export const Images = ({
           setImages([]);
         }
         setSizes(rsp.data?.sizes ?? {});
+        setCard(rsp.data?.card);
       })
       .catch((err) => showRequestError(err))
       .finally(() => {
@@ -116,13 +118,15 @@ export const Images = ({
     const filename = isMounted ? '' : image;
 
     api
-      .mountImage(filename, cdrom, force, drive)
+      .mountImage(filename, cdrom, force, drive, card)
       .then(async (rsp) => {
         if (rsp.code !== 0) {
           if (rsp.code === -4 && isMounted && !force) {
             setForceEjectImage(image);
           } else {
             openNotification(isMounted);
+            // Another card may be in the slot.
+            if (onCard(image)) getImages();
           }
           return;
         }
@@ -159,7 +163,7 @@ export const Images = ({
     setIsModalOpen(false);
 
     api
-      .deleteImage(selectedImage)
+      .deleteImage(selectedImage, card)
       .then((rsp) => {
         if (rsp.code !== 0) {
           showRequestError(rsp);

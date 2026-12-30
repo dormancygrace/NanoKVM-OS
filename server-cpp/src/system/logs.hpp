@@ -23,8 +23,9 @@ void restore_native_stderr();
 // Copies the other logs once a minute, and saves when it is time (loop thread, after the server runs).
 void start();
 // What is new of all three logs to dir on the memory card with this sequence number, in the same way: those of the
-// last three boots. Blocking.
-bool copy_to_card(const std::string &dir, std::uint64_t card);
+// last three boots. reserve: what stays free on the card. made: set when anything was written. "" or a reason for the
+// page: "space", "logFolder" (something else is where the logs go), "io". Blocking.
+std::string copy_to_card(const std::string &dir, std::uint64_t card, std::uint64_t reserve, bool &made);
 // The last copy, and save, at shutdown.
 void flush();
 

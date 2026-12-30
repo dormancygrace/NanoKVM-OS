@@ -1,37 +1,48 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Alert, Button, Input, Select, Switch } from 'antd';
 import { useTranslation } from 'react-i18next';
 
 import * as files from '@/api/files.ts';
 import { showRequestError } from '@/lib/show-request-error.ts';
+import { readWhileVisible } from '@/lib/visible-poll.ts';
 import { SettingRow } from '@/components/ui/settings.tsx';
 
 import { useFileError } from './file-text.ts';
 import { Fold } from './updates/components.tsx';
 
 // What the NanoKVM copies to its memory card by itself. ready: the card's
-// files can be read now.
-export const CardCopies = ({ ready }: { ready: boolean }) => {
+// files can be read now. sequence: which card it is.
+export const CardCopies = ({ ready, sequence }: { ready: boolean; sequence: string }) => {
   const { t, i18n } = useTranslation();
   const errorText = useFileError('settings.files.');
   const [status, setStatus] = useState<files.CardCopiesStatus>();
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
+  // Counts the requests that change it: an older answer comes too late then.
+  const turn = useRef(0);
   const text = (key: string, options = {}) => t('settings.files.card.copies.' + key, options);
 
+  // Copies are made without this page, and another card has its own.
   useEffect(() => {
     let active = true;
-    files
-      .getCardCopies()
-      .then((rsp) => active && rsp.code === 0 && setStatus(rsp.data))
-      .catch(() => undefined);
+    const stop = readWhileVisible(async () => {
+      const asked = turn.current;
+      try {
+        const rsp = await files.getCardCopies();
+        if (active && rsp.code === 0 && asked === turn.current) setStatus(rsp.data);
+      } catch {
+        // The next read tells.
+      }
+    }, 10000);
     return () => {
       active = false;
+      stop();
     };
-  }, []);
+  }, [ready, sequence]);
 
   async function run(name: string, request: () => ReturnType<typeof files.getCardCopies>) {
+    turn.current++;
     setBusy(name);
     setError('');
     let done = false;
@@ -43,12 +54,16 @@ export const CardCopies = ({ ready }: { ready: boolean }) => {
     } catch (e) {
       showRequestError(e);
     }
+    turn.current++;
     setBusy('');
     return done;
   }
 
   if (!status) return null;
-  const { settings, every, recordings, logs, at, reason } = status;
+  const { settings, every, recordings, logs, at, checked, reason } = status;
+  const time = (seconds: number) => ({
+    time: new Date(seconds * 1000).toLocaleString(i18n.language)
+  });
   // The typed password goes with its own button and with the switch above it.
   async function save(change: Partial<files.CardCopies>, withPassword = !!change.settings) {
     const next = { settings, every, recordings, logs, ...change };
@@ -118,9 +133,14 @@ export const CardCopies = ({ ready }: { ready: boolean }) => {
           >
             {text('now')}
           </Button>
-          {at > 0 && !reason && (
+          {ready && (at > 0 || (checked > 0 && !reason)) && (
             <span className="text-fg-muted text-xs">
-              {text('done', { time: new Date(at * 1000).toLocaleString(i18n.language) })}
+              {[
+                at > 0 && text('done', time(at)),
+                checked > 0 && !reason && text('checked', time(checked))
+              ]
+                .filter(Boolean)
+                .join(' ')}
             </span>
           )}
         </div>

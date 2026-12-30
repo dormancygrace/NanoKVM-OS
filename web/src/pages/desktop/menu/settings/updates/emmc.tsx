@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import * as api from '@/api/emmc.ts';
 import { showRequestError } from '@/lib/show-request-error.ts';
 import { readWhileVisible } from '@/lib/visible-poll.ts';
+import { useUntilRead } from '@/hooks/useUntilRead.ts';
 import { confirmAction } from '@/components/ui/confirm.ts';
 
 import { formatBytes } from '../file-text.ts';
@@ -12,6 +13,7 @@ import { formatBytes } from '../file-text.ts';
 const reasons = [
   'source',
   'target',
+  'data',
   'inUse',
   'busy',
   'space',
@@ -23,8 +25,14 @@ const reasons = [
 ];
 
 // A NanoKVM Pro that runs from an SD card: this system on its eMMC. Nothing
-// is shown elsewhere.
-export const EmmcInstall = ({ disabled }: { disabled: boolean }) => {
+// is shown elsewhere. onBusy: whether an installation is on its way.
+export const EmmcInstall = ({
+  disabled,
+  onBusy
+}: {
+  disabled: boolean;
+  onBusy: (busy: boolean) => void;
+}) => {
   const { t } = useTranslation();
   const [emmc, setEmmc] = useState<api.Emmc>();
   const [open, setOpen] = useState(false);
@@ -39,35 +47,48 @@ export const EmmcInstall = ({ disabled }: { disabled: boolean }) => {
   const read = useCallback(async () => {
     try {
       const rsp = await api.getEmmc();
-      if (rsp.code === 0) setEmmc(rsp.data);
+      if (rsp.code !== 0) return undefined;
+      setEmmc(rsp.data);
+      return rsp.data;
     } catch {
       // The next read tells.
+      return undefined;
     }
   }, []);
-  const running = !!emmc?.running;
+  const { pending, follow } = useUntilRead(read);
+  const running = !!emmc?.running || pending;
+  useEffect(() => onBusy(running), [running, onBusy]);
   useEffect(() => {
     void read();
   }, [read]);
-  useEffect(() => (running ? readWhileVisible(read, 2000) : undefined), [running, read]);
+  useEffect(
+    () =>
+      running && !pending ? readWhileVisible(async () => void (await read()), 2000) : undefined,
+    [running, pending, read]
+  );
 
   async function run(request: () => Promise<{ code: number; msg: string }>) {
     setBusy(true);
     setError('');
-    let done = false;
+    let done = false,
+      lost = false;
     try {
       const rsp = await request();
       done = rsp.code === 0;
       if (!done) setError(rsp.msg);
     } catch (e) {
+      lost = true;
       showRequestError(e, 'settings.updates.requestFailed');
     }
     setBusy(false);
-    return done;
+    return { done, lost };
   }
   async function install() {
-    await run(() => api.installOnEmmc(wipe));
+    const { done, lost } = await run(() => api.installOnEmmc(wipe));
     setOpen(false);
-    await read();
+    // Without an answer it may run all the same.
+    if (done || lost) follow(() => undefined);
+    else await read();
   }
   async function start() {
     const ok = await confirmAction({
@@ -75,7 +96,7 @@ export const EmmcInstall = ({ disabled }: { disabled: boolean }) => {
       content: text('startConfirm'),
       okText: text('start')
     });
-    if (ok && (await run(api.startFromEmmc))) setRestarting(true);
+    if (ok && (await run(api.startFromEmmc)).done) setRestarting(true);
   }
 
   if (!emmc?.available) return null;
@@ -88,7 +109,7 @@ export const EmmcInstall = ({ disabled }: { disabled: boolean }) => {
         <>
           <div className="flex items-center gap-3">
             <Spin size="small" />
-            {text('phases.' + (phase || 'check'))}
+            {text('phases.' + (emmc.running && phase ? phase : 'check'))}
           </div>
           <Alert type="warning" showIcon title={text('power')} />
         </>

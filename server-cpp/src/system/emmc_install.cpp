@@ -10,6 +10,7 @@
 
 #include <fcntl.h>
 #include <mutex>
+#include <optional>
 #include <sys/file.h>
 #include <sys/stat.h>
 #include <thread>
@@ -94,6 +95,10 @@ void install(http::Response &res, bool wipe)
 	}
 	// From here on GET tells.
 	for (int i = 0; i < 60 && !running() && !over(state()); i++) std::this_thread::sleep_for(std::chrono::milliseconds(50));
+	if (!running() && !over(state())) {
+		log::error("installation on the eMMC: it did not start");
+		return api::err(res, -3, "write");
+	}
 	log::info("installation on the eMMC started");
 	api::ok(res);
 }
@@ -103,13 +108,31 @@ void start(http::Response &res)
 	if (!available()) return api::err(res, -1, "target");
 	std::lock_guard lock(mu);
 	if (running()) return api::err(res, -2, "busy");
+	// No update and no recovery of this system runs or begins from here until the restart, and none waits for its own.
+	static std::optional<osupdate::UpdateLock> update;
+	osupdate::Error why;
+	if (!update) update = osupdate::lock(why);
+	if (!update) {
+		log::warn("restart from the eMMC: {}", why);
+		return api::err(res, -2, "busy");
+	}
+	if (auto r = process::run({installer, "idle"}); !r.ok()) {
+		log::warn("restart from the eMMC: not finished: {}", r.started ? storage::go::trim_space(r.output) : r.error);
+		update.reset();
+		return api::err(res, -2, "busy");
+	}
 	// It refuses an eMMC without a system that starts.
 	if (auto r = process::run({"nkos-boot-from", "emmc"}); !r.ok()) {
 		log::error("restart from the eMMC: {}", r.started ? storage::go::trim_space(r.output) : r.error);
+		update.reset();
 		return api::err(res, -3, "noSystem");
 	}
 	log::info("restarting from the eMMC");
-	if (!process::run({"reboot"}).ok()) return api::err(res, -4, "reboot");
+	if (!process::run({"reboot"}).ok()) {
+		if (auto r = process::run({"nkos-boot-from", "card"}); !r.ok()) log::error("start from the card again: {}", r.output);
+		update.reset();
+		return api::err(res, -4, "reboot");
+	}
 	api::ok(res);
 }
 

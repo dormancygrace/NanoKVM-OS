@@ -47,6 +47,8 @@ old='xxxEXFAT   old' new='xxxEXFAT   new' blank='................'
 boot 'first boot' new "$blank"; expect mounted 'mkfs with formatting' "$new" ready
 again 'second boot'; expect mounted 'mkfs with formatting' "$new" ready
 boot 'new system over an old volume' new "$old"; expect mounted '' "$old" ready
+boot 'new system that keeps the files' keep "$old"; expect mounted '' "$old" ready
+boot 'the same, a damaged volume' keep xxxEXFAX; expect refused '' xxxEXFAX keep
 boot 'restored system partition' - "$old"; expect mounted '' "$old" ready
 boot 'restored system partition, no volume' - "$blank"; expect refused '' "$blank" ''
 boot 'unreadable record' '?' "$old"; expect mounted '' "$old" ''

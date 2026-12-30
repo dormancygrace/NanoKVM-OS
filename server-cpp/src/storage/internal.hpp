@@ -405,6 +405,11 @@ struct GithubRelease {
 	std::vector<GithubAsset> assets;
 };
 Error parse_github_release(const std::string &repo, const std::string &body, GithubRelease &release);
+using Canceled = std::function<bool()>;
+bool fetch_progress(const Canceled &canceled, SteadyClock::time_point deadline);
+// The latest stable release of a GitHub repository.
+Error latest_github_release(const std::string &repo, const Canceled &canceled, SteadyClock::time_point deadline,
+                            GithubRelease &release);
 Error ipxe_digests(const GithubRelease &rel, std::map<std::string, std::string> &digests);
 bool ipxe_tag(const std::string &s);
 bool netbootxyz_tag(const std::string &s);

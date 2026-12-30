@@ -15,6 +15,7 @@
 #include "storage/data_files.hpp"
 
 #include "storage/card.hpp"
+#include "storage/card_image.hpp"
 #include "storage/internal.hpp"
 
 #include "api/response.hpp"
@@ -837,6 +838,7 @@ void add_data_file_routes(http::Router &router)
 	}, "path"), admin));
 	add_job_routes(router);
 	add_card_routes(router, admin);
+	card::add_image_routes(router);
 }
 
 } // namespace nkos::storage

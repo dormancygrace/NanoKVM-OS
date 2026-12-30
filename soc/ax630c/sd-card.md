@@ -12,6 +12,8 @@ The card needs 1 GB or more, and everything on it is erased. The image takes 892
 xz -dc Pro-SD-NanoKVM-OS-v6.0.0.img.xz | sudo dd of=/dev/sdX bs=4M conv=fsync status=progress
 ```
 
+A NanoKVM Pro that runs from its eMMC can write the card itself: **Files → SD card → Write an image → NanoKVM OS, latest release**. It downloads the image to `/data`, checks the SHA-256 that GitHub publishes, and only then changes the card. It also writes other `.img` files from `/data`, packed with gzip, xz or zstd too. The first MiB comes last, after the rest has been read back and compared, so a card whose writing was cut short does not look like a system.
+
 A computer then shows one small volume, `NANOKVM`, with the file `boot.bin`. Leave both as they are.
 
 ## Start from the card

@@ -1,8 +1,9 @@
 // Copying, moving and deleting on the file page between two folders that stand for /data and the memory card: nothing
 // is replaced, no link is followed, an image in a virtual drive stays, and a move removes only what it copied. Also the
-// partition table and the disk names of the card.
+// card itself: its partition table, a virtual drive that has it, and an image written to it.
 #include "check.hpp"
 #include "storage/card.hpp"
+#include "storage/card_image.hpp"
 #include "storage/data_files.hpp"
 
 #include <fcntl.h>
@@ -111,6 +112,24 @@ int main(int, char **argv)
 	put(gadget / "lun.3/file", "/dev/mmcblk1 (deleted)\n");
 	card::watch();
 	CHECK(get(gadget / "lun.3/file") == "\n" && get(gadget / "lun.0/file").contains("used.iso"));
+
+	// An image is all there or its start is blank.
+	const fs::path disk = root / "disk";
+	auto write_image = [&](const std::string &image, bool on = true) {
+		put(disk, std::string(4 << 20, 'o'));
+		Fd fd(::open(disk.c_str(), O_RDWR | O_CLOEXEC));
+		card::ImageWriter writer(fd.fd, 4 << 20, [&](std::uint64_t) { return on; });
+		auto e = writer.start();
+		for (std::size_t at = 0; at < image.size() && !e; at += 70001) e = writer.put(std::string_view(image).substr(at, 70001));
+		return e ? e.tag : (e = writer.finish([](std::uint64_t) {})) ? e.tag : "written";
+	};
+	std::string image(4 << 20, 'i');
+	image[5] = 'x';
+	CHECK(write_image(image) == "written" && get(disk) == image);
+	CHECK(write_image(image.substr(0, 5000)) == "written" && get(disk).starts_with(image.substr(0, 5000) + std::string(1000, '\0')));
+	const std::string blank(1 << 20, '\0');
+	CHECK(write_image(image + "i") == "imageTooLarge" && get(disk).starts_with(blank));
+	CHECK(write_image(image, false) == "canceled" && get(disk).starts_with(blank) && get(disk).ends_with(blank));
 
 	const std::string table = card::partition_table(0x03b80000);
 	CHECK(table.size() == 512 && table[450] == 7 && table.substr(454, 8) == std::string("\x00\x20\x00\x00\x00\xe0\xb7\x03", 8));

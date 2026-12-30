@@ -6,6 +6,7 @@ import * as files from '@/api/files.ts';
 import { readWhileVisible } from '@/lib/visible-poll.ts';
 import { confirmAction } from '@/components/ui/confirm.ts';
 
+import { CardImage } from './card-image.tsx';
 import { formatBytes, useFileError } from './file-text.ts';
 
 // The memory card of a NanoKVM Pro: what is in the slot, taking it out and
@@ -99,7 +100,7 @@ export const MemoryCardPanel = ({
 
   return (
     <section className="text-fg flex flex-col gap-3">
-      <div>
+      <div hidden={state === 'busy'}>
         {state === 'none' ? text('none') : text('name', details)}
         {card.fileSystem && (
           <span className="text-fg-muted">
@@ -115,7 +116,7 @@ export const MemoryCardPanel = ({
         />
       )}
       {card.readOnly && <p className="text-fg-muted m-0 text-xs">{text('readOnly')}</p>}
-      {state !== 'none' && (
+      {state !== 'none' && state !== 'busy' && (
         <div className="flex flex-wrap gap-2">
           {readable && (
             <Button
@@ -164,6 +165,7 @@ export const MemoryCardPanel = ({
           )}
         </div>
       )}
+      <CardImage card={card} disabled={disabled || !!action} />
       {error && <Alert type="error" showIcon title={errorText(error)} />}
     </section>
   );

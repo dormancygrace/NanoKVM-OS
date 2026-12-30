@@ -52,7 +52,7 @@ std::optional<Volume> volume(const Disk &disk, bool &system);
 struct Status {
 	bool slot = false;
 	// none, mounted, ready (not mounted yet), ejected, shared (the computer has it), system (NanoKVM OS), unknown (no
-	// file system we can use)
+	// file system we can use), busy (being written or formatted)
 	std::string state = "none";
 	std::optional<Disk> disk;
 	std::string file_system, model;
@@ -62,7 +62,7 @@ struct Status {
 Status status();
 
 // The card's root directory, mounted first when it is not. The error's tag is a reason for the page: "unavailable".
-// wait: for a format or another long change of the card; "busy" otherwise.
+// wait: a few seconds for another change of the card. "busy" after that.
 go::Error open(int &root, bool wait = true);
 // Mounts an ejected card again.
 go::Error mount();
@@ -78,6 +78,8 @@ void watch();
 // One exFAT partition over the whole card; everything on it is lost. sequence: the card this was confirmed for.
 // Tags: "changed" when another card is in the slot now, "inUse", "readOnly", "busy", "unavailable".
 go::Error format(std::uint64_t sequence);
+// The same card rewritten by write, which gets the whole disk; nothing else holds it, and no update runs meanwhile.
+go::Error rewrite(std::uint64_t sequence, const std::function<go::Error(int fd, const Disk &disk)> &write);
 
 // What the checks use: the names a disk may have, the master boot record of format(), and whether a mount table line,
 // swap or loop device outside mount_point uses the disk.

@@ -1,0 +1,400 @@
+// A disk image for the memory card of a NanoKVM Pro: GET /api/storage/card/images lists the images in /data that can be
+// written, POST /api/storage/card/image starts writing one of them (path) or the card image of the latest NanoKVM OS
+// release (release=1), GET tells how far it is, POST .../cancel ends it. An image may be packed with gzip, xz or zstd.
+//
+// The release is downloaded to /data first and has to have the SHA-256 that GitHub publishes for it before anything on
+// the card changes. What was written is read back from the card and compared.
+
+#include "storage/card_image.hpp"
+
+#include "api/response.hpp"
+#include "auth/session.hpp"
+#include "common/gojson.hpp"
+#include "common/http_client.hpp"
+#include "common/log.hpp"
+#include "common/loop.hpp"
+#include "standby/standby.hpp"
+#include "storage/card.hpp"
+#include "storage/data_files.hpp"
+#include "storage/internal.hpp"
+#include "storage/unpack.hpp"
+
+#include <algorithm>
+#include <cerrno>
+#include <charconv>
+#include <fcntl.h>
+#include <linux/fs.h>
+#include <mutex>
+#include <sys/ioctl.h>
+#include <sys/stat.h>
+#include <thread>
+#include <unistd.h>
+
+namespace nkos::storage::card {
+
+using go::Error;
+
+namespace {
+
+constexpr std::size_t mib = 1 << 20;
+constexpr std::uint64_t flush_every = 16 * mib;
+
+Error failed(const char *op) { return Error{std::string("SD card image: ") + op + ": " + go::errno_text(errno), errno, {}}; }
+Error canceled_error() { return Error::of("SD card image: canceled", "canceled"); }
+
+Error write_all(int fd, std::uint64_t offset, std::string_view data)
+{
+	while (!data.empty()) {
+		ssize_t n = ::pwrite(fd, data.data(), data.size(), static_cast<off_t>(offset));
+		if (n < 0 && errno == EINTR) continue;
+		if (n == 0) errno = EIO;
+		if (n <= 0) return failed("write");
+		data.remove_prefix(static_cast<std::size_t>(n));
+		offset += static_cast<std::uint64_t>(n);
+	}
+	return {};
+}
+
+// Up to size bytes; less only at the end of the disk.
+Error read_some(int fd, std::uint64_t offset, std::string &data, std::size_t size)
+{
+	data.resize(size);
+	std::size_t have = 0;
+	while (have < size) {
+		ssize_t n = ::pread(fd, data.data() + have, size - have, static_cast<off_t>(offset + have));
+		if (n < 0 && errno == EINTR) continue;
+		if (n < 0) return failed("read");
+		if (n == 0) break;
+		have += static_cast<std::size_t>(n);
+	}
+	data.resize(have);
+	return {};
+}
+
+// What is read next comes from the disk, not from memory.
+void forget_cache(int fd)
+{
+	(void)::ioctl(fd, BLKFLSBUF);
+	(void)::posix_fadvise(fd, 0, 0, POSIX_FADV_DONTNEED);
+}
+
+} // namespace
+
+struct ImageWriter::Hash : Sha256 {};
+
+ImageWriter::ImageWriter(int fd, std::uint64_t capacity, std::function<bool(std::uint64_t)> moved)
+    : fd_(fd), capacity_(capacity), moved_(std::move(moved)), hash_(std::make_unique<Hash>())
+{
+}
+ImageWriter::~ImageWriter() = default;
+
+Error ImageWriter::start()
+{
+	const std::string blank(mib, '\0');
+	if (auto e = write_all(fd_, 0, blank)) return e;
+	if (auto e = write_all(fd_, capacity_ - mib, blank)) return e;
+	return ::fsync(fd_) == 0 ? Error{} : failed("sync");
+}
+
+// block_ to the disk.
+Error ImageWriter::flush()
+{
+	if (block_.empty()) return {};
+	if (auto e = write_all(fd_, at_, block_)) return e;
+	hash_->update(block_);
+	at_ += block_.size();
+	if (at_ - flushed_ >= flush_every) {
+		if (::fdatasync(fd_) != 0) return failed("sync");
+		(void)::posix_fadvise(fd_, static_cast<off_t>(flushed_), static_cast<off_t>(at_ - flushed_), POSIX_FADV_DONTNEED);
+		flushed_ = at_;
+	}
+	bool on = moved_(block_.size());
+	block_.clear();
+	return on ? Error{} : canceled_error();
+}
+
+Error ImageWriter::put(std::string_view data)
+{
+	const std::uint64_t have = at_ ? at_ + block_.size() : head_.size();
+	if (have + data.size() > capacity_)
+		return Error::of("SD card image: larger than the card", "imageTooLarge");
+	if (head_.size() < mib) {
+		std::size_t n = std::min(mib - head_.size(), data.size());
+		head_.append(data.substr(0, n));
+		data.remove_prefix(n);
+		if (head_.size() == mib) at_ = flushed_ = mib;
+	}
+	while (!data.empty()) {
+		std::size_t n = std::min(mib - block_.size(), data.size());
+		block_.append(data.substr(0, n));
+		data.remove_prefix(n);
+		if (block_.size() == mib)
+			if (auto e = flush()) return e;
+	}
+	return {};
+}
+
+Error ImageWriter::finish(const std::function<void(std::uint64_t bytes)> &verify)
+{
+	if (head_.size() < 512) return Error::of("SD card image: no disk image", "damaged");
+	if (auto e = flush()) return e;
+	if (::fsync(fd_) != 0) return failed("sync");
+	forget_cache(fd_);
+	const std::uint64_t end = std::max<std::uint64_t>(at_, mib);
+	verify(end - mib);
+	Sha256 back;
+	std::string data;
+	for (std::uint64_t at = mib; at < end; at += data.size()) {
+		if (auto e = read_some(fd_, at, data, std::min<std::uint64_t>(mib, end - at))) return e;
+		if (data.empty()) return Error::of("SD card image: the card ends early", "verify");
+		back.update(data);
+		if (!moved_(data.size())) return canceled_error();
+	}
+	if (back.digest() != hash_->digest()) return Error::of("SD card image: the card does not hold what was written", "verify");
+	if (auto e = write_all(fd_, 0, head_)) return e;
+	if (::fsync(fd_) != 0) return failed("sync");
+	forget_cache(fd_);
+	if (auto e = read_some(fd_, 0, data, head_.size())) return e;
+	if (data == head_) return {};
+	(void)start();
+	return Error::of("SD card image: the card does not hold what was written", "verify");
+}
+
+namespace {
+
+struct State {
+	std::mutex mu;
+	bool running = false, canceled = false;
+	std::uint64_t id = 0, bytes = 0, total = 0;
+	std::string phase, name, reason;   // phase: download, write, verify; reason: why the last one failed
+	SteadyClock::time_point from;
+} state;
+
+bool canceled()
+{
+	if (loop::stopping()) return true;
+	std::lock_guard lock(state.mu);
+	return state.canceled;
+}
+
+void begin_phase(const char *phase, std::uint64_t total)
+{
+	std::lock_guard lock(state.mu);
+	state.phase = phase;
+	state.bytes = 0;
+	state.total = total;
+	state.from = SteadyClock::now();
+}
+
+// Counts bytes of the phase; false when canceled.
+bool progress(std::uint64_t bytes)
+{
+	std::lock_guard lock(state.mu);
+	state.bytes += bytes;
+	return !state.canceled && !loop::stopping();
+}
+
+Error from_failure(const files::Failure &f) { return f ? Error::of(f.detail, f.reason) : Error{}; }
+
+// The latest release's card image, checked, in the staging folder of /data.
+Error download(files::Staged &file, int &fd)
+{
+	begin_phase("download", 0);
+	auto deadline = SteadyClock::now() + std::chrono::hours(2);
+	GithubRelease release;
+	if (auto e = latest_github_release("dormancygrace/NanoKVM-OS", canceled, SteadyClock::now() + std::chrono::minutes(1), release))
+		return canceled() ? canceled_error() : Error::of(e.text, "offline");
+	const std::string name = "Pro-SD-NanoKVM-OS-" + release.tag + ".img.xz";
+	auto asset = std::find_if(release.assets.begin(), release.assets.end(), [&](const GithubAsset &a) { return a.name == name; });
+	if (asset == release.assets.end() || !asset->digest.starts_with("sha256:") || asset->size <= 0)
+		return Error::of("release " + release.tag + " has no image for a card", "noRelease");
+	{
+		std::lock_guard lock(state.mu);
+		state.name = name;
+		state.total = static_cast<std::uint64_t>(asset->size);
+	}
+	// The name is only for the messages: the file never leaves the staging folder.
+	file.where = {files::Place::data, name + "." + files::random_text()};
+	if (auto f = file.open()) return from_failure(f);
+	std::uint64_t room = 0;
+	if (auto f = file.room(room)) return from_failure(f);
+	if (static_cast<std::uint64_t>(asset->size) > room) return Error::of("no room in /data for " + name, "space");
+	fd = ::openat(file.stage.fd, file.temp.c_str(), O_RDWR | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600);
+	if (fd < 0) return failed("create");
+	Sha256 hash;
+	std::uint64_t size = 0;
+	Error error;
+	http_client::Request req;
+	req.url = "https://github.com/dormancygrace/NanoKVM-OS/releases/download/" + release.tag + "/" + name;
+	req.headers = {{"User-Agent", "NanoKVM-OS"}};
+	req.timeout = std::chrono::hours(2);
+	int status = 0;
+	req.on_headers = [&](int code, const auto &) { return (status = code) == 200; };
+	req.sink = [&](std::string_view data) {
+		if (size + data.size() > static_cast<std::uint64_t>(asset->size)) return false;
+		if ((error = write_all(fd, size, data))) return false;
+		hash.update(data);
+		size += data.size();
+		return progress(data.size());
+	};
+	req.progress = [&](std::int64_t, std::int64_t) { return fetch_progress(canceled, deadline); };
+	auto rsp = http_client::perform(req);
+	if (canceled()) return canceled_error();
+	if (error) return error.sys == ENOSPC ? Error{error.text, error.sys, "space"} : error;
+	if (status != 200 || !rsp.error.empty()) return Error::of("download " + name + ": " + (rsp.error.empty() ? std::to_string(status) : rsp.error), "offline");
+	if (size != static_cast<std::uint64_t>(asset->size) || "sha256:" + Sha256::hex(hash.digest()) != asset->digest)
+		return Error::of("download " + name + ": its SHA-256 is not the published one", "damaged");
+	return {};
+}
+
+// The open image file to the card.
+Error write(int file, bool packed, std::uint64_t sequence)
+{
+	struct stat st{};
+	if (::fstat(file, &st) != 0) return failed("stat");
+	const auto size = static_cast<std::uint64_t>(st.st_size);
+	return rewrite(sequence, [&](int fd, const Disk &disk) -> Error {
+		// Nothing on the card has changed yet.
+		if (!packed && size > disk.bytes) return Error::of("SD card image: larger than the card", "imageTooLarge");
+		begin_phase("write", size);
+		bool verifying = false;
+		ImageWriter writer(fd, disk.bytes, [&](std::uint64_t bytes) { return progress(verifying ? bytes : 0); });
+		Unpacker unpacker(static_cast<std::int64_t>(disk.bytes) + 1);
+		auto put = [&](std::string_view data) { return writer.put(data); };
+		// What the writer or the card says is told; anything else is the packed file's own fault.
+		auto told = [](Error e) { return e && e.tag.empty() && !e.sys ? Error::of(e.text, "damaged") : e; };
+		if (auto e = writer.start()) return e;
+		std::string data;
+		for (std::uint64_t at = 0; at < size; at += data.size()) {
+			if (auto e = read_some(file, at, data, mib)) return e;
+			if (data.empty()) return Error::of("SD card image: the file ends early", "damaged");
+			if (auto e = packed ? told(unpacker.feed(data, put)) : put(data)) return e;
+			if (!progress(data.size())) return canceled_error();
+		}
+		if (packed)
+			if (auto e = told(unpacker.finish(put))) return e;
+		return writer.finish([&](std::uint64_t bytes) {
+			begin_phase("verify", bytes);
+			verifying = true;
+		});
+	});
+}
+
+bool image_name(const std::string &name, bool &packed) { return go::to_lower(unpacked_name(name, packed)).ends_with(".img"); }
+
+Error run(const files::Where &where, std::uint64_t sequence)
+{
+	bool packed = true;
+	if (where.name == ".") {
+		files::Staged staged;
+		files::Fd file;
+		if (auto e = download(staged, file.fd)) return e;
+		return write(file.fd, packed, sequence);
+	}
+	files::Fd root, file;
+	if (auto f = files::open_checked(root, where)) return from_failure(f);
+	if (auto e = beneath_open(root.fd, where.name, O_RDONLY | O_NONBLOCK, file.fd)) return from_failure(files::error_failure("open", where, e));
+	struct stat st{};
+	if (!image_name(where.name, packed) || ::fstat(file.fd, &st) != 0 || !S_ISREG(st.st_mode)) return Error::of("not an image", "path");
+	return write(file.fd, packed, sequence);
+}
+
+void start(http::Request &req, http::Response &res)
+{
+	files::Where where;
+	std::uint64_t sequence = 0;
+	auto raw = req.query_value("sequence");
+	(void)std::from_chars(raw.data(), raw.data() + raw.size(), sequence);
+	bool release = req.query_value("release") == "1";
+	if (!sequence || (!release && (!files::parse_path(req.query_value("path"), where) || where.name == ".")))
+		return files::answer(res, files::path_failure());
+	if (!standby::requests().enter(true)) return files::answer(res, {"busy", "a shutdown is being prepared"});
+	{
+		std::lock_guard lock(state.mu);
+		if (state.running) {
+			standby::requests().leave(true);
+			return files::answer(res, {"busy", "an image is being written"});
+		}
+		state.running = true;
+		state.canceled = false;
+		state.id++;
+		state.name = release ? "" : files::base_name(where.name);
+		state.reason.clear();
+		state.phase = release ? "download" : "write";
+		state.bytes = state.total = 0;
+		state.from = SteadyClock::now();
+	}
+	loop::blocking([where, sequence] {
+		Error e;
+		// The unpacker lowers its thread's priority for good.
+		std::thread([&] { e = run(where, sequence); }).join();
+		if (e) log::warn("{}", e.text);
+		else log::info("SD card: the image is written and verified");
+		{
+			std::lock_guard lock(state.mu);
+			state.running = false;
+			state.reason = !e ? "" : e.tag.empty() ? "io" : e.tag;
+		}
+		standby::requests().leave(true);
+	});
+	api::ok(res);
+}
+
+std::string status_json()
+{
+	std::lock_guard lock(state.mu);
+	auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(SteadyClock::now() - state.from).count();
+	return std::string("{\"running\":") + (state.running ? "true" : "false") + ",\"id\":" + std::to_string(state.id) + ",\"phase\":\"" +
+	       state.phase + "\",\"name\":" + gojson::quote(state.name) + ",\"bytes\":" + std::to_string(state.bytes) + ",\"total\":" +
+	       std::to_string(state.total) + ",\"elapsed\":" + std::to_string(elapsed) + ",\"reason\":\"" + state.reason + "\"}";
+}
+
+// The images of /data and its folders, hidden ones aside.
+void find_images(int dir, const files::Where &where, std::vector<std::pair<std::string, std::int64_t>> &images, int depth = 0)
+{
+	std::vector<std::string> names;
+	if (depth > 16 || files::names_in(dir, where, names)) return;
+	std::sort(names.begin(), names.end());
+	for (const auto &name : names) {
+		struct stat st{};
+		if (name.starts_with('.') || images.size() >= 1000 || ::fstatat(dir, name.c_str(), &st, AT_SYMLINK_NOFOLLOW) != 0) continue;
+		bool packed = false;
+		if (S_ISREG(st.st_mode) && image_name(name, packed)) images.emplace_back(where.child(name).name, st.st_size);
+		if (!S_ISDIR(st.st_mode)) continue;
+		files::Fd fd(::openat(dir, name.c_str(), O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC));
+		if (fd.fd >= 0) find_images(fd.fd, where.child(name), images, depth + 1);
+	}
+}
+
+} // namespace
+
+void add_image_routes(http::Router &router)
+{
+	auth::Guard admin{{"admin"}};
+	router.add("GET", "/api/storage/card/images", auth::guarded([](http::Request &req, http::Response &res) {
+		http::defer(req, res, [](http::Response &out) {
+			files::Fd root;
+			std::vector<std::pair<std::string, std::int64_t>> images;
+			if (auto f = files::open_checked(root, {})) return files::answer(out, f);
+			find_images(root.fd, {}, images);
+			std::string json;
+			for (const auto &[path, size] : images)
+				json += std::string(json.empty() ? "" : ",") + "{\"path\":" + gojson::quote(path) + ",\"size\":" + std::to_string(size) + "}";
+			api::send(out, 0, "success", "{\"images\":[" + json + "]}");
+		});
+	}, admin));
+	router.add("GET", "/api/storage/card/image", auth::guarded([](http::Request &, http::Response &res) {
+		res.set_header("Cache-Control", "no-store");
+		api::send(res, 0, "success", status_json());
+	}, admin));
+	router.add("POST", "/api/storage/card/image", auth::guarded(start, admin));
+	router.add("POST", "/api/storage/card/image/cancel", auth::guarded([](http::Request &, http::Response &res) {
+		{
+			std::lock_guard lock(state.mu);
+			if (state.running) state.canceled = true;
+		}
+		api::ok(res);
+	}, admin));
+}
+
+} // namespace nkos::storage::card

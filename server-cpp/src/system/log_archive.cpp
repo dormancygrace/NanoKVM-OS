@@ -157,6 +157,8 @@ bool Archive::rotate()
 	auto saved = boot_of("current", started);
 	if (saved == boot) return true;
 	if (!saved) return remove_slot("current");  // unreadable: which boot it was is not known
+	// On a card, one that is not from here does not move either.
+	if (reserve && !missing(previous) && !boot_of("previous", started)) return trouble_ = Trouble::foreign, false;
 	if (!remove_slot("older")) return false;
 	if (!missing(previous) && ::rename(previous.c_str(), older.c_str()) != 0) return false;
 	return ::rename(current.c_str(), previous.c_str()) == 0;

@@ -78,6 +78,9 @@ int main()
 		Archive card(on, "b4", 1), full(on, "b4", UINT64_MAX / 2);
 		CHECK(!card.prepare(7, created) && card.trouble() == Archive::Trouble::foreign && fs::exists(on + "/older/mine.txt"));
 		fs::remove(on + "/older/mine.txt");
+		fs::rename(on + "/previous/boot.json", on + "/hidden");
+		CHECK(!card.prepare(7, created) && card.trouble() == Archive::Trouble::foreign && fs::exists(on + "/previous") && fs::exists(on + "/older"));
+		fs::rename(on + "/hidden", on + "/previous/boot.json");
 		CHECK(!full.prepare(7, created) && full.trouble() == Archive::Trouble::space);
 		CHECK(card.prepare(7, created) && created && card.boots().size() == 3 && card.write("system", "b4\n", true));
 		CHECK(!full.write("system", "x\n", false) && full.trouble() == Archive::Trouble::space);

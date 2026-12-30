@@ -89,12 +89,14 @@ class Pro:
         (t / 'starts.c').write_text(STARTS % (HERE / 'rootfs/nkos-boot-from.c'))
         subprocess.run(['cc', '-o', t / 'starts', t / 'starts.c'], check=True)
 
-    def reset(self, stock, volume=EXFAT):
+    def reset(self, stock, volume=EXFAT, state=''):
         for n, kib in KIB.items():
             (self.t / f'emmcp{n}').write_bytes(MAGIC + bytes([n]) * ((kib << 10) - 8))
         last = self.t / 'emmcp17'
         last.write_bytes(bytes(40 << 20))
         (self.t / 'old' / ('etc' if stock else 'nkos/carrier')).mkdir(parents=True, exist_ok=True)
+        if state:
+            (self.t / 'old/nkos/data-state').write_text(state)
         subprocess.run(['/sbin/mke2fs', '-q', '-F', '-t', 'ext4', '-d', self.t / 'old', last, '16M'], check=True)
         subprocess.run(['rm', '-r', self.t / 'old'], check=True)
         with open(last, 'r+b') as f:
@@ -164,9 +166,10 @@ def volumes():
     """A volume that cannot be recognized stays as it is until it is to be erased; a blank one may be formatted."""
     with tempfile.TemporaryDirectory() as t:
         pro = Pro(Path(t))
-        for volume, wipe, state in (EXFAT[:8] + b'!  ', '', None), (bytes(600) + b'x', '', None), (bytes(11), '', b'new\n'), \
-                (EXFAT[:8] + b'!  ', 'wipe', b'new\n'), (EXFAT, 'wipe', b'new\n'):
-            pro.reset(False, volume)
+        # The last: its first start was cut off while it made the volume.
+        for volume, wipe, state, *old in (EXFAT[:8] + b'!  ', '', None), (bytes(600) + b'x', '', None), (bytes(11), '', b'new\n'), \
+                (EXFAT[:8] + b'!  ', 'wipe', b'new\n'), (EXFAT, 'wipe', b'new\n'), (EXFAT, '', b'new\n', 'formatting'):
+            pro.reset(False, volume, *old)
             before = (pro.t / 'emmcp17').read_bytes(), (pro.t / 'emmcp5').read_bytes()
             rc, writes = pro.install('0', wipe)
             if not state:

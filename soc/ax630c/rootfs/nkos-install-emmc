@@ -71,8 +71,12 @@ data() {
 system() {
     mkdir -p "$run/emmc"
     found=none
+    rm -f "$run/formatting" || return 1
     if mount -t ext4 -o ro,noload "${emmc}p17" "$run/emmc" 2> /dev/null; then
-        if [ -e "$run/emmc/nkos/carrier" ]; then found=nanokvm
+        if [ -e "$run/emmc/nkos/carrier" ]; then
+            found=nanokvm
+            # Its first start did not finish making /data (nkos-data): nothing is in there.
+            [ "$(cat "$run/emmc/nkos/data-state" 2> /dev/null)" != formatting ] || : > "$run/formatting"
         elif [ -d "$run/emmc/etc" ]; then found=stock
         fi
         umount "$run/emmc" || return 1
@@ -202,7 +206,7 @@ headers() {
 
 install() {
     check
-    [ "$(system)" != stock ] || wipe=wipe
+    [ "$(system)" != stock ] && [ ! -e "$run/formatting" ] || wipe=wipe
     # The new system may format what is blank or gets erased here. What it is to
     # keep it only mounts (nkos-data), whatever happens to it until then.
     data_state=new
@@ -248,7 +252,7 @@ case ${1:-} in
         is_emmc || exit 1
         found=$(system) || exit 1
         data=false
-        [ "$(data)" = none ] || data=true
+        [ -e "$run/formatting" ] || [ "$(data)" = none ] || data=true
         say "$found $data $(($(attribute "$emmc" /size) * 512))" ;;
     idle) ! unfinished ;;
     *) sed -n 2,18p "$0" >&2; exit 2 ;;

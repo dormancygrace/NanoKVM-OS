@@ -132,6 +132,33 @@ void ssh_port_tests()
 	CHECK(!single_ssh_port("Port 0\n") && !single_ssh_port("Port 22x\n") && !single_ssh_port("PermitRootLogin yes\n"));
 }
 
+void keys_only_tests()
+{
+	using system::only_keys_sign_in;
+	const std::string now = "Port 22\nPermitRootLogin yes\nPubkeyAuthentication yes\nPasswordAuthentication no\n"
+	                        "KbdInteractiveAuthentication no\nAuthorizedKeysFile .ssh/authorized_keys\n"
+	                        "AuthenticationMethods publickey\n";
+	const std::string before = "port 22\npermitrootlogin without-password\npubkeyauthentication yes\n"
+	                           "passwordauthentication no\nkbdinteractiveauthentication no\n"
+	                           "authorizedkeysfile .ssh/authorized_keys\nauthenticationmethods publickey\n";
+	CHECK(only_keys_sign_in(now) && only_keys_sign_in(before));
+	for (auto [from, to] : std::vector<std::pair<std::string, std::string>>{
+	         {"PasswordAuthentication no", "PasswordAuthentication yes"},
+	         {"KbdInteractiveAuthentication no", "KbdInteractiveAuthentication yes"},
+	         {"PubkeyAuthentication yes", "PubkeyAuthentication no"},
+	         {"PasswordAuthentication no\n", ""},
+	         {"PermitRootLogin yes", "PermitRootLogin no"},
+	         {"AuthenticationMethods publickey", "AuthenticationMethods any"},
+	         {".ssh/authorized_keys", ".SSH/authorized_keys"}}) {
+		std::string changed = now;
+		changed.replace(changed.find(from), from.size(), to);
+		CHECK(!only_keys_sign_in(changed), to);
+	}
+	std::string prohibit = now;
+	CHECK(only_keys_sign_in(prohibit.replace(prohibit.find("Login yes"), 9, "Login prohibit-password")));
+	CHECK(!only_keys_sign_in(""));
+}
+
 void tls_tests()
 {
 	using system::tls::parse_certificate_pair;
@@ -242,6 +269,7 @@ int main(int argc, char **argv)
 	log::set_level("error");
 	ssh_tests();
 	ssh_port_tests();
+	keys_only_tests();
 	tls_tests();
 	multipart_tests();
 	name_tests();

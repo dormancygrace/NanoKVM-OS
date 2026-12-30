@@ -1,0 +1,77 @@
+From: Claude <noreply@anthropic.com>
+Subject: [PATCH] media: axera: take portrait inputs of up to 4096 lines
+
+The receiver, the scaler and the video encoder stopped at 2400, 2160 and
+2304 lines, so a 1440x2560 or 2560x2880 monitor gave no picture. The limits
+came from landscape modes: the height fields have the room, and the vendor
+documents 8192 lines for the scaler and 5120 for the encoder.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+
+--- a/drivers/media/platform/axera/ax630c-vpp.c
++++ b/drivers/media/platform/axera/ax630c-vpp.c
+@@ -148,7 +148,8 @@
+ 		return -ENOTTY;
+ 	if (copy_from_user(&j, (void __user *)arg, sizeof(j)))
+ 		return -EFAULT;
+-	if (j.width > 4096 || j.height > 2160 || j.out_width < 96 ||
++	if (j.width > 4096 || j.height > 4096 || j.width * j.height > 4096 * 2304 ||
++	    j.out_width < 96 ||
+ 	    j.out_height < 32 || j.out_width > j.width || j.out_height > j.height ||
+ 	    (j.width | j.out_width) & 15 || (j.height | j.out_height) & 1 ||
+ 	    (j.width > 2560 && ((j.width | j.out_width) & 31)) ||
+--- a/drivers/media/platform/axera/open_vin_capture.c
++++ b/drivers/media/platform/axera/open_vin_capture.c
+@@ -259,17 +259,17 @@
+ #define OVC_AXI_YUV_STAT	0xC014C
+ 
+ /*
+- * Format limits -- 4096x2400, not 3840x2160 (#98).
++ * Format limits -- 4096x4096, not 3840x2160 (#98).
+  *
+  * Both old ceilings were reachable by a real source and neither was admitted:
+  * the bench host outputs 4096x2160 (DCI 4K) and pins that mode regardless of
+- * EDID, and the 16:10 EDID this project ships (#61) advertises 3840x2400.
++ * EDID, and the portrait EDIDs go up to 1440x3440.
+  *
+  * Nothing in the datapath is width-baked. The CSI-2 receiver is
+  * format-transparent and already clamped at 4096 (open_vin_csi2.c); the
+  * golden ISP image parameterises exactly four words on geometry
+  * (ovc_golden_4k.h), and those words hold width and height in separate
+  * 16-bit halves, so 4096 costs no bit. The real bound is the capture pool,
+  * and ovc_queue_setup() enforces it dynamically rather than through these
+  * constants: 56 MiB holds three 4096x2160 YUYV frames (16.88 MiB each) and
+  * two 4096x2400 ones (18.75 MiB).
+@@ -277,7 +277,7 @@
+ #define OVC_MIN_WIDTH		64
+ #define OVC_MAX_WIDTH		4096
+ #define OVC_MIN_HEIGHT		64
+-#define OVC_MAX_HEIGHT		2400
++#define OVC_MAX_HEIGHT		4096
+ #define OVC_MIN_BUFFERS		3
+ /* Default to the confirmed source geometry (live vendor capture = 3840x2160). */
+ #define OVC_DEF_WIDTH		3840
+--- a/drivers/media/platform/axera/open_vin_csi2.c
++++ b/drivers/media/platform/axera/open_vin_csi2.c
+@@ -823,7 +823,7 @@
+ 	 */
+ 	fmt->format.code = MEDIA_BUS_FMT_UYVY8_1X16;
+ 	fmt->format.width = clamp_t(u32, fmt->format.width, 64, 4096);
+-	fmt->format.height = clamp_t(u32, fmt->format.height, 64, 2400);
++	fmt->format.height = clamp_t(u32, fmt->format.height, 64, 4096);
+ 	fmt->format.field = V4L2_FIELD_NONE;
+ 	fmt->format.colorspace = V4L2_COLORSPACE_SRGB;
+ 
+--- a/drivers/media/platform/verisilicon/axera_vpu_hw.c
++++ b/drivers/media/platform/verisilicon/axera_vpu_hw.c
+@@ -74,7 +74,8 @@
+ 	.max_width = FMT_4K_WIDTH,		\
+ 	.step_width = MB_DIM,			\
+ 	.min_height = FMT_MIN_HEIGHT,		\
+-	.max_height = FMT_4K_HEIGHT,		\
++	/* Portrait inputs. The core takes 5120. */ \
++	.max_height = 4096,			\
+ 	.step_height = MB_DIM,			\
+ }
+ 

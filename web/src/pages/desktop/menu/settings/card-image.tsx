@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 
 import * as files from '@/api/files.ts';
 import { readWhileVisible } from '@/lib/visible-poll.ts';
+import { useOrder } from '@/hooks/useOrder.ts';
 import { useUntilRead } from '@/hooks/useUntilRead.ts';
 
 import { formatBytes, useFileError } from './file-text.ts';
@@ -35,10 +36,12 @@ export const CardImage = ({
   const [error, setError] = useState('');
   const text = (key: string, options = {}) => t('settings.files.card.' + key, options);
 
+  const order = useOrder();
   const read = useCallback(async () => {
+    const question = order.ask();
     try {
       const rsp = await files.getCardImageJob();
-      if (rsp.code !== 0) return undefined;
+      if (rsp.code !== 0 || !order.take(question)) return undefined;
       setJob(rsp.data);
       if (rsp.data.running) setSeen(rsp.data.id);
       return rsp.data;
@@ -46,7 +49,7 @@ export const CardImage = ({
       // The next read tells.
       return undefined;
     }
-  }, []);
+  }, [order]);
   const { pending, follow } = useUntilRead(read);
   const running = !!job?.running;
   const busy = running || pending;
@@ -79,9 +82,13 @@ export const CardImage = ({
       );
       // One that has ended by the first answer is this one too.
       if (rsp.code !== 0) setError(rsp.msg);
-      else follow(() => setSeen(rsp.data.id));
+      else {
+        order.forget();
+        follow(() => setSeen(rsp.data.id));
+      }
     } catch {
       // The answer may be lost and the job run all the same.
+      order.forget();
       follow((now) => (job && now.id !== job.id ? setSeen(now.id) : setError('io')));
     }
     setStarting(false);

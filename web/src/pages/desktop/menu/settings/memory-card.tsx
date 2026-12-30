@@ -23,6 +23,7 @@ export const MemoryCardPanel = ({
   const errorText = useFileError('settings.files.');
   const [card, setCard] = useState<files.MemoryCard>();
   const [action, setAction] = useState('');
+  const [writing, setWriting] = useState(false);
   const [error, setError] = useState('');
   const shown = useRef('');
   const text = (key: string, options = {}) => t('settings.files.card.' + key, options);
@@ -68,7 +69,7 @@ export const MemoryCardPanel = ({
       content: text('shareConfirm'),
       okText: text('share')
     });
-    if (ok) await run('share', files.shareMemoryCard);
+    if (ok) await run('share', () => files.shareMemoryCard(sequence));
   }
 
   async function unshare() {
@@ -87,6 +88,7 @@ export const MemoryCardPanel = ({
   const { state, sequence = '', size = 0, model = '' } = card;
   const details = { size: formatBytes(size), model };
   const readable = state === 'mounted' || state === 'ready';
+  const locked = disabled || !!action || writing;
 
   async function format() {
     const ok = await confirmAction({
@@ -121,7 +123,7 @@ export const MemoryCardPanel = ({
         <div className="flex flex-wrap gap-2">
           {readable && (
             <Button
-              disabled={disabled || !!action}
+              disabled={locked}
               loading={action === 'eject'}
               onClick={() => void run('eject', files.ejectMemoryCard)}
             >
@@ -130,43 +132,36 @@ export const MemoryCardPanel = ({
           )}
           {state === 'ejected' && (
             <Button
-              disabled={disabled || !!action}
+              disabled={locked}
               loading={action === 'mount'}
               onClick={() => void run('mount', files.mountMemoryCard)}
             >
               {text('mount')}
             </Button>
           )}
-          {state === 'shared' ? (
-            <Button
-              disabled={disabled || !!action}
-              loading={action === 'unshare'}
-              onClick={() => void unshare()}
-            >
+          {(state === 'shared' || state === 'returning') && (
+            <Button disabled={locked} loading={action === 'unshare'} onClick={() => void unshare()}>
               {text('unshare')}
             </Button>
-          ) : (
-            <>
-              <Button
-                disabled={disabled || !!action}
-                loading={action === 'share'}
-                onClick={() => void share()}
-              >
-                {text('share')}
-              </Button>
-              <Button
-                danger
-                disabled={disabled || !!action || card.readOnly}
-                loading={action === 'format'}
-                onClick={() => void format()}
-              >
-                {text('format')}
-              </Button>
-            </>
+          )}
+          {state !== 'shared' && state !== 'returning' && (
+            <Button disabled={locked} loading={action === 'share'} onClick={() => void share()}>
+              {text('share')}
+            </Button>
+          )}
+          {state !== 'shared' && (
+            <Button
+              danger
+              disabled={locked || card.readOnly}
+              loading={action === 'format'}
+              onClick={() => void format()}
+            >
+              {text('format')}
+            </Button>
           )}
         </div>
       )}
-      <CardImage card={card} disabled={disabled || !!action} />
+      <CardImage card={card} disabled={disabled || !!action} onBusy={setWriting} />
       {error && <Alert type="error" showIcon title={errorText(error)} />}
     </section>
   );

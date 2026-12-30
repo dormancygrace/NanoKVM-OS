@@ -3660,7 +3660,9 @@
         "verify": "The card does not hold what was written. It is probably failing: use another one.",
         "noRelease": "The latest release has no image for a card.",
         "offline": "The download failed. Check the internet connection of the NanoKVM.",
-        "canceled": "Cancelled. The card has no usable system now if writing had begun."
+        "canceled": "Cancelled. The card has no usable system now if writing had begun.",
+        "takeBack": "The card is not ready: not everything the computer wrote is on it, or it could not be read again. Try once more, then check the files.",
+        "imageChanged": "The image changed while it was being written, so the card holds no usable system. Try again when nothing changes the file."
       },
       "manage": {
         "selectAll": "Select all",
@@ -3696,7 +3698,8 @@
           "system": "This card starts NanoKVM OS, so its files are not shown here.",
           "unknown": "There is no exFAT or FAT file system on the card. Format it to use it here.",
           "shared": "The computer has the card as a USB disk (Drive {{drive}}). Eject the disk on the computer before you take the card back.",
-          "busy": "The card is being written."
+          "busy": "The card is being written.",
+          "returning": "The computer has given the card back, but not everything it wrote is on the card, or the card could not be read again. Press Take back to try once more, then check the files."
         },
         "share": "Give to the computer",
         "unshare": "Take back",
@@ -3713,7 +3716,8 @@
         "write": "Writing to the card…",
         "verify": "Checking what was written…",
         "written": "{{name}} is on the card and was checked.",
-        "noImages": "There are none."
+        "noImages": "There are none.",
+        "starting": "Starting…"
       }
     },
     "hostSensors": {

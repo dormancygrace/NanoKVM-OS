@@ -12,7 +12,7 @@ The card needs 1 GB or more, and everything on it is erased. The image takes 892
 xz -dc Pro-SD-NanoKVM-OS-v6.0.0.img.xz | sudo dd of=/dev/sdX bs=4M conv=fsync status=progress
 ```
 
-A NanoKVM Pro that runs from its eMMC can write the card itself: **Files → SD card → Write an image → NanoKVM OS, latest release**. It downloads the image to `/data`, checks the SHA-256 that GitHub publishes, and only then changes the card. It also writes other `.img` files from `/data`, packed with gzip, xz or zstd too. The first MiB comes last, after the rest has been read back and compared, so a card whose writing was cut short does not look like a system.
+A NanoKVM Pro that runs from its eMMC can write the card itself: **Files → SD card → Write an image → NanoKVM OS, latest release**. It downloads the image to `/data`, checks the SHA-256 that GitHub publishes, and only then changes the card. It also writes other `.img` files from `/data`, packed with gzip, xz or zstd too. An image that a virtual drive has is refused, and the start of the file is read and unpacked before anything on the card changes. The first MiB comes last, after the rest has been read back and compared, so a card whose writing was cut short does not look like a system. If the file changed while it was read, the card gets no first MiB either.
 
 A computer then shows one small volume, `NANOKVM`, with the file `boot.bin`. Leave both as they are.
 
@@ -91,7 +91,7 @@ While the Pro runs from its eMMC, a card in the slot is a second place for files
 
 - **Eject** writes everything to the card and unmounts it. It refuses while a file on the card is open. The card stays unmounted until it is put in again or **Connect** is pressed.
 - **Format** erases the card and makes one exFAT volume, `NANOKVM-SD`, that starts at 4 MiB. The request names the card that the page showed by the kernel's number of its insertion, so a card that was exchanged meanwhile is refused.
-- **Give to the computer** puts the whole card into a free virtual drive as a USB disk, which the computer can read, change and format. Meanwhile the NanoKVM neither mounts nor formats it. Eject the disk on the computer, then press **Take back**: the server flushes the card and reads its partitions again. Restarting the NanoKVM takes it back as well.
+- **Give to the computer** puts the whole card into a free virtual drive as a USB disk, which the computer can read, change and format. Meanwhile the NanoKVM neither mounts nor formats it. Eject the disk on the computer, then press **Take back**: the server flushes the card and reads its partitions again. If either fails, the page says so and the card stays unavailable until **Take back** succeeds or the card is formatted. Restarting the NanoKVM takes it back as well.
 - `.iso` and `.img` files on the card are listed in the Images menu next to those of `/data` and go into a virtual drive from there, without a copy on the eMMC.
 - A card pulled out without ejecting loses what was not written yet. The server looks every five seconds, drops its mount, and takes the card and the images on it out of the virtual drives.
 - A card that starts NanoKVM OS is shown as such. Its files are not, and it can only be formatted.

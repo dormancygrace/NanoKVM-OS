@@ -505,7 +505,9 @@ Error rewrite(std::uint64_t sequence, const std::function<Error(int fd, const Di
 	std::unique_lock lock(mu, long_change);
 	if (!lock) return busy();
 	std::optional<Disk> disk;
-	return replace(sequence, write, disk, update);
+	if (auto e = replace(sequence, write, disk, update)) return e;
+	// It is for somewhere else: nothing here mounts it until the user connects it.
+	return remember("ejected", sequence);
 }
 
 Error format(std::uint64_t sequence)

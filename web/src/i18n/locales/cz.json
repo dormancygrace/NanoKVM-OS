@@ -3116,7 +3116,8 @@
         "noRelease": "Poslední vydání nemá obraz pro kartu.",
         "offline": "Stažení se nezdařilo. Zkontrolujte připojení NanoKVM k internetu.",
         "canceled": "Zrušeno. Pokud už zápis začal, na kartě teď není funkční systém.",
-        "password": "Nastavte heslo o délce 6 až 256 znaků."
+        "password": "Nastavte heslo o délce 6 až 256 znaků.",
+        "clock": "Hodiny NanoKVM nejsou nastavené."
       },
       "manage": {
         "selectAll": "Vybrat vše",

@@ -138,10 +138,13 @@ int main(int, char **argv)
 	put(videos / "1798600329-bsod-1.mp4", "video");
 	put(videos / "1798600329-bsod-2.mp4.part", "unfinished");
 	put(dumps / "000001-20261230T031209Z/dmesg", "oops");
+	// The user's own file is never one of the copies that make room, nor is what comes first by its name.
+	put(there / "mine.mp4", "mine");
+	for (int i = 10; i < 32; i++) put(there / ("202501" + std::to_string(i) + "T000000Z-panic-1.mp4"), "old");
 	CHECK(copies::copy_crashes(videos.string(), dumps.string(), to).empty());
 	fs::remove(videos / "1798600329-bsod-1.mp4");
 	CHECK(copies::copy_crashes(videos.string(), dumps.string(), to).empty());
-	CHECK(std::distance(fs::directory_iterator(there), {}) == 1 && get(there / "20261230T031209Z-bsod-1.mp4") == "video");
+	CHECK(std::distance(fs::directory_iterator(there), {}) == 21 && get(there / "mine.mp4") == "mine" && get(there / "20261230T031209Z-bsod-1.mp4") == "video");
 	CHECK(get(sd / "NanoKVM/kernel-crashes/000001-20261230T031209Z/dmesg") == "oops");
 
 	const std::string table = card::partition_table(0x03b80000);

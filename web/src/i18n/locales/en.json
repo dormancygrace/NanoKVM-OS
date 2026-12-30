@@ -3661,7 +3661,8 @@
         "noRelease": "The latest release has no image for a card.",
         "offline": "The download failed. Check the internet connection of the NanoKVM.",
         "canceled": "Cancelled. The card has no usable system now if writing had begun.",
-        "password": "Set a password of 6 to 256 characters."
+        "password": "Set a password of 6 to 256 characters.",
+        "clock": "The clock of the NanoKVM is not set."
       },
       "manage": {
         "selectAll": "Select all",

@@ -49,11 +49,13 @@ export const CardCopies = ({ ready }: { ready: boolean }) => {
 
   if (!status) return null;
   const { settings, every, recordings, logs, at, reason } = status;
-  async function save(change: Partial<files.CardCopies>) {
+  // The typed password goes with its own button and with the switch above it.
+  async function save(change: Partial<files.CardCopies>, withPassword = !!change.settings) {
     const next = { settings, every, recordings, logs, ...change };
     // Before the server asks for the account's password.
     if (next.settings && !status?.password && password.length < 6) return setError('password');
-    if (await run('save', () => files.setCardCopies({ ...next, password }))) setPassword('');
+    const request = { ...next, password: withPassword ? password : '' };
+    if ((await run('save', () => files.setCardCopies(request))) && withPassword) setPassword('');
   }
   const row = (key: 'settings' | 'recordings' | 'logs', on: boolean) => (
     <SettingRow label={text(key)} description={text(key + 'Hint')} htmlFor={'card-copies-' + key}>
@@ -87,7 +89,7 @@ export const CardCopies = ({ ready }: { ready: boolean }) => {
             onChange={(event) => setPassword(event.target.value)}
           />
           {status.password && password && (
-            <Button disabled={!!busy || password.length < 6} onClick={() => void save({})}>
+            <Button disabled={!!busy || password.length < 6} onClick={() => void save({}, true)}>
               {text('save')}
             </Button>
           )}

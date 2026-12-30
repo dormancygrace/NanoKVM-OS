@@ -95,7 +95,7 @@ While the Pro runs from its eMMC, a card in the slot is a second place for files
 - `.iso` and `.img` files on the card are listed in the Images menu next to those of `/data` and go into a virtual drive from there, without a copy on the eMMC.
 - **Automatic copies** go to the folder `NanoKVM` on the card. Each kind has its own switch, and all are off at first. A new card gets everything at once, and an ejected card is left alone.
   - `settings`: a backup every day or week, encrypted with a password you choose. The last 10 stay. **Settings → System → Backup & reset** restores one. The password is kept on the NanoKVM in `/etc/nkos/card-copies.json`, which only root can read.
-  - `crashes`: the videos that the incident recorder saved, up to 40 files, and `kernel-crashes`, the logs of the NanoKVM's own kernel crashes. They stay on the card after they are deleted on the NanoKVM.
+  - `crashes`: the videos that the incident recorder saved, up to 20, and `kernel-crashes`, the logs of the NanoKVM's own kernel crashes. They stay on the card after they are deleted on the NanoKVM.
   - `logs`: the system, kernel and application logs of the last three starts, every 10 minutes, without the lines that may hold a password or key. They are not encrypted.
 - A card pulled out without ejecting loses what was not written yet. The server looks every five seconds, drops its mount, and takes the card and the images on it out of the virtual drives.
 - A card that starts NanoKVM OS is shown as such. Its files are not, and it can only be formatted.

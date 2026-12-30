@@ -203,7 +203,7 @@ int main(int, char **argv)
 	CHECK(!card::share(10, give) && given == 2);
 	sync_fails = true;
 	card::watch();
-	CHECK(!sync_fails && card::take_back().tag == "takeBack" && !card::take_back() && card::status().state == "unknown");
+	CHECK(!sync_fails && card::status().state == "returning" && card::take_back().tag == "takeBack" && !card::take_back() && card::status().state == "unknown");
 
 	// An image is all there or its start is blank.
 	const fs::path disk = root / "disk";

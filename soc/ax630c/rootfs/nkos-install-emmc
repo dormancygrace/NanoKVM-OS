@@ -117,13 +117,14 @@ make_root() {
     # What changes while the system runs is compared with its copy. The rest is
     # copied in one call, for the hard links between the modules and their package.
     names=$(cd "$run/card" && for f in * .[!.]*; do
-        case $f in var | root | etc | lost+found | '*' | '.[!.]*') ;; *) echo "$f" ;; esac
+        case $f in kvmapp | home | opt | srv | tmp | var | root | etc | lost+found | '*' | '.[!.]*') ;; *) echo "$f" ;; esac
     done) && [ -n "$names" ] || return 1
+    live=$(cd "$run/card" && ls -d kvmapp home opt srv tmp var root etc 2> /dev/null)
     # shellcheck disable=SC2086 # the names at the top have no spaces
-    (cd "$run/card" && copy $names "$run/new/" && copy var root etc "$run/new/") || return 1
+    (cd "$run/card" && copy $names "$run/new/" && copy $live "$run/new/") || return 1
     rm -rf "$run/new/var/lib/nkos-safe-update" "$run/new/var/lib/nanokvm-recovery" "$run/new/kvmapp/.os-update/offline"
     # shellcheck disable=SC2086
-    sums "$run/card" $names > "$run/root.sums" && [ -s "$run/root.sums" ] && sums "$run/new" var root etc >> "$run/root.sums"
+    sums "$run/card" $names > "$run/root.sums" && [ -s "$run/root.sums" ] && sums "$run/new" $live >> "$run/root.sums"
 }
 
 make_settings() {
@@ -176,16 +177,16 @@ boot_images() {
     cmp -s "${card}p5" "${emmc}p5" 4096 4096 && cmp -s "${card}p5" "${emmc}p6" 4096 4096
 }
 headers() {
-    put 6 if="${card}p5" bs=4096 count=1 && put 5 if="${card}p5" bs=4096 count=1 && settle &&
+    put 5 if="${card}p5" bs=4096 count=1 && put 6 if="${card}p5" bs=4096 count=1 && settle &&
         cmp -s "${card}p5" "${emmc}p5" && cmp -s "${card}p5" "${emmc}p6"
 }
 
 install() {
-    phase check
     check
     [ "$(system)" != stock ] || wipe=wipe
     # A migration that was prepared in the stock system would run from the initramfs.
-    blank 5 4 && blank 6 4 && blank 9 132 && settle || broken "The eMMC cannot be written."
+    # Slot A is the last to go and the first to come back: without it an update has no way back.
+    blank 6 4 && blank 5 4 && blank 9 132 && settle || broken "The eMMC cannot be written."
     [ "$wipe" != wipe ] || put 17 if=/dev/zero bs=512 seek="$(data_start)" count=2048 || broken "The eMMC cannot be written."
     phase root
     make_root || broken "The system could not be copied."
@@ -204,13 +205,14 @@ mkdir -p "$run/emmc" "$run/new" "$run/card" || exit 1
 exec 9>> "$run/lock"
 flock -n 9 || { say "It is running."; exit 1; }
 # What one that was killed left mounted.
-release || exit 1
+release || stop inUse "The eMMC is mounted."
 trap 'release > /dev/null 2>&1' EXIT
 trap 'exit 1' HUP INT TERM
 case ${1:-} in
     install)
         wipe=${2:-}
-        exec 8>> "$lock"
+        phase check
+        mkdir -p "${lock%/*}" && exec 8>> "$lock"
         flock -n 8 || stop busy "An update is running."
         install ;;
     status)

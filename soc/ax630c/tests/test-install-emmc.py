@@ -36,7 +36,7 @@ class Pro:
     def __init__(self, t):
         self.t, noise = t, random.Random(1)
         for name in ('bin', 'sys/card/device', 'sys/emmc/device', 'nkos/state/etc', 'root/lib/modules/.sets', 'root/usr/lib',
-                     'root/etc', 'root/var/log', 'root/root', 'run'):
+                     'root/etc', 'root/var/log', 'root/root', 'root/kvmapp', 'run'):
             (t / name).mkdir(parents=True)
         real = {name: ' '.join([*BUSYBOX, name]) for name in APPLETS.split()}
         real |= {'mke2fs': '/sbin/mke2fs', 'mkfs.f2fs': f'/bin/sh {t}/mkfs', 'flock': 'true', 'fsck.f2fs': 'true',
@@ -106,7 +106,7 @@ class Pro:
         assert all((self.t / f'cardp{n}').read_bytes() == data for n, data in self.card.items()), 'the card changed'
         if not whole and not any(part[5][:1024] + part[6][:1024]):
             return
-        if not whole and part[6][8] == 6:   # its first header may be gone, and nothing else
+        if not whole and part[5][8] == 5:   # the other header may be gone, and nothing else
             assert part[3][8] == 3 and part[9][8] == 9
             return
         for n in 3, 4, 10, 11, 12, 13, 14, 15:

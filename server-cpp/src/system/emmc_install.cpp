@@ -60,6 +60,8 @@ void status(http::Response &res)
 	if (phase.starts_with("failed")) reason = phase.size() > 7 ? phase.substr(7) : "write";
 	else if (!busy && !phase.empty() && phase != "done") reason = "interrupted";
 	if (!reason.empty()) phase = "failed";
+	// It still unmounts what it used; the next read tells the end.
+	if (busy && over(phase)) phase = "boot", reason.clear();
 	std::string json = std::string("{\"available\":true,\"running\":") + (busy ? "true" : "false") + ",\"phase\":" + gojson::quote(phase) +
 	                   ",\"reason\":" + gojson::quote(reason);
 	if (!busy) {

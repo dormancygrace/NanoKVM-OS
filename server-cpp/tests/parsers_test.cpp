@@ -13,6 +13,7 @@
 #include "http/multipart.hpp"
 #include "storage/internal.hpp"
 #include "system/ssh_keys.hpp"
+#include "system/ssh_service.hpp"
 #include "system/tls_x509.hpp"
 
 #include <filesystem>
@@ -118,6 +119,17 @@ void ssh_tests()
 		CHECK(read(out / "outside") == "unchanged", kind);
 		for (auto &d : {h, out, links}) fs::remove_all(d);
 	}
+}
+
+// The output of `sshd -G`: OpenSSH 10.4 and later print keywords in mixed case, earlier versions in lowercase.
+void ssh_port_tests()
+{
+	using system::single_ssh_port;
+	CHECK(single_ssh_port("Port 22\nListenAddress [::]:22\nListenAddress 0.0.0.0:22\nPermitRootLogin yes\nGatewayPorts no\n") == 22);
+	CHECK(single_ssh_port("port 2222\nlistenaddress [::]:2222\nlistenaddress 0.0.0.0:2222\npermitrootlogin yes\ngatewayports no\n") == 2222);
+	CHECK(!single_ssh_port("Port 22\nPort 2222\nListenAddress [::]:22\nListenAddress [::]:2222\n"));
+	CHECK(!single_ssh_port("Port 22\nListenAddress 192.0.2.1:2222\n"));
+	CHECK(!single_ssh_port("Port 0\n") && !single_ssh_port("Port 22x\n") && !single_ssh_port("PermitRootLogin yes\n"));
 }
 
 void tls_tests()
@@ -229,6 +241,7 @@ int main(int argc, char **argv)
 	dir = argv[1];
 	log::set_level("error");
 	ssh_tests();
+	ssh_port_tests();
 	tls_tests();
 	multipart_tests();
 	name_tests();

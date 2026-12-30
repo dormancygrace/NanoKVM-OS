@@ -7,6 +7,7 @@
 #include "storage/internal.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <cerrno>
 #include <charconv>
 #include <chrono>
@@ -37,7 +38,7 @@ constexpr const char *system_disk = "mmcblk0";
 std::timed_mutex mu;
 constexpr auto long_change = std::chrono::seconds(3);
 Error busy() { return Error::of("SD card: busy", "busy"); }
-std::uint64_t reading = 0;   // the card that a Reading keeps in place, under mu
+std::atomic<std::uint64_t> reading{0};   // the card that a Reading keeps in place; begins under mu, may end without it
 Error checking() { return Error::of("SD card: it is being read as a whole", "checking"); }
 
 struct Close {
@@ -518,9 +519,8 @@ Error Reading::take(std::uint64_t sequence, int &fd)
 
 Reading::~Reading()
 {
-	if (!sequence_) return;
-	std::lock_guard lock(mu);
-	if (reading == sequence_) reading = 0;
+	// Not under mu: another card may be rewritten for minutes by now.
+	if (sequence_) reading.compare_exchange_strong(sequence_, 0);
 }
 
 Error mount()

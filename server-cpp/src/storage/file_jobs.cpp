@@ -26,8 +26,11 @@
 #include <deque>
 #include <memory>
 #include <mutex>
+#include <linux/magic.h>
+#include <sys/resource.h>
 #include <sys/stat.h>
 #include <sys/sysmacros.h>
+#include <sys/vfs.h>
 #include <unistd.h>
 
 namespace nkos::storage::files {
@@ -95,10 +98,20 @@ bool same_file(const Identity &a, const Identity &b)
 	       equal(a.changed, b.changed);
 }
 
-// For folders, which change as they are emptied, the time they were made, which stays.
-bool same_folder(const Identity &a, const Identity &b)
+// Whether a file system on the disk has numbers for its inodes. exFAT and FAT do not: nothing there tells
+// two folders apart that are not open, as they may even be made in the same 10 ms.
+bool numbered(int fd)
 {
-	return a.directory && b.directory && a.device == b.device && (a.born && b.born ? a.born == b.born : a.inode == b.inode);
+	struct statfs sf{};
+	constexpr long exfat = 0x2011bab0;
+	return ::fstatfs(fd, &sf) == 0 && sf.f_type != exfat && sf.f_type != MSDOS_SUPER_MAGIC;
+}
+
+// The folders of a move that stay open, half of the files the server may open.
+std::size_t most_held()
+{
+	rlimit limit{};
+	return ::getrlimit(RLIMIT_NOFILE, &limit) == 0 ? std::min<rlim_t>(limit.rlim_cur, 4096) / 2 : 0;
 }
 
 // What a move between two places removes at its source: a folder before its entries.
@@ -106,6 +119,7 @@ struct Copied {
 	std::string name;
 	std::size_t folder;   // its index; the item itself has its own
 	Identity identity;
+	std::unique_ptr<Fd> open;   // a folder, so that its inode number stays its own
 };
 
 // Entries and memory of a walk through an item.
@@ -146,6 +160,7 @@ struct Copy {
 	std::size_t skipped = 0, copied = 0;
 	bool synced = false;
 	Budget budget;
+	std::size_t may_hold = most_held();
 };
 
 // The bytes of an item, before anything is copied.
@@ -223,8 +238,12 @@ Failure copy_tree(int from, const std::string &name, const Where &source, int to
 	copy.copied++;
 	const std::size_t index = copy.done.size();
 	if (copy.move) {
-		Copied c{name, folder, {}};
+		Copied c{name, folder, {}, {}};
 		if (int e = identify(fd.fd, "", c.identity)) return errno_failure("stat", source, e);
+		if (c.identity.directory && copy.may_hold) {
+			copy.may_hold--;
+			c.open = std::make_unique<Fd>(::fcntl(fd.fd, F_DUPFD_CLOEXEC, 3));
+		}
 		copy.budget.bytes += sizeof c + Budget::cost(name.size());
 		if (copy.budget.full()) return {"tooMany", source.absolute() + " has too many entries"};
 		copy.done.push_back(std::move(c));
@@ -294,7 +313,7 @@ bool same_bytes(int fd, std::uint64_t size, int to_root, const Where &copy)
 }
 
 // One entry of the source. kept: it stays, as it is not what was copied, or it is not there: it may have another name now.
-Failure remove_one(int root, const Where &where, const Identity &copied, int to_root, const Where &copy, bool &kept)
+Failure remove_one(int root, const Where &where, const Copied &source, int to_root, const Where &copy, bool &kept)
 {
 	Parent p;
 	if (auto f = open_parent(root, where, p)) {
@@ -302,12 +321,17 @@ Failure remove_one(int root, const Where &where, const Identity &copied, int to_
 		kept = true;
 		return {};
 	}
+	const Identity &copied = source.identity;
 	Identity now;
 	if (copied.directory) {
+		const bool open = source.open && source.open->fd >= 0;
 		std::lock_guard lock(gadget_mutex());
 		if (int e = identify(p.dir.fd, p.base.c_str(), now); e && e != ENOENT) return errno_failure("stat", where, e);
-		if (same_folder(copied, now) && ::unlinkat(p.dir.fd, p.base.c_str(), AT_REMOVEDIR) == 0) return {};
-		if (same_folder(copied, now) && errno != ENOTEMPTY && errno != EEXIST) return errno_failure("remove", where, errno);
+		// The same one for sure: another one may be empty too.
+		const bool same = now.directory && now.device == copied.device && now.inode == copied.inode &&
+		                  (open || (numbered(p.dir.fd) && now.born == copied.born));
+		if (same && ::unlinkat(p.dir.fd, p.base.c_str(), AT_REMOVEDIR) == 0) return {};
+		if (same && errno != ENOTEMPTY && errno != EEXIST) return errno_failure("remove", where, errno);
 		kept = true;
 		return {};
 	}
@@ -340,7 +364,7 @@ Failure remove_copied(int root, const Where &from, int to_root, const Where &to,
 		}
 		std::string below;
 		for (std::size_t at = i; at; at = copy.done[at].folder) below = "/" + copy.done[at].name + below;
-		if (auto f = remove_one(root, {from.place, from.name + below, from.card}, copy.done[i].identity, to_root,
+		if (auto f = remove_one(root, {from.place, from.name + below, from.card}, copy.done[i], to_root,
 		                        {to.place, to.name + below, to.card}, kept))
 			return f;
 	}

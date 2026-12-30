@@ -35,7 +35,8 @@ const reasons = [
   'verify',
   'noRelease',
   'offline',
-  'canceled'
+  'canceled',
+  'password'
 ];
 // texts: a key prefix whose keys replace the user disk's where they exist.
 export const useFileError = (texts?: string) => {

@@ -3115,7 +3115,8 @@
         "verify": "Na kartě není to, co bylo zapsáno. Karta je nejspíš vadná, použijte jinou.",
         "noRelease": "Poslední vydání nemá obraz pro kartu.",
         "offline": "Stažení se nezdařilo. Zkontrolujte připojení NanoKVM k internetu.",
-        "canceled": "Zrušeno. Pokud už zápis začal, na kartě teď není funkční systém."
+        "canceled": "Zrušeno. Pokud už zápis začal, na kartě teď není funkční systém.",
+        "password": "Nastavte heslo o délce 6 až 256 znaků."
       },
       "manage": {
         "selectAll": "Vybrat vše",
@@ -3168,7 +3169,26 @@
         "write": "Zápis na kartu…",
         "verify": "Kontrola zapsaných dat…",
         "written": "{{name}}: zapsáno na kartu a ověřeno.",
-        "noImages": "Žádné tam nejsou."
+        "noImages": "Žádné tam nejsou.",
+        "copies": {
+          "title": "Automatické kopie",
+          "hint": "Ve složce NanoKVM na kartě. Na novou kartu se zkopíruje hned vše.",
+          "settings": "Zálohy nastavení",
+          "settingsHint": "Šifrované. Zůstává posledních 10. Obnovíte je v Nastavení > Systém > Záloha a resetování.",
+          "every": "Jak často",
+          "day": "Každý den",
+          "week": "Každý týden",
+          "password": "Heslo pro zálohy",
+          "passwordHint": "Alespoň 6 znaků. Bez něj zálohu nelze otevřít a znovu se nezobrazí.",
+          "passwordKept": "Nastaveno. Změníte ho zadáním nového.",
+          "recordings": "Záznamy pádů",
+          "recordingsHint": "Videa pádů počítače, která ukládá záznamník, a pády jádra samotného NanoKVM.",
+          "logs": "Protokoly",
+          "logsHint": "Z posledních tří startů, každých 10 minut. Řádky s hesly a klíči se vynechají.",
+          "save": "Uložit",
+          "now": "Kopírovat nyní",
+          "done": "Vše bylo na kartě: {{time}}."
+        }
       }
     },
     "hostSensors": {

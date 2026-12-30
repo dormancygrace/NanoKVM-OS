@@ -3,6 +3,7 @@
 // card itself: its partition table, a virtual drive that has it, and an image written to it.
 #include "check.hpp"
 #include "storage/card.hpp"
+#include "storage/card_copies.hpp"
 #include "storage/card_image.hpp"
 #include "storage/data_files.hpp"
 
@@ -130,6 +131,18 @@ int main(int, char **argv)
 	const std::string blank(1 << 20, '\0');
 	CHECK(write_image(image + "i") == "imageTooLarge" && get(disk).starts_with(blank));
 	CHECK(write_image(image, false) == "canceled" && get(disk).starts_with(blank) && get(disk).ends_with(blank));
+
+	// Copies of crashes: each once, whole, and one that the user deleted on the NanoKVM stays on the card.
+	const copies::Target to{(sd / "NanoKVM").string(), 1};
+	const auto videos = root / "recordings", dumps = root / "dumps", there = sd / "NanoKVM/crashes";
+	put(videos / "1798600329-bsod-1.mp4", "video");
+	put(videos / "1798600329-bsod-2.mp4.part", "unfinished");
+	put(dumps / "000001-20261230T031209Z/dmesg", "oops");
+	CHECK(copies::copy_crashes(videos.string(), dumps.string(), to).empty());
+	fs::remove(videos / "1798600329-bsod-1.mp4");
+	CHECK(copies::copy_crashes(videos.string(), dumps.string(), to).empty());
+	CHECK(std::distance(fs::directory_iterator(there), {}) == 1 && get(there / "20261230T031209Z-bsod-1.mp4") == "video");
+	CHECK(get(sd / "NanoKVM/kernel-crashes/000001-20261230T031209Z/dmesg") == "oops");
 
 	const std::string table = card::partition_table(0x03b80000);
 	CHECK(table.size() == 512 && table[450] == 7 && table.substr(454, 8) == std::string("\x00\x20\x00\x00\x00\xe0\xb7\x03", 8));

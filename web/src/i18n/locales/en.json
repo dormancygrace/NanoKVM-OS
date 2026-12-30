@@ -3660,7 +3660,8 @@
         "verify": "The card does not hold what was written. It is probably failing: use another one.",
         "noRelease": "The latest release has no image for a card.",
         "offline": "The download failed. Check the internet connection of the NanoKVM.",
-        "canceled": "Cancelled. The card has no usable system now if writing had begun."
+        "canceled": "Cancelled. The card has no usable system now if writing had begun.",
+        "password": "Set a password of 6 to 256 characters."
       },
       "manage": {
         "selectAll": "Select all",
@@ -3713,7 +3714,26 @@
         "write": "Writing to the card…",
         "verify": "Checking what was written…",
         "written": "{{name}} is on the card and was checked.",
-        "noImages": "There are none."
+        "noImages": "There are none.",
+        "copies": {
+          "title": "Automatic copies",
+          "hint": "In the folder NanoKVM on the card. A new card gets everything at once.",
+          "settings": "Settings backups",
+          "settingsHint": "Encrypted. The last 10 stay. Restore one in Settings > System > Backup & reset.",
+          "every": "How often",
+          "day": "Every day",
+          "week": "Every week",
+          "password": "Password for the backups",
+          "passwordHint": "At least 6 characters. Without it a backup cannot be opened, and it is not shown again.",
+          "passwordKept": "Set. Type a new one to change it.",
+          "recordings": "Crash recordings",
+          "recordingsHint": "The videos of the computer's crashes that the incident recorder saves, and the NanoKVM's own kernel crashes.",
+          "logs": "Logs",
+          "logsHint": "Of the last three starts, every 10 minutes. Lines with passwords and keys are left out.",
+          "save": "Save",
+          "now": "Copy now",
+          "done": "Everything was on the card at {{time}}."
+        }
       }
     },
     "hostSensors": {

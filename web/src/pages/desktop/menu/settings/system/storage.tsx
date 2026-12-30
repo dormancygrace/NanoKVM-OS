@@ -47,9 +47,6 @@ export const StorageHealth = () => {
     }
   }, [order]);
   const running = !!state?.job.running;
-  useEffect(() => {
-    void read();
-  }, [read]);
   // Slowly while no test runs: a card may come or go.
   useEffect(() => readWhileVisible(read, running ? 1000 : 5000), [running, read]);
 

@@ -308,7 +308,15 @@ std::string status_json()
 	const auto card = storage::card::slot() ? storage::card::status() : storage::card::Status{};
 	// Where open_place() finds room for the test file.
 	auto writable = [&](const Disk &d) {
-		return d.system || (card.disk && card.disk->sequence == d.sequence && !card.disk->read_only && (card.state == "mounted" || card.state == "ready"));
+		struct statvfs sv{};
+		if (d.system) {
+			Fd root;
+			return open_place(d, root).empty() && ::fstatvfs(root.fd, &sv) == 0 && !(sv.f_flag & ST_RDONLY);
+		}
+		if (!card.disk || card.disk->sequence != d.sequence || card.disk->read_only) return false;
+		// A status read must not mount the card. A mounted volume can be read-only even on a writable disk.
+		if (card.state == "ready") return true;
+		return card.state == "mounted" && ::statvfs(storage::card::mount_point.c_str(), &sv) == 0 && !(sv.f_flag & ST_RDONLY);
 	};
 	for (const auto &d : disks())
 		list += std::format(R"({}{{"name":"{}","sequence":{},"type":"{}","model":{},"date":{},"size":{},"system":{},"speed":{},"life":[{},{}],"spare":{}}})", list.empty() ? "" : ",", d.name, d.sequence,

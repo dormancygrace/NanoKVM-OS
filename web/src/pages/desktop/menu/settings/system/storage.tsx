@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import * as api from '@/api/storage-health.ts';
 import { showRequestError } from '@/lib/show-request-error.ts';
 import { readWhileVisible } from '@/lib/visible-poll.ts';
+import { useOrder } from '@/hooks/useOrder.ts';
 import { confirmAction } from '@/components/ui/confirm.ts';
 import { SettingsSection } from '@/components/ui/settings.tsx';
 
@@ -35,14 +36,16 @@ export const StorageHealth = () => {
   const errorText = (reason: string) =>
     text('errors.' + (reasons.includes(reason) ? reason : 'io'));
 
+  const order = useOrder();
   const read = useCallback(async () => {
+    const question = order.ask();
     try {
       const rsp = await api.getStorageHealth();
-      if (rsp.code === 0) setState(rsp.data);
+      if (rsp.code === 0 && order.take(question)) setState(rsp.data);
     } catch {
       // The next read tells.
     }
-  }, []);
+  }, [order]);
   const running = !!state?.job.running;
   useEffect(() => {
     void read();
@@ -68,6 +71,7 @@ export const StorageHealth = () => {
     } catch (e) {
       showRequestError(e);
     }
+    order.forget();
     await read();
     setStarting('');
   }

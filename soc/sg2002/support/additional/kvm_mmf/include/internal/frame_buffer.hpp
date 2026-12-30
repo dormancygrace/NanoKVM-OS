@@ -106,6 +106,13 @@ public:
         oldest = 0;
     }
 };
+// A word from each of eight rows. None is used before the last is asked for, so the reads overlap where /dev/mem maps
+// RAM weakly ordered; on its own to leave the compiler registers for that.
+[[gnu::noinline]] inline void read_eight(const volatile uint64_t *at, size_t step, std::array<uint64_t, 8> &out) {
+    const uint64_t a = at[0], b = at[step], c = at[2 * step], d = at[3 * step];
+    const uint64_t e = at[4 * step], f = at[5 * step], g = at[6 * step], h = at[7 * step];
+    out = {a, b, c, d, e, f, g, h};
+}
 // Repeats the last column of a leased capture frame up to coded columns, in the padding of its rows. Luma only when
 // the picture ends inside an 8x8 transform block, whose visible part the step would disturb. The mapping is uncached
 // (every access is slow, so whole words): cache maintenance would go over the whole plane.
@@ -133,9 +140,13 @@ inline CVI_S32 repeat_last_column(BlockMappings &mappings, const VIDEO_FRAME_S &
         // What repeats: a UYVY pair, a VU pair or a luma pixel, spread over a word.
         const uint32_t unit = packed ? 4 : plane ? 2 : 1;
         const uint64_t mask = (uint64_t{1} << unit * 8) - 1, spread = ~uint64_t{0} / mask;
-        for (uint32_t row = 0; row < rows; ++row) {
-            auto *line = reinterpret_cast<volatile uint64_t *>(block + offset + static_cast<size_t>(row) * stride);
-            const uint64_t last = line[(from - 1) / 8], fill = (last >> (from - unit) % 8 * 8 & mask) * spread;
+        const uint32_t step = stride / 8;
+        auto *line = reinterpret_cast<volatile uint64_t *>(block + offset);
+        std::array<uint64_t, 8> edges;
+        for (uint32_t row = 0; row < rows; ++row, line += step) {
+            if (row % 8 == 0 && rows - row >= 8) read_eight(line + (from - 1) / 8, step, edges);
+            const uint64_t last = rows - row / 8 * 8 >= 8 ? edges[row % 8] : line[(from - 1) / 8];
+            const uint64_t fill = (last >> (from - unit) % 8 * 8 & mask) * spread;
             if (from % 8) {
                 const uint64_t shown = (uint64_t{1} << from % 8 * 8) - 1;
                 line[from / 8] = (last & shown) | (fill & ~shown);

@@ -111,6 +111,7 @@ static priv_t priv;
 static g_priv_t g_priv;
 static VENC_PACK_S *venc_pack_storage[MMF_VENC_MAX_CHN];
 static CVI_U32 venc_pack_capacity[MMF_VENC_MAX_CHN];
+static nanokvm::media::BlockMappings capture_blocks;  // for the columns _mmf_venc_send_vi fills
 static nanokvm::media::h264::Bytes venc_sps_pack[MMF_VENC_MAX_CHN];  // the pack with the rewritten SPS
 
 /*
@@ -1092,6 +1093,7 @@ static int _destroy_vb_pool(uint32_t pool_id)
 	if (pool_id == VB_INVALID_POOLID) return CVI_SUCCESS;
 	if (pool_id >= VB_MAX_COMM_POOLS) return CVI_FAILURE;
 	if (priv.vb_pool_used[pool_id]) {
+		capture_blocks.forget();
 		if (CVI_VB_DestroyPool(pool_id) != CVI_SUCCESS) {
 			printf("CVI_VB_DestroyPool : %d fail!\n", pool_id);
 			return -1;
@@ -1291,6 +1293,7 @@ static void _mmf_sys_down(void)
 	// A camera group VPSS still works for keeps SYS and VB up.
 	if (!_cam_release_left()) return;
 	nanokvm_vi_reset_buffering();
+	capture_blocks.forget();
 	SAMPLE_COMM_SYS_Exit();
 	sys_up = false;
 	_mmf_sys_disown();
@@ -3504,7 +3507,7 @@ static CVI_S32 _mmf_venc_send_vi(int ch, int vi_ch)
 	CVI_S32 columns = CVI_SUCCESS, rows = CVI_SUCCESS;
 	if ((int)frame->stVFrame.u32Width == info->cfg.w && (int)frame->stVFrame.u32Height == info->cfg.h) {
 		// The columns first: the last row is repeated with them.
-		columns = nanokvm::media::repeat_last_column(frame->stVFrame, info->coded_w, block);
+		columns = nanokvm::media::repeat_last_column(capture_blocks, frame->stVFrame, info->coded_w, block);
 		rows = nanokvm::media::repeat_last_row(frame->stVFrame, info->coded_h, block);
 	}
 	if (columns != CVI_SUCCESS || rows != CVI_SUCCESS) {

@@ -3,10 +3,12 @@
 #include "cvi_sys.h"
 #include "cvi_vb.h"
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
+#include <mutex>
 #include <sys/mman.h>
 
 namespace nanokvm::media {
@@ -78,28 +80,61 @@ inline uint32_t coded_size(bool h264, uint32_t size) {
     const uint32_t block = h264 ? 16 : 8;
     return (size + block - 1) / block * block;
 }
+// Uncached mappings of the capture blocks, kept from frame to frame: making one costs several milliseconds for a whole
+// picture. It is a view of physical memory, so it stays right for as long as it is kept; forget() before a pool goes.
+class BlockMappings {
+    struct Mapping { CVI_U64 physical; CVI_U32 bytes; void *data; };
+    std::array<Mapping, 16> kept{};  // more than the blocks two outputs and the VI have between them
+    size_t oldest = 0;
+public:
+    std::mutex guard;  // held while a mapping is used
+    uint8_t *map(CVI_U64 physical, CVI_U32 bytes) {
+        for (const auto &one : kept)
+            if (one.data && one.physical == physical && one.bytes == bytes) return static_cast<uint8_t *>(one.data);
+        auto &slot = kept[oldest];
+        if (slot.data) CVI_SYS_Munmap(slot.data, slot.bytes);
+        slot = {physical, bytes, CVI_SYS_Mmap(physical, bytes)};
+        if (slot.data) oldest = (oldest + 1) % kept.size();
+        return static_cast<uint8_t *>(slot.data);
+    }
+    void forget() {
+        const std::lock_guard<std::mutex> held(guard);
+        for (auto &one : kept) {
+            if (one.data) CVI_SYS_Munmap(one.data, one.bytes);
+            one = {};
+        }
+        oldest = 0;
+    }
+};
 // Repeats the last column of a leased capture frame up to coded columns, in the padding of its rows. Luma only when
 // the picture ends inside an 8x8 transform block, whose visible part the step would disturb. The mapping is uncached
 // (every access is slow, so whole words): cache maintenance would go over the whole plane.
-inline CVI_S32 repeat_last_column(const VIDEO_FRAME_S &frame, uint32_t coded, uint64_t block_bytes) {
+inline CVI_S32 repeat_last_column(BlockMappings &mappings, const VIDEO_FRAME_S &frame, uint32_t coded,
+                                  uint64_t block_bytes) {
     if (coded <= frame.u32Width) return CVI_SUCCESS;
     const bool packed = frame.enPixelFormat == PIXEL_FORMAT_UYVY;
     if ((!packed && frame.enPixelFormat != PIXEL_FORMAT_NV21) || !frame.u32Width || frame.u32Width % 2)
         return CVI_FAILURE;
     const uint32_t from = frame.u32Width << packed, to = coded << packed; // bytes in a row
-    for (unsigned plane = packed || frame.u32Width % 8 ? 0 : 1; plane < (packed ? 1 : 2); ++plane) {
+    const unsigned last_plane = packed ? 0 : 1;
+    const uint64_t start = frame.u64PhyAddr[0];
+    const uint64_t span = frame.u64PhyAddr[last_plane] - start
+        + static_cast<uint64_t>(frame.u32Stride[last_plane]) * (frame.u32Height >> last_plane);
+    if (!span || frame.u64PhyAddr[last_plane] < start || span > block_bytes || span > UINT32_MAX) return CVI_FAILURE;
+    const std::lock_guard<std::mutex> held(mappings.guard);
+    uint8_t *block = nullptr;
+    for (unsigned plane = packed || frame.u32Width % 8 ? 0 : 1; plane <= last_plane; ++plane) {
         const uint32_t stride = frame.u32Stride[plane], rows = plane ? frame.u32Height / 2 : frame.u32Height;
-        const uint32_t bytes = stride * rows;
-        if (!bytes || stride % 8 || to % 8 || to > stride || frame.u64PhyAddr[plane] % 8
-            || frame.u64PhyAddr[plane] < frame.u64PhyAddr[0]
-            || frame.u64PhyAddr[plane] + bytes - frame.u64PhyAddr[0] > block_bytes) return CVI_FAILURE;
-        auto *mapping = static_cast<uint8_t *>(CVI_SYS_Mmap(frame.u64PhyAddr[plane], bytes));
-        if (!mapping) return CVI_FAILURE;
+        const uint64_t offset = frame.u64PhyAddr[plane] - start;
+        if (stride % 8 || to % 8 || to > stride || (start + offset) % 8
+            || offset + static_cast<uint64_t>(stride) * rows > span) return CVI_FAILURE;
+        if (!block) block = mappings.map(start, static_cast<uint32_t>(span));
+        if (!block) return CVI_FAILURE;
         // What repeats: a UYVY pair, a VU pair or a luma pixel, spread over a word.
         const uint32_t unit = packed ? 4 : plane ? 2 : 1;
         const uint64_t mask = (uint64_t{1} << unit * 8) - 1, spread = ~uint64_t{0} / mask;
         for (uint32_t row = 0; row < rows; ++row) {
-            auto *line = reinterpret_cast<volatile uint64_t *>(mapping + static_cast<size_t>(row) * stride);
+            auto *line = reinterpret_cast<volatile uint64_t *>(block + offset + static_cast<size_t>(row) * stride);
             const uint64_t last = line[(from - 1) / 8], fill = (last >> (from - unit) % 8 * 8 & mask) * spread;
             if (from % 8) {
                 const uint64_t shown = (uint64_t{1} << from % 8 * 8) - 1;
@@ -107,10 +142,8 @@ inline CVI_S32 repeat_last_column(const VIDEO_FRAME_S &frame, uint32_t coded, ui
             }
             for (uint32_t at = (from + 7) / 8; at < to / 8; ++at) line[at] = fill;
         }
-        __sync_synchronize();
-        const CVI_S32 unmapped = CVI_SYS_Munmap(mapping, bytes);
-        if (unmapped != CVI_SUCCESS) return unmapped;
     }
+    __sync_synchronize();
     return CVI_SUCCESS;
 }
 // Repeats the last row of a leased capture frame up to coded rows, inside its block of block_bytes. NV21 has its

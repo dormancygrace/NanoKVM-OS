@@ -1,7 +1,9 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 import * as files from '@/api/files.ts';
 import { readWhileVisible } from '@/lib/visible-poll.ts';
+
+import { useOrder } from './useOrder.ts';
 
 // The job on the NanoKVM that copies, moves or deletes files. It goes on
 // without this page, which finds it again when it is opened.
@@ -13,46 +15,35 @@ export const useFileJob = () => {
   const [finished, setFinished] = useState(0);
   // The NanoKVM took a job and has not told how it goes yet.
   const [pending, setPending] = useState(false);
-  const running = job?.state === 'running';
+  const active = pending || job?.state === 'running';
+  const order = useOrder();
+  // The job that is followed; 0 for the one that was just taken.
+  const followed = useRef<number>(undefined);
 
   const read = useCallback(async () => {
+    const question = order.ask();
     try {
       const rsp = await files.getFileJob();
-      if (rsp.code !== 0) return;
+      if (rsp.code !== 0 || !order.take(question)) return;
+      const { id, state } = rsp.data;
+      const before = followed.current;
+      followed.current = state === 'running' ? id : undefined;
       setJob(rsp.data);
+      setPending(false);
+      if (before !== undefined && (state !== 'running' || (before && before !== id)))
+        setFinished((value) => value + 1);
       return rsp.data;
     } catch {
       // The next read tells.
     }
-  }, []);
+  }, [order]);
   useEffect(() => void read(), [read]);
-  // Until one read succeeds: a short job has ended by then, a longer one is
-  // followed below.
-  useEffect(() => {
-    if (!pending) return;
-    let settled = false;
-    const stop = readWhileVisible(async () => {
-      const now = await read();
-      if (!now || settled) return;
-      settled = true;
-      setPending(false);
-      if (now.state !== 'running') setFinished((value) => value + 1);
-    }, 1000);
-    return () => {
-      settled = true;
-      stop();
-    };
-  }, [pending, read]);
-  useEffect(() => {
-    if (!running || !job) return;
-    const stop = readWhileVisible(async () => void (await read()), 1000);
-    return () => {
-      stop();
-      setFinished((value) => value + 1);
-    };
-    // One poll for each job, not for each answer.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [running, job?.id, read]);
+  // Also a job that was only just taken: a short one has ended by the first
+  // answer.
+  useEffect(
+    () => (active ? readWhileVisible(async () => void (await read()), 1000) : undefined),
+    [active, read]
+  );
 
   async function start(request: Parameters<typeof files.startFileJob>[0]) {
     setError('');
@@ -67,9 +58,12 @@ export const useFileJob = () => {
     }
     setError(reason);
     if (reason) return false;
+    // What was asked before tells about the job before.
+    order.forget();
+    followed.current = 0;
     setPending(true);
     return true;
   }
 
-  return { job, pending, running: running || pending, finished, error, start };
+  return { job, pending, running: active, finished, error, start };
 };

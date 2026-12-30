@@ -12,6 +12,7 @@
 #include "storage/go.hpp"
 
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <string>
 #include <vector>
@@ -23,7 +24,7 @@ inline std::string sys_block = "/sys/block";
 inline std::string sys_numbers = "/sys/dev/block";
 inline std::string dev_dir = "/dev";
 inline std::string mount_point = "/media/card";
-// The sequence number of the card that was ejected: kept across a server restart.
+// The sequence number of the card that was ejected, and of the one the computer had: kept across a server restart.
 inline std::string state_dir = "/run/nanokvm";
 
 struct Disk {
@@ -50,22 +51,40 @@ std::optional<Volume> volume(const Disk &disk, bool &system);
 
 struct Status {
 	bool slot = false;
-	// none, mounted, ready (not mounted yet), ejected, system (NanoKVM OS), unknown (no file system we can use)
+	// none, mounted, ready (not mounted yet), ejected, shared (the computer has it), returning (the computer gave it back,
+	// but what it wrote is not all on the card or its partitions could not be read again: take_back()), system (NanoKVM
+	// OS), unknown (no file system we can use)
 	std::string state = "none";
 	std::optional<Disk> disk;
 	std::string file_system, model;
 	std::uint64_t free = 0, total = 0;
+	int drive = -1;   // the virtual drive of a shared card
 };
-Status status();
+// shown: this goes to the user, who learns from it what take_back() would say otherwise.
+Status status(bool shown = false);
 
 // The card's root directory, mounted first when it is not. The error's tag is a reason for the page: "unavailable".
-go::Error open(int &root);
+// wait: for a format or another long change of the card; "busy" otherwise.
+go::Error open(int &root, bool wait = true);
 // The open root is on the card of this sequence, and that is still in the slot. Tags: "changed", "unavailable".
 go::Error same(int root, std::uint64_t sequence);
+// The card an open root is on, 0 when it was taken out.
+std::uint64_t sequence_of(int root);
 // Mounts an ejected card again.
 go::Error mount();
 // Unmounts it for good. Tags: "inUse" while a file on it is open, "unavailable" without a card.
 go::Error eject();
+// The whole card for the computer: unmounts it and calls give, which puts the disk into a virtual drive. While it is
+// there the NanoKVM neither mounts nor formats it. The caller holds the service lock, so this does not wait: "busy".
+// sequence: the card this was confirmed for, else "changed". path leads to that disk, whatever has its name by then.
+go::Error share(std::uint64_t sequence, const std::function<go::Error(const std::string &path)> &give);
+// After the computer had it: flushes the card and reads its partitions again. Tag "takeBack": try once more. Nothing to
+// do for a card that nobody had.
+go::Error take_back();
+// The virtual drive that has the card, or -1.
+int shared_drive();
+// Looks for a card that was pulled out, and takes it and its files out of the virtual drives. Every few seconds.
+void watch();
 // One exFAT partition over the whole card; everything on it is lost. sequence: the card this was confirmed for.
 // Tags: "changed" when another card is in the slot now, "inUse", "readOnly", "busy", "unavailable".
 go::Error format(std::uint64_t sequence);

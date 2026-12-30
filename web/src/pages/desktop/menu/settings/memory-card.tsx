@@ -47,15 +47,39 @@ export const MemoryCardPanel = ({
   async function run(name: string, request: () => Promise<{ code: number; msg: string }>) {
     setAction(name);
     setError('');
+    let reason = '';
     try {
       const rsp = await request();
-      if (rsp.code !== 0) setError(rsp.msg);
+      reason = rsp.code === 0 ? '' : rsp.msg;
+      if (reason) setError(reason);
       else if (name === 'format') shown.current = '';
     } catch {
       setError('io');
     }
     await read();
     setAction('');
+    return reason;
+  }
+
+  async function share() {
+    const ok = await confirmAction({
+      title: text('shareTitle'),
+      content: text('shareConfirm'),
+      okText: text('share')
+    });
+    if (ok) await run('share', () => files.shareMemoryCard(sequence));
+  }
+
+  async function unshare() {
+    if ((await run('unshare', () => files.unshareMemoryCard())) !== 'locked') return;
+    const ok = await confirmAction({
+      title: t('image.forceEject'),
+      content: text('lockedConfirm'),
+      okText: t('image.forceEject'),
+      danger: true,
+      safeDefault: true
+    });
+    if (ok) await run('unshare', () => files.unshareMemoryCard(true));
   }
 
   if (!card) return null;
@@ -85,7 +109,11 @@ export const MemoryCardPanel = ({
         )}
       </div>
       {!readable && state !== 'none' && (
-        <Alert type="info" showIcon title={text('states.' + state)} />
+        <Alert
+          type="info"
+          showIcon
+          title={text('states.' + state, { drive: (card.drive ?? 0) + 1 })}
+        />
       )}
       {card.readOnly && <p className="text-fg-muted m-0 text-xs">{text('readOnly')}</p>}
       {state !== 'none' && (
@@ -108,14 +136,34 @@ export const MemoryCardPanel = ({
               {text('mount')}
             </Button>
           )}
-          <Button
-            danger
-            disabled={disabled || !!action || card.readOnly}
-            loading={action === 'format'}
-            onClick={() => void format()}
-          >
-            {text('format')}
-          </Button>
+          {(state === 'shared' || state === 'returning') && (
+            <Button
+              disabled={disabled || !!action}
+              loading={action === 'unshare'}
+              onClick={() => void unshare()}
+            >
+              {text('unshare')}
+            </Button>
+          )}
+          {state !== 'shared' && state !== 'returning' && (
+            <Button
+              disabled={disabled || !!action}
+              loading={action === 'share'}
+              onClick={() => void share()}
+            >
+              {text('share')}
+            </Button>
+          )}
+          {state !== 'shared' && (
+            <Button
+              danger
+              disabled={disabled || !!action || card.readOnly}
+              loading={action === 'format'}
+              onClick={() => void format()}
+            >
+              {text('format')}
+            </Button>
+          )}
         </div>
       )}
       {error && <Alert type="error" showIcon title={errorText(error)} />}

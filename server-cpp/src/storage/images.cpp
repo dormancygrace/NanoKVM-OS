@@ -2,6 +2,8 @@
 // drive can take, the image on it, whether it is shown as an optical drive, putting one in or taking it out, and
 // deleting one. Also the routes' entry point for the whole family.
 
+#include "storage/card.hpp"
+#include "storage/data_files.hpp"
 #include "storage/internal.hpp"
 #include "storage/storage.hpp"
 
@@ -10,6 +12,7 @@
 #include "auth/session.hpp"
 #include "common/gojson.hpp"
 #include "common/log.hpp"
+#include "common/loop.hpp"
 
 #include <charconv>
 
@@ -34,6 +37,13 @@ std::optional<int> request_drive(const http::Request &req)
 
 namespace {
 
+// The memory card the page showed (sequence), 0 without one.
+std::uint64_t request_card(const http::Request &req)
+{
+	std::uint64_t sequence = 0;
+	return files::parse_sequence(req.query_value("sequence"), sequence) ? sequence : 0;
+}
+
 std::string web_actor(const http::Request &req) { return req.auth ? req.auth->username + " (web)" : std::string(); }
 
 // mountImageLocked: callers hold the service lock.
@@ -48,7 +58,64 @@ MountError mount_image_locked(const std::string &name, bool cdrom, bool force, s
 	return mount_local_image(file, cdrom, force, drive);
 }
 
-std::string images_json(const std::vector<std::string> &images, const std::map<std::string, std::int64_t> &sizes)
+// The card in the slot as a USB disk of the computer, in a free drive: a disk rather than an optical one, whose change
+// of type would reconnect USB. The error's tag is a reason for the page.
+Error share_card(std::uint64_t sequence)
+{
+	Service &s = service();
+	std::lock_guard lock(s.mu);
+	int free = -1;
+	{
+		std::lock_guard gadget(gadget_mutex());
+		if (auto e = require_active_usb_storage()) return Error::of(e.text, "usbOff");
+		for (int i = 0; i < image_drive_count; i++) {
+			ImageDriveStatus status;
+			if (s.drives[i].remote || s.drives[i].netboot || image_drive_status(i, status) || !status.file.empty()) continue;
+			if (free < 0) free = i;
+			if (status.cdrom) continue;
+			free = i;
+			break;
+		}
+	}
+	if (free < 0) return Error::of("no free virtual drive", "noDrive");
+	return card::share(sequence, [free](const std::string &path) {
+		auto e = mount_local_image(path, false, false, free);
+		return e ? Error::of(e.msg) : Error{};
+	});
+}
+
+Error unshare_card(bool force)
+{
+	{
+		std::lock_guard lock(service().mu);
+		std::string file;
+		if (int drive = card::shared_drive(); drive >= 0)
+			if (auto e = mount_image_locked("", false, force, file, drive)) return Error::of(e.msg, e.code == -4 ? "locked" : "");
+	}
+	return card::take_back();
+}
+
+// An image on the memory card: another card may have one of the same name. Keeps the card the page showed in place while
+// root is open; nothing to do for the images of /data.
+Error hold_card(const std::string &image, std::uint64_t sequence, files::Fd &root)
+{
+	if (!go::clean(image).starts_with(card::mount_point + "/")) return {};
+	if (auto e = card::open(root.fd, false)) return e;
+	return card::same(root.fd, sequence);
+}
+
+// Every few seconds on a board with a slot: a card may be pulled out with no page open.
+void watch_card()
+{
+	loop::after(std::chrono::seconds(5), [] {
+		loop::blocking([] {
+			card::watch();
+			loop::post(watch_card);
+		});
+	});
+}
+
+std::string images_json(const std::vector<std::string> &images, const std::map<std::string, std::int64_t> &sizes, std::uint64_t card = 0)
 {
 	std::string files = "null";
 	if (!images.empty()) {
@@ -62,7 +129,7 @@ std::string images_json(const std::vector<std::string> &images, const std::map<s
 		s += (first ? "" : ",") + gojson::quote(path) + ":" + std::to_string(size);
 		first = false;
 	}
-	return "{\"files\":" + files + ",\"sizes\":" + s + "}}";
+	return "{\"files\":" + files + ",\"sizes\":" + s + "}" + (card ? ",\"card\":\"" + std::to_string(card) + "\"" : "") + "}";
 }
 
 } // namespace
@@ -133,8 +200,9 @@ void add_routes(http::Router &router)
 		http::defer(req, res, [](http::Response &out) {
 			std::vector<std::string> images;
 			std::map<std::string, std::int64_t> sizes;
-			if (list_images(images, sizes)) return api::err(out, -2, "get images failed");
-			api::send(out, 0, "success", images_json(images, sizes));
+			std::uint64_t card = 0;
+			if (list_images(images, sizes, &card)) return api::err(out, -2, "get images failed");
+			api::send(out, 0, "success", images_json(images, sizes, card));
 		});
 	}, admin));
 	router.add("GET", "/api/storage/image/mounted", auth::guarded([](http::Request &req, http::Response &res) {
@@ -164,11 +232,13 @@ void add_routes(http::Router &router)
 		if (!params || !ok || !ok2 || !ok3) return api::err(res, -1, "invalid arguments");
 		std::string actor = web_actor(req);
 		http::defer(req, res, [name = name.value_or(""), cdrom = cdrom.value_or(false), force = force.value_or(false),
-		                       actor, drive = *drive](http::Response &out) {
+		                       actor, drive = *drive, card = request_card(req)](http::Response &out) {
 			std::string file;
 			MountError e;
 			{
 				std::lock_guard lock(service().mu);
+				files::Fd root;
+				if (auto held = hold_card(name, card, root)) return api::err(out, -2, held.text);
 				e = mount_image_locked(name, cdrom, force, file, drive);
 			}
 			if (e.conflict) return out.json(409, "{\"code\":" + std::to_string(e.code) + ",\"msg\":" + api::quote(e.msg) + "}");
@@ -189,8 +259,10 @@ void add_routes(http::Router &router)
 		std::optional<std::string> name;
 		if (params) name = params->string(json_content_type(req.header("content-type")) ? "file" : "File", ok);
 		if (!params || !ok || !name || name->empty()) return api::err(res, -1, "invalid arguments");
-		http::defer(req, res, [name = *name](http::Response &out) {
+		http::defer(req, res, [name = *name, card = request_card(req)](http::Response &out) {
 			std::lock_guard lock(service().mu);
+			files::Fd root;
+			if (auto held = hold_card(name, card, root)) return api::err(out, -2, held.text);
 			std::string file;
 			if (image_file(name, file)) return api::err(out, -2, "invalid arguments");
 			if (auto e = remove_image(file)) {
@@ -201,6 +273,23 @@ void add_routes(http::Router &router)
 			log::debug("delete image {} success", file);
 		});
 	}, admin));
+	auto card_route = [&](const char *path, const char *medium, Error (*change)(std::uint64_t card, bool force)) {
+		router.add("POST", path, auth::guarded([change, medium](http::Request &req, http::Response &res) {
+			http::defer(req, res, [change, medium, card = request_card(req), force = req.query_value("force") == "1",
+			                       actor = web_actor(req)](http::Response &out) {
+				auto e = change(card, force);
+				if (!e) {
+					record_medium(actor, medium);
+					return api::ok(out);
+				}
+				log::warn("SD card: {}", e.text);
+				api::err(out, -3, e.tag.empty() ? "io" : e.tag);
+			});
+		}, admin));
+	};
+	card_route("/api/storage/card/share", "SD card", [](std::uint64_t card, bool) { return share_card(card); });
+	card_route("/api/storage/card/unshare", "", [](std::uint64_t, bool force) { return unshare_card(force); });
+	if (card::slot()) loop::post(watch_card);
 	add_netboot_routes(router);
 	add_user_disk_routes(router);
 	add_data_file_routes(router);

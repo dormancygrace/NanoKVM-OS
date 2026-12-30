@@ -1043,7 +1043,7 @@
   },
   "image": {
     "remote": {
-      "device": "From SD",
+      "device": "From NanoKVM",
       "browser": "From this computer",
       "hint": "Mount an ISO from this computer as a read-only CD/DVD. Only requested blocks are transferred. Keep this tab open while using the image.",
       "select": "Select ISO file",
@@ -1058,7 +1058,7 @@
       "source": "Image source",
       "rebootRequired": "Restart NanoKVM to enable browser, HTTP(S) and SMB images in this drive.",
       "url": "From URL",
-      "urlHint": "Mount an HTTP(S) or SMB ISO as a read-only CD/DVD without saving it to the SD card. HTTP servers must support byte ranges. For SMB, use smb://server/share/image.iso. You can close this page; disconnect the image when finished. Restarting NanoKVM disconnects it.",
+      "urlHint": "Mount an HTTP(S) or SMB ISO as a read-only CD/DVD without saving it on the NanoKVM. HTTP servers must support byte ranges. For SMB, use smb://server/share/image.iso. You can close this page; disconnect the image when finished. Restarting NanoKVM disconnects it.",
       "urlAddress": "Image URL",
       "username": "Username",
       "password": "Password",
@@ -2186,7 +2186,7 @@
       },
       "userDisk": {
         "title": "User disk",
-        "description": "A writable FAT32 drive the computer sees next to the virtual CD/disk: BIOS update files, profiles, logs. Stored on the SD card.",
+        "description": "A writable FAT32 drive the computer sees next to the virtual CD/disk: BIOS update files, profiles, logs. Stored on the NanoKVM.",
         "needsDisk": "Enable the virtual disk to get the user disk; it is a third drive of the same USB device.",
         "states": {
           "none": "No image yet",
@@ -2200,7 +2200,7 @@
         "recreateConfirm": "Everything on it is erased.",
         "delete": "Delete",
         "deleteTitle": "Delete the user disk?",
-        "deleteConfirm": "The image and everything on it are removed from the SD card.",
+        "deleteConfirm": "The image and everything on it are removed from the NanoKVM.",
         "enableTitle": "Turn the user disk on?",
         "reconnect": "The USB devices reconnect, so the computer loses and regains the NanoKVM drives for a moment.",
         "disableTitle": "Turn the user disk off?",
@@ -2210,7 +2210,7 @@
         "busy": "The disk is busy. Wait for the current operation and try again.",
         "missing": "The user disk image is gone. Create it again.",
         "failed": "The user disk request failed.",
-        "notice": "Changing the virtual drive between disk and CD reconnects the USB devices too; the computer sees the user disk again afterwards with what it wrote. The whole image is allocated on the SD card at creation, so the large sizes take a while.",
+        "notice": "Changing the virtual drive between disk and CD reconnects the USB devices too; the computer sees the user disk again afterwards with what it wrote. The whole image is allocated on the NanoKVM at creation, so the large sizes take a while.",
         "files": {
           "title": "Files on the user disk",
           "host": "Eject this drive on the computer, then turn the user disk off above to manage its files.",
@@ -3626,7 +3626,12 @@
         "partial": "Copied, but a part stayed in the old place: it changed meanwhile or could not be copied.",
         "skipped": "Copied without links and special files.",
         "tooMany": "Too many files or nested folders.",
-        "changed": "Another card is in the slot now. Check it and try again."
+        "changed": "Another card is in the slot now. Check it and try again.",
+        "shared": "The computer has the card. Take it back first.",
+        "noDrive": "All virtual drives are in use. Eject an image first.",
+        "usbOff": "The virtual disk is off. Turn it on in the USB mode.",
+        "locked": "The computer is still using the card.",
+        "takeBack": "The card is not ready: not everything the computer wrote is on it, or it could not be read again. Try once more, then check the files."
       },
       "manage": {
         "selectAll": "Select all",
@@ -3660,8 +3665,15 @@
         "states": {
           "ejected": "The card can be taken out.",
           "system": "This card starts NanoKVM OS, so its files are not shown here.",
-          "unknown": "There is no exFAT or FAT file system on the card. Format it to use it here."
-        }
+          "unknown": "There is no exFAT or FAT file system on the card. Format it to use it here.",
+          "shared": "The computer has the card as a USB disk (Drive {{drive}}). Eject the disk on the computer before you take the card back.",
+          "returning": "The computer has given the card back, but not everything it wrote is on the card, or the card could not be read again. Press Take back to try once more, then check the files."
+        },
+        "share": "Give to the computer",
+        "unshare": "Take back",
+        "shareTitle": "Give the card to the computer?",
+        "shareConfirm": "The computer sees the whole card as a USB disk and can read, change and format it. Its files are not shown here meanwhile. The USB connection may restart for a moment.",
+        "lockedConfirm": "The computer is still using the card. Eject the disk there first, or files on the card may be damaged. Take it back anyway?"
       }
     },
     "hostSensors": {

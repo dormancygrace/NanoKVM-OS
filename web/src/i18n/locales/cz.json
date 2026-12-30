@@ -432,7 +432,7 @@
       "connecting": "Připojování…",
       "read": "číst",
       "disconnect": "Odpojit ISO",
-      "device": "Z SD karty",
+      "device": "Z NanoKVM",
       "connect": "Připojit ISO",
       "mounted": "Připojeno · Pouze pro čtení",
       "select": "Vyberte soubor ISO",
@@ -444,7 +444,7 @@
       "source": "Zdroj obrazu",
       "rebootRequired": "Restartujte NanoKVM pro použití obrazů z prohlížeče, HTTP(S) a SMB v této jednotce.",
       "url": "Z URL",
-      "urlHint": "Připojte ISO přes HTTP(S) nebo SMB jako CD/DVD pouze pro čtení bez ukládání na SD kartu. HTTP server musí podporovat rozsahy bajtů. Pro SMB použijte smb://server/share/image.iso. Tuto stránku můžete zavřít; po dokončení obraz odpojte. Restart NanoKVM jej odpojí.",
+      "urlHint": "Připojte ISO přes HTTP(S) nebo SMB jako CD/DVD pouze pro čtení bez ukládání na NanoKVM. HTTP server musí podporovat rozsahy bajtů. Pro SMB použijte smb://server/share/image.iso. Tuto stránku můžete zavřít; po dokončení obraz odpojte. Restart NanoKVM jej odpojí.",
       "urlAddress": "URL obrazu",
       "username": "Uživatelské jméno",
       "password": "Heslo",
@@ -2144,7 +2144,7 @@
         "busy": "Disk je vytížený operací. Až toto bude dokončeno, zkuste to znovu.",
         "missing": "Obraz uživatelského disku je pryč. Vytvořte ho znovu.",
         "ejectFirst": "Nejprve na počítači dejte pokyn pro vysunutí jednotky, aby nezůstalo nic napůl zapsané; poté se USB zařízení znovu připojí.",
-        "deleteConfirm": "Obraz a vše v něm je odebráno z SD karty.",
+        "deleteConfirm": "Obraz a vše v něm je odebráno z NanoKVM.",
         "recreate": "Načisto zformátovat",
         "files": {
           "host": "Pokud chcete spravovat soubory na uživatelském disku, vysuňte na počítači jednotku, která ho představuje, a poté uživatelský disk vypněte.",
@@ -2182,10 +2182,10 @@
           "title": "Soubory na uživatelském disku",
           "up": "O úroveň výš"
         },
-        "description": "Zapisovatelná FAT32 jednotka, kterou počítač uvidí vedle virtuálního CD/disku: pro soubory s aktualizacemi BIOS, profily, záznamy událostí, atd. Ukládáno na SD kartu.",
+        "description": "Zapisovatelná FAT32 jednotka, kterou počítač uvidí vedle virtuálního CD/disku: pro soubory s aktualizacemi BIOS, profily, záznamy událostí, atd. Ukládáno na NanoKVM.",
         "needsDisk": "Pro získání uživatelského disku povolte virtuální disk; jedná se o třetí jednotku stejného USB zařízení.",
         "reconnect": "USB zařízení se připojují odznovu, takže počítač na okamžik ztratí (a opět získá) jednotky z NanoKVM.",
-        "notice": "Přepnutí virtuální jednotky mezi diskem a CD odpojí a znovu připojí i USB zařízení; počítač poté uživatelský disk znovu uvidí s tím, co bylo zapsáno. Celý obraz je při vytváření umístěn na SD kartě, takže větší velikosti mohou chvíli trvat."
+        "notice": "Přepnutí virtuální jednotky mezi diskem a CD odpojí a znovu připojí i USB zařízení; počítač poté uživatelský disk znovu uvidí s tím, co bylo zapsáno. Celý obraz je při vytváření umístěn na NanoKVM, takže větší velikosti mohou chvíli trvat."
       },
       "presets": {
         "kvm": {
@@ -3081,7 +3081,12 @@
         "partial": "Zkopírováno, ale část zůstala na původním místě: mezitím se změnila nebo ji nelze kopírovat.",
         "skipped": "Zkopírováno bez odkazů a speciálních souborů.",
         "tooMany": "Příliš mnoho souborů nebo vnořených složek.",
-        "changed": "Ve slotu je teď jiná karta. Zkontrolujte ji a zkuste to znovu."
+        "changed": "Ve slotu je teď jiná karta. Zkontrolujte ji a zkuste to znovu.",
+        "shared": "Kartu má počítač. Nejdříve ji vezměte zpět.",
+        "noDrive": "Všechny virtuální jednotky jsou obsazené. Nejdříve vysuňte obraz.",
+        "usbOff": "Virtuální disk je vypnutý. Zapněte ho v režimu USB.",
+        "locked": "Počítač kartu stále používá.",
+        "takeBack": "Karta není připravena: nezapsalo se na ni vše, nebo ji nešlo znovu načíst. Zkuste to znovu a potom zkontrolujte soubory."
       },
       "manage": {
         "selectAll": "Vybrat vše",
@@ -3115,8 +3120,15 @@
         "states": {
           "ejected": "Kartu lze vyjmout.",
           "system": "Z této karty se spouští NanoKVM OS, proto zde její soubory nejsou zobrazeny.",
-          "unknown": "Na kartě není souborový systém exFAT ani FAT. Chcete-li ji zde používat, naformátujte ji."
-        }
+          "unknown": "Na kartě není souborový systém exFAT ani FAT. Chcete-li ji zde používat, naformátujte ji.",
+          "shared": "Kartu má počítač jako disk USB (jednotka {{drive}}). Než ji vezmete zpět, vysuňte disk na počítači.",
+          "returning": "Počítač kartu vrátil, ale nezapsalo se na ni vše, nebo ji nešlo znovu načíst. Stiskněte znovu „Vzít zpět“ a potom zkontrolujte soubory."
+        },
+        "share": "Předat počítači",
+        "unshare": "Vzít zpět",
+        "shareTitle": "Předat kartu počítači?",
+        "shareConfirm": "Počítač uvidí celou kartu jako disk USB a může ji číst, měnit i formátovat. Její soubory se zde mezitím nezobrazují. Připojení USB se může na okamžik restartovat.",
+        "lockedConfirm": "Počítač kartu stále používá. Nejdříve na něm disk vysuňte, jinak se soubory na kartě mohou poškodit. Přesto ji vzít zpět?"
       }
     },
     "hostSensors": {

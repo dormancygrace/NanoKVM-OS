@@ -3,6 +3,7 @@
 // reconnection the computer needs when they change), and the check that an image being replaced or deleted is in
 // no drive. Also the cancellation tokens the remote sources share.
 
+#include "storage/card.hpp"
 #include "storage/internal.hpp"
 
 #include "common/log.hpp"
@@ -531,8 +532,10 @@ Error image_file(const std::string &name, std::string &out)
 	static const Error invalid = Error::of("invalid image");
 	std::string path = go::clean(name);
 	std::string lower = go::to_lower(path);
-	if (!path.starts_with(image_directory + "/") || !(lower.ends_with(".iso") || lower.ends_with(".img"))) return invalid;
-	std::string rest = path.substr(image_directory.size());
+	// /data or the memory card of a NanoKVM Pro (storage/card.hpp), where something is mounted there.
+	const std::string &root = path.starts_with(card::mount_point + "/") ? card::mount_point : image_directory;
+	if (!path.starts_with(root + "/") || !(lower.ends_with(".iso") || lower.ends_with(".img"))) return invalid;
+	std::string rest = path.substr(root.size());
 	for (std::size_t start = 0;;) {
 		auto slash = rest.find('/', start);
 		if (rest.compare(start, 1, ".") == 0) return invalid;
@@ -580,7 +583,7 @@ Error walk(const std::string &dir, std::vector<std::string> &images, std::map<st
 
 } // namespace
 
-Error list_images(std::vector<std::string> &images, std::map<std::string, std::int64_t> &sizes)
+Error list_images(std::vector<std::string> &images, std::map<std::string, std::int64_t> &sizes, std::uint64_t *card)
 {
 	images.clear();
 	sizes.clear();
@@ -594,7 +597,14 @@ Error list_images(std::vector<std::string> &images, std::map<std::string, std::i
 		}
 		return {};
 	}
-	return walk(image_directory, images, sizes);
+	if (auto e = walk(image_directory, images, sizes)) return e;
+	// The card's follow those of /data. A card that cannot be read does not hide them.
+	int root = -1;
+	if (!card::slot() || card::open(root, false)) return {};
+	if (card) *card = card::sequence_of(root);
+	if (auto e = walk(card::mount_point, images, sizes)) log::warn("images of the SD card: {}", e.text);
+	::close(root);
+	return {};
 }
 
 Error mounted_image(std::string &image, int drive)

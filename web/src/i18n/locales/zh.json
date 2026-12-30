@@ -715,7 +715,7 @@
   },
   "image": {
     "remote": {
-      "device": "来自 SD 卡",
+      "device": "来自 NanoKVM",
       "browser": "来自此电脑",
       "hint": "将此电脑上的 ISO 挂载为只读 CD/DVD。仅传输被请求的数据块。使用镜像期间请保持此标签页打开。",
       "select": "选择 ISO 文件",

@@ -52,6 +52,9 @@ updates:
         applies-to: security-updates
         patterns: ['*']
 
+  # package.json overrides minimatch: @actions/glob 0.7.0 asks for 10, which has no release with the fixes of
+  # GHSA-g3hv-75wg-m249 and GHSA-c859-jr93-m5j4. With 11 it finds only files named in full, as cache.mjs names
+  # them: a pattern or a directory fails. Drop the override once @actions/glob asks for 11.
   - package-ecosystem: npm
     directory: /.github/actions/components
     schedule:

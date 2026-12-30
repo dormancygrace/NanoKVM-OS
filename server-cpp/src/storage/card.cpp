@@ -444,6 +444,18 @@ Error open(int &root, bool wait)
 	return root < 0 ? unavailable(go::errno_text(errno)) : Error{};
 }
 
+Error same(int root, std::uint64_t sequence)
+{
+	struct stat st{};
+	if (::fstat(root, &st) != 0) return unavailable(go::errno_text(errno));
+	// What is mounted or open keeps its number, so this is the disk itself and not one that came to its name since.
+	const std::string sys = sys_numbers + "/" + std::to_string(major(st.st_dev)) + ":" + std::to_string(minor(st.st_dev));
+	auto now = number(text(sys + "/diskseq"));
+	if (!now) now = number(text(sys + "/../diskseq"));   // of a partition's disk
+	if (!now) return unavailable("it was taken out");
+	return now == sequence ? Error{} : Error::of("SD card: another card is in the slot", "changed");
+}
+
 Error mount()
 {
 	std::unique_lock lock(mu, long_change);
@@ -520,19 +532,20 @@ Error format(std::uint64_t sequence)
 	const std::string sys = sys_block + "/" + disk->name + "/" + v.name;
 	struct stat st{};
 	for (int i = 0; i < 50 && ::stat(v.device().c_str(), &st) != 0; i++) std::this_thread::sleep_for(std::chrono::milliseconds(100));
-	auto now = find();
-	if (!now || now->sequence != sequence || now->name != disk->name)
-		return Error::of("SD card: another card is in the slot", "changed");
-	if (number(text(sys + "/start")) != first_sector || number(text(sys + "/size")) * sector != v.bytes ||
-	    ::stat(v.device().c_str(), &st) != 0 || !S_ISBLK(st.st_mode))
+	// Checked and kept open until the end. mkfs.exfat gets this descriptor and not the name, which goes to the next card:
+	// it opens the same device number again, and the kernel gives that to no other disk while this one is open.
+	Close partition{::open(v.device().c_str(), O_RDONLY | O_CLOEXEC)};
+	__u64 opened = 0, bytes = 0;
+	if (partition.fd < 0 || ::fstat(partition.fd, &st) != 0 || !S_ISBLK(st.st_mode))
 		return Error::of("SD card: the kernel does not show the new partition");
-	auto r = process::run({"mkfs.exfat", "-L", "NANOKVM-SD", v.device()},
+	if (::ioctl(partition.fd, BLKGETDISKSEQ, &opened) != 0 || opened != sequence)
+		return Error::of("SD card: another card is in the slot", "changed");
+	if (number(text(sys + "/start")) != first_sector || ::ioctl(partition.fd, BLKGETSIZE64, &bytes) != 0 || bytes != v.bytes)
+		return Error::of("SD card: the kernel does not show the new partition");
+	auto r = process::run({"mkfs.exfat", "-L", "NANOKVM-SD", "/proc/" + std::to_string(::getpid()) + "/fd/" + std::to_string(partition.fd)},
 	                      {.timeout = std::chrono::minutes(5), .cancel = loop::stop_flag()});
 	if (!r.ok()) return Error::of("SD card: mkfs.exfat: " + (r.started ? go::trim_space(r.output) : r.error));
-	{
-		Close c{::open(v.device().c_str(), O_RDONLY | O_CLOEXEC)};
-		if (c.fd < 0 || ::fsync(c.fd) != 0) return Error{"SD card: sync: " + go::errno_text(errno), errno, {}};
-	}
+	if (::fsync(partition.fd) != 0) return Error{"SD card: sync: " + go::errno_text(errno), errno, {}};
 	return mount_volume(*disk);
 }
 

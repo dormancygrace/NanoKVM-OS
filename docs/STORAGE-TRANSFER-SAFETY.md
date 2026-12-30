@@ -29,9 +29,15 @@ the memory card in the slot ([SD card](../soc/ax630c/sd-card.md#a-card-for-files
 - Copying, moving and deleting several files and folders is one job on the
   NanoKVM, which goes on when the page is closed. One job runs at a time.
 - A move within a volume is a rename. A move between the volumes copies and syncs
-  a file or a folder, publishes it, and only then removes the files it copied
-  whose size and time have not changed. Anything else stays where it was, and the
+  a file or a folder, publishes it, and only then removes what it copied: a file
+  that is still the one it read or has the same bytes as the copy, and a folder
+  that is still the same one and empty. Anything else stays where it was, and the
   page says so.
+- A job works on the card that the page showed. It keeps that card open until it
+  ends, and never reaches another one that is put in meanwhile.
+- A folder with more than 100,000 entries in it and below it, or whose names need
+  more than 32 MiB of memory, is not copied or moved to the other volume. It can be
+  deleted, unless its folders are nested more than 256 deep.
 - An image in a virtual drive, and a folder with one below it, is not moved,
   renamed or deleted. The check and the change share the HID lock.
 - Symbolic links are neither followed nor copied. Deleting removes the link.

@@ -16,18 +16,22 @@ export function filesAvailable() {
 
 export type DataListing = UserDiskListing & { truncated: boolean };
 
-export function listFiles(volume: Volume, path: string, offset = 0) {
-  return http.get<DataListing>(filesUrl, { volume, path, offset });
+// A volume, and for the card the sequence number it was shown with: the
+// server answers "changed" when another card is in the slot.
+export type Place = { volume: Volume; sequence?: string };
+
+export function listFiles(place: Place, path: string, offset = 0) {
+  return http.get<DataListing>(filesUrl, { ...place, path, offset });
 }
 export function uploadFile(
-  volume: Volume,
+  place: Place,
   path: string,
   file: File,
   signal: AbortSignal,
   progress: (percent: number) => void
 ) {
   return http.post(filesUrl + '/upload', file, {
-    params: { volume, path },
+    params: { ...place, path },
     signal,
     timeout: 0,
     headers: { 'Content-Type': 'application/octet-stream' },
@@ -36,19 +40,19 @@ export function uploadFile(
   });
 }
 // existsOk: an existing folder of that name is success (a folder upload).
-export function makeDirectory(volume: Volume, path: string, existsOk = false) {
+export function makeDirectory(place: Place, path: string, existsOk = false) {
   return http.post(filesUrl + '/mkdir', null, {
-    params: existsOk ? { volume, path, existsOk: 1 } : { volume, path }
+    params: existsOk ? { ...place, path, existsOk: 1 } : { ...place, path }
   });
 }
-export function deleteFile(volume: Volume, path: string) {
-  return http.post(filesUrl + '/delete', null, { params: { volume, path } });
+export function deleteFile(place: Place, path: string) {
+  return http.post(filesUrl + '/delete', null, { params: { ...place, path } });
 }
-export function renameFile(volume: Volume, path: string, name: string) {
-  return http.post(filesUrl + '/rename', null, { params: { volume, path, name } });
+export function renameFile(place: Place, path: string, name: string) {
+  return http.post(filesUrl + '/rename', null, { params: { ...place, path, name } });
 }
-export function fileDownloadUrl(volume: Volume, path: string) {
-  return getBaseUrl('http') + filesUrl + '/download?' + new URLSearchParams({ volume, path });
+export function fileDownloadUrl(place: Place, path: string) {
+  return getBaseUrl('http') + filesUrl + '/download?' + new URLSearchParams({ ...place, path });
 }
 
 // Copying, moving and deleting run on the NanoKVM, one job at a time
@@ -78,6 +82,8 @@ export function startFileJob(job: {
   paths: string[];
   folderVolume?: Volume;
   folder?: string;
+  // Of the card, when it is one of the two places.
+  sequence?: string;
 }) {
   return http.post(filesUrl + '/job', job);
 }

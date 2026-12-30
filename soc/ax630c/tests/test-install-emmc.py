@@ -10,12 +10,13 @@ from concurrent.futures import ProcessPoolExecutor
 import os
 from pathlib import Path
 import random
+import shutil
 import subprocess
 import sys
 import tempfile
 
 HERE = Path(__file__).resolve().parent.parent
-BUSYBOX = sys.argv[1:]
+BUSYBOX = [shutil.which(sys.argv[1]), *sys.argv[2:]]   # the script's PATH has only the wrappers
 APPLETS = 'awk cat cmp cp cut dd du find grep head ls mkdir mount mv od rm sed seq sha256sum sort sync tail tr truncate umount xargs'
 KIB = {1: 768, 2: 512, 3: 64, 5: 64, 7: 64, 8: 64, 9: 132, 10: 64, 12: 64, 14: 64, 16: 64}
 KIB.update({n + 1: KIB[n] for n in (3, 5, 10, 12, 14)})

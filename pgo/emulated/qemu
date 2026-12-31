@@ -18,6 +18,9 @@ tar -xzf "${NK_GIT_DOWNLOADS:?}/${url##*/}" -C "$out/qemu-src" --strip-component
 mkdir -p "$out/qemu-src/subprojects/keycodemapdb"
 touch "$out/qemu-src/subprojects/keycodemapdb/README"
 sed -i "/subdir('fp')/d" "$out/qemu-src/tests/meson.build"
+# The C906 without an option: a program started with an environment of its own (the server's agent) loses QEMU_CPU.
+sed -i 's/return "max";/return "c906fdv";/' "$out/qemu-src/linux-user/riscv/target_elf.h"
+grep -q c906fdv "$out/qemu-src/linux-user/riscv/target_elf.h"
 mkdir "$out/qemu-build"
 cd "$out/qemu-build"
 ../qemu-src/configure --target-list=riscv64-linux-user --static --disable-pie --disable-system --disable-tools \

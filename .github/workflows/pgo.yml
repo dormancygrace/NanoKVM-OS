@@ -39,6 +39,8 @@ jobs:
       PGO: generate
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - uses: ./.github/actions/components
         with:
           table: soc/sg2002/components.toml
@@ -49,7 +51,9 @@ jobs:
           run: python3 scripts/components.py soc/sg2002/components.toml build --for "$USE" "$NK_OUT"
           compiler: 'true'
           tools: 'true'
+          # The first line: XuanTie's QEMU, linked statically.
           packages: >-
+            libglib2.0-dev zlib1g-dev python3-venv
             ffmpeg python3-pil gstreamer1.0-plugins-bad gstreamer1.0-plugins-good gstreamer1.0-nice python3-gst-1.0
             gir1.2-gst-plugins-bad-1.0 python3-websocket
         env:
@@ -81,6 +85,8 @@ jobs:
           cd addons/rustdesk
           rustc --version
           rustup component add llvm-tools
+          # Its counters are read by the tool of its own LLVM.
+          echo "LLVM_PROFDATA=$(rustc --print sysroot)/lib/rustlib/x86_64-unknown-linux-gnu/bin/llvm-profdata" >> "$GITHUB_ENV"
       # Rust's compiler takes about 17 GB for ZeroClaw with counters and link-time optimization.
       - name: Memory
         if: matrix.component == 'zeroclaw'
@@ -112,6 +118,7 @@ jobs:
           [ "$COMPONENT" != zerotier ] || options=(--zt-docker docker --zt-moon)
           pgo/emulated/record "$COMPONENT" --build "$RUNNER_TEMP/build" --run "$RUNNER_TEMP/run" "${options[@]}"
       - name: Merge and compare
+        shell: bash  # with pipefail
         run: |
           pgo/pgo.py merge "$COMPONENT" --run "$RUNNER_TEMP/run"
           mkdir "$RUNNER_TEMP/committed"

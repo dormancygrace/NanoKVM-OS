@@ -50,10 +50,10 @@ def video(name, directory, work):
 
 
 def jpegs(directory, work):
-    ffmpeg('-f', 'lavfi', '-i', SOURCE, '-frames:v', 30, '-pix_fmt', 'yuvj420p', '-q:v', 5, work / 'p%02d.jpg')
+    ffmpeg('-f', 'lavfi', '-i', SOURCE, '-frames:v', 30, '-pix_fmt', 'yuvj422p', '-q:v', 5, work / 'p%02d.jpg')
     pictures = [path.read_bytes() for path in sorted(work.glob('p*.jpg'))]
     (directory / 'jpeg').write_bytes(b''.join(record(p, 1) for p in pictures))
-    ffmpeg('-f', 'lavfi', '-i', SOURCE, '-frames:v', 60, '-vf', f'crop={TILE}:{TILE}:640:384', '-pix_fmt', 'yuvj420p',
+    ffmpeg('-f', 'lavfi', '-i', SOURCE, '-frames:v', 60, '-vf', f'crop={TILE}:{TILE}:640:384', '-pix_fmt', 'yuvj422p',
            '-q:v', 5, work / 't%02d.jpg')
     parts = [path.read_bytes() for path in sorted(work.glob('t*.jpg'))]
     header = struct.Struct('<BBHHH')

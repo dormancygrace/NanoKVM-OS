@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only
  * The capture library (libkvm.so, parts/capture/kvm_vision.h) of a NanoKVM without a video input (pgo/README.md,
- * "Without a device"): the pictures come encoded from files that pgo/emulated/clips.py makes, in the packs and at the
- * times the encoder gives them. The server's own work on a frame starts at the callback and is the same.
+ * "Without a device"): the pictures come encoded from files that pgo/emulated/clips.py makes, one for each request of the
+ * server, which paces them. The server's own work on a picture is the same.
  * NKOS_CLIPS is the directory of h264, h265, jpeg and tiles: records of u32le size, u8 key, data. */
 #include <fcntl.h>
 #include <pthread.h>

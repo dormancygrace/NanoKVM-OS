@@ -6,7 +6,8 @@
   pgo.py merge   COMPONENT --run DIR       the run's scenarios, normalized and weighted, into the component's
                                            profile and manifest
   pgo.py measure COMPONENT --ssh CMD --address HOST --build A --build B ... --only SCENARIOS [--rounds N]
-  pgo.py compare REFERENCE OTHER           how close two profiles are, for the compiler (pgo/compare.py)
+  pgo.py compare REFERENCE OTHER [--without REGEX]
+                                           how close two profiles are, for the compiler (pgo/compare.py)
   pgo.py fit     DIR...                    the profile-fit.json files of builds below DIR, as a Markdown table
   pgo.py show    COMPONENT                 the scenarios, their weights and needs, and the last recording
 """
@@ -611,7 +612,8 @@ def main():
 
     q = sub.add_parser('compare')
     q.add_argument('profiles', nargs=2, metavar='PROFILE')
-    q.set_defaults(func=lambda args: compare.report(*map(compare.read, args.profiles)))
+    q.set_defaults(func=lambda args: compare.report(*map(compare.read, args.profiles), args.without))
+    q.add_argument('--without', metavar='REGEX', help='leave out the functions whose names have it')
 
     q = sub.add_parser('fit')
     q.add_argument('dirs', nargs='+')

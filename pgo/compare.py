@@ -20,13 +20,16 @@ import subprocess
 from pathlib import Path
 
 HOT, COLD = 0.99, 0.999999
+# Two profiles are of the same load within these.
+SAME_CODE, HOT_FOUND, AS_COLD, BRANCHES = 0.9, 0.95, 0.01, 0.9
 
 
 def read(path):
     """{(function, control flow hash): counters} of an LLVM text profile, .xz or plain."""
     path = Path(path)
-    # libc++ marks its functions with its version (B9nqe230107): another release's are the same functions.
-    lines = re.sub(r'(?<=B9nqe)[0-9]{6}', '', (lzma.open(path, 'rt') if path.suffix == '.xz' else path.open()).read()).splitlines()
+    # libc++ marks its functions with its version (B9nqe230107): another release's are the same functions. A static
+    # function of a crate's C code has the path of Cargo's registry in its name.
+    lines = re.sub(r'(?<=B9nqe)[0-9]{6}|(?m:^)/\S*?/registry/src/[^/]*/', '', (lzma.open(path, 'rt') if path.suffix == '.xz' else path.open()).read()).splitlines()
     records = [(lines[i - 1], lines[i + 1], [int(v) for v in lines[i + 5:i + 5 + int(lines[i + 3])]])
                for i, line in enumerate(lines) if line == '# Func Hash:']
     if not records:
@@ -93,13 +96,16 @@ def compare(reference, other):
             alike += ran * sum(min(a / ran, b / sum(theirs)) for a, b in zip(counters, theirs, strict=True))
     gone = sum(n for n, _, _ in changed)
     result.update(same_code=hot / (hot + gone), hot_found=found / hot, hot_as_cold=lost / hot, branches=alike / both if both else 0,
-                  ran_too=both / total, worst=[(n / total, how, name) for found in (changed, worst)
+                  worst=[(n / total, how, name) for found in (changed, worst)
                          for n, how, name in sorted(found, reverse=True)[:5]])
     return result
 
 
-def report(reference, other):
-    """The comparison both ways: what the reference has and the other lacks, and the reverse."""
+def report(reference, other, without=None):
+    """The comparison both ways: what the reference has and the other lacks, and the reverse. without: leaves out the
+    functions whose names have this expression."""
+    if without:
+        reference, other = ({k: v for k, v in p.items() if not re.search(without, k[0])} for p in (reference, other))
     rows = [('reference', compare(reference, other)), ('other', compare(other, reference))]
     print('| hot functions of | same code in the other | hot there | cold there | branches alike | functions, the same in both |')
     print('|---|---|---|---|---|---|')
@@ -109,4 +115,13 @@ def report(reference, other):
     for name, r in rows:
         for share, how, function in r['worst']:
             print(f'- hot in {name} ({share:.2%} of its counts), {how} there: `{function[:120]}`')
-    return rows[0][1]
+    r = rows[0][1]
+    print(f'\n{"The same load" if alike(r) else "Not shown to be the same load"} '
+          f'(the limits for the reference: same code {SAME_CODE:.0%}, hot there {HOT_FOUND:.0%}, cold there under {AS_COLD:.0%}, '
+          f'branches {BRANCHES:.0%}).')
+    return r
+
+
+def alike(r):
+    return (r['same_code'] >= SAME_CODE and r['hot_found'] >= HOT_FOUND and r['hot_as_cold'] < AS_COLD
+            and r['branches'] >= BRANCHES)

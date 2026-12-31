@@ -854,7 +854,7 @@ a rollback on failure. The server can run without the USB gadget.
   computer loses the monitor, and only a powered receiver gives it back. So
   the receiver keeps its power while there is no picture. The server watches
   `hdmi_rx_status` while the receiver is off, switches it on when the monitor
-  is lost, and off again once a picture is there and a minute has passed. Do not cycle `hdmi_power` while the receiver
+  is lost, and off again when a picture has been there for a minute. Do not cycle `hdmi_power` while the receiver
   is off: the splitter then shows the computer no monitor. An EDID change
   powers the receiver for ten seconds, in which the computer reads it.
   A stopping server switches it on: an older one started next cannot.

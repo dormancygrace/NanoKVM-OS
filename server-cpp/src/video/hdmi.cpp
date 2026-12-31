@@ -53,6 +53,7 @@ constexpr auto receiver_settle = 10s;
 // A computer without a picture (it restarts, its screen sleeps) finds the monitor only with the receiver on. It stays on
 // until the picture has been back this long: a starting computer changes modes several times.
 constexpr auto receiver_hold = 60s;
+constexpr auto picture_check = 5s;
 constexpr auto monitor_check = 1s;
 
 bool (*receiver_power)(bool on) = soc::chip.video.receiver_power;
@@ -61,6 +62,7 @@ bool (*receiver_power)(bool on) = soc::chip.video.receiver_power;
 bool receiver_cold = true;
 std::atomic<std::uint64_t> receiver_order = 0;  // a switch-off that is no longer the last order does nothing
 Clock::time_point receiver_settled_at{};   // device thread
+bool receiver_off = false;                 // device thread; switched off by this server
 Clock::time_point receiver_waking_until{};
 // The size of the input when the capture stopped for idling.
 std::pair<int, int> input_before_idle{};
@@ -160,6 +162,7 @@ void wake_receiver()
 	if (cold) receiver_waking_until = Clock::now() + receiver_start + warmup + 500ms;
 	loop::device([order, cold] {
 		bool on = receiver_power(true);
+		if (on) receiver_off = false;
 		if (!on) log::error("failed to switch on the HDMI receiver");
 		loop::post([order, cold, on] {
 			if (order != receiver_order) return;
@@ -181,7 +184,8 @@ void watch_monitor(std::uint64_t order)
 		log::info("the computer lost the monitor; switching the HDMI receiver on");
 		loop::device([order = ++receiver_order] {
 			if (order != receiver_order) return;
-			if (!receiver_power(true)) log::error("failed to switch on the HDMI receiver");
+			if (receiver_power(true)) receiver_off = false;
+			else log::error("failed to switch on the HDMI receiver");
 			receiver_settled_at = Clock::now() + receiver_hold;
 			loop::post([order] {
 				if (order == receiver_order) rest_receiver();
@@ -198,14 +202,24 @@ void rest_receiver()
 	receiver_waking_until = {};
 	loop::device([order = ++receiver_order] {
 		if (order != receiver_order) return;
-		if (soc::chip.video.receiver_signal && !soc::chip.video.receiver_signal()) {
+		// Off, the receiver reports no picture whatever the computer sends.
+		if (receiver_off) return loop::post([order] { watch_monitor(order); });
+		auto check = soc::chip.video.receiver_signal;
+		if (check && !check()) {
 			if (!receiver_power(true)) log::error("failed to switch on the HDMI receiver");
 			receiver_settled_at = Clock::now() + receiver_hold;
 		}
-		auto left = receiver_settled_at - Clock::now();
-		if (left > Clock::duration::zero())
-			return loop::post([left] { loop::after(std::chrono::duration_cast<std::chrono::milliseconds>(left) + 1ms, rest_receiver); });
-		if (!receiver_power(false)) log::error("failed to switch off the HDMI receiver");
+		Clock::duration left = receiver_settled_at - Clock::now();
+		if (left > Clock::duration::zero()) {
+			if (check) left = std::min<Clock::duration>(left, picture_check);
+			return loop::post([order, left] {
+				loop::after(std::chrono::duration_cast<std::chrono::milliseconds>(left) + 1ms, [order] {
+					if (order == receiver_order) rest_receiver();
+				});
+			});
+		}
+		if (receiver_power(false)) receiver_off = true;
+		else log::error("failed to switch off the HDMI receiver");
 		loop::post([order] { watch_monitor(order); });
 	});
 }
@@ -256,6 +270,7 @@ void stop()
 
 void receiver_powered()
 {
+	receiver_off = false;
 	receiver_settled_at = Clock::now() + receiver_settle;
 	loop::post(rest_receiver);
 }

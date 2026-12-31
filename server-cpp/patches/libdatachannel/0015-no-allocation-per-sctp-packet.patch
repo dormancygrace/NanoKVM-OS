@@ -218,7 +218,7 @@ transport for the next ones.
 --- a/src/impl/sctptransport.hpp
 +++ b/src/impl/sctptransport.hpp
 @@ -112,6 +112,7 @@
- 	amount_callback mBufferedAmountCallback;
+ 	synchronized_callback<uint16_t, size_t> mBufferedAmountCallback;
  
  	std::mutex mWriteMutex;
 +	message_ptr mWriteMessage; // under mWriteMutex

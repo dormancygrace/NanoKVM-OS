@@ -165,11 +165,11 @@ LLVM_PROFDATA=$LLVM_ROOT/bin/llvm-profdata pgo/pgo.py merge server --run ~/build
 git show HEAD:server-cpp/profile/llvm/server.proftext.xz > /tmp/committed.proftext.xz
 pgo/pgo.py compare /tmp/committed.proftext.xz server-cpp/profile/llvm/server.proftext.xz
 
-# For the Pro: NANOKVM_LLVM_SDK is its output directory, the profile goes to a directory of its own.
+# For the Pro: NANOKVM_LLVM_SDK is its output directory, the profile goes to soc/ax630c/profile.
 PGO=generate python3 scripts/components.py soc/ax630c/components.toml build --for pgo-server "$NANOKVM_LLVM_SDK"
 sudo pgo/emulated/register "$NANOKVM_LLVM_SDK/server/qemu-aarch64"
 pgo/emulated/record server --chip ax630c --build "$NANOKVM_LLVM_SDK/server/server-out" --run ~/build/pgo-run-pro
-LLVM_PROFDATA=$LLVM_ROOT/bin/llvm-profdata pgo/pgo.py merge server --run ~/build/pgo-run-pro --to ~/build/pgo-pro
+LLVM_PROFDATA=$LLVM_ROOT/bin/llvm-profdata pgo/pgo.py merge server --run ~/build/pgo-run-pro --to soc/ax630c/profile/server
 ```
 
 `pgo.py compare REFERENCE OTHER` compares two profiles in the terms the compiler takes from their counts: how much of the
@@ -225,6 +225,36 @@ the program's own code, when nothing about the load is new.
   the way that gave the device's profile on the SG2002, but whether a program gains from its own, `measure` on a Pro
   has to show before it is committed and used.
 
+## The Pro
+
+Measured on a NanoKVM Pro (firmware 6.0.0, the governor `schedutil`, a 1440p60 picture), each program with and without
+its profile, three passes each (Direct and MJPEG four) in changing order; ticks (1/100 s) per unit of work, medians and ranges:
+
+| | without | with the profile | |
+|---|---|---|---|
+| `rustdesk`, 100 frames: direct, sound and input | 8.77 (8.67-8.93) | 7.94 (7.66-8.21) | -9 % |
+| relay, sound and input | 10.95 (10.55-11.21) | 9.92 (9.84-10.18) | -9 % |
+| relay, video only | 5.44 (5.38-5.44) | 5.16 (5.05-5.16) | -5 % |
+| WebRTC, sound and input | 6.81 (6.59-7.25) | 5.89 (5.48-6.29) | -14 % |
+| WebRTC, video only | 2.91 (2.83-3.08) | 2.50 (2.50-2.50) | -14 % |
+| `zerotier`, 1000 small packets | 34.1 (33.8-35.9) | 31.5 (29.7-32.8) | -8 % |
+| 1 MB in bulk | 12.7 (10.9-13.7) | 11.4 (11.3-13.8) | within the ranges |
+| 1 s idle | 0.36 (0.36-0.38) | 0.36 (0.36-0.37) | none |
+| `server`, 100 frames over RTSP | 15.0 (14.9-19.6) | 14.7 (14.6-14.7) | -2 % |
+| Direct, H.265, 11 Mbit/s | 15.63 (15.49-15.71) | 15.24 (15.21-15.27) | -2.5 % |
+| Direct, H.264, 23 Mbit/s | 19.54 (19.43-19.93) | 19.18 (18.99-19.21) | -1.9 % |
+| MJPEG | 86 (83-115) | 89 (82-107) | within the ranges |
+
+RustDesk's daemon takes 0.2-0.3 MB more memory with its profile, ZeroTier's agent about 0.2 MB less, the server about
+1 MB less (0.6-1.0 MB of 21) in every scenario, and its file is 1.2 MB smaller. Direct and MJPEG had their viewer on
+the board, without TLS; the kernel takes about 60 % of the server's time there, the program itself 7-9 % less. MCP, the web interface and
+tiles differ by less than their ranges. WebRTC from the server and `torrent` were not measured, nor was ZeroClaw: it has
+no profile of the Pro's until it is.
+
+A profile can also cost: RustDesk's first one made a relayed video session 10 % dearer, because LLVM leaves short loops
+in place that it unrolls without one, there the products of the NEON Poly1305. They are written out now
+(`addons/rustdesk/src/frame_crypto_neon.rs`). So measure every scenario, not only the sum.
+
 ## The optimization level
 
 A profile changes what a level costs: code that never ran is compiled for size whatever the level, so `-O2` or
@@ -247,7 +277,7 @@ reason. A part with its own processes gets its own level (`soc/sg2002/cpu-profil
 A profile names functions by a checksum of their control flow. A function whose control flow changed since the
 recording has no counts and is compiled as if it never ran; one whose lines only moved keeps its counts; a source
 file the recording never ran has no profile at all. The server's build counts all three into
-`profile-fit.json` (the release build's comment shows them); the RustDesk and ZeroClaw builds rename the records of
+`profile-fit.json` and prints them; the RustDesk and ZeroClaw builds rename the records of
 functions whose crate hashes changed with a crate update (`scripts/rust_profile_rename.py`) and fail when more
 than a tenth of the profile's functions still have no counts.
 

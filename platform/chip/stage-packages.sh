@@ -52,5 +52,7 @@ check_present "nanokvm-openssl3 does not provide libcrypto3 $ver" "^provides=.* 
 
 # nanokvm-rustdesk and nanokvm-host-sensors
 cp -r "$server/rustdesk" "$server/host-sensors" "$server/rustdesk.version" "$server/host-sensors.version" "$img/"
-printf '{"url": "https://github.com/dormancygrace/NanoKVM-OS/tree/%s/addons/rustdesk", "publication": "git-tree", "package_version": "%s", "build_profile": "release"}\n' \
-    "$(git -C "$repo" rev-parse HEAD)" "$(cat "$img/rustdesk.version")" > "$img/rustdesk/usr/share/nanokvm-rustdesk/source.json"
+profile=soc/$chip/profile/rustdesk/nanokvm-rustdesk.proftext.xz
+[ ! -f "$repo/$profile" ] || profile_used=$(printf ', "execution_profile": "%s", "execution_profile_sha256": "%s"' "$profile" "$(sha256sum < "$repo/$profile" | cut -d' ' -f1)")
+printf '{"url": "https://github.com/dormancygrace/NanoKVM-OS/tree/%s/addons/rustdesk", "publication": "git-tree", "package_version": "%s", "build_profile": "release"%s}\n' \
+    "$(git -C "$repo" rev-parse HEAD)" "$(cat "$img/rustdesk.version")" "${profile_used:-}" > "$img/rustdesk/usr/share/nanokvm-rustdesk/source.json"

@@ -266,7 +266,7 @@ run = "bash platform/chip/build-server.sh ax630c {out}/server server"
 needs = ["compiler", "sdk", "openssl", "zlib", "server-libs"]
 files = [
     "platform/chip/build-server.sh", "platform/chip/functions.sh", "scripts/check.sh", "soc/ax630c/server",
-    "soc/ax630c/profile/server/server.proftext.xz",
+    "soc/ax630c/profile/server",
     "parts/capture/kvm_vision.h",
     "parts/aic8800/aic_sdio.hpp", "parts/panel", "scripts/device-boards.py",
     "server-cpp", ":(exclude)server-cpp/tests", ":(exclude)server-cpp/patches", ":(exclude)server-cpp/ipp",
@@ -275,7 +275,7 @@ files = [
     ":(exclude)server-cpp/build-unpack.sh", ":(exclude)server-cpp/generate-lws-header-table.sh",
 ]
 where = { "devices/*/device.yaml" = '^soc: +ax630c(?: +#.*)?[ \t]*$' }
-keep = ["server/server-out/NanoKVM-Server", "server/server-out/nkos-*"]
+keep = ["server/server-out/NanoKVM-Server", "server/server-out/nkos-*", "server/server-out/profile-fit.json"]
 env = ["PGO"]
 env_files = ["PGO_PROFILE"]
 for = ["image", "pgo-server"]

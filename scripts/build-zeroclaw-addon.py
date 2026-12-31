@@ -119,8 +119,8 @@ def main():
     parser.add_argument('--package-revision', type=int, help='package revision; defaults to the recipe')
     parser.add_argument('--source-url', help='public URL of the Git tree this package revision is built from')
     parser.add_argument('--pgo', choices=('use', 'generate', 'none'),
-                        help='use: optimize with the recorded profile (the default for a chip that takes it, '
-                             'soc/<chip>/addon_tools.py); generate: only build the instrumented program that '
+                        help='use: optimize with the profile recorded for the chip (the default when the repository '
+                             'has one); generate: only build the instrumented program that '
                              'records one (README.md next to the recipe); none: without a profile')
     parser.add_argument('--pgo-profile', type=Path,
                         help='with --pgo use: another recording (.proftext.xz), a candidate to measure (pgo/README.md)')

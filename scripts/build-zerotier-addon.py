@@ -136,8 +136,8 @@ def main():
                         help="also build ZeroTier's selftest program (make selftest) and write it here, for the checks")
     parser.add_argument('-j', '--jobs', type=int, default=os.cpu_count() or 1)
     parser.add_argument('--pgo', choices=('generate', 'use', 'none'),
-                        help='use: with the recorded execution profile when the repository has one (the default for '
-                        'a chip that takes it, soc/<chip>/addon_tools.py); '
+                        help='use: with the execution profile recorded for the chip when the repository has one (the '
+                        'default); '
                         'generate: only the instrumented agent, OUTPUT/zerotier-one, for pgo.py record zerotier '
                         '(no package); none: without a profile')
     parser.add_argument('--pgo-profile', type=Path, help='a profile archive instead of the recorded one')
@@ -176,8 +176,8 @@ def main():
     # Clang, LLD, the musl sysroot and libc++ of the LLVM build (LLVM_ROOT, C906_ROOT, NANOKVM_LLVM_SDK).
     toolchain = addon_llvm.tools(ROOT / f'work/zerotier-llvm-{args.chip}', chip=args.chip)
     c906 = toolchain.cpu == 'c906'
-    recorded = toolchain.profile('zerotier', PROFILE)
-    used = args.pgo_profile or recorded
+    chip_profile = toolchain.profile('zerotier', PROFILE)
+    used = args.pgo_profile or chip_profile
     if args.pgo is None:
         args.pgo = 'use'
     if args.pgo == 'use' and not (used and used.is_file()):
@@ -262,7 +262,7 @@ def main():
     if args.pgo == 'use':
         sys.path.insert(0, str(ROOT / 'pgo'))
         import profile_fit
-        shown = str(used.relative_to(ROOT)) if used == recorded else str(used)
+        shown = str(used.relative_to(ROOT)) if used == chip_profile else str(used)
         (output / 'profile-fit.json').write_text(
             json.dumps(profile_fit.fit('zerotier', used, shown, [work / 'build.log'])) + '\n')
     if args.agent_only:
@@ -343,7 +343,9 @@ def main():
         'upstream': url, 'upstream_sha512': digest, 'upstream_version': ztver,
         'modifications': patches, 'patch_sha512': {name: sums[name] for name in patches},
         'extra_sources': [path.as_posix() for path in
-                          (HWCRYPTO_HEADER, GHASH_GENERATOR if c906 else GHASH_SOURCE.relative_to(ROOT))],
+                          (HWCRYPTO_HEADER, GHASH_GENERATOR if c906 else GHASH_SOURCE.relative_to(ROOT))]
+        # Another chip's profile lies outside the recipe.
+        + ([used.relative_to(ROOT).as_posix()] if args.pgo == 'use' and used == chip_profile and used.parent != PROFILE.parent else []),
         'build': 'make one ZT_NONFREE=0 ZT_SSO_SUPPORTED=0',
         'ext': sorted(ext), 'packaging': args.source_url or 'local build',
         'package_version': package_version,

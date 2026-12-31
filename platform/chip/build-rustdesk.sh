@@ -53,6 +53,8 @@ if [ -f "$profile" ]; then
     plain=${!flags}
     # cargo's --cap-lints allow silences LLVM's profile warnings.
     export RUSTC_WRAPPER=$repo/platform/chip/rustc-warnings.sh
+    # Only a real build shows the warnings of registry crates: cargo repeats a finished one's for this crate alone.
+    rm -rf "$CARGO_TARGET_DIR"
     with_profile() {
         xz -dcf "$1" > "$server/rustdesk.proftext"
         # A name of its own for each content: cargo builds again when the flags change, not when the file does.
@@ -68,7 +70,9 @@ if [ -f "$profile" ]; then
         cargo build --locked --release --target "$target" --message-format=json > "$server/rustdesk.json" 2> /dev/null
         python3 "$repo/scripts/rust_profile_rename.py" "$profile" "$server/rustdesk.log" \
             "$server/rustdesk.renamed.proftext" --build "$bin" "$server/rustdesk.json" "$rustlib/$target/lib"
-        with_profile "$server/rustdesk.renamed.proftext"
+        # Without a renamed record it would be the same build, finished.
+        cmp -s "$server/rustdesk.renamed.proftext" "$server/rustdesk.proftext" ||
+            with_profile "$server/rustdesk.renamed.proftext"
     fi
     functions=$(grep -c '^# Func Hash:' "$server/rustdesk.proftext")
     echo "execution profile: $functions functions, $without of this build without counts"

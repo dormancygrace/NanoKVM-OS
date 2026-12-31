@@ -198,6 +198,9 @@ def main():
     env = {k: v for k, v in os.environ.items()
            if k not in ('RUSTFLAGS', 'CARGO_ENCODED_RUSTFLAGS', 'CFLAGS', 'CXXFLAGS', 'RUSTUP_TOOLCHAIN')}
     env['RUSTUP_TOOLCHAIN'] = channel
+    # Cargo runs in the extracted tree. Resolve a relative home once for Cargo and the profile.
+    cargo_home = os.path.abspath(env.get('CARGO_HOME') or Path.home() / '.cargo')
+    env['CARGO_HOME'] = cargo_home
     # The linker's musl (link-self-contained=no) needs Rust's libunwind.a in a
     # directory of its own, so rustup's older libc.a stays out of the search path.
     sysroot = Path(subprocess.check_output(['rustc', '--print', 'sysroot'], env=env, text=True).strip())
@@ -231,9 +234,6 @@ def main():
             raise SystemExit("c++filt (GNU binutils) is missing: it demangles the profile's Rust symbols")
         with lzma.open(pgo_input, 'rt') as packed:
             text = packed.read()
-        # A static C function (ring's) is named by its source's path in the recording computer's Cargo directory.
-        cargo_home = os.path.abspath(os.environ.get('CARGO_HOME') or Path.home() / '.cargo')
-        text = re.sub(r'^/\S+/registry/src/(?=[^/\s]+/\S+;)', lambda _: f'{cargo_home}/registry/src/', text, flags=re.M)
         used_profile = pgo_input.read_bytes()
         pgo_record = {'profile': str(pgo_input.relative_to(ROOT)) if pgo_input.is_relative_to(ROOT) else str(pgo_input),
                       'input_sha256': hashlib.sha256(used_profile).hexdigest(),
@@ -259,6 +259,10 @@ def main():
             return []
         if args.pgo == 'generate':
             return ['-C', f'profile-generate={PGO_DIR}']
+        # ring's static C functions include the Cargo registry path. Localize only the compiler
+        # input so a renamed profile saved for the repository keeps its original paths.
+        profile_text = re.sub(r'^/\S+/registry/src/(?=[^/\s]+/\S+;)', lambda _: f'{cargo_home}/registry/src/',
+                              profile_text, flags=re.M)
         (root / f'{name}.proftext').write_text(profile_text)
         subprocess.run([str(profdata), 'merge', '-o', str(root / f'{name}.profdata'), str(root / f'{name}.proftext')],
                        check=True)

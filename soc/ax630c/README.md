@@ -321,12 +321,14 @@ original behavior.
 I also build receive packet steering for the two cores. The queue
 masks stay at zero unless configured through `rx-*/rps_cpus`.
 
-The board's SDIO Wi-Fi is an AIC8801, the chip of the SG2002 boards.
+The board's SDIO Wi-Fi is an AIC8801 or an AIC8800D80, as on the SG2002
+boards.
 `build-modules.sh` builds the SG2002 system's driver for it: the pinned
 radxa-pkg/aic8800 source with `parts/aic8800/*.patch`, the same
-options, against this kernel. It adds the chip's firmware from the same
-source (in `aic8800_sdio/aic8800_and_aic8800D80`, where the driver looks for
-the AIC8801's) and the signed `regulatory.db` to `OUT/modules/lib/firmware`.
+options, against this kernel. It adds the firmware of the AIC8800 chips from
+the same source (in `aic8800_sdio`; the driver looks for that of the AIC8801
+and the D80 in `aic8800_and_aic8800D80`) and the signed `regulatory.db` to
+`OUT/modules/lib/firmware`.
 It fetches and checks both sources with `platform/build.sh`'s functions.
 
 The Wi-Fi host (`mmc2`, `104d0000.mmc`) declares `cap-sd-highspeed`

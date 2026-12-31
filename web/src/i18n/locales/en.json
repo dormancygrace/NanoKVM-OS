@@ -1620,7 +1620,41 @@
         "rescueStop": "Stop SSH"
       },
       "access": "Users and security",
-      "upkeep": "Updates and packages"
+      "upkeep": "Updates and packages",
+      "storage": {
+        "title": "Storage",
+        "speed": "Test the speed",
+        "check": "Check for errors",
+        "checkHint": "Reads the whole disk and changes nothing. {{size}} can take from several minutes to hours, and the NanoKVM answers slower meanwhile.",
+        "cancel": "Stop",
+        "system": "NanoKVM OS runs from it",
+        "made": "made {{date}}",
+        "life": "Wear: {{value}}",
+        "lifeRange": "{{from}} to {{to}} % of its life used",
+        "lifeOver": "past its expected life",
+        "spare": {
+          "2": "80 % of the spare blocks are used. Plan to replace the device's storage.",
+          "3": "The spare blocks are almost used up. Save what is on it."
+        },
+        "write": "Writing the test file…",
+        "read": "Reading…",
+        "result": "Writes {{write}} Mbit/s, reads {{read}} Mbit/s",
+        "clean": "Every sector can be read.",
+        "bad": "Areas of 1 MiB that cannot be read: {{count}}. Copy what you need from it and replace it.",
+        "errors": {
+          "busy": "Another test is running.",
+          "gone": "The disk was taken out.",
+          "space": "The test needs 128 MiB of free space.",
+          "readOnly": "The disk is write-protected.",
+          "unavailable": "The disk has no file system that can be used here.",
+          "shared": "The computer has the card.",
+          "canceled": "Stopped.",
+          "io": "The disk reported an error.",
+          "cardBusy": "The card is being changed.",
+          "ejected": "The card is ejected. Connect it on the page Files first."
+        },
+        "rest": "The rest was not checked."
+      }
     },
     "title": "Settings",
     "back": "Back",
@@ -3683,6 +3717,7 @@
         "takeBack": "The card is not ready: not everything the computer wrote is on it, or it could not be read again. Try once more, then check the files.",
         "imageChanged": "The image changed while it was being written, so the card holds no usable system. Try again when nothing changes the file.",
         "logFolder": "The folder NanoKVM/logs on the card has files that are not from the NanoKVM, or logs it cannot read. Nothing there was changed. Move or rename the folder, and the logs are copied again.",
+        "checking": "The card is being checked for errors. Wait, or stop the check in Settings > System.",
         "crashFolder": "The folder NanoKVM/kernel-crashes on the card has an unfinished copy (.part) with files that are not from the NanoKVM. Nothing there was changed. Move or rename that copy, and the crash is copied again."
       },
       "manage": {

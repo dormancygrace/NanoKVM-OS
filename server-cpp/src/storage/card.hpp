@@ -73,6 +73,20 @@ go::Error open(int &root, bool wait = true);
 go::Error same(int root, std::uint64_t sequence);
 // The card an open root is on, 0 when it was taken out.
 std::uint64_t sequence_of(int root);
+// Keeps the card in place while its whole disk is read: until this goes, it is not ejected, given to the computer or
+// rewritten; they answer "checking". One at a time.
+class Reading {
+public:
+	Reading() = default;
+	Reading(const Reading &) = delete;
+	Reading &operator=(const Reading &) = delete;
+	~Reading();
+	// fd: the open disk, for the caller to close. Tags: "changed", "shared", "ejected", "checking", "busy".
+	go::Error take(std::uint64_t sequence, int &fd);
+
+private:
+	std::uint64_t sequence_ = 0;
+};
 // Mounts an ejected card again.
 go::Error mount();
 // Unmounts it for good. Tags: "inUse" while a file on it is open, "unavailable" without a card.

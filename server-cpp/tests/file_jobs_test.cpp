@@ -7,6 +7,7 @@
 #include "storage/card_image.hpp"
 #include "storage/data_files.hpp"
 #include "storage/internal.hpp"
+#include "system/storage_health.hpp"
 
 #include <cerrno>
 #include <chrono>
@@ -29,6 +30,19 @@ extern "C" int fsync(int fd)
 	if (auto change = std::exchange(on_sync, nullptr)) change();
 	if (std::exchange(sync_fails, false)) return errno = EIO, -1;
 	return static_cast<int>(::syscall(SYS_fsync, fd));
+}
+
+// The errno of the next reads from this place on, 0 for none; with once, of one read.
+static off_t read_fails_at = 0;
+static int read_error = 0;
+static bool read_once = false;
+extern "C" ssize_t pread(int fd, void *data, size_t size, off_t at)
+{
+	if (read_error && at == read_fails_at) {
+		errno = std::exchange(read_error, read_once ? 0 : read_error);
+		return -1;
+	}
+	return ::syscall(SYS_pread64, fd, data, size, at);
 }
 
 // Files stand in for the card's device.
@@ -294,6 +308,42 @@ int main(int, char **argv)
 	CHECK(copy_all().empty() && !made);
 	CHECK(std::distance(fs::directory_iterator(there), {}) == 24 && get(there / "mine.mp4") == "mine" && get(there / "20261230T031209Z-bsod-1.mp4") == "video");
 	CHECK(get(kernel / crash / "dmesg-ramoops-0") == "oops" && get(kernel / "000008-20250102T000000Z/dmesg-ramoops-0 my note") == "mine");
+
+	// The disks and their tests.
+	namespace health = nkos::system::storage_health;
+	const std::string sys = (root / "disks").string();
+	for (const auto &[name, text] : {std::pair{"mmcblk0/device/type", "MMC"}, {"mmcblk0/size", "61071360"}, {"mmcblk0/device/life_time", "0x02 0x0b"},
+	                                 {"mmcblk0/device/pre_eol_info", "0x01"}, {"mmcblk0boot0/device/type", "MMC"}, {"mmcblk0boot0/size", "8192"},
+	                                 {"mmcblk1/device/type", "MMC"}, {"mmcblk1/size", "8192"}})
+		put(root / "disks" / name, text);
+	auto found = health::disks(sys);
+	CHECK(found.size() == 1 && found[0].type == "eMMC" && found[0].system && found[0].life_a == 2 && found[0].life_b == 11 && found[0].spare == 1);
+	const health::Progress on = [](std::uint64_t) { return true; }, off = [](std::uint64_t) { return false; };
+	Fd folder(::open(sd.c_str(), O_PATH | O_DIRECTORY | O_CLOEXEC)), whole(::open(disk.c_str(), O_RDONLY | O_CLOEXEC));
+	const auto before = std::distance(fs::directory_iterator(sd), {});
+	auto speed = health::measure(folder.fd, on, on);
+	CHECK((speed.reason.empty() && speed.write && speed.read) || speed.reason == "space", speed.reason);
+	CHECK(health::measure(folder.fd, on, off).reason != "" && std::distance(fs::directory_iterator(sd), {}) == before);
+	auto read_all = [&](int error, bool once, bool there = true, std::uint64_t bytes = 4 << 20) {
+		read_fails_at = 1 << 20, read_error = error, read_once = once;
+		auto c = health::read_all(whole.fd, bytes, on, [&] { return there; });
+		read_error = 0;
+		return std::to_string(c.bad) + c.reason;
+	};
+	CHECK(read_all(0, false) == "0" && read_all(EIO, false) == "1" && read_all(EIO, false, false) == "0gone");
+	// Without O_DIRECT it can be read, and what is no trouble of the disk is no bad area.
+	CHECK(read_all(EINVAL, true) == "0" && read_all(EINVAL, false) == "0io" && read_all(ENOMEM, false) == "0io" && read_all(0, false, true, 6 << 20) == "0io");
+	{
+		// A card that is read as a whole stays in place, and one that is ejected is not read.
+		card::Reading reading, second, third;
+		Fd a, b, c;
+		CHECK(reading.take(9, a.fd).tag == "changed" && !reading.take(10, a.fd) && second.take(10, b.fd).tag == "checking");
+		CHECK(card::eject().tag == "checking" && card::share(10, give).tag == "checking" && card::format(10).tag == "checking");
+		reading.~Reading();
+		new (&reading) card::Reading;
+		put(slot, "xxxEXFAT   " + std::string(1000, '\0'));
+		CHECK(!card::eject() && third.take(10, c.fd).tag == "ejected");
+	}
 
 	const std::string table = card::partition_table(0x03b80000);
 	CHECK(table.size() == 512 && table[450] == 7 && table.substr(454, 8) == std::string("\x00\x20\x00\x00\x00\xe0\xb7\x03", 8));

@@ -94,6 +94,8 @@ def compare(reference, other):
         if theirs and sum(theirs):
             both += ran
             alike += ran * sum(min(a / ran, b / sum(theirs)) for a, b in zip(counters, theirs, strict=True))
+    if not hot:
+        raise SystemExit('the two profiles have no hot function in common')
     gone = sum(n for n, _, _ in changed)
     result.update(same_code=hot / (hot + gone), hot_found=found / hot, hot_as_cold=lost / hot, branches=alike / both if both else 0,
                   worst=[(n / total, how, name) for found in (changed, worst)
@@ -116,12 +118,11 @@ def report(reference, other, without=None):
         for share, how, function in r['worst']:
             print(f'- hot in {name} ({share:.2%} of its counts), {how} there: `{function[:120]}`')
     r = rows[0][1]
-    print(f'\n{"The same load" if alike(r) else "Not shown to be the same load"} '
-          f'(the limits for the reference: same code {SAME_CODE:.0%}, hot there {HOT_FOUND:.0%}, cold there under {AS_COLD:.0%}, '
-          f'branches {BRANCHES:.0%}).')
+    # What only the other has in its build is a newer program, but a load of its own shows both ways.
+    alike = (r['same_code'] >= SAME_CODE and r['branches'] >= BRANCHES
+             and all(row['hot_found'] >= HOT_FOUND and row['hot_as_cold'] < AS_COLD for _, row in rows))
+    print(f'\n{"The same load" if alike else "Not shown to be the same load"}'
+          f'{f", without the functions {without}" if without else ""} '
+          f'(the limits: hot there {HOT_FOUND:.0%} and cold there under {AS_COLD:.0%} both ways; for the reference '
+          f'same code {SAME_CODE:.0%} and branches {BRANCHES:.0%}).')
     return r
-
-
-def alike(r):
-    return (r['same_code'] >= SAME_CODE and r['hot_found'] >= HOT_FOUND and r['hot_as_cold'] < AS_COLD
-            and r['branches'] >= BRANCHES)

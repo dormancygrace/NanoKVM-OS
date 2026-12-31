@@ -94,6 +94,7 @@ if [ "$component" != zerotier ]; then
     docker exec "$device" rc-service nanokvm-app start
     # The tab opens the page once.
     for _ in $(seq 60); do ! curl -skf --noproxy "$address" -o /dev/null "https://$address/" || break; sleep 1; done
+    curl -skf --noproxy "$address" -o /dev/null "https://$address/" || { echo "the server does not answer" >&2; exit 1; }
     options+=(--browser "$here/browser.mjs" --h265-viewer "$here/webrtc-h265.py")
 fi
 "$repo/pgo/pgo.py" record "$component" --ssh "docker exec -i $device sh -c" --address "$address" \

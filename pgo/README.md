@@ -189,7 +189,8 @@ against the same scenarios recorded here:
 - `server`, `--without 'system4logs|vectorIcNS_9allocatorIcEEEC2'`: the device ran an older server, which read and
   cleaned its log files at every start. That was half of its counts, and today's server does not do it.
 - `web` and `torrent` have not been recorded on a device, so there is nothing to compare them with. They are recorded
-  here all the same: with no profile their code would be compiled for size.
+  here all the same: with no profile their code would be compiled for size. They make a new set of scenarios, so the
+  first server profile with them needs a `measure` on a device.
 
 The Pro's recordings have no device's to stand beside. The functions that both chips' builds have with the same control
 flow can be compared all the same, the SG2002's recording here as the reference (the worse of the two directions):
@@ -204,8 +205,9 @@ So the load is the same. The rest is code of one chip, such as the Pro's GHASH a
 place of the C906's assembly: that is why neither chip can use the other's profile.
 
 **What goes in without a device.** A profile that `compare` finds to be of the same load (at least 90 % the same code,
-of that at least 95 % hot there and under 1 % cold, at least 90 % of the branches alike), if need be `--without` functions
-whose difference is explained. It replaces the committed one after a change of the compiler, a library or
+of that at least 95 % hot there and under 1 % cold, at least 90 % of the branches alike; and what is hot in the new
+profile, as far as the reference has it, likewise hot there), if need be `--without` functions whose difference is
+explained. It replaces the committed one after a change of the compiler, a library or
 the program's own code, when nothing about the load is new.
 
 **What still needs one:**

@@ -311,11 +311,3 @@ pins = ["buildroot", "f2fs-tools", "util-linux"]
 locked = ["linux"]
 keep = ["boardbuild/host-tools/**"]
 for = ["packaging"]
-
-# QEMU with the C906's own instructions, for the execution profiles recorded without a device (pgo/README.md).
-[qemu]
-run = "bash pgo/emulated/qemu {out}"
-files = ["pgo/emulated/qemu"]
-pins = ["xuantie-qemu"]
-keep = ["qemu-riscv64"]
-for = ["pgo", "pgo-server"]

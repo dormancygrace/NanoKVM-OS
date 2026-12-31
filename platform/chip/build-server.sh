@@ -8,10 +8,10 @@ here=$(cd "$(dirname "$0")" && pwd)
 chip=$1 out=$(realpath "${2:?server output directory}")
 sdk=$out/sdk
 source "$here/functions.sh"
-# Link-time optimization, as on the SG2002; -Os is for the small caches of the C906. No execution profile has been
-# recorded on a Pro.
-export NANOKVM_LLVM_SDK=$sdk CROSS=llvm- CFLAGS=-O2 PGO=none LTO=full OPENSSL=$out/openssl ZLIB=$out/zlib
-export CMAKE=$(command -v cmake) JOBS=$(nproc)
+# Link-time optimization, as on the SG2002; -Os is for the small caches of the C906. No execution profile unless PGO asks
+# (server-cpp/build.sh): the recorded one is the SG2002's, and none has been measured on this chip (pgo/README.md).
+export NANOKVM_LLVM_SDK=$sdk CROSS=llvm- CFLAGS=-O2 PGO=${PGO:-none} LTO=full OPENSSL=$out/openssl ZLIB=$out/zlib
+export PROFDATA=$(command -v llvm-profdata) CMAKE=$(command -v cmake) JOBS=$(nproc)
 case $3 in
     libs)
         fetch libwebsockets glaze rapidyaml libjpeg-turbo libspng xz zstd live555 curl transmission \

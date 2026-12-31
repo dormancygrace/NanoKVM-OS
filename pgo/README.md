@@ -12,8 +12,9 @@ the same weighting, the same record of how a profile was made, and the same chec
 | `zeroclaw` | LLVM (text) | `firmware/alpine/packages/nanokvm-zeroclaw/zeroclaw.proftext.xz` | `.../nanokvm-zeroclaw/manifest.json` | the ZeroClaw add-on |
 | `zerotier` | LLVM (text) | `firmware/alpine/packages/nanokvm-zerotier/profile/zerotier.proftext.xz` | `manifest.json` next to it | the ZeroTier add-on's agent (zerotier-one) |
 
-The profiles are recorded on an SG2002 and used for it alone. The Pro's programs are built without one until there
-is a Pro to record on: a chip's `addon_tools.py` says so for the add-ons (`pgo`).
+The committed profiles are recorded on an SG2002 and used for it alone. The Pro's are recorded under emulation
+([below](#without-a-device)), and its programs are built without them until a Pro has shown what they gain: a chip's
+`addon_tools.py` says so for the add-ons (`pgo`).
 
 `libs` (musl, OpenSSL, zlib-ng) is measured with the same scenarios but has no profile yet (below).
 
@@ -137,17 +138,18 @@ RustDesk: `scripts/build-rustdesk-addon.py --pgo generate --output DIR` builds t
 A profile holds how often each branch ran, not how long it took. The same program under the same load counts nearly
 the same on any processor that runs its instructions, so a profile can be recorded under emulation, and
 `.github/workflows/pgo.yml` (*Execution profiles*, started by hand or by a pull request that changes it) does it on GitHub. Each job leaves the artifact
-`pgo-COMPONENT`, the profile and manifest at their places in the repository, and compares them with the committed ones in
-its summary. It commits nothing.
+`pgo-COMPONENT-CHIP`. For the SG2002 it is the profile and manifest at their places in the repository, compared with the
+committed ones in the job's summary; for the Pro, which has none, a directory `ax630c/COMPONENT`. It commits nothing.
 
-The device is a riscv64 Alpine container (`emulated/Dockerfile`) whose programs run under XuanTie's QEMU as a C906
-with its vector and other instructions of its own (`emulated/qemu`), reached with `docker exec` in place of `ssh`. The
+The device is an Alpine container (`emulated/Dockerfile`) whose programs run under XuanTie's QEMU (`emulated/qemu`),
+reached with `docker exec` in place of `ssh`: for the SG2002 a riscv64 one, as a C906 with its vector and other
+instructions of its own; for the Pro an aarch64 one, as a Cortex-A53 with CRC32 and without AES and SHA. The
 programs are the instrumented ones of a recording on a device, not builds for the computer: another architecture's
 functions have another control flow, and its counts would fit few of them. What the container lacks has a stand-in:
 
 | on a NanoKVM | here |
 |---|---|
-| HDMI capture and encoder | `emulated/capture.c`, a `libkvm.so` that hands the server a ready picture each time it asks, 60 times a second: H.264 and H.265 at 20 Mbit/s with a key picture every 10 s, JPEG and tiles (`emulated/clips.py`) |
+| HDMI capture and encoder | `emulated/capture.c`, a `libkvm.so` that hands the server a ready picture each time it asks, 60 times a second: H.264 and H.265 at 20 Mbit/s with a key picture every 10 s, JPEG and tiles in the chip's sampling (`emulated/clips.py`) |
 | the SoC's AES and SHA engine | `emulated/hwcrypto.c`, preloaded: the requests the server and ZeroTier make to `/dev/nanokvm-hwcrypto` (AES-CTR, the batches of GCM records and of SRTP packets), done in software. The others are refused, so OpenSSL works without the engine |
 | the agent's model provider | `emulated/openai.py`, the same API over TLS with fixed answers |
 | the signed-in browser tab | `emulated/browser.mjs`, headless Chrome; for H.265 over WebRTC, which it does not offer, `emulated/webrtc-h265.py` (GStreamer) |
@@ -161,6 +163,12 @@ pgo/emulated/record server --build "$NANOKVM_LLVM_SDK/boardbuild/server/out" --r
 LLVM_PROFDATA=$LLVM_ROOT/bin/llvm-profdata pgo/pgo.py merge server --run ~/build/pgo-run
 git show HEAD:server-cpp/profile/llvm/server.proftext.xz > /tmp/committed.proftext.xz
 pgo/pgo.py compare /tmp/committed.proftext.xz server-cpp/profile/llvm/server.proftext.xz
+
+# For the Pro: NANOKVM_LLVM_SDK is its output directory, the profile goes to a directory of its own.
+PGO=generate python3 scripts/components.py soc/ax630c/components.toml build --for pgo-server "$NANOKVM_LLVM_SDK"
+sudo pgo/emulated/register "$NANOKVM_LLVM_SDK/server/qemu-aarch64"
+pgo/emulated/record server --chip ax630c --build "$NANOKVM_LLVM_SDK/server/server-out" --run ~/build/pgo-run-pro
+LLVM_PROFDATA=$LLVM_ROOT/bin/llvm-profdata pgo/pgo.py merge server --run ~/build/pgo-run-pro --to ~/build/pgo-pro
 ```
 
 `pgo.py compare REFERENCE OTHER` compares two profiles in the terms the compiler takes from their counts: how much of the
@@ -183,6 +191,18 @@ against the same scenarios recorded here:
 - `web` and `torrent` have not been recorded on a device, so there is nothing to compare them with. They are recorded
   here all the same: with no profile their code would be compiled for size.
 
+The Pro's recordings have no device's to stand beside. The functions that both chips' builds have with the same control
+flow can be compared all the same, the SG2002's recording here as the reference (the worse of the two directions):
+
+| component | share of the hot code | hot there too | cold there | branches alike |
+|---|---|---|---|---|
+| `rustdesk` | 92.3 %, 59.4 % of the Pro's | 99.4 % | 0.02 % | 98.8 % |
+| `zerotier` | 80.8 %, 56.4 % of the Pro's | 99.8 % | 0.00 % | 99.7 % |
+| `server` | 78.7 %, 80.7 % of the Pro's | 98.8 % | 0.12 % | 99.0 % |
+
+So the load is the same. The rest is code of one chip, such as the Pro's GHASH and frame encryption in C++ and Rust in
+place of the C906's assembly: that is why neither chip can use the other's profile.
+
 **What goes in without a device.** A profile that `compare` finds to be of the same load (at least 90 % the same code,
 of that at least 95 % hot there and under 1 % cold, at least 90 % of the branches alike), if need be `--without` functions
 whose difference is explained. It replaces the committed one after a change of the compiler, a library or
@@ -196,8 +216,9 @@ the program's own code, when nothing about the load is new.
 - the scenarios with a computer on the USB port (`input`, `paste`, `media-card`, `media-https`, `media-browser`,
   `audio`) and `screen-text` (the TPU). They are left out and listed under `not_recorded`, as is the server's `agent`,
   whose program has its own profile (`zeroclaw`), and the code only they run is compiled for size;
-- the first profile of a program: there is nothing to compare it with. The same goes for the Pro's programs, whose
-  emulated profile could not be checked before there is a Pro to record on.
+- the first profile of a program: there is nothing to compare it with. The same goes for the Pro's. They are recorded in
+  the way that gave the device's profile on the SG2002, but whether a program gains from its own, `measure` on a Pro
+  has to show before it is committed and used.
 
 ## The optimization level
 

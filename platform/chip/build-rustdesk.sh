@@ -2,7 +2,9 @@
 # Build the RustDesk endpoint (addons/rustdesk) for a chip as a file tree for its
 # package (stage-packages.sh).
 #
-#   build-rustdesk.sh CHIP SERVER    the output directory of build-server.sh
+#   build-rustdesk.sh CHIP SERVER             the output directory of build-server.sh
+#   build-rustdesk.sh CHIP SERVER PGO-DIR     only the daemon that records an execution profile, and its load, in
+#                                             PGO-DIR (pgo/README.md)
 #
 # The SG2002's add-on (scripts/build-rustdesk-addon.py) is this source with the
 # C906's instructions and a profile recorded there. Needs rustup or the
@@ -24,8 +26,21 @@ export "${name}_RUSTFLAGS=$(cat "$repo/soc/$chip/rust-flags") -L $server/sysroot
 cd "$source"
 # The compiler file there names the targets of the first chips.
 ! command -v rustup > /dev/null || rustup target add "$target"
-cargo build --color never --locked --release --target "$target" > "$server/rustdesk.log" 2>&1 ||
-    { tail -n 50 "$server/rustdesk.log" >&2; exit 1; }
+build() {
+    cargo build --color never --locked --release --target "$target" > "$server/rustdesk.log" 2>&1 ||
+        { tail -n 50 "$server/rustdesk.log" >&2; exit 1; }
+}
+if [ -n "${3:-}" ]; then
+    export CARGO_TARGET_DIR=$server/rustdesk-pgo
+    mkdir -p "$3"
+    (cd pgo/load && build)
+    cp "$CARGO_TARGET_DIR/$target/release/rdload" "$3/"
+    declare "${name}_RUSTFLAGS+= -C profile-generate=/var/tmp/nanokvm-rustdesk-pgo"
+    build
+    cp "$CARGO_TARGET_DIR/$target/release/nanokvm-rustdesk" "$3/nanokvm-rustdesk-pgo-generate"
+    exit
+fi
+build
 binary=$CARGO_TARGET_DIR/$target/release/nanokvm-rustdesk
 llvm-readelf -h "$binary" | check_present "$binary is not for ${rust_machine:?}" "Machine:.*$rust_machine"
 llvm-readelf -l "$binary" | check_absent "$binary is not static" INTERP

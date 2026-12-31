@@ -11,6 +11,3 @@ sensors    https://github.com/sophgo/SensorSupportList.git   e2824e1d07f516c4123
 # Sophgo cviruntime and cvikernel ported to dma-buf heaps for the mainline TPU
 # driver (armbian/build#10760), with the model schema and its flatbuffers.
 tpu-runtime  https://github.com/leafpmpmp/duo-buildroot-sdk-v2.git  431122d308de94d8463820f19735bce28d67c9d0  cviruntime=164a233a29de1cfd077520fcd76343ee0254b2e9 cvikernel=3a2b171ede7e61d71212958fb5435bbed8550ac9 cvibuilder=82698f17b5917b5ae4e02558ef158a61573ba339 flatbuffers=55089385d84cd6e80bc7bf236b93bc707e34d78a
-
-# QEMU with the C906's instructions, to record execution profiles without a device (pgo/README.md). Not shipped.
-xuantie-qemu https://github.com/XUANTIE-RV/qemu/archive/0258f62b9436e72a8d6710f924ff09b6e54d4abf.tar.gz e2dfd2e186c25d566a951c981a7c6032c3e1d79084ac2d3c241aacaf56bf3940

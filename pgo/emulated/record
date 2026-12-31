@@ -1,16 +1,23 @@
 #!/usr/bin/env bash
 # pgo.py record on an emulated NanoKVM (pgo/README.md, "Without a device"):
-#   record COMPONENT --build DIR --run DIR [option of pgo.py record]...
-# The device is a riscv64 Alpine container whose programs run under QEMU with the C906's instructions
-# (pgo/emulated/qemu). It needs Docker and NANOKVM_LLVM_SDK, the output of the LLVM build: its compiler for the two
+#   record COMPONENT [--chip CHIP] --build DIR --run DIR [option of pgo.py record]...
+# The device is an Alpine container of the chip's architecture (sg2002 or ax630c) whose programs run under QEMU as its
+# processor (pgo/emulated/qemu). It needs Docker and NANOKVM_LLVM_SDK, the output of the LLVM build: its compiler for the two
 # stand-ins for the hardware and, for a component that works with the server, the server and its libraries
-# (scripts/components.py soc/sg2002/components.toml build --for pgo-server OUTPUT).
+# (scripts/components.py soc/CHIP/components.toml build --for pgo-server OUTPUT).
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../.." && pwd)
 component=${1:?the component}
 shift
+chip=sg2002
+[ "${1:-}" != --chip ] || { chip=$2; shift 2; }
 sdk=${NANOKVM_LLVM_SDK:?the output of the LLVM build}
+case $chip in
+    sg2002) platform=linux/riscv64 cc=$sdk/bb-clang chroma=422 ;;
+    ax630c) platform=linux/arm64 cc=$sdk/server/sdk/cc chroma=420 ;;
+    *) echo "$chip: sg2002 or ax630c" >&2; exit 2 ;;
+esac
 work=$(mktemp -d)
 device='' provider=''
 cleanup() {
@@ -20,15 +27,15 @@ cleanup() {
 }
 trap cleanup EXIT
 
-cc=("$sdk/bb-clang" -O2 -Wall -Wextra -Werror -shared -fPIC)
+cc=("$cc" -O2 -Wall -Wextra -Werror -shared -fPIC)
 "${cc[@]}" -I"$repo/platform" -o "$work/hwcrypto.so" "$here/hwcrypto.c"
 "${cc[@]}" -I"$repo/parts/capture" -o "$work/libkvm.so" "$here/capture.c"
 chmod 755 "$work"
 alpine=$(sed -n 's/^ALPINE_VERSION="\(.*\)"$/\1/p' "$repo/scripts/build-alpine-packages.sh")
 proxy=()
 for name in http_proxy https_proxy no_proxy; do [ -z "${!name:-}" ] || proxy+=(--build-arg "$name"); done
-docker build -q --platform linux/riscv64 --build-arg ALPINE="$alpine" ${proxy[@]+"${proxy[@]}" --network host} \
-    -t nkos-pgo-device:1 "$here" > /dev/null
+docker build -q --platform $platform --build-arg ALPINE="$alpine" ${proxy[@]+"${proxy[@]}" --network host} \
+    -t "nkos-pgo-device:$chip" "$here" > /dev/null
 
 run=()
 if [ "$component" = zeroclaw ]; then
@@ -40,23 +47,35 @@ if [ "$component" = zeroclaw ]; then
 fi
 
 # Interfaces, mounts and namespaces of its own, as the recorder and the components make them on a NanoKVM.
-device=$(docker run -d --init --platform linux/riscv64 --cap-add NET_ADMIN --cap-add SYS_ADMIN --cap-add SYS_NICE \
+device=$(docker run -d --init --platform $platform --cap-add NET_ADMIN --cap-add SYS_ADMIN --cap-add SYS_NICE \
     --security-opt seccomp=unconfined --security-opt apparmor=unconfined --device /dev/net/tun \
     -v "$work:/opt/nkos:ro" -e LD_PRELOAD=/opt/nkos/hwcrypto.so -e NKOS_CLIPS=/opt/nkos/clips \
-    ${run[@]+"${run[@]}"} nkos-pgo-device:1 sleep infinity)
+    ${run[@]+"${run[@]}"} "nkos-pgo-device:$chip" sleep infinity)
 address=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$device")
 
 options=()
 if [ "$component" != zerotier ]; then
     # CLIPS: the pictures of an earlier run (half a minute to make).
-    if [ -n "${CLIPS:-}" ]; then cp -r "$CLIPS" "$work/clips"; else python3 "$here/clips.py" "$work/clips"; fi
-    root=$work/root images=$sdk/boardbuild/images
+    if [ -n "${CLIPS:-}" ]; then cp -r "$CLIPS" "$work/clips"; else python3 "$here/clips.py" "$work/clips" "$chroma"; fi
+    root=$work/root
     mkdir -p "$root"/{lib,usr/lib,usr/sbin,kvmapp/kvm,kvmapp/server/web,kvmapp/server/dl_lib,data}
-    cp "$images/tools/musl/ld-musl-riscv64.so.1" "$root/lib"
-    cp -r "$images/tools/openssl/." "$root"
-    cp "$images"/tools/zlib-ng/libz.so.* "$root/usr/lib/libz.so.1"
-    cp "$images"/server/* "$root/kvmapp/server"
-    cp "$images/server/nkos-torrent" "$root/usr/sbin"
+    if [ "$chip" = sg2002 ]; then
+        images=$sdk/boardbuild/images
+        programs=$images/server
+        cp "$images/tools/musl/ld-musl-riscv64.so.1" "$root/lib"
+        cp -r "$images/tools/openssl/." "$root"
+        cp "$images"/tools/zlib-ng/libz.so.* "$root/usr/lib/libz.so.1"
+    else
+        programs=$sdk/server/server-out
+        cp "$sdk/server/musl/ld-musl-aarch64.so.1" "$root/lib"
+        cp "$sdk"/server/openssl/lib{crypto,ssl}.so.3 "$root/usr/lib"
+        cp "$sdk/server/zlib/libz.so.1" "$root/usr/lib/libz.so.1"
+        # What tells the server that the video encoder is there (soc/ax630c/server/chip.cpp).
+        docker exec "$device" sh -c 'mount -t tmpfs tmpfs /sys/bus/platform/devices &&
+            mkdir -p /sys/bus/platform/devices/4010000.video-encoder/video4linux'
+    fi
+    cp "$programs"/{NanoKVM-Server,nkos-*} "$root/kvmapp/server"
+    cp "$programs/nkos-torrent" "$root/usr/sbin"
     ln -s /opt/nkos/libkvm.so "$root/kvmapp/server/dl_lib/libkvm.so"
     echo '<!doctype html><title>NanoKVM</title>' > "$root/kvmapp/server/web/index.html"
     # The defaults of kvmapp/system/init.d/application.

@@ -166,7 +166,8 @@ release() {
 verify() {
     settle && mount -t ext4 -o ro "${emmc}p17" "$run/emmc" && fsck.f2fs --dry-run "$run/emmc/nkos/rootfs.img" > /dev/null &&
         mount -t f2fs -o ro,loop "$run/emmc/nkos/rootfs.img" "$run/new" &&
-        (cd "$run/new" && sha256sum -c -s "$run/root.sums") && (cd "$run/emmc/nkos" && sha256sum -c -s "$run/state.sums")
+        (cd "$run/new" && sha256sum -c "$run/root.sums" > /dev/null) &&
+        (cd "$run/emmc/nkos" && sha256sum -c "$run/state.sums" > /dev/null)
 }
 
 # The first stage of the eMMC stays when its two copies are whole and have the

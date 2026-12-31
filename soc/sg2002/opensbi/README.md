@@ -4,11 +4,19 @@ The platform builds upstream [OpenSBI v1.10](https://github.com/riscv-software-s
 
 ## Build and memory contract
 
+For a bootloader-only build, set up the [LLVM build environment](../llvm/README.md)
+through the export of `NK_OUT`. From the repository root, with a fresh output directory, run
+
 ```sh
-platform/build.sh -o build/platform -j8 fetch toolchain uboot opensbi fip
+mkdir -p "$NK_DOWNLOADS" "$NK_GIT_DOWNLOADS"
+bash soc/sg2002/llvm/skeleton "$NK_OUT"
+bash platform/build.sh -o "$NK_OUT/boardbuild" fetch u-boot opensbi sipeed-sdk
+bash soc/sg2002/llvm/bootloaders
 ```
 
-The generic platform uses `-Os` (patch `0003`), full LLVM LTO, no RVV 1.0 code (`CC_SUPPORT_VECTOR=n`), `rv64imac_zicsr_zifencei` and soft-float `lp64`. C906 has a proprietary draft vector ISA: do not advertise standard V/RVV 1.0 in this M-mode DT. Linux retains its own board DT. The DT selects one application hart and a 36 KiB heap, upstream's default for one hart; the upstream platform default supplies an 8 KiB stack. The SBI extensions are BASE, TIME, DBCN and PMU:
+The verified image is `$NK_OUT/boardbuild/images/fip.bin`.
+
+The generic platform uses `-Os` (patch `0003`), full LLVM LTO, no RVV 1.0 code (`CC_SUPPORT_VECTOR=n`), `rv64imac_zicsr_zifencei` and soft-float `lp64`. C906 has a proprietary draft vector ISA: do not advertise standard V/RVV 1.0 in this M-mode DT. Linux retains its own board DT. The DT selects one application hart and a 36 KiB heap. This matches the one-hart base allocation and omits the generic platform's extra TLB FIFO allowance. The default stack is 8 KiB. The SBI extensions are BASE, TIME, DBCN and PMU:
 
 | Extension | Used by |
 |---|---|
@@ -16,9 +24,9 @@ The generic platform uses `-Os` (patch `0003`), full LLVM LTO, no RVV 1.0 code (
 | DBCN | `earlycon=sbi` |
 | PMU | `perf` of the debug kernel |
 
-Everything else is disabled in `defconfig`, because nothing on this board calls it: RFENCE, IPI and HSM (one hart, the kernel is not SMP), SRST (no reset driver for this SoC), FWFT (all its features but one need extensions the C906 lacks, and the kernel leaves misaligned accesses to the hardware), VENDOR, the SBI 0.1 LEGACY calls, SUSP, CPPC, DBTR, SSE and MPXY. Linux therefore logs only the TIME and DBCN extensions. An SMP kernel would need RFENCE, IPI and HSM again.
+The single-hart kernel needs no RFENCE, IPI or HSM. Linux and U-Boot use the SoC reset drivers, so OpenSBI provides no SRST backend here. The C906 handles misaligned accesses in hardware. The defconfig also disables FWFT, VENDOR, LEGACY, SUSP, CPPC, DBTR, SSE and MPXY. Linux therefore logs only the TIME and DBCN extensions. An SMP kernel would need RFENCE, IPI and HSM again.
 
-Without LEGACY `poweroff` and `halt` end in Linux's own idle loop instead of OpenSBI's. Neither switches the board off. The watchdog driver stops the hardware watchdog on the reboot notifier (its DT node has the reset line that `dw_wdt_stop()` needs).
+With `CONFIG_RISCV_SBI_V01=y` and no SRST, Linux still calls SBI 0.1 shutdown on `poweroff` and `halt`. With LEGACY disabled the call returns unsupported and Linux waits for interrupts. The board stays powered as before. The watchdog driver stops the hardware watchdog on the reboot notifier (its DT node has the reset line that `dw_wdt_stop()` needs).
 
 | Item | Address / size |
 |---|---|
@@ -93,7 +101,7 @@ Loading a FIP into RAM through the ROM UART loader, and the SD pad setup it need
   resume path before enabling either.
 - The 64 KiB OpenSBI RW reservation reaches Linux only through U-Boot
   copying the firmware `reserved-memory` node; the board `.dtsi` files
-  describe only the 256 KiB RX region. Check `/proc/iomem` after updating
+  describe only the 128 KiB RX region. Check `/proc/iomem` after updating
   the FIP.
 
 ## Upgrade and recovery

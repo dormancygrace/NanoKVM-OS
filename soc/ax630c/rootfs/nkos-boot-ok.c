@@ -67,11 +67,11 @@ int main(int argc, char **argv)
 		    CHIPMODE_PAGE);
 	iram = mmap(NULL, 0x1000, PROT_READ, MAP_SHARED, fd, 0);
 	close(fd);
-	if (page == MAP_FAILED || iram == MAP_FAILED) {
+	if (page == MAP_FAILED) {
 		perror("mmap");
 		return 1;
 	}
-	from_card = iram[BOOT_MODE / 4] == BOOT_MODE_MAGIC && iram[(BOOT_MODE + BOOT_MODE_IS_SD) / 4] & 0xff;
+	from_card = iram != MAP_FAILED && iram[BOOT_MODE / 4] == BOOT_MODE_MAGIC && iram[(BOOT_MODE + BOOT_MODE_IS_SD) / 4] & 0xff;
 	v = page[BACKUP0 / 4];
 	if (v & SLOT_B)
 		bit = SLOTB_BOOTABLE;
@@ -101,6 +101,9 @@ int main(int argc, char **argv)
 		v = page[BACKUP0 / 4] & (SLOT_A | SLOT_B | SLOTB_BOOTABLE | TRYING_B);
 		return v == (SLOT_B | SLOTB_BOOTABLE | TRYING_B) ? 0 : 1;
 	}
+	/* Slot A of the card is no longer needed: from here on a crash ends in the eMMC. */
+	if (from_card)
+		page[BACKUP0_CLR / 4] = START_CARD;
 	page[BACKUP0_SET / 4] = bit;
 	printf("slot %c confirmed\n", bit == SLOTB_BOOTABLE ? 'B' : 'A');
 	return 0;

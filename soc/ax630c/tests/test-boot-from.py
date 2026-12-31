@@ -94,10 +94,10 @@ class Device:
         (self.root / 'media/stock/nkos/carrier').touch()
         (self.root / 'proc/device-tree/chosen/nanokvm,start-from-card').touch()
         for number in 3, 4, 5, 6, 10, 11:
-            (self.root / f'dev/mmcblk0p{number}').write_bytes({3: b'atf', 4: b'atf', 5: b'uboot', 6: b'uboot'}.get(number, b'optee') * 5000)
+            (self.root / f'dev/mmcblk0p{number}').write_bytes({3: b'atf', 4: b'atf', 5: b'uboot', 6: b'uboot'}.get(number, b'optee') * 50000)
         for name in 'mmcblk0', 'mmcblk1':
             disk = bytearray(0xae00 * 512 + 512)
-            disk[440:444], disk[510:512], disk[4:8] = b'NKOS', b'\x55\xaa', MAGIC
+            disk[440:445], disk[510:512], disk[4:8] = b'NKOS\1', b'\x55\xaa', MAGIC
             for offset in 1792 * 1024, 3328 * 1024, 0x9e00 * 512, 0xae00 * 512:
                 disk[offset + 4:offset + 8] = MAGIC
             (self.root / 'dev' / name).write_bytes(disk)
@@ -204,7 +204,8 @@ def test(d):
         assert d.tool('nkos-boot-ok', '--try-b').returncode == 0
         assert d.restart() == 'card B'
         if works:
-            d.confirm()
+            d.confirm()  # and a crash before --end is one that ends in the eMMC
+            assert not d.word(BACKUP0) & START_CARD
             d.tool('nkos-boot-ok', '--end')
             assert d.restart() == 'card B'
             d.confirm()
@@ -229,24 +230,40 @@ def test(d):
     d.tool('nkos-boot-ok', '--try-b')
     assert d.restart() == 'emmc B'
 
-    # What it refuses.
+    # What it refuses, without a change.
+    def old_card(root):
+        with open(root / 'dev/mmcblk1', 'r+b') as f:
+            f.seek(444)
+            f.write(b'\0')
+
+    def late_difference(root):
+        with open(root / 'dev/mmcblk0p4', 'r+b') as f:
+            f.seek(-1, 2)
+            f.write(b'x')
+
+    for status, spoil in (
+        (1, lambda root: (root / 'media/stock/nkos/update-state').touch()),
+        (1, late_difference),
+        (1, lambda root: (root / 'dev/mmcblk0p11').unlink()),
+        (1, lambda root: (root / 'dev/mmcblk1').write_bytes(bytes(1 << 20))),
+        (1, old_card),
+        (3, lambda root: (root / 'proc/device-tree/chosen/nanokvm,start-from-card').unlink()),
+        (3, lambda root: (root / 'media/stock/nkos/carrier').unlink()),
+    ):
+        d.reset()
+        d.confirm()
+        before = d.word(BACKUP0)
+        spoil(d.root)
+        d.choose('card', status)
+        assert d.word(BACKUP0) == before
+
+    # Back without a look at the eMMC, whose loader started this.
     d.reset()
-    before = d.word(BACKUP0)
-    (d.root / 'media/stock/nkos/update-state').touch()
-    d.choose('card', 1)
-    (d.root / 'media/stock/nkos/update-state').unlink()
-    (d.root / 'dev/mmcblk0p4').write_bytes(b'x')
-    d.choose('card', 1)
-    d.reset()
-    (d.root / 'proc/device-tree/chosen/nanokvm,start-from-card').unlink()
-    d.choose('card', 3)
-    d.reset()
-    (d.root / 'media/stock/nkos/carrier').unlink()
-    d.choose('card', 3)
-    d.reset()
-    (d.root / 'dev/mmcblk1').write_bytes(bytes(1 << 20))
-    d.choose('card', 1)
-    assert d.word(BACKUP0) == before
+    d.choose('card')
+    d.start()
+    (d.root / 'dev/mmcblk1').unlink()
+    d.choose('emmc')
+    assert d.restart() == 'emmc A'
 
     # Started with the button.
     d.reset(button=True)

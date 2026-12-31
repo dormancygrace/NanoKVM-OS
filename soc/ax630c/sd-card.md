@@ -39,10 +39,10 @@ nkos-boot-from card && reboot
 
 `nkos-boot-from emmc && reboot` returns, and `nkos-boot-from` alone prints where the system started: `card` or `emmc`. **This has only been tested with simulated registers, not on a board.**
 
-The U-Boot of the eMMC has to know this start, so the eMMC needs NanoKVM OS alone, without the stock system, and a kernel package with [`uboot/0032`](uboot/0032-board-ax630c-start-the-system-of-a-card-when-Linux-a.patch). Without them the command says that it takes the button, changes nothing and ends with status 3. It also refuses while an update of the eMMC is unfinished.
+The U-Boot of the eMMC has to know this start, so the eMMC needs NanoKVM OS alone, without the stock system, and a kernel package with [`uboot/0032`](uboot/0032-board-ax630c-start-the-system-of-a-card-when-Linux-a.patch). Without them the command says that it takes the button, changes nothing and ends with status 3. It also refuses while an update of the eMMC is unfinished, and a card whose image is from before this change: that system would not return by itself.
 
-- A clean restart of the card's system returns to the card. After a crash, a hang, `reboot -f`, a card that cannot be read or a power cut, the eMMC starts. A card with a system from before this change returns to the eMMC on every restart.
-- If the card still has the default password and no SSH key half an hour after the start, it restarts from the eMMC. A new card has SSH off and may get another IP address, and nobody may be able to reach it.
+- A clean restart of the card's system returns to the card. After a crash, a hang, `reboot -f`, a card that cannot be read or a power cut, the eMMC starts. Two exceptions: when a new kernel on the card fails its trial, the old one on the card starts next, and a card whose system hangs at the very end of a clean restart needs a power cut.
+- If the card still has the default password and no SSH key half an hour after the start, it restarts from the eMMC. With a password or a key of your own it stays. A new card has SSH off and may get another IP address, and nobody may be able to reach it.
 - Only the kernel, its device tree and the system come from the card. The first-stage loader, TF-A, OP-TEE and U-Boot are those of the eMMC. The ones on the card run after a start with the button.
 - A kernel update on the card is tried in slot B, and slot A of the card takes over when it fails.
 

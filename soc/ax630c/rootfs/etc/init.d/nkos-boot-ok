@@ -43,7 +43,13 @@ return_to_emmc() {
     [ ! -s /root/.ssh/authorized_keys ] || return 0
     [ ! -s /etc/nkos/pwd ] || grep -q '"mustChangePassword": *true' /etc/nkos/pwd || return 0
     logger -p daemon.warning -t nkos-boot-ok "nobody has signed in on this card; returning to the eMMC"
-    nkos-boot-from emmc && reboot
+    if nkos-boot-from emmc; then
+        reboot
+        sleep 120
+    fi
+    # A reset without a shutdown starts the eMMC anyway.
+    sync
+    reboot -f
 }
 
 start() {

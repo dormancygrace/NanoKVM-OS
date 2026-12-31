@@ -133,9 +133,16 @@ static void begin_with_slot_a(volatile uint32_t *chipmode)
 
 static int card_by_uboot(volatile uint32_t *chipmode)
 {
+	uint8_t returns;
+
 	/* starts() has seen the U-Boot of the card, but this start takes only its dtb and its kernel. */
 	if (!image_at(ROOT "/dev/mmcblk1", DTB_OFFSET) || !image_at(ROOT "/dev/mmcblk1", KERNEL_OFFSET)) {
 		fputs("The card has no kernel that starts.\n", stderr);
+		return 1;
+	}
+	/* An older one would stay for ever on a board that nobody can reach. */
+	if (!read_at(ROOT "/dev/mmcblk1", 444, &returns, 1) || !returns) {
+		fputs("The NanoKVM OS on this card is too old: it does not return to the eMMC by itself. Write a newer image to the card.\n", stderr);
 		return 1;
 	}
 	if (access(ROOT "/proc/device-tree/chosen/nanokvm,start-from-card", F_OK) || access(NKOS "carrier", F_OK)) {
@@ -181,8 +188,8 @@ int main(int argc, char **argv)
 			chipmode[BACKUP0_SET / 4] = START_CARD;
 		return 0;
 	}
-	/* What the system runs from is mmcblk0, and the other one mmcblk1. */
-	if (!starts(card == !!from_card ? ROOT "/dev/mmcblk0" : ROOT "/dev/mmcblk1", card)) {
+	/* What the system runs from is mmcblk0, and the other one mmcblk1. The loader of the eMMC has just started a system that U-Boot took from the card. */
+	if (!(by_uboot && !card) && !starts(card == !!from_card ? ROOT "/dev/mmcblk0" : ROOT "/dev/mmcblk1", card)) {
 		fputs(card ? "There is no card with NanoKVM OS.\n" : "The eMMC has no boot loader.\n", stderr);
 		return 1;
 	}

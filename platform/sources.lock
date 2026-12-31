@@ -25,10 +25,10 @@ glaze      https://github.com/stephenberry/glaze/archive/refs/tags/v9.1.0.tar.gz
 rapidyaml  https://github.com/biojppm/rapidyaml/releases/download/v0.16.0/rapidyaml.v0.16.0.singlehdr.hpp 0d0b8076174cf62f034406b03529fda542ebc9a17506d3bd6d949aedc4bfa6ab
 # WebRTC: libdatachannel and separately pinned dependencies (libjuice for ICE, libsrtp on OpenSSL,
 # usrsctp, plog); server-cpp/patches/libdatachannel applies to libdatachannel and libjuice.
-libdatachannel https://github.com/paullouisageneau/libdatachannel.git af4d275e6a61ba3da7ed83dec8d2edb63f51a2bc .=eb131b90e039fa686f59030ec5aa26eae5c676b7
-libjuice   https://github.com/paullouisageneau/libjuice.git  9924b454794e00237192c799b7d07d9c7b00af2e  .=130afece440a04b26ca74db677e90893f9ac46f7
+libdatachannel https://github.com/paullouisageneau/libdatachannel.git a4baabcb729bad013abf4770aa0863d17a014f4e .=e82ddac18f0f7b47401f20d0546e152243616206
+libjuice   https://github.com/paullouisageneau/libjuice.git  637a61398cd6461f9870dfefd0c21a6c545292e9  .=d45e69c19e68d760286b1757d9a4e0598befed81
 libsrtp    https://github.com/cisco/libsrtp.git              d33b8ffb1491a0b4b58a206889f09800cf7310ab  .=c6fa55cf766ebeef323a0539dd20508d37a95106
-usrsctp    https://github.com/paullouisageneau/usrsctp.git   6a768c4618ca2442cfda21064075f84ff94c1863  .=b854f3b6981d8178eb4c03c6917dd4c4bf6987aa
+usrsctp    https://github.com/paullouisageneau/usrsctp.git   b80710d09ae9e5921d32fa23d1f9db22fa851c83  .=5c7ccf3e1d04ba13bdb0063fc849112e5c44ff10
 plog       https://github.com/SergiusTheBest/plog.git        94899e0b926ac1b0f4750bfbd495167b4a6ae9ef  .=efd55db485576861edede33a8ed2adfc019fe5d7
 # Image codecs: libjpeg-turbo for every JPEG, libspng (on the image's zlib-ng) for PNG.
 libjpeg-turbo https://github.com/libjpeg-turbo/libjpeg-turbo/releases/download/3.2.2/libjpeg-turbo-3.2.2.tar.gz 6d47c2b56790451c118a7a5d6a905c7a0f0ca51ba7adeaf5321f576d95ed385a

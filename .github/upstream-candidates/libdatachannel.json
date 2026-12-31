@@ -1,32 +1,32 @@
 {
   "component": "libdatachannel",
-  "current": "6c50b6d88fd691957f1d7df0d80875e9cd57606b",
-  "candidate": "v0.25.0 (af4d275e6a61)",
-  "candidate_key": "v0.25.0 (af4d275e6a61)",
-  "status": "reviewed",
-  "upstream": "https://github.com/paullouisageneau/libdatachannel/releases/tag/v0.25.0",
+  "current": "af4d275e6a61ba3da7ed83dec8d2edb63f51a2bc",
+  "candidate": "v0.25.1 (a4baabcb729b)",
+  "candidate_key": "v0.25.1 (a4baabcb729b)",
+  "status": "pending-review",
+  "upstream": "https://github.com/paullouisageneau/libdatachannel/releases/tag/v0.25.1",
   "source_path": "platform/sources.lock",
   "strategy": "git-pin",
   "evidence": {
-    "commit": "af4d275e6a61ba3da7ed83dec8d2edb63f51a2bc",
+    "commit": "a4baabcb729bad013abf4770aa0863d17a014f4e",
     "objects": {
-      ".": "eb131b90e039fa686f59030ec5aa26eae5c676b7"
+      ".": "e82ddac18f0f7b47401f20d0546e152243616206"
     },
     "submodules": {
       "libjuice": {
-        "previous": "4fa015bb029c254443e01f1ead24360df40ceb2e",
-        "commit": "9924b454794e00237192c799b7d07d9c7b00af2e",
-        "tree": "130afece440a04b26ca74db677e90893f9ac46f7"
+        "previous": "9924b454794e00237192c799b7d07d9c7b00af2e",
+        "commit": "637a61398cd6461f9870dfefd0c21a6c545292e9",
+        "tree": "d45e69c19e68d760286b1757d9a4e0598befed81"
       },
       "libsrtp": {
-        "previous": "24b3bf8f19b6f5ab4cd2bcceb4f4064efca86fd5",
+        "previous": "d33b8ffb1491a0b4b58a206889f09800cf7310ab",
         "commit": "d33b8ffb1491a0b4b58a206889f09800cf7310ab",
         "tree": "c6fa55cf766ebeef323a0539dd20508d37a95106"
       },
       "usrsctp": {
         "previous": "6a768c4618ca2442cfda21064075f84ff94c1863",
-        "commit": "6a768c4618ca2442cfda21064075f84ff94c1863",
-        "tree": "b854f3b6981d8178eb4c03c6917dd4c4bf6987aa"
+        "commit": "b80710d09ae9e5921d32fa23d1f9db22fa851c83",
+        "tree": "5c7ccf3e1d04ba13bdb0063fc849112e5c44ff10"
       },
       "plog": {
         "previous": "94899e0b926ac1b0f4750bfbd495167b4a6ae9ef",
@@ -35,7 +35,7 @@
       }
     }
   },
-  "upstream_commit": "af4d275e6a61ba3da7ed83dec8d2edb63f51a2bc",
+  "upstream_commit": "a4baabcb729bad013abf4770aa0863d17a014f4e",
   "pin_files_updated": [
     "platform/sources.lock"
   ]

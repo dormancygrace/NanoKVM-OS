@@ -14,7 +14,7 @@ RO_SIZE = 0x20000
 RW_SIZE = 0x10000
 FDT_DEST = 0x80100000
 STACK_SIZE = 8192
-HEAP_SIZE = 0xa000
+HEAP_SIZE = 0x9000
 
 
 def sha(path):
@@ -91,10 +91,10 @@ def main():
     pin = next(line.split() for line in (REPO / "soc/sg2002/sources.lock").read_text().splitlines()
                if line.startswith("opensbi "))
     manifest = {
-        "schema": 2, "version": "1.9", "upstream_url": pin[1],
+        "schema": 2, "version": "1.10", "upstream_url": pin[1],
         "upstream_commit": pin[2], "upstream_tree": pin[3].split("=", 1)[1],
-        "source_date_epoch": 1782907200, "platform": "generic", "firmware": "FW_DYNAMIC",
-        "isa": "rv64imac_zicsr_zifencei", "abi": "lp64", "optimization": "-Os", "lto": False,
+        "source_date_epoch": 1798642459, "platform": "generic", "firmware": "FW_DYNAMIC",
+        "isa": "rv64imac_zicsr_zifencei", "abi": "lp64", "optimization": "-Os", "lto": True,
         "compiler": subprocess.check_output([a.compiler, "--version"], text=True).splitlines()[0],
         "patches": {f.name: sha(f) for f in sorted((REPO / "soc/sg2002/opensbi").glob("*.patch"))},
         "builder_sha256": sha(Path(os.environ["NK_FUNCTIONS"])),
@@ -112,7 +112,7 @@ def main():
         "hardware_validation": "pending"
     }
     a.output.write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n")
-    print(f"OpenSBI 1.9: {a.binary.stat().st_size} file bytes, {extent} runtime bytes, RO/RW PMP {ro_size:#x}+{rw_size:#x}")
+    print(f"OpenSBI 1.10: {a.binary.stat().st_size} file bytes, {extent} runtime bytes, RO/RW PMP {ro_size:#x}+{rw_size:#x}")
 
 
 if __name__ == "__main__":

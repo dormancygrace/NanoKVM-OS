@@ -12,7 +12,7 @@
 		stdout-path = "serial0:115200n8";
 		opensbi-config {
 			compatible = "opensbi,config";
-			heap-size = <0xa000>;
+			heap-size = <0x9000>;
 		};
 	};
 	memory@80000000 {

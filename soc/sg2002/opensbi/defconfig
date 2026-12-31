@@ -1,5 +1,7 @@
 # SPDX-License-Identifier: BSD-2-Clause
 CONFIG_PLATFORM_THEAD=y
+# The SG2002 device tree has one application hart (ID 0). Keep hart tables within one RV64 mask word.
+CONFIG_HARTMASK_MAX_BITS=64
 CONFIG_FDT_IPI=y
 CONFIG_FDT_IPI_MSWI=y
 CONFIG_FDT_IRQCHIP=y
@@ -14,3 +16,12 @@ CONFIG_FDT_TIMER_MTIMER=y
 # CONFIG_SBI_ECALL_DBTR is not set
 # CONFIG_SBI_ECALL_SSE is not set
 # CONFIG_SBI_ECALL_MPXY is not set
+# Single-hart Linux and U-Boot use the SoC reset drivers. Linux falls back to its own
+# idle loop when the legacy shutdown call returns unsupported (see README.md).
+# CONFIG_SBI_ECALL_RFENCE is not set
+# CONFIG_SBI_ECALL_IPI is not set
+# CONFIG_SBI_ECALL_HSM is not set
+# CONFIG_SBI_ECALL_SRST is not set
+# CONFIG_SBI_ECALL_FWFT is not set
+# CONFIG_SBI_ECALL_VENDOR is not set
+# CONFIG_SBI_ECALL_LEGACY is not set

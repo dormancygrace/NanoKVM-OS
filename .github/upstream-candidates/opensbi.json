@@ -1,0 +1,20 @@
+{
+  "component": "OpenSBI",
+  "current": "cbf9f6734dd85a982c63e3cb5db7ffe09da839ca",
+  "candidate": "v1.10 (fe80d69f84c2)",
+  "candidate_key": "v1.10 (fe80d69f84c2)",
+  "status": "reviewed",
+  "upstream": "https://github.com/riscv-software-src/opensbi/releases/tag/v1.10",
+  "source_path": "soc/sg2002/sources.lock",
+  "strategy": "git-pin",
+  "evidence": {
+    "commit": "fe80d69f84c27748957a0d1efc7a10239ce6a2f6",
+    "objects": {
+      ".": "3b1acab8c223bf1cab53ef8029f68c2b7ffa5570"
+    }
+  },
+  "upstream_commit": "fe80d69f84c27748957a0d1efc7a10239ce6a2f6",
+  "pin_files_updated": [
+    "soc/sg2002/sources.lock"
+  ]
+}

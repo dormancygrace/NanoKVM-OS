@@ -125,7 +125,7 @@ opensbi() {
     # regions take 192 KiB instead of 320 KiB.
     # FW_OPTIONS=0x1: no boot banner. It printed about 2800 characters,
     # 0.24 s on the 115200 baud console; Linux logs the SBI version.
-    SOURCE_DATE_EPOCH=1782907200 make -C "$o/src" O="$o/build" -j"$jobs" \
+    SOURCE_DATE_EPOCH=1798642459 make -C "$o/src" O="$o/build" -j"$jobs" \
         "${boot_tools[@]}" \
         PLATFORM=generic PLATFORM_DEFCONFIG=nanokvm_defconfig \
         PLATFORM_RISCV_XLEN=64 PLATFORM_RISCV_ISA=rv64imac_zicsr_zifencei PLATFORM_RISCV_ABI=lp64 \

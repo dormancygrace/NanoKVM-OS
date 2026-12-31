@@ -1,0 +1,81 @@
+Subject: [PATCH] OneService: close TCP relay connections when stopping
+
+Stopping with a TCP relay connection never ended: the loop closed the first of
+_tcpConnections until none was left. One still being made had no socket, so
+nothing was closed and the loop used a whole processor; closing any other waited
+for the mutex that the loop held (the close handler takes it). The agent's alarm
+ended it after 5 seconds, without the rest of the shutdown. A connection that
+could not start (no route: no network) stayed in the list, one more per attempt.
+
+--- a/service/OneService.cpp
++++ b/service/OneService.cpp
+@@ -1497,19 +1497,25 @@
+ 			_fatalErrorMessage = "unexpected exception in main thread: unknown exception";
+ 		}
+ 
+-		try {
+-			Mutex::Lock _l(_tcpConnections_m);
+-			while (! _tcpConnections.empty())
+-				_phy.close((*_tcpConnections.begin())->sock);
+-		}
+-		catch (...) {
+-		}
+-
+ 		{
+ 			Mutex::Lock _l(_nets_m);
+ 			_nets.clear();
+ 		}
+ 
++		// After the networks: their threads send too. Closing takes _tcpConnections_m and deletes the connection.
++		try {
++			std::vector<PhySocket*> sockets;
++			{
++				Mutex::Lock _l(_tcpConnections_m);
++				for (std::vector<TcpConnection*>::const_iterator c(_tcpConnections.begin()); c != _tcpConnections.end(); ++c)
++					sockets.push_back((*c)->sock);
++			}
++			for (std::vector<PhySocket*>::const_iterator s(sockets.begin()); s != sockets.end(); ++s)
++				_phy.close(*s);
++		}
++		catch (...) {
++		}
++
+ 		delete _node;
+ 		_node = (Node*)0;
+ 
+@@ -3972,6 +3978,22 @@
+ 		return -1;
+ 	}
+ 
++	// Not inlined: its caller sends every packet, and this runs once per connection.
++	__attribute__((noinline)) void tcpRelayStarted(TcpConnection* const tc, PhySocket* const sock)
++	{
++		Mutex::Lock _l(_tcpConnections_m);
++		const std::vector<TcpConnection*>::iterator c(std::find(_tcpConnections.begin(), _tcpConnections.end(), tc));
++		if (c == _tcpConnections.end())
++			return;	  // closed and deleted by a handler
++		if (sock) {
++			tc->sock = sock;
++		}
++		else {	 // it could not start, and no handler is called
++			_tcpConnections.erase(c);
++			delete tc;
++		}
++	}
++
+ 	inline int nodeWirePacketSendFunction(const int64_t localSocket, const struct sockaddr_storage* addr, const void* data, unsigned int len, unsigned int ttl)
+ 	{
+ #ifdef ZT_TCP_FALLBACK_RELAY
+@@ -4021,10 +4043,10 @@
+ 							tc->remoteAddr = addr;
+ 							tc->lastReceive = OSUtils::now();
+ 							tc->parent = this;
+-							tc->sock = (PhySocket*)0;	// set in connect handler
++							tc->sock = (PhySocket*)0;	// set below or in connect handler
+ 							tc->messageSize = 0;
+ 							bool connected = false;
+-							_phy.tcpConnect(reinterpret_cast<const struct sockaddr*>(&addr), connected, (void*)tc, true);
++							tcpRelayStarted(tc, _phy.tcpConnect(reinterpret_cast<const struct sockaddr*>(&addr), connected, (void*)tc, true));
+ 						}
+ 					}
+ 					_lastSendToGlobalV4 = now;

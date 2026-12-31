@@ -77,7 +77,7 @@ static struct {
 static int64_t last_read[READ_MJPEG + 1];
 /* A stream without a read for this long no longer shares, and an older frame is not handed out. */
 #define SHARE_US 1000000
-#define NEWEST_US 100000
+#define NEWEST_US 150000
 
 static struct {
 	int width, height, fps;
@@ -316,11 +316,16 @@ static void dequeue(void)
 	}
 }
 
+static int64_t newest_time(void)
+{
+	return newest.captured_at ? newest.captured_at : newest.grabbed_at;
+}
+
 /* The newest frame this reader has not had, or -1. It is the reader's until release(). */
 static int take(enum reader who)
 {
 	dequeue();
-	if (newest.index < 0 || (who && newest.seen & 1u << who) || monotonic_us() - newest.grabbed_at > NEWEST_US)
+	if (newest.index < 0 || (who && newest.seen & 1u << who) || monotonic_us() - newest_time() > NEWEST_US)
 		return -1;
 	if (who)
 		newest.seen |= 1u << who;
@@ -378,6 +383,7 @@ static void wait_input(void)
  */
 static int frame(int *index, enum reader who)
 {
+again:
 	while (stopping)
 		pthread_cond_wait(&settled, &lock);
 	read_source();
@@ -389,7 +395,7 @@ static int frame(int *index, enum reader who)
 	if (cap.width != source.width || cap.height != source.height) {
 		stop_capture();
 		/* It may have waited without the lock. */
-		if (edid_paused || !enabled || start_capture(source.width, source.height)) {
+		if (edid_paused || !enabled || !source.width || start_capture(source.width, source.height)) {
 			wait_input();
 			return IMG_NOT_EXIST;
 		}
@@ -397,6 +403,8 @@ static int frame(int *index, enum reader who)
 	}
 	*index = grab(who);
 	if (*index < 0) {
+		if (stopping)
+			goto again;
 		/* The same mode but no frames: start the capture again. */
 		if (monotonic_us() - cap.frame_at >= STALL_US)
 			stop_capture();
@@ -1190,7 +1198,7 @@ static void fill_ahead(int w, int h)
 	if (index < 0)
 		return;
 	unsigned generation = wm_generation;
-	ahead.taken_at = newest.captured_at ? newest.captured_at : newest.grabbed_at;
+	ahead.taken_at = newest_time();
 	ahead.ready = !fill_jpeg(index, w, h) && generation == wm_generation;
 	release(index, READ_MJPEG);
 }

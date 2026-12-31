@@ -1,0 +1,17 @@
+#!/bin/sh
+# OpenRC's rc-service for the one service of the emulated NanoKVM, the server: rc-service nanokvm-app start|stop.
+# -e NAME: whether there is one (a component that does not need the server runs without it).
+server=/kvmapp/server/NanoKVM-Server
+if [ "$1" = -e ]; then
+    [ "$2" = nanokvm-app ] && [ -x "$server" ]
+    exit
+fi
+[ "$1" = nanokvm-app ] && [ -x "$server" ] || exit 1
+case $2 in
+    start)
+        pidof NanoKVM-Server > /dev/null && exit 0
+        mkdir -p /run/nanokvm
+        LD_LIBRARY_PATH=/kvmapp/server/dl_lib setsid "$server" > /var/log/server.log 2>&1 < /dev/null & ;;
+    stop) killall -TERM NanoKVM-Server 2> /dev/null; true ;;
+    *) exit 1 ;;
+esac

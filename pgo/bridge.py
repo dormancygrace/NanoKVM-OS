@@ -17,6 +17,7 @@ import json
 import os
 import queue
 import secrets
+import subprocess
 import threading
 import time
 from pathlib import Path
@@ -36,6 +37,7 @@ class Bridge:
         self.next_id = 1
         self.seen = 0.0  # the last time the tab asked for a step
         self.stopping = False
+        self.tab = None
         bridge = self
 
         class Handler(http.server.BaseHTTPRequestHandler):
@@ -157,6 +159,18 @@ class Bridge:
             time.sleep(0.5)
         raise SystemExit('no NanoKVM tab connected: run the console line in a signed-in tab')
 
+    def open_tab(self, command, timeout=60):
+        """Runs command with the console line: it opens the tab and stays until stop() ends it."""
+        self.tab = subprocess.Popen([*command, self.console_line()])
+        deadline = time.monotonic() + timeout
+        while not self.seen:
+            if self.tab.poll() is not None:
+                raise SystemExit(f'{command[0]} ended with {self.tab.returncode}')
+            if time.monotonic() > deadline:
+                self.tab.terminate()
+                raise SystemExit(f'{command[0]} connected no tab in {timeout} s')
+            time.sleep(0.2)
+
     def serve_file(self, name, path):
         self.files[name] = str(path)
         return f'{self.url}/files/{name}'
@@ -185,4 +199,7 @@ class Bridge:
     def stop(self):
         self.stopping = True
         time.sleep(3)
+        if self.tab:
+            self.tab.terminate()
+            self.tab.wait(30)
         self.server.shutdown()

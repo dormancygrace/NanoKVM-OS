@@ -10,6 +10,7 @@ The other end is a container on the recording computer (--zt-docker; image nkos-
 ZeroTier built with its network controller. It creates a private network, both join it, it authorizes the device.
 The two find each other through ZeroTier's roots (the device needs the internet), then directly: the device
 announces its LAN address and the peer reaches it (WSL's NAT lets only that direction through; the replies follow).
+With --zt-moon the peer is a root itself, at its container's address, which the device must reach: no internet needed.
 
 The load: bulk transfers each way through the network (Salsa20/Poly1305 or AES-GMAC-SIV, the C906 GHASH),
 small packets (per-packet cost), and an idle connection (keepalives, path upkeep). Weighted by time.
@@ -104,6 +105,14 @@ def wait_network(c, secs=180):
     raise RuntimeError('ZeroTier: no direct path to the peer: ' + json.dumps(dev_api(c, '/peer'))[:400])
 
 
+def wait_peer(c):
+    for _ in range(30):
+        if peer(c, 'test -s /z/authtoken.secret && echo y || true', check=False).strip():
+            break
+        time.sleep(1)
+    time.sleep(2)
+
+
 def begin(comp, c):
     dev = c.device
     if dev.run('pidof zerotier-one || netstat -lnu 2>/dev/null | grep -q ":9993 " && echo busy || true').strip():
@@ -113,11 +122,10 @@ def begin(comp, c):
         docker(c) + ['run', '-d', '--cap-add', 'NET_ADMIN', '--device', '/dev/net/tun', PEER_IMAGE, 'sh', '-c',
                      f"mkdir -p /z && echo '{LOCAL_CONF}' > /z/local.conf && exec zerotier-one -U /z"],
         check=True, capture_output=True, text=True).stdout.strip()
-    for _ in range(30):
-        if peer(c, 'test -s /z/authtoken.secret && echo y || true', check=False).strip():
-            break
-        time.sleep(1)
-    time.sleep(2)
+    wait_peer(c)
+    if c.args.zt_moon:
+        moon(c)
+        wait_peer(c)
     c.zt_peer = peer_api(c, 'GET', '/status')['address']
     net = peer_api(c, 'POST', f'/controller/network/{c.zt_peer}______', {
         'name': 'nkos-pgo', 'private': True, 'v4AssignMode': {'zt': False},
@@ -134,6 +142,18 @@ def begin(comp, c):
              {'authorized': True, 'ipAssignments': [f'{NET}.2']})
     wait_network(c)
     stop(c)
+
+
+def moon(c):
+    """The peer as a root of the device (a moon) at its container's address: both get the same signed file."""
+    address = subprocess.run(docker(c) + ['inspect', '-f', '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}',
+                                          c.zt_container], check=True, capture_output=True, text=True).stdout.strip()
+    world = json.loads(peer(c, 'zerotier-one -i initmoon /z/identity.public'))
+    world['roots'][0]['stableEndpoints'] = [f'{address}/9993']
+    signed = peer(c, f"cd /z && echo '{json.dumps(world)}' > moon.json && zerotier-one -i genmoon moon.json >/dev/null && "
+                     'mkdir -p moons.d && mv 000000*.moon moons.d/ && cd moons.d && ls && base64 *.moon').split()
+    subprocess.run(docker(c) + ['restart', c.zt_container], check=True, capture_output=True)
+    c.device.run(f'mkdir -p {HOME}/moons.d && base64 -d > {HOME}/moons.d/{signed[0]}', data=''.join(signed[1:]).encode())
 
 
 def remove_peer(c):
@@ -210,6 +230,8 @@ BROWSER = False
 
 
 def options(p):
+    p.add_argument('--zt-moon', action='store_true', help='zerotier: the peer is a root of the device too, which must '
+                   "reach the container's address (the emulated NanoKVM)")
     p.add_argument('--zt-docker', help='zerotier: the docker command that runs the ZeroTier peer on this computer '
                    f'(image {PEER_IMAGE}: pgo/README.md), e.g. "wsl.exe -u root -e docker"')
 

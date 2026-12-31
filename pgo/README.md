@@ -48,7 +48,8 @@ is a Pro to record on: a chip's `addon_tools.py` says so for the add-ons (`pgo`)
 5. **Measure before replacing.** `pgo.py measure` runs the same scenarios with the current and the new build, in
    rotated order over several rounds, sampling each program's CPU time and memory (RSS: heap and code) once a second on the
    device, and gives CPU per unit of work and mean and peak memory for each. A new profile goes
-   in with that table, the program's size and its memory in the pull request.
+   in with that table, the program's size and its memory in the pull request. A profile recorded without a device goes
+   in with its comparison instead, when that shows the same load (below).
 6. **Know when it is stale.** Each optimized build counts the functions that lost their counts (below) and
    reports it; the release build's pull request comment shows it under *Execution profiles*.
 
@@ -127,9 +128,78 @@ pgo/pgo.py measure server --ssh ... --address ... --build ~/build/main/server/ou
     --only direct-h265,webrtc-h264,torrent --rounds 3
 ```
 
-RustDesk: `scripts/build-rustdesk-addon.py --pgo generate` and `pgo/load` built for `riscv64gc-unknown-linux-musl`,
-both in the `--build` directory (`nanokvm-rustdesk-pgo-generate`, `rdload`); no browser, no USB host. ZeroClaw:
+RustDesk: `scripts/build-rustdesk-addon.py --pgo generate --output DIR` builds the daemon and its load
+(`nanokvm-rustdesk-pgo-generate`, `rdload`), DIR is the `--build` directory; no browser, no USB host. ZeroClaw:
 `scripts/build-zeroclaw-addon.py --pgo generate` (`zeroclaw-pgo-generate`) and `--with agent`.
+
+## Without a device
+
+A profile holds how often each branch ran, not how long it took. The same program under the same load counts nearly
+the same on any processor that runs its instructions, so a profile can be recorded under emulation, and
+`.github/workflows/pgo.yml` (*Execution profiles*, started by hand or by a pull request that changes it) does it on GitHub. Each job leaves the artifact
+`pgo-COMPONENT`, the profile and manifest at their places in the repository, and compares them with the committed ones in
+its summary. It commits nothing.
+
+The device is a riscv64 Alpine container (`emulated/Dockerfile`) whose programs run under XuanTie's QEMU as a C906
+with its vector and other instructions of its own (`emulated/qemu`), reached with `docker exec` in place of `ssh`. The
+programs are the instrumented ones of a recording on a device, not builds for the computer: another architecture's
+functions have another control flow, and its counts would fit few of them. What the container lacks has a stand-in:
+
+| on a NanoKVM | here |
+|---|---|
+| HDMI capture and encoder | `emulated/capture.c`, a `libkvm.so` that hands the server a ready picture each time it asks, 60 times a second: H.264 and H.265 at 20 Mbit/s with a key picture every 10 s, JPEG and tiles (`emulated/clips.py`) |
+| the SoC's AES and SHA engine | `emulated/hwcrypto.c`, preloaded: the requests the server and ZeroTier make to `/dev/nanokvm-hwcrypto` (AES-CTR, the batches of GCM records and of SRTP packets), done in software. The others are refused, so OpenSSL works without the engine |
+| the agent's model provider | `emulated/openai.py`, the same API over TLS with fixed answers |
+| the signed-in browser tab | `emulated/browser.mjs`, headless Chrome; for H.265 over WebRTC, which it does not offer, `emulated/webrtc-h265.py` (GStreamer) |
+| ZeroTier's roots on the internet | the peer container is one itself (`--zt-moon`) |
+
+```bash
+# On an x86-64 Linux computer with Docker: the LLVM build's compiler, the instrumented programs and the emulator, then the scenarios.
+PGO=generate python3 scripts/components.py soc/sg2002/components.toml build --for pgo-server "$NANOKVM_LLVM_SDK"
+sudo pgo/emulated/register "$NANOKVM_LLVM_SDK/qemu-riscv64"
+pgo/emulated/record server --build "$NANOKVM_LLVM_SDK/boardbuild/server/out" --run ~/build/pgo-run
+LLVM_PROFDATA=$LLVM_ROOT/bin/llvm-profdata pgo/pgo.py merge server --run ~/build/pgo-run
+git show HEAD:server-cpp/profile/llvm/server.proftext.xz > /tmp/committed.proftext.xz
+pgo/pgo.py compare /tmp/committed.proftext.xz server-cpp/profile/llvm/server.proftext.xz
+```
+
+`pgo.py compare REFERENCE OTHER` compares two profiles in the terms the compiler takes from their counts: how much of the
+code that is hot in the reference is still the same code there, how much of that is hot there too and how much cold
+(compiled for size although it works a lot: the harm of a wrong profile), and how alike the branches are divided. The profiles recorded on a device,
+against the same scenarios recorded here:
+
+| component | same code | hot there too | cold there | branches alike | without the function(s) below |
+|---|---|---|---|---|---|
+| `rustdesk` | 100 % | 100 % | 0.00 % | 99.7 % | |
+| `zeroclaw` | 93.7 % | 99.5 % | 0.01 % | 96.9 % | |
+| `zerotier` | 100 % | 61.7 % | 0.00 % | 67.2 % | 100 %, 100 %, 0.00 %, 98.4 % |
+| `server` | 50.6 % | 88.0 % | 10.55 % | 99.1 % | 98.0 %, 98.1 %, 0.07 %, 99.1 % |
+
+- `zerotier`, `--without OneServiceImplEE5closeEPvb`: a fault of ZeroTier, not its load. An agent told to stop while it
+  opens a TCP connection to a relay closes a socket that is not there yet over and over, until its own alarm ends it
+  after 5 seconds. The device's recordings of `idle` and `small` ended like that.
+- `server`, `--without 'system4logs|vectorIcNS_9allocatorIcEEEC2'`: the device ran an older server, which read and
+  cleaned its log files at every start. That was half of its counts, and today's server does not do it.
+- `web` and `torrent` have not been recorded on a device, so there is nothing to compare them with. They are recorded
+  here all the same: with no profile their code would be compiled for size. They make a new set of scenarios, so the
+  first server profile with them needs a `measure` on a device.
+
+**What goes in without a device.** A profile that `compare` finds to be of the same load (at least 90 % the same code,
+of that at least 95 % hot there and under 1 % cold, at least 90 % of the branches alike; and what is hot in the new
+profile, as far as the reference has it, likewise hot there), if need be `--without` functions whose difference is
+explained. It replaces the committed one after a change of the compiler, a library or
+the program's own code, when nothing about the load is new.
+
+**What still needs one:**
+
+- how fast a program is and how much memory it takes: `measure`, for a new optimization level, a new set of scenarios
+  or weights, and whenever the comparison does not show the same load. Emulated time says nothing about the C906's;
+- the kernel's profile (`soc/sg2002/llvm/README.md`): its load is the drivers and interrupts of the SoC;
+- the scenarios with a computer on the USB port (`input`, `paste`, `media-card`, `media-https`, `media-browser`,
+  `audio`) and `screen-text` (the TPU). They are left out and listed under `not_recorded`, as is the server's `agent`,
+  whose program has its own profile (`zeroclaw`), and the code only they run is compiled for size;
+- the first profile of a program: there is nothing to compare it with. The same goes for the Pro's programs, whose
+  emulated profile could not be checked before there is a Pro to record on.
 
 ## The optimization level
 
@@ -251,14 +321,13 @@ The other member is a container on the recording computer (`--zt-docker`), ZeroT
 release with its network controller (`ZT_NONFREE=1`: a local test peer, never distributed):
 
 ```bash
-# The release archive the add-on build downloads (work/zerotier-dist/zerotier-one-1.16.2.tar.gz) next to:
-printf 'FROM alpine:3.24\nRUN apk add --no-cache build-base linux-headers libstdc++\nCOPY zerotier-one-1.16.2.tar.gz /src.tgz\nRUN cd / && tar -xzf src.tgz && cd ZeroTierOne-1.16.2 && make -j16 one ZT_NONFREE=1 ZT_SSO_SUPPORTED=0 && cp zerotier-one /usr/sbin/ && cd / && rm -rf ZeroTierOne-1.16.2 src.tgz\n' > Dockerfile
-docker build -t nkos-pgo-ztpeer:1 .
+cp work/zerotier-dist/zerotier-one-*.tar.gz pgo/ztpeer/  # the release archive the add-on build downloads
+docker build -t nkos-pgo-ztpeer:1 pgo/ztpeer
 ```
 
 `begin` starts the peer, which creates a private network (10.198.0.0/24) on its controller and joins it; the device
 joins and the peer authorizes it. The two find each other through ZeroTier's roots (the device needs the
-internet), then talk directly: the device announces its LAN address and the peer reaches it. Both send physical
+internet), or with `--zt-moon` through the peer as a root of their own, then talk directly: the device announces its LAN address and the peer reaches it. Both send physical
 packets of at most 1100 bytes (`local.conf`, `physical` `mtu`; 1280 until 2026-12-18, when WSL's eth0 got an MTU of
 1280 and such packets no longer fit with their headers): larger UDP packets between the device and a
 container behind WSL's NAT are lost, and ZeroTier fragments larger frames itself. Every scenario starts the agent

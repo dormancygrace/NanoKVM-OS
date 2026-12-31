@@ -111,8 +111,9 @@ def report_cargo_failure(log, messages):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--chip', choices=tuple(addon_llvm.CHIPS), default='sg2002')
-    parser.add_argument('--apk', type=Path, required=True,
-                        help='host apk-tools 3 with mkpkg, run as root or under fakeroot (dynamically linked)')
+    parser.add_argument('--apk', type=Path,
+                        help='host apk-tools 3 with mkpkg, run as root or under fakeroot (dynamically linked); '
+                        'not needed with --pgo generate')
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--archive', type=Path, help='the upstream archive, instead of downloading it')
     parser.add_argument('--package-revision', type=int, help='package revision; defaults to the recipe')
@@ -126,16 +127,18 @@ def main():
     parser.add_argument('--opt-level', choices=('s', 'z', '1', '2', '3'),
                         help='the opt-level, for measuring another one (pgo/README.md, "The optimization level")')
     args = parser.parse_args()
+    if args.pgo != 'generate' and not args.apk:
+        parser.error('--apk is needed to make the package')
     if args.source_url and not args.source_url.startswith('https://'):
         parser.error('--source-url must be an HTTPS URL')
     if args.package_revision is not None and args.package_revision < 0:
         parser.error('--package-revision must be nonnegative')
 
     version, revision, features, archive_name, digest, depends = recipe()
-    apk = args.apk.resolve()
+    apk = args.apk.resolve() if args.apk else None
     # Before the build: under fakeroot, a static apk-tools would record the
     # build account as the owner of every file.
-    if os.environ.get('FAKEROOTKEY') and static_elf(apk):
+    if apk and os.environ.get('FAKEROOTKEY') and static_elf(apk):
         parser.error(f'{apk} is statically linked, so fakeroot cannot give it root:root files; '
                      'run apk as root (the workflow runs it in a container) or use a dynamically linked apk-tools')
     if args.package_revision is not None:

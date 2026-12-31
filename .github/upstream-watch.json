@@ -215,6 +215,21 @@
       }
     },
     {
+      "name": "XuanTie QEMU",
+      "path": "soc/sg2002/sources.lock",
+      "pattern": "^xuantie-qemu\\s+\\S+/([0-9a-f]{40})\\.tar\\.gz",
+      "kind": "github-commit",
+      "repo": "XUANTIE-RV/qemu",
+      "branch": "xuantie-qemu-9.0",
+      "lock_entry": "xuantie-qemu",
+      "pull_request": {
+        "id": "xuantie-qemu",
+        "mode": "archive-pin",
+        "note": "Runs our programs to record execution profiles without a device (pgo/README.md); nothing of it is shipped."
+      },
+      "cadence": "quarterly"
+    },
+    {
       "name": "nanokvm-llvm",
       "path": "platform/llvm/fetch",
       "pattern": "^backend=([0-9a-f]{40})$",

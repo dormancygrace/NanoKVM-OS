@@ -1,0 +1,30 @@
+#!/bin/bash
+# qemu OUTPUT: OUTPUT/qemu-riscv64, XuanTie's QEMU (the qemu component, soc/sg2002/components.toml): its c906fdv is the
+# C906 with the vector and other instructions of its own that our programs use; upstream QEMU has no XTheadVector.
+# Static: the kernel's binfmt_misc runs it inside the container.
+# shellcheck source=/dev/null
+set -euo pipefail
+export LC_ALL=C TZ=UTC
+out=$1
+# For lock, a function of platform/build.sh.
+source "${NK_FUNCTIONS:?}"
+# shellcheck disable=SC2034 # read by lock
+repo=$PWD
+read -r _ url _ <<< "$(lock xuantie-qemu)"
+mkdir "$out/qemu-src"
+tar -xzf "${NK_GIT_DOWNLOADS:?}/${url##*/}" -C "$out/qemu-src" --strip-components=1
+# GitHub's archive leaves out the projects of the system emulator's display and of the floating-point tests: neither is
+# built here, but configure looks for the first and the test directory for the second.
+mkdir -p "$out/qemu-src/subprojects/keycodemapdb"
+touch "$out/qemu-src/subprojects/keycodemapdb/README"
+sed -i "/subdir('fp')/d" "$out/qemu-src/tests/meson.build"
+# The C906 without an option: a program started with an environment of its own (the server's agent) loses QEMU_CPU.
+sed -i 's/return "max";/return "c906fdv";/' "$out/qemu-src/linux-user/riscv/target_elf.h"
+grep -q c906fdv "$out/qemu-src/linux-user/riscv/target_elf.h"
+mkdir "$out/qemu-build"
+cd "$out/qemu-build"
+../qemu-src/configure --target-list=riscv64-linux-user --static --disable-pie --disable-system --disable-tools \
+    --disable-docs --disable-werror --disable-capstone --disable-plugins --disable-download \
+    --extra-ldflags='-static -no-pie'
+ninja -j"${JOBS:-$(nproc)}" qemu-riscv64
+strip -o "$out/qemu-riscv64" qemu-riscv64

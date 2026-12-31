@@ -212,6 +212,10 @@ class Device:
     def service(self, name, action):
         self.run(f'rc-service {shlex.quote(name)} {action} >/dev/null 2>&1 || true', timeout=120)
 
+    def has_service(self, name):
+        """The emulated NanoKVM has the server only when it is recorded."""
+        return self.run(f'rc-service -e {shlex.quote(name)} && echo y || true').strip() == 'y'
+
     def wait_gone(self, program, secs=30):
         """Waits until no process runs program (its counters are written when it exits)."""
         deadline = time.monotonic() + secs

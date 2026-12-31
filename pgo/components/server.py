@@ -31,7 +31,8 @@ PROGRAMS = {'/kvmapp/server/NanoKVM-Server': 'NanoKVM-Server', '/usr/sbin/nkos-t
 PROCESSES = ['NanoKVM-Server', 'nkos-torrent']
 # What the scenarios change through the API, put back at the end (the server applies it when it starts again).
 STATE = ['/etc/nkos/usb', '/kvmapp/kvm/type', '/kvmapp/kvm/transport', '/etc/nkos/ai-control.mode',
-         '/etc/nkos/mcp.json', '/etc/nkos/rtsp.json', '/etc/nkos/encoder_codec', '/etc/nanokvm-rustdesk']
+         '/etc/nkos/mcp.json', '/etc/nkos/api-tokens.json', '/etc/nkos/rtsp.json', '/etc/nkos/encoder_codec',
+         '/etc/nanokvm-rustdesk']
 SEED_DIR = '/var/tmp/nkos-pgo-seed'
 
 # --- helpers ---
@@ -121,6 +122,15 @@ def image(c):
     return path, int(out[0]), out[1]
 
 
+def begin(comp, c):
+    # While the sign-in is fresh, which the server asks for.
+    if c.args.h265_viewer:
+        r = c.bridge.run('api', method='POST', path='/api/auth/tokens', body={'name': 'pgo', 'role': 'viewer', 'days': 1})
+        if r.get('code') != 0:
+            raise RuntimeError(f'API token: {r}')
+        c.token = r['data']['token']
+
+
 # --- scenarios ---
 
 
@@ -134,6 +144,10 @@ def direct(codec):
 def webrtc(codec, audio=False):
     def run(c):
         c.bridge.run('codec', codec=codec)
+        if codec == 'h265' and c.args.h265_viewer:
+            r = subprocess.run([*shlex.split(c.args.h265_viewer), f'https://{c.args.address}', '60'], check=True, timeout=120,
+                               env=os.environ | {'NKOS_TOKEN': c.token}, stdout=subprocess.PIPE, text=True)
+            return check_stream('webrtc', json.loads(r.stdout), 60)
         return video(c, 'webrtc', 60, codec=codec, audio=audio)
     return run
 
@@ -418,10 +432,9 @@ def torrent(c):
               f'rm -rf {SEED_DIR}; true')
     if status.get('status') != 'success':
         raise RuntimeError(f'torrent: {status}')
-    # The image the server says it installed (by name, in its image directory /data): this run's, and only it.
-    if status.get('file') != name:
-        raise RuntimeError(f'torrent: installed {status.get("file")!r}, expected {name}: nothing removed')
-    d.run(f'rm -f /data/{name}')
+    # The image under this run's name in the server's image directory (its last status names no file).
+    if d.run(f'[ -f /data/{name} ] && rm -f /data/{name} && echo removed || true').strip() != 'removed':
+        raise RuntimeError(f'torrent: no image /data/{name}')
     return {'status': status.get('status'), 'removed': f'/data/{name}', 'megabytes': 256}
 
 
@@ -449,6 +462,8 @@ SCENARIOS = [
 
 
 def options(p):
+    p.add_argument('--h265-viewer', help='webrtc-h265: a program that watches instead of the tab, whose browser may not '
+                   'offer H.265 (pgo/emulated/webrtc-h265.py)')
     p.add_argument('--image-on-device', help='media-card: an image on the device, e.g. /data/alpine.iso')
     p.add_argument('--image-local', help='media-browser: the same or another image on this computer')
     p.add_argument('--https-image', help='media-https: an image URL the device can reach')

@@ -174,8 +174,8 @@ LLVM_PROFDATA=$LLVM_ROOT/bin/llvm-profdata pgo/pgo.py merge server --run ~/build
 
 `pgo.py compare REFERENCE OTHER` compares two profiles in the terms the compiler takes from their counts: how much of the
 code that is hot in the reference is still the same code there, how much of that is hot there too and how much cold
-(compiled for size although it works a lot: the harm of a wrong profile), and how alike the branches are divided. The profiles recorded on a device,
-against the same scenarios recorded here:
+(compiled for size although it works a lot: the harm of a wrong profile), and how alike the branches are divided. The SG2002's profiles recorded on a device,
+against the same scenarios recorded here (the server's and ZeroTier's committed ones come from here since then):
 
 | component | same code | hot there too | cold there | branches alike | without the function(s) below |
 |---|---|---|---|---|---|
@@ -191,7 +191,7 @@ against the same scenarios recorded here:
   cleaned its log files at every start. That was half of its counts, and today's server does not do it.
 - `web` and `torrent` have not been recorded on a device, so there is nothing to compare them with. They are recorded
   here all the same: with no profile their code would be compiled for size. They make a new set of scenarios, so the
-  first server profile with them needs a `measure` on a device.
+  first server profile with them was measured on a device (`docs/COMPONENT-BUILD-PROFILES.md`, 2026-12-31).
 
 The Pro's recordings have no device's to stand beside. The functions that both chips' builds have with the same control
 flow can be compared all the same, the SG2002's recording here as the reference (the worse of the two directions):

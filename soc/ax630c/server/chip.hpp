@@ -8,6 +8,8 @@ namespace nkos::soc {
 
 std::string boot_reason();
 bool receiver_power(bool on);
+bool receiver_signal();
+bool monitor_present();
 
 inline constexpr RateTier rate_tiers[] = {{0, 0, 120}};
 inline constexpr int frequencies[] = {208, 500, 800, 1200};
@@ -40,6 +42,8 @@ inline constexpr Chip chip{
 		// the computer.
 		.idle_timeout = 5,
 		.receiver_power = receiver_power,
+		.receiver_signal = receiver_signal,
+		.monitor_present = monitor_present,
 	},
 	.vision = {
 		.bundled = true,

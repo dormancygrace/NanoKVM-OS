@@ -287,6 +287,7 @@ enum class Tiles { unknown, checking, available, unavailable };
 
 struct {
 	bool running = false, reading = false;
+	bool overdue = false;  // a frame's tick passed during the read
 	std::uint64_t generation = 0;
 	int fps = 1;
 	bool video_active = false;
@@ -410,6 +411,7 @@ bool deliver(const Picture &p, Clock::time_point now)
 }
 
 void tick(std::uint64_t generation);
+void read_next(Clock::time_point now);
 
 void schedule(std::uint64_t generation)
 {
@@ -430,10 +432,8 @@ void stop_loop()
 	log::debug("mjpeg stream stopped due to no clients");
 }
 
-void on_read(std::uint64_t generation, bool tiled_read, Clock::time_point started, vision::Jpeg j)
+void take_read(bool tiled_read, Clock::time_point started, vision::Jpeg j)
 {
-	s.reading = false;
-	if (generation != s.generation || !s.running) return;
 	auto now = Clock::now();
 	s.read_time += (now - started - s.read_time) / 4;
 	if (j.result == blocked_result) s.refused_until = now + refusal_hold;
@@ -502,7 +502,30 @@ void tick(std::uint64_t generation)
 			log::error("mjpeg viewer stalled for {} s; dropping it", write_timeout.count());
 			c->drop();
 		}
-	if (s.reading) return;
+	if (s.reading) {
+		s.overdue = true;
+		return;
+	}
+	read_next(now);
+}
+
+void on_read(std::uint64_t generation, bool tiled_read, Clock::time_point started, vision::Jpeg j)
+{
+	s.reading = false;
+	if (generation != s.generation || !s.running) return;
+	// Waiting for the next tick would halve the rate of a read just longer than a frame. Before the viewers get this
+	// picture: one that has not written it yet takes no other. A failed read waits for the tick, and so does every
+	// read beside a video stream, which needs the capture too.
+	if (s.overdue && j.result >= 0 && soc::chip.video.mjpeg_catch_up && !s.video_active && !clients.empty())
+		read_next(Clock::now());
+	take_read(tiled_read, started, std::move(j));
+}
+
+void read_next(Clock::time_point now)
+{
+	auto generation = s.generation;
+	Screen screen = capture_screen();
+	s.overdue = false;
 
 	// Read only when a viewer will take the picture: on a slow link the quality steps down instead.
 	bool read = std::any_of(clients.begin(), clients.end(), [](const auto &c) { return c->due(); });
@@ -550,7 +573,7 @@ void add_client(std::shared_ptr<Client> client)
 	s.want_whole = true;
 	s.adaptive = {};
 	s.read_time = {};
-	s.reading = false;
+	s.reading = s.overdue = false;
 	log::debug("mjpeg stream started");
 	// Background OCR has ended before the JPEG encoder takes its memory (the viewer update that woke the capture held
 	// the gate already).

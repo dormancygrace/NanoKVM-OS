@@ -36,6 +36,7 @@ inline constexpr Chip chip{
 		.receiver_stock_edid = true,
 		.hdmi_audio = true,
 		.mjpeg_changes = false,
+		.mjpeg_catch_up = true,
 		// The receiver is the largest source of heat at idle. The splitter before it stays on and holds the monitor for
 		// the computer.
 		.idle_timeout = 5,

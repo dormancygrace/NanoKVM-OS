@@ -603,6 +603,8 @@ AArch64. This setting does not affect the JENC hardware encoder.
   (`rootfs/colour.h`).
   When a stream's reader comes straight back for the next picture, that
   picture is converted while JENC encodes the current one.
+  The server does so when a read outlasts its frame and no H.264 or H.265
+  stream runs (`mjpeg_catch_up`).
 - VENC encodes H.264 and H.265 through the V4L2 Request API and signals
   limited-range BT.709 in both. H.264 uses driver rate control. H.265 adjusts the quantizer from frame sizes, so
   the requested bit rate is approximate.

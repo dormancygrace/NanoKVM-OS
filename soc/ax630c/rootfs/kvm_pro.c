@@ -1042,10 +1042,12 @@ static int fill_jpeg(int index, int w, int h)
  * The CPU's work on a picture and JENC's together take longer than a frame of
  * a large input. A stream whose reader comes straight back therefore gets its
  * next picture filled while this one is encoded, if a frame arrives by then.
+ * This one is handed over after that, up to one conversion later. Not beside a
+ * video stream, which needs the lock.
  */
 static struct {
 	bool ready;		/* in the encoder's free input */
-	int64_t filled_at;
+	int64_t taken_at;	/* from the capture */
 	int64_t returned_at;	/* the last stream read; 0 after an error */
 } ahead;
 #define AHEAD_GAP_US 4000
@@ -1061,8 +1063,8 @@ static void fill_ahead(int w, int h)
 
 	if (poll(p, 2, FRAME_TIMEOUT_MS) <= 0 || !(p[0].revents & POLLIN) || (index = grab()) < 0)
 		return;
+	ahead.taken_at = monotonic_us();
 	ahead.ready = !fill_jpeg(index, w, h);
-	ahead.filled_at = monotonic_us();
 	requeue(index);
 }
 
@@ -1071,7 +1073,7 @@ static bool take_ahead(uint16_t box_width, uint16_t box_height)
 {
 	int w, h;
 
-	if (!ahead.ready || !jpeg.encoder || monotonic_us() - ahead.filled_at > AHEAD_MAX_AGE_US)
+	if (!ahead.ready || !jpeg.encoder || monotonic_us() - ahead.taken_at > AHEAD_MAX_AGE_US)
 		return false;
 	read_source();
 	if (edid_paused || !enabled || cap.width != source.width || cap.height != source.height)
@@ -1101,7 +1103,7 @@ static int read_jpeg(uint16_t width, uint16_t height, uint16_t quality, kvmv_vid
 	int index = -1, w, h, result;
 
 	pthread_mutex_lock(&lock);
-	bool hurry = stream && monotonic_us() - ahead.returned_at < AHEAD_GAP_US;
+	bool hurry = stream && !video.encoder && monotonic_us() - ahead.returned_at < AHEAD_GAP_US;
 	bool filled = hurry && take_ahead(width, height);
 	ahead.ready = false;
 	ahead.returned_at = 0;

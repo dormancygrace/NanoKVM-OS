@@ -58,6 +58,8 @@ def plain(names):
 def thresholds(profile):
     """The smallest count that is hot and the largest that is cold (LLVM's ProfileSummary)."""
     counts = sorted((v for counters in profile.values() for v in counters if v), reverse=True)
+    if not counts:
+        raise SystemExit('no nonzero counters in the selected functions of a profile')
     total, so_far, hot, cold = sum(counts), 0, None, 0
     for v in counts:
         so_far += v
@@ -91,9 +93,9 @@ def compare(reference, other):
             else:
                 lost += ran * (most <= o_cold)
                 worst.append((ran, 'cold' if most <= o_cold else 'neither hot nor cold', name[0]))
-        if theirs and sum(theirs):
+        if theirs and (other_total := sum(theirs)):
             both += ran
-            alike += ran * sum(min(a / ran, b / sum(theirs)) for a, b in zip(counters, theirs, strict=True))
+            alike += ran * sum(min(a / ran, b / other_total) for a, b in zip(counters, theirs, strict=True))
     if not hot:
         raise SystemExit('the two profiles have no hot function in common')
     gone = sum(n for n, _, _ in changed)

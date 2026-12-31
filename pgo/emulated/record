@@ -14,9 +14,15 @@ sdk=${NANOKVM_LLVM_SDK:?the output of the LLVM build}
 work=$(mktemp -d)
 device='' provider=''
 cleanup() {
-    [ -z "$provider" ] || kill "$provider"
-    [ -z "$device" ] || docker rm -f "$device" > /dev/null
-    rm -rf "$work"
+    # A provider that already exited must not leave the container and its files behind.
+    local status=$? failed=0
+    if [ -n "$provider" ]; then
+        kill "$provider" || failed=1
+        wait "$provider" || :  # normally ended by SIGTERM
+    fi
+    [ -z "$device" ] || docker rm -f "$device" > /dev/null || failed=1
+    rm -rf "$work" || failed=1
+    exit "$((status ? status : failed))"
 }
 trap cleanup EXIT
 

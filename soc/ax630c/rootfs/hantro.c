@@ -32,9 +32,10 @@ _Static_assert(sizeof(struct avc_params) == 44 && sizeof(struct hevc_params) == 
 
 struct encoder {
 	int fd, request;
-	bool nv12;
+	bool nv12, key;
 	unsigned codec, width, height, frames;
-	void *coded, *input;
+	void *coded, *input[2];
+	unsigned inputs, slot;	/* mapped inputs, and the one to fill */
 	size_t input_size;
 	unsigned target, fps;
 	int qp;
@@ -142,7 +143,12 @@ static int setup_avc(int fd, unsigned profile, unsigned bitrate)
 	       control(fd, V4L2_CID_MPEG_VIDEO_FRAME_RC_ENABLE, 1);
 }
 
-static int format(int fd, unsigned type, unsigned fourcc, unsigned w, unsigned h)
+/*
+ * The receiver sends limited-range BT.709, and the encoders write what the
+ * format says into the VUI. JPEG has no such label: its input is converted to
+ * JFIF's full-range BT.601 first (colour.h).
+ */
+static int format(int fd, unsigned type, unsigned fourcc, unsigned w, unsigned h, bool jpeg)
 {
 	struct v4l2_format f = { .type = type };
 	struct v4l2_pix_format_mplane *p = &f.fmt.pix_mp;
@@ -151,10 +157,10 @@ static int format(int fd, unsigned type, unsigned fourcc, unsigned w, unsigned h
 	p->pixelformat = fourcc;
 	p->field = V4L2_FIELD_NONE;
 	p->num_planes = 1;
-	p->colorspace = V4L2_COLORSPACE_JPEG;
-	p->quantization = V4L2_QUANTIZATION_FULL_RANGE;
-	p->ycbcr_enc = V4L2_YCBCR_ENC_601;
-	p->xfer_func = V4L2_XFER_FUNC_SRGB;
+	p->colorspace = jpeg ? V4L2_COLORSPACE_JPEG : V4L2_COLORSPACE_REC709;
+	p->quantization = jpeg ? V4L2_QUANTIZATION_FULL_RANGE : V4L2_QUANTIZATION_LIM_RANGE;
+	p->ycbcr_enc = jpeg ? V4L2_YCBCR_ENC_601 : V4L2_YCBCR_ENC_709;
+	p->xfer_func = jpeg ? V4L2_XFER_FUNC_SRGB : V4L2_XFER_FUNC_709;
 	if (call(fd, VIDIOC_S_FMT, &f))
 		return -1;
 	if (p->pixelformat != fourcc || p->width != w || p->height != h ||
@@ -175,8 +181,8 @@ void encoder_close(struct encoder *e)
 		ioctl(e->fd, VIDIOC_STREAMOFF, &raw);
 		ioctl(e->fd, VIDIOC_STREAMOFF, &coded);
 	}
-	if (e->input && e->input != MAP_FAILED)
-		munmap(e->input, e->input_size);
+	for (unsigned i = 0; i < e->inputs; i++)
+		munmap(e->input[i], e->input_size);
 	if (e->coded && e->coded != MAP_FAILED)
 		munmap(e->coded, e->capacity);
 	if (e->request >= 0)
@@ -195,7 +201,7 @@ struct encoder *encoder_open(unsigned codec, unsigned w, unsigned h, unsigned pr
 	if (!e)
 		return NULL;
 	e->request = -1;
-	e->nv12 = path == INPUT_NV12;
+	e->nv12 = path == INPUT_NV12 || !codec;	/* render_jpeg() writes NV12 */
 	e->fd = find_encoder(formats[codec], &e->request);
 	e->width = (w + 15) & ~15u;
 	e->height = (h + 15) & ~15u;
@@ -204,8 +210,10 @@ struct encoder *encoder_open(unsigned codec, unsigned w, unsigned h, unsigned pr
 	e->qp = 28;
 	e->codec = codec;
 	struct v4l2_requestbuffers raw = { .count = 1, .type = RAW, .memory = V4L2_MEMORY_DMABUF };
-	if (path == INPUT_RENDER)
+	if (path == INPUT_RENDER) {
 		raw.memory = V4L2_MEMORY_MMAP;
+		raw.count = codec ? 1 : 2;
+	}
 	struct v4l2_selection crop = {
 		.type = V4L2_BUF_TYPE_VIDEO_OUTPUT, .target = V4L2_SEL_TGT_CROP,
 		.r = { .width = w, .height = h },
@@ -215,14 +223,14 @@ struct encoder *encoder_open(unsigned codec, unsigned w, unsigned h, unsigned pr
 	struct v4l2_buffer buf = { .type = CODED, .memory = V4L2_MEMORY_MMAP, .length = 1, .m.planes = &plane };
 	struct v4l2_streamparm rate = { .type = RAW };
 	rate.parm.output.timeperframe = (struct v4l2_fract){ 1, fps ? fps : 60 };
-	if (e->fd < 0 || format(e->fd, CODED, formats[codec], e->width, e->height) ||
+	if (e->fd < 0 || format(e->fd, CODED, formats[codec], e->width, e->height, !codec) ||
 	    format(e->fd, RAW, e->nv12 ? V4L2_PIX_FMT_NV12 : V4L2_PIX_FMT_YUYV,
-		   e->width, e->height) ||
+		   e->width, e->height, !codec) ||
 	    ((e->width != w || e->height != h) &&
 	     (call(e->fd, VIDIOC_S_SELECTION, &crop) || crop.r.width != w || crop.r.height != h)) ||
 	    (codec && call(e->fd, VIDIOC_S_PARM, &rate)) ||
 	    (codec == 1 && setup_avc(e->fd, profile, bitrate)) ||
-	    call(e->fd, VIDIOC_REQBUFS, &raw) || !raw.count ||
+	    call(e->fd, VIDIOC_REQBUFS, &raw) || !raw.count || (path == INPUT_RENDER && !codec && raw.count < 2) ||
 	    call(e->fd, VIDIOC_REQBUFS, &coded) || !coded.count ||
 	    call(e->fd, VIDIOC_QUERYBUF, &buf))
 		goto fail;
@@ -230,18 +238,19 @@ struct encoder *encoder_open(unsigned codec, unsigned w, unsigned h, unsigned pr
 	e->coded = mmap(NULL, plane.length, PROT_READ | PROT_WRITE, MAP_SHARED, e->fd, plane.m.mem_offset);
 	if (e->coded == MAP_FAILED)
 		goto fail;
-	if (path == INPUT_RENDER) {
+	for (unsigned i = 0; path == INPUT_RENDER && i < (codec ? 1 : 2); i++) {
 		struct v4l2_plane input = {0};
-		struct v4l2_buffer b = { .type = RAW, .memory = V4L2_MEMORY_MMAP,
+		struct v4l2_buffer b = { .type = RAW, .memory = V4L2_MEMORY_MMAP, .index = i,
 					 .length = 1, .m.planes = &input };
-		if (call(e->fd, VIDIOC_QUERYBUF, &b) || input.length < e->width * e->height * 2)
+		if (call(e->fd, VIDIOC_QUERYBUF, &b) || input.length < e->width * e->height * (e->nv12 ? 3 : 4) / 2)
 			goto fail;
 		e->input_size = input.length;
-		e->input = mmap(NULL, input.length, PROT_READ | PROT_WRITE, MAP_SHARED,
-				e->fd, input.m.mem_offset);
-		if (e->input == MAP_FAILED)
+		e->input[i] = mmap(NULL, input.length, PROT_READ | PROT_WRITE, MAP_SHARED,
+				   e->fd, input.m.mem_offset);
+		if (e->input[i] == MAP_FAILED)
 			goto fail;
-		memset(e->input, 0, input.length);
+		e->inputs++;
+		memset(e->input[i], 0, input.length);
 	}
 	return e;
 fail:
@@ -251,7 +260,7 @@ fail:
 
 uint8_t *encoder_input(struct encoder *e)
 {
-	return e->input;
+	return e->input[e->slot];
 }
 
 static int picture(struct encoder *e, unsigned quality, bool key)
@@ -278,22 +287,21 @@ static int picture(struct encoder *e, unsigned quality, bool key)
 	return params(e->fd, e->request, V4L2_CID_CODEC_STATELESS_BASE + 410, &hevc, sizeof(hevc));
 }
 
-int encoder_frame(struct encoder *e, int dmafd, unsigned quality, bool key,
-		  kvmv_video_sink sink, uintptr_t context)
+int encoder_start(struct encoder *e, int dmafd, unsigned quality, bool key)
 {
 	int raw = RAW, coded = CODED;
 	struct v4l2_plane src = { .m.fd = dmafd, .bytesused = e->width * e->height * 2 };
 	struct v4l2_plane dst = {0};
 	struct v4l2_buffer in = { .type = RAW, .memory = V4L2_MEMORY_DMABUF, .length = 1, .m.planes = &src };
 	struct v4l2_buffer out = { .type = CODED, .memory = V4L2_MEMORY_MMAP, .length = 1, .m.planes = &dst };
-	struct pollfd p = { .fd = e->fd, .events = POLLIN };
-	if (e->nv12) {
+	if (e->nv12)
 		src.bytesused = e->width * e->height * 3 / 2;
-	}
 	src.length = src.bytesused;
-	if (e->input) {
+	if (e->inputs) {
 		in.memory = V4L2_MEMORY_MMAP;
+		in.index = e->slot;
 		src.m.mem_offset = 0;
+		e->slot = (e->slot + 1) % e->inputs;
 	}
 	if (e->request >= 0) {
 		if (e->frames && call(e->request, MEDIA_REQUEST_IOC_REINIT, NULL))
@@ -311,6 +319,23 @@ int encoder_frame(struct encoder *e, int dmafd, unsigned quality, bool key,
 	}
 	if (e->request >= 0 && call(e->request, MEDIA_REQUEST_IOC_QUEUE, NULL))
 		return -2;
+	e->key = key;
+	return 0;
+}
+
+int encoder_descriptor(const struct encoder *e)
+{
+	return e->fd;
+}
+
+int encoder_finish(struct encoder *e, kvmv_video_sink sink, uintptr_t context)
+{
+	struct v4l2_plane src = {0}, dst = {0};
+	struct v4l2_buffer in = { .type = RAW, .memory = e->inputs ? V4L2_MEMORY_MMAP : V4L2_MEMORY_DMABUF,
+				  .length = 1, .m.planes = &src };
+	struct v4l2_buffer out = { .type = CODED, .memory = V4L2_MEMORY_MMAP, .length = 1, .m.planes = &dst };
+	struct pollfd p = { .fd = e->fd, .events = POLLIN };
+
 	if (poll(&p, 1, 750) <= 0 || call(e->fd, VIDIOC_DQBUF, &out) || call(e->fd, VIDIOC_DQBUF, &in) ||
 	    ((out.flags | in.flags) & V4L2_BUF_FLAG_ERROR) || dst.bytesused > e->capacity ||
 	    dst.bytesused <= dst.data_offset)
@@ -335,5 +360,5 @@ int encoder_frame(struct encoder *e, int dmafd, unsigned quality, bool key,
 	e->frames++;
 	if (sink(context, (const uint8_t *)e->coded + dst.data_offset, len, 0, len))
 		return -3;
-	return e->codec ? (key ? IMG_VIDEO_TYPE_KEY : IMG_VIDEO_TYPE_DELTA) : IMG_MJPEG_TYPE;
+	return e->codec ? (e->key ? IMG_VIDEO_TYPE_KEY : IMG_VIDEO_TYPE_DELTA) : IMG_MJPEG_TYPE;
 }

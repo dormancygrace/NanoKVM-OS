@@ -2,7 +2,7 @@ name: Execution profiles
 
 # Records the execution profiles that do not need a NanoKVM (pgo/README.md, "Without a device"): the instrumented
 # programs run on an emulated one. The artifact pgo-COMPONENT-CHIP holds the profile and its manifest: the SG2002's
-# at their places in the repository, compared with the committed ones in the summary, the Pro's in ax630c/. Nothing is
+# at their places in the repository, compared with the committed ones in the summary. Nothing is
 # committed or published. A pull request that changes how it is done records too.
 on:
   workflow_dispatch:
@@ -136,9 +136,15 @@ jobs:
         shell: bash  # with pipefail
         run: |
           if [ "$CHIP" != sg2002 ]; then
-            # No profile of this chip is committed yet: nothing to compare with.
-            pgo/pgo.py merge "$COMPONENT" --run "$RUNNER_TEMP/run" --to "$RUNNER_TEMP/profiles/$CHIP/$COMPONENT" |
+            profiles=soc/$CHIP/profile/$COMPONENT
+            pgo/pgo.py merge "$COMPONENT" --run "$RUNNER_TEMP/run" --to "$RUNNER_TEMP/profiles/$profiles" |
               tee -a "$GITHUB_STEP_SUMMARY"
+            for committed in "$profiles"/*.proftext.xz; do
+              [ -f "$committed" ] || continue
+              { echo "### $COMPONENT, $CHIP: the committed profile (reference) and this one (other)"
+                pgo/pgo.py compare "$committed" "$RUNNER_TEMP/profiles/$committed"
+              } | tee -a "$GITHUB_STEP_SUMMARY"
+            done
             exit
           fi
           pgo/pgo.py merge "$COMPONENT" --run "$RUNNER_TEMP/run"

@@ -40,6 +40,7 @@ on:
       - platform/hwcrypto.h
       - soc/sg2002/cpu/go-crypto-c906/gen_ghash_table.py
       - scripts/build-zerotier-addon.py
+      - soc/*/profile/zerotier/**
       - pgo/profile_fit.py
       - scripts/nanokvm_cpu_profile.py
       - soc/*/cpu-profile.json

@@ -136,8 +136,8 @@ def main():
                         help="also build ZeroTier's selftest program (make selftest) and write it here, for the checks")
     parser.add_argument('-j', '--jobs', type=int, default=os.cpu_count() or 1)
     parser.add_argument('--pgo', choices=('generate', 'use', 'none'),
-                        help='use: with the recorded execution profile when the repository has one (the default for '
-                        'a chip that takes it, soc/<chip>/addon_tools.py); '
+                        help='use: with the execution profile recorded for the chip when the repository has one (the '
+                        'default); '
                         'generate: only the instrumented agent, OUTPUT/zerotier-one, for pgo.py record zerotier '
                         '(no package); none: without a profile')
     parser.add_argument('--pgo-profile', type=Path, help='a profile archive instead of the recorded one')
@@ -176,9 +176,11 @@ def main():
     # Clang, LLD, the musl sysroot and libc++ of the LLVM build (LLVM_ROOT, C906_ROOT, NANOKVM_LLVM_SDK).
     toolchain = addon_llvm.tools(ROOT / f'work/zerotier-llvm-{args.chip}', chip=args.chip)
     c906 = toolchain.cpu == 'c906'
+    chip_profile = toolchain.profile('zerotier', PROFILE)
+    used = args.pgo_profile or chip_profile
     if args.pgo is None:
-        args.pgo = 'use' if toolchain.pgo else 'none'
-    if args.pgo == 'use' and not (args.pgo_profile or PROFILE).is_file():
+        args.pgo = 'use'
+    if args.pgo == 'use' and not (used and used.is_file()):
         args.pgo = 'none'
     cc, cxx, strip = toolchain.cc, toolchain.cxx, toolchain.strip
 
@@ -241,7 +243,7 @@ def main():
         ldflags += pgo_flags
     elif args.pgo == 'use':
         text = root / 'zerotier.proftext'
-        with lzma.open(args.pgo_profile or PROFILE, 'rb') as packed:
+        with lzma.open(used, 'rb') as packed:
             text.write_bytes(packed.read())
         subprocess.run([toolchain.profdata, 'merge', '-o', str(root / 'zerotier.profdata'), str(text)],
                        check=True)
@@ -260,8 +262,7 @@ def main():
     if args.pgo == 'use':
         sys.path.insert(0, str(ROOT / 'pgo'))
         import profile_fit
-        used = args.pgo_profile or PROFILE
-        shown = str(used.relative_to(ROOT)) if used == PROFILE else str(used)
+        shown = str(used.relative_to(ROOT)) if used == chip_profile else str(used)
         (output / 'profile-fit.json').write_text(
             json.dumps(profile_fit.fit('zerotier', used, shown, [work / 'build.log'])) + '\n')
     if args.agent_only:
@@ -348,6 +349,9 @@ def main():
         'package_version': package_version,
         'binary_sha256': hashlib.sha256(binary.read_bytes()).hexdigest(),
     }
+    if args.pgo == 'use' and used == chip_profile != PROFILE:
+        # Outside the recipe, which 'packaging' names.
+        source['execution_profile'] = used.relative_to(ROOT).as_posix()
     (root / 'source.json').write_text(json.dumps(source, indent=2) + '\n')
     install(root / 'source.json', f'{meta}/source.json')
 

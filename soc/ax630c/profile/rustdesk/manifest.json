@@ -1,0 +1,50 @@
+{
+  "component": "rustdesk",
+  "kind": "llvm",
+  "profile": "nanokvm-rustdesk.proftext.xz",
+  "recorded": {
+    "source": "08714a937735ba7c0b900623edc135568f45809b",
+    "source_dirty": true,
+    "build": {
+      "/var/tmp/nkos-pgo-stage/rd/daemon": "64a24ec00d48b2b67e44cf5c54c07b54efae7a20d403e67131c96e4cda97f455",
+      "/var/tmp/nkos-pgo-stage/rd/rdload": "bcd68f60b10372b9823112c01058ffb93d0e15cfd697c0dc783b8299500b071d"
+    },
+    "scenarios": {
+      "direct-audio-input": {
+        "weight": 30,
+        "seconds": 32.5,
+        "counts": 5360500,
+        "scale": 39.740836
+      },
+      "relay": {
+        "weight": 10,
+        "seconds": 32.4,
+        "counts": 71010251,
+        "scale": 1.0
+      },
+      "relay-audio-input": {
+        "weight": 30,
+        "seconds": 47.4,
+        "counts": 114022077,
+        "scale": 1.868329
+      },
+      "webrtc": {
+        "weight": 10,
+        "seconds": 22.4,
+        "counts": 1370024,
+        "scale": 51.831392
+      },
+      "webrtc-audio-input": {
+        "weight": 20,
+        "seconds": 47.5,
+        "counts": 8908682,
+        "scale": 15.941808
+      }
+    },
+    "not_recorded": [],
+    "functions": 3995,
+    "functions_ran": 1119,
+    "sha256": "da0458122964eda53e9c37f0986206d3d980c324a7efa3b264fedf03894058ac"
+  },
+  "weighting": "total"
+}

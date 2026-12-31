@@ -1,0 +1,37 @@
+{
+  "component": "zerotier",
+  "kind": "llvm",
+  "profile": "zerotier.proftext.xz",
+  "weighting": "time",
+  "recorded": {
+    "source": "7cc252d11cd4cfc9b4be7dd0e62b17e558c24434",
+    "source_dirty": true,
+    "build": {
+      "/var/tmp/nkos-pgo-stage/zt/zerotier-one": "ce5aef7551a056b514d18fd24895527362cdaea2545d9ba8460fcf2e21de2a7c"
+    },
+    "scenarios": {
+      "idle": {
+        "weight": 30,
+        "seconds": 90.0,
+        "counts": 21723741,
+        "scale": 2.911146
+      },
+      "small": {
+        "weight": 20,
+        "seconds": 80.1,
+        "counts": 42160650,
+        "scale": 1.0
+      },
+      "transfer": {
+        "weight": 50,
+        "seconds": 5.2,
+        "counts": 100117593,
+        "scale": 1.052778
+      }
+    },
+    "not_recorded": [],
+    "functions": 2604,
+    "functions_ran": 993,
+    "sha256": "47109fe075a1c24b40e663fb480a599adf504d1825c5a79f1fbe5bdd151b2e9f"
+  }
+}

@@ -162,15 +162,21 @@ unsafe fn products(
     unsafe {
         let mut low = [vdupq_n_u64(0); 5];
         let mut high = low;
-        // The explicit five iterations let LLVM unroll this loop on Cortex-A53.
-        for (i, &limb) in (0..5).zip(h) {
-            for j in 0..5 {
-                let by = if i + j < 5 { r[j] } else { r5[j] };
-                let k = (i + j) % 5;
-                low[k] = vmlal_u32(low[k], vget_low_u32(limb), vget_low_u32(by));
-                high[k] = vmlal_high_u32(high[k], limb, by);
-            }
+        // Written out rather than two loops: with an execution profile LLVM
+        // leaves loops of five in place, with the sums in memory.
+        macro_rules! product {
+            ($i:literal, $($j:literal)*) => {$(
+                let by = if $i + $j < 5 { r[$j] } else { r5[$j] };
+                let k = ($i + $j) % 5;
+                low[k] = vmlal_u32(low[k], vget_low_u32(h[$i]), vget_low_u32(by));
+                high[k] = vmlal_high_u32(high[k], h[$i], by);
+            )*};
         }
+        product!(0, 0 1 2 3 4);
+        product!(1, 0 1 2 3 4);
+        product!(2, 0 1 2 3 4);
+        product!(3, 0 1 2 3 4);
+        product!(4, 0 1 2 3 4);
         let mask = vdupq_n_u64(M26);
         for d in [&mut low, &mut high] {
             for i in 0..4 {

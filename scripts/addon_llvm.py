@@ -36,8 +36,14 @@ class Tools:
     record: Callable
     # check_static(path, image): refuses a static program with an unsuitable C library.
     check_static: Callable = field(default=lambda path, image: None)
-    # Whether the recorded execution profiles (pgo/README.md) are for this chip.
-    pgo: bool = True
+    # The chip's recorded execution profiles (pgo/README.md), a directory for each component. None: the SG2002's, which
+    # lie with the components.
+    profiles: Path | None = None
+
+    def profile(self, component, default):
+        """The recorded profile of a component for this chip (of the SG2002: default), or None when it has none."""
+        path = self.profiles / component / default.name if self.profiles else default
+        return path if path.is_file() else None
 
 
 def tools(directory, kind='openssl', chip='sg2002'):

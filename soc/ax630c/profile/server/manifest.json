@@ -1,0 +1,95 @@
+{
+  "component": "server",
+  "kind": "llvm",
+  "profile": "server.proftext.xz",
+  "weighting": "total",
+  "recorded": {
+    "source": "7cc252d11cd4cfc9b4be7dd0e62b17e558c24434",
+    "source_dirty": true,
+    "build": {
+      "/kvmapp/server/NanoKVM-Server": "2a8fafbe8575e67f386c84f834c4ffabb4922402bd48f9b6a7c2044fa2635835",
+      "/usr/sbin/nkos-torrent": "b945837b0a3d259d83eb0b1ffd32c20ca1625545bdb4805deeffe4fb83f22b0f"
+    },
+    "scenarios": {
+      "direct-h264": {
+        "weight": 8,
+        "seconds": 60.1,
+        "counts": 3262956,
+        "scale": 1026.887376
+      },
+      "direct-h265": {
+        "weight": 18,
+        "seconds": 60.1,
+        "counts": 3354677,
+        "scale": 2247.324775
+      },
+      "direct-webrtc": {
+        "weight": 4,
+        "seconds": 60.2,
+        "counts": 881169962,
+        "scale": 1.901272
+      },
+      "mcp": {
+        "weight": 2,
+        "seconds": 9.7,
+        "counts": 13892015,
+        "scale": 60.298818
+      },
+      "mjpeg": {
+        "weight": 4,
+        "seconds": 45.0,
+        "counts": 4311837,
+        "scale": 388.545338
+      },
+      "rtsp": {
+        "weight": 2,
+        "seconds": 84.0,
+        "counts": 411349274,
+        "scale": 2.036401
+      },
+      "tiles": {
+        "weight": 2,
+        "seconds": 30.0,
+        "counts": 2425334,
+        "scale": 345.384216
+      },
+      "torrent": {
+        "weight": 4,
+        "seconds": 30.5,
+        "counts": 1675344163,
+        "scale": 1.0
+      },
+      "web": {
+        "weight": 2,
+        "seconds": 1.0,
+        "counts": 2949829,
+        "scale": 283.973099
+      },
+      "webrtc-h264": {
+        "weight": 14,
+        "seconds": 60.1,
+        "counts": 871342255,
+        "scale": 6.729508
+      },
+      "webrtc-h265": {
+        "weight": 6,
+        "seconds": 60.5,
+        "counts": 661306762,
+        "scale": 3.800076
+      }
+    },
+    "not_recorded": [
+      "input",
+      "paste",
+      "media-card",
+      "media-https",
+      "media-browser",
+      "audio",
+      "agent",
+      "screen-text"
+    ],
+    "functions": 41185,
+    "functions_ran": 9233,
+    "sha256": "f95aa79d572fb99d29de5b114f0bf896a65c7ffc44be1cd6dcff9b4d176c47f0"
+  }
+}

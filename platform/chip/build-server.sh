@@ -8,9 +8,12 @@ here=$(cd "$(dirname "$0")" && pwd)
 chip=$1 out=$(realpath "${2:?server output directory}")
 sdk=$out/sdk
 source "$here/functions.sh"
-[ "${PGO:-}" != use ] || : "${PGO_PROFILE:?the committed profile is not of this chip}"
-# Link-time optimization, as on the SG2002; -Os is for the small caches of the C906. No execution profile unless PGO asks
-# (server-cpp/build.sh): the recorded one is the SG2002's, and none has been measured on this chip (pgo/README.md).
+# The execution profile recorded for this chip (pgo/README.md), if there is one: server-cpp's own is the SG2002's.
+profile=$repo/soc/$chip/profile/server/server.proftext.xz
+[ -n "${PGO_PROFILE:-}" ] || [ ! -f "$profile" ] || export PGO_PROFILE=$profile
+[ -n "${PGO:-}" ] || PGO=${PGO_PROFILE:+use}
+[ "${PGO:-none}" != use ] || : "${PGO_PROFILE:?no profile is recorded for this chip}"
+# Link-time optimization, as on the SG2002; -Os is for the small caches of the C906.
 export NANOKVM_LLVM_SDK=$sdk CROSS=llvm- CFLAGS=-O2 PGO=${PGO:-none} LTO=full OPENSSL=$out/openssl ZLIB=$out/zlib
 export PROFDATA=$(command -v llvm-profdata) CMAKE=$(command -v cmake) JOBS=$(nproc)
 case $3 in

@@ -32,7 +32,5 @@ def tools(directory, kind):
             'profdata': str(llvm / 'llvm-profdata'), 'cflags': ['-O3', '-fstack-clash-protection'],
             'cpu': 'cortex-a53', 'rust_target': 'aarch64-unknown-linux-musl',
             'rust_flags': (HERE / 'rust-flags').read_text().split(), 'record': record,
-            # The committed profiles are the SG2002's, which are not used in the Pro's place. The Pro's own are recorded
-            # under emulation (pgo/README.md, "Without a device") and not used before they are measured on a Pro:
-            # its programs are built without, as in the firmware (build-server.sh).
-            'pgo': False}
+            # The Pro's own profiles, as in the firmware (build-server.sh, build-rustdesk.sh).
+            'profiles': HERE / 'profile'}

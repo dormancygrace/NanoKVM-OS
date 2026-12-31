@@ -119,8 +119,8 @@ def main():
     parser.add_argument('--package-revision', type=int, help='package revision; defaults to the recipe')
     parser.add_argument('--source-url', help='public URL of the Git tree this package revision is built from')
     parser.add_argument('--pgo', choices=('use', 'generate', 'none'),
-                        help='use: optimize with the recorded profile (the default for a chip that takes it, '
-                             'soc/<chip>/addon_tools.py); generate: only build the instrumented program that '
+                        help='use: optimize with the profile recorded for the chip (the default when the repository '
+                             'has one); generate: only build the instrumented program that '
                              'records one (README.md next to the recipe); none: without a profile')
     parser.add_argument('--pgo-profile', type=Path,
                         help='with --pgo use: another recording (.proftext.xz), a candidate to measure (pgo/README.md)')
@@ -150,8 +150,11 @@ def main():
     # LLVM_ROOT, C906_ROOT, NANOKVM_LLVM_SDK in the environment).
     toolchain = addon_llvm.tools(ROOT / f'work/zeroclaw-llvm-{args.chip}', chip=args.chip)
     linker, ar, target = toolchain.cc, toolchain.ar, toolchain.rust_target
+    recorded = toolchain.profile('zeroclaw', PKG / 'zeroclaw.proftext.xz')
     if args.pgo is None:
-        args.pgo = 'use' if toolchain.pgo else 'none'
+        args.pgo = 'use' if args.pgo_profile or recorded else 'none'
+    if args.pgo == 'use' and not (args.pgo_profile or recorded):
+        parser.error(f'no profile is recorded for {args.chip}: give --pgo-profile')
 
     output = args.output.resolve()
     output.mkdir(parents=True, exist_ok=True)
@@ -214,7 +217,7 @@ def main():
     # and the build runs again with the renamed profile. Cargo builds registry
     # crates with --cap-lints allow, which silences LLVM's warnings of those
     # functions too: a wrapper caps their lints at warn.
-    pgo_input = args.pgo_profile.resolve() if args.pgo_profile else PKG / 'zeroclaw.proftext.xz'
+    pgo_input = args.pgo_profile.resolve() if args.pgo_profile else recorded
     pgo_record = None
     if args.pgo != 'use':
         target_dir = ROOT / f'work/zeroclaw-target-pgo-{args.pgo}'
@@ -321,8 +324,7 @@ def main():
                 renamed = work / 'zeroclaw.renamed.proftext.xz'
                 renamed.write_bytes(used_profile)
                 pgo_record['sha256'] = hashlib.sha256(used_profile).hexdigest()
-                print(f'renamed profile: {renamed} (commit it as {PKG.relative_to(ROOT)}/zeroclaw.proftext.xz '
-                      'to build once)')
+                print(f'renamed profile: {renamed} (commit it in the place of {pgo_input} to build once)')
                 shutil.copyfile(log_path, work / 'build-before-renaming.log')
                 log_text = cargo_build(pgo_flags('zeroclaw-renamed', renamed_text))
         pgo_record['functions_without_counts'] = len(rust_profile_rename.missing_functions(log_text))

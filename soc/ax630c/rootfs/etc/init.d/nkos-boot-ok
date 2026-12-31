@@ -42,6 +42,8 @@ return_to_emmc() {
     sleep "$NKOS_CARD_WAIT"
     [ ! -s /root/.ssh/authorized_keys ] || return 0
     [ ! -s /etc/nkos/pwd ] || grep -q '"mustChangePassword": *true' /etc/nkos/pwd || return 0
+    # Until nkos-install-emmc is done, nothing starts from the eMMC.
+    [ ! -e /run/nkos-install/state ] || grep -qx 'done' /run/nkos-install/state || return 0
     logger -p daemon.warning -t nkos-boot-ok "nobody has signed in on this card; returning to the eMMC"
     if nkos-boot-from emmc; then
         reboot

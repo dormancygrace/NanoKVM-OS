@@ -165,8 +165,8 @@ static int card_by_uboot(volatile uint32_t *chipmode)
 {
 	uint8_t returns;
 
-	/* starts() has seen the U-Boot of the card, but this start takes only its dtb and its kernel. */
-	if (!image_at(ROOT "/dev/mmcblk1", DTB_OFFSET) || !image_at(ROOT "/dev/mmcblk1", KERNEL_OFFSET)) {
+	/* This start takes only the dtb and the kernel of slot A, which are not whole while it has no U-Boot (nkos-slots). */
+	if (uboot_at(ROOT "/dev/mmcblk1", UBOOT_OFFSET) < 1 || !image_at(ROOT "/dev/mmcblk1", DTB_OFFSET) || !image_at(ROOT "/dev/mmcblk1", KERNEL_OFFSET)) {
 		fputs("The card has no kernel that starts.\n", stderr);
 		return 1;
 	}

@@ -158,7 +158,7 @@ functions have another control flow, and its counts would fit few of them. What 
 ```bash
 # On an x86-64 Linux computer with Docker: the LLVM build's compiler, the instrumented programs and the emulator, then the scenarios.
 PGO=generate python3 scripts/components.py soc/sg2002/components.toml build --for pgo-server "$NANOKVM_LLVM_SDK"
-sudo pgo/emulated/register "$NANOKVM_LLVM_SDK/qemu-riscv64"
+sudo pgo/emulated/register "$NANOKVM_LLVM_SDK/boardbuild/qemu-riscv64"
 pgo/emulated/record server --build "$NANOKVM_LLVM_SDK/boardbuild/server/out" --run ~/build/pgo-run
 LLVM_PROFDATA=$LLVM_ROOT/bin/llvm-profdata pgo/pgo.py merge server --run ~/build/pgo-run
 git show HEAD:server-cpp/profile/llvm/server.proftext.xz > /tmp/committed.proftext.xz
@@ -200,8 +200,10 @@ flow can be compared all the same, the SG2002's recording here as the reference 
 | `rustdesk` | 92.3 %, 59.4 % of the Pro's | 99.4 % | 0.02 % | 98.8 % |
 | `zerotier` | 80.8 %, 56.4 % of the Pro's | 99.8 % | 0.00 % | 99.7 % |
 | `server` | 78.7 %, 80.7 % of the Pro's | 98.8 % | 0.12 % | 99.0 % |
+| `zeroclaw` | 85.9 %, 86.3 % of the Pro's | 79.7 % (of the Pro's 99.2 %) | 20.22 % (of the Pro's 0.16 %) | 99.6 % |
 
-So the load is the same. The rest is code of one chip, such as the Pro's GHASH and frame encryption in C++ and Rust in
+So the load is the same. ZeroClaw decodes screenshots, encrypts TLS and multiplies large numbers with its libraries' NEON
+code on the Pro; the scalar code that does it on the SG2002 is in the Pro's build too, but idle. The rest is code of one chip, such as the Pro's GHASH and frame encryption in C++ and Rust in
 place of the C906's assembly, which only a profile of its own covers.
 
 **What goes in without a device.** A profile that `compare` finds to be of the same load (at least 90 % the same code,

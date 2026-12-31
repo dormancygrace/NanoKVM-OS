@@ -1,9 +1,9 @@
 name: Execution profiles
 
 # Records the execution profiles that do not need a NanoKVM (pgo/README.md, "Without a device"): the instrumented
-# programs run on an emulated one. The artifact pgo-COMPONENT-CHIP holds the profile and its manifest at their places in the
-# repository; the summary compares them with the committed ones. Nothing is committed or published. A pull request that
-# changes how it is done records too.
+# programs run on an emulated one. The artifact pgo-COMPONENT-CHIP holds the profile and its manifest: the SG2002's
+# at their places in the repository, compared with the committed ones in the summary, the Pro's in ax630c/. Nothing is
+# committed or published. A pull request that changes how it is done records too.
 on:
   workflow_dispatch:
     inputs:
@@ -67,9 +67,10 @@ jobs:
         run: |
           echo "NANOKVM_LLVM_SDK=$NK_OUT" >> "$GITHUB_ENV"
           echo "LLVM_PROFDATA=$LLVM_ROOT/bin/llvm-profdata" >> "$GITHUB_ENV"
-          qemu=$NK_OUT
-          [ "$CHIP" = sg2002 ] || qemu+=/server
-          sudo pgo/emulated/register "$qemu"/qemu-riscv64 "$qemu"/qemu-aarch64
+          case $CHIP in
+            sg2002) sudo pgo/emulated/register "$NK_OUT/boardbuild/qemu-riscv64" ;;
+            ax630c) sudo pgo/emulated/register "$NK_OUT/server/qemu-aarch64" ;;
+          esac
       - name: Cache RustDesk downloads
         if: matrix.component == 'rustdesk'
         uses: actions/cache@v6

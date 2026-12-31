@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-only
- * The crypto engine of the SG2002 for a program that runs without one (pgo/README.md, "Without a device"): preloaded,
+ * The crypto engine of the SoC for a program that runs without one (pgo/README.md, "Without a device"): preloaded,
  * it answers /dev/nanokvm-hwcrypto as the driver does (platform/hwcrypto.h), in software. The program then takes the
  * code paths it takes on a NanoKVM: packets gathered into batches, one request each.
  * The requests our programs make: AES-CTR (ZeroTier), AES-GCM batches (DTLS, SRTP), AES-CTR with SHA-1 (SRTP). The

@@ -34,7 +34,7 @@ chmod 755 "$work"
 alpine=$(sed -n 's/^ALPINE_VERSION="\(.*\)"$/\1/p' "$repo/scripts/build-alpine-packages.sh")
 proxy=()
 for name in http_proxy https_proxy no_proxy; do [ -z "${!name:-}" ] || proxy+=(--build-arg "$name"); done
-docker build -q --platform $platform --build-arg ALPINE="$alpine" ${proxy[@]+"${proxy[@]}" --network host} \
+docker build -q --platform "$platform" --build-arg ALPINE="$alpine" ${proxy[@]+"${proxy[@]}" --network host} \
     -t "nkos-pgo-device:$chip" "$here" > /dev/null
 
 run=()
@@ -47,7 +47,7 @@ if [ "$component" = zeroclaw ]; then
 fi
 
 # Interfaces, mounts and namespaces of its own, as the recorder and the components make them on a NanoKVM.
-device=$(docker run -d --init --platform $platform --cap-add NET_ADMIN --cap-add SYS_ADMIN --cap-add SYS_NICE \
+device=$(docker run -d --init --platform "$platform" --cap-add NET_ADMIN --cap-add SYS_ADMIN --cap-add SYS_NICE \
     --security-opt seccomp=unconfined --security-opt apparmor=unconfined --device /dev/net/tun \
     -v "$work:/opt/nkos:ro" -e LD_PRELOAD=/opt/nkos/hwcrypto.so -e NKOS_CLIPS=/opt/nkos/clips \
     ${run[@]+"${run[@]}"} "nkos-pgo-device:$chip" sleep infinity)

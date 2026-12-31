@@ -9,7 +9,7 @@ keep = ["images/web/**"]
 checked = true
 for = ["payloads", "packaging", "image"]
 
-# QEMU with the C906's own instructions, for the execution profiles recorded without a device (pgo/README.md).
+# QEMU with the C906's own instructions and the Pro's Cortex-A53, for the execution profiles recorded without a device (pgo/README.md).
 [qemu]
 run = "bash pgo/emulated/qemu {out}"
 files = ["pgo/emulated/qemu"]

@@ -8,6 +8,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 chip=$1 out=$(realpath "${2:?server output directory}")
 sdk=$out/sdk
 source "$here/functions.sh"
+[ "${PGO:-}" != use ] || : "${PGO_PROFILE:?the committed profile is not of this chip}"
 # Link-time optimization, as on the SG2002; -Os is for the small caches of the C906. No execution profile unless PGO asks
 # (server-cpp/build.sh): the recorded one is the SG2002's, and none has been measured on this chip (pgo/README.md).
 export NANOKVM_LLVM_SDK=$sdk CROSS=llvm- CFLAGS=-O2 PGO=${PGO:-none} LTO=full OPENSSL=$out/openssl ZLIB=$out/zlib

@@ -2,7 +2,7 @@
 /* VIN -> VPP (optional) -> TDP (optional) -> encoder or vision client. */
 #include "transform.h"
 #include "ax630c-transform.h"
-#include <arm_neon.h>
+#include "colour.h"
 #include <errno.h>
 #include <fcntl.h>
 #include <linux/dma-buf.h>
@@ -165,4 +165,18 @@ int image_transform(int source, int sw, int sh, int w, int h, const struct overl
 		vst1q_u8(bgr + 2 * area + i, rgb.val[2]);
 	}
 	return sync_cpu(&composed, DMA_BUF_SYNC_END | DMA_BUF_SYNC_READ);
+}
+
+int image_to_jpeg(int fd, int w, int h)
+{
+	struct buffer *b = fd == composed.fd ? &composed : &scaled;
+	size_t luma = (size_t)w * ((h + 15) & ~15);
+
+	if (fd < 0 || fd != b->fd || b->size < luma * 3 / 2 || reserve(b, b->size, true) ||
+	    sync_cpu(b, DMA_BUF_SYNC_START | DMA_BUF_SYNC_RW))
+		return -1;
+	uint8_t *y = b->map, *c = y + luma;
+	for (int i = 0; i < h; i += 2, y += 2 * w, c += w)
+		jpeg_nv12(y, y + w, c, w);
+	return sync_cpu(b, DMA_BUF_SYNC_END | DMA_BUF_SYNC_RW);
 }

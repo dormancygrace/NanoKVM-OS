@@ -142,7 +142,12 @@ static int setup_avc(int fd, unsigned profile, unsigned bitrate)
 	       control(fd, V4L2_CID_MPEG_VIDEO_FRAME_RC_ENABLE, 1);
 }
 
-static int format(int fd, unsigned type, unsigned fourcc, unsigned w, unsigned h)
+/*
+ * The receiver sends limited-range BT.709, and the encoders write what the
+ * format says into the VUI. JPEG has no such label: its input is converted to
+ * JFIF's full-range BT.601 first (colour.h).
+ */
+static int format(int fd, unsigned type, unsigned fourcc, unsigned w, unsigned h, bool jpeg)
 {
 	struct v4l2_format f = { .type = type };
 	struct v4l2_pix_format_mplane *p = &f.fmt.pix_mp;
@@ -151,10 +156,10 @@ static int format(int fd, unsigned type, unsigned fourcc, unsigned w, unsigned h
 	p->pixelformat = fourcc;
 	p->field = V4L2_FIELD_NONE;
 	p->num_planes = 1;
-	p->colorspace = V4L2_COLORSPACE_JPEG;
-	p->quantization = V4L2_QUANTIZATION_FULL_RANGE;
-	p->ycbcr_enc = V4L2_YCBCR_ENC_601;
-	p->xfer_func = V4L2_XFER_FUNC_SRGB;
+	p->colorspace = jpeg ? V4L2_COLORSPACE_JPEG : V4L2_COLORSPACE_REC709;
+	p->quantization = jpeg ? V4L2_QUANTIZATION_FULL_RANGE : V4L2_QUANTIZATION_LIM_RANGE;
+	p->ycbcr_enc = jpeg ? V4L2_YCBCR_ENC_601 : V4L2_YCBCR_ENC_709;
+	p->xfer_func = jpeg ? V4L2_XFER_FUNC_SRGB : V4L2_XFER_FUNC_709;
 	if (call(fd, VIDIOC_S_FMT, &f))
 		return -1;
 	if (p->pixelformat != fourcc || p->width != w || p->height != h ||
@@ -215,9 +220,9 @@ struct encoder *encoder_open(unsigned codec, unsigned w, unsigned h, unsigned pr
 	struct v4l2_buffer buf = { .type = CODED, .memory = V4L2_MEMORY_MMAP, .length = 1, .m.planes = &plane };
 	struct v4l2_streamparm rate = { .type = RAW };
 	rate.parm.output.timeperframe = (struct v4l2_fract){ 1, fps ? fps : 60 };
-	if (e->fd < 0 || format(e->fd, CODED, formats[codec], e->width, e->height) ||
+	if (e->fd < 0 || format(e->fd, CODED, formats[codec], e->width, e->height, !codec) ||
 	    format(e->fd, RAW, e->nv12 ? V4L2_PIX_FMT_NV12 : V4L2_PIX_FMT_YUYV,
-		   e->width, e->height) ||
+		   e->width, e->height, !codec) ||
 	    ((e->width != w || e->height != h) &&
 	     (call(e->fd, VIDIOC_S_SELECTION, &crop) || crop.r.width != w || crop.r.height != h)) ||
 	    (codec && call(e->fd, VIDIOC_S_PARM, &rate)) ||

@@ -9,6 +9,7 @@
 #include "kvm_vision.h"
 #include "hantro.h"
 #include "transform.h"
+#include "colour.h"
 
 #include <arm_neon.h>
 #include <errno.h>
@@ -609,6 +610,14 @@ static uint8_t wm_clamp(float v)
 	return v < 0 ? 0 : v > 255 ? 255 : (uint8_t)(v + 0.5f);
 }
 
+/* Limited-range BT.709, as the receiver sends the frame. */
+static void video_ycc(float r, float g, float b, float *y, float *cb, float *cr)
+{
+	*y = 16 + 0.182586f * r + 0.614231f * g + 0.062007f * b;
+	*cb = 128 - 0.100644f * r - 0.338572f * g + 0.439216f * b;
+	*cr = 128 + 0.439216f * r - 0.398942f * g - 0.040274f * b;
+}
+
 /*
  * The blocks for an output of width x height, all or none: -1 when a block
  * cannot be made. Nothing is kept then, and the next picture tries again.
@@ -666,15 +675,15 @@ static int wm_prepare(int width, int height, bool planes)
 				for (int k = 0; k < 2; k++) {
 					uint32_t p = wm_sample(b, sw, sh, x + k, y);
 					float a = (p >> 24) / 255.0f, r = p >> 16 & 0xff, g = p >> 8 & 0xff,
-					      bl = p & 0xff;
+					      bl = p & 0xff, l, u, v;
 					size_t at = (size_t)y * sw + x + k;
 
-					/* JFIF, as the JPEG decoders convert back. */
+					video_ycc(r, g, bl, &l, &u, &v);
 					d->ya[at] = (uint8_t)(p >> 24);
-					d->yv[at] = wm_clamp(0.299f * r + 0.587f * g + 0.114f * bl);
+					d->yv[at] = wm_clamp(l);
 					a2 += a;
-					cb += a * (128 - 0.168736f * r - 0.331264f * g + 0.5f * bl);
-					cr += a * (128 + 0.5f * r - 0.418688f * g - 0.081312f * bl);
+					cb += a * u;
+					cr += a * v;
 				}
 				size_t c = (size_t)y * (sw / 2) + x / 2;
 
@@ -820,28 +829,36 @@ static void stop_encoders(void)
 	stop_session(&jpeg);
 }
 
-/* Only materialize a second YUYV frame for scaling, padding or the overlay. */
-static int render(uint8_t *dst, const uint8_t *src, int w, int h)
+/* Only materialize a second YUYV frame for JPEG's colours, scaling, padding or the overlay. */
+static int render(uint8_t *dst, const uint8_t *src, int w, int h, bool for_jpeg)
 {
 	int stride = ((w + 15) & ~15) * 2;
 	if (w == cap.width && h == cap.height && !wm_count) {
-		for (int i = 0; i < h; i++)
-			memcpy(dst + i * stride, src + i * w * 2, w * 2);
+		for (int i = 0; i < h; i++) {
+			if (for_jpeg)
+				jpeg_yuyv(dst + i * stride, src + i * w * 2, w);
+			else
+				memcpy(dst + i * stride, src + i * w * 2, w * 2);
+		}
 		return 0;
 	}
 	struct planes p;
 	if (planes_init(&p, w, h))
 		return -1;
-	uint8_t row[MAX_WIDTH * 2];
+	uint8_t row[MAX_WIDTH * 2], packed[MAX_WIDTH * 2];
 	uint8_t *y = row, *u = row + w, *v = u + w / 2;
 	for (int i = 0; i < h; i++) {
 		planes_row(&p, src, i, y, u, v);
+		/* The encoder's buffer is uncached: converted before it is written there. */
+		uint8_t *out = for_jpeg ? packed : dst;
 		for (int j = 0; j < w; j += 2) {
-			dst[2*j] = y[j];
-			dst[2*j+1] = u[j/2];
-			dst[2*j+2] = y[j+1];
-			dst[2*j+3] = v[j/2];
+			out[2*j] = y[j];
+			out[2*j+1] = u[j/2];
+			out[2*j+2] = y[j+1];
+			out[2*j+3] = v[j/2];
 		}
+		if (for_jpeg)
+			jpeg_yuyv(dst, packed, w);
 		dst += stride;
 	}
 	free(p.mem);
@@ -866,6 +883,22 @@ static uint32_t over(uint32_t upper, uint32_t lower)
 	return result;
 }
 
+/*
+ * TDP turns the layer into YCbCr with JFIF's matrix. The frame under it is
+ * limited-range BT.709, so the layer gets the RGB that this matrix turns into
+ * the right codes.
+ */
+static uint32_t tdp_colour(uint32_t p)
+{
+	float y, cb, cr;
+
+	video_ycc(p >> 16 & 0xff, p >> 8 & 0xff, p & 0xff, &y, &cb, &cr);
+	cb -= 128;
+	cr -= 128;
+	return (p & 0xff000000) | (uint32_t)wm_clamp(y + 1.402f * cr) << 16 |
+	       (uint32_t)wm_clamp(y - 0.344136f * cb - 0.714136f * cr) << 8 | wm_clamp(y + 1.772f * cb);
+}
+
 static void draw_layer(uint32_t *pixels, int stride, int left, int top, int height)
 {
 	memset(pixels, 0, (size_t)stride * height * sizeof(*pixels));
@@ -877,6 +910,9 @@ static void draw_layer(uint32_t *pixels, int stride, int left, int top, int heig
 				row[x] = over(wm_sample(&wm[i], d->w, d->h, x, y), row[x]);
 		}
 	}
+	for (size_t i = 0; i < (size_t)stride * height; i++)
+		if (pixels[i])
+			pixels[i] = tdp_colour(pixels[i]);
 }
 
 static int export_frame(int index)
@@ -923,7 +959,8 @@ static int hardware(struct session *s, int index, unsigned codec, unsigned w, un
 		    unsigned profile, unsigned fps, unsigned bitrate, unsigned quality,
 		    kvmv_video_sink sink, uintptr_t context)
 {
-	bool direct = w == (unsigned)cap.width && h == (unsigned)cap.height &&
+	/* JPEG takes no frame as it is: its colours are converted (colour.h). */
+	bool direct = codec && w == (unsigned)cap.width && h == (unsigned)cap.height &&
 		      !wm_count && !(w & 15) && cap.len[index] >= (size_t)w * 2 * ((h + 15) & ~15u);
 	enum encoder_path path = direct ? INPUT_VIN : INPUT_RENDER;
 	if ((wm_count || w != (unsigned)cap.width || h != (unsigned)cap.height) &&
@@ -942,11 +979,11 @@ static int hardware(struct session *s, int index, unsigned codec, unsigned w, un
 	int dmafd = -1;
 	if (path != INPUT_RENDER) {
 		dmafd = direct ? export_frame(index) : transform_frame(index, w, h, NULL);
-		if (dmafd < 0) {
+		if (dmafd < 0 || (!codec && image_to_jpeg(dmafd, w, h))) {
 			stop_session(s);
 			return -2;
 		}
-	} else if (render(encoder_input(s->encoder), cap.map[index], w, h)) {
+	} else if (render(encoder_input(s->encoder), cap.map[index], w, h, !codec)) {
 		return -2;
 	}
 	bool key = codec && (__c11_atomic_exchange(&force_key, false, __ATOMIC_RELAXED) ||
@@ -1192,8 +1229,9 @@ static uint8_t clamp8(int v)
 }
 
 /*
- * The picture as planar B, G, R, converted as a JPEG decoder converts the
- * stream's YCbCr (JFIF, full range), so the models see what the viewers see.
+ * The picture as planar B, G, R for the models. The captured codes are read
+ * with JFIF's matrix, as TDP does it (0040-media-axera-transform.patch), so
+ * black is 16 and white 235 here; viewers get the full range.
  */
 static int read_bgr(int width, int height, bool scaled, uint8_t *out, uint32_t size)
 {

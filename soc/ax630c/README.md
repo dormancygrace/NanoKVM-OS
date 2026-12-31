@@ -598,8 +598,11 @@ AArch64. This setting does not affect the JENC hardware encoder.
 - JENC encodes MJPEG, screenshots and full-frame tile reads as JPEG 4:2:0.
   The server ignores old 4:2:2 preferences and rejects new requests for it.
   An encode error drops the frame and resets the session.
-- VENC encodes H.264 and H.265 through the V4L2 Request API. H.264 uses
-  driver rate control and signals full-range colour. H.265 adjusts the quantizer from frame sizes, so
+  The receiver sends limited-range BT.709 (black 16, white 235), so the CPU
+  converts each picture to the full-range BT.601 of JPEG first
+  (`rootfs/colour.h`).
+- VENC encodes H.264 and H.265 through the V4L2 Request API and signals
+  limited-range BT.709 in both. H.264 uses driver rate control. H.265 adjusts the quantizer from frame sizes, so
   the requested bit rate is approximate.
 - Pro uses the measured HDMI rate and viewer limits instead of the SG2002
   encoder tiers and shared camera budget. AVC Level 5.1 still limits the

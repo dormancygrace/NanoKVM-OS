@@ -1,0 +1,43 @@
+{
+  "component": "zeroclaw",
+  "kind": "llvm",
+  "profile": "zeroclaw.proftext.xz",
+  "recorded": {
+    "source": "128a47838dcddfd0426ecef93f2dad876f236f2d",
+    "source_dirty": true,
+    "build": {
+      "/usr/bin/zeroclaw": "3bd04e9377c251555cfb32b99750abfea8c100fc3f06345616ea1aec4df51b3f"
+    },
+    "scenarios": {
+      "cancel": {
+        "weight": 10,
+        "seconds": 2.1,
+        "counts": 8704250,
+        "scale": 1.0
+      },
+      "resume": {
+        "weight": 15,
+        "seconds": 2.5,
+        "counts": 7989382,
+        "scale": 1.634216
+      },
+      "text": {
+        "weight": 25,
+        "seconds": 3.8,
+        "counts": 9776462,
+        "scale": 2.225818
+      },
+      "vision": {
+        "weight": 50,
+        "seconds": 9.5,
+        "counts": 27164127,
+        "scale": 1.602159
+      }
+    },
+    "not_recorded": [],
+    "functions": 218048,
+    "functions_ran": 10778,
+    "sha256": "b184b9b3fd27a5c04265175d15faa82f44b96076b72e17227045ac792bbd1c9d"
+  },
+  "weighting": "total"
+}

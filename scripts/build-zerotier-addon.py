@@ -343,14 +343,15 @@ def main():
         'upstream': url, 'upstream_sha512': digest, 'upstream_version': ztver,
         'modifications': patches, 'patch_sha512': {name: sums[name] for name in patches},
         'extra_sources': [path.as_posix() for path in
-                          (HWCRYPTO_HEADER, GHASH_GENERATOR if c906 else GHASH_SOURCE.relative_to(ROOT))]
-        # Another chip's profile lies outside the recipe.
-        + ([used.relative_to(ROOT).as_posix()] if args.pgo == 'use' and used == chip_profile and used.parent != PROFILE.parent else []),
+                          (HWCRYPTO_HEADER, GHASH_GENERATOR if c906 else GHASH_SOURCE.relative_to(ROOT))],
         'build': 'make one ZT_NONFREE=0 ZT_SSO_SUPPORTED=0',
         'ext': sorted(ext), 'packaging': args.source_url or 'local build',
         'package_version': package_version,
         'binary_sha256': hashlib.sha256(binary.read_bytes()).hexdigest(),
     }
+    if args.pgo == 'use' and used == chip_profile != PROFILE:
+        # Outside the recipe, which 'packaging' names.
+        source['execution_profile'] = used.relative_to(ROOT).as_posix()
     (root / 'source.json').write_text(json.dumps(source, indent=2) + '\n')
     install(root / 'source.json', f'{meta}/source.json')
 

@@ -829,39 +829,63 @@ static void stop_encoders(void)
 	stop_session(&jpeg);
 }
 
-/* Only materialize a second YUYV frame for JPEG's colours, scaling, padding or the overlay. */
-static int render(uint8_t *dst, const uint8_t *src, int w, int h, bool for_jpeg)
+/* One output row of planes_row() as YUYV. */
+static void pack_row(struct planes *p, const uint8_t *src, int row, int w, uint8_t *dst)
+{
+	uint8_t planar[MAX_WIDTH * 2];
+	uint8_t *y = planar, *u = planar + w, *v = u + w / 2;
+
+	planes_row(p, src, row, y, u, v);
+	for (int j = 0; j < w; j += 2) {
+		dst[2*j] = y[j];
+		dst[2*j+1] = u[j/2];
+		dst[2*j+2] = y[j+1];
+		dst[2*j+3] = v[j/2];
+	}
+}
+
+/* Only materialize a second YUYV frame for scaling, padding or the overlay. */
+static int render(uint8_t *dst, const uint8_t *src, int w, int h)
 {
 	int stride = ((w + 15) & ~15) * 2;
 	if (w == cap.width && h == cap.height && !wm_count) {
-		for (int i = 0; i < h; i++) {
-			if (for_jpeg)
-				jpeg_yuyv(dst + i * stride, src + i * w * 2, w);
-			else
-				memcpy(dst + i * stride, src + i * w * 2, w * 2);
-		}
+		for (int i = 0; i < h; i++)
+			memcpy(dst + i * stride, src + i * w * 2, w * 2);
 		return 0;
 	}
 	struct planes p;
 	if (planes_init(&p, w, h))
 		return -1;
-	uint8_t row[MAX_WIDTH * 2], packed[MAX_WIDTH * 2];
-	uint8_t *y = row, *u = row + w, *v = u + w / 2;
-	for (int i = 0; i < h; i++) {
-		planes_row(&p, src, i, y, u, v);
-		/* The encoder's buffer is uncached: converted before it is written there. */
-		uint8_t *out = for_jpeg ? packed : dst;
-		for (int j = 0; j < w; j += 2) {
-			out[2*j] = y[j];
-			out[2*j+1] = u[j/2];
-			out[2*j+2] = y[j+1];
-			out[2*j+3] = v[j/2];
-		}
-		if (for_jpeg)
-			jpeg_yuyv(dst, packed, w);
-		dst += stride;
-	}
+	for (int i = 0; i < h; i++, dst += stride)
+		pack_row(&p, src, i, w, dst);
 	free(p.mem);
+	return 0;
+}
+
+/* The JPEG encoder's NV12 in JFIF's colours. Its buffer is uncached, so rows are finished before they go there. */
+static int render_jpeg(uint8_t *dst, const uint8_t *src, int w, int h)
+{
+	int stride = (w + 15) & ~15;
+	uint8_t *chroma = dst + (size_t)stride * ((h + 15) & ~15);
+	bool scaled = w != cap.width || h != cap.height || wm_count;
+	struct planes p;
+
+	if (scaled && planes_init(&p, w, h))
+		return -1;
+	for (int i = 0; i < h; i += 2, dst += 2 * stride, chroma += stride) {
+		uint8_t rows[2][MAX_WIDTH * 2];
+		const uint8_t *a = src + (size_t)i * w * 2, *b = a + w * 2;
+
+		if (scaled) {
+			pack_row(&p, src, i, w, rows[0]);
+			pack_row(&p, src, i + 1, w, rows[1]);
+			a = rows[0];
+			b = rows[1];
+		}
+		jpeg_rows(dst, dst + stride, chroma, a, b, w);
+	}
+	if (scaled)
+		free(p.mem);
 	return 0;
 }
 
@@ -886,7 +910,8 @@ static uint32_t over(uint32_t upper, uint32_t lower)
 /*
  * TDP turns the layer into YCbCr with JFIF's matrix. The frame under it is
  * limited-range BT.709, so the layer gets the RGB that this matrix turns into
- * the right codes.
+ * the right codes. Pure green would need 275 there: clamped, it comes out
+ * about 20 levels darker.
  */
 static uint32_t tdp_colour(uint32_t p)
 {
@@ -983,7 +1008,7 @@ static int hardware(struct session *s, int index, unsigned codec, unsigned w, un
 			stop_session(s);
 			return -2;
 		}
-	} else if (render(encoder_input(s->encoder), cap.map[index], w, h, !codec)) {
+	} else if ((codec ? render : render_jpeg)(encoder_input(s->encoder), cap.map[index], w, h)) {
 		return -2;
 	}
 	bool key = codec && (__c11_atomic_exchange(&force_key, false, __ATOMIC_RELAXED) ||

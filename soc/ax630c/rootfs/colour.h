@@ -7,101 +7,99 @@
  *	Cb' = 128 + 1.1268 (Cb - 128) - 0.1260 (Cr - 128)
  *	Cr' = 128 - 0.0825 (Cb - 128) + 1.1195 (Cr - 128)
  *
- * In fixed point, within about 1 of the exact values. The scalar code gives the
- * same bytes as the vectors.
+ * In fixed point, within 2 of the exact values. The scalar code gives the same
+ * bytes as the vectors, which work on signed bytes (the value - 128): a sum
+ * then fits 16 bits and one narrowing shift rounds and saturates it.
  */
 #pragma once
 #include <arm_neon.h>
 #include <stdint.h>
 
-static inline uint8_t jpeg_clip(int v)
+/* The chroma part of Y' for the pixels that share the pair, with the offsets of Y (16) and Y' (128), times 128. */
+static inline int jpeg_base(int cb, int cr)
 {
-	return v < 0 ? 0 : v > 255 ? 255 : (uint8_t)v;
+	return ((59 * (cb - 128) + 114 * (cr - 128) + 2) >> 2) - 16 * 149 - 128 * 128;
 }
 
-/* The chroma part of Y', for the pixels that share the pair. */
-static inline int jpeg_shift(int cb, int cr)
+static inline int16x8_t jpeg_base8(int8x8_t u, int8x8_t v)
 {
-	return (59 * (cb - 128) + 114 * (cr - 128) + 256) >> 9;
+	int16x8_t c = vmlal_s8(vmull_s8(u, vdup_n_s8(59)), v, vdup_n_s8(114));
+
+	return vrsraq_n_s16(vdupq_n_s16(-16 * 149 - 128 * 128), c, 2);
 }
 
-static inline uint8_t jpeg_luma(int y, int shift)
+static inline uint8_t jpeg_narrow(int v, int shift)
 {
-	return jpeg_clip((((y < 16 ? 0 : y - 16) * 149 + 64) >> 7) + shift);
+	v = (v + (1 << (shift - 1))) >> shift;
+	return (uint8_t)((v < -128 ? -128 : v > 127 ? 127 : v) + 128);
 }
 
-static inline void jpeg_chroma(uint8_t *cb, uint8_t *cr)
+static inline uint8x8_t jpeg_luma8(uint8x8_t y, int16x8_t base)
 {
-	int u = *cb - 128, v = *cr - 128;
+	int16x8_t l = vreinterpretq_s16_u16(vmlal_u8(vreinterpretq_u16_s16(base), y, vdup_n_u8(149)));
 
-	*cb = jpeg_clip(((144 * u - 16 * v + 64) >> 7) + 128);
-	*cr = jpeg_clip(((-11 * u + 143 * v + 64) >> 7) + 128);
+	return veor_u8(vreinterpret_u8_s8(vqrshrn_n_s16(l, 7)), vdup_n_u8(128));
 }
 
-static inline int16x8_t jpeg_shift8(int16x8_t u, int16x8_t v)
+static inline uint8x8_t jpeg_chroma8(int8x8_t a, int8_t ka, int8x8_t b, int8_t kb)
 {
-	return vrshrq_n_s16(vmlaq_n_s16(vmulq_n_s16(u, 59), v, 114), 9);
+	int16x8_t c = vmlal_s8(vmull_s8(a, vdup_n_s8(ka)), b, vdup_n_s8(kb));
+
+	return veor_u8(vreinterpret_u8_s8(vqrshrn_n_s16(c, 6)), vdup_n_u8(128));
 }
 
-static inline uint8x8_t jpeg_luma8(uint8x8_t y, int16x8_t shift)
+static inline int8x8_t jpeg_signed(uint8x8_t c)
 {
-	uint16x8_t l = vmull_u8(vqsub_u8(y, vdup_n_u8(16)), vdup_n_u8(149));
-
-	return vqmovun_s16(vaddq_s16(vreinterpretq_s16_u16(vrshrq_n_u16(l, 7)), shift));
+	return vreinterpret_s8_u8(veor_u8(c, vdup_n_u8(128)));
 }
 
-static inline uint8x8_t jpeg_chroma8(int16x8_t a, int ka, int16x8_t b, int kb)
-{
-	int16x8_t c = vmlaq_n_s16(vmulq_n_s16(a, ka), b, kb);
-
-	return vqmovun_s16(vaddq_s16(vrshrq_n_s16(c, 7), vdupq_n_s16(128)));
-}
-
-static inline int16x8_t jpeg_signed(uint8x8_t c)
-{
-	return vreinterpretq_s16_u16(vsubl_u8(c, vdup_n_u8(128)));
-}
-
-/* One row of YUYV. */
-static inline void jpeg_yuyv(uint8_t *dst, const uint8_t *src, int width)
+/* Two rows of YUYV as two rows of luma and the NV12 chroma row they share. */
+static inline void jpeg_rows(uint8_t *y0, uint8_t *y1, uint8_t *c, const uint8_t *s0, const uint8_t *s1, int width)
 {
 	int x = 0;
 
-	for (; x + 16 <= width; x += 16, src += 32, dst += 32) {
-		uint8x8x4_t p = vld4_u8(src);
-		int16x8_t u = jpeg_signed(p.val[1]), v = jpeg_signed(p.val[3]), shift = jpeg_shift8(u, v);
+	for (; x + 16 <= width; x += 16) {
+		__builtin_prefetch(s0 + 2 * x + 256);
+		__builtin_prefetch(s1 + 2 * x + 256);
+		uint8x8x4_t a = vld4_u8(s0 + 2 * x), b = vld4_u8(s1 + 2 * x);
+		int8x8_t u = jpeg_signed(vrhadd_u8(a.val[1], b.val[1]));
+		int8x8_t v = jpeg_signed(vrhadd_u8(a.val[3], b.val[3]));
+		int16x8_t base = jpeg_base8(u, v);
+		uint8x8x2_t l0 = { { jpeg_luma8(a.val[0], base), jpeg_luma8(a.val[2], base) } };
+		uint8x8x2_t l1 = { { jpeg_luma8(b.val[0], base), jpeg_luma8(b.val[2], base) } };
+		uint8x8x2_t uv = { { jpeg_chroma8(u, 72, v, -8), jpeg_chroma8(v, 72, u, -5) } };
 
-		p.val[0] = jpeg_luma8(p.val[0], shift);
-		p.val[2] = jpeg_luma8(p.val[2], shift);
-		p.val[1] = jpeg_chroma8(u, 144, v, -16);
-		p.val[3] = jpeg_chroma8(v, 143, u, -11);
-		vst4_u8(dst, p);
+		vst2_u8(y0 + x, l0);
+		vst2_u8(y1 + x, l1);
+		vst2_u8(c + x, uv);
 	}
-	for (; x < width; x += 2, src += 4, dst += 4) {
-		uint8_t cb = src[1], cr = src[3];
-		int shift = jpeg_shift(cb, cr);
+	for (; x < width; x += 2) {
+		const uint8_t *a = s0 + 2 * x, *b = s1 + 2 * x;
+		int cb = (a[1] + b[1] + 1) >> 1, cr = (a[3] + b[3] + 1) >> 1, base = jpeg_base(cb, cr);
 
-		dst[0] = jpeg_luma(src[0], shift);
-		dst[2] = jpeg_luma(src[2], shift);
-		jpeg_chroma(&cb, &cr);
-		dst[1] = cb;
-		dst[3] = cr;
+		y0[x] = jpeg_narrow(a[0] * 149 + base, 7);
+		y0[x + 1] = jpeg_narrow(a[2] * 149 + base, 7);
+		y1[x] = jpeg_narrow(b[0] * 149 + base, 7);
+		y1[x + 1] = jpeg_narrow(b[2] * 149 + base, 7);
+		c[x] = jpeg_narrow(72 * (cb - 128) - 8 * (cr - 128), 6);
+		c[x + 1] = jpeg_narrow(72 * (cr - 128) - 5 * (cb - 128), 6);
 	}
 }
 
-/* Two rows of luma and the row of chroma they share, in place. The width is a multiple of 16. */
+/* The same for NV12, in place. The width is a multiple of 16. */
 static inline void jpeg_nv12(uint8_t *y0, uint8_t *y1, uint8_t *c, int width)
 {
 	for (int x = 0; x < width; x += 16) {
-		uint8x8x2_t p = vld2_u8(c + x), a = vld2_u8(y0 + x), b = vld2_u8(y1 + x);
-		int16x8_t u = jpeg_signed(p.val[0]), v = jpeg_signed(p.val[1]), shift = jpeg_shift8(u, v);
+		uint8x8x2_t a = vld2_u8(y0 + x), b = vld2_u8(y1 + x), p = vld2_u8(c + x);
+		int8x8_t u = jpeg_signed(p.val[0]), v = jpeg_signed(p.val[1]);
+		int16x8_t base = jpeg_base8(u, v);
 
 		for (int i = 0; i < 2; i++) {
-			a.val[i] = jpeg_luma8(a.val[i], shift);
-			b.val[i] = jpeg_luma8(b.val[i], shift);
+			a.val[i] = jpeg_luma8(a.val[i], base);
+			b.val[i] = jpeg_luma8(b.val[i], base);
 		}
-		p.val[0] = jpeg_chroma8(u, 144, v, -16);
-		p.val[1] = jpeg_chroma8(v, 143, u, -11);
+		p.val[0] = jpeg_chroma8(u, 72, v, -8);
+		p.val[1] = jpeg_chroma8(v, 72, u, -5);
 		vst2_u8(y0 + x, a);
 		vst2_u8(y1 + x, b);
 		vst2_u8(c + x, p);

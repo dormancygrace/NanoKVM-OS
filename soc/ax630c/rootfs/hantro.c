@@ -200,7 +200,7 @@ struct encoder *encoder_open(unsigned codec, unsigned w, unsigned h, unsigned pr
 	if (!e)
 		return NULL;
 	e->request = -1;
-	e->nv12 = path == INPUT_NV12;
+	e->nv12 = path == INPUT_NV12 || !codec;	/* render_jpeg() writes NV12 */
 	e->fd = find_encoder(formats[codec], &e->request);
 	e->width = (w + 15) & ~15u;
 	e->height = (h + 15) & ~15u;
@@ -239,7 +239,7 @@ struct encoder *encoder_open(unsigned codec, unsigned w, unsigned h, unsigned pr
 		struct v4l2_plane input = {0};
 		struct v4l2_buffer b = { .type = RAW, .memory = V4L2_MEMORY_MMAP,
 					 .length = 1, .m.planes = &input };
-		if (call(e->fd, VIDIOC_QUERYBUF, &b) || input.length < e->width * e->height * 2)
+		if (call(e->fd, VIDIOC_QUERYBUF, &b) || input.length < e->width * e->height * (e->nv12 ? 3 : 4) / 2)
 			goto fail;
 		e->input_size = input.length;
 		e->input = mmap(NULL, input.length, PROT_READ | PROT_WRITE, MAP_SHARED,

@@ -16,9 +16,9 @@ The generic platform uses `-Os` (patch `0003`), full LLVM LTO, no RVV 1.0 code (
 | DBCN | `earlycon=sbi` |
 | PMU | `perf` of the debug kernel |
 
-Everything else is disabled in `defconfig`, because nothing on this board calls it: RFENCE, IPI and HSM (one hart, the kernel is not SMP), SRST (no reset driver for this SoC), FWFT (its features need extensions the C906 lacks; the kernel leaves misaligned accesses to the hardware), VENDOR, the SBI 0.1 LEGACY calls, SUSP, CPPC, DBTR, SSE and MPXY. Linux therefore logs only the TIME and DBCN extensions. An SMP kernel would need RFENCE, IPI and HSM again.
+Everything else is disabled in `defconfig`, because nothing on this board calls it: RFENCE, IPI and HSM (one hart, the kernel is not SMP), SRST (no reset driver for this SoC), FWFT (all its features but one need extensions the C906 lacks, and the kernel leaves misaligned accesses to the hardware), VENDOR, the SBI 0.1 LEGACY calls, SUSP, CPPC, DBTR, SSE and MPXY. Linux therefore logs only the TIME and DBCN extensions. An SMP kernel would need RFENCE, IPI and HSM again.
 
-Without LEGACY a kernel power-off (`poweroff`) ends in Linux's own idle loop, as `halt` does, instead of OpenSBI's. Neither switches the board off. The watchdog driver stops the hardware watchdog on the reboot notifier (its DT node has the reset line that `dw_wdt_stop()` needs).
+Without LEGACY `poweroff` and `halt` end in Linux's own idle loop instead of OpenSBI's. Neither switches the board off. The watchdog driver stops the hardware watchdog on the reboot notifier (its DT node has the reset line that `dw_wdt_stop()` needs).
 
 | Item | Address / size |
 |---|---|
@@ -62,7 +62,14 @@ The source audit compares the pinned vendor OpenSBI tree with upstream v0.9 and 
 
 ## Hardware status
 
-OpenSBI 1.10 has passed the build and image checks. Cold boots on the SG2002 remain to be verified.
+This configuration of OpenSBI 1.10 started twice on a NanoKVM PCIe (loaded into
+RAM over UART) and twice on a Cube (from the SD card), each time after a
+restart from Linux 7.4 of release 6.0.1. Against 1.9 on the same boards: the
+SBI version (implementation 0x1000a), the T-Head CLINT timer in S-mode and its
+rate, the PLIC, both firmware reservations, memory size, clock, SD card and
+network speed, services and H.265 video at 1080p60 are as before. Not covered:
+a start from power-off, `poweroff`, the PMU (the release kernel has no
+`CONFIG_PERF_EVENTS`) and the console output of the FSBL.
 
 OpenSBI 1.9 boots on a NanoKVM PCIe from the SD card: SBI 3.0
 (implementation 0x10009), timer and PLIC interrupts, both firmware

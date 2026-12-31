@@ -71,6 +71,10 @@ struct Video {
 	// Switches the receiver's supply, for a board where the computer keeps its monitor without it; it is cut while the
 	// capture is off or stopped. Device thread; false: not switched. nullptr: the receiver stays on.
 	bool (*receiver_power)(bool on) = nullptr;
+	// Without the receiver's supply the computer keeps its monitor only while it sends a picture. Whether it sends one
+	// (asked with the supply on), and whether it still has the monitor (with the supply off).
+	bool (*receiver_signal)() = nullptr;
+	bool (*monitor_present)() = nullptr;
 };
 
 // The recognizer of screen text and pictures.

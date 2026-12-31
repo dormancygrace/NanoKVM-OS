@@ -849,7 +849,12 @@ a rollback on failure. The server can run without the USB gadget.
   listener to HDMI audio and a notification channel that takes HDMI signal
   events keep it on. The next viewer waits about three seconds for the
   picture. The LT86102 splitter stays on: the computer keeps the monitor and
-  the HDMI output keeps working. Do not cycle `hdmi_power` while the receiver
+  the HDMI output keeps working, as long as the computer sends a picture.
+  About 4 s after the picture ends (a restart, a sleeping screen) the
+  computer loses the monitor, and only a powered receiver gives it back. So
+  the receiver keeps its power while there is no picture. The server watches
+  `hdmi_rx_status` while the receiver is off, switches it on when the monitor
+  is lost, and off again when a picture has been there for a minute. Do not cycle `hdmi_power` while the receiver
   is off: the splitter then shows the computer no monitor. An EDID change
   powers the receiver for ten seconds, in which the computer reads it.
   A stopping server switches it on: an older one started next cannot.

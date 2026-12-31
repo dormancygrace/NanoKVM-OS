@@ -9,7 +9,8 @@ On a Pro Desk the system of a card has run, started by `nkos-boot-from card` ([b
 The card needs 1 GB or more, and everything on it is erased. The image takes 892 MB. The system has about 180 MB free on every card, and `/data` gets what is left of the card, only about 50 MB on one of 1 GB. Write `Pro-SD-NanoKVM-OS-<version>.img.xz` with Etcher, Rufus or, on Linux:
 
 ```sh
-xz -dc Pro-SD-NanoKVM-OS-<version>.img.xz | sudo dd of=/dev/sdX bs=4M conv=fsync status=progress
+version=v6.0.1  # Replace with the tag of the downloaded release.
+xz -dc "Pro-SD-NanoKVM-OS-${version}.img.xz" | sudo dd of=/dev/sdX bs=4M conv=fsync status=progress
 ```
 
 A NanoKVM Pro that runs from its eMMC can write the card itself: **Files → SD card → Write an image → NanoKVM OS, latest release**. It downloads the image to `/data`, checks the SHA-256 that GitHub publishes, and only then changes the card. It also writes other `.img` files from `/data`, packed with gzip, xz or zstd too. An image that a virtual drive has is refused, and the start of the file is read and unpacked before anything on the card changes. The first MiB comes last, after the rest has been read back and compared, so a card whose writing was cut short does not look like a system. If the file changed while it was read, the card gets no first MiB either.
@@ -37,7 +38,7 @@ As root, on a Pro that runs from its eMMC with the card in the slot:
 nkos-boot-from card && reboot
 ```
 
-`nkos-boot-from emmc && reboot` returns, and `nkos-boot-from` alone prints where the system started: `card` or `emmc`. Tried on a Pro Desk: the start, a clean restart of the card, a kernel update on the card that succeeded, the return by the command, after a kernel panic, and by itself with the default password and no SSH key (after five minutes instead of half an hour). Not tried: a power cut, a hang without a panic, `reboot -f`, a card that cannot be read, and a kernel update on the card that fails.
+`nkos-boot-from emmc && reboot` returns, and `nkos-boot-from` alone prints where the system started: `card` or `emmc`. Tried on a Pro Desk: the start, a clean restart of the card, a kernel update on the card that succeeded, the return by the command, after a kernel panic, and by itself with the default password and no SSH key (with the wait shortened from the default 30 minutes to 5 for the test). Not tried: a power cut, a hang without a panic, `reboot -f`, a card that cannot be read, and a kernel update on the card that fails.
 
 The U-Boot of the eMMC has to know this start, so the eMMC needs NanoKVM OS alone, without the stock system, and a kernel package with [`uboot/0032`](uboot/0032-board-ax630c-start-the-system-of-a-card-when-Linux-a.patch). Without them the command says that it takes the button, changes nothing and ends with status 3. It also refuses while an update of the eMMC is unfinished, and a card whose image is from before this change: that system would not return by itself. An update on the card does not change that, only a newer image does.
 

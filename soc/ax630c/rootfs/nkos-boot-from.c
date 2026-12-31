@@ -103,7 +103,7 @@ static int image_at(const char *disk, off_t offset)
 static int same(int a, int b)
 {
 	static char x[1 << 16], y[1 << 16];
-	char name[2][64];
+	char name[2][sizeof(ROOT "/dev/mmcblk0p") + 11];
 	int fd[2], equal = 0;
 	ssize_t n;
 

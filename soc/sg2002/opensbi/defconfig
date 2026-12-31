@@ -16,3 +16,12 @@ CONFIG_FDT_TIMER_MTIMER=y
 # CONFIG_SBI_ECALL_DBTR is not set
 # CONFIG_SBI_ECALL_SSE is not set
 # CONFIG_SBI_ECALL_MPXY is not set
+# Calls that nothing on this board makes: other harts (the kernel is not SMP), a system reset that no driver
+# here provides, firmware features that the C906 lacks, vendor calls that the platform has none of, SBI 0.1.
+# CONFIG_SBI_ECALL_RFENCE is not set
+# CONFIG_SBI_ECALL_IPI is not set
+# CONFIG_SBI_ECALL_HSM is not set
+# CONFIG_SBI_ECALL_SRST is not set
+# CONFIG_SBI_ECALL_FWFT is not set
+# CONFIG_SBI_ECALL_VENDOR is not set
+# CONFIG_SBI_ECALL_LEGACY is not set

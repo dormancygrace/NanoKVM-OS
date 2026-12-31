@@ -8,7 +8,17 @@ The platform builds upstream [OpenSBI v1.10](https://github.com/riscv-software-s
 platform/build.sh -o build/platform -j8 fetch toolchain uboot opensbi fip
 ```
 
-The generic platform uses `-Os` (patch `0003`), full LLVM LTO, no RVV 1.0 code (`CC_SUPPORT_VECTOR=n`), `rv64imac_zicsr_zifencei` and soft-float `lp64`. C906 has a proprietary draft vector ISA: do not advertise standard V/RVV 1.0 in this M-mode DT. Linux retains its own board DT. The DT selects one application hart and 40 KiB aligned heap; the upstream platform default supplies an 8 KiB stack. Unsupported SUSP, CPPC, DBTR, SSE and MPXY facilities are disabled; other extensions retain upstream probing.
+The generic platform uses `-Os` (patch `0003`), full LLVM LTO, no RVV 1.0 code (`CC_SUPPORT_VECTOR=n`), `rv64imac_zicsr_zifencei` and soft-float `lp64`. C906 has a proprietary draft vector ISA: do not advertise standard V/RVV 1.0 in this M-mode DT. Linux retains its own board DT. The DT selects one application hart and a 36 KiB heap, upstream's default for one hart; the upstream platform default supplies an 8 KiB stack. The SBI extensions are BASE, TIME, DBCN and PMU:
+
+| Extension | Used by |
+|---|---|
+| TIME | the kernel stops the firmware's timer once at boot; the fallback when the CLINT's S-mode compare register does not answer |
+| DBCN | `earlycon=sbi` |
+| PMU | `perf` of the debug kernel |
+
+Everything else is disabled in `defconfig`, because nothing on this board calls it: RFENCE, IPI and HSM (one hart, the kernel is not SMP), SRST (no reset driver for this SoC), FWFT (its features need extensions the C906 lacks; the kernel leaves misaligned accesses to the hardware), VENDOR, the SBI 0.1 LEGACY calls, SUSP, CPPC, DBTR, SSE and MPXY. Linux therefore logs only the TIME and DBCN extensions. An SMP kernel would need RFENCE, IPI and HSM again.
+
+Without LEGACY a kernel power-off (`poweroff`) ends in Linux's own idle loop, as `halt` does, instead of OpenSBI's. Neither switches the board off. The watchdog driver stops the hardware watchdog on the reboot notifier (its DT node has the reset line that `dw_wdt_stop()` needs).
 
 | Item | Address / size |
 |---|---|
@@ -18,7 +28,7 @@ The generic platform uses `-Os` (patch `0003`), full LLVM LTO, no RVV 1.0 code (
 | U-Boot loader header / entry | `0x801fffe0` / `0x80200000` |
 | Small-core reservation | none (stock FSBL region `0x8d000000` / `0x200000` is not reserved) |
 
-The SG2002 exposes only hart 0 to OpenSBI. `CONFIG_HARTMASK_MAX_BITS=64` keeps each mask in one RV64 word. With the upstream default of 256 bits, OpenSBI 1.10 needs 68 KiB for RW data, stack and heap. The smaller tables keep the total within 64 KiB with the same stack and heap.
+The SG2002 exposes only hart 0 to OpenSBI. `CONFIG_HARTMASK_MAX_BITS=64` keeps each mask in one RV64 word. With the upstream default of 256 bits, OpenSBI 1.10 needs 68 KiB for RW data, stack and heap. The smaller tables and the 36 KiB heap leave 4 KiB of the 64 KiB free. In QEMU, with this device tree at QEMU's addresses, OpenSBI uses 14 KiB of the heap and starts with 16 KiB; with 14 KiB it stops at the PLIC.
 
 The ELF manifest enforces the two PMP extents. Default upstream separates RX and RW firmware domains and denies S/U access to both. U-Boot copies these no-map reservations into the Linux DT. Its exact-address/size deduplication keeps the existing 128 KiB board reservation and adds the 64 KiB RW reservation. Do not replace the static Linux node with one overlapping 192/512 KiB node. The SD partition layout can remain unchanged.
 

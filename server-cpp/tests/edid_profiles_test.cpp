@@ -34,6 +34,16 @@ int main()
 			CHECK(profile_path_at(pro_d, "/edid", height, fps, available) ==
 			      profile_path_at(pro, "/edid", height, fps, available));
 	}
+	for (auto &hw : {pro, pro_d, Hardware{"pcie", "ux"}, Hardware{"alpha", "d"}}) {
+		CHECK(profile_path_at(hw, "/edid", 720, 50, available) == "/edid/NanoKVM-monitor-720-50.bin");
+		for (auto height : {0, 1080}) {
+			CHECK(profile_path_at(hw, "/edid", height, 50, available) == "/edid/NanoKVM-monitor-1080-50.bin");
+			CHECK(profile_path_at(hw, "/edid", height, 51, available) == "/edid/NanoKVM-monitor-1080-60.bin");
+			CHECK(profile_path_at(hw, "/edid", height, 30, available) == "/edid/NanoKVM-monitor-1080-30.bin");
+		}
+		CHECK(portrait_profile_path_at(hw, "/edid", 1280, 50) == "/edid/NanoKVM-portrait-720x1280-50.bin");
+		CHECK(portrait_profile_path_at(hw, "/edid", 1920, 50) == "/edid/NanoKVM-portrait-1080x1920-50.bin");
+	}
 	for (auto chip : {"ux", "d"})
 		CHECK(profile_path_at(Hardware{"pcie", chip}, "/edid", 1080, 120, available) ==
 		      "/edid/NanoKVM-monitor-1080-90.bin");
@@ -41,6 +51,7 @@ int main()
 	CHECK(cube.power_cycle());
 	CHECK(!cube.high_refresh());
 	CHECK(profile_path_at(cube, "/edid", 1080, 60, available) == cube_profile_path("/edid", 1080));
+	CHECK(profile_path_at(cube, "/edid", 1080, 50, available) == cube_profile_path("/edid", 1080));
 	CHECK(pool_need(1050).empty());
 	CHECK(profile_path_at(pro, "/edid", 1050, 30, available) == "/edid/NanoKVM-monitor-1680x1050-30.bin");
 	CHECK(profile_path_at(cube, "/edid", 1050, 30, available) == "/edid/NanoKVM-monitor-1680x1050-60.bin");

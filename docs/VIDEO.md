@@ -112,8 +112,8 @@ When video settings are applied, the monitor uses the slowest refresh rate of it
 
 | Profile | Refresh rates (Hz) |
 |---|---|
-| 1280×720, 720×1280 | 120, 60, 30 |
-| 1920×1080, 1080×1920 | 90, 75, 60, 30 |
+| 1280×720, 720×1280 | 120, 60, 50, 30 |
+| 1920×1080, 1080×1920 | 90, 75, 60, 50, 30 |
 | 2560×1440 | 60, 50, 40, 30 |
 | 1440×2560 | 60, 50, 30 |
 | 3840×2160 | 30 |
@@ -137,7 +137,7 @@ Capture follows the actual HDMI dimensions when the BIOS, bootloader or operatin
 **Automatic** is 1920×1080 at up to 90 Hz on LT6911UXC and LT6911D; 2560×1440 and 3840×2160 are explicit choices. It has two parts:
 
 - *The static profile* is `NanoKVM-monitor-auto.bin`, installed as `NanoKVM-final-video-profiles.bin` and identical to `NanoKVM-monitor-1080-90.bin`: 1920×1080 at 90 Hz (CVT reduced blanking) plus the lower modes. The server uses it only when a rate profile file is missing.
-- *The runtime selection* applies when video settings are applied with a frame rate, or when the monitor setting changes. Automatic then uses the same files as an explicit 1920×1080 setting, `NanoKVM-monitor-1080-<hz>.bin` with the slowest rate not below the stream rate: 90 Hz for 76 fps and up (including 100 and 120), 75 Hz for 61–75, 60 Hz for 31–60 and 30 Hz up to 30. At 60 fps the computer is offered 1080p60 alone.
+- *The runtime selection* applies when video settings are applied with a frame rate, or when the monitor setting changes. Automatic then uses the same files as an explicit 1920×1080 setting, `NanoKVM-monitor-1080-<hz>.bin` with the slowest rate not below the stream rate: 90 Hz for 76 fps and up (including 100 and 120), 75 Hz for 61–75, 60 Hz for 51–60, 50 Hz for 31–50 and 30 Hz up to 30. At 60 fps the computer is offered 1080p60 alone.
 
 A computer that cannot drive the offered timing (a 60 Hz-only source at a selected 90 fps) falls to a lower resolution such as 720p, because nothing else at 1080 is listed. Lower the stream frame rate so that Automatic selects a slower profile (60 fps gives 1080p60), or choose a slower explicit profile. Neither profile carries a 1080p60 fallback, because a GPU driver that ignores the preferred timing would then output 60 Hz instead of 90 Hz. Automatic follows no feedback from the source.
 

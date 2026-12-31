@@ -626,6 +626,17 @@ AArch64. This setting does not affect the JENC hardware encoder.
   | 2560×1440 at 60 Hz | 45.5 | 60.5 | 60.6 |
   | 3840×2160 at 30 Hz | 19.6 | 29.9 | 29.5 |
 
+  The JPEG figures here and in the two notes below also predate the colour
+  conversion. With it, viewers on the device itself got from the server:
+
+  | HDMI input | MJPEG alone, fps | H.264 and MJPEG together, fps |
+  | --- | ---: | ---: |
+  | 1920×1080 at 60 Hz | 59.8 | 60.0 and 30.0 |
+  | 2560×1440 at 60 Hz | 58.0 | 60.0 and 29.8 |
+  | 3840×2160 at 30 Hz | 29.3 | 29.9 and 13.4 |
+
+  Beside a video stream the server asks for MJPEG at up to 30 fps.
+
 - The encoders alone, at 312 MHz and at 533 MHz: 300 pictures from memory,
   noise with moving windows, a fixed quantizer, one picture at a time. The
   streams are equal byte for byte at both clocks.

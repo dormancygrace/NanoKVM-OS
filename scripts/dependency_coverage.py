@@ -28,7 +28,10 @@ def dependabot_directories(text):
 
 # Manifests deliberately outside Dependabot, with the reason. An entry for a
 # file that no longer exists fails, so the list cannot go stale.
-UNMONITORED = {}
+UNMONITORED = {
+    'pgo/emulated/Dockerfile': 'takes the Alpine release of scripts/build-alpine-packages.sh',
+    'pgo/ztpeer/Dockerfile': 'the current Alpine: a test peer, never distributed',
+}
 
 
 def validate_coverage(root, sources):

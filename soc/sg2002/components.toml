@@ -34,7 +34,7 @@ keep = [
     # Pristine Linux headers and build files for the media libraries.
     "linux-*/**",
 ]
-for = ["packaging", "sdk"]
+for = ["packaging", "sdk", "pgo", "pgo-server"]
 
 [musl]
 steps = ["musl"]
@@ -42,7 +42,7 @@ needs = ["compiler", "sdk"]
 files = ["soc/sg2002/llvm/base", "scripts/nanokvm_cpu_profile.py"]
 locked = ["linux"]
 keep = ["boardbuild/images/**"]
-for = ["payloads", "packaging"]
+for = ["payloads", "packaging", "pgo-server"]
 
 # The two static programs of the initramfs.
 [initramfs]
@@ -179,7 +179,7 @@ files = [
 pins = ["openssl"]
 locked = ["linux"]
 keep = ["boardbuild/images/**", "openssl-3.5.10/include/**", "openssl-3.5.10/lib*.so*", "openssl-3.5.10/lib*.a"]
-for = ["payloads", "packaging"]
+for = ["payloads", "packaging", "pgo-server"]
 
 [zlib]
 steps = ["zlib"]
@@ -190,7 +190,7 @@ files = [
 pins = ["zlib-ng"]
 locked = ["linux"]
 keep = ["boardbuild/images/**", "zlib-ng/build/*.h", "zlib-ng/build/libz*"]
-for = ["payloads", "packaging"]
+for = ["payloads", "packaging", "pgo-server"]
 
 [exfatprogs]
 steps = ["blkid", "exfat"]
@@ -287,7 +287,7 @@ keep = [
     "boardbuild/server/out/build/nkos-*",
 ]
 drop = ["boardbuild/server/out/build/*.*"]
-for = ["payloads", "packaging"]
+for = ["payloads", "packaging", "pgo-server"]
 
 # The USB printer.
 [ipp]
@@ -311,3 +311,11 @@ pins = ["buildroot", "f2fs-tools", "util-linux"]
 locked = ["linux"]
 keep = ["boardbuild/host-tools/**"]
 for = ["packaging"]
+
+# QEMU with the C906's own instructions, for the execution profiles recorded without a device (pgo/README.md).
+[qemu]
+run = "bash pgo/emulated/qemu {out}"
+files = ["pgo/emulated/qemu"]
+pins = ["xuantie-qemu"]
+keep = ["qemu-riscv64"]
+for = ["pgo", "pgo-server"]

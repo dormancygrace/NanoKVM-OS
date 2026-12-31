@@ -6,6 +6,7 @@
   pgo.py merge   COMPONENT --run DIR       the run's scenarios, normalized and weighted, into the component's
                                            profile and manifest
   pgo.py measure COMPONENT --ssh CMD --address HOST --build A --build B ... --only SCENARIOS [--rounds N]
+  pgo.py compare REFERENCE OTHER           how close two profiles are, for the compiler (pgo/compare.py)
   pgo.py fit     DIR...                    the profile-fit.json files of builds below DIR, as a Markdown table
   pgo.py show    COMPONENT                 the scenarios, their weights and needs, and the last recording
 """
@@ -32,6 +33,7 @@ ROOT = HERE.parent
 sys.path.insert(0, str(HERE))
 
 import bridge  # noqa: E402
+import compare  # noqa: E402
 import components  # noqa: E402
 import device  # noqa: E402
 import hosts  # noqa: E402
@@ -90,6 +92,9 @@ def needs_met(args, host, audio_host, comp):
 def connect(args):
     dev = device.Device(shlex.split(args.ssh))
     br = bridge.Bridge(args.port, origin=f'https://{args.address}')
+    if args.browser:
+        br.open_tab([*shlex.split(args.browser), f'https://{args.address}'])
+        return dev, br
     print(f'Open https://{args.address}/ in a browser, sign in, and run this in its console:\n\n'
           f'    {br.console_line()}\n', flush=True)
     br.wait_for_tab()
@@ -175,7 +180,7 @@ def session_end(comp, dev, br, begun):
             ('counters', lambda: dev.remove_counters(comp.COUNTERS)),
             ('restore', dev.restore),
             ('staging', dev.cleanup),
-            ('start', lambda: (dev.service(comp.SERVICE, 'start'), dev.wait_http())),
+            ('start', lambda: dev.has_service(comp.SERVICE) and (dev.service(comp.SERVICE, 'start'), dev.wait_http())),
         ]
     steps += [('lock', dev.unlock), ('bridge', lambda: br and br.stop())]
     teardown(steps)
@@ -578,6 +583,8 @@ def main():
         q.add_argument('--with', dest='with_', type=lambda v: v.split(','), default=[],
                        help='what the device offers for scenarios that need it: agent, ocr, rustdesk')
         q.add_argument('--port', type=int, default=0, help='the local port for the browser tab (default: any)')
+        q.add_argument('--browser', help='a program that opens the tab, given the address and the console line, and '
+                       'closes it when it is ended (pgo/emulated/browser.mjs); without it you do')
         for name in components.NAMES:
             mod = components.load(name)
             if hasattr(mod, 'options'):
@@ -601,6 +608,10 @@ def main():
     q.add_argument('--rounds', type=int, default=3)
     q.add_argument('--out', help='the samples as JSON')
     q.set_defaults(func=measure)
+
+    q = sub.add_parser('compare')
+    q.add_argument('profiles', nargs=2, metavar='PROFILE')
+    q.set_defaults(func=lambda args: compare.report(*map(compare.read, args.profiles)))
 
     q = sub.add_parser('fit')
     q.add_argument('dirs', nargs='+')

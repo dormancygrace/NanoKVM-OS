@@ -1,0 +1,10 @@
+#!/bin/sh
+# register QEMU (as root): the kernel runs riscv64 programs with this static QEMU, also inside containers (F: it opens
+# the file now), until the next restart. An entry made later comes before earlier ones, such as Ubuntu's qemu-user.
+set -eu
+entry=/proc/sys/fs/binfmt_misc/nkos-pgo-riscv64
+[ ! -e "$entry" ] || echo -1 > "$entry"
+printf ':%s:M::%s:%s:%s:OCF' "${entry##*/}" \
+    '\x7fELF\x02\x01\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00\x02\x00\xf3\x00' \
+    '\xff\xff\xff\xff\xff\xff\xff\x00\xff\xff\xff\xff\xff\xff\xff\xff\xfe\xff\xff\xff' \
+    "$(realpath "$1")" > /proc/sys/fs/binfmt_misc/register

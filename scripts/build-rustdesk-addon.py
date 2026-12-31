@@ -27,15 +27,17 @@ sys.path.insert(0,str(Path(__file__).resolve().parent))
 import rust_profile_rename  # noqa: E402
 
 parser=argparse.ArgumentParser(description=__doc__)
-parser.add_argument("--apk",type=Path,required=True,help="host apk-tools 3 with mkpkg")
+parser.add_argument("--apk",type=Path,help="host apk-tools 3 with mkpkg; not needed with --pgo generate")
 parser.add_argument("--output",type=Path,required=True)
 parser.add_argument("--package-revision", type=int, help="package revision for this fresh source/build; defaults to the recipe for the same version, otherwise zero")
-parser.add_argument("--pgo",choices=("use","generate"),default="use",help="use: optimize with the recorded execution profile (the package); generate: only build the instrumented daemon that records one (addons/rustdesk/pgo/README.md)")
+parser.add_argument("--pgo",choices=("use","generate"),default="use",help="use: optimize with the recorded execution profile (the package); generate: only build the instrumented daemon that records one, and its load rdload (addons/rustdesk/pgo/README.md)")
 parser.add_argument("--pgo-profile",type=Path,help="with --pgo use: another recording (.proftext.xz) than the committed one, a candidate to measure (pgo/README.md)")
 source_group=parser.add_mutually_exclusive_group(required=True)
 source_group.add_argument("--source-url",help="public URL of the Git tree this package revision is built from")
 source_group.add_argument("--local-only",action="store_true",help="local unpublished package with corresponding source beside the APK")
 args=parser.parse_args()
+if args.pgo!="generate" and not args.apk:
+    parser.error("--apk is needed to make the package")
 root=Path(__file__).resolve().parents[1]
 source=root/"addons/rustdesk"
 version=tomllib.loads((source/"Cargo.toml").read_text())["package"]["version"]
@@ -111,6 +113,7 @@ build_flags=rust_flags+["-C",f"link-arg=-L{unwind_dir}"]
 # every warning of theirs, LLVM's too: a wrapper caps their lints at warn.
 pgo_text=args.pgo_profile.resolve() if args.pgo_profile else source/"pgo/nanokvm-rustdesk.proftext.xz"
 pgo_record=None
+load_flags=" ".join(build_flags)
 if args.pgo=="generate":
     build_flags+=["-C","profile-generate=/var/tmp/nanokvm-rustdesk-pgo"]
     target_dir=root/"work"/"rust-target-pgo-generate"
@@ -204,6 +207,10 @@ if args.pgo=="generate":
     instrumented=output/"nanokvm-rustdesk-pgo-generate"
     shutil.copyfile(binary,instrumented)
     instrumented.chmod(0o755)
+    # The load runs beside it: built for the same system, without counters.
+    env["CARGO_TARGET_RISCV64GC_UNKNOWN_LINUX_MUSL_RUSTFLAGS"]=load_flags
+    subprocess.run(cargo_command,cwd=root/"addons/rustdesk/pgo/load",env=env,check=True)
+    shutil.copy(target_dir/target/"release"/"rdload",output/"rdload")
     print(instrumented)
     raise SystemExit(0)
 pgo_record["functions_without_counts"]=log_text.count("no profile data available for function")

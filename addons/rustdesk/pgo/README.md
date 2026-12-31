@@ -66,10 +66,9 @@ ID server or relay, direct connections by ID (NAT punching). Their code is compi
 
 ## Recording it again
 
-`pgo/README.md`, "Recording": the instrumented daemon (`scripts/build-rustdesk-addon.py --pgo generate`) and the
-load built for the device from `load/` with the same linker and flags as the daemon (the `.cargo/config.toml` of
-the add-on applies; add the `libunwind.a` directory as the README of the add-on describes:
-`cargo build --locked --release --target riscv64gc-unknown-linux-musl`), both in one directory, then
+`pgo/README.md`, "Without a device": the workflow *Execution profiles* records these sessions with an emulated NanoKVM.
+On a device ("Recording" there): `scripts/build-rustdesk-addon.py --pgo generate --output DIR` builds the instrumented
+daemon and the load (`load/`, with the same linker and flags), then
 `pgo/pgo.py record rustdesk` and `pgo/pgo.py merge rustdesk`. The device needs an HDMI picture, H.264 or H.265,
 and no RustDesk configuration of its own (`/etc/nanokvm-rustdesk` absent).
 

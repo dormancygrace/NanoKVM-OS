@@ -8,6 +8,8 @@ namespace nkos::soc {
 
 std::string boot_reason();
 bool receiver_power(bool on);
+bool receiver_signal();
+bool monitor_present();
 
 inline constexpr RateTier rate_tiers[] = {{0, 0, 120}};
 inline constexpr int frequencies[] = {208, 500, 800, 1200};
@@ -36,10 +38,13 @@ inline constexpr Chip chip{
 		.receiver_stock_edid = true,
 		.hdmi_audio = true,
 		.mjpeg_changes = false,
+		.mjpeg_catch_up = true,
 		// The receiver is the largest source of heat at idle. The splitter before it stays on and holds the monitor for
 		// the computer.
 		.idle_timeout = 5,
 		.receiver_power = receiver_power,
+		.receiver_signal = receiver_signal,
+		.monitor_present = monitor_present,
 	},
 	.vision = {
 		.bundled = true,

@@ -4,11 +4,14 @@
  * the CSI-2 receiver and VIN. Hantro accepts the raw YUYV buffers over
  * DMA-BUF. JENC produces JPEG 4:2:0.
  *
- * One mutex serializes the readers: they share the capture queue.
+ * One mutex serializes the readers: they share the capture queue and its
+ * newest frame. They wait for a frame, and a JPEG is converted and encoded,
+ * without the mutex (leave(), enter()).
  */
 #include "kvm_vision.h"
 #include "hantro.h"
 #include "transform.h"
+#include "colour.h"
 
 #include <arm_neon.h>
 #include <errno.h>
@@ -27,10 +30,27 @@
 #define FRAME_TIMEOUT_MS 200
 /* The first frames after a start may hold the previous picture. */
 #define START_DISCARD 2
-/* Without frames for this many timeouts (1 s) the capture starts again. */
-#define STALL_LIMIT 5
+/* Without frames for this long the capture starts again. */
+#define STALL_US 1000000
 
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t settled = PTHREAD_COND_INITIALIZER;
+/* Readers that use the capture or the JPEG encoder without the lock, and threads that wait to stop them. */
+static int outside, stopping;
+
+/* The lock is given up, but stop_capture() waits until enter(). */
+static void leave(void)
+{
+	outside++;
+	pthread_mutex_unlock(&lock);
+}
+
+static void enter(void)
+{
+	pthread_mutex_lock(&lock);
+	if (!--outside)
+		pthread_cond_broadcast(&settled);
+}
 
 static struct {
 	int fd;
@@ -41,8 +61,23 @@ static struct {
 	int dma[NBUF];
 	size_t len[NBUF];
 	int discard;
-	int misses;	/* timeouts in a row */
+	int64_t frame_at;	/* the last frame, or the start (CLOCK_MONOTONIC, us) */
+	int users[NBUF];	/* readers with the frame, and one for newest */
 } cap = { .fd = -1 };
+
+/* The streams that share the capture; a screenshot or a picture for a model is neither. */
+enum reader { READ_ONCE, READ_VIDEO, READ_MJPEG };
+/* The last finished frame, kept until the next one for the stream that has not had it. */
+static struct {
+	int index;
+	unsigned seen;		/* 1 << reader */
+	int64_t captured_at;	/* CLOCK_MONOTONIC, us; 0 unknown */
+	int64_t grabbed_at;
+} newest = { .index = -1 };
+static int64_t last_read[READ_MJPEG + 1];
+/* A stream without a read for this long no longer shares, and an older frame is not handed out. */
+#define SHARE_US 1000000
+#define NEWEST_US 150000
 
 static struct {
 	int width, height, fps;
@@ -62,6 +97,14 @@ static void sleep_ms(long ms)
 	struct timespec ts = { ms / 1000, (ms % 1000) * 1000000 };
 
 	nanosleep(&ts, NULL);
+}
+
+static int64_t monotonic_us(void)
+{
+	struct timespec now;
+
+	clock_gettime(CLOCK_MONOTONIC, &now);
+	return (int64_t)now.tv_sec * 1000000 + now.tv_nsec / 1000;
 }
 
 static long elapsed_ms(const struct timespec *from)
@@ -149,8 +192,15 @@ static void stop_capture(void)
 		.type = V4L2_BUF_TYPE_VIDEO_CAPTURE, .memory = V4L2_MEMORY_MMAP,
 	};
 
+	stopping++;
+	while (outside)
+		pthread_cond_wait(&settled, &lock);
+	stopping--;
+	pthread_cond_broadcast(&settled);
 	stop_encoders();
 	image_release();
+	newest.index = -1;
+	memset(cap.users, 0, sizeof(cap.users));
 	if (cap.fd < 0)
 		return;
 	if (cap.streaming)
@@ -212,7 +262,7 @@ static int start_capture(int width, int height)
 	cap.width = width;
 	cap.height = height;
 	cap.discard = START_DISCARD;
-	cap.misses = 0;
+	cap.frame_at = monotonic_us();
 	return 0;
 fail:
 	stop_capture();
@@ -228,39 +278,102 @@ static void requeue(unsigned index)
 	ioctl(cap.fd, VIDIOC_QBUF, &b);
 }
 
-static int64_t monotonic_us(void)
+/* A user less: the last one's frame goes back to the queue. */
+static void put(int index)
 {
-	struct timespec now;
-
-	clock_gettime(CLOCK_MONOTONIC, &now);
-	return (int64_t)now.tv_sec * 1000000 + now.tv_nsec / 1000;
+	if (!--cap.users[index])
+		requeue(index);
 }
 
-/* When the frame grab() returned was captured (CLOCK_MONOTONIC, us); 0 unknown. */
-static int64_t grabbed_at;
-
-/* The newest finished frame; older ones go back to the queue. */
-static int grab(void)
+static void drop_newest(void)
 {
-	struct pollfd p = { .fd = cap.fd, .events = POLLIN };
-	int newest = -1;
+	if (newest.index >= 0)
+		put(newest.index);
+	newest.index = -1;
+}
 
-	if (poll(&p, 1, FRAME_TIMEOUT_MS) <= 0)
-		return -1;
+/* Finished frames out of the queue; the last one becomes newest. */
+static void dequeue(void)
+{
 	for (;;) {
 		struct v4l2_buffer b = { .type = V4L2_BUF_TYPE_VIDEO_CAPTURE, .memory = V4L2_MEMORY_MMAP };
 
 		if (ioctl(cap.fd, VIDIOC_DQBUF, &b))
-			break;
-		if (newest >= 0)
-			requeue(newest);
-		newest = (b.flags & V4L2_BUF_FLAG_ERROR) || b.index >= cap.count ? -1 : (int)b.index;
-		if (newest < 0 && b.index < cap.count)
+			return;
+		if (b.index >= cap.count)
+			continue;
+		if (b.flags & V4L2_BUF_FLAG_ERROR) {
 			requeue(b.index);
-		grabbed_at = (b.flags & V4L2_BUF_FLAG_TIMESTAMP_MASK) == V4L2_BUF_FLAG_TIMESTAMP_MONOTONIC
+			continue;
+		}
+		drop_newest();
+		newest.index = (int)b.index;
+		newest.seen = 0;
+		newest.captured_at = (b.flags & V4L2_BUF_FLAG_TIMESTAMP_MASK) == V4L2_BUF_FLAG_TIMESTAMP_MONOTONIC
 			? (int64_t)b.timestamp.tv_sec * 1000000 + b.timestamp.tv_usec : 0;
+		newest.grabbed_at = cap.frame_at = monotonic_us();
+		cap.users[b.index] = 1;
 	}
-	return newest;
+}
+
+static int64_t newest_time(void)
+{
+	return newest.captured_at ? newest.captured_at : newest.grabbed_at;
+}
+
+/* The newest frame this reader has not had, or -1. It is the reader's until release(). */
+static int take(enum reader who)
+{
+	dequeue();
+	if (newest.index < 0 || (who && newest.seen & 1u << who) || monotonic_us() - newest_time() > NEWEST_US)
+		return -1;
+	if (who)
+		newest.seen |= 1u << who;
+	cap.users[newest.index]++;
+	return newest.index;
+}
+
+/* The queue is short: newest stays out of it only for another stream. */
+static void release(int index, enum reader who)
+{
+	int64_t now = monotonic_us();
+
+	if (who)
+		last_read[who] = now;
+	put(index);
+	for (int i = READ_VIDEO; i <= READ_MJPEG; i++)
+		if (i != (int)who && last_read[i] && now - last_read[i] < SHARE_US)
+			return;
+	drop_newest();
+}
+
+/* take(), after waiting for a frame if there is none. */
+static int grab(enum reader who)
+{
+	int64_t end = monotonic_us() + FRAME_TIMEOUT_MS * 1000;
+	int index;
+
+	while ((index = take(who)) < 0) {
+		struct pollfd p = { .fd = cap.fd, .events = POLLIN };
+		int64_t left = end - monotonic_us();
+
+		if (left <= 0 || stopping)
+			break;
+		leave();
+		int ready = poll(&p, 1, (int)(left / 1000) + 1);
+		if (ready > 0 && !(p.revents & POLLIN))
+			sleep_ms(1);	/* an error, not a frame */
+		enter();
+	}
+	return index;
+}
+
+/* Before another try without a picture. A reader calls again at once, so others need the lock now. */
+static void wait_input(void)
+{
+	pthread_mutex_unlock(&lock);
+	sleep_ms(100);
+	pthread_mutex_lock(&lock);
 }
 
 /*
@@ -268,33 +381,39 @@ static int grab(void)
  * frame index in *index, -1 no picture, -4 the capture is being set up for a
  * new input size.
  */
-static int frame(int *index)
+static int frame(int *index, enum reader who)
 {
+again:
+	while (stopping)
+		pthread_cond_wait(&settled, &lock);
 	read_source();
 	if (edid_paused || !enabled || !source.width) {
 		stop_capture();
-		sleep_ms(100);
+		wait_input();
 		return IMG_NOT_EXIST;
 	}
 	if (cap.width != source.width || cap.height != source.height) {
 		stop_capture();
-		if (start_capture(source.width, source.height)) {
-			sleep_ms(100);
+		/* It may have waited without the lock. */
+		if (edid_paused || !enabled || !source.width || start_capture(source.width, source.height)) {
+			wait_input();
 			return IMG_NOT_EXIST;
 		}
 		return -4;
 	}
-	*index = grab();
+	*index = grab(who);
 	if (*index < 0) {
+		if (stopping)
+			goto again;
 		/* The same mode but no frames: start the capture again. */
-		if (++cap.misses >= STALL_LIMIT)
+		if (monotonic_us() - cap.frame_at >= STALL_US)
 			stop_capture();
 		return IMG_NOT_EXIST;
 	}
-	cap.misses = 0;
 	if (cap.discard > 0) {
 		cap.discard--;
-		requeue(*index);
+		put(*index);
+		drop_newest();
 		return -5;
 	}
 	return 0;
@@ -609,6 +728,14 @@ static uint8_t wm_clamp(float v)
 	return v < 0 ? 0 : v > 255 ? 255 : (uint8_t)(v + 0.5f);
 }
 
+/* Limited-range BT.709, as the receiver sends the frame. */
+static void video_ycc(float r, float g, float b, float *y, float *cb, float *cr)
+{
+	*y = 16 + 0.182586f * r + 0.614231f * g + 0.062007f * b;
+	*cb = 128 - 0.100644f * r - 0.338572f * g + 0.439216f * b;
+	*cr = 128 + 0.439216f * r - 0.398942f * g - 0.040274f * b;
+}
+
 /*
  * The blocks for an output of width x height, all or none: -1 when a block
  * cannot be made. Nothing is kept then, and the next picture tries again.
@@ -666,15 +793,15 @@ static int wm_prepare(int width, int height, bool planes)
 				for (int k = 0; k < 2; k++) {
 					uint32_t p = wm_sample(b, sw, sh, x + k, y);
 					float a = (p >> 24) / 255.0f, r = p >> 16 & 0xff, g = p >> 8 & 0xff,
-					      bl = p & 0xff;
+					      bl = p & 0xff, l, u, v;
 					size_t at = (size_t)y * sw + x + k;
 
-					/* JFIF, as the JPEG decoders convert back. */
+					video_ycc(r, g, bl, &l, &u, &v);
 					d->ya[at] = (uint8_t)(p >> 24);
-					d->yv[at] = wm_clamp(0.299f * r + 0.587f * g + 0.114f * bl);
+					d->yv[at] = wm_clamp(l);
 					a2 += a;
-					cb += a * (128 - 0.168736f * r - 0.331264f * g + 0.5f * bl);
-					cr += a * (128 + 0.5f * r - 0.418688f * g - 0.081312f * bl);
+					cb += a * u;
+					cr += a * v;
 				}
 				size_t c = (size_t)y * (sw / 2) + x / 2;
 
@@ -820,6 +947,21 @@ static void stop_encoders(void)
 	stop_session(&jpeg);
 }
 
+/* One output row of planes_row() as YUYV. */
+static void pack_row(struct planes *p, const uint8_t *src, int row, int w, uint8_t *dst)
+{
+	uint8_t planar[MAX_WIDTH * 2];
+	uint8_t *y = planar, *u = planar + w, *v = u + w / 2;
+
+	planes_row(p, src, row, y, u, v);
+	for (int j = 0; j < w; j += 2) {
+		dst[2*j] = y[j];
+		dst[2*j+1] = u[j/2];
+		dst[2*j+2] = y[j+1];
+		dst[2*j+3] = v[j/2];
+	}
+}
+
 /* Only materialize a second YUYV frame for scaling, padding or the overlay. */
 static int render(uint8_t *dst, const uint8_t *src, int w, int h)
 {
@@ -832,17 +974,36 @@ static int render(uint8_t *dst, const uint8_t *src, int w, int h)
 	struct planes p;
 	if (planes_init(&p, w, h))
 		return -1;
-	uint8_t row[MAX_WIDTH * 2];
-	uint8_t *y = row, *u = row + w, *v = u + w / 2;
-	for (int i = 0; i < h; i++) {
-		planes_row(&p, src, i, y, u, v);
-		for (int j = 0; j < w; j += 2) {
-			dst[2*j] = y[j];
-			dst[2*j+1] = u[j/2];
-			dst[2*j+2] = y[j+1];
-			dst[2*j+3] = v[j/2];
-		}
-		dst += stride;
+	for (int i = 0; i < h; i++, dst += stride)
+		pack_row(&p, src, i, w, dst);
+	free(p.mem);
+	return 0;
+}
+
+static void convert_jpeg(uint8_t *dst, const uint8_t *src, int w, int h)
+{
+	int stride = (w + 15) & ~15;
+	uint8_t *chroma = dst + (size_t)stride * ((h + 15) & ~15);
+
+	for (int i = 0; i < h; i += 2, dst += 2 * stride, chroma += stride, src += w * 4)
+		jpeg_rows(dst, dst + stride, chroma, src, src + w * 2, w);
+}
+
+/* The same scaled and with the watermark. The encoder's buffer is uncached, so rows are finished before they go there. */
+static int render_jpeg(uint8_t *dst, const uint8_t *src, int w, int h)
+{
+	int stride = (w + 15) & ~15;
+	uint8_t *chroma = dst + (size_t)stride * ((h + 15) & ~15);
+	struct planes p;
+
+	if (planes_init(&p, w, h))
+		return -1;
+	for (int i = 0; i < h; i += 2, dst += 2 * stride, chroma += stride) {
+		uint8_t rows[2][MAX_WIDTH * 2];
+
+		pack_row(&p, src, i, w, rows[0]);
+		pack_row(&p, src, i + 1, w, rows[1]);
+		jpeg_rows(dst, dst + stride, chroma, rows[0], rows[1], w);
 	}
 	free(p.mem);
 	return 0;
@@ -866,6 +1027,23 @@ static uint32_t over(uint32_t upper, uint32_t lower)
 	return result;
 }
 
+/*
+ * TDP turns the layer into YCbCr with JFIF's matrix. The frame under it is
+ * limited-range BT.709, so the layer gets the RGB that this matrix turns into
+ * the right codes. Pure green would need 275 there: clamped, it comes out
+ * about 20 levels darker.
+ */
+static uint32_t tdp_colour(uint32_t p)
+{
+	float y, cb, cr;
+
+	video_ycc(p >> 16 & 0xff, p >> 8 & 0xff, p & 0xff, &y, &cb, &cr);
+	cb -= 128;
+	cr -= 128;
+	return (p & 0xff000000) | (uint32_t)wm_clamp(y + 1.402f * cr) << 16 |
+	       (uint32_t)wm_clamp(y - 0.344136f * cb - 0.714136f * cr) << 8 | wm_clamp(y + 1.772f * cb);
+}
+
 static void draw_layer(uint32_t *pixels, int stride, int left, int top, int height)
 {
 	memset(pixels, 0, (size_t)stride * height * sizeof(*pixels));
@@ -877,6 +1055,9 @@ static void draw_layer(uint32_t *pixels, int stride, int left, int top, int heig
 				row[x] = over(wm_sample(&wm[i], d->w, d->h, x, y), row[x]);
 		}
 	}
+	for (size_t i = 0; i < (size_t)stride * height; i++)
+		if (pixels[i])
+			pixels[i] = tdp_colour(pixels[i]);
 }
 
 static int export_frame(int index)
@@ -919,26 +1100,32 @@ static int transform_frame(int index, int w, int h, uint8_t *bgr)
 	return rc;
 }
 
-static int hardware(struct session *s, int index, unsigned codec, unsigned w, unsigned h,
-		    unsigned profile, unsigned fps, unsigned bitrate, unsigned quality,
-		    kvmv_video_sink sink, uintptr_t context)
+static int open_session(struct session *s, struct session want)
 {
-	bool direct = w == (unsigned)cap.width && h == (unsigned)cap.height &&
-		      !wm_count && !(w & 15) && cap.len[index] >= (size_t)w * 2 * ((h + 15) & ~15u);
+	if (s->encoder && (s->codec != want.codec || s->width != want.width || s->height != want.height ||
+	    s->profile != want.profile || s->fps != want.fps || s->bitrate != want.bitrate || s->path != want.path))
+		stop_session(s);
+	if (!s->encoder) {
+		*s = want;
+		s->encoder = encoder_open(s->codec, s->width, s->height, s->profile, s->fps, s->bitrate, s->path);
+	}
+	return s->encoder ? 0 : -1;
+}
+
+static int encode_video(int index, unsigned codec, unsigned w, unsigned h, unsigned profile,
+			unsigned fps, unsigned bitrate, kvmv_video_sink sink, uintptr_t context)
+{
+	struct session *s = &video;
+	bool direct = w == (unsigned)cap.width && h == (unsigned)cap.height && !wm_count && !(w & 15) &&
+		      cap.len[index] >= (size_t)w * 2 * ((h + 15) & ~15u);
 	enum encoder_path path = direct ? INPUT_VIN : INPUT_RENDER;
+
 	if ((wm_count || w != (unsigned)cap.width || h != (unsigned)cap.height) &&
 	    image_supported(cap.width, cap.height, w, h, wm_count != 0))
 		path = INPUT_NV12;
-	if (s->encoder && (s->codec != codec || s->width != w || s->height != h ||
-	    s->profile != profile || s->fps != fps || s->bitrate != bitrate || s->path != path))
-		stop_session(s);
-	if (!s->encoder) {
-		*s = (struct session){ .codec = codec, .width = w, .height = h, .profile = profile,
-				       .fps = fps, .bitrate = bitrate, .path = path };
-		s->encoder = encoder_open(codec, w, h, profile, fps, bitrate, path);
-		if (!s->encoder)
-			return -2;
-	}
+	if (open_session(s, (struct session){ .codec = codec, .width = w, .height = h, .profile = profile,
+					      .fps = fps, .bitrate = bitrate, .path = path }))
+		return -2;
 	int dmafd = -1;
 	if (path != INPUT_RENDER) {
 		dmafd = direct ? export_frame(index) : transform_frame(index, w, h, NULL);
@@ -949,14 +1136,85 @@ static int hardware(struct session *s, int index, unsigned codec, unsigned w, un
 	} else if (render(encoder_input(s->encoder), cap.map[index], w, h)) {
 		return -2;
 	}
-	bool key = codec && (__c11_atomic_exchange(&force_key, false, __ATOMIC_RELAXED) ||
-			     !s->frames || s->frames >= fps * 2);
-	int rc = encoder_frame(s->encoder, dmafd, quality, key, sink, context);
+	bool key = __c11_atomic_exchange(&force_key, false, __ATOMIC_RELAXED) || !s->frames || s->frames >= fps * 2;
+	int rc = encoder_start(s->encoder, dmafd, 0, key);
+	if (!rc)
+		rc = encoder_finish(s->encoder, sink, context);
 	if (rc < 0)
 		stop_session(s);
 	else
 		s->frames = key ? 1 : s->frames + 1;
 	return rc;
+}
+
+/*
+ * The frame in JFIF's colours (colour.h) into the encoder's free input. A
+ * plain conversion runs without the lock. The scaler, the blender and the
+ * watermark are shared, so their work stays under it.
+ */
+static int fill_jpeg(int index, int w, int h)
+{
+	uint8_t *dst = encoder_input(jpeg.encoder);
+
+	if (w == cap.width && h == cap.height && !wm_count) {
+		leave();
+		convert_jpeg(dst, cap.map[index], w, h);
+		enter();
+		return 0;
+	}
+	if (image_supported(cap.width, cap.height, w, h, wm_count != 0))
+		return image_to_jpeg(transform_frame(index, w, h, NULL), w, h, dst);
+	return render_jpeg(dst, cap.map[index], w, h);
+}
+
+/*
+ * The CPU's work on a picture and JENC's together take longer than a frame of
+ * a large input. A stream whose reader comes straight back therefore gets its
+ * next picture filled while this one is encoded, if a frame arrives by then.
+ * This one is handed over after that, up to one conversion later. Not beside a
+ * video stream, which needs the CPU.
+ */
+static struct {
+	bool ready;		/* in the encoder's free input */
+	int64_t taken_at;	/* when it was captured */
+	int64_t returned_at;	/* the last stream read; 0 after an error */
+} ahead;
+#define AHEAD_GAP_US 4000
+#define AHEAD_MAX_AGE_US 50000
+
+static void fill_ahead(int w, int h)
+{
+	struct pollfd p[2] = {
+		{ .fd = cap.fd, .events = POLLIN },
+		{ .fd = encoder_descriptor(jpeg.encoder), .events = POLLIN },
+	};
+
+	leave();
+	int ready = poll(p, 2, FRAME_TIMEOUT_MS);
+	enter();
+	if (ready <= 0 || !(p[0].revents & POLLIN) || stopping)
+		return;
+	int index = take(READ_MJPEG);
+	if (index < 0)
+		return;
+	unsigned generation = wm_generation;
+	ahead.taken_at = newest_time();
+	ahead.ready = !fill_jpeg(index, w, h) && generation == wm_generation;
+	release(index, READ_MJPEG);
+}
+
+/* Whether the picture filled during the last read is still the one to send. */
+static bool take_ahead(uint16_t box_width, uint16_t box_height)
+{
+	int w, h;
+
+	if (!ahead.ready || !jpeg.encoder || monotonic_us() - ahead.taken_at > AHEAD_MAX_AGE_US)
+		return false;
+	read_source();
+	if (edid_paused || !enabled || cap.width != source.width || cap.height != source.height)
+		return false;
+	output_size(box_width, box_height, &w, &h);
+	return (unsigned)(w & ~3) == jpeg.width && (unsigned)h == jpeg.height;
 }
 
 /* stream_* has one record of what was written: the MJPEG and the video reader both write it. Under the lock. */
@@ -976,27 +1234,55 @@ static void publish_stream_size(int width, int height)
 static int read_jpeg(uint16_t width, uint16_t height, uint16_t quality, kvmv_video_sink sink,
 		     uintptr_t context, bool stream)
 {
+	/* The lock is given up in between, and there is one JPEG encoder. Taken before the lock. */
+	static pthread_mutex_t one = PTHREAD_MUTEX_INITIALIZER;
 	static int published[2] = { -1, -1 };
-	int index, w, h, result;
+	enum reader who = stream ? READ_MJPEG : READ_ONCE;
+	int index = -1, w, h, result;
 
+	pthread_mutex_lock(&one);
 	pthread_mutex_lock(&lock);
-	result = frame(&index);
-	if (result == 0) {
-		output_size(width, height, &w, &h);
-		w &= ~3;
-		if (stream) {
-			publish("/run/nanokvm/mjpeg_width", w, &published[0]);
-			publish("/run/nanokvm/mjpeg_height", h, &published[1]);
-			publish_stream_size(w, h);
-		}
-		if (quality < 10)
-			quality = 10;
-		if (quality > 100)
-			quality = 100;
-		result = hardware(&jpeg, index, 0, w, h, 0, 0, 0, quality, sink, context);
-		requeue(index);
+	bool hurry = stream && !video.encoder && monotonic_us() - ahead.returned_at < AHEAD_GAP_US;
+	bool filled = hurry && take_ahead(width, height);
+	ahead.ready = false;
+	ahead.returned_at = 0;
+	result = filled ? 0 : frame(&index, who);
+	if (result)
+		goto out;
+	output_size(width, height, &w, &h);
+	w &= ~3;
+	if (stream) {
+		publish("/run/nanokvm/mjpeg_width", w, &published[0]);
+		publish("/run/nanokvm/mjpeg_height", h, &published[1]);
+		publish_stream_size(w, h);
 	}
+	if (quality < 10)
+		quality = 10;
+	if (quality > 100)
+		quality = 100;
+	if (!filled) {
+		result = open_session(&jpeg, (struct session){ .width = w, .height = h, .path = INPUT_RENDER }) ||
+			 fill_jpeg(index, w, h) ? -2 : 0;
+		release(index, who);
+	}
+	if (!result)
+		result = encoder_start(jpeg.encoder, -1, quality, false);
+	if (!result) {
+		if (hurry)
+			fill_ahead(w, h);
+		leave();
+		result = encoder_finish(jpeg.encoder, sink, context);
+		enter();
+	}
+	if (result < 0) {
+		stop_session(&jpeg);
+		ahead.ready = false;
+	} else if (stream) {
+		ahead.returned_at = monotonic_us();
+	}
+out:
 	pthread_mutex_unlock(&lock);
+	pthread_mutex_unlock(&one);
 	return result;
 }
 
@@ -1037,16 +1323,16 @@ int kvmv_read_video_sink_v3(uint16_t width, uint16_t height, uint8_t codec, uint
 	if (codec != 1 && codec != 2)
 		return -6;
 	pthread_mutex_lock(&lock);
-	int result = frame(&index);
+	int result = frame(&index, READ_VIDEO);
 	if (!result) {
 		output_size(width, height, &w, &h);
 		w &= ~3;
-		int64_t start = monotonic_us(), age = start - grabbed_at;
-		result = hardware(&video, index, codec, w, h, h264_profile, fps ? fps : 60,
-				  bitrate ? bitrate : 8000, 0, sink, context);
-		requeue(index);
+		int64_t captured = newest.captured_at, start = monotonic_us(), age = start - captured;
+		result = encode_video(index, codec, w, h, h264_profile, fps ? fps : 60,
+				      bitrate ? bitrate : 8000, sink, context);
+		release(index, READ_VIDEO);
 		if (result >= 0) {
-			video_capture_us = grabbed_at && age >= 0 && age < 1000000 ? (int32_t)age : -1;
+			video_capture_us = captured && age >= 0 && age < 1000000 ? (int32_t)age : -1;
 			video_encode_us = (int32_t)(monotonic_us() - start);
 			publish_stream_size(w, h);
 		}
@@ -1153,6 +1439,7 @@ int kvmv_set_watermark(const uint32_t *argb, const int *geometry, int count, int
 	wm_margin = margin;
 	wm_generation++;
 	wm_missing = 0;
+	ahead.ready = false;	/* filled without it */
 	pthread_mutex_unlock(&lock);
 	return count;
 }
@@ -1192,8 +1479,8 @@ static uint8_t clamp8(int v)
 }
 
 /*
- * The picture as planar B, G, R, converted as a JPEG decoder converts the
- * stream's YCbCr (JFIF, full range), so the models see what the viewers see.
+ * The picture as planar B, G, R for the models and the preview: full range,
+ * from the capture's limited-range BT.709.
  */
 static int read_bgr(int width, int height, bool scaled, uint8_t *out, uint32_t size)
 {
@@ -1205,7 +1492,7 @@ static int read_bgr(int width, int height, bool scaled, uint8_t *out, uint32_t s
 	if (!out || size < area * 3)
 		return -EINVAL;
 	pthread_mutex_lock(&lock);
-	result = frame(&index);
+	result = frame(&index, READ_ONCE);
 	if (result == IMG_NOT_EXIST) {
 		result = source.width ? -3 : -10;
 		goto out;
@@ -1233,19 +1520,19 @@ static int read_bgr(int width, int height, bool scaled, uint8_t *out, uint32_t s
 
 			planes_row(&p, cap.map[index], y, row, cb, cr);
 			for (int x = 0; x < width; x++) {
-				int l = row[x] << 16, u = cb[x / 2] - 128, v = cr[x / 2] - 128;
+				/* 1.1644, 1.7927, 0.2132, 0.5329, 2.1124 in 16.16. */
+				int l = (row[x] - 16) * 76309 + 32768, u = cb[x / 2] - 128, v = cr[x / 2] - 128;
 
-				/* 1.402, 0.344136, 0.714136, 1.772 in 16.16. */
-				r[x] = clamp8((l + 91881 * v + 32768) >> 16);
-				g[x] = clamp8((l - 22554 * u - 46802 * v + 32768) >> 16);
-				b[x] = clamp8((l + 116130 * u + 32768) >> 16);
+				r[x] = clamp8((l + 117489 * v) >> 16);
+				g[x] = clamp8((l - 13975 * u - 34925 * v) >> 16);
+				b[x] = clamp8((l + 138438 * u) >> 16);
 			}
 		}
 		free(row);
 		free(p.mem);
 		result = 0;
 	}
-	requeue(index);
+	release(index, READ_ONCE);
 out:
 	pthread_mutex_unlock(&lock);
 	return result;

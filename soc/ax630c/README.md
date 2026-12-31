@@ -598,8 +598,17 @@ AArch64. This setting does not affect the JENC hardware encoder.
 - JENC encodes MJPEG, screenshots and full-frame tile reads as JPEG 4:2:0.
   The server ignores old 4:2:2 preferences and rejects new requests for it.
   An encode error drops the frame and resets the session.
-- VENC encodes H.264 and H.265 through the V4L2 Request API. H.264 uses
-  driver rate control and signals full-range colour. H.265 adjusts the quantizer from frame sizes, so
+  The receiver sends limited-range BT.709 (black 16, white 235), so the CPU
+  converts each picture to the full-range BT.601 of JPEG first
+  (`rootfs/colour.h`).
+  When a stream's reader comes straight back for the next picture, that
+  picture is converted while JENC encodes the current one.
+  The server does so when a read outlasts its frame and no H.264 or H.265
+  stream runs (`mjpeg_catch_up`).
+  MJPEG and a video stream share each captured frame, and JENC works while
+  VENC encodes.
+- VENC encodes H.264 and H.265 through the V4L2 Request API and signals
+  limited-range BT.709 in both. H.264 uses driver rate control. H.265 adjusts the quantizer from frame sizes, so
   the requested bit rate is approximate.
 - Pro uses the measured HDMI rate and viewer limits instead of the SG2002
   encoder tiers and shared camera budget. AVC Level 5.1 still limits the
@@ -616,6 +625,17 @@ AArch64. This setting does not affect the JENC hardware encoder.
   | 1920×1080 at 120 Hz | 74.0 | 109.0 | 110.1 |
   | 2560×1440 at 60 Hz | 45.5 | 60.5 | 60.6 |
   | 3840×2160 at 30 Hz | 19.6 | 29.9 | 29.5 |
+
+  The JPEG figures here and in the two notes below also predate the colour
+  conversion. With it, viewers on the device itself got from the server:
+
+  | HDMI input | MJPEG alone, fps | H.264 and MJPEG together, fps |
+  | --- | ---: | ---: |
+  | 1920×1080 at 60 Hz | 59.8 | 60.0 and 30.0 |
+  | 2560×1440 at 60 Hz | 58.0 | 60.0 and 29.8 |
+  | 3840×2160 at 30 Hz | 29.3 | 29.9 and 13.4 |
+
+  Beside a video stream the server asks for MJPEG at up to 30 fps.
 
 - The encoders alone, at 312 MHz and at 533 MHz: 300 pictures from memory,
   noise with moving windows, a fixed quantizer, one picture at a time. The
@@ -639,8 +659,9 @@ AArch64. This setting does not affect the JENC hardware encoder.
 - With a watermark, the same 1080p test reached 42 fps for JPEG
   and 48 fps for H.264 and H.265.
 - For the vision APIs, TDP converts to packed BGR with a full-range
-  BT.601 matrix. NEON separates the channels into the caller's three
-  planes. I checked the 4K path with synthetic colour quadrants at
+  BT.601 matrix. NEON turns that into the true full-range RGB and separates
+  the channels into the caller's three planes. Values TDP had to clip stay
+  up to 25 levels off, in saturated colours only. I checked the 4K path with synthetic colour quadrants at
   224×224, 320×180, 640×360 and 1280×720. The CPU path still handles
   requests outside the alignment or reduction limits.
 - A source mode change, a lost signal or a capture queue that stops
@@ -849,7 +870,12 @@ a rollback on failure. The server can run without the USB gadget.
   listener to HDMI audio and a notification channel that takes HDMI signal
   events keep it on. The next viewer waits about three seconds for the
   picture. The LT86102 splitter stays on: the computer keeps the monitor and
-  the HDMI output keeps working. Do not cycle `hdmi_power` while the receiver
+  the HDMI output keeps working, as long as the computer sends a picture.
+  About 4 s after the picture ends (a restart, a sleeping screen) the
+  computer loses the monitor, and only a powered receiver gives it back. So
+  the receiver keeps its power while there is no picture. The server watches
+  `hdmi_rx_status` while the receiver is off, switches it on when the monitor
+  is lost, and off again when a picture has been there for a minute. Do not cycle `hdmi_power` while the receiver
   is off: the splitter then shows the computer no monitor. An EDID change
   powers the receiver for ten seconds, in which the computer reads it.
   A stopping server switches it on: an older one started next cannot.
@@ -1202,6 +1228,10 @@ slot the SPL chose, the stock 4.19 kernel as well as the mainline one.
   `bootm` and the dtb of the slot. GZIPD has checked the data, so the FIT
   has no hashes. The patch also accepts a bare initramfs address, which
   `tools/uart-rescue.py` uses.
+- `0032` starts the kernel of an SD card when Linux asks for it with bit 28
+  of BACKUP0 (`nkos-boot-from card`). It clears the bit first, so a card that
+  fails ends in the eMMC. The property `nanokvm,start-from-card` in `/chosen`
+  tells Linux that this U-Boot can do it ([sd-card.md](sd-card.md)).
 
 Repack older development images that lack the end token before switching
 to this U-Boot. GZIPD reports a size error for them even when the decoded

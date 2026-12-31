@@ -2,7 +2,7 @@
 /* VIN -> VPP (optional) -> TDP (optional) -> encoder or vision client. */
 #include "transform.h"
 #include "ax630c-transform.h"
-#include <arm_neon.h>
+#include "colour.h"
 #include <errno.h>
 #include <fcntl.h>
 #include <linux/dma-buf.h>
@@ -159,10 +159,31 @@ int image_transform(int source, int sw, int sh, int w, int h, const struct overl
 	if (sync_cpu(&composed, DMA_BUF_SYNC_START | DMA_BUF_SYNC_READ))
 		return -1;
 	for (size_t i = 0; i < area; i += 16) {
-		uint8x16x3_t rgb = vld3q_u8((uint8_t *)composed.map + 3 * i);
-		vst1q_u8(bgr + i, rgb.val[0]);
-		vst1q_u8(bgr + area + i, rgb.val[1]);
-		vst1q_u8(bgr + 2 * area + i, rgb.val[2]);
+		uint8x16x3_t p = vld3q_u8((uint8_t *)composed.map + 3 * i);
+		uint8x8_t b[2] = { vget_low_u8(p.val[0]), vget_high_u8(p.val[0]) };
+		uint8x8_t g[2] = { vget_low_u8(p.val[1]), vget_high_u8(p.val[1]) };
+		uint8x8_t r[2] = { vget_low_u8(p.val[2]), vget_high_u8(p.val[2]) };
+
+		bgr_from_jfif(&b[0], &g[0], &r[0]);
+		bgr_from_jfif(&b[1], &g[1], &r[1]);
+		vst1q_u8(bgr + i, vcombine_u8(b[0], b[1]));
+		vst1q_u8(bgr + area + i, vcombine_u8(g[0], g[1]));
+		vst1q_u8(bgr + 2 * area + i, vcombine_u8(r[0], r[1]));
 	}
 	return sync_cpu(&composed, DMA_BUF_SYNC_END | DMA_BUF_SYNC_READ);
+}
+
+int image_to_jpeg(int fd, int w, int h, uint8_t *dst)
+{
+	struct buffer *b = fd == composed.fd ? &composed : &scaled;
+	size_t luma = (size_t)w * ((h + 15) & ~15);
+
+	if (fd < 0 || fd != b->fd || b->size < luma * 3 / 2 || reserve(b, b->size, true) ||
+	    sync_cpu(b, DMA_BUF_SYNC_START | DMA_BUF_SYNC_READ))
+		return -1;
+	const uint8_t *y = b->map, *c = y + luma;
+	uint8_t *chroma = dst + luma;
+	for (int i = 0; i < h; i += 2, y += 2 * w, c += w, dst += 2 * w, chroma += w)
+		jpeg_nv12(dst, dst + w, chroma, y, y + w, c, w);
+	return sync_cpu(b, DMA_BUF_SYNC_END | DMA_BUF_SYNC_READ);
 }

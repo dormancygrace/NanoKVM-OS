@@ -1,16 +1,20 @@
 /*
- * Choose what the boot ROM starts from after the next restart (../sd-card.md).
+ * Choose what starts after the next restart (../sd-card.md).
  *
  *   nkos-boot-from               print where this system started: card or emmc
  *   nkos-boot-from card | emmc   start from there after the next restart
+ *   nkos-boot-from --keep        at a clean shutdown: a system that U-Boot
+ *                                started from the card starts from there again
+ *   nkos-boot-from --by-uboot    whether U-Boot started this one from the card
  *
- * The ROM reads the chip mode, which the pins set at power-on: bit 0 is clear
- * while the User button is held, and the ROM then starts from a card. The
- * mode can be written, and it survives a restart. This is the SDK's sequence
- * (set_reboot_mode_after_dl() of its U-Boot). A power cut ends it.
+ * The boot ROM starts from a card while the User button is held at power-on.
+ * On a NanoKVM Pro Desk the chip kept the boot mode of the eMMC when Linux or
+ * U-Boot wrote it, with the write port open and closed. So Linux asks the
+ * U-Boot of the eMMC with START_CARD, a bit that survives a restart and not a
+ * power cut (../uboot/0032-*.patch). U-Boot clears it at the start, so a card
+ * that does not start, or whose system crashes, ends in the eMMC.
  *
- * Without a card that starts, the ROM waits for a USB download until the power
- * is cut, so the card has to be one of NanoKVM OS.
+ * Exit status 3: this way is not there, and it takes the button.
  */
 #include <fcntl.h>
 #include <stdint.h>
@@ -27,9 +31,13 @@
 #define SW_CLR		0x14
 #define SW_MODE		0xfu
 #define SW_EMMC		0x1u
+#define BACKUP0		0x24
+#define BACKUP0_SET	0x28
 #define BACKUP0_CLR	0x2c
 /* SLOTA, SLOTB, their BOOTABLE bits and TRYING_B of nkos-boot-ok.c */
-#define SLOT_BITS	(0xfu << 2 | 1u << 26)
+#define SLOT_A		(1u << 2 | 1u << 4)
+#define SLOT_B		(1u << 3 | 1u << 5 | 1u << 26)
+#define START_CARD	(1u << 28)
 
 /* Where the ROM leaves the channel it started from. */
 #define COMM_PAGE	0x02340000u
@@ -40,9 +48,20 @@
 #define BOOT_MODE	0x700
 #define BOOT_MODE_MAGIC	0x12345678u
 #define BOOT_MODE_IS_SD	0x14
+#define BY_UBOOT	2 /* what U-Boot writes there for START_CARD */
 
 #define IMAGE_MAGIC	0x55543322u
 #define UBOOT_OFFSET	(1792 * 1024)
+/* Slot A of the card, in blocks: the partitions dtb and kernel */
+#define DTB_OFFSET	(0x9e00 * 512)
+#define KERNEL_OFFSET	(0xae00 * 512)
+
+/* Another prefix for the test. */
+#ifndef ROOT
+#define ROOT		""
+#endif
+#define NKOS		ROOT "/media/stock/nkos/"
+#define ASKED_EMMC	ROOT "/run/nkos-boot-from-emmc"
 
 static volatile uint32_t *map(int fd, uint32_t page)
 {
@@ -73,44 +92,146 @@ static int starts(const char *disk, int card)
 	return read_at(disk, card ? UBOOT_OFFSET : 0, header, sizeof(header)) && header[1] == IMAGE_MAGIC;
 }
 
+static int image_at(const char *disk, off_t offset)
+{
+	uint32_t header[2];
+
+	return read_at(disk, offset, header, sizeof(header)) && header[1] == IMAGE_MAGIC;
+}
+
+/* Whether two partitions of the eMMC hold the same. */
+static int same(int a, int b)
+{
+	static char x[1 << 16], y[1 << 16];
+	char name[2][sizeof(ROOT "/dev/mmcblk0p") + 11];
+	int fd[2], equal = 0;
+	ssize_t n;
+
+	snprintf(name[0], sizeof(name[0]), ROOT "/dev/mmcblk0p%d", a);
+	snprintf(name[1], sizeof(name[1]), ROOT "/dev/mmcblk0p%d", b);
+	fd[0] = open(name[0], O_RDONLY | O_CLOEXEC);
+	fd[1] = open(name[1], O_RDONLY | O_CLOEXEC);
+	if (fd[0] >= 0 && fd[1] >= 0) {
+		do {
+			n = read(fd[0], x, sizeof(x));
+			equal = n >= 0 && read(fd[1], y, sizeof(y)) == n && !memcmp(x, y, (size_t)n);
+		} while (equal && n);
+	}
+	if (fd[0] >= 0)
+		close(fd[0]);
+	if (fd[1] >= 0)
+		close(fd[1]);
+	return equal;
+}
+
+/* The slots are those of the other system: begin with slot A, as after a power-on. */
+static void begin_with_slot_a(volatile uint32_t *chipmode)
+{
+	chipmode[BACKUP0_SET / 4] = SLOT_A;
+	chipmode[BACKUP0_CLR / 4] = SLOT_B;
+}
+
+static int card_by_uboot(volatile uint32_t *chipmode)
+{
+	uint8_t returns;
+
+	/* starts() has seen the U-Boot of the card, but this start takes only its dtb and its kernel. */
+	if (!image_at(ROOT "/dev/mmcblk1", DTB_OFFSET) || !image_at(ROOT "/dev/mmcblk1", KERNEL_OFFSET)) {
+		fputs("The card has no kernel that starts.\n", stderr);
+		return 1;
+	}
+	/* An older one would stay for ever on a board that nobody can reach. */
+	if (!read_at(ROOT "/dev/mmcblk1", 444, &returns, 1) || !returns) {
+		fputs("The NanoKVM OS on this card is too old: it does not return to the eMMC by itself. Write a newer image to the card.\n", stderr);
+		return 1;
+	}
+	if (access(ROOT "/proc/device-tree/chosen/nanokvm,start-from-card", F_OK) || access(NKOS "carrier", F_OK)) {
+		fputs("The boot loader of this eMMC cannot start a card. Hold the User button while you connect the power.\n", stderr);
+		return 3;
+	}
+	/* The first stage may take TF-A, OP-TEE and U-Boot of either slot. */
+	if (!access(NKOS "update-state", F_OK) || !same(5, 6) || !same(3, 4) || !same(10, 11)) {
+		fputs("An update of the eMMC is not finished. Restart first.\n", stderr);
+		return 1;
+	}
+	begin_with_slot_a(chipmode);
+	chipmode[BACKUP0_SET / 4] = START_CARD;
+	return !(chipmode[BACKUP0 / 4] & START_CARD);
+}
+
 int main(int argc, char **argv)
 {
 	volatile uint32_t *chipmode, *comm, *iram;
-	int fd, from_card, card = argc == 2 && !strcmp(argv[1], "card");
+	const char *arg = argc == 2 ? argv[1] : "";
+	int fd, from_card, by_uboot, card = !strcmp(arg, "card"), status;
 
-	if (argc > 2 || (argc == 2 && !card && strcmp(argv[1], "emmc"))) {
+	if (argc > 2 || (argc == 2 && !card && strcmp(arg, "emmc") && strcmp(arg, "--keep") && strcmp(arg, "--by-uboot"))) {
 		fputs("usage: nkos-boot-from [card | emmc]\n", stderr);
 		return 2;
 	}
-	fd = open("/dev/mem", O_RDWR | O_SYNC | O_CLOEXEC);
+	fd = open(ROOT "/dev/mem", O_RDWR | O_SYNC | O_CLOEXEC);
 	if (fd < 0 || !(chipmode = map(fd, CHIPMODE_PAGE)) || !(comm = map(fd, COMM_PAGE)) ||
 	    !(iram = map(fd, IRAM_PAGE))) {
 		perror("/dev/mem");
 		return 1;
 	}
-	from_card = iram[BOOT_MODE / 4] == BOOT_MODE_MAGIC && (iram[(BOOT_MODE + BOOT_MODE_IS_SD) / 4] & 0xff);
+	from_card = iram[BOOT_MODE / 4] == BOOT_MODE_MAGIC ? iram[(BOOT_MODE + BOOT_MODE_IS_SD) / 4] & 0xff : 0;
+	by_uboot = from_card == BY_UBOOT;
 	if (argc == 1) {
 		puts(from_card ? "card" : "emmc");
 		return 0;
 	}
-	/* What the system runs from is mmcblk0, and the other one mmcblk1. */
-	if (!starts(card == from_card ? "/dev/mmcblk0" : "/dev/mmcblk1", card)) {
+	if (!strcmp(arg, "--by-uboot"))
+		return !by_uboot;
+	if (!strcmp(arg, "--keep")) {
+		if (by_uboot && access(ASKED_EMMC, F_OK))
+			chipmode[BACKUP0_SET / 4] = START_CARD;
+		return 0;
+	}
+	/* What the system runs from is mmcblk0, and the other one mmcblk1. The loader of the eMMC has just started a system that U-Boot took from the card. */
+	if (!(by_uboot && !card) && !starts(card == !!from_card ? ROOT "/dev/mmcblk0" : ROOT "/dev/mmcblk1", card)) {
 		fputs(card ? "There is no card with NanoKVM OS.\n" : "The eMMC has no boot loader.\n", stderr);
 		return 1;
 	}
-	chipmode[SW_PORT_SET / 4] = 1;
-	chipmode[SW_CLR / 4] = SW_MODE;
-	if (!card)
-		chipmode[SW_SET / 4] = SW_EMMC;
-	chipmode[SW_PORT_CLR / 4] = 1;
-	if ((chipmode[SW / 4] & SW_MODE) != (card ? 0 : SW_EMMC)) {
-		fputs("The chip did not take the boot mode.\n", stderr);
-		return 1;
+	if (!from_card) {
+		if (card) {
+			status = card_by_uboot(chipmode);
+			if (status)
+				return status;
+		} else {
+			chipmode[BACKUP0_CLR / 4] = START_CARD;
+		}
+	} else if (by_uboot) {
+		if (card) {
+			unlink(ASKED_EMMC);
+		} else {
+			fd = open(ASKED_EMMC, O_WRONLY | O_CREAT | O_CLOEXEC, 0600);
+			if (fd < 0) {
+				perror(ASKED_EMMC);
+				return 1;
+			}
+			chipmode[BACKUP0_CLR / 4] = START_CARD;
+			begin_with_slot_a(chipmode);
+		}
+	} else {
+		/* The button started the card: only the boot mode can choose. */
+		chipmode[SW_PORT_SET / 4] = 1;
+		chipmode[SW_CLR / 4] = SW_MODE;
+		if (!card)
+			chipmode[SW_SET / 4] = SW_EMMC;
+		chipmode[SW_PORT_CLR / 4] = 1;
+		if ((chipmode[SW / 4] & SW_MODE) != (card ? 0 : SW_EMMC)) {
+			fputs(card ? "The chip did not take the boot mode.\n"
+				   : "The chip did not take the boot mode. To start from the eMMC, disconnect the power and connect it again without the User button.\n",
+			      stderr);
+			return 3;
+		}
+		if (!card) {
+			/* The loader of the eMMC takes a card's channel for its own start. */
+			comm[ROM_CHANNEL / 4] = 0;
+			begin_with_slot_a(chipmode);
+		}
 	}
-	/* The loader of the eMMC takes a card's channel for its own start. */
-	comm[ROM_CHANNEL / 4] = 0;
-	/* The slots are those of the other system: begin with slot A, as after a power-on. */
-	chipmode[BACKUP0_CLR / 4] = SLOT_BITS;
 	printf("The next restart starts from the %s.\n", card ? "card" : "eMMC");
 	return 0;
 }

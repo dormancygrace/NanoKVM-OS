@@ -50,7 +50,7 @@ slot() { cat "$run/nkos-slot" 2> /dev/null || nkos-boot-ok --slot; }
 write() { echo "$2" > "$1.new" && sync && mv -f "$1.new" "$1" && sync; }
 # "installed" or "failed", for the web interface.
 finish() { write "$nkos/update-result" "$1 $version" && end; }
-end() { rm -f "$record" && sync && phase=; }
+end() { rm -f "$record" && sync && phase= && nkos-boot-ok --end; }
 staged() { write "$nkos/staged-id" "$(cat "$payload/id")"; }
 default_route() { [ -n "$(ip route show default; ip -6 route show default)" ]; }
 

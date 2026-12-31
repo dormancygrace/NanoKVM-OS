@@ -121,7 +121,7 @@ The stable SD image detects Cube, Lite and PCIe (SG2002) automatically. Pro Desk
 | --- | --- |
 | Pro on factory firmware | [Replace the factory system](soc/ax630c/migration.md). Full migration erases `/data`. |
 | Pro on Beta 3 or earlier | [Return to slot A](soc/ax630c/slot-b.md#return-to-slot-a) before reinstalling. No in-place update from these betas. |
-| Pro on a fresh SD card | [Pro SD image and instructions](soc/ax630c/sd-card.md). **Untested on hardware.** |
+| Pro on a fresh SD card | [Pro SD image and instructions](soc/ax630c/sd-card.md). The system ran once on a Pro Desk. **The start with the User button is untested.** |
 | Pro on 6.0.0 or later | [Update from Settings](soc/ax630c/update.md). |
 | Cube, Lite or PCIe on stock firmware | Follow the [migration guide](https://dormancygrace.github.io/NanoKVM-OS/docs/STOCK-INSTALL.html) to install NanoKVM OS on the same card using the stock updater. ⚠️ **This erases all files in `/data`.** Copy them off first, or keep them with the [manual migration](https://dormancygrace.github.io/NanoKVM-OS/docs/STOCK-INSTALL.html#manual-migration) over SSH. |
 | Fresh SD card for Cube, Lite or PCIe | [Download the latest SD image](https://dormancygrace.github.io/NanoKVM-OS/latest-image/), verify the checksum and [flash the card](https://dormancygrace.github.io/NanoKVM-OS/docs/INSTALL.html) (1 GB minimum). Flashing erases the card. |

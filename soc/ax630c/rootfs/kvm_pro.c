@@ -1047,7 +1047,7 @@ static int fill_jpeg(int index, int w, int h)
  */
 static struct {
 	bool ready;		/* in the encoder's free input */
-	int64_t taken_at;	/* from the capture */
+	int64_t taken_at;	/* when it was captured */
 	int64_t returned_at;	/* the last stream read; 0 after an error */
 } ahead;
 #define AHEAD_GAP_US 4000
@@ -1063,7 +1063,7 @@ static void fill_ahead(int w, int h)
 
 	if (poll(p, 2, FRAME_TIMEOUT_MS) <= 0 || !(p[0].revents & POLLIN) || (index = grab()) < 0)
 		return;
-	ahead.taken_at = monotonic_us();
+	ahead.taken_at = grabbed_at ? grabbed_at : monotonic_us();
 	ahead.ready = !fill_jpeg(index, w, h);
 	requeue(index);
 }

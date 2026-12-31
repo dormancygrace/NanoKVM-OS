@@ -71,3 +71,6 @@ alpine-signer https://dl-cdn.alpinelinux.org/alpine/v3.25/releases/x86_64/alpine
 alpine-aarch64 https://dl-cdn.alpinelinux.org/alpine/v3.25/releases/aarch64/alpine-minirootfs-3.25.1-aarch64.tar.gz ec3045bc27d4fdb0a6f4405f7f8a71058477832225c03f853f062e949d442964
 # Root file systems of ARMv7 chips.
 alpine-armv7  https://dl-cdn.alpinelinux.org/alpine/v3.25/releases/armv7/alpine-minirootfs-3.25.1-armv7.tar.gz  8613f913a130001b88e2477f6c032da5c170eb7854aff9a5f3e25c6225235469
+
+# QEMU with the C906's instructions and the Pro's Cortex-A53, to record execution profiles without a device (pgo/README.md). Not shipped.
+xuantie-qemu https://github.com/XUANTIE-RV/qemu/archive/0258f62b9436e72a8d6710f924ff09b6e54d4abf.tar.gz e2dfd2e186c25d566a951c981a7c6032c3e1d79084ac2d3c241aacaf56bf3940

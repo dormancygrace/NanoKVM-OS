@@ -42,7 +42,7 @@ def portable_names(text):
     """Clang names a static function by its source file's path as the compiler was given it, absolute below the build's
     output directory (OUTPUT/tree/..., OUTPUT/build/...): the profile keeps the part below OUTPUT, and
     server-cpp/build.sh puts its own OUTPUT back."""
-    out = re.sub(r'^[^#;\n]*/server/out/((?:tree|build)/[^;\n]*;)', r'\1', text, flags=re.M)
+    out = re.sub(r'^[^#;\n]*/server/(?:server-)?out/((?:tree|build)/[^;\n]*;)', r'\1', text, flags=re.M)
     left = re.findall(r'^/[^;\n]*;', out, flags=re.M)
     if left:
         raise SystemExit(f'{len(left)} functions are named by a path outside the build output, e.g. {left[0]}')

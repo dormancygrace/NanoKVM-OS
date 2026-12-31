@@ -5,7 +5,7 @@ The load is pgo/load (rdload) on the device, playing a RustDesk client and the I
 the instrumented daemon (scripts/build-rustdesk-addon.py --pgo generate) runs one session per scenario against the
 server's RustDesk bridge and writes its counters when it ends. A temporary /etc/nanokvm-rustdesk makes the server
 open the bridge; the device must have no RustDesk configuration of its own. --build holds both programs:
-nanokvm-rustdesk-pgo-generate and rdload (pgo/load, built for riscv64gc-unknown-linux-musl).
+nanokvm-rustdesk-pgo-generate and rdload (pgo/load, built for the device).
 """
 
 import shlex

@@ -216,7 +216,7 @@
     },
     {
       "name": "XuanTie QEMU",
-      "path": "soc/sg2002/sources.lock",
+      "path": "platform/sources.lock",
       "pattern": "^xuantie-qemu\\s+\\S+/([0-9a-f]{40})\\.tar\\.gz",
       "kind": "github-commit",
       "repo": "XUANTIE-RV/qemu",

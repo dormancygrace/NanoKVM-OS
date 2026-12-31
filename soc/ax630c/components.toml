@@ -116,7 +116,7 @@ needs = ["compiler"]
 files = ["platform/chip/build-sdk.sh", "platform/chip/build-sysroot.sh", "soc/ax630c/userspace-target.sh"]
 lines = { "soc/ax630c/chip.toml" = "^arch = ", "soc/ax630c/alpine.sh" = "^(server_packages|    llvm-libunwind-dev|alpine_|\\[\\[ \\$alpine)" }
 locked = ["alpine-aarch64"]
-for = ["sdk"]
+for = ["sdk", "pgo", "pgo-server"]
 
 [openssl]
 run = "bash platform/chip/build-openssl.sh ax630c {out}/server"
@@ -133,7 +133,7 @@ keep = [
     "server/openssl/providers/*.so", "server/openssl/apps/openssl", "server/openssl/apps/*.cnf",
     "server/openssl/VERSION.dat", "server/openssl/LICENSE*",
 ]
-for = ["image"]
+for = ["image", "pgo-server"]
 
 [zlib]
 run = "bash platform/chip/build-zlib.sh ax630c {out}/server"
@@ -142,7 +142,7 @@ files = ["platform/chip/build-zlib.sh", "platform/chip/functions.sh"]
 lines = { "soc/ax630c/build.conf" = "^zlib_options=" }
 pins = ["zlib-ng"]
 keep = ["server/zlib/*.h", "server/zlib/libz*", "server/zlib-src/LICENSE.md"]
-for = ["image"]
+for = ["image", "pgo-server"]
 
 # The C library and dynamic linker. The programs are linked with Alpine's, from the sdk.
 [musl]
@@ -151,7 +151,7 @@ needs = ["compiler", "sdk"]
 files = ["soc/ax630c/build-musl.sh", "platform/chip/functions.sh", "soc/ax630c/musl/*.[Sc]", "platform/musl/*.patch"]
 pins = ["musl", "arm-optimized-routines"]
 keep = ["server/musl/ld-musl-aarch64.so.1", "server/musl-src/COPYRIGHT", "server/musl-src/src/string/aarch64/arm/LICENSE"]
-for = ["image"]
+for = ["image", "pgo-server"]
 
 # The capture library and the webcam helper.
 [native]
@@ -256,6 +256,8 @@ keep = [
     "server/server/src/live555/**", "server/server/src/curl/include/**", "server/server/src/transmission/**",
     "server/server-out/**",
 ]
+env = ["PGO"]
+env_files = ["PGO_PROFILE"]
 drop = ["**/*.o", "server/server-out/deps/*.build/**/*.a"]
 
 [server]
@@ -272,7 +274,9 @@ files = [
 ]
 where = { "devices/*/device.yaml" = '^soc: +ax630c(?: +#.*)?[ \t]*$' }
 keep = ["server/server-out/NanoKVM-Server", "server/server-out/nkos-*"]
-for = ["image"]
+env = ["PGO"]
+env_files = ["PGO_PROFILE"]
+for = ["image", "pgo-server"]
 
 # The remote desktop endpoint, with the Rust compiler that addons/rustdesk/rust-toolchain.toml names.
 [rustdesk]

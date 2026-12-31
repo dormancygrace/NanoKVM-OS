@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-only
-"""The encoded pictures the capture stub (capture.c) gives the server: clips.py OUTPUT-DIRECTORY.
+"""The encoded pictures the capture stub (capture.c) gives the server: clips.py OUTPUT-DIRECTORY CHROMA.
 
 1920x1080 at 60 frames a second of a moving test picture, encoded by FFmpeg at the bit rate of the server's Auto
 (video/screen.hpp), with the encoder's settings that matter to who carries the stream: constant bit rate, no B-frames,
-one slice, a key frame every ten seconds with its parameter sets. The noise gives the encoder enough to fill the rate. For tiled MJPEG the first record is the whole picture, the others changed tiles.
+one slice, a key frame every ten seconds with its parameter sets. The noise gives the encoder enough to fill the rate. CHROMA is the JPEG pictures' sampling, 422 (SG2002) or 420
+(AX630C). For tiled MJPEG the first record is the whole picture, the others changed tiles.
 """
 from concurrent.futures import ThreadPoolExecutor
 import json
@@ -49,11 +50,11 @@ def video(name, directory, work):
     (directory / name).write_bytes(b''.join(record(*frame) for frame in frames))
 
 
-def jpegs(directory, work):
-    ffmpeg('-f', 'lavfi', '-i', SOURCE, '-frames:v', 30, '-pix_fmt', 'yuvj422p', '-q:v', 5, work / 'p%02d.jpg')
+def jpegs(directory, work, chroma):
+    ffmpeg('-f', 'lavfi', '-i', SOURCE, '-frames:v', 30, '-pix_fmt', f'yuvj{chroma}p', '-q:v', 5, work / 'p%02d.jpg')
     pictures = [path.read_bytes() for path in sorted(work.glob('p*.jpg'))]
     (directory / 'jpeg').write_bytes(b''.join(record(p, 1) for p in pictures))
-    ffmpeg('-f', 'lavfi', '-i', SOURCE, '-frames:v', 60, '-vf', f'crop={TILE}:{TILE}:640:384', '-pix_fmt', 'yuvj422p',
+    ffmpeg('-f', 'lavfi', '-i', SOURCE, '-frames:v', 60, '-vf', f'crop={TILE}:{TILE}:640:384', '-pix_fmt', f'yuvj{chroma}p',
            '-q:v', 5, work / 't%02d.jpg')
     parts = [path.read_bytes() for path in sorted(work.glob('t*.jpg'))]
     header = struct.Struct('<BBHHH')
@@ -72,7 +73,7 @@ def main():
     with tempfile.TemporaryDirectory() as work:
         with ThreadPoolExecutor() as pool:
             for job in [*(pool.submit(video, name, directory, Path(work)) for name in VIDEO),
-                        pool.submit(jpegs, directory, Path(work))]:
+                        pool.submit(jpegs, directory, Path(work), sys.argv[2])]:
                 job.result()
 
 

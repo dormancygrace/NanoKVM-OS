@@ -1,6 +1,7 @@
 #!/bin/bash
-# qemu OUTPUT: OUTPUT/qemu-riscv64, XuanTie's QEMU (the qemu component, soc/sg2002/components.toml): its c906fdv is the
-# C906 with the vector and other instructions of its own that our programs use; upstream QEMU has no XTheadVector.
+# qemu OUTPUT: OUTPUT/qemu-riscv64 and OUTPUT/qemu-aarch64, XuanTie's QEMU (the qemu component,
+# platform/components.toml) as the processors of our chips. Its c906fdv is the C906 with the vector and other
+# instructions of its own that our programs use; upstream QEMU has no XTheadVector.
 # Static: the kernel's binfmt_misc runs it inside the container.
 # shellcheck source=/dev/null
 set -euo pipefail
@@ -18,13 +19,19 @@ tar -xzf "${NK_GIT_DOWNLOADS:?}/${url##*/}" -C "$out/qemu-src" --strip-component
 mkdir -p "$out/qemu-src/subprojects/keycodemapdb"
 touch "$out/qemu-src/subprojects/keycodemapdb/README"
 sed -i "/subdir('fp')/d" "$out/qemu-src/tests/meson.build"
-# The C906 without an option: a program started with an environment of its own (the server's agent) loses QEMU_CPU.
-sed -i 's/return "max";/return "c906fdv";/' "$out/qemu-src/linux-user/riscv/target_elf.h"
-grep -q c906fdv "$out/qemu-src/linux-user/riscv/target_elf.h"
+# Each chip's processor without an option: a program started with an environment of its own (the server's agent) loses
+# QEMU_CPU. The AX630C's Cortex-A53 have the CRC32 instructions, not those for AES and SHA.
+user=$out/qemu-src/linux-user a53=$out/qemu-src/target/arm/cpu64.c
+sed -i 's/return "max";/return "c906fdv";/' "$user/riscv/target_elf.h"
+sed -i 's/return "any";/return "cortex-a53";/' "$user/aarch64/target_elf.h"
+sed -i '/^static void aarch64_a53_initfn/,/^}/s/id_aa64isar0 = 0x00011120;/id_aa64isar0 = 0x00010000;/' "$a53"
+grep -q c906fdv "$user/riscv/target_elf.h"
+grep -q cortex-a53 "$user/aarch64/target_elf.h"
+grep -q 'id_aa64isar0 = 0x00010000;' "$a53"
 mkdir "$out/qemu-build"
 cd "$out/qemu-build"
-../qemu-src/configure --target-list=riscv64-linux-user --static --disable-pie --disable-system --disable-tools \
+../qemu-src/configure --target-list=riscv64-linux-user,aarch64-linux-user --static --disable-pie --disable-system --disable-tools \
     --disable-docs --disable-werror --disable-capstone --disable-plugins --disable-download \
     --extra-ldflags='-static -no-pie'
-ninja -j"${JOBS:-$(nproc)}" qemu-riscv64
-strip -o "$out/qemu-riscv64" qemu-riscv64
+ninja -j"${JOBS:-$(nproc)}" qemu-riscv64 qemu-aarch64
+for arch in riscv64 aarch64; do strip -o "$out/qemu-$arch" "qemu-$arch"; done

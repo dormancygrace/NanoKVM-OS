@@ -1464,6 +1464,7 @@
           "verify": "The eMMC does not hold what was written. Install again; if it repeats, the eMMC is worn out.",
           "interrupted": "The installation was interrupted. Install again.",
           "noSystem": "The eMMC has no system that starts.",
+          "mode": "NanoKVM cannot choose the eMMC by itself on this board. Disconnect the power and connect it again without holding the USR button.",
           "reboot": "The NanoKVM could not be restarted.",
           "data": "What is in /data on the eMMC cannot be read. To keep it, repair it first. Otherwise install again and choose to erase it."
         }

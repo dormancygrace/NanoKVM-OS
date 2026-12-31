@@ -22,6 +22,7 @@ const reasons = [
   'verify',
   'interrupted',
   'noSystem',
+  'mode',
   'reboot'
 ];
 

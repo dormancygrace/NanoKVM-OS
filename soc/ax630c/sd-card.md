@@ -44,7 +44,7 @@ The system always runs from `mmcblk0`. Started from the card, that is the card, 
 
 ### Install it there
 
-**Settings → System → Updates → eMMC** puts the system of the card on the eMMC, with its settings, passwords and keys, and then restarts from there. Nothing is downloaded. As root, `nkos-install-emmc install` does the same, and `nkos-install-emmc status` tells what the eMMC holds. **This has not run on a board yet, and neither has the start from a card that it needs.**
+**Settings → System → Updates → eMMC** puts the system of the card on the eMMC, with its settings, passwords and keys. Nothing is downloaded. **Restart from the eMMC** then tries to switch; if the chip does not take the choice, which has not been tried in this direction, the page asks you to disconnect the power and connect it again without the User button. As root, `nkos-install-emmc install` does the same, and `nkos-install-emmc status` tells what the eMMC holds. **This has not run on a board yet.**
 
 - A stock system is erased completely, its files in `/data` too. The `/data` of an earlier NanoKVM OS stays, unless you choose to erase it (`install wipe`). The new system then only mounts it and never formats it. If the volume there cannot be recognized, the installation stops before it changes anything, and you choose between repairing and erasing it.
 - It refuses while an update waits for its restart, and when the two boot slots of the card differ.

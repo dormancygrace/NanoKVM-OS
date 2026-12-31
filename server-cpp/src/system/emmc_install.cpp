@@ -125,7 +125,8 @@ void start(http::Response &res)
 	if (auto r = process::run({"nkos-boot-from", "emmc"}); !r.ok()) {
 		log::error("restart from the eMMC: {}", r.started ? storage::go::trim_space(r.output) : r.error);
 		update.reset();
-		return api::err(res, -3, "noSystem");
+		// Status 3: the eMMC has a system, but the chip did not take the boot mode. A power cut without the button does it.
+		return api::err(res, -3, r.exit_code == 3 ? "mode" : "noSystem");
 	}
 	log::info("restarting from the eMMC");
 	if (!process::run({"reboot"}).ok()) {

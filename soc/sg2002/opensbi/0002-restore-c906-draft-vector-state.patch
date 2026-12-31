@@ -7,6 +7,11 @@ on SG2002 with the installed 7.2.9 kernel faults at CSR_VLENB in
 riscv_v_setup_vsize. Restore the prior VS handoff only for SG2002,
 after generic hart initialization, including warm-hart startup.
 
+OpenSBI 1.10 delegates interrupts in sbi_trap_init(), before the platform
+registers the T-Head PMU, so the overflow interrupt (17) is left out of
+mideleg and perf cannot sample. Delegate it in the same hook, which runs
+after sbi_pmu_init().
+
 --- a/platform/generic/thead/thead-generic.c
 +++ b/platform/generic/thead/thead-generic.c
 @@ -9,6 +9,7 @@
@@ -25,7 +30,7 @@ after generic hart initialization, including warm-hart startup.
  };
  
  static int thead_tlb_flush_early_init(bool cold_boot)
-@@ -44,6 +46,26 @@
+@@ -44,6 +46,29 @@
  			     : "memory");
  }
  
@@ -46,13 +51,16 @@ after generic hart initialization, including warm-hart startup.
 +	if (misa_extension('V'))
 +		csr_set(CSR_MSTATUS, _UL(0x01800000));
 +
++	/* sbi_trap_init() ran before the PMU was known. */
++	csr_set(CSR_MIDELEG, sbi_pmu_irq_mask());
++
 +	return 0;
 +}
 +
  static int thead_generic_platform_init(const void *fdt, int nodeoff,
  				       const struct fdt_match *match)
  {
-@@ -60,6 +82,8 @@
+@@ -60,6 +85,8 @@
  		tlb_local_ops.local_sfence_vma_asid = thead_jtlb_local_sfence_vma_asid;
  		sbi_tlb_set_local_operations(&tlb_local_ops);
  	}
@@ -61,7 +69,7 @@ after generic hart initialization, including warm-hart startup.
  
  	return 0;
  }
-@@ -76,12 +100,17 @@
+@@ -76,12 +103,17 @@
  	.errata = THEAD_QUIRK_ERRATA_THEAD_PMU | THEAD_QUIRK_ERRATA_JTLB,
  };
  

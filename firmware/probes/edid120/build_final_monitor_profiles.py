@@ -488,6 +488,25 @@ def pro_fhd120(source: bytes) -> bytes:
     return profile
 
 
+def own_vic_first(data: bytes) -> bytes:
+    """data with the video code of the preferred timing before the others:
+    television sources, the ones that send 50 Hz, can prefer the CTA list
+    over the base DTD, and 720p60 stood first in it."""
+    raw = bytes(data[54:72])
+    preferred = PRIMARY.decode_dtd(raw, label="preferred")
+    out = bytearray(data)
+    pos = 132
+    while pos < 128 + out[130]:
+        length = out[pos] & 31
+        if out[pos] >> 5 == 2:
+            codes = out[pos + 1:pos + 1 + length]
+            out[pos + 1:pos + 1 + length] = bytes(
+                sorted(codes, key=lambda code: not is_own_mode(vic_entry(code), raw, preferred)))
+        pos += 1 + length
+    out[255] = (-sum(out[128:255])) & 0xFF
+    return bytes(out)
+
+
 def build_rate_profile(source: bytes, height: int, rate: int) -> tuple[bytes, object]:
     """The profile of a height whose only mode at or above its resolution is
     the preferred timing at this refresh rate."""
@@ -503,6 +522,8 @@ def build_rate_profile(source: bytes, height: int, rate: int) -> tuple[bytes, ob
         raise ValueError(f"duplicate {width}x{height}@{rate} DTDs")
     raw = listed[0] if listed else encode_dtd(EXTRA_TIMINGS[(width, height, rate)], full[66:71])
     candidate = rate_identity(prune_to_preferred(with_preferred(full, raw)), height, rate)
+    if rate == 50:
+        candidate = own_vic_first(candidate)
     PRIMARY.check_basic_edid(candidate, label=f"monitor-{height}-{rate}")
     timing = PRIMARY.decode_dtd(candidate[54:72], label="preferred")
     if (timing.width, timing.height) != (width, height) or abs(timing.refresh_hz - rate) > 0.1:

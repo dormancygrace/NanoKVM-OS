@@ -124,7 +124,7 @@ When video settings are applied, the monitor uses the slowest refresh rate of it
 
 A 30 fps stream therefore makes the computer render and send 30 frames per second instead of 90. Changing the frame rate through the single-setting API also resynchronizes the EDID, when a different timing results.
 
-Fresh installations start at 60 fps. Selecting 1280×720 or 1920×1080 in either video menu also starts at 60 Hz. Higher rates remain available in Settings. An upgrade preserves the saved stream rate. On a Cube or Lite with an LT6911UXC, an older 60 fps stream can keep its 90 Hz monitor profile until the next EDID write. Reselecting the frame rate, changing the monitor name or size, or repairing the RGB range at startup writes the profile for the saved stream rate.
+Fresh installations start at 60 fps. Selecting 1280×720 or 1920×1080 in either video menu also starts at 60 Hz. Higher rates remain available in Settings. An upgrade preserves the saved stream rate. The 50 Hz timings of 720p and 1080p came after 6.0.1: with a saved stream rate of 31–50 fps, the first start of a release that has them moves such a monitor from 60 to 50 Hz (on a Cube or Lite with an LT6911UXC, the next EDID write does). On a Cube or Lite with an LT6911UXC, an older 60 fps stream can keep its 90 Hz monitor profile until the next EDID write. Reselecting the frame rate, changing the monitor name or size, or repairing the RGB range at startup writes the profile for the saved stream rate.
 
 On a Cube or Lite with an LT6911C, an EDID write requires confirmation (`confirmPowerCycle` in either API) and a physical power cycle after it; rebooting in software is insufficient. The LT6911C keeps its fixed 60 Hz HD and Full HD profiles.
 

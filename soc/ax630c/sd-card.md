@@ -2,7 +2,7 @@
 
 A NanoKVM Pro Desk can run NanoKVM OS from a microSD card and leave its eMMC as it is. That helps to try the system, to repair or rewrite the eMMC, or to get back a board whose eMMC no longer starts. The slot of the ATX model is inside the case.
 
-This has not run on a board yet. I checked the image without one, and in an emulator U-Boot's commands read the kernel of both slots from it.
+On a Pro Desk the system of the 6.0.1 image has run from a card: U-Boot of the eMMC started it, over the serial console. The data partition was made, the web interface and the USB keyboard worked, and partitions 1 to 16 of the eMMC were the same afterwards. Video was not checked. **The start with the User button, where the boot ROM reads the loader from the card, has not been tried yet.**
 
 ## Make the card
 
@@ -29,18 +29,14 @@ A restart should return to the card. After a power cut the board starts from the
 
 One thing outside the card changes. The HDMI receiver keeps the monitor profile (EDID) in its own flash, and the first start writes the one of NanoKVM OS there, as every new installation does. The system on the eMMC then shows the connected computer that profile too, until you choose another one there.
 
-## Choose without the button
+## Not without the button
 
-As root, in the system on either side:
+As root, `nkos-boot-from` prints where the system started: `card` or `emmc`. `nkos-boot-from card` and `nkos-boot-from emmc` should choose it for the next restart, as the U-Boot of the SDK does after a download. But on a Pro Desk that had started from the eMMC the chip did not take `card`. The command then says so, changes nothing and ends with status 3. `emmc` after a start from the card has not been tried.
 
-```sh
-nkos-boot-from          # where this system started: card or emmc
-nkos-boot-from card     # the next restart starts from the card
-nkos-boot-from emmc     # the next restart starts from the eMMC
-reboot
-```
+- To start from the card, hold the User button while you connect the power.
+- To start from the eMMC, disconnect the power and connect it again without the button.
 
-It holds until the power is cut. `nkos-boot-from card` refuses a card without NanoKVM OS: with nothing to start from, the chip waits for a USB download until somebody cuts the power. A damaged card ends the same way, so do this remotely only with a card that has started before.
+So somebody has to be at the board to start it from a card.
 
 ## The eMMC from the card
 

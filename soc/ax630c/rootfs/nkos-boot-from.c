@@ -5,9 +5,10 @@
  *   nkos-boot-from card | emmc   start from there after the next restart
  *
  * The ROM reads the chip mode, which the pins set at power-on: bit 0 is clear
- * while the User button is held, and the ROM then starts from a card. The
- * mode can be written, and it survives a restart. This is the SDK's sequence
- * (set_reboot_mode_after_dl() of its U-Boot). A power cut ends it.
+ * while the User button is held, and the ROM then starts from a card. This is
+ * the SDK's sequence to write it (set_reboot_mode_after_dl() of its U-Boot).
+ * On a NanoKVM Pro Desk the chip kept the mode of the eMMC, from Linux and
+ * from U-Boot, with the write port open and closed: exit status 3.
  *
  * Without a card that starts, the ROM waits for a USB download until the power
  * is cut, so the card has to be one of NanoKVM OS.
@@ -141,13 +142,17 @@ int main(int argc, char **argv)
 		chipmode[SW_SET / 4] = SW_EMMC;
 	chipmode[SW_PORT_CLR / 4] = 1;
 	if ((chipmode[SW / 4] & SW_MODE) != (card ? 0 : SW_EMMC)) {
-		fputs("The chip did not take the boot mode.\n", stderr);
-		return 1;
+		fputs(card ? "The chip did not take the boot mode. To start from the card, hold the User button while you connect the power.\n"
+			   : "The chip did not take the boot mode. To start from the eMMC, disconnect the power and connect it again without the User button.\n",
+		      stderr);
+		return 3;
 	}
-	/* The loader of the eMMC takes a card's channel for its own start. */
-	comm[ROM_CHANNEL / 4] = 0;
-	/* The slots are those of the other system: begin with slot A, as after a power-on. */
-	chipmode[BACKUP0_CLR / 4] = SLOT_BITS;
+	if (card != from_card) {
+		/* The loader of the eMMC takes a card's channel for its own start. */
+		comm[ROM_CHANNEL / 4] = 0;
+		/* The slots are those of the other system: begin with slot A, as after a power-on. */
+		chipmode[BACKUP0_CLR / 4] = SLOT_BITS;
+	}
 	printf("The next restart starts from the %s.\n", card ? "card" : "eMMC");
 	return 0;
 }

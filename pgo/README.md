@@ -202,7 +202,7 @@ flow can be compared all the same, the SG2002's recording here as the reference 
 | `server` | 78.7 %, 80.7 % of the Pro's | 98.8 % | 0.12 % | 99.0 % |
 
 So the load is the same. The rest is code of one chip, such as the Pro's GHASH and frame encryption in C++ and Rust in
-place of the C906's assembly: that is why neither chip can use the other's profile.
+place of the C906's assembly, which only a profile of its own covers.
 
 **What goes in without a device.** A profile that `compare` finds to be of the same load (at least 90 % the same code,
 of that at least 95 % hot there and under 1 % cold, at least 90 % of the branches alike; and what is hot in the new

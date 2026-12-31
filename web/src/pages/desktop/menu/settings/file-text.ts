@@ -37,6 +37,10 @@ const reasons = [
   'noRelease',
   'offline',
   'canceled',
+  'password',
+  'logFolder',
+  'crashFolder',
+  'clock',
   'takeBack'
 ];
 // texts: a key prefix whose keys replace the user disk's where they exist.

@@ -569,7 +569,7 @@ bool portable(const std::string &p)
 	static const std::set<std::string> local{
 		"atx", "atx-leds", "bmc/config.json", "cron/crontabs/root", "cache/wol", "server.yaml", "server.crt", "server.key", "ssh_stop",
 		"usb-before-rustdesk.json", "mcp.json", "autostart.list", "zeroclaw.json", "rtsp.json", "vnc.json", "recorder.json", "computer-agent.json", "firewall.json",
-		"kvm-switch.json", "hid-backend.json", "host-os",
+		"kvm-switch.json", "hid-backend.json", "host-os", "card-copies.json",
 		// The passwords for the directory and the provider.
 		"external-sign-in.json",
 		// Notification channels hold tokens and passwords; the addresses are this device's login history.

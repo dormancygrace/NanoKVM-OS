@@ -86,6 +86,9 @@ struct State {
 	FileCursor syslog;
 	std::uint64_t kernel = 0;
 	std::map<std::string, Progress> progress;
+	// How far the logs are copied to the memory card with this sequence number.
+	std::uint64_t card = 0;
+	std::map<std::string, Progress> card_progress;
 };
 
 struct Saving {
@@ -108,6 +111,7 @@ struct Keeper {
 	KernelLog kernel;
 	Saving saving;
 	std::unique_ptr<Archive> archive;
+	std::string boot;
 	bool failed = false;
 	Clock::time_point last_save = Clock::now();
 };
@@ -234,13 +238,12 @@ std::int64_t boot_started_ms()
 	return now_ms() - static_cast<std::int64_t>(up * 1000);
 }
 
-bool save_log(const Log &log)
+bool save_log(const Log &log, Archive &archive, Progress &progress)
 {
-	auto &progress = keeper.state.progress[log.source];
-	bool first = progress.saved == 0 || !keeper.archive->has(log.source);
+	bool first = progress.saved == 0 || !archive.has(log.source);
 	if (first) progress = {};
 	// An earlier release saved this boot too when the server was updated without a reboot. Its lines stay.
-	auto old = first ? keeper.archive->read("current", log.source) : std::nullopt;
+	auto old = first ? archive.read("current", log.source) : std::nullopt;
 	bool anew = first && !old;
 	std::uint64_t from = progress.saved;
 	std::string text = log.store->read(from);
@@ -255,7 +258,7 @@ bool save_log(const Log &log)
 	auto clean = sanitize_batch(text, pem);
 	if (!clean.content.empty()) lines += clean.content + "\n";
 	if (old) lines = std::string(lines_after(old->content, lines));
-	if (!keeper.archive->write(log.source, lines, anew)) return false;
+	if (!archive.write(log.source, lines, anew)) return false;
 	progress = {from + text.size(), pem};
 	return true;
 }
@@ -270,7 +273,7 @@ void save()
 	if (ok && bytes > 0) {
 		bool created = false;
 		ok = keeper.archive->prepare(boot_started_ms(), created);
-		for (const auto &log : all_logs) ok = ok && save_log(log);
+		for (const auto &log : all_logs) ok = ok && save_log(log, *keeper.archive, keeper.state.progress[log.source]);
 		keep_state();
 	}
 	if (ok) keeper.last_save = at;
@@ -466,6 +469,7 @@ void init()
 		keeper.state = {};
 	bool rotated = true;
 	if (!boot.empty()) {
+		keeper.boot = boot;
 		keeper.archive = std::make_unique<Archive>(archive_dir, boot);
 		rotated = keeper.archive->rotate();
 	}
@@ -495,6 +499,28 @@ void start()
 	started = true;
 	loop::blocking(save_if_due);
 	schedule();
+}
+
+std::string copy_to_card(const std::string &dir, std::uint64_t card, std::uint64_t reserve, bool &made)
+{
+	std::lock_guard lock(keeper.mutex);
+	if (keeper.boot.empty()) return "io";
+	for (const auto &log : all_logs) (void)copy_log(log);
+	if (keeper.state.card != card) {
+		keeper.state.card = card;
+		keeper.state.card_progress.clear();
+	}
+	Archive archive(dir, keeper.boot, reserve);
+	bool created = false, ok = archive.prepare(boot_started_ms(), created);
+	for (const auto &log : all_logs) {
+		auto &progress = keeper.state.card_progress[log.source];
+		const auto before = progress.saved;
+		ok = ok && save_log(log, archive, progress);
+		made = made || (ok && progress.saved != before);
+	}
+	keep_state();
+	if (ok) return "";
+	return archive.trouble() == Archive::Trouble::space ? "space" : archive.trouble() == Archive::Trouble::foreign ? "logFolder" : "io";
 }
 
 void flush()

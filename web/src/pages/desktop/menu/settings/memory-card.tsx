@@ -6,6 +6,7 @@ import * as files from '@/api/files.ts';
 import { readWhileVisible } from '@/lib/visible-poll.ts';
 import { confirmAction } from '@/components/ui/confirm.ts';
 
+import { CardCopies } from './card-copies.tsx';
 import { CardImage } from './card-image.tsx';
 import { formatBytes, useFileError } from './file-text.ts';
 
@@ -163,6 +164,7 @@ export const MemoryCardPanel = ({
       )}
       <CardImage card={card} disabled={disabled || !!action} onBusy={setWriting} />
       {error && <Alert type="error" showIcon title={errorText(error)} />}
+      <CardCopies ready={readable} sequence={sequence} />
     </section>
   );
 };

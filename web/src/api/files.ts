@@ -158,6 +158,33 @@ export function writeCardImage(sequence: string, path?: string) {
 export function cancelCardImage() {
   return http.post('/api/storage/card/image/cancel');
 }
+// Copies the NanoKVM makes to the card by itself
+// (server-cpp/src/storage/card_copies.cpp).
+export type CardCopies = {
+  settings: boolean;
+  every: 'day' | 'week';
+  recordings: boolean;
+  logs: boolean;
+};
+// password: whether one is set. Of the card in the slot, in seconds and 0 when
+// not since the start: at, when something was last copied, and checked, when
+// everything was last seen to be there. reason: why the last look failed.
+export type CardCopiesStatus = CardCopies & {
+  password: boolean;
+  at: number;
+  checked: number;
+  reason: string;
+};
+export function getCardCopies() {
+  return http.get<CardCopiesStatus>('/api/storage/card/copies');
+}
+// An empty password keeps the one that is set.
+export function setCardCopies(copies: CardCopies & { password: string }) {
+  return http.post<CardCopiesStatus>('/api/storage/card/copies', copies);
+}
+export function runCardCopies() {
+  return http.post<CardCopiesStatus>('/api/storage/card/copies/run', null, { timeout: 0 });
+}
 // sequence: the card that was shown, so that another one is never formatted.
 export function formatMemoryCard(sequence: string) {
   return http.post('/api/storage/card/format', null, { params: { sequence }, timeout: 0 });

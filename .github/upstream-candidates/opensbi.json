@@ -3,7 +3,7 @@
   "current": "cbf9f6734dd85a982c63e3cb5db7ffe09da839ca",
   "candidate": "v1.10 (fe80d69f84c2)",
   "candidate_key": "v1.10 (fe80d69f84c2)",
-  "status": "pending-review",
+  "status": "reviewed",
   "upstream": "https://github.com/riscv-software-src/opensbi/releases/tag/v1.10",
   "source_path": "soc/sg2002/sources.lock",
   "strategy": "git-pin",

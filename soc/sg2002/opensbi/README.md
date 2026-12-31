@@ -1,6 +1,6 @@
 # SG2002 OpenSBI
 
-The platform builds upstream [OpenSBI v1.9](https://github.com/riscv-software-src/opensbi/releases/tag/v1.9), commit `cbf9f6734dd85a982c63e3cb5db7ffe09da839ca`, released 2026-07-01. The source/tree pins are in `../sources.lock`. This replaces the vendor 0.9 MONITOR in the generated FIP.
+The platform builds upstream [OpenSBI v1.10](https://github.com/riscv-software-src/opensbi/releases/tag/v1.10), commit `fe80d69f84c27748957a0d1efc7a10239ce6a2f6`, released 2026-12-30. The source/tree pins are in `../sources.lock`. This replaces the vendor 0.9 MONITOR in the generated FIP.
 
 ## Build and memory contract
 
@@ -8,7 +8,7 @@ The platform builds upstream [OpenSBI v1.9](https://github.com/riscv-software-sr
 platform/build.sh -o build/platform -j8 fetch toolchain uboot opensbi fip
 ```
 
-The generic platform uses `-Os` (patch `0003`), no LTO, no RVV 1.0 code (`CC_SUPPORT_VECTOR=n`), `rv64imac_zicsr_zifencei` and soft-float `lp64`. C906 has a proprietary draft vector ISA: do not advertise standard V/RVV 1.0 in this M-mode DT. Linux retains its own board DT. The DT selects one application hart and 40 KiB aligned heap; the upstream platform default supplies an 8 KiB stack. Unsupported SUSP, CPPC, DBTR, SSE and MPXY facilities are disabled; other extensions retain upstream probing.
+The generic platform uses `-Os` (patch `0003`), full LLVM LTO, no RVV 1.0 code (`CC_SUPPORT_VECTOR=n`), `rv64imac_zicsr_zifencei` and soft-float `lp64`. C906 has a proprietary draft vector ISA: do not advertise standard V/RVV 1.0 in this M-mode DT. Linux retains its own board DT. The DT selects one application hart and 40 KiB aligned heap; the upstream platform default supplies an 8 KiB stack. Unsupported SUSP, CPPC, DBTR, SSE and MPXY facilities are disabled; other extensions retain upstream probing.
 
 | Item | Address / size |
 |---|---|
@@ -17,6 +17,8 @@ The generic platform uses `-Os` (patch `0003`), no LTO, no RVV 1.0 code (`CC_SUP
 | Relocated M-mode DT handed to U-Boot | `0x80100000`, maximum 64 KiB including fixup room |
 | U-Boot loader header / entry | `0x801fffe0` / `0x80200000` |
 | Small-core reservation | none (stock FSBL region `0x8d000000` / `0x200000` is not reserved) |
+
+The SG2002 exposes only hart 0 to OpenSBI. `CONFIG_HARTMASK_MAX_BITS=64` keeps each mask in one RV64 word. With the upstream default of 256 bits, OpenSBI 1.10 needs 68 KiB for RW data, stack and heap. The smaller tables keep the total within 64 KiB with the same stack and heap.
 
 The ELF manifest enforces the two PMP extents. Default upstream separates RX and RW firmware domains and denies S/U access to both. U-Boot copies these no-map reservations into the Linux DT. Its exact-address/size deduplication keeps the existing 128 KiB board reservation and adds the 64 KiB RW reservation. Do not replace the static Linux node with one overlapping 192/512 KiB node. The SD partition layout can remain unchanged.
 
@@ -49,6 +51,8 @@ The source audit compares the pinned vendor OpenSBI tree with upstream v0.9 and 
 `images/opensbi/build-manifest.json` records the source/tree pin, patches/config/DT hashes, compiler, optimization, binary hash, ELF symbols and PMP extents. `images/fip-manifest.json` records component hashes and checks. Neither manifest establishes successful hardware boot.
 
 ## Hardware status
+
+OpenSBI 1.10 has passed the build and image checks. Cold boots on the SG2002 remain to be verified.
 
 OpenSBI 1.9 boots on a NanoKVM PCIe from the SD card: SBI 3.0
 (implementation 0x10009), timer and PLIC interrupts, both firmware

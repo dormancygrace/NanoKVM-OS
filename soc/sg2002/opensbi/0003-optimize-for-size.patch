@@ -8,8 +8,8 @@ under 128 KiB, and the FSBL reads 131 KB less from the SD card.
 ---
 --- a/Makefile
 +++ b/Makefile
-@@ -453,7 +453,7 @@
- CFLAGS		+=	-O0
+@@ -461,7 +461,7 @@
+ CFLAGS		+=	-Og
  CPPFLAGS	+=	-DOPENSBI_DEBUG
  else
 -CFLAGS		+=	-O2

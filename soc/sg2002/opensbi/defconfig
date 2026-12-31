@@ -1,5 +1,7 @@
 # SPDX-License-Identifier: BSD-2-Clause
 CONFIG_PLATFORM_THEAD=y
+# The SG2002 device tree has one application hart (ID 0). Keep hart tables within one RV64 mask word.
+CONFIG_HARTMASK_MAX_BITS=64
 CONFIG_FDT_IPI=y
 CONFIG_FDT_IPI_MSWI=y
 CONFIG_FDT_IRQCHIP=y

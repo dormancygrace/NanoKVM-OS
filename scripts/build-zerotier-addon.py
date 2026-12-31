@@ -176,9 +176,11 @@ def main():
     # Clang, LLD, the musl sysroot and libc++ of the LLVM build (LLVM_ROOT, C906_ROOT, NANOKVM_LLVM_SDK).
     toolchain = addon_llvm.tools(ROOT / f'work/zerotier-llvm-{args.chip}', chip=args.chip)
     c906 = toolchain.cpu == 'c906'
+    recorded = toolchain.profile('zerotier', PROFILE)
+    used = args.pgo_profile or recorded
     if args.pgo is None:
-        args.pgo = 'use' if toolchain.pgo else 'none'
-    if args.pgo == 'use' and not (args.pgo_profile or PROFILE).is_file():
+        args.pgo = 'use'
+    if args.pgo == 'use' and not (used and used.is_file()):
         args.pgo = 'none'
     cc, cxx, strip = toolchain.cc, toolchain.cxx, toolchain.strip
 
@@ -241,7 +243,7 @@ def main():
         ldflags += pgo_flags
     elif args.pgo == 'use':
         text = root / 'zerotier.proftext'
-        with lzma.open(args.pgo_profile or PROFILE, 'rb') as packed:
+        with lzma.open(used, 'rb') as packed:
             text.write_bytes(packed.read())
         subprocess.run([toolchain.profdata, 'merge', '-o', str(root / 'zerotier.profdata'), str(text)],
                        check=True)
@@ -260,8 +262,7 @@ def main():
     if args.pgo == 'use':
         sys.path.insert(0, str(ROOT / 'pgo'))
         import profile_fit
-        used = args.pgo_profile or PROFILE
-        shown = str(used.relative_to(ROOT)) if used == PROFILE else str(used)
+        shown = str(used.relative_to(ROOT)) if used == recorded else str(used)
         (output / 'profile-fit.json').write_text(
             json.dumps(profile_fit.fit('zerotier', used, shown, [work / 'build.log'])) + '\n')
     if args.agent_only:

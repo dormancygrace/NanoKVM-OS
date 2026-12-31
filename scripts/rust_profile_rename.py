@@ -236,11 +236,18 @@ def main():
     p.add_argument("profile", type=Path)
     p.add_argument("cargo_log", type=Path)
     p.add_argument("output", type=Path)
+    p.add_argument("--rlibs", nargs="+", type=Path, metavar="DIRECTORY",
+                   help="this build's rlibs and the standard library's: a record that still has a function of the "
+                        "build keeps its name (with --llvm-bin)")
+    p.add_argument("--llvm-bin", type=Path, help="the directory of llvm-nm and llvm-ar")
     a = p.parse_args()
     opener = lzma.open if a.profile.suffix == ".xz" else open
     with opener(a.profile, "rt") as f:
         text = f.read()
-    new, stats = rename(text, missing_functions(a.cargo_log.read_text()))
+    if a.rlibs and not a.llvm_bin:
+        p.error("--rlibs needs --llvm-bin")
+    live = build_ids([f for d in a.rlibs for f in sorted(d.rglob("*.rlib"))], a.llvm_bin) if a.rlibs else None
+    new, stats = rename(text, missing_functions(a.cargo_log.read_text()), live)
     with (lzma.open(a.output, "wt", preset=9) if a.output.suffix == ".xz" else open(a.output, "w")) as f:
         f.write(new)
     print(f"{stats['renamed']} records renamed, {stats['call_targets_renamed']} indirect-call targets renamed, "

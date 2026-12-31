@@ -38,6 +38,7 @@ on:
       - scripts/addon_llvm.py
       - firmware/alpine/packages/nanokvm-zeroclaw/**
       - scripts/build-zeroclaw-addon.py
+      - soc/*/profile/zeroclaw/**
       - scripts/rust_profile_rename.py
       # The Rust toolchain, code generation and release profile it shares with RustDesk.
       - addons/rustdesk/rust-toolchain.toml

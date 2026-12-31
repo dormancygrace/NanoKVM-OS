@@ -244,7 +244,8 @@ needs = ["compiler", "sdk", "openssl", "zlib"]
 files = [
     "platform/chip/build-server.sh", "platform/chip/functions.sh", "server-cpp/build-common.sh", "server-cpp/build-libs.sh",
     "server-cpp/build-libwebsockets.sh", "server-cpp/build-transmission.sh", "server-cpp/build-unpack.sh",
-    "server-cpp/generate-lws-header-table.sh", "scripts/check.sh", "server-cpp/profile-fit.py", "server-cpp/patches",
+    "server-cpp/generate-lws-header-table.sh", "scripts/check.sh", "server-cpp/profile-fit.py",
+    "soc/ax630c/profile/server/server.proftext.xz", "server-cpp/patches",
     ":(exclude)server-cpp/patches/cups",
 ]
 pins = [
@@ -265,6 +266,7 @@ run = "bash platform/chip/build-server.sh ax630c {out}/server server"
 needs = ["compiler", "sdk", "openssl", "zlib", "server-libs"]
 files = [
     "platform/chip/build-server.sh", "platform/chip/functions.sh", "scripts/check.sh", "soc/ax630c/server",
+    "soc/ax630c/profile/server/server.proftext.xz",
     "parts/capture/kvm_vision.h",
     "parts/aic8800/aic_sdio.hpp", "parts/panel", "scripts/device-boards.py",
     "server-cpp", ":(exclude)server-cpp/tests", ":(exclude)server-cpp/patches", ":(exclude)server-cpp/ipp",
@@ -283,7 +285,8 @@ for = ["image", "pgo-server"]
 run = "bash platform/chip/build-rustdesk.sh ax630c {out}/server"
 needs = ["compiler", "sdk"]
 files = [
-    "platform/chip/build-rustdesk.sh", "soc/ax630c/rust-flags", "scripts/check.sh", "addons/rustdesk",
+    "platform/chip/build-rustdesk.sh", "platform/chip/rustc-warnings.sh", "scripts/rust_profile_rename.py",
+    "soc/ax630c/profile/rustdesk/nanokvm-rustdesk.proftext.xz", "soc/ax630c/rust-flags", "scripts/check.sh", "addons/rustdesk",
     ":(exclude)addons/rustdesk/pgo", ":(exclude)addons/rustdesk/tests",
     "firmware/alpine/packages/nanokvm-rustdesk/nanokvm-rustdesk.initd",
 ]

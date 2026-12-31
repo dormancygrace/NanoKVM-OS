@@ -2,7 +2,7 @@
   "component": "zerotier",
   "kind": "llvm",
   "profile": "zerotier.proftext.xz",
-  "weighting": "time",
+  "weighting": "total",
   "recorded": {
     "source": "7cc252d11cd4cfc9b4be7dd0e62b17e558c24434",
     "source_dirty": true,

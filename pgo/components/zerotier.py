@@ -28,7 +28,6 @@ from components import Scenario
 
 NAME = 'zerotier'
 KIND = 'llvm'
-WEIGHTING = 'time'
 MANIFEST = 'firmware/alpine/packages/nanokvm-zerotier/profile/manifest.json'
 PROFILE = 'zerotier.proftext.xz'
 COUNTERS = '/var/tmp/nkos-pgo/zerotier'

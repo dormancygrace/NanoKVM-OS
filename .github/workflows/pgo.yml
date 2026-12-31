@@ -149,12 +149,6 @@ jobs:
           fi
           pgo/pgo.py merge "$COMPONENT" --run "$RUNNER_TEMP/run"
           mkdir "$RUNNER_TEMP/committed"
-          # Differences of the committed profiles that are explained (pgo/README.md), until they are replaced.
-          case $COMPONENT in
-            zerotier) without=OneServiceImplEE5closeEPvb ;;
-            server) without='system4logs|vectorIcNS_9allocatorIcEEEC2' ;;
-            *) without= ;;
-          esac
           git diff --name-only | while read -r file; do
             mkdir -p "$RUNNER_TEMP/profiles/$(dirname "$file")"
             cp "$file" "$RUNNER_TEMP/profiles/$file"
@@ -162,8 +156,6 @@ jobs:
               git show "HEAD:$file" > "$RUNNER_TEMP/committed/${file##*/}"
               { echo "### $COMPONENT: the committed profile (reference) and this one (other)"
                 pgo/pgo.py compare "$RUNNER_TEMP/committed/${file##*/}" "$file"
-                [ -z "$without" ] ||
-                  pgo/pgo.py compare "$RUNNER_TEMP/committed/${file##*/}" "$file" --without "$without"
               } | tee -a "$GITHUB_STEP_SUMMARY" ;;
             esac
           done

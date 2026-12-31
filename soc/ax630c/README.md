@@ -1148,7 +1148,9 @@ and the root 480 MiB, on a larger card too.
 `/nkos/data-state` on partition 17 decides about the format. A new image says
 `new` there: the first boot formats partition 18, unless it has an exFAT volume
 of an earlier installation, which stays. After that it says `ready`. Without
-this file, for example with a restored partition 17, nothing is formatted. A
+this file, for example with a restored partition 17, nothing is formatted, and
+neither with `keep`, which an installation from a card writes when it leaves
+the files on the eMMC. A
 partition that does not mount leaves `/data` empty and read-only. To format it
 after all, and lose its files, run
 `echo formatting > /media/stock/nkos/data-state` and restart.

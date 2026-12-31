@@ -53,6 +53,19 @@ After a start with the button the chip chooses, not U-Boot. On a Pro Desk that h
 
 The system always runs from `mmcblk0`. Started from the card, that is the card, and the eMMC is `mmcblk1` with the same partition numbers. Updates, settings and `/data` stay on the card.
 
+### Install it there
+
+**Settings → System → Updates → eMMC** puts the system of the card on the eMMC, with its settings, passwords and keys. Nothing is downloaded. **Restart from the eMMC** then switches. After a start with the button the chip may not take the choice, which has not been tried; then the page asks you to disconnect the power and connect it again without the User button. As root, `nkos-install-emmc install` does the same, and `nkos-install-emmc status` tells what the eMMC holds. **This has not run on a board yet.**
+
+- A stock system is erased completely, its files in `/data` too. The `/data` of an earlier NanoKVM OS stays, unless you choose to erase it (`install wipe`). The new system then only mounts it and never formats it. If the volume there cannot be recognized, the installation stops before it changes anything, and you choose between repairing and erasing it.
+- It refuses while an update waits for its restart, and when the two boot slots of the card differ.
+- U-Boot's headers in both slots go first and come back last, one sector each, after everything else has been read back and compared. In between, the eMMC does not start, and a card started with `nkos-boot-from card` does not either, because it needs the U-Boot of the eMMC. After a power cut, a crash or a restart hold the User button while you connect the power, and install again from the card. `tests/test-install-emmc.py` cuts the power at every write and checks that the eMMC then holds either no system that starts or a whole one.
+- The first-stage loader of the eMMC stays if both its copies are the same and it has the security firmware that kernel updates need. Otherwise the one of the card replaces it.
+
+`nkos-boot-from emmc` refuses an eMMC on which the installation did not finish: it checks both sums of U-Boot in each slot. The button in the web interface also refuses while an update or a settings recovery of the system on the card runs or waits for its restart.
+
+### By hand
+
 To inspect the eMMC of a NanoKVM OS or stock system without replaying the ext4 journal, mount it read-only. If the system did not shut down cleanly, the files may be inconsistent.
 
 ```sh

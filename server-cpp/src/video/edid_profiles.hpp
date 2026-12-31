@@ -58,7 +58,7 @@ inline const std::map<std::uint16_t, std::vector<int>> wider_rates = {
 // The LT6911C: the sizes up to about 1920x1080 at the rates within its pixel clock.
 inline const std::map<std::uint16_t, std::vector<int>> slow_wider_rates = {{1200, {50, 30}}, {2560, {30}}, {1050, {60}}};
 inline const std::map<std::uint16_t, std::vector<int>> monitor_rate_table = {
-	{720, {120, 60, 30}}, {1080, {90, 75, 60, 30}}, {1440, {60, 50, 40, 30}}, {2160, {30}}};
+	{720, {120, 60, 50, 30}}, {1080, {90, 75, 60, 50, 30}}, {1440, {60, 50, 40, 30}}, {2160, {30}}};
 // The portrait profiles by id: the height of a 9:16 one, the width of the others. The aspect is that of the landscape
 // monitor turned upright. The 8:9 ones are upright as they are.
 struct Portrait {
@@ -66,8 +66,8 @@ struct Portrait {
 	std::vector<int> rates;
 };
 inline const std::map<std::uint16_t, Portrait> portraits = {
-	{1280, {{720, 1280, "16:9"}, {120, 60, 30}}},
-	{portrait_default, {{1080, 1920, "16:9"}, {90, 75, 60, 30}}},
+	{1280, {{720, 1280, "16:9"}, {120, 60, 50, 30}}},
+	{portrait_default, {{1080, 1920, "16:9"}, {90, 75, 60, 50, 30}}},
 	{portrait_max, {{1440, 2560, "16:9"}, {60, 50, 30}}},
 	{1050, {{1050, 1680, "16:10"}, {60, 50, 30}}},
 	{1200, {{1200, 1920, "16:10"}, {60, 50, 30}}},

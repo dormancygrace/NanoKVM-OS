@@ -90,6 +90,9 @@ jobs:
       - name: Cut the power during an update
         if: inputs.power_cuts
         run: sudo python3 soc/ax630c/tests/test-slots.py qemu-aarch64 "$NK_OUT/sysroot/bin/busybox.static"
+      - name: Cut the power during an installation from the card
+        if: inputs.power_cuts
+        run: sudo python3 soc/ax630c/tests/test-install-emmc.py qemu-aarch64 "$NK_OUT/sysroot/bin/busybox.static"
       # What a release signs and publishes, as one tar, which keeps the file modes. The SDK and the build tree stay here.
       - name: Pack the release outputs
         if: inputs.version != ''

@@ -85,8 +85,8 @@ record() {
 
 # Only a new installation says "new" (tools/carrier.sh), and only without an
 # exFAT volume of the system before it does that lead to "formatting", which a
-# power cut leaves to the next boot. Anything else, no record included, never
-# formats: what is there mounts, or /data stays read-only.
+# power cut leaves to the next boot. Anything else, "keep" of an installation
+# beside files (nkos-install-emmc) and no record included, never formats: what is there mounts, or /data stays read-only.
 mount_partition() {
     local state
     state=$(cat "$nkos/data-state" 2> /dev/null) || state=unknown

@@ -1,0 +1,260 @@
+#!/bin/sh
+# Put the NanoKVM OS that runs from an SD card on the eMMC of this Pro
+# (../sd-card.md).
+#
+#   nkos-install-emmc status          what the eMMC holds: its system (nanokvm,
+#                                     stock or none), whether something is
+#                                     where NanoKVM OS has its /data, and its
+#                                     size in bytes
+#   nkos-install-emmc install [wipe]  replace the system there with a copy of
+#                                     this one and its settings. The files in
+#                                     /data stay, without "wipe" and unless
+#                                     the system there is the stock one.
+#   nkos-install-emmc idle            fails while an update or a recovery of the
+#                                     system that runs waits for a restart
+#
+# U-Boot's headers, the first sectors of 5 and 6, go first and come back last,
+# when everything else is there and was compared. In between nothing starts from the eMMC, and the installation can begin again,
+# from the card only: after a power cut with the User button held.
+#
+# $run/state holds the phase: check, root, settings, verify, boot, "done", or
+# "failed REASON". The web server reads it, and may restart meanwhile.
+# shellcheck disable=SC3040,SC1091,SC2015,SC2034 # busybox ash has pipefail; slots.sh reads dev
+set -u -o pipefail
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+card=${NKOS_CARD:-/dev/mmcblk0}
+emmc=${NKOS_EMMC:-/dev/mmcblk1}
+sys=${NKOS_SYS:-/sys/class/block}
+nkos=${NKOS_DIR:-/media/stock/nkos}
+root=${NKOS_ROOT:-/}
+run=${NKOS_RUN:-/run/nkos-install}
+lock=${NKOS_LOCK:-/kvmapp/.os-update/lock} # held by every update
+dev=${card}p
+. "${NKOS_LIB:-/usr/libexec/nanokvm}/slots.sh"
+
+say() { echo "$*"; }
+phase() { say "$1"; echo "$1" > "$run/state.new" && mv -f "$run/state.new" "$run/state"; }
+# REASON TEXT
+stop() { say "$2" >&2; phase "failed $1"; exit 1; }
+broken() { stop write "$1"; }
+attribute() { cat "$sys/${1##*/}$2" 2> /dev/null; }
+is_emmc() { [ "$(attribute "$emmc" /device/type)" = MMC ]; }
+
+# PARTITION DD-ARGUMENTS: the only way anything here writes to a partition.
+put() {
+    part=$1
+    shift
+    is_emmc && dd of="${emmc}p$part" conv=notrunc,fsync "$@" 2> /dev/null
+}
+# PARTITION KIB
+blank() { put "$1" if=/dev/zero bs=1024 count="$2"; }
+blank_header() { put "$1" if=/dev/zero bs=512 count=1; }
+image() { [ "$(dd if="$1" bs=1 skip="$2" count=4 2> /dev/null | od -An -v -tx1 | tr -d ' \n')" = 22335455 ]; }
+
+# Where nkos-data will put /data, in sectors of the last partition.
+data_start() {
+    mib=2048
+    [ "$(attribute "$emmc" /size)" -lt $((24 << 21)) ] || mib=4096
+    start=$(attribute "${emmc}p17" /start)
+    echo $((((start + (mib << 11)) >> 13 << 13) - start))
+}
+# What is there: none when its start is blank, files for an exFAT volume, or
+# unknown, a damaged volume for example. Only "none" may be formatted unasked.
+data() {
+    first=$(dd if="${emmc}p17" bs=512 skip="$(data_start)" count=1 2> /dev/null | od -An -v -tx1 -N11 | tr -d ' \n')
+    left=$(dd if="${emmc}p17" bs=512 skip="$(data_start)" count=2048 2> /dev/null | tr -d '\000' | wc -c) || left=unread
+    if [ "$first" = eb76904558464154202020 ]; then echo files
+    elif [ "$first" = 0000000000000000000000 ] && [ "$left" -eq 0 ] 2> /dev/null; then echo none
+    else echo unknown
+    fi
+}
+system() {
+    mkdir -p "$run/emmc"
+    found=none
+    rm -f "$run/formatting" || return 1
+    if mount -t ext4 -o ro,noload "${emmc}p17" "$run/emmc" 2> /dev/null; then
+        if [ -e "$run/emmc/nkos/carrier" ]; then
+            found=nanokvm
+            # Its first start did not finish making /data (nkos-data): nothing is in there.
+            [ "$(cat "$run/emmc/nkos/data-state" 2> /dev/null)" != formatting ] || : > "$run/formatting"
+        elif [ -d "$run/emmc/etc" ]; then found=stock
+        fi
+        umount "$run/emmc" || return 1
+    fi
+    echo $found
+}
+
+# An update that waits for its restart, or is on trial.
+unfinished() {
+    for f in "$nkos/update-state" "${root%/}/run/reboot-required" "${root%/}/var/lib/nanokvm-recovery/pending.json" \
+        "${root%/}"/var/lib/nkos-safe-update/activate "${root%/}"/var/lib/nkos-safe-update/pending; do
+        [ ! -e "$f" ] || { echo "$f"; return; }
+    done
+    return 1
+}
+
+check() {
+    [ "$(nkos-boot-from)" = card ] && [ "$(attribute "$card" /device/type)" = SD ] && [ -e "$nkos/carrier" ] ||
+        stop source "This system does not run from a card."
+    is_emmc && [ "$(attribute "$emmc" /size)" -ge $((7 << 20)) ] || stop target "There is no eMMC."
+    for n in $(seq 17); do
+        [ "$(attribute "${emmc}p$n" /start)" = "$(attribute "${card}p$n" /start)" ] &&
+            [ "$(attribute "${emmc}p$n" /uevent | grep PARTNAME)" = "$(attribute "${card}p$n" /uevent | grep PARTNAME)" ] ||
+            stop target "The eMMC has other partitions."
+    done
+    numbers=$(cat "$sys/${emmc##*/}"*/dev) || stop target "The eMMC has no numbers."
+    for number in $numbers; do
+        ! grep -q " $number " /proc/self/mountinfo || stop inUse "The eMMC is mounted."
+    done
+    ! grep -q "^$emmc" /proc/swaps && [ -z "$(find "$sys/${emmc##*/}"p*/holders/ -mindepth 1 2> /dev/null)" ] ||
+        stop inUse "The eMMC is in use."
+    for name in mke2fs mkfs.f2fs fsck.f2fs sha256sum nkos-update; do
+        command -v $name > /dev/null || stop source "$name is missing."
+    done
+    ! f=$(unfinished) || stop busy "An update or a recovery is not finished: $f"
+    # The first copy of the first stage has the card's partition table in its first sector.
+    image "${card}p1" 131076 && image "${card}p2" 4 && image "${card}p5" 4 && same_slots &&
+        [ "$(dd if="${card}p1" bs=512 skip=1 count=255 2> /dev/null | sha256sum)" = \
+            "$(dd if="${card}p1" bs=512 skip=257 count=255 2> /dev/null | sha256sum)" ] ||
+        stop source "The boot images of the card are damaged, or its slots differ."
+    [ "$(du -sk "$nkos/state" | cut -f 1)" -lt 131072 ] || stop space "The settings are too large."
+}
+
+# DIRECTORY PATH...: the SHA-256 of every file, but for the update lock and its neighbours.
+sums() (
+    cd "$1" && shift && find "$@" -type f ! -path 'kvmapp/.os-update/*' -print0 | xargs -0 -r sha256sum
+)
+# Files may come and go while they are copied: again, up to three times.
+copy() {
+    cp -a "$@" 2> /dev/null || cp -a "$@" 2> /dev/null || cp -a "$@"
+}
+
+make_root() {
+    mke2fs -q -F -t ext4 -L nkos-data -E root_owner=0:0,nodiscard "${emmc}p17" 1835008K > /dev/null &&
+        mount -t ext4 -o noatime "${emmc}p17" "$run/emmc" && mkdir -m 0755 "$run/emmc/nkos" &&
+        truncate -s 1536M "$run/emmc/nkos/rootfs.img" &&
+        mkfs.f2fs -q -f -l nkos-root "$run/emmc/nkos/rootfs.img" > /dev/null &&
+        mount -t f2fs -o loop,noatime,nodiscard "$run/emmc/nkos/rootfs.img" "$run/new" &&
+        mount --bind "$root" "$run/card" || return 1
+    # What changes while the system runs is compared with its copy. The rest is
+    # copied in one call, for the hard links between the modules and their package.
+    names=$(cd "$run/card" && for f in * .[!.]*; do
+        case $f in kvmapp | home | opt | srv | tmp | var | root | etc | lost+found | '*' | '.[!.]*') ;; *) echo "$f" ;; esac
+    done) && [ -n "$names" ] || return 1
+    live=$(cd "$run/card" && ls -d kvmapp home opt srv tmp var root etc 2> /dev/null)
+    # shellcheck disable=SC2086 # the names at the top have no spaces
+    (cd "$run/card" && copy $names "$run/new/" && copy $live "$run/new/") || return 1
+    rm -rf "$run/new/var/lib/nkos-safe-update" "$run/new/var/lib/nanokvm-recovery" "$run/new/kvmapp/.os-update/offline"
+    # shellcheck disable=SC2086
+    sums "$run/card" $names > "$run/root.sums" && [ -s "$run/root.sums" ] && sums "$run/new" $live >> "$run/root.sums"
+}
+
+make_settings() {
+    nkos-update settings-sync || return 1
+    copy "$nkos/state" "$run/emmc/nkos/" && sums "$run/emmc/nkos" state > "$run/state.sums" || return 1
+    [ ! -e "$nkos/staged-id" ] || cp "$nkos/staged-id" "$run/emmc/nkos/" || return 1
+    : > "$run/emmc/nkos/carrier" && : > "$run/emmc/nkos/boot-once" && echo "$data_state" > "$run/emmc/nkos/data-state"
+}
+
+release() {
+    for d in new card emmc; do
+        ! grep -q " $run/$d " /proc/self/mounts || umount "$run/$d" || return 1
+    done
+}
+
+# Read back from the eMMC.
+verify() {
+    settle && mount -t ext4 -o ro "${emmc}p17" "$run/emmc" && fsck.f2fs --dry-run "$run/emmc/nkos/rootfs.img" > /dev/null &&
+        mount -t f2fs -o ro,loop "$run/emmc/nkos/rootfs.img" "$run/new" &&
+        (cd "$run/new" && sha256sum -c "$run/root.sums" > /dev/null) &&
+        (cd "$run/emmc/nkos" && sha256sum -c "$run/state.sums" > /dev/null)
+}
+
+# The first stage of the eMMC stays when its two copies are whole and have the
+# security firmware that later kernel updates look for. The card's own good
+# copy is the second one.
+first_stage() {
+    copy_of() { dd if="$1p1" bs=131072 skip="$2" count=1 2> /dev/null | sha256sum; }
+    firmware() { dd if="$1p1" bs=64 skip=816 count=1227 2> /dev/null | sha256sum; }
+    good=$(copy_of "$card" 1)
+    ! { image "${emmc}p1" 4 && image "${emmc}p2" 4 && [ "$(copy_of "$emmc" 0)" = "$(copy_of "$emmc" 1)" ] &&
+        [ "$(firmware "$emmc")" = "$(firmware "$card")" ]; } || return 0
+    say "writing the first stage"
+    put 2 if="${card}p2" bs=524288 || return 1
+    for n in 1 0; do
+        put 1 if="${card}p1" bs=131072 skip=1 seek=$n count=1 && settle && [ "$(copy_of "$emmc" $n)" = "$good" ] || return 1
+    done
+    cmp -s "${card}p2" "${emmc}p2"
+}
+
+boot_images() {
+    for n in 3 10 12 14; do
+        put $n if="$card"p$n bs=1048576 && put $((n + 1)) if="$card"p$n bs=1048576 || return 1
+    done
+    # The environment, logos and /boot of a stock system.
+    put 5 if="${card}p5" bs=512 skip=1 seek=1 && put 6 if="${card}p5" bs=512 skip=1 seek=1 &&
+        blank 7 1024 && blank 8 6144 && blank 9 6144 && blank 16 131072 && first_stage && settle || return 1
+    for n in 3 10 12 14; do
+        cmp -s "$card"p$n "$emmc"p$n && cmp -s "$card"p$n "$emmc"p$((n + 1)) || return 1
+    done
+    cmp -s "${card}p5" "${emmc}p5" 512 512 && cmp -s "${card}p5" "${emmc}p6" 512 512
+}
+# One sector each, which is written as a whole or not at all.
+headers() {
+    put 5 if="${card}p5" bs=512 count=1 && put 6 if="${card}p5" bs=512 count=1 && settle &&
+        cmp -s "${card}p5" "${emmc}p5" && cmp -s "${card}p5" "${emmc}p6"
+}
+
+install() {
+    check
+    [ "$(system)" != stock ] && [ ! -e "$run/formatting" ] || wipe=wipe
+    # The new system may format what is blank or gets erased here. What it is to
+    # keep it only mounts (nkos-data), whatever happens to it until then.
+    data_state=new
+    if [ "$wipe" != wipe ]; then
+        case $(data) in
+            none) ;;
+            files) data_state=keep ;;
+            *) stop data "What is in /data on the eMMC cannot be read. It has to be repaired or erased (install wipe)." ;;
+        esac
+    fi
+    # A migration that was prepared in the stock system would run from the initramfs.
+    # Slot A is the last to go and the first to come back: without it an update has no way back.
+    blank_header 6 && blank_header 5 && blank 9 132 && settle || broken "The eMMC cannot be written."
+    [ "$wipe" != wipe ] || put 17 if=/dev/zero bs=512 seek="$(data_start)" count=2048 || broken "The eMMC cannot be written."
+    phase root
+    make_root || broken "The system could not be copied."
+    phase settings
+    make_settings || broken "The settings could not be copied."
+    release || broken "The copy cannot be unmounted."
+    phase verify
+    verify || stop verify "The eMMC does not hold what was written."
+    release || broken "The copy cannot be unmounted."
+    phase boot
+    boot_images && headers || broken "The boot images could not be written."
+    phase 'done'
+}
+
+mkdir -p "$run/emmc" "$run/new" "$run/card" || exit 1
+exec 9>> "$run/lock"
+flock -n 9 || { say "It is running."; exit 1; }
+# What one that was killed left mounted.
+release || stop inUse "The eMMC is mounted."
+trap 'release > /dev/null 2>&1' EXIT
+trap 'exit 1' HUP INT TERM
+case ${1:-} in
+    install)
+        wipe=${2:-}
+        phase check
+        mkdir -p "${lock%/*}" && exec 8>> "$lock"
+        flock -n 8 || stop busy "An update is running."
+        install ;;
+    status)
+        is_emmc || exit 1
+        found=$(system) || exit 1
+        data=false
+        [ -e "$run/formatting" ] || [ "$(data)" = none ] || data=true
+        say "$found $data $(($(attribute "$emmc" /size) * 512))" ;;
+    idle) ! unfinished ;;
+    *) sed -n 2,18p "$0" >&2; exit 2 ;;
+esac

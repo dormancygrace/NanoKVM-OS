@@ -28,7 +28,7 @@ LEGACY = {(720, 1280): (120, HD_MODE), (1080, 1920): (75, MODE),
 # monitor follows the stream frame rate (portraits in
 # server-cpp/src/video/edid_profiles.hpp). New ones go last: serial() counts.
 RATES = {
-    (720, 1280): (120, 60, 30), (1080, 1920): (90, 75, 60, 30), (1440, 2560): (60, 50, 30),
+    (720, 1280): (120, 60, 50, 30), (1080, 1920): (90, 75, 60, 50, 30), (1440, 2560): (60, 50, 30),
     # 16:10 turned upright
     (1050, 1680): (60, 50, 30), (1200, 1920): (60, 50, 30), (1600, 2560): (50, 30),
     # 21:9 turned upright

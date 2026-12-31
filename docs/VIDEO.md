@@ -112,8 +112,8 @@ When video settings are applied, the monitor uses the slowest refresh rate of it
 
 | Profile | Refresh rates (Hz) |
 |---|---|
-| 1280×720, 720×1280 | 120, 60, 30 |
-| 1920×1080, 1080×1920 | 90, 75, 60, 30 |
+| 1280×720, 720×1280 | 120, 60, 50, 30 |
+| 1920×1080, 1080×1920 | 90, 75, 60, 50, 30 |
 | 2560×1440 | 60, 50, 40, 30 |
 | 1440×2560 | 60, 50, 30 |
 | 3840×2160 | 30 |
@@ -124,7 +124,7 @@ When video settings are applied, the monitor uses the slowest refresh rate of it
 
 A 30 fps stream therefore makes the computer render and send 30 frames per second instead of 90. Changing the frame rate through the single-setting API also resynchronizes the EDID, when a different timing results.
 
-Fresh installations start at 60 fps. Selecting 1280×720 or 1920×1080 in either video menu also starts at 60 Hz. Higher rates remain available in Settings. An upgrade preserves the saved stream rate. On a Cube or Lite with an LT6911UXC, an older 60 fps stream can keep its 90 Hz monitor profile until the next EDID write. Reselecting the frame rate, changing the monitor name or size, or repairing the RGB range at startup writes the profile for the saved stream rate.
+Fresh installations start at 60 fps. Selecting 1280×720 or 1920×1080 in either video menu also starts at 60 Hz. Higher rates remain available in Settings. An upgrade preserves the saved stream rate. The 50 Hz timings of 720p and 1080p came after 6.0.1: with a saved stream rate of 31–50 fps, the first start of a release that has them moves such a monitor from 60 to 50 Hz (on a Cube or Lite with an LT6911UXC, the next EDID write does). On a Cube or Lite with an LT6911UXC, an older 60 fps stream can keep its 90 Hz monitor profile until the next EDID write. Reselecting the frame rate, changing the monitor name or size, or repairing the RGB range at startup writes the profile for the saved stream rate.
 
 On a Cube or Lite with an LT6911C, an EDID write requires confirmation (`confirmPowerCycle` in either API) and a physical power cycle after it; rebooting in software is insufficient. The LT6911C keeps its fixed 60 Hz HD and Full HD profiles.
 
@@ -137,7 +137,7 @@ Capture follows the actual HDMI dimensions when the BIOS, bootloader or operatin
 **Automatic** is 1920×1080 at up to 90 Hz on LT6911UXC and LT6911D; 2560×1440 and 3840×2160 are explicit choices. It has two parts:
 
 - *The static profile* is `NanoKVM-monitor-auto.bin`, installed as `NanoKVM-final-video-profiles.bin` and identical to `NanoKVM-monitor-1080-90.bin`: 1920×1080 at 90 Hz (CVT reduced blanking) plus the lower modes. The server uses it only when a rate profile file is missing.
-- *The runtime selection* applies when video settings are applied with a frame rate, or when the monitor setting changes. Automatic then uses the same files as an explicit 1920×1080 setting, `NanoKVM-monitor-1080-<hz>.bin` with the slowest rate not below the stream rate: 90 Hz for 76 fps and up (including 100 and 120), 75 Hz for 61–75, 60 Hz for 31–60 and 30 Hz up to 30. At 60 fps the computer is offered 1080p60 alone.
+- *The runtime selection* applies when video settings are applied with a frame rate, or when the monitor setting changes. Automatic then uses the same files as an explicit 1920×1080 setting, `NanoKVM-monitor-1080-<hz>.bin` with the slowest rate not below the stream rate: 90 Hz for 76 fps and up (including 100 and 120), 75 Hz for 61–75, 60 Hz for 51–60, 50 Hz for 31–50 and 30 Hz up to 30. At 60 fps the computer is offered 1080p60 alone.
 
 A computer that cannot drive the offered timing (a 60 Hz-only source at a selected 90 fps) falls to a lower resolution such as 720p, because nothing else at 1080 is listed. Lower the stream frame rate so that Automatic selects a slower profile (60 fps gives 1080p60), or choose a slower explicit profile. Neither profile carries a 1080p60 fallback, because a GPU driver that ignores the preferred timing would then output 60 Hz instead of 90 Hz. Automatic follows no feedback from the source.
 

@@ -1202,6 +1202,10 @@ slot the SPL chose, the stock 4.19 kernel as well as the mainline one.
   `bootm` and the dtb of the slot. GZIPD has checked the data, so the FIT
   has no hashes. The patch also accepts a bare initramfs address, which
   `tools/uart-rescue.py` uses.
+- `0032` starts the kernel of an SD card when Linux asks for it with bit 28
+  of BACKUP0 (`nkos-boot-from card`). It clears the bit first, so a card that
+  fails ends in the eMMC. The property `nanokvm,start-from-card` in `/chosen`
+  tells Linux that this U-Boot can do it ([sd-card.md](sd-card.md)).
 
 Repack older development images that lack the end token before switching
 to this U-Boot. GZIPD reports a size error for them even when the decoded

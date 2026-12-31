@@ -1,0 +1,78 @@
+From 43046644a80486aa9fdbbff0f9b0a44ad6997d42 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 31 Dec 2026 01:18:43 +0000
+Subject: [PATCH] board: ax630c: start the system of a card when Linux asks for
+ it
+
+nkos-boot-from cannot make the boot ROM of the NanoKVM Pro read the card:
+the chip keeps its boot mode. It sets a bit in BACKUP0 instead, and the
+U-Boot of the eMMC then starts the kernel of the card, as after a start
+that came from there. The bit is for one start, so a card that fails ends
+in the eMMC.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ board/axera/ax630c/ax630c.c | 36 ++++++++++++++++++++++++++++++++++++
+ 1 file changed, 36 insertions(+)
+
+diff --git a/board/axera/ax630c/ax630c.c b/board/axera/ax630c/ax630c.c
+index c5b547c2..7def7eb8 100644
+--- a/board/axera/ax630c/ax630c.c
++++ b/board/axera/ax630c/ax630c.c
+@@ -65,6 +65,36 @@ static bool booted_from_card(void)
+ 	       readb(BOOT_MODE_INFO + BOOT_MODE_IS_SD);
+ }
+ 
++/*
++ * Linux asks for the system of the card with a bit that survives a reset and
++ * not a power cut (nkos-boot-from.c). The chip does not let it change what the
++ * boot ROM starts from, so the loaders are those of the eMMC, and this U-Boot
++ * takes the kernel from the card, of the slot that the first stage chose.
++ *
++ * One start only: a card that cannot be read, or whose system hangs, ends in
++ * a reset, and that starts the eMMC. While the card tries an update in slot B,
++ * the next start has to be one of the card too, the one of its slot A.
++ */
++#define BACKUP0_TRYING_B	BIT(26)
++#define BACKUP0_START_CARD	BIT(28)
++#define CHIPMODE_BACKUP0_CLR	0x0239002c
++/* For Linux: not the boot ROM started the card, but the U-Boot of the eMMC */
++#define IS_SD_BY_UBOOT		2
++
++static void start_card_if_asked(void)
++{
++	u32 state = readl(CHIPMODE_BACKUP0);
++
++	if (!(state & BACKUP0_START_CARD) || booted_from_card())
++		return;
++	if (!(state & BACKUP0_SLOT_B) || !(state & BACKUP0_TRYING_B))
++		writel(BACKUP0_START_CARD, CHIPMODE_BACKUP0_CLR);
++	if (readl(BOOT_MODE_INFO) != BOOT_MODE_MAGIC)
++		return;
++	puts("Starting the system of the card\n");
++	writeb(IS_SD_BY_UBOOT, BOOT_MODE_INFO + BOOT_MODE_IS_SD);
++}
++
+ int pro_boot_logo(void);
+ static bool panel_ready;
+ 
+@@ -83,6 +113,7 @@ int board_late_init(void)
+ 	env_set("boot_reason", reason);
+ 	env_set("bootsystem",
+ 		readl(CHIPMODE_BACKUP0) & BACKUP0_SLOT_B ? "B" : "A");
++	start_card_if_asked();
+ 	env_set("mmcdev", booted_from_card() ? "1" : "0");
+ 	if (booted_from_card())
+ 		env_set("emmcparts", ";mmcblk1:" AX630C_PARTITIONS);
+@@ -131,6 +162,11 @@ int ft_board_setup(void *blob, struct bd_info *bd)
+ 	struct arm_smccc_res res;
+ 	int node;
+ 
++	/* Tells Linux that this U-Boot knows BACKUP0_START_CARD. */
++	node = fdt_find_or_add_subnode(blob, 0, "chosen");
++	if (node < 0 || fdt_setprop_empty(blob, node, "nanokvm,start-from-card"))
++		puts("Cannot tell Linux about the start from a card\n");
++
+ 	if (booted_from_card()) {
+ 		node = swap_mmc_aliases(blob);
+ 		if (node)

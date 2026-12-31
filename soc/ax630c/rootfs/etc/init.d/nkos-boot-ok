@@ -8,6 +8,7 @@ description="Boot this system again after the next reset"
 # works.
 : "${NKOS_DIR:=/media/stock/nkos}"
 : "${NKOS_SERVER_WAIT:=180}"
+: "${NKOS_CARD_WAIT:=1800}"
 
 depend() {
     use nanokvm-ssh
@@ -32,7 +33,21 @@ wait_for_server() {
     reboot
 }
 
+# The U-Boot of the eMMC started this system from a card (nkos-boot-from). A
+# new card has SSH off and maybe another IP address. If it still has the
+# default password and no SSH key after half an hour, nobody has reached it:
+# back to the eMMC.
+return_to_emmc() {
+    nkos-boot-from --by-uboot || return 0
+    sleep "$NKOS_CARD_WAIT"
+    [ ! -s /root/.ssh/authorized_keys ] || return 0
+    [ ! -s /etc/nkos/pwd ] || grep -q '"mustChangePassword": *true' /etc/nkos/pwd || return 0
+    logger -p daemon.warning -t nkos-boot-ok "nobody has signed in on this card; returning to the eMMC"
+    nkos-boot-from emmc && reboot
+}
+
 start() {
+    (return_to_emmc) < /dev/null > /dev/null 2>&1 &
     ebegin "Arming the next boot"
     # With the whole eMMC (carrier) there is no other system to return to.
     if service_started nanokvm-ssh || [ -e "$NKOS_DIR/carrier" ]; then
@@ -44,4 +59,9 @@ start() {
         (wait_for_server) < /dev/null > /dev/null 2>&1 &
         eend 0
     fi
+}
+
+# A clean restart of a card returns to it. After a crash the eMMC starts.
+stop() {
+    ! yesno "$RC_GOINGDOWN" || nkos-boot-from --keep
 }

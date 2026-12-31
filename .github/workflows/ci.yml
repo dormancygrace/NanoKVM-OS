@@ -181,6 +181,8 @@ jobs:
         run: python3 scripts/check-kernel-configs.py
       - name: The Pro formats its data partition only on a new installation
         run: sh soc/ax630c/tests/test-data.sh
+      - name: A Pro started from its card returns to the eMMC
+        run: python3 soc/ax630c/tests/test-boot-from.py
       - name: Python syntax
         run: git ls-files -z '*.py' | xargs -0 python3 -m py_compile
       - name: Generated OLED font is up to date

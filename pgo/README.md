@@ -12,9 +12,10 @@ the same weighting, the same record of how a profile was made, and the same chec
 | `zeroclaw` | LLVM (text) | `firmware/alpine/packages/nanokvm-zeroclaw/zeroclaw.proftext.xz` | `.../nanokvm-zeroclaw/manifest.json` | the ZeroClaw add-on |
 | `zerotier` | LLVM (text) | `firmware/alpine/packages/nanokvm-zerotier/profile/zerotier.proftext.xz` | `manifest.json` next to it | the ZeroTier add-on's agent (zerotier-one) |
 
-The committed profiles are recorded on an SG2002 and used for it alone. The Pro's are recorded under emulation
-([below](#without-a-device)), and its programs are built without them until a Pro has shown what they gain: a chip's
-`addon_tools.py` says so for the add-ons (`pgo`).
+These are the SG2002's, used for it alone. Another chip's lie in `soc/CHIP/profile/COMPONENT`, a profile and its
+manifest each: `platform/chip/build-server.sh`, `build-rustdesk.sh` and the add-ons' builders (`profiles` in the chip's
+`addon_tools.py`) take them from there and build a component without one as before. The Pro's are recorded under
+emulation ([below](#without-a-device)) and measured on a Pro before they are committed ([below](#the-pro)).
 
 `libs` (musl, OpenSSL, zlib-ng) is measured with the same scenarios but has no profile yet (below).
 
@@ -139,7 +140,7 @@ A profile holds how often each branch ran, not how long it took. The same progra
 the same on any processor that runs its instructions, so a profile can be recorded under emulation, and
 `.github/workflows/pgo.yml` (*Execution profiles*, started by hand or by a pull request that changes it) does it on GitHub. Each job leaves the artifact
 `pgo-COMPONENT-CHIP`. For the SG2002 it is the profile and manifest at their places in the repository, compared with the
-committed ones in the job's summary; for the Pro, which has none, a directory `ax630c/COMPONENT`. It commits nothing.
+committed ones in the job's summary, and so for the Pro where it has one (`soc/ax630c/profile`). It commits nothing.
 
 The device is an Alpine container (`emulated/Dockerfile`) whose programs run under XuanTie's QEMU (`emulated/qemu`),
 reached with `docker exec` in place of `ssh`: for the SG2002 a riscv64 one, as a C906 with its vector and other

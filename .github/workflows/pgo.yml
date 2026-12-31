@@ -2,7 +2,7 @@ name: Execution profiles
 
 # Records the execution profiles that do not need a NanoKVM (pgo/README.md, "Without a device"): the instrumented
 # programs run on an emulated one. The artifact pgo-COMPONENT-CHIP holds the profile and its manifest: the SG2002's
-# at their places in the repository, compared with the committed ones in the summary, the Pro's in ax630c/. Nothing is
+# at their places in the repository, compared with the committed ones in the summary. Nothing is
 # committed or published. A pull request that changes how it is done records too.
 on:
   workflow_dispatch:

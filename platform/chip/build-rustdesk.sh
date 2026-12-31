@@ -23,6 +23,8 @@ name=CARGO_TARGET_$(tr a-z- A-Z_ <<< "$target")
 # The musl and libunwind of the sysroot, not rustup's older copies (rust-flags).
 export "${name}_LINKER=$server/sdk/cc" "CARGO_TARGET_DIR=$server/rustdesk-build"
 export "${name}_RUSTFLAGS=$(cat "$repo/soc/$chip/rust-flags") -L $server/sysroot/usr/lib"
+pgo=
+[ -z "${3:-}" ] || pgo=$(realpath -m -- "$3")
 cd "$source"
 # The compiler file there names the targets of the first chips.
 ! command -v rustup > /dev/null || rustup target add "$target"
@@ -30,14 +32,14 @@ build() {
     cargo build --color never --locked --release --target "$target" > "$server/rustdesk.log" 2>&1 ||
         { tail -n 50 "$server/rustdesk.log" >&2; exit 1; }
 }
-if [ -n "${3:-}" ]; then
+if [ -n "$pgo" ]; then
     export CARGO_TARGET_DIR=$server/rustdesk-pgo
-    mkdir -p "$3"
+    mkdir -p "$pgo"
     (cd pgo/load && build)
-    cp "$CARGO_TARGET_DIR/$target/release/rdload" "$3/"
+    cp "$CARGO_TARGET_DIR/$target/release/rdload" "$pgo/"
     declare "${name}_RUSTFLAGS+= -C profile-generate=/var/tmp/nanokvm-rustdesk-pgo"
     build
-    cp "$CARGO_TARGET_DIR/$target/release/nanokvm-rustdesk" "$3/nanokvm-rustdesk-pgo-generate"
+    cp "$CARGO_TARGET_DIR/$target/release/nanokvm-rustdesk" "$pgo/nanokvm-rustdesk-pgo-generate"
     exit
 fi
 build

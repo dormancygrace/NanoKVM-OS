@@ -3,8 +3,8 @@
 `APKBUILD` pins ZeroClaw's release archive; `scripts/build-zeroclaw-addon.py` builds the package from it with
 the RustDesk add-on's toolchain and code generation, at opt-level "s" (measured: pgo/README.md), and `.github/workflows/zeroclaw.yml`
 publishes it. The packages of all chips are built from this recipe (`--chip`). The profile below was recorded on
-an SG2002 and is for it alone: the Pro's package is built without one, at RustDesk's opt-level 2, until
-`soc/ax630c/profile/zeroclaw` has one that was measured on a Pro.
+an SG2002 and is for it alone; the Pro's own is in `soc/ax630c/profile/zeroclaw`, recorded in CI and measured on a
+Pro (pgo/README.md, "The Pro").
 
 `zeroclaw.proftext.xz` holds the counters of ZeroClaw's Rust code from agent sessions on a NanoKVM, in LLVM's
 text format. It must keep the functions that never ran, with their zero counts: a function missing from the

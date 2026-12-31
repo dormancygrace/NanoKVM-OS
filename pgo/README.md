@@ -245,11 +245,23 @@ its profile, three passes each (Direct and MJPEG four) in changing order; ticks 
 | Direct, H.264, 23 Mbit/s | 19.54 (19.43-19.93) | 19.18 (18.99-19.21) | -1.9 % |
 | MJPEG | 86 (83-115) | 89 (82-107) | within the ranges |
 
+ZeroClaw was measured with its fixed provider (`emulated/openai.py`) on another computer of the network, five passes each: the CPU
+time in ms and the peak memory in MB of the agent's process, which starts with a chat and ends with it. Without a profile it
+is compiled at opt-level 2, with one at "s" (`scripts/build-zeroclaw-addon.py`), so the table shows both together:
+
+| `zeroclaw` | without | with the profile | | memory |
+|---|---|---|---|---|
+| `vision` | 912 (897-949) | 877 (862-919) | -4 % | 35.0, 18.7 |
+| `text` | 427 (419-440) | 408 (379-416) | -5 % | 32.3, 16.4 |
+| `resume` | 320 (300-328) | 316 (313-330) | within the ranges | 31.9, 16.1 |
+| `cancel` | 430 (422-436) | 398 (343-420) | -7 % | 34.1, 17.6 |
+
+Its program is 43.6 MB instead of 56.0 MB. The heap is the same (4.5 MB); what takes less memory are the program's own pages.
+
 RustDesk's daemon takes 0.2-0.3 MB more memory with its profile, ZeroTier's agent about 0.2 MB less, the server about
 1 MB less (0.6-1.0 MB of 21) in every scenario, and its file is 1.2 MB smaller. Direct and MJPEG had their viewer on
 the board, without TLS; the kernel takes about 60 % of the server's time there, the program itself 7-9 % less. MCP, the web interface and
-tiles differ by less than their ranges. WebRTC from the server and `torrent` were not measured, nor was ZeroClaw: it has
-no profile of the Pro's until it is.
+tiles differ by less than their ranges. WebRTC from the server and `torrent` were not measured.
 
 A profile can also cost: RustDesk's first one made a relayed video session 10 % dearer, because LLVM leaves short loops
 in place that it unrolls without one, there the products of the NEON Poly1305. They are written out now

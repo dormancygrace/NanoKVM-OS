@@ -25,18 +25,28 @@ The User button is marked `USR`. It sits between the USB-C ports `ATX` and `PWR`
 
 The system on the card is a new installation with its own settings. The web interface starts with `admin` / `admin` and asks for a new password. The first start takes longer, because it makes the data partition. The Ethernet address comes from the chip, as after a full eMMC image, so the router may give another IP address than to the system on the eMMC.
 
-A restart should return to the card. After a power cut the board starts from the eMMC, unless the button is held again.
+After a start with the button, a restart should return to the card. After a power cut the board starts from the eMMC, unless the button is held again.
 
 One thing outside the card changes. The HDMI receiver keeps the monitor profile (EDID) in its own flash, and the first start writes the one of NanoKVM OS there, as every new installation does. The system on the eMMC then shows the connected computer that profile too, until you choose another one there.
 
-## Not without the button
+## Without the button
 
-As root, `nkos-boot-from` prints where the system started: `card` or `emmc`. `nkos-boot-from card` and `nkos-boot-from emmc` should choose it for the next restart, as the U-Boot of the SDK does after a download. But on a Pro Desk that had started from the eMMC the chip did not take `card`. The command then says so, changes nothing and ends with status 3. `emmc` after a start from the card has not been tried.
+As root, on a Pro that runs from its eMMC with the card in the slot:
 
-- To start from the card, hold the User button while you connect the power.
-- To start from the eMMC, disconnect the power and connect it again without the button.
+```sh
+nkos-boot-from card && reboot
+```
 
-So somebody has to be at the board to start it from a card.
+`nkos-boot-from emmc && reboot` returns, and `nkos-boot-from` alone prints where the system started: `card` or `emmc`. **This has only been tested with simulated registers, not on a board.**
+
+The U-Boot of the eMMC has to know this start, so the eMMC needs NanoKVM OS alone, without the stock system, and a kernel package with [`uboot/0032`](uboot/0032-board-ax630c-start-the-system-of-a-card-when-Linux-a.patch). Without them the command says that it takes the button, changes nothing and ends with status 3. It also refuses while an update of the eMMC is unfinished, and a card whose image is from before this change: that system would not return by itself. An update on the card does not change that, only a newer image does.
+
+- A clean restart of the card's system returns to the card. After a crash, a hang, `reboot -f`, a card that cannot be read or a power cut, the eMMC starts. Two exceptions: when a new kernel on the card fails its trial, the old one on the card starts next, and a card whose system hangs at the very end of a clean restart needs a power cut.
+- If the card still has the default password and no SSH key half an hour after the start, it restarts from the eMMC. With a password or a key of your own it stays. A new card has SSH off and may get another IP address, and nobody may be able to reach it.
+- Only the kernel, its device tree and the system come from the card. The first-stage loader, TF-A, OP-TEE and U-Boot are those of the eMMC. The ones on the card run after a start with the button.
+- A kernel update on the card is tried in slot B, and slot A of the card takes over when it fails.
+
+After a start with the button the chip chooses, not U-Boot. On a Pro Desk it did not take another choice from Linux, so there `nkos-boot-from emmc` may end with status 3 too. Then disconnect the power and connect it again without the button.
 
 ## The eMMC from the card
 
@@ -44,11 +54,11 @@ The system always runs from `mmcblk0`. Started from the card, that is the card, 
 
 ### Install it there
 
-**Settings → System → Updates → eMMC** puts the system of the card on the eMMC, with its settings, passwords and keys. Nothing is downloaded. **Restart from the eMMC** then tries to switch; if the chip does not take the choice, which has not been tried in this direction, the page asks you to disconnect the power and connect it again without the User button. As root, `nkos-install-emmc install` does the same, and `nkos-install-emmc status` tells what the eMMC holds. **This has not run on a board yet.**
+**Settings → System → Updates → eMMC** puts the system of the card on the eMMC, with its settings, passwords and keys. Nothing is downloaded. **Restart from the eMMC** then switches. After a start with the button the chip may not take the choice, which has not been tried; then the page asks you to disconnect the power and connect it again without the User button. As root, `nkos-install-emmc install` does the same, and `nkos-install-emmc status` tells what the eMMC holds. **This has not run on a board yet.**
 
 - A stock system is erased completely, its files in `/data` too. The `/data` of an earlier NanoKVM OS stays, unless you choose to erase it (`install wipe`). The new system then only mounts it and never formats it. If the volume there cannot be recognized, the installation stops before it changes anything, and you choose between repairing and erasing it.
 - It refuses while an update waits for its restart, and when the two boot slots of the card differ.
-- U-Boot's headers in both slots go first and come back last, one sector each, after everything else has been read back and compared. In between, the eMMC does not start. After a power cut hold the User button while you connect the power, and install again from the card. `tests/test-install-emmc.py` cuts the power at every write and checks that the eMMC then holds either no system that starts or a whole one.
+- U-Boot's headers in both slots go first and come back last, one sector each, after everything else has been read back and compared. In between, the eMMC does not start, and a card started with `nkos-boot-from card` does not either, because it needs the U-Boot of the eMMC. After a power cut or a crash hold the User button while you connect the power, and install again from the card. `tests/test-install-emmc.py` cuts the power at every write and checks that the eMMC then holds either no system that starts or a whole one.
 - The first-stage loader of the eMMC stays if both its copies are the same and it has the security firmware that kernel updates need. Otherwise the one of the card replaces it.
 
 `nkos-boot-from emmc` refuses an eMMC on which the installation did not finish: it checks both sums of U-Boot in each slot. The button in the web interface also refuses while an update or a settings recovery of the system on the card runs or waits for its restart.

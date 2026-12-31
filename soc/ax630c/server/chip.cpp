@@ -64,6 +64,15 @@ bool receiver_power(bool on)
 	return ok;
 }
 
+bool receiver_signal()
+{
+	if (fs::read_file("/proc/lt6911_info/status").value_or("").starts_with("disappear")) return false;
+	return std::atoi(fs::read_file("/proc/lt6911_info/width").value_or("1").c_str()) > 0;
+}
+
+// The splitter drops the computer's hot-plug line about 4 s after the picture ends, and this pin with it.
+bool monitor_present() { return !fs::read_file("/proc/lt6911_info/hdmi_rx_status").value_or("").starts_with("extract"); }
+
 // COMM_ABORT_STATUS, which U-Boot passes on the command line. No bit is a power-on, but a loader that does not read
 // the register passes the same: unknown. A restart of the stock system shows as a watchdog reset (bringup/init.c).
 std::string boot_reason()

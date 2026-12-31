@@ -104,6 +104,28 @@ emit legacy RVV 0.7.1.
   The profile took CPU in every scenario and kept the memory of -Os. With GCC
   and a profile, -Os had saved no memory (below); with Clang it holds 2.4 to
   3.4 MB less than the earlier -O2.
+  The profile recorded again in CI (2026-12-31, NanoKVM PCIe, firmware 6.0.1, a
+  1080p60 picture, builds in changing order): the same source with the previous
+  profile, which had no counts for 766 of today's functions, and with the new one
+  (49), which also has the web and torrent scenarios. CPU ticks of NanoKVM-Server
+  (nkos-torrent for the torrent), medians and ranges, and the mean RSS:
+
+  | | rounds | previous | new | RSS, MB |
+  |---|---|---|---|---|
+  | Direct H.265, 8 Mbit/s, per 100 frames | 4 | 10.86 (10.49-10.94) | 10.53 (10.45-10.61) | 17.4, 17.0 |
+  | Direct H.264, 9 Mbit/s, per 100 frames | 4 | 10.11 (10.03-10.36) | 9.95 (9.78-10.24) | 17.5, 17.0 |
+  | RTSP, per 100 frames | 6, 5 | 10.7 (10.1-11.3) | 11.4 (10.3-11.7) | 17.7, 17.2 |
+  | MJPEG, per 100 frames | 4 | 75.9 (74.6-78.8) | 78.9 (73.1-79.4) | 18.2, 17.7 |
+  | tiles, per 100 updates | 4 | 91.7 (88.4-94.6) | 92.7 (90.3-95.6) | 17.1, 16.8 |
+  | MCP, 18 calls | 3 | 40 (38-43) | 39 (34-43) | 17.4, 17.0 |
+  | web, 130 requests | 3 | 52 (48-54) | 53 (44-55) | 17.4, 16.8 |
+  | nkos-torrent, 24 MB | 6 | 245 (235-256) | 239 (233-245) | 10.2, 10.0 |
+
+  The memory is less in every row; the CPU ranges overlap in every row. RTSP took more
+  with the new profile in all five pairs (0.4 to 14 %, 4 % on average), over a Wi-Fi
+  link that was not steady (Direct, MJPEG and tiles had their viewer on the device). NanoKVM-Server
+  takes 13.38 MB on disk instead of 13.14, nkos-torrent 2.75 instead of 2.86.
+  WebRTC and the scenarios with a computer on the USB port were not measured.
 - Server: -O2 with its recorded execution profile. On `7ba9c467`, separate
   -O2 and -O3 profiles recorded under the same load produced servers of
   7,628,792 and 8,128,552 bytes, respectively. The -O2 median CPU cost was

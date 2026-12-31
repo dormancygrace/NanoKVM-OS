@@ -67,11 +67,6 @@ The weights in `components/*.py` are a judgement of normal use, written down onc
 A path that matters but gets a small weight is still optimized for speed where it ran: what the weight decides
 is how hot it is next to the rest.
 
-A library many programs share (`libs`) is weighted by time instead (`WEIGHTING = 'time'`): each scenario's
-counters per second it ran, times its weight. Brought to the same total, a scenario that barely touched OpenSSL
-(an MJPEG stream) would count as much as one that encrypted all the time (an SSH transfer); per second, each adds
-what the library really did in it.
-
 ## What a recording needs
 
 - **The device**, reached over SSH as root (`--ssh "ssh root@ADDRESS"`, with whatever options the device needs).
@@ -174,8 +169,8 @@ LLVM_PROFDATA=$LLVM_ROOT/bin/llvm-profdata pgo/pgo.py merge server --run ~/build
 
 `pgo.py compare REFERENCE OTHER` compares two profiles in the terms the compiler takes from their counts: how much of the
 code that is hot in the reference is still the same code there, how much of that is hot there too and how much cold
-(compiled for size although it works a lot: the harm of a wrong profile), and how alike the branches are divided. The profiles recorded on a device,
-against the same scenarios recorded here:
+(compiled for size although it works a lot: the harm of a wrong profile), and how alike the branches are divided. The SG2002's profiles recorded on a device,
+against the same scenarios recorded here (the server's and ZeroTier's committed ones come from here since then):
 
 | component | same code | hot there too | cold there | branches alike | without the function(s) below |
 |---|---|---|---|---|---|
@@ -191,7 +186,7 @@ against the same scenarios recorded here:
   cleaned its log files at every start. That was half of its counts, and today's server does not do it.
 - `web` and `torrent` have not been recorded on a device, so there is nothing to compare them with. They are recorded
   here all the same: with no profile their code would be compiled for size. They make a new set of scenarios, so the
-  first server profile with them needs a `measure` on a device.
+  first server profile with them was measured on a device (`docs/COMPONENT-BUILD-PROFILES.md`, 2026-12-31).
 
 The Pro's recordings have no device's to stand beside. The functions that both chips' builds have with the same control
 flow can be compared all the same, the SG2002's recording here as the reference (the worse of the two directions):
@@ -201,7 +196,7 @@ flow can be compared all the same, the SG2002's recording here as the reference 
 | `rustdesk` | 92.3 %, 59.4 % of the Pro's | 99.4 % | 0.02 % | 98.8 % |
 | `zerotier` | 80.8 %, 56.4 % of the Pro's | 99.8 % | 0.00 % | 99.7 % |
 | `server` | 78.7 %, 80.7 % of the Pro's | 98.8 % | 0.12 % | 99.0 % |
-| `zeroclaw` | 85.9 %, 86.3 % of the Pro's | 79.7 % (of the Pro's 99.2 %) | 20.22 % (of the Pro's 0.16 %) | 99.6 % |
+| `zeroclaw` | 84.8 %, 86.3 % of the Pro's | 77.8 % (of the Pro's 99.1 %) | 22.13 % (of the Pro's 0.16 %) | 99.6 % |
 
 So the load is the same. ZeroClaw decodes screenshots, encrypts TLS and multiplies large numbers with its libraries' NEON
 code on the Pro; the scalar code that does it on the SG2002 is in the Pro's build too, but idle. The rest is code of one chip, such as the Pro's GHASH and frame encryption in C++ and Rust in
@@ -245,11 +240,23 @@ its profile, three passes each (Direct and MJPEG four) in changing order; ticks 
 | Direct, H.264, 23 Mbit/s | 19.54 (19.43-19.93) | 19.18 (18.99-19.21) | -1.9 % |
 | MJPEG | 86 (83-115) | 89 (82-107) | within the ranges |
 
+ZeroClaw was measured with its fixed provider (`emulated/openai.py`) on another computer of the network, five passes each: the CPU
+time in ms and the peak memory in MiB of the agent's process, which starts with a chat and ends with it. Without a profile it
+is compiled at opt-level 2, with one at "s" (`scripts/build-zeroclaw-addon.py`), so the table shows both together:
+
+| `zeroclaw` | without | with the profile | | memory |
+|---|---|---|---|---|
+| `vision` | 912 (897-949) | 877 (862-919) | -4 % | 35.0, 18.7 |
+| `text` | 427 (419-440) | 408 (379-416) | -5 % | 32.3, 16.4 |
+| `resume` | 320 (300-328) | 316 (313-330) | within the ranges | 31.9, 16.1 |
+| `cancel` | 430 (422-436) | 398 (343-420) | -7 % | 34.1, 17.6 |
+
+Its program is 41.6 MiB instead of 53.4. The heap is the same (4.5 MiB); what takes less memory are the program's own pages.
+
 RustDesk's daemon takes 0.2-0.3 MB more memory with its profile, ZeroTier's agent about 0.2 MB less, the server about
 1 MB less (0.6-1.0 MB of 21) in every scenario, and its file is 1.2 MB smaller. Direct and MJPEG had their viewer on
 the board, without TLS; the kernel takes about 60 % of the server's time there, the program itself 7-9 % less. MCP, the web interface and
-tiles differ by less than their ranges. WebRTC from the server and `torrent` were not measured, nor was ZeroClaw: it has
-no profile of the Pro's until it is.
+tiles differ by less than their ranges. WebRTC from the server and `torrent` were not measured.
 
 A profile can also cost: RustDesk's first one made a relayed video session 10 % dearer, because LLVM leaves short loops
 in place that it unrolls without one, there the products of the NEON Poly1305. They are written out now
@@ -385,7 +392,7 @@ internet), or with `--zt-moon` through the peer as a root of their own, then tal
 packets of at most 1100 bytes (`local.conf`, `physical` `mtu`; 1280 until 2026-12-18, when WSL's eth0 got an MTU of
 1280 and such packets no longer fit with their headers): larger UDP packets between the device and a
 container behind WSL's NAT are lost, and ZeroTier fragments larger frames itself. Every scenario starts the agent
-afresh and waits for the direct path. The scenarios, weighted by time:
+afresh and waits for the direct path. The scenarios and their weights:
 
 - `transfer` 50: 24 MB each way through the network (TCP);
 - `small` 20: 3000 pings of 64 bytes each way, 10 ms apart (the per-packet path);

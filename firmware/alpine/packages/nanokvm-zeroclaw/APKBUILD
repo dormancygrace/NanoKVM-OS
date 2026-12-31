@@ -7,8 +7,8 @@
 # scripts/build-zeroclaw-addon.py reads pkgver, _features and the archive
 # checksum from this recipe and cross-compiles with the NanoKVM toolchain and
 # the Rust code generation and release profile of the RustDesk add-on
-# (addons/rustdesk), at opt-level 2. A native riscv64 Alpine build of this recipe gets
-# ZeroClaw's own profile and generic riscv64 code.
+# (addons/rustdesk), at opt-level "s" with an execution profile or 2 without one.
+# A native riscv64 Alpine build uses ZeroClaw's own profile and generic riscv64 code.
 pkgname=nanokvm-zeroclaw
 pkgver=0.9.1
 pkgrel=0

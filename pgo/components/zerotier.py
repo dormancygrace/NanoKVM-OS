@@ -13,7 +13,7 @@ announces its LAN address and the peer reaches it (WSL's NAT lets only that dire
 With --zt-moon the peer is a root itself, at its container's address, which the device must reach: no internet needed.
 
 The load: bulk transfers each way through the network (Salsa20/Poly1305 or AES-GMAC-SIV, the C906 GHASH),
-small packets (per-packet cost), and an idle connection (keepalives, path upkeep). Weighted by time.
+small packets (per-packet cost), and an idle connection (keepalives, path upkeep).
 """
 
 from contextlib import ExitStack
@@ -28,7 +28,6 @@ from components import Scenario
 
 NAME = 'zerotier'
 KIND = 'llvm'
-WEIGHTING = 'time'
 MANIFEST = 'firmware/alpine/packages/nanokvm-zerotier/profile/manifest.json'
 PROFILE = 'zerotier.proftext.xz'
 COUNTERS = '/var/tmp/nkos-pgo/zerotier'

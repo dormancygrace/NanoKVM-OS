@@ -2,36 +2,36 @@
   "component": "zerotier",
   "kind": "llvm",
   "profile": "zerotier.proftext.xz",
-  "weighting": "time",
+  "weighting": "total",
   "recorded": {
-    "source": "bb3e3428d2d57dc38ebe1bd433c07b40bf71852b",
-    "source_dirty": true,
+    "source": "096d5fab59270e3e2b7aeed225051860d2950567",
+    "source_dirty": false,
     "build": {
-      "/var/tmp/nkos-pgo-stage/zt/zerotier-one": "e03a82287b240e29a1e170d338a434d9c7989a8da545c061fa5d55ead2f59fa5"
+      "/var/tmp/nkos-pgo-stage/zt/zerotier-one": "2a067c5c1a321ec45ad11fb796e97b3413fd3d752e7ace1483a564686f489689"
     },
     "scenarios": {
       "idle": {
         "weight": 30,
         "seconds": 90.0,
-        "counts": 109195729,
-        "scale": 1.756453
+        "counts": 25188772,
+        "scale": 2.521366
       },
       "small": {
         "weight": 20,
-        "seconds": 63.7,
-        "counts": 127864778,
+        "seconds": 63.3,
+        "counts": 42340077,
         "scale": 1.0
       },
       "transfer": {
         "weight": 50,
-        "seconds": 36.5,
-        "counts": 36897796,
-        "scale": 8.663443
+        "seconds": 7.0,
+        "counts": 47428725,
+        "scale": 2.231774
       }
     },
     "not_recorded": [],
-    "functions": 2619,
-    "functions_ran": 997,
-    "sha256": "0a34611257808dd3960bd0f6008fd7039286120b677edf5563e090bf209d1a72"
+    "functions": 2623,
+    "functions_ran": 999,
+    "sha256": "a5ecbef173a551c3120238402793acb96ce66bf903db954d1ba2fcffb84bd9da"
   }
 }

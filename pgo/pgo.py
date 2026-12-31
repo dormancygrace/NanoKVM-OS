@@ -355,10 +355,6 @@ def merge_part(comp, run_dir, meta, part, manifest, profile, to):
         Path(to).mkdir(parents=True, exist_ok=True)
         manifest_path = Path(to) / 'manifest.json'
     target = manifest_path.parent / profile
-    # Time (WEIGHTING = 'time'): each scenario's counters over the seconds it ran, times its weight, for libraries
-    # that serve many programs: a scenario that hardly used the library adds little, as on the device. Otherwise
-    # each scenario's counters are first brought to the same total (one program, busy throughout).
-    by_time = getattr(comp, 'WEIGHTING', 'total') == 'time'
     with tempfile.TemporaryDirectory(dir=manifest_path.parent) as tmp:
         found = scenario_profiles(comp, run_dir, tmp, part)
         if not found:
@@ -391,7 +387,7 @@ def merge_part(comp, run_dir, meta, part, manifest, profile, to):
             'component': comp.NAME + (f'/{part}' if part else ''),
             'kind': comp.KIND,
             'profile': profile,
-            'weighting': 'time' if by_time else 'total',
+            'weighting': 'total',  # each scenario's counters are first brought to the same total
             'recorded': {
                 'source': meta['source'],
                 'source_dirty': meta.get('source_dirty'),

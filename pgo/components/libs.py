@@ -29,7 +29,6 @@ from components import server
 
 NAME = 'libs'
 KIND = 'measure'
-WEIGHTING = 'time'
 COUNTERS = '/var/tmp/nkos-pgo'
 SERVICE = 'nanokvm-app'
 LIBS = f'{device.STAGE}/libs'

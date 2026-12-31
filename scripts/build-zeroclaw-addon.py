@@ -232,7 +232,7 @@ def main():
         with lzma.open(pgo_input, 'rt') as packed:
             text = packed.read()
         # A static C function (ring's) is named by its source's path in the recording computer's Cargo directory.
-        cargo_home = os.environ.get('CARGO_HOME') or str(Path.home() / '.cargo')
+        cargo_home = os.path.abspath(os.environ.get('CARGO_HOME') or Path.home() / '.cargo')
         text = re.sub(r'^/\S+/registry/src/(?=[^/\s]+/\S+;)', lambda _: f'{cargo_home}/registry/src/', text, flags=re.M)
         used_profile = pgo_input.read_bytes()
         pgo_record = {'profile': str(pgo_input.relative_to(ROOT)) if pgo_input.is_relative_to(ROOT) else str(pgo_input),

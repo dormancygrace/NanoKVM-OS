@@ -122,8 +122,8 @@ emit legacy RVV 0.7.1.
   | nkos-torrent, 24 MB | 6 | 245 (235-256) | 239 (233-245) | 10.2, 10.0 |
 
   The memory is less in every row; the CPU ranges overlap in every row. RTSP took more
-  with the new profile in all five pairs, 3 % on average, over a Wi-Fi link that
-  was not steady (Direct and MJPEG had their viewer on the device). NanoKVM-Server
+  with the new profile in all five pairs (0.4 to 14 %, 4 % on average), over a Wi-Fi
+  link that was not steady (Direct, MJPEG and tiles had their viewer on the device). NanoKVM-Server
   takes 13.38 MB on disk instead of 13.14, nkos-torrent 2.75 instead of 2.86.
   WebRTC and the scenarios with a computer on the USB port were not measured.
 - Server: -O2 with its recorded execution profile. On `7ba9c467`, separate

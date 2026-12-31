@@ -64,12 +64,12 @@ The source audit compares the pinned vendor OpenSBI tree with upstream v0.9 and 
 
 This configuration of OpenSBI 1.10 started twice on a NanoKVM PCIe (loaded into
 RAM over UART) and twice on a Cube (from the SD card), each time after a
-restart from Linux 7.4 of release 6.0.1. Against 1.9 on the same boards: the
-SBI version (implementation 0x1000a), the T-Head CLINT timer in S-mode and its
-rate, the PLIC, both firmware reservations, memory size, clock, SD card and
-network speed, services and H.265 video at 1080p60 are as before. Not covered:
-a start from power-off, `poweroff`, the PMU (the release kernel has no
-`CONFIG_PERF_EVENTS`) and the console output of the FSBL.
+restart from Linux 7.4 of release 6.0.1. Linux reports SBI 3.0 (implementation
+0x1000a). The T-Head CLINT timer in S-mode and its rate, the PLIC, both
+firmware reservations, memory size, clock, SD card and network speed and
+services are as with 1.9 on the same boards, and so is H.265 video at 1080p60
+on the Cube. Not covered: a start from power-off, `poweroff`, the PMU (the
+release kernel has no `CONFIG_PERF_EVENTS`) and the console output of the FSBL.
 
 OpenSBI 1.9 boots on a NanoKVM PCIe from the SD card: SBI 3.0
 (implementation 0x10009), timer and PLIC interrupts, both firmware

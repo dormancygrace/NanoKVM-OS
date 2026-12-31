@@ -86,11 +86,12 @@ static inline void jpeg_rows(uint8_t *y0, uint8_t *y1, uint8_t *c, const uint8_t
 	}
 }
 
-/* The same for NV12, in place. The width is a multiple of 16. */
-static inline void jpeg_nv12(uint8_t *y0, uint8_t *y1, uint8_t *c, int width)
+/* The same from NV12. The width is a multiple of 16. */
+static inline void jpeg_nv12(uint8_t *y0, uint8_t *y1, uint8_t *c, const uint8_t *s0, const uint8_t *s1,
+			     const uint8_t *sc, int width)
 {
 	for (int x = 0; x < width; x += 16) {
-		uint8x8x2_t a = vld2_u8(y0 + x), b = vld2_u8(y1 + x), p = vld2_u8(c + x);
+		uint8x8x2_t a = vld2_u8(s0 + x), b = vld2_u8(s1 + x), p = vld2_u8(sc + x);
 		int8x8_t u = jpeg_signed(p.val[0]), v = jpeg_signed(p.val[1]);
 		int16x8_t base = jpeg_base8(u, v);
 
@@ -104,4 +105,24 @@ static inline void jpeg_nv12(uint8_t *y0, uint8_t *y1, uint8_t *c, int width)
 		vst2_u8(y1 + x, b);
 		vst2_u8(c + x, p);
 	}
+}
+
+/*
+ * TDP reads the capture with JFIF's matrix. This turns its B, G and R into the
+ * true ones: back to Y and the colour differences, then BT.709 limited range.
+ * In 12.4 fixed point.
+ */
+static inline void bgr_from_jfif(uint8x8_t *b, uint8x8_t *g, uint8x8_t *r)
+{
+	uint8x8_t l = vrshrn_n_u16(vmlal_u8(vmlal_u8(vmull_u8(*r, vdup_n_u8(77)), *g, vdup_n_u8(150)),
+					    *b, vdup_n_u8(29)), 8);
+	int16x8_t dr = vshlq_n_s16(vreinterpretq_s16_u16(vsubl_u8(*r, l)), 4);
+	int16x8_t db = vshlq_n_s16(vreinterpretq_s16_u16(vsubl_u8(*b, l)), 4);
+	int16x8_t y = vshlq_n_s16(vreinterpretq_s16_u16(vsubl_u8(l, vdup_n_u8(16))), 4);
+
+	y = vaddq_s16(y, vqrdmulhq_n_s16(y, 5387));				/* 1.1644 */
+	*r = vqrshrun_n_s16(vaddq_s16(vaddq_s16(y, dr), vqrdmulhq_n_s16(dr, 9133)), 4);	/* 1.7927 / 1.402 */
+	*b = vqrshrun_n_s16(vaddq_s16(vaddq_s16(y, db), vqrdmulhq_n_s16(db, 6295)), 4);	/* 2.1124 / 1.772 */
+	*g = vqrshrun_n_s16(vsubq_s16(vsubq_s16(y, vqrdmulhq_n_s16(db, 3943)),		/* 0.2132 / 1.772 */
+				      vqrdmulhq_n_s16(dr, 12455)), 4);			/* 0.5329 / 1.402 */
 }

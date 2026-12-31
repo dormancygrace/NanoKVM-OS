@@ -601,6 +601,8 @@ AArch64. This setting does not affect the JENC hardware encoder.
   The receiver sends limited-range BT.709 (black 16, white 235), so the CPU
   converts each picture to the full-range BT.601 of JPEG first
   (`rootfs/colour.h`).
+  When a stream's reader comes straight back for the next picture, that
+  picture is converted while JENC encodes the current one.
 - VENC encodes H.264 and H.265 through the V4L2 Request API and signals
   limited-range BT.709 in both. H.264 uses driver rate control. H.265 adjusts the quantizer from frame sizes, so
   the requested bit rate is approximate.
@@ -642,8 +644,9 @@ AArch64. This setting does not affect the JENC hardware encoder.
 - With a watermark, the same 1080p test reached 42 fps for JPEG
   and 48 fps for H.264 and H.265.
 - For the vision APIs, TDP converts to packed BGR with a full-range
-  BT.601 matrix. NEON separates the channels into the caller's three
-  planes. I checked the 4K path with synthetic colour quadrants at
+  BT.601 matrix. NEON turns that into the true full-range RGB and separates
+  the channels into the caller's three planes. Values TDP had to clip stay
+  up to 25 levels off, in saturated colours only. I checked the 4K path with synthetic colour quadrants at
   224×224, 320×180, 640×360 and 1280×720. The CPU path still handles
   requests outside the alignment or reduction limits.
 - A source mode change, a lost signal or a capture queue that stops

@@ -980,45 +980,104 @@ static int transform_frame(int index, int w, int h, uint8_t *bgr)
 	return rc;
 }
 
-static int hardware(struct session *s, int index, unsigned codec, unsigned w, unsigned h,
-		    unsigned profile, unsigned fps, unsigned bitrate, unsigned quality,
-		    kvmv_video_sink sink, uintptr_t context)
+static int open_session(struct session *s, struct session want)
 {
-	/* JPEG takes no frame as it is: its colours are converted (colour.h). */
-	bool direct = codec && w == (unsigned)cap.width && h == (unsigned)cap.height &&
-		      !wm_count && !(w & 15) && cap.len[index] >= (size_t)w * 2 * ((h + 15) & ~15u);
+	if (s->encoder && (s->codec != want.codec || s->width != want.width || s->height != want.height ||
+	    s->profile != want.profile || s->fps != want.fps || s->bitrate != want.bitrate || s->path != want.path))
+		stop_session(s);
+	if (!s->encoder) {
+		*s = want;
+		s->encoder = encoder_open(s->codec, s->width, s->height, s->profile, s->fps, s->bitrate, s->path);
+	}
+	return s->encoder ? 0 : -1;
+}
+
+static int encode_video(int index, unsigned codec, unsigned w, unsigned h, unsigned profile,
+			unsigned fps, unsigned bitrate, kvmv_video_sink sink, uintptr_t context)
+{
+	struct session *s = &video;
+	bool direct = w == (unsigned)cap.width && h == (unsigned)cap.height && !wm_count && !(w & 15) &&
+		      cap.len[index] >= (size_t)w * 2 * ((h + 15) & ~15u);
 	enum encoder_path path = direct ? INPUT_VIN : INPUT_RENDER;
+
 	if ((wm_count || w != (unsigned)cap.width || h != (unsigned)cap.height) &&
 	    image_supported(cap.width, cap.height, w, h, wm_count != 0))
 		path = INPUT_NV12;
-	if (s->encoder && (s->codec != codec || s->width != w || s->height != h ||
-	    s->profile != profile || s->fps != fps || s->bitrate != bitrate || s->path != path))
-		stop_session(s);
-	if (!s->encoder) {
-		*s = (struct session){ .codec = codec, .width = w, .height = h, .profile = profile,
-				       .fps = fps, .bitrate = bitrate, .path = path };
-		s->encoder = encoder_open(codec, w, h, profile, fps, bitrate, path);
-		if (!s->encoder)
-			return -2;
-	}
+	if (open_session(s, (struct session){ .codec = codec, .width = w, .height = h, .profile = profile,
+					      .fps = fps, .bitrate = bitrate, .path = path }))
+		return -2;
 	int dmafd = -1;
 	if (path != INPUT_RENDER) {
 		dmafd = direct ? export_frame(index) : transform_frame(index, w, h, NULL);
-		if (dmafd < 0 || (!codec && image_to_jpeg(dmafd, w, h))) {
+		if (dmafd < 0) {
 			stop_session(s);
 			return -2;
 		}
-	} else if ((codec ? render : render_jpeg)(encoder_input(s->encoder), cap.map[index], w, h)) {
+	} else if (render(encoder_input(s->encoder), cap.map[index], w, h)) {
 		return -2;
 	}
-	bool key = codec && (__c11_atomic_exchange(&force_key, false, __ATOMIC_RELAXED) ||
-			     !s->frames || s->frames >= fps * 2);
-	int rc = encoder_frame(s->encoder, dmafd, quality, key, sink, context);
+	bool key = __c11_atomic_exchange(&force_key, false, __ATOMIC_RELAXED) || !s->frames || s->frames >= fps * 2;
+	int rc = encoder_start(s->encoder, dmafd, 0, key);
+	if (!rc)
+		rc = encoder_finish(s->encoder, sink, context);
 	if (rc < 0)
 		stop_session(s);
 	else
 		s->frames = key ? 1 : s->frames + 1;
 	return rc;
+}
+
+/* The frame in JFIF's colours (colour.h) into the encoder's free input. */
+static int fill_jpeg(int index, int w, int h)
+{
+	uint8_t *dst = encoder_input(jpeg.encoder);
+
+	if ((wm_count || w != cap.width || h != cap.height) &&
+	    image_supported(cap.width, cap.height, w, h, wm_count != 0))
+		return image_to_jpeg(transform_frame(index, w, h, NULL), w, h, dst);
+	return render_jpeg(dst, cap.map[index], w, h);
+}
+
+/*
+ * The CPU's work on a picture and JENC's together take longer than a frame of
+ * a large input. A stream whose reader comes straight back therefore gets its
+ * next picture filled while this one is encoded, if a frame arrives by then.
+ */
+static struct {
+	bool ready;		/* in the encoder's free input */
+	int64_t filled_at;
+	int64_t returned_at;	/* the last stream read; 0 after an error */
+} ahead;
+#define AHEAD_GAP_US 4000
+#define AHEAD_MAX_AGE_US 50000
+
+static void fill_ahead(int w, int h)
+{
+	struct pollfd p[2] = {
+		{ .fd = cap.fd, .events = POLLIN },
+		{ .fd = encoder_descriptor(jpeg.encoder), .events = POLLIN },
+	};
+	int index;
+
+	if (poll(p, 2, FRAME_TIMEOUT_MS) <= 0 || !(p[0].revents & POLLIN) || (index = grab()) < 0)
+		return;
+	ahead.ready = !fill_jpeg(index, w, h);
+	ahead.filled_at = monotonic_us();
+	requeue(index);
+}
+
+/* Whether the picture filled during the last read is still the one to send. */
+static bool take_ahead(uint16_t box_width, uint16_t box_height)
+{
+	int w, h;
+
+	if (!ahead.ready || !jpeg.encoder || monotonic_us() - ahead.filled_at > AHEAD_MAX_AGE_US)
+		return false;
+	read_source();
+	if (edid_paused || !enabled || cap.width != source.width || cap.height != source.height)
+		return false;
+	output_size(box_width, box_height, &w, &h);
+	return (unsigned)(w & ~3) == jpeg.width && (unsigned)h == jpeg.height;
 }
 
 /* stream_* has one record of what was written: the MJPEG and the video reader both write it. Under the lock. */
@@ -1039,25 +1098,46 @@ static int read_jpeg(uint16_t width, uint16_t height, uint16_t quality, kvmv_vid
 		     uintptr_t context, bool stream)
 {
 	static int published[2] = { -1, -1 };
-	int index, w, h, result;
+	int index = -1, w, h, result;
 
 	pthread_mutex_lock(&lock);
-	result = frame(&index);
-	if (result == 0) {
-		output_size(width, height, &w, &h);
-		w &= ~3;
-		if (stream) {
-			publish("/run/nanokvm/mjpeg_width", w, &published[0]);
-			publish("/run/nanokvm/mjpeg_height", h, &published[1]);
-			publish_stream_size(w, h);
-		}
-		if (quality < 10)
-			quality = 10;
-		if (quality > 100)
-			quality = 100;
-		result = hardware(&jpeg, index, 0, w, h, 0, 0, 0, quality, sink, context);
+	bool hurry = stream && monotonic_us() - ahead.returned_at < AHEAD_GAP_US;
+	bool filled = hurry && take_ahead(width, height);
+	ahead.ready = false;
+	ahead.returned_at = 0;
+	result = filled ? 0 : frame(&index);
+	if (result)
+		goto out;
+	output_size(width, height, &w, &h);
+	w &= ~3;
+	if (stream) {
+		publish("/run/nanokvm/mjpeg_width", w, &published[0]);
+		publish("/run/nanokvm/mjpeg_height", h, &published[1]);
+		publish_stream_size(w, h);
+	}
+	if (quality < 10)
+		quality = 10;
+	if (quality > 100)
+		quality = 100;
+	if (!filled) {
+		result = open_session(&jpeg, (struct session){ .width = w, .height = h, .path = INPUT_RENDER }) ||
+			 fill_jpeg(index, w, h) ? -2 : 0;
 		requeue(index);
 	}
+	if (!result)
+		result = encoder_start(jpeg.encoder, -1, quality, false);
+	if (!result) {
+		if (hurry)
+			fill_ahead(w, h);
+		result = encoder_finish(jpeg.encoder, sink, context);
+	}
+	if (result < 0) {
+		stop_session(&jpeg);
+		ahead.ready = false;
+	} else if (stream) {
+		ahead.returned_at = monotonic_us();
+	}
+out:
 	pthread_mutex_unlock(&lock);
 	return result;
 }
@@ -1104,8 +1184,8 @@ int kvmv_read_video_sink_v3(uint16_t width, uint16_t height, uint8_t codec, uint
 		output_size(width, height, &w, &h);
 		w &= ~3;
 		int64_t start = monotonic_us(), age = start - grabbed_at;
-		result = hardware(&video, index, codec, w, h, h264_profile, fps ? fps : 60,
-				  bitrate ? bitrate : 8000, 0, sink, context);
+		result = encode_video(index, codec, w, h, h264_profile, fps ? fps : 60,
+				      bitrate ? bitrate : 8000, sink, context);
 		requeue(index);
 		if (result >= 0) {
 			video_capture_us = grabbed_at && age >= 0 && age < 1000000 ? (int32_t)age : -1;
@@ -1215,6 +1295,7 @@ int kvmv_set_watermark(const uint32_t *argb, const int *geometry, int count, int
 	wm_margin = margin;
 	wm_generation++;
 	wm_missing = 0;
+	ahead.ready = false;	/* filled without it */
 	pthread_mutex_unlock(&lock);
 	return count;
 }
@@ -1254,9 +1335,8 @@ static uint8_t clamp8(int v)
 }
 
 /*
- * The picture as planar B, G, R for the models. The captured codes are read
- * with JFIF's matrix, as TDP does it (0040-media-axera-transform.patch), so
- * black is 16 and white 235 here; viewers get the full range.
+ * The picture as planar B, G, R for the models and the preview: full range,
+ * from the capture's limited-range BT.709.
  */
 static int read_bgr(int width, int height, bool scaled, uint8_t *out, uint32_t size)
 {
@@ -1296,12 +1376,12 @@ static int read_bgr(int width, int height, bool scaled, uint8_t *out, uint32_t s
 
 			planes_row(&p, cap.map[index], y, row, cb, cr);
 			for (int x = 0; x < width; x++) {
-				int l = row[x] << 16, u = cb[x / 2] - 128, v = cr[x / 2] - 128;
+				/* 1.1644, 1.7927, 0.2132, 0.5329, 2.1124 in 16.16. */
+				int l = (row[x] - 16) * 76309 + 32768, u = cb[x / 2] - 128, v = cr[x / 2] - 128;
 
-				/* 1.402, 0.344136, 0.714136, 1.772 in 16.16. */
-				r[x] = clamp8((l + 91881 * v + 32768) >> 16);
-				g[x] = clamp8((l - 22554 * u - 46802 * v + 32768) >> 16);
-				b[x] = clamp8((l + 116130 * u + 32768) >> 16);
+				r[x] = clamp8((l + 117489 * v) >> 16);
+				g[x] = clamp8((l - 13975 * u - 34925 * v) >> 16);
+				b[x] = clamp8((l + 138438 * u) >> 16);
 			}
 		}
 		free(row);

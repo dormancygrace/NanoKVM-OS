@@ -137,8 +137,9 @@ fi
 if [ -n "$card" ]; then
     # The table lies in the header of the first stage's first copy, which
     # nothing starts from here. nkos-optee reads the firmware behind it.
-    # The disk ID says NKOS (nkos-boot-from).
-    { head -c 440 /dev/zero && printf 'NKOS\0\0' &&
+    # The disk ID says NKOS, and the byte after it that this system returns to
+    # the eMMC when nobody reaches it (nkos-boot-from, service nkos-boot-ok).
+    { head -c 440 /dev/zero && printf 'NKOS\1\0' &&
         printf '\x00\xfe\xff\xff\x0c\xfe\xff\xff\x00\xae\x04\x00\x00\x00\x04\x00' &&
         head -c 48 /dev/zero && printf '\x55\xaa'; } | dd of="$img" conv=notrunc status=none
 fi

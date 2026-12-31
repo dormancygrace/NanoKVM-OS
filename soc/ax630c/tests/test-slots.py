@@ -29,7 +29,7 @@ WRAPPER = migration.WRAPPER.replace('dd*of=*|', 'dd*of=*|cp*|mv*|rm*|')
 # The register is a file: the slot that runs, and "+" once it is confirmed.
 # "t" stands for the bit that says that slot B was asked for.
 STUBS = {
-    'nkos-boot-ok': 'case ${1:-} in --slot) cut -c1 {t}/reg ;; --try-b) echo B+t > {t}/reg ;; --tried) grep -q t {t}/reg ;;'
+    'nkos-boot-ok': 'case ${1:-} in --slot) cut -c1 {t}/reg ;; --try-b) echo B+t > {t}/reg ;; --tried) grep -q t {t}/reg ;; --end) sed -i s/t// {t}/reg ;;'
                     ' *) sed -i "s/^\\(.\\)+*/\\1+/" {t}/reg ;; esac',
     'nkos-optee': 'set -C; tail -c +69 "$1" > "$3"', 'uname': 'cat {t}/running',
     'netstat': '[ ! -e {t}/healthy ] || echo "tcp 0 0 :::80 :::* LISTEN 7/NanoKVM-Server"',

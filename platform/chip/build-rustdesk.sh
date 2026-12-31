@@ -64,9 +64,10 @@ if [ -f "$profile" ]; then
     }
     with_profile "$profile"
     if [ "$without" != 0 ]; then
+        # Cargo lists the rlibs of this build again, without building: the directory may hold an older build's too.
+        cargo build --locked --release --target "$target" --message-format=json > "$server/rustdesk.json" 2> /dev/null
         python3 "$repo/scripts/rust_profile_rename.py" "$profile" "$server/rustdesk.log" \
-            "$server/rustdesk.renamed.proftext" --llvm-bin "$bin" \
-            --rlibs "$CARGO_TARGET_DIR/$target/release" "$rustlib/$target/lib"
+            "$server/rustdesk.renamed.proftext" --build "$bin" "$server/rustdesk.json" "$rustlib/$target/lib"
         with_profile "$server/rustdesk.renamed.proftext"
     fi
     functions=$(grep -c '^# Func Hash:' "$server/rustdesk.proftext")

@@ -1,0 +1,19 @@
+{
+  "component": "glaze",
+  "current": "9.1.0",
+  "candidate": "10.0.0",
+  "candidate_key": "10.0.0",
+  "status": "reviewed",
+  "upstream": "https://github.com/stephenberry/glaze/tags",
+  "source_path": "platform/sources.lock",
+  "strategy": "archive-pin",
+  "evidence": {
+    "archive": "https://github.com/stephenberry/glaze/archive/refs/tags/v10.0.0.tar.gz",
+    "sha256": "f97b9cded54ac8f3b25b77e8c338b16bb731332345a8ca8c456755df1286e77f",
+    "review": "Glaze 10 defines its own member-name storage. Keep only the Clang tuple conversion fix. The remaining patch applies with zero fuzz and the local and anonymous class JSON round trip passes with Clang 23."
+  },
+  "pin_files_updated": [
+    "platform/sources.lock",
+    "server-cpp/patches/glaze/0001-clang-reflection.patch"
+  ]
+}

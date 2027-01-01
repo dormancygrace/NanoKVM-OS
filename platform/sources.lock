@@ -21,7 +21,7 @@ aic8800  https://github.com/radxa-pkg/aic8800.git  d13d07963cd15d731e2895e8288a0
 # NanoKVM-Server (server-cpp): HTTP/1.1, HTTP/2 and WebSocket on OpenSSL; JSON; server.yaml.
 cups https://github.com/OpenPrinting/cups/releases/download/v2.4.21/cups-2.4.21-source.tar.gz 7ec48cf2a818266a31f8c38cb4c986c689f7776605de83b352a55e7281bea70f
 libwebsockets https://github.com/warmcat/libwebsockets/archive/refs/tags/v5.1.0.tar.gz 9acbba00aaa9e6178ae09c6f920d95449b527c1417e81d2cdd4103bc6d64d13f
-glaze      https://github.com/stephenberry/glaze/archive/refs/tags/v9.1.0.tar.gz 55f8a675397c505f9bee6c160e1c26b0085868f185d04d7a7727531fdbff4bd4
+glaze https://github.com/stephenberry/glaze/archive/refs/tags/v10.0.0.tar.gz f97b9cded54ac8f3b25b77e8c338b16bb731332345a8ca8c456755df1286e77f
 rapidyaml  https://github.com/biojppm/rapidyaml/releases/download/v0.16.0/rapidyaml.v0.16.0.singlehdr.hpp 0d0b8076174cf62f034406b03529fda542ebc9a17506d3bd6d949aedc4bfa6ab
 # WebRTC: libdatachannel and separately pinned dependencies (libjuice for ICE, libsrtp on OpenSSL,
 # usrsctp, plog); server-cpp/patches/libdatachannel applies to libdatachannel and libjuice.

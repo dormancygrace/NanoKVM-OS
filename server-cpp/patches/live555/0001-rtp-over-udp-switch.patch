@@ -17,7 +17,7 @@ diff -ru a/liveMedia/RTSPServer.cpp b/liveMedia/RTSPServer.cpp
      }
      if (streamingMode == RTP_TCP) fTCPStreamIdCount += 2;
 +    if (streamingMode != RTP_TCP && !fOurRTSPServer.fAllowStreamingRTPOverUDP) {
-+      delete[] streamingModeString; delete[] clientsDestinationAddressStr;
++      delete[] clientsDestinationAddressStr;
 +      ourClientConnection->handleCmd_unsupportedTransport();
 +      break;
 +    }

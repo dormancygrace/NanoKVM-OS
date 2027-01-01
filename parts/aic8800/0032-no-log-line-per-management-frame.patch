@@ -1,0 +1,23 @@
+Subject: [PATCH] aic8800: do not log every management frame sent
+
+The confirmation of each management frame that went to the chip was printed
+to the kernel log, whatever the log level of the driver. The line is of use
+only when the driver itself is debugged: it now needs LOGDEBUG in
+aicwf_dbg_level, which is off by default.
+
+Sipeed's kernel has the same change
+(https://github.com/sipeed/maix_ax620e_sdk_kernel/pull/1).
+
+diff --git a/aic8800_fdrv/rwnx_tx.c b/aic8800_fdrv/rwnx_tx.c
+index 2780d69..c569b1d 100644
+--- a/aic8800_fdrv/rwnx_tx.c
++++ b/aic8800_fdrv/rwnx_tx.c
+@@ -2421,7 +2421,7 @@ int rwnx_txdatacfm(void *pthis, void *host_id)
+ 
+ 	/* Update txq and HW queue credits */
+ 	if (sw_txhdr->desc.host.flags & TXU_CNTRL_MGMT) {
+-		printk("done=%d retry_required=%d sw_retry_required=%d acknowledged=%d\n",
++		AICWFDBG(LOGDEBUG, "done=%d retry_required=%d sw_retry_required=%d acknowledged=%d\n",
+ 					 rwnx_txst.tx_done, rwnx_txst.retry_required,
+ 					 rwnx_txst.sw_retry_required, rwnx_txst.acknowledged);
+ #ifdef CREATE_TRACE_POINTS

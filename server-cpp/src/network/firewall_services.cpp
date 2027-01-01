@@ -120,7 +120,8 @@ std::optional<std::vector<FirewallListener>> firewall_listeners()
 			}
 			const int bind_family = destination.find(':') != std::string::npos ? 6 : destination.empty() ? family : 4;
 			found.insert({service, proto, destination, port, bind_family, sources});
-			if (family == 6 && destination.empty() && line.find(" v6only:0") != std::string::npos)
+			// ss does not say it of UDP, as the kernels have no CONFIG_INET_UDP_DIAG: then it takes both, as the server's do.
+			if (family == 6 && destination.empty() && line.find(" v6only:1") == std::string::npos)
 				found.insert({service, proto, "", port, 4, sources});
 		}
 	}

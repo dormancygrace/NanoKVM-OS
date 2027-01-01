@@ -362,7 +362,7 @@ export function getHdmiState() {
   }>('/api/vm/hdmi');
 }
 
-// switch the HDMI output; answers once the computer gets its monitor back, after some seconds
+// switch the HDMI output; takes some seconds, and the computer gets its monitor back some seconds after the answer
 export function setHdmiOutput(enabled: boolean) {
   return http.post('/api/vm/hdmi/output', { enabled });
 }

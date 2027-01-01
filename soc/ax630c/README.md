@@ -892,8 +892,10 @@ a rollback on failure. The server can run without the USB gadget.
   (`/proc/lt6911_info/loopout_power`), then cycles `hdmi_power` with the
   receiver on, so that the computer reads the EDID again. The driver turns
   the output on at boot, so the server switches it off at its start when
-  `/etc/nkos/hdmi_output_disable` exists. The display can still get a signal
-  with the output off.
+  `/etc/nkos/hdmi_output_disable` exists. A stopping server leaves the output
+  as it is, so after a return to a version without the switch it stays off
+  until the board restarts. The display can still get a signal with the
+  output off.
 - `nanokvm-app` is the service of the SG2002: its supervisor restarts the
   server, keeps the last exits for the video recovery page, and the first
   start writes the same default video settings. Direct and WebRTC are

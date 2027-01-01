@@ -592,6 +592,8 @@ void add_routes(http::Router &router)
 		auto enabled = params ? params->boolean("enabled", ok) : std::nullopt;
 		if (!enabled || !ok) return api::err(res, -1, "invalid arguments");
 		res.pending = true;
+		// The restart of the splitter is no lost monitor: a watch under way ends, switch_output starts it anew.
+		receiver_order++;
 		loop::device([id = req.id, on = *enabled] {
 			bool switched = switch_output(on);
 			loop::post([id, on, switched] {

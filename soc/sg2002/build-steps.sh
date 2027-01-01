@@ -374,10 +374,10 @@ firmware() {
     done
     # The stock driver path, kept as in earlier releases.
     cp "$out"/firmware/aic8800/* "$f/lib/firmware/"
-    tar -xJf "$dl/wireless-regdb-2026.09.03.tar.xz" -C "$out/firmware"
-    cp "$out"/firmware/wireless-regdb-2026.09.03/regulatory.db{,.p7s} "$f/lib/firmware/"
+    tar -xJf "$dl/wireless-regdb-2026.12.31.tar.xz" -C "$out/firmware"
+    cp "$out"/firmware/wireless-regdb-2026.12.31/regulatory.db{,.p7s} "$f/lib/firmware/"
     unpack_git sipeed-sdk ramdisk/rootfs/common_musl_riscv64/usr/share/fw_vcodec "$f/fw_vcodec"
     mkdir -p "$f/licenses"
     tar -xf "$dl/aic8800.tar" -O debian/copyright > "$f/licenses/aic8800-copyright"
-    cp "$out/firmware/wireless-regdb-2026.09.03/LICENSE" "$f/licenses/wireless-regdb-LICENSE"
+    cp "$out/firmware/wireless-regdb-2026.12.31/LICENSE" "$f/licenses/wireless-regdb-LICENSE"
 }

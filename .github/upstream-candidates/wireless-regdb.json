@@ -1,0 +1,18 @@
+{
+  "component": "wireless-regdb",
+  "current": "2026.09.03",
+  "candidate": "2026.12.31",
+  "candidate_key": "2026.12.31",
+  "status": "pending-review",
+  "upstream": "https://cdn.kernel.org/pub/software/network/wireless-regdb/",
+  "source_path": "platform/sources.lock",
+  "strategy": "archive-pin",
+  "evidence": {
+    "archive": "https://cdn.kernel.org/pub/software/network/wireless-regdb/wireless-regdb-2026.12.31.tar.xz",
+    "sha256": "f50758d19d5659f60a85a614e6681b2b8d09ef3db2f65e14979d3713db5afb6e"
+  },
+  "pin_files_updated": [
+    "platform/sources.lock",
+    "soc/sg2002/build-steps.sh"
+  ]
+}

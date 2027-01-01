@@ -1,7 +1,7 @@
 #!/sbin/openrc-run
 # The HDMI capture path: the LT6911 management driver powers the HDMI
 # receiver and reports the source's mode in /proc/lt6911_info, and the VIN
-# drivers give the CSI-2 stream as /dev/video0. Loaded after the boot is
+# drivers give the CSI-2 stream as a V4L2 device. Loaded after the boot is
 # confirmed, so a driver that hangs cannot roll the image back.
 
 description="HDMI receiver and capture drivers"

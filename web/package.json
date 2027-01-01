@@ -19,7 +19,7 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "@ant-design/cssinjs": "2.1.2",
+    "@ant-design/cssinjs": "2.2.1",
     "@fontsource-variable/inter": "6.0.1",
     "@xterm/addon-fit": "0.11.0",
     "@xterm/addon-webgl": "0.19.0",

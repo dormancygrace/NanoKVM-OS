@@ -7,6 +7,7 @@
 #include "video/capture_status.hpp"
 #include "video/flow_window.hpp"
 #include "video/hdmi.hpp"
+#include "video/key_frame_requests.hpp"
 #include "video/link_loss.hpp"
 #include "video/source.hpp"
 
@@ -46,12 +47,6 @@ constexpr std::size_t max_clock_answers = 4;
 constexpr int default_queue_frames = 8, max_queue_frames = 24;
 constexpr auto queue_delay = 150ms;
 constexpr std::size_t default_queue_bytes = 2 * 1024 * 1024;
-// The capture applies a request at most every 500 ms and the encoder then needs a frame or two for the IDR.
-constexpr auto keyframe_request_interval = 1s;
-// A viewer that drops again soon after an IDR resumed it cannot take the stream: its requests space out (doubling up
-// to the maximum), since every IDR goes to all viewers and costs the bits of many pictures. A viewer that keeps up
-// for relapse_calm asks at keyframe_request_interval again.
-constexpr auto relapse_window = 3s, relapse_calm = 10s, keyframe_request_interval_max = 8s;
 // A frame over the byte limit suggests the next IDR will not fit either: requests pause, the pause doubling while
 // oversized frames keep arriving after it ran out, and forgotten after a whole maximum without one.
 constexpr auto oversized_backoff_min = 2s, oversized_backoff_max = 30s;
@@ -139,6 +134,11 @@ public:
 	// As flow_window() takes it.
 	void set_round_trip(std::chrono::microseconds trip) { round_trip_ = trip; }
 
+	// Dropped pictures (or joined) and has no key frame yet.
+	bool waiting() const { return waiting_for_keyframe_; }
+	// Whether another viewer of the stream keeps up, which a key frame for this one costs bits.
+	void set_others_keep_up(bool keep_up) { others_keep_up_ = keep_up; }
+
 	// active, flow controlled, can advance.
 	bool capture_demand() const
 	{
@@ -172,7 +172,7 @@ public:
 			}
 			if (waiting_for_keyframe_) {
 				diag_.recovered(now);
-				recovered_at_ = now;
+				requests_.resumed(now);
 			}
 			waiting_for_keyframe_ = false;
 			lagging_ = false;
@@ -247,7 +247,7 @@ public:
 		}
 		reset_oversized();
 		// The caller forwards the browser's request itself; the refused deltas do not repeat it.
-		last_keyframe_request_ = Clock::now();
+		requests_.asked(Clock::now());
 	}
 
 	void mark_discontinuity()
@@ -279,13 +279,7 @@ private:
 	{
 		lagging_ = true;
 		video::report_lag(this);
-		if (recovered_at_ != Clock::time_point{}) {
-			auto since = Clock::now() - recovered_at_;
-			if (since < relapse_window)
-				request_interval_ = std::min<Clock::duration>(request_interval_ * 2, keyframe_request_interval_max);
-			else if (since >= relapse_calm)
-				request_interval_ = keyframe_request_interval;
-		}
+		requests_.dropped(waiting_for_keyframe_, Clock::now());
 		if (waiting_for_keyframe_) return false;
 		waiting_for_keyframe_ = true;
 		diag_.begin(reason, Clock::now());
@@ -333,9 +327,8 @@ private:
 	{
 		auto now = Clock::now();
 		if (oversized_suppressed(now)) return;
-		if (last_keyframe_request_ != Clock::time_point{} && now - last_keyframe_request_ < request_interval_)
-			return;
-		last_keyframe_request_ = now;
+		if (!requests_.due(in_flight_.empty(), others_keep_up_, now)) return;
+		requests_.asked(now);
 		diag_.keyframe_requests++;
 		video::request_keyframe();
 	}
@@ -373,8 +366,9 @@ private:
 	std::chrono::microseconds round_trip_{};
 	bool flow_controlled_ = false, waiting_for_keyframe_ = true, closed_ = false;
 	bool lagging_ = false;  // dropped pictures; reported until an IDR resumes the viewer
-	Clock::time_point last_keyframe_request_{}, oversized_at_{}, recovered_at_{}, key_frame_at_{};
-	Clock::duration request_interval_ = keyframe_request_interval;
+	KeyFrameRequests requests_;
+	bool others_keep_up_ = false;
+	Clock::time_point oversized_at_{}, key_frame_at_{};
 	Clock::duration oversized_backoff_{};
 	Diagnostics diag_;
 };
@@ -539,6 +533,11 @@ void Streamer::remove(Client *client)
 
 void Streamer::frame(const Frame &frame)
 {
+	// Viewers of the other transports count as keeping up: what they lose is not known here.
+	const int keeping_up = hdmi::viewer_count() - static_cast<int>(std::ranges::count_if(clients_, [](Client *c) {
+		return c->queue.waiting();
+	}));
+	for (auto *c : clients_) c->queue.set_others_keep_up(keeping_up > (c->queue.waiting() ? 0 : 1));
 	bool demand = false;
 	for (auto *c : clients_) demand = demand || c->queue.capture_demand();
 	if (!demand) {

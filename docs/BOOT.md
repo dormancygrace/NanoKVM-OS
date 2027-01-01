@@ -98,8 +98,10 @@ per chip and kept (`/var/lib/nanokvm/device/hdmi_version`, with the chip UID in
 `/var/lib/nanokvm/device/hdmi_uid`); a boot does not touch I2C4 for it again, and
 `/usr/libexec/nanokvm/hardware re-detect` probes it anew. The probe distinguishes bus errors from missing addresses. It accepts LT6911D only after
 three replies at 0x2b paired with three negative answers at 0x44. On an uncached PCIe
-start only, three consecutive timeouts trigger a short reset and, if the next probe
-also times out, one extended reset before giving up. The hardware watchdog needs only
+start, three consecutive I2C failures (`ETIMEDOUT` or `EAGAIN`) trigger a short
+reset. If the next probe fails the same way, boot tries one extended reset.
+If the model remains unknown, automatic capture retries identification at runtime
+and selects the receiver protocol and interrupt edge once the bus responds. The hardware watchdog needs only
 the storage setup: its daemon feeds it on its own timer, so a failed
 application does not turn into a reboot loop.
 

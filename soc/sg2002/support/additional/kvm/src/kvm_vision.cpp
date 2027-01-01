@@ -27,6 +27,7 @@
 #include <cstring>
 #include <errno.h>
 #include <sys/stat.h>
+#include <sys/wait.h>
 
 #define default_venc_chn        1
 
@@ -93,7 +94,7 @@ struct kvmv_cfg_t {
     uint8_t hdmi_cable_state = 0;
     uint8_t try_exit_thread = 0;
     uint8_t thread_is_running = 0;
-    uint8_t hdmi_version = 0;
+    std::atomic<nanokvm::ReceiverKind> receiver{nanokvm::ReceiverKind::Unknown};
     uint8_t hw_version = 0;
     uint8_t hdmi_mode = 0;
     std::atomic<uint8_t> hdmi_res_type{0};     // written by detection, read by kvmv_read_img
@@ -175,7 +176,7 @@ static std::mutex hdmi_control_mutex;
 static bool hdmi_maintenance_active = false;
 static bool capture_shutdown_pending = false; // protected by vi_mutex
 
-static int shutdown_capture_locked()
+static void shutdown_capture_locked()
 {
     // MMF drains JPEG and retires video encoders before releasing VI/VPSS.
     const int result = cam->shutdown();
@@ -189,7 +190,6 @@ static int shutdown_capture_locked()
     } else {
         std::fprintf(stderr, "[kvmv] capture shutdown pending: %d\n", result);
     }
-    return result;
 }
 
 static bool service_stopped_capture()
@@ -720,6 +720,43 @@ static void log_receiver_diagnostics(const nanokvm::ReceiverSnapshot &sample,
     }
 }
 
+// Resolve the register protocol before any model-specific transfer. The
+// helper takes its own EDID lock. Keep admission, but drop the file lock
+// before spawning it, and take a fresh sample on the next detector pass.
+static int identify_hdmi_receiver()
+{
+    const int status = system("/usr/libexec/nanokvm/hardware get_hdmi_version");
+    if (status != 0) {
+        if (status != -1 && WIFEXITED(status) && nanokvm_stuck_bus(WEXITSTATUS(status)))
+            return WEXITSTATUS(status);
+        return ENODEV;
+    }
+    char model[8]{};
+    if (nanokvm::read_small_file("/var/lib/nanokvm/device/hdmi_version", model, sizeof(model)) <= 0)
+        return ENODEV;
+    model[std::strcspn(model, "\r\n")] = 0;
+    using nanokvm::ReceiverKind;
+    if (!std::strcmp(model, "ux")) kvmv_cfg.receiver = ReceiverKind::UXC;
+    else if (!std::strcmp(model, "d")) kvmv_cfg.receiver = ReceiverKind::D;
+    else if (!std::strcmp(model, "c")) kvmv_cfg.receiver = ReceiverKind::C;
+    else return ENODEV;
+    receiver_diagnostics_pending.store(true, std::memory_order_relaxed);
+    return 0;
+}
+
+static void retry_hdmi_identification(nanokvm::ReceiverAccess::Read &access,
+    nanokvm::PcieRecovery *recovery)
+{
+    access.release_device();
+    const int error = identify_hdmi_receiver();
+    if (recovery) {
+        if (error) recovery->observe(access.generation, {nanokvm::ReceiverState::IoError, 0, 0, error});
+        else recovery->identified(access.generation);
+    } else if (!error) {
+        kvmv_cfg.reopen_cam_flag = 1;
+    }
+}
+
 /* A transient bus error is not a cable event. Three unsuccessful polls
  * withdraw the signal, retaining the last valid geometry for recovery. */
 static bool poll_hdmi_receiver(bool allow_auto_mode, bool initial = false,
@@ -729,7 +766,13 @@ static bool poll_hdmi_receiver(bool allow_auto_mode, bool initial = false,
     // Preserve the request across paused/settling admission as well.
     if (receiver_event) receiver_diagnostics_pending.store(true, std::memory_order_relaxed);
     auto access = receiver_access.read();
+    if (!access && recovery) recovery->skip();
     if (!access && access.state != nanokvm::ReceiverState::IoError) {
+        receiver_retry_pending.store(true, std::memory_order_relaxed);
+        return false;
+    }
+    if (access && kvmv_cfg.receiver.load() == nanokvm::ReceiverKind::Unknown) {
+        retry_hdmi_identification(access, recovery);
         receiver_retry_pending.store(true, std::memory_order_relaxed);
         return false;
     }
@@ -739,7 +782,7 @@ static bool poll_hdmi_receiver(bool allow_auto_mode, bool initial = false,
         failed_polls = 0;
         observed_generation = access.generation;
     }
-    const auto kind = nanokvm::receiver_kind(kvmv_cfg.hdmi_version);
+    const auto kind = kvmv_cfg.receiver.load();
     const auto sample = access ? hdmi_receiver.snapshot(kind) :
         nanokvm::ReceiverSnapshot{nanokvm::ReceiverState::IoError, 0, 0, access.error, 0};
     if (access && recovery) recovery->observe(access.generation, sample);
@@ -816,30 +859,6 @@ static void poll_hdmi_source(uint64_t now, bool supported)
 
 // ==============================================================
 
-void get_hdmi_version()
-{
-    char RW_Data[3];
-    if (system("/usr/libexec/nanokvm/hardware get_hdmi_version") != 0)
-        std::fprintf(stderr, "[hdmi] receiver identification failed\n");
-    if(nanokvm::read_small_file("/var/lib/nanokvm/device/hdmi_version", RW_Data, sizeof(RW_Data)) > 0){
-        if(RW_Data[0] == 'u'){
-            // 6911uxc; hardware publishes "ux"
-            kvmv_cfg.hdmi_version = 1;
-            debug("[hdmi]HDMI-UX exist!\n");
-        } else if(RW_Data[0] == 'd'){
-            // 6911d
-            kvmv_cfg.hdmi_version = 3;
-            debug("[hdmi]HDMI-D exist!\n");
-        } else {
-            // 6911c
-            kvmv_cfg.hdmi_version = 0;
-            debug("[hdmi]HDMI-C exist!\n");
-        }
-    } else {
-        kvmv_cfg.hdmi_version = 0;
-    }
-}
-
 // Called after dropping the poll's locks. Follow the control lock order,
 // recheck the generation and keep raw EDID/sensor users out through settling.
 // No frame mutex is held while the receiver boots.
@@ -853,7 +872,7 @@ static void recover_pcie(nanokvm::PcieRecovery &recovery, uint64_t now)
     auto access = receiver_access.read();
     if (!access || access.generation != recovery.generation()) return;
     const bool deep = recovery.begin(now);
-    const auto kind = nanokvm::receiver_kind(kvmv_cfg.hdmi_version);
+    const auto kind = kvmv_cfg.receiver.load();
     std::fprintf(stderr, "[hdmi] persistent I2C errors, %s PCIe receiver reset\n", deep ? "deep" : "normal");
     if (nanokvm_recover_pcie(nanokvm::receiver_settle_ms(kind), deep))
         perror("PCIe HDMI recovery");
@@ -879,14 +898,12 @@ void* vi_subsystem_detection(void *)
 {
     uint8_t auto_change_mode = 0;
     kvmv_cfg.thread_is_running = 1;
-    get_hdmi_version();
-    const auto receiver_kind = nanokvm::receiver_kind(kvmv_cfg.hdmi_version);
     char board[2] = {};
     const bool known_board = nanokvm::read_small_file("/var/lib/nanokvm/device/hw", board, sizeof(board)) > 0;
-    const bool source_detect = receiver_kind == nanokvm::ReceiverKind::D && known_board && board[0] != 'p';
     nanokvm::PcieRecovery pcie_recovery;
     auto *recovery = known_board && board[0] == 'p' ? &pcie_recovery : nullptr;
     nanokvm::HdmiEvents<> events;
+    auto previous_kind = nanokvm::ReceiverKind::Unknown;
     bool gpio_announced = false, previous_gpio_active = false;
     int previous_gpio_error = 0;
 
@@ -906,6 +923,12 @@ void* vi_subsystem_detection(void *)
         const uint64_t now = vi_state_shared::monotonic_ms();
         // Drain all edges, also during manual modes. The schedule latches the
         // applicable edge until a successful receiver read consumes it.
+        const auto receiver_kind = kvmv_cfg.receiver.load();
+        const bool source_detect = receiver_kind == nanokvm::ReceiverKind::D && known_board && board[0] != 'p';
+        if (receiver_kind != previous_kind) {
+            previous_kind = receiver_kind;
+            gpio_announced = false;
+        }
         events.observe(receiver_kind, now);
         if (!gpio_announced || previous_gpio_active != events.active() ||
             previous_gpio_error != events.error()) {
@@ -1750,8 +1773,9 @@ void kvmv_init(uint8_t _debug_info_en)
     // bridge size errors, pre-raw retries) until detection restarts the
     // capture. The later detection thread still handles hot-plug/resolution
     // changes, and a failed read here leaves the provisional geometry.
-    get_hdmi_version();
-    poll_hdmi_receiver(false, true);
+    kvmv_cfg.receiver = nanokvm::ReceiverKind::Unknown;
+    if (identify_hdmi_receiver() == 0) poll_hdmi_receiver(false, true);
+    else receiver_retry_pending.store(true, std::memory_order_relaxed);
 
     cam->hmirror(1);
     cam->vflip(1);
@@ -2463,7 +2487,7 @@ int kvmv_edid_maintenance(uint8_t pause)
         kvmv_cfg.fresh_frame_count = fresh_frame_discard_count;
         if (resume) {
             const int settle = pcie ? nanokvm::receiver_settle_ms(
-                nanokvm::receiver_kind(kvmv_cfg.hdmi_version)) : NANOKVM_RECEIVER_MAINTENANCE_MS;
+                kvmv_cfg.receiver.load()) : NANOKVM_RECEIVER_MAINTENANCE_MS;
             control.resume(std::chrono::milliseconds(settle), !pcie);
             receiver_diagnostics_pending = true;
             receiver_retry_pending.store(true, std::memory_order_relaxed);
@@ -2501,7 +2525,7 @@ static int control_hdmi_receiver(uint8_t _en)
     // path. Each model has its own minimum quiet window.
     kvmv_cfg.fresh_frame_count = fresh_frame_discard_count;
     control.resume(std::chrono::milliseconds(nanokvm::receiver_settle_ms(
-            nanokvm::receiver_kind(kvmv_cfg.hdmi_version))));
+            kvmv_cfg.receiver.load())));
     receiver_diagnostics_pending = true;
     receiver_retry_pending.store(true, std::memory_order_relaxed);
     set_hdmi_capture_enabled(1);
@@ -2521,13 +2545,15 @@ int kvmv_hdmi_control(uint8_t enabled)
     if (result == 0) {
         if (!enabled) {
             capture_stopped.store(true);
-            result = shutdown_capture_locked();
+            // A leased frame can defer teardown. The stopped loop retries it,
+            // and restart checks the full teardown again before opening VI.
+            shutdown_capture_locked();
         } else if (capture_stopped.exchange(false)) {
             // Reinitialization probes the sensor: respect the receiver's quiet
             // window before rebuilding VI, even without a viewer yet.
             if (kvmv_cfg.hw_version == 'p')
                 nanokvm::sleep_ms(nanokvm::receiver_settle_ms(
-                    nanokvm::receiver_kind(kvmv_cfg.hdmi_version)));
+                    kvmv_cfg.receiver.load()));
             if (!restart_capture_locked()) result = -1;
         }
     }

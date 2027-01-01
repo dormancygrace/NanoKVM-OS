@@ -1303,22 +1303,25 @@ static int detect_receiver(int pcie_start)
     const char *model = probe_receiver(fd);
     // Only uncached PCIe boot may reset here, before the detector starts.
     // Runtime re-detection and EDID operations must never pulse a live input.
-    if (!model && pcie_start && errno == ETIMEDOUT) {
-        for (int i = 1; i < 3 && !model && errno == ETIMEDOUT; ++i)
+    if (!model && pcie_start && nanokvm_stuck_bus(errno)) {
+        for (int i = 1; i < 3 && !model && nanokvm_stuck_bus(errno); ++i)
             model = probe_receiver(fd);
-        if (!model && errno == ETIMEDOUT) {
+        if (!model && nanokvm_stuck_bus(errno)) {
             for (int deep = 0; deep <= 1; ++deep) {
                 if (nanokvm_recover_pcie(NANOKVM_RECEIVER_C_SETTLE_MS, deep)) break;
                 model = probe_receiver(fd);
-                if (model || errno != ETIMEDOUT) break;
+                if (model || !nanokvm_stuck_bus(errno)) break;
             }
         }
     }
+    // Preserve the transfer error through the hardware helper. Other failures
+    // (including a busy EDID lock) must not authorize a receiver reset.
+    const int result = model ? 0 : nanokvm_stuck_bus(errno) ? errno : 1;
     if (model) puts(model);
     else perror("HDMI receiver probe");
     close(fd);
     nanokvm_receiver_unlock(lock);
-    return model ? 0 : 1;
+    return result;
 }
 
 int main(int argc, char *argv[]) {

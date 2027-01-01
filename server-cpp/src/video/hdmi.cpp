@@ -543,7 +543,7 @@ void add_routes(http::Router &router)
 				};
 				// A failed stop may already have asserted reset. Restore capture
 				// unless another switch superseded this request.
-				if (disabled() || switches != order) return answer(false);
+				if (disabled() || switches != order) return answer(true);
 				enable_capture(answer);
 			});
 		});

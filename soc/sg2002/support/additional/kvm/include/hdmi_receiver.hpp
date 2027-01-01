@@ -39,12 +39,17 @@ public:
             return;
         }
         switch (sample.error) {
-        case ETIMEDOUT: case EREMOTEIO: case ENXIO: case EIO:
+        case EAGAIN: case ETIMEDOUT: case EREMOTEIO: case ENXIO: case EIO:
             if (failures_ < 3) ++failures_;
             break;
         default: failures_ = 0;
         }
     }
+    void identified(uint64_t generation) {
+        observe(generation, {ReceiverState::Ready});
+        restart_ = true; // Wait for a supported geometry before rebuilding VI.
+    }
+    void skip() { failures_ = 0; }
     bool due(uint64_t now) const { return failures_ >= 3 && (deep_ || now >= next_cycle_); }
     uint64_t generation() const { return generation_; }
     bool begin(uint64_t now) {

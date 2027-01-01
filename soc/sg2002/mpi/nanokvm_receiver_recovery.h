@@ -4,6 +4,13 @@
 #include <unistd.h>
 #include "nanokvm_receiver_timing.h"
 
+/* A stuck DesignWare adapter can report either a timeout or a retry.
+ * Only classify transfer errors, never an unsuccessful lock acquisition. */
+static inline int nanokvm_stuck_bus(int error)
+{
+    return error == ETIMEDOUT || error == EAGAIN;
+}
+
 /* PCIe only. Caller owns the receiver file lock through the complete quiet
  * window. Use the kernel-owned active-low line, never the global GPIO number. */
 static inline int nanokvm_reset_level(int fd, int asserted)

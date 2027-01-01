@@ -58,13 +58,15 @@ cached_model() {
         return 0
     fi
     read_file hdmi_uid
-    [ "$value" = "$chip" ]
+    [ "$value" = "$chip" ] && return 0
+    # Never expose the previous board's register protocol if this probe fails.
+    rm -f "$NANOKVM_DEVICE_DIR/hdmi_version" || die "Cannot discard stale receiver model"
+    return 1
 }
 probe_and_publish() {
     option=--probe-receiver
     if [ "${1:-}" = start ] && [ "$board" = pcie ]; then option=--probe-pcie-start; fi
-    hdmi=$(/usr/sbin/nanokvm_update_edid "$option") ||
-        die "HDMI receiver not identified; keeping previous configuration"
+    hdmi=$(/usr/sbin/nanokvm_update_edid "$option") || exit "$?"
     case "$hdmi" in c|ux|d) ;; *) die "Invalid receiver model" ;; esac
     publish hdmi_version "$hdmi"
     [ -z "$chip" ] || publish hdmi_uid "$chip"

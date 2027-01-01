@@ -137,7 +137,43 @@ the same on any processor that runs its instructions, so a profile can be record
 `pgo-COMPONENT-CHIP`. For the SG2002 it is the profile and manifest at their places in the repository, compared with the
 committed ones in the job's summary, and so for the Pro where it has one (`soc/ax630c/profile`). It commits nothing.
 
-The device is an Alpine container (`emulated/Dockerfile`) whose programs run under XuanTie's QEMU (`emulated/qemu`),
+For the system libraries select `["libs"]`. Each chip runs one statically linked driver directly under the
+project's QEMU. It trains the patched musl, OpenSSL and zlib-ng together on two local TLS 1.3 sessions
+(AES-GCM and ChaCha20-Poly1305), small input messages, 16 KiB records and compression at levels 1 and 6.
+A second run prints numbers, reads them back and compresses and unpacks a 1 MiB text. The two are merged 30:1: the
+sessions decide what is hot, the text only keeps that code from being compiled as never run.
+The driver checks the bytes in both directions and after decompression. LLVM records the libraries only.
+The job requires live counters from each archive and reads the exported text back with llvm-profdata.
+
+After `components.py build --for pgo`, use `CHIP=sg2002 pgo/libs/record DIR` (or `CHIP=ax630c`).
+Run the same command with `--check` after DIR to check the digest, architecture and current component keys
+of an extracted candidate. The artifact contains one combined `libs.proftext.xz` and its manifest per chip.
+Replace `@ZLIB@/` with the absolute zlib-ng source directory and trailing slash before converting to profdata.
+Static linking omits dynamic loader paths and the emulation runs software crypto. Check the match against
+the shared libraries and compare CPU, memory, size and throughput on hardware before adopting a profile.
+Firmware builds do not consume these candidates.
+
+Measured on 2027-01-01 on a PCIe (6.0.1, 1000 MHz) and a Pro (6.0.0, `schedutil`): the shared libraries built with
+and without a candidate that this recorder made under QEMU. One program does fixed work through them, eight passes each
+in changing order; the change of the median CPU time. `start` is 40 starts of `openssl`. The TLS sessions also ran on
+both boards: their profile there and CI's show the same load (`pgo.py compare`).
+
+| | SG2002 | Pro |
+|---|---|---|
+| TLS 1.3, 16 KiB records: AES-GCM, ChaCha20 | -5.6 %, -3.5 % | -11.4 %, -2.7 % |
+| TLS 1.3, 64-byte records | -45 % | -24 % |
+| TLS 1.3 handshakes: ECDSA, RSA | -8.5 %, -0.8 % | -16.3 %, -3.3 % |
+| zlib at levels 1 and 6, unpacking, `crc32` | +0.4 %, 0, -2.6 %, +0.1 % | -0.1 %, -0.5 %, -0.6 %, -0.6 % |
+| printing and reading numbers and lines | -10.0 % | -8.1 % |
+| `malloc`, `start` | 0, -5.0 % | -2.5 %, -5.6 % |
+| code of musl, libcrypto, libssl and zlib-ng together | +3.8 % | -4.5 % |
+
+The process of the TLS rows takes 0.14-0.19 MB less memory on the SG2002, 0.75-0.9 MB less on the Pro. The ssh client
+on the SG2002 differs by less than its ranges. The sessions alone were not enough: without the second run, reading and
+printing floating-point numbers took 17-20 % more on the SG2002 and unpacking 10 % more on the Pro. With the two added
+up unweighted, more than half of the sessions' hot functions were no longer hot. The server was not measured.
+
+For the other components the device is an Alpine container (`emulated/Dockerfile`) whose programs run under XuanTie's QEMU (`emulated/qemu`),
 reached with `docker exec` in place of `ssh`: for the SG2002 a riscv64 one, as a C906 with its vector and other
 instructions of its own; for the Pro an aarch64 one, as a Cortex-A53 with CRC32 and without AES and SHA. The
 programs are the instrumented ones of a recording on a device, not builds for the computer: another architecture's

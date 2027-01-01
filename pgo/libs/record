@@ -1,0 +1,61 @@
+#!/bin/bash
+# From the repository root after components.py build --for pgo. Keep all
+# instrumented objects separate from the restored SDK and release packages.
+set -euo pipefail
+export PATH="$C906_ROOT/bin:$LLVM_ROOT/bin:$PATH"
+sdk=$NK_OUT
+dest=$1
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+python3 scripts/components.py "soc/$CHIP/components.toml" keys --relative musl openssl zlib qemu > "$work/keys"
+if [ "${2:-}" = --check ]; then
+    python3 pgo/libs/candidate.py "$work" --check "$dest"
+    exit 0
+fi
+export NK_OUT=$work
+case $CHIP in
+    sg2002)
+        qemu=$sdk/boardbuild/qemu-riscv64
+        bash soc/sg2002/llvm/skeleton "$work"
+        ln -s "$sdk"/{sysroot,res,bb-clang} "$work/"
+        (
+            source soc/sg2002/llvm/env
+            repo=$W
+            eval "$(bash "$repo/platform/build.sh" -o "$B/boardbuild" component-functions)"
+            lock_files
+            fetch musl openssl zlib-ng
+        )
+        NK_DOWNLOADS=$NK_GIT_DOWNLOADS bash soc/sg2002/llvm/prepare --musl-only
+        for step in bootstrap zlib tls; do bash soc/sg2002/llvm/$step --profile-archives; done
+        cc=$work/bb-clang
+        ssl=$work/openssl-3.5.10
+        zsrc=$work/zlib-ng
+        z=$zsrc/build
+        libc=$work/musl-1.2.6/lib
+        ;;
+    ax630c)
+        qemu=$sdk/server/qemu-aarch64
+        mkdir "$work/server"
+        ln -s "$sdk/server"/{sysroot,sdk} "$work/server/"
+        bash soc/ax630c/build-musl.sh "$work/server" --profile-archives
+        for step in zlib openssl; do bash platform/chip/build-$step.sh ax630c "$work/server" --profile-archives; done
+        cc=$work/server/sdk/cc
+        ssl=$work/server/openssl
+        zsrc=$work/server/zlib-src
+        z=$work/server/zlib
+        libc=$work/server/musl-src/lib
+        ;;
+    *) exit 2 ;;
+esac
+
+# Link a single compiler-rt writer, including for musl. The driver contributes no counters.
+"$cc" -O2 -I"$ssl/include" -I"$z" -I"$zsrc" -c pgo/libs/traffic.c -o "$work/traffic.o"
+"$cc" -static -fprofile-generate "$work/traffic.o" "$ssl/libssl.a" "$ssl/libcrypto.a" "$z/libz.a" \
+    -L"$libc" -o "$work/traffic"
+openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -subj /CN=localhost \
+    -out "$work/cert" -keyout "$work/key"
+LLVM_PROFILE_FILE=$work/traffic.profraw "$qemu" "$work/traffic" "$work/cert" "$work/key"
+LLVM_PROFILE_FILE=$work/text.profraw "$qemu" "$work/traffic" text
+# The sessions decide what is hot; numbers and files only have to be known as used.
+llvm-profdata merge --text --weighted-input="30,$work/traffic.profraw" --weighted-input="1,$work/text.profraw" -o "$work/traffic.txt"
+python3 pgo/libs/candidate.py "$work" "$zsrc" "$dest"

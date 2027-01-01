@@ -21,9 +21,15 @@ cp "$here"/musl/*.S "$src/src/string/aarch64/"
     LIBCC=$("$CC" -print-libgcc-file-name)
     test -f "$LIBCC"
     export LIBCC CFLAGS="-ffile-prefix-map=$src=musl" LDFLAGS=-Wl,-soname,libc.musl-aarch64.so.1
+    if [ "${2:-}" = --profile-archives ]; then
+        ./configure --target=aarch64 --prefix=/usr --disable-wrapper
+        make -j"$(nproc)" CPPFLAGS="-fprofile-generate -mllvm -disable-vp" lib/libc.a
+        exit 0
+    fi
     ./configure --target=aarch64 --prefix=/usr --disable-static --disable-wrapper
     make -j"$(nproc)" lib/libc.so
 ) >> "$out/musl.log"
+[ "${2:-}" != --profile-archives ] || exit 0
 lib=$out/musl/ld-musl-aarch64.so.1
 llvm-strip --strip-unneeded "$src/lib/libc.so" -o "$lib"
 

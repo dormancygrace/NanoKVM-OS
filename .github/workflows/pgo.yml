@@ -9,7 +9,7 @@ on:
     inputs:
       components:
         description: 'What to record (a JSON list)'
-        default: '["zerotier", "rustdesk", "server", "zeroclaw"]'
+        default: '["zerotier", "rustdesk", "server", "zeroclaw", "libs"]'
       chips:
         description: 'For which chips (a JSON list)'
         default: '["sg2002", "ax630c"]'
@@ -36,7 +36,7 @@ jobs:
       fail-fast: false
       matrix:
         chip: ${{ fromJSON(inputs.chips || '["sg2002", "ax630c"]') }}
-        component: ${{ fromJSON(inputs.components || '["zerotier", "rustdesk", "server", "zeroclaw"]') }}
+        component: ${{ fromJSON(inputs.components || '["zerotier", "rustdesk", "server", "zeroclaw", "libs"]') }}
     env:
       COMPONENT: ${{ matrix.component }}
       CHIP: ${{ matrix.chip }}
@@ -49,8 +49,8 @@ jobs:
       - uses: ./.github/actions/components
         with:
           table: soc/${{ matrix.chip }}/components.toml
-          # ZeroTier runs without the server.
-          for: ${{ matrix.component == 'zerotier' && 'pgo' || 'pgo-server' }}
+          # ZeroTier and the library driver run without the server.
+          for: ${{ (matrix.component == 'zerotier' || matrix.component == 'libs') && 'pgo' || 'pgo-server' }}
           # The firmware's output directory, so both share the components.
           output: ${{ runner.temp }}/${{ matrix.chip == 'sg2002' && 'llvm/os' || 'pro' }}
           run: python3 scripts/components.py "soc/$CHIP/components.toml" build --for "$USE" "$NK_OUT"
@@ -62,8 +62,17 @@ jobs:
             ffmpeg python3-pil gstreamer1.0-plugins-bad gstreamer1.0-plugins-good gstreamer1.0-nice python3-gst-1.0
             gir1.2-gst-plugins-bad-1.0 python3-websocket
         env:
-          USE: ${{ matrix.component == 'zerotier' && 'pgo' || 'pgo-server' }}
+          USE: ${{ (matrix.component == 'zerotier' || matrix.component == 'libs') && 'pgo' || 'pgo-server' }}
+      - name: Record system libraries
+        if: matrix.component == 'libs'
+        run: |
+          pgo/libs/record "$RUNNER_TEMP/profiles/$CHIP" > "$RUNNER_TEMP/libs.log" 2>&1 || {
+            tail -60 "$RUNNER_TEMP/libs.log"
+            exit 1
+          }
+          tail -1 "$RUNNER_TEMP/libs.log" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Emulated NanoKVM
+        if: matrix.component != 'libs'
         run: |
           echo "NANOKVM_LLVM_SDK=$NK_OUT" >> "$GITHUB_ENV"
           echo "LLVM_PROFDATA=$LLVM_ROOT/bin/llvm-profdata" >> "$GITHUB_ENV"
@@ -106,6 +115,7 @@ jobs:
           # The agent's provider listens on port 443.
           sudo sysctl -q net.ipv4.ip_unprivileged_port_start=443
       - name: Instrumented programs
+        if: matrix.component != 'libs'
         run: |
           build=$RUNNER_TEMP/build
           case $COMPONENT in
@@ -128,11 +138,13 @@ jobs:
               python3 scripts/build-zeroclaw-addon.py --chip "$CHIP" --pgo generate --output "$build" ;;
           esac
       - name: Record
+        if: matrix.component != 'libs'
         run: |
           options=()
           [ "$COMPONENT" != zerotier ] || options=(--zt-docker docker --zt-moon)
           pgo/emulated/record "$COMPONENT" --chip "$CHIP" --build "$RUNNER_TEMP/build" --run "$RUNNER_TEMP/run" "${options[@]}"
       - name: Merge and compare
+        if: matrix.component != 'libs'
         shell: bash  # with pipefail
         run: |
           if [ "$CHIP" != sg2002 ]; then

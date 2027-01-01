@@ -12,12 +12,18 @@ cd openssl-3.5.10
 # per process that loads it (pgo/README.md, "The system libraries with Clang").
 opt=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["llvm_openssl_optimization"])' "$repo/soc/sg2002/cpu-profile.json")
 export CFLAGS="$opt -g0 -fstack-protector-strong -fstack-clash-protection -Wformat -Werror=format-security -D_FORTIFY_SOURCE=2 -ffunction-sections -fdata-sections"
+if [ "${1:-}" = --profile-archives ]; then CFLAGS+=" -fprofile-generate"; fi
 export LDFLAGS="-Wl,--as-needed,-O1,-z,relro,-z,now"
 # Configure's target and options, one per line.
 mapfile -t config < "$D/openssl.config"
 test "${config[0]}" = linux64-riscv64
 printf "%s\\n" "${config[@]}" -Wa,--noexecstack >"$B/openssl-config"
 test -f Makefile || perl ./Configure "${config[@]}" -Wa,--noexecstack
+if [ "${1:-}" = --profile-archives ]; then
+    make -j"$jobs" build_generated
+    make -j"$jobs" libcrypto.a libssl.a
+    exit 0
+fi
 make -j"$jobs" build_sw
 make DESTDIR="$B/tls-install" install_sw install_ssldirs
 dest=$img/tools/openssl

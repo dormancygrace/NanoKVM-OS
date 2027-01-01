@@ -357,7 +357,14 @@ export function getHdmiState() {
     idleTimeout: number;
     // The receiver has no power while the capture is off or stopped. Older servers omit it.
     receiverSleeps?: boolean;
+    // The HDMI output is on. Omitted without one that can be switched and by older servers.
+    output?: boolean;
   }>('/api/vm/hdmi');
+}
+
+// switch the HDMI output; answers once the computer gets its monitor back, after some seconds
+export function setHdmiOutput(enabled: boolean) {
+  return http.post('/api/vm/hdmi/output', { enabled });
 }
 
 // enable HDMI

@@ -70,6 +70,12 @@ After either replug the tool waits up to 6 s for the source to return and prints
 
 **Receiver checks at start.** A Cube or Lite receiver keeps its EDID in flash across reinstalls. A fresh installation on a Cube or Lite with an LT6911UXC requests the 60 Hz profile once the receiver is identified, even if a previous card left it at 90 Hz. On the first start of a Cube with an LT6911C, the server reads it once; if it advertises a mode beyond 720p/1080p at 60 Hz, it programs the saved 60 Hz profile and asks for a power cycle. On a PCIe board with an LT6911UXC or LT6911D, and on a Cube or Lite with an LT6911D, the server reads the receiver on the first boot after an installation or system update and programs the saved profile again when the receiver holds another EDID; on PCIe this resets the receiver and delays the first frames by about 1.25 s. `/var/lib/nanokvm/device/monitor_edid_verified` records the profile and system version last confirmed. A profile deferred by a video-memory switch is applied after the new image boots; a failed write is retried on the next server start.
 
+### A display on the HDMI output
+
+On a NanoKVM Pro the HDMI splitter joins the EDID of a display on the HDMI output with the profile, so the computer gets only the modes both take: with a 60 Hz television there, a 50 Hz profile offers no 50 Hz mode (reported for an LT6911D Desk with a Sony KDL-32V4240). Unplug the display, or turn off **Settings → Video → HDMI output** (`/etc/nkos/hdmi_output_disable`, `POST /api/vm/hdmi/output` with `{"enabled": false}`, administrators). Switching it restarts the splitter: the computer loses the monitor for a few seconds and reads the modes anew.
+
+With the output off the display can still get a signal, in a mode it may not support, so the switch does not hide the picture. In the same report the picture did not return within 20 s after the HDMI input was unplugged and plugged in with the output off; switching the output on brought it back. Whether the output causes this is not known.
+
 ### Portrait
 
 Every aspect ratio except 8:9, which is upright as it is, has portrait profiles: its landscape sizes turned upright.

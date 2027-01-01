@@ -1,0 +1,109 @@
+From: Gleb Pesin <dormancygrace@gmail.com>
+Subject: [PATCH] vpss: a change to a disabled output stays until it is used
+
+Each job cleared the "settings changed" flag of every output of the
+group, but took the new settings only for the outputs that were on. An
+output that was set up while another one ran, and turned on after the next
+job, was then used with the settings it had before: after the group was
+created, with an output of 0x0 pixels. Its write DMA waits for a picture
+that never comes:
+
+  vpss_get_chn_frame: Grp(0) Chn(2) get chn frame fail, s32MilliSec=500
+  vpss_handle_offline: ctx[1] event timeout on grp(0)
+  cvi_sc_streamoff: sc(3) isn't idle. crop(1) hscale(1) ... dma(0)
+  VPSS waitq is full. drop new one.
+
+All outputs of the group stand still for over a second. NanoKVM sets up
+channel 2 that way for the picture of the overview while MJPEG or a video
+stream reads channel 0 or 1. There are 1 to 2 ms between the two calls, so
+at 60 frames a second about one first picture in ten after a restart of the
+capture failed: 5 of 50 on a Cube, and 10 of 10 with the calls 50 ms apart.
+With this change: 0 of 50 and 0 of 10.
+
+Clear the flag only for the outputs a job took, after it took them. The
+settings of an output also depend on those of the group: when the group's
+changed, mark the outputs that were left out.
+
+---
+--- a/interdrv/vpss/common/vpss.c
++++ b/interdrv/vpss/common/vpss.c
+@@ -2471,6 +2471,27 @@ cmd_err:
+ 	return ret;
+ }
+ 
++/*
++ * After commitHWSettings() took the settings of a job: which changes are done.
++ *
++ * A change is done only for the outputs of that job. An output that was off, or
++ * that the frame rate control left out, keeps its flag until a job uses it, and
++ * gets it when the group's settings changed, which its own are computed from.
++ */
++static CVI_VOID vpss_cfg_committed(VPSS_GRP VpssGrp, const struct cvi_vpss_ctx *job)
++{
++	struct cvi_vpss_ctx *ctx = vpssCtx[VpssGrp];
++	VPSS_CHN VpssChn;
++
++	for (VpssChn = 0; VpssChn < ctx->chnNum; ++VpssChn) {
++		if (job->stChnCfgs[VpssChn].isEnabled)
++			ctx->stChnCfgs[VpssChn].is_cfg_changed = CVI_FALSE;
++		else if (job->is_cfg_changed)
++			ctx->stChnCfgs[VpssChn].is_cfg_changed = CVI_TRUE;
++	}
++	ctx->is_cfg_changed = CVI_FALSE;
++}
++
+ /**
+  * @return: 0 if ready
+  */
+@@ -2479,7 +2500,6 @@ static CVI_S32 vpss_try_schedule_online(struct vpss_handler_ctx *ctx)
+ 	CVI_U8 workingMask = ctx->workingMask;
+ 	CVI_U8 u8ChnMask = 0;
+ 	VPSS_GRP workingGrp = 0;
+-	VPSS_CHN VpssChn;
+ 	struct cvi_vpss_ctx *vpss_ctx = CVI_NULL;
+ 	CVI_S32 ret = CVI_SUCCESS;
+ 	CVI_BOOL vc_sbm_enabled;
+@@ -2500,9 +2520,6 @@ static CVI_S32 vpss_try_schedule_online(struct vpss_handler_ctx *ctx)
+ 		vpss_ctx = &ctx->vpssCtxWork[workingGrp];
+ 
+ 		memcpy(vpss_ctx, vpssCtx[workingGrp], sizeof(*vpss_ctx));
+-		vpssCtx[workingGrp]->is_cfg_changed = CVI_FALSE;
+-		for (VpssChn = 0; VpssChn < vpssCtx[workingGrp]->chnNum; ++VpssChn)
+-			vpssCtx[workingGrp]->stChnCfgs[VpssChn].is_cfg_changed = CVI_FALSE;
+ 
+ 		// sc's mask
+ 		u8ChnMask = getWorkMask(vpss_ctx);
+@@ -2516,6 +2533,7 @@ static CVI_S32 vpss_try_schedule_online(struct vpss_handler_ctx *ctx)
+ 			mutex_unlock(&vpssCtx[workingGrp]->lock);
+ 			break;
+ 		}
++		vpss_cfg_committed(workingGrp, vpss_ctx);
+ 
+ 		if (u8ChnMask && !(vpssExtCtx[workingGrp].grp_state & GRP_STATE_BUF_FILLED)) {
+ 			if (fill_buffers(workingGrp, vpss_ctx, ctx->online_from_isp) != CVI_SUCCESS) {
+@@ -2881,7 +2899,6 @@ static CVI_S32 vpss_try_schedule_offline(struct vpss_handler_ctx *ctx)
+ {
+ 	CVI_S32 fill_ret;
+ 	VPSS_GRP workingGrp = ctx->workingGrp;
+-	VPSS_CHN VpssChn;
+ 	CVI_U8 workingMask = 0;
+ 	struct cvi_vpss_ctx *vpss_ctx = CVI_NULL;
+ 	MMF_CHN_S chn = {.enModId = CVI_ID_VPSS, .s32DevId = workingGrp, .s32ChnId = 0};
+@@ -2911,9 +2928,6 @@ static CVI_S32 vpss_try_schedule_offline(struct vpss_handler_ctx *ctx)
+ 		_release_vpss_waitq(chn, CHN_TYPE_IN);
+ 		goto vpss_next_job;
+ 	}
+-	vpssCtx[workingGrp]->is_cfg_changed = CVI_FALSE;
+-	for (VpssChn = 0; VpssChn < vpssCtx[workingGrp]->chnNum; ++VpssChn)
+-		vpssCtx[workingGrp]->stChnCfgs[VpssChn].is_cfg_changed = CVI_FALSE;
+ 
+ 	//ktime_get_ts64(&time[0]);
+ 
+@@ -2932,6 +2946,7 @@ static CVI_S32 vpss_try_schedule_offline(struct vpss_handler_ctx *ctx)
+ 		vpssCtx[workingGrp]->stGrpWorkStatus.u32StartFailCnt++;
+ 		goto vpss_next_job;
+ 	}
++	vpss_cfg_committed(workingGrp, vpss_ctx);
+ 
+ 	fill_ret = fill_buffers(workingGrp, vpss_ctx, ctx->online_from_isp);
+ 	if (fill_ret != CVI_SUCCESS) {

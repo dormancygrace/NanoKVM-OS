@@ -9,6 +9,10 @@ export CFLAGS="-march=$isa -mabi=lp64d -mtune=thead-c906 -mno-strict-align -fno-
 export LDFLAGS="-fuse-ld=lld -Wl,-soname,libc.musl-riscv64.so.1"
 export LIBCC=$R/usr/lib/libclang_rt.builtins.a
 ./configure --host="$A" --prefix=/usr --disable-wrapper
+if [ "${1:-}" = --profile-archives ]; then
+    make -j"$jobs" CPPFLAGS="-fprofile-generate -mllvm -disable-vp" lib/libc.a
+    exit 0
+fi
 make -j"$jobs" DESTDIR="$R" install-headers
 cd "$B"
 unset CC AR RANLIB CFLAGS LDFLAGS LIBCC

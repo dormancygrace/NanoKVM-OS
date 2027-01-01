@@ -137,7 +137,21 @@ the same on any processor that runs its instructions, so a profile can be record
 `pgo-COMPONENT-CHIP`. For the SG2002 it is the profile and manifest at their places in the repository, compared with the
 committed ones in the job's summary, and so for the Pro where it has one (`soc/ax630c/profile`). It commits nothing.
 
-The device is an Alpine container (`emulated/Dockerfile`) whose programs run under XuanTie's QEMU (`emulated/qemu`),
+For the system libraries select `["libs"]`. Each chip runs one statically linked driver directly under the
+project's QEMU. It trains the patched musl, OpenSSL and zlib-ng together on two local TLS 1.3 sessions
+(AES-GCM and ChaCha20-Poly1305), small input messages, 16 KiB records and compression at levels 1 and 6.
+The driver checks the bytes in both directions and after decompression. LLVM records the libraries only.
+The job requires live counters from each archive and reads the exported text back with llvm-profdata.
+
+After `components.py build --for pgo`, use `CHIP=sg2002 pgo/libs/record DIR` (or `CHIP=ax630c`).
+Run the same command with `--check` after DIR to check the digest, architecture and current component keys
+of an extracted candidate. The artifact contains one combined `libs.proftext.xz` and its manifest per chip.
+Replace `@ZLIB@/` with the absolute zlib-ng source directory and trailing slash before converting to profdata.
+Static linking omits dynamic loader paths and the emulation runs software crypto. Check the match against
+the shared libraries and compare CPU, memory, size and throughput on hardware before adopting a profile.
+Firmware builds do not consume these candidates.
+
+For the other components the device is an Alpine container (`emulated/Dockerfile`) whose programs run under XuanTie's QEMU (`emulated/qemu`),
 reached with `docker exec` in place of `ssh`: for the SG2002 a riscv64 one, as a C906 with its vector and other
 instructions of its own; for the Pro an aarch64 one, as a Cortex-A53 with CRC32 and without AES and SHA. The
 programs are the instrumented ones of a recording on a device, not builds for the computer: another architecture's

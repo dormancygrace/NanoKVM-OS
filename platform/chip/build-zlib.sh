@@ -11,9 +11,14 @@ sys=$out/sysroot
 rm -rf "$out/zlib-src" "$out/zlib"
 fetch zlib-ng
 unpack_git zlib-ng . "$out/zlib-src"
+if [ "${3:-}" = --profile-archives ]; then export CFLAGS="-fprofile-generate"; fi
 cmake -S "$out/zlib-src" -B "$out/zlib" -G Ninja -DCMAKE_TOOLCHAIN_FILE="$sdk/toolchain.cmake" \
     -DCMAKE_BUILD_TYPE=Release -DZLIB_COMPAT=ON "${zlib_options[@]}" -DWITH_RUNTIME_CPU_DETECTION=OFF \
     -DWITH_GTEST=OFF -DBUILD_TESTING=OFF > "$out/zlib.log"
+if [ "${3:-}" = --profile-archives ]; then
+    cmake --build "$out/zlib" --target libz.a -j"$(nproc)"
+    exit 0
+fi
 cmake --build "$out/zlib" --target zlib-ng >> "$out/zlib.log"
 # Retain the versioned entry points of the Alpine library we replace.
 zlib_exports() {

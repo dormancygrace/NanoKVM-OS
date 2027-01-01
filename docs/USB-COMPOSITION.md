@@ -457,6 +457,7 @@ features need, and replies to its own connections:
 | DHCP: the computer's address | UDP 67 | the NanoKVM serves the USB network's DHCP |
 | DNS | TCP/UDP 53 | [Internet over USB](USB-INTERNET-SHARING.md) shares a connection |
 | The network boot script | TCP 8070 | [network boot](NETBOOT.md) is on |
+| The [computer's log](COMPUTER-LOG.md) by syslog or netconsole | UDP 514 by default | the log is received and **The computer over USB** is on |
 | The web port (HTTPS, or HTTP when the server runs without TLS) | 443 by default | always, but the server answers only the [sensors agent's report](HOST-SENSORS.md) (`POST /api/host-sensors`) and the [console helper's download](#linux-host-setup-the-console-helper) (`GET /nanokvm-serial-console.sh`) there, and `403` to everything else |
 
 Everything else that the computer opens over USB is dropped: the web

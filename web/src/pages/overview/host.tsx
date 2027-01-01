@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { useAuth } from '@/contexts/auth.ts';
 import clsx from 'clsx';
 import { useAtomValue } from 'jotai';
-import { DiscIcon, ScrollTextIcon, SquareTerminalIcon, WebcamIcon } from 'lucide-react';
+import { DiscIcon, LogsIcon, ScrollTextIcon, SquareTerminalIcon, WebcamIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 
@@ -78,7 +78,7 @@ const Line = ({ label, children }: { label: string; children: ReactNode }) => (
 // firmware, processor, memory, addresses. Without both there is nothing to
 // show, and no panel. The description stays when the agent goes silent (a
 // computer that is off is still that computer), marked as not fresh.
-export const HostCard = ({ className }: { className?: string }) => {
+export const HostCard = ({ log, className }: { log: boolean; className?: string }) => {
   const { t } = useTranslation();
   const leds = useAtomValue(atxLedsAtom);
   const view = useHostSensors(useMayReadHost());
@@ -113,6 +113,12 @@ export const HostCard = ({ className }: { className?: string }) => {
         )}
         {report && <HostSystemLines system={report.system} fresh={fresh} />}
       </dl>
+      {log && (
+        <Link to="/computer-log" className="flex items-center gap-2 text-sm">
+          <LogsIcon size={16} />
+          {t('computerLog.title')}
+        </Link>
+      )}
     </Panel>
   );
 };
@@ -125,11 +131,13 @@ const tile = 'border-line bg-surface text-fg min-h-13 rounded-xl border px-3.5 h
 export const HostActions = ({
   admin,
   locked,
-  camera
+  camera,
+  log
 }: {
   admin: boolean;
   locked: boolean;
   camera: boolean;
+  log: boolean;
 }) => {
   const { t } = useTranslation();
   const atx = useAtomValue(atxEnabledAtom) === true;
@@ -166,6 +174,16 @@ export const HostActions = ({
         >
           <Robot size={18} />
           <span className="truncate">{t('picoclaw.title')}</span>
+        </Link>
+      )}
+      {log && (
+        <Link
+          to="/computer-log"
+          {...way.props}
+          className={clsx('flex items-center gap-3 text-sm no-underline', tile, way.className)}
+        >
+          <LogsIcon size={18} />
+          <span className="truncate">{t('computerLog.title')}</span>
         </Link>
       )}
       {camera && (

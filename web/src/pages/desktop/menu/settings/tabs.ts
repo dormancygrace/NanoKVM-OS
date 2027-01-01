@@ -43,7 +43,16 @@ export const settingsCollectionOf = (id: string): SettingsCollection | undefined
 // The rows of each group. A page keeps its id (its address) wherever it is
 // listed, so the id says where a page came from, not where it is.
 const groupRows: Record<SettingsGroup, readonly string[]> = {
-  host: ['video', 'host-sound', 'host-input', 'usb', 'host-power', 'kvmswitch', 'computer-agent'],
+  host: [
+    'video',
+    'host-sound',
+    'host-input',
+    'usb',
+    'host-power',
+    'kvmswitch',
+    'computer-agent',
+    'computer-log'
+  ],
   network: [
     'network-general',
     'network-wifi',

@@ -4308,6 +4308,44 @@
       "checkProvider": "Check the provider",
       "providerFound": "The provider answers. Whether the client ID and the secret are right shows at the first sign-in.",
       "providerNotFound": "The provider cannot be used with these settings."
+    },
+    "computerLog": {
+      "about": "The computer’s own log, kept on NanoKVM: what it reported before a crash can be read while it is down.",
+      "failed": "The settings could not be read.",
+      "mode": "Receive the log",
+      "modeHint": "Switching keeps what has been collected.",
+      "modes": {
+        "off": "Off",
+        "network": "Without the agent"
+      },
+      "level": "Keep",
+      "levelHint": "Less important messages are dropped as they arrive. Messages without a level are always kept.",
+      "listening": "Receiving",
+      "notListening": "Not receiving",
+      "counts": "Kept: {{received}} · below the level: {{unimportant}}",
+      "open": "Open the log",
+      "reception": "Reception by syslog and netconsole",
+      "senders": "Who may send",
+      "sendersHint": "Addresses or networks, one a line, at most 16. Everyone else is ignored, and with an empty list everyone is.",
+      "usb": "The computer over USB",
+      "usbHint": "Opens the port to the computer on the USB network, whatever its address.",
+      "port": "UDP port",
+      "portHint": "The same one for syslog and netconsole.",
+      "save": "Save",
+      "nobody": "Nobody may send yet: add the computer’s address or allow it over USB.",
+      "refused": "{{address}} is not in the list: {{count}} messages were ignored.",
+      "allow": "Add",
+      "setup": "On the computer",
+      "setupHint": "Commands for Linux, with the settings above. Run them in its terminal.",
+      "address": "NanoKVM’s address",
+      "rsyslog": "System log (rsyslog)",
+      "rsyslogHint": "Needs the rsyslog package. The last line sends a test message.",
+      "netconsole": "Kernel messages (netconsole)",
+      "netconsoleHint": "The kernel sends them itself, also when it crashes. They go through a wired or USB network, with NanoKVM in the same one, and only those that the kernel prints on its console.",
+      "otherSystems": "Windows and macOS cannot send their logs this way by themselves. A program that speaks syslog over UDP can.",
+      "copy": "Copy",
+      "copied": "Copied",
+      "security": "Only administrators can read the log. syslog and netconsole are neither encrypted nor signed: use them in a network you trust."
     }
   },
   "picoclaw": {
@@ -4568,7 +4606,8 @@
       "mdns": "mDNS discovery",
       "snmp": "SNMP",
       "openvpn": "OpenVPN",
-      "vnc": "VNC"
+      "vnc": "VNC",
+      "computer-log": "Computer log"
     },
     "activeRules": "Active rules",
     "activeEmpty": "The NanoKVM firewall table is currently absent.",
@@ -4735,5 +4774,36 @@
       "asked": "If the Mac asks whether the agent may open these files, allow it on its screen. The download goes on after that.",
       "refused": "macOS does not let the agent open these files. Allow it on the Mac in System Settings > Privacy & Security > Files and Folders."
     }
+  },
+  "computerLog": {
+    "title": "Computer log",
+    "level": "Level",
+    "allLevels": "All levels",
+    "atLeast": "{{level}} and more important",
+    "levels": {
+      "0": "Emergency",
+      "1": "Alert",
+      "2": "Critical",
+      "3": "Error",
+      "4": "Warning",
+      "5": "Notice",
+      "6": "Info",
+      "7": "Debug"
+    },
+    "source": "Program",
+    "allSources": "All programs",
+    "search": "Search",
+    "download": "Download",
+    "openSettings": "Settings",
+    "older": "Load older",
+    "empty": "Nothing has been received yet.",
+    "noMatch": "No entries match.",
+    "failed": "The computer’s log could not be read.",
+    "off": "The computer’s log is off.",
+    "refused": "{{address}} sends its log, but is not in the list of senders.",
+    "skipped": "{{count}} messages of {{from}} were skipped: too many at once",
+    "computerTime": "The computer’s time: {{time}}",
+    "cut": "[cut]",
+    "kept": "The newest 2 MiB are kept in memory until NanoKVM restarts. Times are of their arrival at NanoKVM."
   }
 }

@@ -56,6 +56,8 @@ export const router = createHashRouter([
               { path: 'media' },
               // the assistant's chat without the remote screen, an administrator's
               { path: 'agent' },
+              // what the computer sent of its own log, an administrator's
+              { path: 'computer-log' },
               // a shell of the device or a serial port, an administrator's
               { path: 'terminal/:kind?' }
             ]

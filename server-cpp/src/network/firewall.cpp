@@ -6,6 +6,7 @@
 #include "common/loop.hpp"
 #include "common/process.hpp"
 #include "http/router.hpp"
+#include "system/computer_log.hpp"
 
 #include <glaze/glaze.hpp>
 #include <net/if.h>
@@ -33,6 +34,7 @@ constexpr auto service_interval = std::chrono::seconds(3);
 constexpr auto service_lease = std::chrono::seconds(10);
 using Clock = std::chrono::steady_clock;
 std::mutex services_mu;
+bool live = false;
 std::vector<std::string> live_sources;
 std::vector<FirewallListener> installed_services;
 Clock::time_point service_expiry;
@@ -147,6 +149,7 @@ Error install_filter(const Filter &config, const std::string &commands)
 {
 	std::lock_guard lock(services_mu);
 	if (auto err = nft(commands, false)) return err;
+	live = config.enabled;
 	live_sources = config.enabled ? config.serviceSources : std::vector<std::string>{};
 	installed_services.clear();
 	service_expiry = {};
@@ -157,7 +160,7 @@ Error install_filter(const Filter &config, const std::string &commands)
 void refresh_services()
 {
 	std::lock_guard lock(services_mu);
-	if (live_sources.empty()) return;
+	if (!live || (live_sources.empty() && installed_services.empty() && system::computer_log::access().port == 0)) return;
 	auto discovered = firewall_listeners();
 
 	std::string rules = "flush chain inet nkos_fw services\n";
@@ -165,11 +168,12 @@ void refresh_services()
 	std::vector<FirewallListener> applied;
 	for (const auto &entry : discovered.value_or(std::vector<FirewallListener>{})) {
 		bool allowed = false;
-		for (const auto &source : live_sources) {
+		for (const auto &source : entry.sources.empty() ? live_sources : entry.sources) {
 			std::string match;
 			int family = 0;
-			if (!address(match, source, "saddr", family) || family != entry.family ||
-			    !address(match, entry.destination, "daddr", family)) continue;
+			if (source == "usb0") match = "iifname \"usb0\" meta nfproto ipv4 ", family = 4;
+			else if (!address(match, source, "saddr", family)) continue;
+			if (family != entry.family || !address(match, entry.destination, "daddr", family)) continue;
 			rules += "add rule inet nkos_fw services " + match + entry.protocol + " dport " +
 			            std::to_string(entry.port) + " meta l4proto . th dport @service_ports counter accept comment " +
 			            quote(entry.service) + "\n";

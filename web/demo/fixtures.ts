@@ -289,6 +289,20 @@ const settings: Record<string, object> = {
     events: [],
     providers: []
   },
+  '/api/computer-log/settings': {
+    mode: 'network',
+    level: 6,
+    port: 514,
+    senders: ['192.0.2.20'],
+    usb: true,
+    listening: true,
+    error: '',
+    counts: { received: 6, unimportant: 12, refused: 0, refusedFrom: '', lastAt: 0 },
+    addresses: [
+      { interface: 'eth0', address: '192.0.2.10', mac: '02:00:5e:00:53:10' },
+      { interface: 'usb0', address: '10.213.77.1', mac: '02:00:5e:00:53:11' }
+    ]
+  },
   '/api/stream/rtsp': {
     enabled: false,
     port: 8554,

@@ -20,12 +20,15 @@ inline constexpr const char *host_access_flag = "usb.host_access";
 // Boot: the USB flags (usb.internet, usb.host_access, rndis.*); Run: the runtime state; Server: server.yaml.
 struct Runtime {
 	std::string boot, run, gadget, net, proc, resolv, server;
+	std::string computer_log = "/etc/nkos/computer-log.json";
 };
 Runtime default_runtime();
 
 bool enabled(const Runtime &r);
 bool host_access(const Runtime &r);
 int netboot_port(const Runtime &r);
+// The UDP port of the computer's log while it is received over USB (system/computer_log), or 0.
+int syslog_port(const Runtime &r);
 std::string set_netboot_port(const Runtime &r, int port);
 bool watch_needed(const Runtime &r);
 
@@ -61,7 +64,7 @@ bool default_policy(const std::string &data);
 bool trusted_mss(const std::string &data);
 struct HostInput {
 	bool open = false, dhcp = false;
-	long long web = 0, netboot = 0;
+	long long web = 0, netboot = 0, syslog = 0;
 	std::string chain(bool dns) const;
 };
 long long web_port(const std::string &server_yaml);

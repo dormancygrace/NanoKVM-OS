@@ -77,13 +77,17 @@ const tools = {
   ),
   terminal: retryableLazy(() =>
     import('@/pages/terminal').then((module) => ({ default: module.Terminal }))
+  ),
+  log: retryableLazy(() =>
+    import('@/pages/computer-log').then((module) => ({ default: module.ComputerLogPage }))
   )
 };
 const Desktop = tools.screen.Component;
 const AgentPage = tools.agent.Component;
 const Terminal = tools.terminal.Component;
+const ComputerLogPage = tools.log.Component;
 
-type View = 'overview' | 'status' | 'settings' | 'screen' | 'agent' | 'media' | 'terminal';
+type View = 'overview' | 'status' | 'settings' | 'screen' | 'agent' | 'media' | 'terminal' | 'log';
 
 // Pages at a settings address that are rows of the work: the navigation stays
 // as it is when one of them opens.
@@ -133,7 +137,14 @@ const Overview = ({
             {/* Also with the capture off: the console says so, and someone
                 who may not switch it on still gets there. */}
             {!wide && <ScreenButton />}
-            {!wide && <HostActions admin={admin} locked={locked} camera={scenarios.camera} />}
+            {!wide && (
+              <HostActions
+                admin={admin}
+                locked={locked}
+                camera={scenarios.camera}
+                log={scenarios.log}
+              />
+            )}
             {operator && <KvmSwitchCard locked={locked} />}
           </div>
           {/* The second takes the rest of the row: the computer and its
@@ -141,7 +152,7 @@ const Overview = ({
               a row fit beside the host's card, one under the other where
               they do not, then the services' cards. */}
           <div className="flex w-full min-w-0 flex-col gap-4 md:min-w-[340px] md:flex-1 md:flex-row md:flex-wrap">
-            <HostCard className="md:grow md:basis-[380px]" />
+            <HostCard log={scenarios.log} className="md:grow md:basis-[380px]" />
             <HostSensorsCard admin={admin} locked={locked} className="md:grow md:basis-[436px]" />
             <ScenarioCards scenarios={scenarios} locked={locked} className="md:w-[380px]" />
           </div>
@@ -210,14 +221,18 @@ const Layout = ({ frame, tab }: { frame: SettingsFrame; tab?: string }) => {
             ? 'media'
             : pathname === '/terminal' || pathname.startsWith('/terminal/')
               ? 'terminal'
-              : 'overview';
+              : pathname === '/computer-log'
+                ? 'log'
+                : 'overview';
   // a page that fills its frame and does not scroll
-  const tool = view === 'screen' || view === 'agent' || view === 'terminal';
+  const tool = view === 'screen' || view === 'agent' || view === 'terminal' || view === 'log';
   // a page that takes the whole screen too
   const fills = view === 'screen' || view === 'terminal';
   const terminal = useMatch('/terminal/:kind')?.params.kind;
   const fullscreen = useFullscreen();
-  const alone = tool && (!wide || params.get('popout') === '1' || (fills && fullscreen));
+  // The log has its title and the tabs on a narrow window too.
+  const alone =
+    tool && ((!wide && view !== 'log') || params.get('popout') === '1' || (fills && fullscreen));
   const [collapsed, setCollapsed] = useState(readCollapsed);
   const toggleCollapsed = () => {
     const next = !collapsed;
@@ -295,7 +310,7 @@ const Layout = ({ frame, tab }: { frame: SettingsFrame; tab?: string }) => {
     : !page
       ? group
         ? () => navigate('/settings')
-        : view === 'media' && !wide
+        : (view === 'media' || view === 'log') && !wide
           ? () => navigate('/overview')
           : undefined
       : frame.collection
@@ -321,9 +336,11 @@ const Layout = ({ frame, tab }: { frame: SettingsFrame; tab?: string }) => {
             ? t('media.title')
             : view === 'terminal'
               ? t('terminal.title')
-              : view === 'status' && !wide
-                ? t('overview.status')
-                : t('overview.title');
+              : view === 'log'
+                ? t('computerLog.title')
+                : view === 'status' && !wide
+                  ? t('overview.status')
+                  : t('overview.title');
 
   const backButton = back && (
     <Button
@@ -351,7 +368,7 @@ const Layout = ({ frame, tab }: { frame: SettingsFrame; tab?: string }) => {
     return <Navigate to={settingsPath(resolveSettingsTab(asked))} replace />;
 
   // The assistant, the drives and the terminal are an administrator's.
-  if ((view === 'agent' || view === 'media' || view === 'terminal') && !admin) {
+  if ((view === 'agent' || view === 'media' || view === 'terminal' || view === 'log') && !admin) {
     return <Navigate to="/overview" replace />;
   }
 
@@ -489,6 +506,8 @@ const Layout = ({ frame, tab }: { frame: SettingsFrame; tab?: string }) => {
                   <Desktop />
                 ) : view === 'terminal' ? (
                   <Terminal alone={alone} kind={terminal} />
+                ) : view === 'log' ? (
+                  <ComputerLogPage />
                 ) : (
                   <AgentPage alone={alone} />
                 )}

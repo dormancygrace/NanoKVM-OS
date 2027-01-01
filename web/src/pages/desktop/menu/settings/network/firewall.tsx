@@ -394,11 +394,13 @@ export const Firewall = () => {
                     !servicesFailed &&
                     (services.rules.length ? (
                       <div className="overflow-x-auto">
-                        <p className="text-fg-muted text-xs">
-                          {t('firewall.automaticActiveSources', {
-                            sources: services.sources.join(', ')
-                          })}
-                        </p>
+                        {services.sources.length > 0 && (
+                          <p className="text-fg-muted text-xs">
+                            {t('firewall.automaticActiveSources', {
+                              sources: services.sources.join(', ')
+                            })}
+                          </p>
+                        )}
                         <table className="w-full text-left text-sm">
                           <thead>
                             <tr className="border-line text-fg-muted border-b">
@@ -412,7 +414,14 @@ export const Firewall = () => {
                           <tbody>
                             {services.rules.map((rule) => (
                               <tr className="border-line border-b" key={JSON.stringify(rule)}>
-                                <td className="p-2">{t('firewall.services.' + rule.service)}</td>
+                                <td className="p-2">
+                                  {t('firewall.services.' + rule.service)}
+                                  {rule.sources.length > 0 && (
+                                    <div className="text-fg-muted font-mono text-xs">
+                                      {rule.sources.join(', ')}
+                                    </div>
+                                  )}
+                                </td>
                                 <td className="p-2">{rule.protocol}</td>
                                 <td className="p-2">{rule.port}</td>
                                 <td className="p-2 font-mono text-xs">

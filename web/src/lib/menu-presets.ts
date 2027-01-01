@@ -13,6 +13,7 @@ const mainSecondary: readonly string[] = [
   'screen-text',
   'usb',
   'terminal',
+  'computer-log',
   'script',
   'picoclaw',
   'theme'

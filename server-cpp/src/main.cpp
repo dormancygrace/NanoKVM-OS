@@ -36,6 +36,7 @@
 #include "system/emmc_install.hpp"
 #include "system/info.hpp"
 #include "system/journal.hpp"
+#include "system/computer_log.hpp"
 #include "system/logs.hpp"
 #include "system/notify.hpp"
 #include "system/oled.hpp"
@@ -257,6 +258,7 @@ int main(int argc, char **argv)
 	storage::add_routes(router);
 	system::add_info_routes(router);
 	system::logs::add_routes(router);
+	system::computer_log::add_routes(router);
 	system::notify::add_routes(router);
 	notify::add_routes(router);
 	system::terminal::add_routes(router);
@@ -395,6 +397,7 @@ int main(int argc, char **argv)
 		system::start_dashboard();
 		system::start_device_settings();
 		system::logs::start();
+		system::computer_log::start();
 		system::scripts::start_autostart();
 		// nanokvm-app waits for this: the server accepts connections.
 		if (!std::ofstream("/run/nanokvm/listening")) log::error("cannot mark the server listening");
@@ -419,6 +422,7 @@ int main(int argc, char **argv)
 	input::hid::stop();
 	video::vision::deinit();
 	video::hdmi::stop();
+	system::computer_log::stop();
 	system::logs::flush();
 	return status;
 }

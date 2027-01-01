@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 
+import { getComputerLogSettings } from '@/api/computer-log.ts';
 import type { UpsStatus } from '@/api/extensions/netsvc.ts';
 import { getRtsp, type RtspSettings } from '@/api/stream.ts';
 import { http } from '@/lib/http.ts';
@@ -15,6 +16,8 @@ export type Scenarios = {
   ups?: UpsStatus;
   rtsp?: RtspSettings;
   camera: boolean;
+  // the computer's log is received
+  log: boolean;
   // the last request for it failed: ups or rtsp is an earlier answer
   stale: { ups: boolean; rtsp: boolean };
   // every answer an administrator is given has come
@@ -28,6 +31,7 @@ export const useScenarios = (admin: boolean): Scenarios => {
   const camera = useCameraPresent();
   const [ups, setUps] = useState<UpsStatus>();
   const [rtsp, setRtsp] = useState<RtspSettings>();
+  const [log, setLog] = useState(false);
   const [stale, setStale] = useState(current);
   const [known, setKnown] = useState(false);
 
@@ -40,13 +44,14 @@ export const useScenarios = (admin: boolean): Scenarios => {
       pending = true;
       // A request that failed leaves the last answer, marked as old: a card
       // does not go because the device was slow once.
-      const [upsRsp, rtspRsp] = await Promise.allSettled([
+      const [upsRsp, rtspRsp, logRsp] = await Promise.allSettled([
         http.request<UpsStatus>({
           method: 'get',
           url: '/api/extensions/ups/status?light=1',
           timeout: 8000
         }),
-        getRtsp()
+        getRtsp(),
+        getComputerLogSettings()
       ]);
       pending = false;
       if (!live) return;
@@ -54,6 +59,8 @@ export const useScenarios = (admin: boolean): Scenarios => {
       const rtspRead = rtspRsp.status === 'fulfilled' && rtspRsp.value.code === 0;
       if (upsRead) setUps(upsRsp.value.data);
       if (rtspRead) setRtsp(rtspRsp.value.data);
+      if (logRsp.status === 'fulfilled' && logRsp.value.code === 0)
+        setLog(logRsp.value.data.mode !== 'off');
       setStale({ ups: !upsRead, rtsp: !rtspRead });
       setKnown(true);
     };
@@ -65,5 +72,7 @@ export const useScenarios = (admin: boolean): Scenarios => {
     };
   }, [admin]);
 
-  return admin ? { ups, rtsp, camera, stale, known } : { camera, stale: current, known: false };
+  return admin
+    ? { ups, rtsp, camera, log, stale, known }
+    : { camera, log: false, stale: current, known: false };
 };

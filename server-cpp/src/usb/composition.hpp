@@ -16,6 +16,9 @@ namespace nkos::usb {
 // The JSON of GET /api/vm/device/virtual (also the live status's "usb"), as the flags and the gadget are now.
 std::string state_json();
 
+// Sets up the USB network's address, DHCP and input filter again after a setting they read has changed; "" or the reason.
+std::string refresh_network();
+
 void add_routes(http::Router &router);
 
 } // namespace nkos::usb

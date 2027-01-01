@@ -27,4 +27,7 @@ Sanitized sanitize_tail(std::string_view data, bool truncated);
 // block from one save to the next.
 Sanitized sanitize_batch(std::string_view data, bool &in_pem);
 
+// Text from elsewhere as it may be shown: the same, with nothing hidden or dropped.
+std::string plain_text(std::string_view data);
+
 } // namespace nkos::system::logs

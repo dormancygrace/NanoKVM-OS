@@ -127,6 +127,13 @@ struct StatusFile {
 	long long updatedAt = 0;
 };
 
+// What this reads of the settings of the computer's log.
+struct ComputerLogFile {
+	std::string mode;
+	int port = 514;
+	bool usb = false;
+};
+
 // One interface of "ip -j address show".
 struct LinkAddress {
 	std::string local;
@@ -334,7 +341,7 @@ HostInput host_input(const Runtime &r)
 {
 	std::string data;
 	(void)read_file(r.server, data);
-	return {host_access(r), false, web_port(data), netboot_port(r)};
+	return {host_access(r), false, web_port(data), netboot_port(r), syslog_port(r)};
 }
 
 bool occupied(std::vector<Prefix> &out, std::string &error)
@@ -395,6 +402,14 @@ int netboot_port(const Runtime &r)
 	if (i == s.size() || s.size() > 19 || s.find_first_not_of("0123456789", i) != std::string::npos) return 0;
 	long long port = std::strtoll(s.c_str(), nullptr, 10);
 	return port < 1024 || port > 65535 ? 0 : static_cast<int>(port);
+}
+
+int syslog_port(const Runtime &r)
+{
+	ComputerLogFile in;
+	std::string data;
+	if (!read_file(r.computer_log, data).empty() || !json::read(in, data)) return 0;
+	return in.mode == "network" && in.usb && in.port > 0 && in.port <= 65535 ? in.port : 0;
 }
 
 std::string set_netboot_port(const Runtime &r, int port)
@@ -710,6 +725,7 @@ std::string HostInput::chain(bool dns) const
 	if (dns) s += "  iifname \"usb0\" meta l4proto { tcp, udp } th dport 53 accept\n";
 	if (web > 0) s += std::format("  iifname \"usb0\" tcp dport {} accept\n", web);
 	if (netboot > 0) s += std::format("  iifname \"usb0\" tcp dport {} accept\n", netboot);
+	if (syslog > 0) s += std::format("  iifname \"usb0\" udp dport {} accept\n", syslog);
 	s += "  iifname \"usb0\" counter drop\n }\n";
 	return s;
 }

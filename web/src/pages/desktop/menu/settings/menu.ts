@@ -47,6 +47,7 @@ export const builtinMenu = [
     icon: 'computer-agent',
     title: { key: 'settings.computerAgent.title' }
   },
+  { id: 'computer-log', order: 60, icon: 'logs', title: { key: 'computerLog.title' } },
 
   { id: 'network', order: 30, icon: 'network', title: { key: 'settings.network.title' } },
   {

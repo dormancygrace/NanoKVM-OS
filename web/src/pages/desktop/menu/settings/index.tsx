@@ -30,6 +30,7 @@ import {
   KeyboardIcon,
   LayersIcon,
   LayoutDashboardIcon,
+  LogsIcon,
   MessageSquareIcon,
   MonitorIcon,
   MonitorUpIcon,
@@ -177,6 +178,9 @@ const RtspPage = lazyPage(() =>
 const VncPage = lazyPage(() =>
   import('./services/vnc.tsx').then((module) => ({ default: module.VncPage }))
 );
+const ComputerLogSettingsPage = lazyPage(() =>
+  import('./computer-log').then((module) => ({ default: module.ComputerLogSettingsPage }))
+);
 const VPNList = lazyPage(() =>
   import('./vpn/list').then((module) => ({ default: module.VPNList }))
 );
@@ -261,6 +265,7 @@ const menuIcons: Record<string, ReactNode> = {
   info: <InfoIcon size={16} />,
   'kvm-switch': <ArrowLeftRightIcon size={16} />,
   keyboard: <KeyboardIcon size={16} />,
+  logs: <LogsIcon size={16} />,
   layers: <LayersIcon size={16} />,
   message: <MessageSquareIcon size={16} />,
   monitor: <MonitorIcon size={16} />,
@@ -497,6 +502,7 @@ export const Settings = ({
         ),
         'services-rtsp': <RtspPage />,
         'computer-agent': <ComputerAgentPage />,
+        'computer-log': <ComputerLogSettingsPage />,
         'services-vnc': <VncPage />,
         'services-notifications': <Notifications />,
         'services-schedule': <ScheduledTasks />,

@@ -280,9 +280,7 @@ Sanitized sanitize(std::string_view data, bool truncated, bool &in_pem, std::siz
 		auto nl = data.find('\n');
 		data = nl == std::string_view::npos ? std::string_view{} : data.substr(nl + 1);
 	}
-	std::string text = to_valid_utf8(data);
-	if (text.find('\x1b') != std::string::npos) text = strip_escapes(text);
-	if (needs_rune_filter(text)) text = filter_runes(text);
+	std::string text = plain_text(data);
 	// An unfinished last entry is not shown: a secret's label may arrive with the next write.
 	auto last = text.rfind('\n');
 	text = last == std::string::npos ? std::string() : text.substr(0, last);
@@ -330,6 +328,14 @@ Sanitized sanitize(std::string_view data, bool truncated, bool &in_pem, std::siz
 }
 
 } // namespace
+
+std::string plain_text(std::string_view data)
+{
+	std::string text = to_valid_utf8(data);
+	if (text.find('\x1b') != std::string::npos) text = strip_escapes(text);
+	if (needs_rune_filter(text)) text = filter_runes(text);
+	return text;
+}
 
 Sanitized sanitize_tail(std::string_view data, bool truncated)
 {

@@ -258,6 +258,8 @@ add_executable(NanoKVM-Server
   src/system/oled_state.cpp
   src/system/panel.cpp
   src/system/journal.cpp
+  src/system/computer_log.cpp
+  src/system/computer_log_core.cpp
   src/system/log_archive.cpp
   src/system/log_sanitize.cpp
   src/system/log_mask.cpp

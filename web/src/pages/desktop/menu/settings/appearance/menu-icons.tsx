@@ -5,6 +5,7 @@ import {
   DiscIcon,
   FileJsonIcon,
   KeyboardIcon,
+  LogsIcon,
   MaximizeIcon,
   MonitorUpIcon,
   MouseIcon,
@@ -36,6 +37,7 @@ export const MenuIcons = () => {
     { key: 'computer', icon: <MonitorUpIcon size={16} /> },
     { key: 'image', icon: <DiscIcon size={16} /> },
     { key: 'terminal', icon: <TerminalSquareIcon size={16} /> },
+    { key: 'computer-log', icon: <LogsIcon size={16} />, label: 'computerLog.title' },
     { key: 'script', icon: <FileJsonIcon size={16} /> },
     { key: 'wol', icon: <NetworkIcon size={16} /> },
     { key: 'picoclaw', icon: <Robot size={16} /> },
@@ -46,7 +48,8 @@ export const MenuIcons = () => {
     { key: 'collapse', icon: <XIcon size={16} />, label: 'menu.collapse' }
   ].filter(
     (item) =>
-      account.role === 'admin' || !['image', 'terminal', 'script', 'picoclaw'].includes(item.key)
+      account.role === 'admin' ||
+      !['image', 'terminal', 'computer-log', 'script', 'picoclaw'].includes(item.key)
   );
 
   function updateItems(key: string) {

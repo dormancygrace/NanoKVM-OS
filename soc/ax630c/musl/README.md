@@ -9,15 +9,18 @@ place of Alpine's `musl`
 musl has assembly for AArch64 only for `memcpy` and `memset`; its other string
 functions are C, byte by byte or eight bytes at a time. The files here take
 them from Arm's [Optimized Routines](https://github.com/ARM-software/optimized-routines)
-v26.07 (`string/aarch64`, MIT, pinned in [sources.lock](../sources.lock)),
-unchanged: each file only gives Arm's function the name of musl's. `memmove` is
-Arm's scalar `memcpy.S`, which takes overlapping buffers. All of them need only
-Armv8.0 with NEON; the variants for MTE, SVE and MOPS are not used.
+(`string/aarch64`, MIT, revision pinned in [sources.lock](../sources.lock)),
+unchanged. Each wrapper gives the Arm function its musl name. `memmove` uses
+Arm's scalar `memcpy.S`, which handles overlapping buffers. All of them need only
+Armv8.0 with NEON. The image omits the MTE, SVE and MOPS variants.
 
-`memcpy` and `memset` stay musl's own: on these cores Arm's current ones are
-not faster (1216 bytes: 263 and 265 ns, 145 and 155 ns).
+`memcpy` and `memset` stay musl's own. On the Pro, copying 1216 bytes took
+263 ns with musl and 265 ns with Arm v26.07. Filling 1216 bytes took 145 ns
+with musl and 155 ns with Arm v26.07.
 
-The built library against Alpine's on the Pro at 1.2 GHz, ns per call:
+The table compares Alpine's musl with the build using Arm v26.07 on a Pro
+at 1.2 GHz. Times are in ns per call. These measurements predate the change
+to the store order in `memmove` for 97–128 bytes.
 
 | Function | musl, 16 / 48 / 200 / 1216 bytes | Arm |
 |---|---|---|

@@ -1,0 +1,21 @@
+{
+  "component": "Arm Optimized Routines (Pro)",
+  "current": "4be260a5117480382690c6d8c300bc784e927d76",
+  "candidate": "bf55a9a4002b30ff1b74ecfd13133704c72cda58",
+  "candidate_key": "bf55a9a4002b30ff1b74ecfd13133704c72cda58",
+  "status": "reviewed",
+  "upstream": "https://github.com/ARM-software/optimized-routines/compare/4be260a5117480382690c6d8c300bc784e927d76...bf55a9a4002b30ff1b74ecfd13133704c72cda58",
+  "source_path": "soc/ax630c/sources.lock",
+  "strategy": "git-pin",
+  "evidence": {
+    "commit": "bf55a9a4002b30ff1b74ecfd13133704c72cda58",
+    "objects": {
+      "LICENSE": "20a4b7717cf5e46e2def2ecd47756baf3061d2bd",
+      "string/aarch64": "e0fd5692b9d08ef92e2f2c0244a31005384ea4fd"
+    },
+    "review": "Only the memmove wrapper changes in the Pro build. Both revisions match the Alpine symbol list and passed the string suite plus 125,120 memmove cases for 96 to 129 bytes under Cortex-A53 QEMU. The documented device timings are for v26.07."
+  },
+  "pin_files_updated": [
+    "soc/ax630c/sources.lock"
+  ]
+}

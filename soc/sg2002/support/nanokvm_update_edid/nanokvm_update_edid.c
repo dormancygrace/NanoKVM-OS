@@ -1308,7 +1308,7 @@ static int detect_receiver(int pcie_start)
             model = probe_receiver(fd);
         if (!model && nanokvm_stuck_bus(errno)) {
             for (int deep = 0; deep <= 1; ++deep) {
-                if (nanokvm_recover_pcie(NANOKVM_RECEIVER_C_SETTLE_MS, deep)) break;
+                if (nanokvm_recover_pcie(NANOKVM_RECEIVER_C_SETTLE_MS, deep, NULL)) break;
                 model = probe_receiver(fd);
                 if (model || !nanokvm_stuck_bus(errno)) break;
             }

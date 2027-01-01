@@ -80,6 +80,9 @@ static nanokvm::I2c LT6911_i2c(4);
 static nanokvm::ReceiverAccess receiver_access;
 static std::atomic<bool> receiver_retry_pending{false};
 static std::atomic<bool> receiver_diagnostics_pending{true};
+// The receiver was reset or identified after VI started. VI is rebuilt at the
+// next supported input, unless another restart rebuilds it first.
+static std::atomic<bool> vi_restart_pending{false};
 static nanokvm::HdmiReceiver<nanokvm::I2c> hdmi_receiver(LT6911_i2c);
 
 struct kvmv_cfg_t {
@@ -208,6 +211,7 @@ static bool restart_capture_now()
     if (kvm_venc.enc_video_init && mmf_venc_pending_vi(kvm_venc.mmf_venc_chn) >= 0)
         mmf_del_venc_channel(kvm_venc.mmf_venc_chn);
     kvm_venc.enc_video_init = 0;
+    vi_restart_pending.store(false);
     const int result = cam->restart(default_vpss_width, default_vpss_height);
     kvmv_cfg.reopen_cam_flag = result != 0;
     if (result != 0) {
@@ -723,9 +727,10 @@ static void log_receiver_diagnostics(const nanokvm::ReceiverSnapshot &sample,
 // Resolve the register protocol before any model-specific transfer. The
 // helper takes its own EDID lock. Keep admission, but drop the file lock
 // before spawning it, and take a fresh sample on the next detector pass.
-static int identify_hdmi_receiver()
+static int read_receiver_model(bool quiet)
 {
-    const int status = system("/usr/libexec/nanokvm/hardware get_hdmi_version");
+    const int status = system(quiet ? "/usr/libexec/nanokvm/hardware get_hdmi_version 2>/dev/null" :
+        "/usr/libexec/nanokvm/hardware get_hdmi_version");
     if (status != 0) {
         if (status != -1 && WIFEXITED(status) && nanokvm_stuck_bus(WEXITSTATUS(status)))
             return WEXITSTATUS(status);
@@ -744,17 +749,34 @@ static int identify_hdmi_receiver()
     return 0;
 }
 
+// Logs the first failure with the helper's own message, then only a change
+// between a stuck bus and other failures: a dead receiver is probed for as
+// long as the server runs.
+static int identify_hdmi_receiver()
+{
+    static int last_error = 0;
+    const int error = read_receiver_model(last_error != 0);
+    if (error && (!last_error || nanokvm_stuck_bus(error) != nanokvm_stuck_bus(last_error)))
+        std::fprintf(stderr, "[hdmi] receiver not identified (%s); retrying\n", std::strerror(error));
+    else if (!error && last_error)
+        std::fprintf(stderr, "[hdmi] receiver identified as %s\n", nanokvm::receiver_name(kvmv_cfg.receiver.load()));
+    last_error = error;
+    return error;
+}
+
+static nanokvm::IdentifyPace identify_pace; // detector thread
+
 static void retry_hdmi_identification(nanokvm::ReceiverAccess::Read &access,
     nanokvm::PcieRecovery *recovery)
 {
+    if (!identify_pace.due(access.generation, vi_state_shared::monotonic_ms())) return;
     access.release_device();
     const int error = identify_hdmi_receiver();
-    if (recovery) {
-        if (error) recovery->observe(access.generation, {nanokvm::ReceiverState::IoError, 0, 0, error});
-        else recovery->identified(access.generation);
-    } else if (!error) {
-        kvmv_cfg.reopen_cam_flag = 1;
-    }
+    if (error) identify_pace.failed(vi_state_shared::monotonic_ms());
+    else vi_restart_pending.store(true);
+    if (recovery) recovery->observe(access.generation, error ?
+        nanokvm::ReceiverSnapshot{nanokvm::ReceiverState::IoError, 0, 0, error} :
+        nanokvm::ReceiverSnapshot{nanokvm::ReceiverState::Ready});
 }
 
 /* A transient bus error is not a cable event. Three unsuccessful polls
@@ -812,8 +834,9 @@ static bool poll_hdmi_receiver(bool allow_auto_mode, bool initial = false,
     const uint8_t type = detect_csi_res(sample);
     set_hdmi_detection_state(1);
     // A reset can stop VI even if the source comes back at the same size.
-    const bool recovered = recovery && (type == NORMAL_RES || type == NEW_RES) && recovery->take_restart();
-    if (!initial && (type == NEW_RES || recovered)) kvmv_cfg.reopen_cam_flag = 1;
+    // An EDID write in between keeps VI running, so it does not clear this.
+    const bool rebuild = !initial && (type == NORMAL_RES || type == NEW_RES) && vi_restart_pending.exchange(false);
+    if (!initial && (type == NEW_RES || rebuild)) kvmv_cfg.reopen_cam_flag = 1;
     if (!initial && type == UNKNOWN_RES && allow_auto_mode) {
         set_hdmi_mode(1);
         return true;
@@ -874,8 +897,12 @@ static void recover_pcie(nanokvm::PcieRecovery &recovery, uint64_t now)
     const bool deep = recovery.begin(now);
     const auto kind = kvmv_cfg.receiver.load();
     std::fprintf(stderr, "[hdmi] persistent I2C errors, %s PCIe receiver reset\n", deep ? "deep" : "normal");
-    if (nanokvm_recover_pcie(nanokvm::receiver_settle_ms(kind), deep))
+    if (nanokvm_recover_pcie(nanokvm::receiver_settle_ms(kind), deep, &kvmv_cfg.try_exit_thread) != 0) {
+        if (errno == ECANCELED) return; // the server is stopping
         perror("PCIe HDMI recovery");
+    }
+    vi_restart_pending.store(true);
+    identify_pace.restart();
     receiver_diagnostics_pending.store(true, std::memory_order_relaxed);
 }
 

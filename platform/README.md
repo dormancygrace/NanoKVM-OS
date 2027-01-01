@@ -345,8 +345,8 @@ continues to use the package updater.
 `nanokvm-exfatprogs1` supplies `mkfs.exfat` for formatting `/data` on first
 boot and `fsck.exfat` for checking it. The `tools` step builds exfatprogs
 from its pinned upstream release against the device's `libblkid`.
-The OS installs Alpine's `i2c-tools` package for HDMI receiver detection
-(`i2cdetect`). When installing from the local `release/apk/` repository,
+The OS installs Alpine's `i2c-tools` package for I2C diagnostics
+(`nanokvm-dev-archive` lists the buses with `i2cdetect`). When installing from the local `release/apk/` repository,
 enable Alpine v3.25 community alongside main to resolve this dependency.
 The published OS index also serves the identical Alpine-signed APK, so devices
 can update with only Alpine main enabled. To update the mirrored APK, change

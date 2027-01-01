@@ -24,13 +24,13 @@ struct ReceiverSnapshot {
 class PcieRecovery {
     unsigned failures_ = 0;
     uint64_t generation_ = 0, next_cycle_ = 0;
-    bool deep_ = false, restart_ = false;
+    bool deep_ = false;
 public:
     void observe(uint64_t generation, const ReceiverSnapshot &sample) {
         if (generation != generation_) {
             generation_ = generation;
             failures_ = 0;
-            deep_ = restart_ = false;
+            deep_ = false;
         }
         if (sample.state != ReceiverState::IoError) {
             failures_ = 0;
@@ -45,10 +45,6 @@ public:
         default: failures_ = 0;
         }
     }
-    void identified(uint64_t generation) {
-        observe(generation, {ReceiverState::Ready});
-        restart_ = true; // Wait for a supported geometry before rebuilding VI.
-    }
     void skip() { failures_ = 0; }
     bool due(uint64_t now) const { return failures_ >= 3 && (deep_ || now >= next_cycle_); }
     uint64_t generation() const { return generation_; }
@@ -56,11 +52,27 @@ public:
         const bool deep = deep_;
         failures_ = 0;
         deep_ = !deep;
-        restart_ = true;
         next_cycle_ = now + 60000;
         return deep;
     }
-    bool take_restart() { return std::exchange(restart_, false); }
+};
+
+// Paces the probes of an unidentified receiver. Each one starts a shell and
+// the EDID tool: the first ones follow at the detector's own pace, enough for
+// both PCIe resets, later ones every 10 s. Owned by the detector thread.
+class IdentifyPace {
+    unsigned failures_ = 0;
+    uint64_t generation_ = 0, next_ = 0;
+public:
+    bool due(uint64_t generation, uint64_t now) {
+        if (generation != generation_) { generation_ = generation; restart(); }
+        return failures_ < 6 || now >= next_;
+    }
+    void failed(uint64_t now) {
+        if (failures_ < 6) ++failures_;
+        next_ = now + 10000;
+    }
+    void restart() { failures_ = 0; }
 };
 
 class ReceiverFileLock {

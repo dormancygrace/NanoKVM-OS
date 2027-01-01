@@ -19,6 +19,45 @@ struct ReceiverSnapshot {
     int error = 0, cleanup_error = 0;
 };
 
+// Owned by the detector thread. Keep the rate limit even if a manual
+// capture switch changes the generation or a flapping bus briefly recovers.
+class PcieRecovery {
+    unsigned failures_ = 0;
+    uint64_t generation_ = 0, next_cycle_ = 0;
+    bool deep_ = false, restart_ = false;
+public:
+    void observe(uint64_t generation, const ReceiverSnapshot &sample) {
+        if (generation != generation_) {
+            generation_ = generation;
+            failures_ = 0;
+            deep_ = restart_ = false;
+        }
+        if (sample.state != ReceiverState::IoError) {
+            failures_ = 0;
+            if (sample.state == ReceiverState::Ready || sample.state == ReceiverState::NoSignal)
+                deep_ = false;
+            return;
+        }
+        switch (sample.error) {
+        case ETIMEDOUT: case EREMOTEIO: case ENXIO: case EIO:
+            if (failures_ < 3) ++failures_;
+            break;
+        default: failures_ = 0;
+        }
+    }
+    bool due(uint64_t now) const { return failures_ >= 3 && (deep_ || now >= next_cycle_); }
+    uint64_t generation() const { return generation_; }
+    bool begin(uint64_t now) {
+        const bool deep = deep_;
+        failures_ = 0;
+        deep_ = !deep;
+        restart_ = true;
+        next_cycle_ = now + 60000;
+        return deep;
+    }
+    bool take_restart() { return std::exchange(restart_, false); }
+};
+
 class ReceiverFileLock {
     int fd_;
 public:

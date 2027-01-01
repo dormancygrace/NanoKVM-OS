@@ -18,7 +18,7 @@
 #include "nanokvm_update_edid.h"
 #include "../../mpi/nanokvm_receiver_lock.h"
 #include "../../mpi/nanokvm_i2c.h"
-#include "../../mpi/nanokvm_receiver_timing.h"
+#include "../../mpi/nanokvm_receiver_recovery.h"
 
 
 int client = -1;
@@ -98,16 +98,6 @@ int check_edid(uint8_t *edid_data, uint16_t edid_size)
 
 // =======================================================================================================
 
-static int reset_write(int fd, const char *value)
-{
-    if (lseek(fd, 0, SEEK_SET) < 0) return -1;
-    ssize_t n;
-    do { n = write(fd, value, 1); } while (n < 0 && errno == EINTR);
-    if (n == 1) return 0;
-    if (n >= 0) errno = EIO;
-    return -1;
-}
-
 static int maintenance_lock(void)
 {
     return nanokvm_receiver_lock(NANOKVM_RECEIVER_CONTROL_TIMEOUT_MS); /* Whole operation. */
@@ -118,7 +108,7 @@ int NanoKVM_PCIe_HDMI_Reset(chip_version_t chip)
     /* The nanokvm-hdmi-reset driver owns the line; no global GPIO fallback. */
     int fd = open("/sys/bus/platform/devices/hdmi-reset/pulse", O_WRONLY | O_CLOEXEC);
     if (fd < 0) return -1;
-    int ret = reset_write(fd, "1");
+    int ret = nanokvm_reset_level(fd, 1);
     int saved = ret ? errno : 0;
     if (close(fd) < 0 && !ret) { ret = -1; saved = errno; }
     if (ret) { errno = saved; return ret; }
@@ -1276,7 +1266,64 @@ int get_user_confirmation() {
 
 // =======================================================================================================
 
+/* Same receive-byte transaction as i2cdetect -r, but keep the errno.
+ * An adapter timeout at 0x44 is not a negative answer from a D board. */
+static int receiver_ack(int fd, int addr)
+{
+    if (ioctl(fd, I2C_SLAVE, addr) < 0) return -1;
+    union i2c_smbus_data data;
+    struct i2c_smbus_ioctl_data request = {
+        .read_write = I2C_SMBUS_READ, .size = I2C_SMBUS_BYTE, .data = &data
+    };
+    if (!ioctl(fd, I2C_SMBUS, &request)) return 1;
+    return errno == ENXIO || errno == EREMOTEIO ? 0 : -1;
+}
+
+static const char *probe_receiver(int fd)
+{
+    int c = receiver_ack(fd, 0x2c);
+    if (c < 0) return NULL;
+    if (c) return "c";
+    for (int i = 0; i < 3; ++i) {
+        if (i && nanokvm_receiver_wait_ms(250)) return NULL;
+        if (receiver_ack(fd, 0x2b) != 1) return NULL;
+        int ux = receiver_ack(fd, 0x44);
+        if (ux < 0) return NULL;
+        if (ux) return "ux";
+    }
+    return "d";
+}
+
+static int detect_receiver(int pcie_start)
+{
+    int lock = maintenance_lock();
+    if (lock < 0) { perror("receiver lock"); return 1; }
+    int fd = open(I2C_DEVICE, O_RDWR | O_CLOEXEC);
+    if (fd < 0) { perror(I2C_DEVICE); nanokvm_receiver_unlock(lock); return 1; }
+    const char *model = probe_receiver(fd);
+    // Only uncached PCIe boot may reset here, before the detector starts.
+    // Runtime re-detection and EDID operations must never pulse a live input.
+    if (!model && pcie_start && errno == ETIMEDOUT) {
+        for (int i = 1; i < 3 && !model && errno == ETIMEDOUT; ++i)
+            model = probe_receiver(fd);
+        if (!model && errno == ETIMEDOUT) {
+            for (int deep = 0; deep <= 1; ++deep) {
+                if (nanokvm_recover_pcie(NANOKVM_RECEIVER_C_SETTLE_MS, deep)) break;
+                model = probe_receiver(fd);
+                if (model || errno != ETIMEDOUT) break;
+            }
+        }
+    }
+    if (model) puts(model);
+    else perror("HDMI receiver probe");
+    close(fd);
+    nanokvm_receiver_unlock(lock);
+    return model ? 0 : 1;
+}
+
 int main(int argc, char *argv[]) {
+    if (argc == 2 && !strcmp(argv[1], "--probe-receiver")) return detect_receiver(0);
+    if (argc == 2 && !strcmp(argv[1], "--probe-pcie-start")) return detect_receiver(1);
 
     if (argc == 3 && strcmp(argv[1], "--check") == 0) {
         uint8_t data[EDID_BUFFER_SIZE];

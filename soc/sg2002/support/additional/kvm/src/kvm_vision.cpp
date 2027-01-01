@@ -14,6 +14,7 @@
 #include "kvm_capture.hpp"
 #include "kvm_i2c.hpp"
 #include "hdmi_receiver.hpp"
+#include "../../../../mpi/nanokvm_receiver_recovery.h"
 #include "hdmi_events.hpp"
 #include "kvm_frame_sampler.hpp"
 #include <cstdarg>
@@ -722,7 +723,7 @@ static void log_receiver_diagnostics(const nanokvm::ReceiverSnapshot &sample,
 /* A transient bus error is not a cable event. Three unsuccessful polls
  * withdraw the signal, retaining the last valid geometry for recovery. */
 static bool poll_hdmi_receiver(bool allow_auto_mode, bool initial = false,
-    bool receiver_event = false)
+    bool receiver_event = false, nanokvm::PcieRecovery *recovery = nullptr)
 {
     // IRQs can represent a refresh-rate change without changing CSI dimensions.
     // Preserve the request across paused/settling admission as well.
@@ -741,6 +742,7 @@ static bool poll_hdmi_receiver(bool allow_auto_mode, bool initial = false,
     const auto kind = nanokvm::receiver_kind(kvmv_cfg.hdmi_version);
     const auto sample = access ? hdmi_receiver.snapshot(kind) :
         nanokvm::ReceiverSnapshot{nanokvm::ReceiverState::IoError, 0, 0, access.error, 0};
+    if (access && recovery) recovery->observe(access.generation, sample);
     if (access && sample.state != nanokvm::ReceiverState::IoError)
         log_receiver_diagnostics(sample, kind);
     // Publish records pending geometry without waiting for frame leases.
@@ -766,7 +768,9 @@ static bool poll_hdmi_receiver(bool allow_auto_mode, bool initial = false,
     }
     const uint8_t type = detect_csi_res(sample);
     set_hdmi_detection_state(1);
-    if (!initial && type == NEW_RES) kvmv_cfg.reopen_cam_flag = 1;
+    // A reset can stop VI even if the source comes back at the same size.
+    const bool recovered = recovery && (type == NORMAL_RES || type == NEW_RES) && recovery->take_restart();
+    if (!initial && (type == NEW_RES || recovered)) kvmv_cfg.reopen_cam_flag = 1;
     if (!initial && type == UNKNOWN_RES && allow_auto_mode) {
         set_hdmi_mode(1);
         return true;
@@ -814,9 +818,10 @@ static void poll_hdmi_source(uint64_t now, bool supported)
 
 void get_hdmi_version()
 {
-	char RW_Data[3];
-    system("/usr/libexec/nanokvm/hardware get_hdmi_version");
-	if(nanokvm::read_small_file("/var/lib/nanokvm/device/hdmi_version", RW_Data, sizeof(RW_Data)) > 0){
+    char RW_Data[3];
+    if (system("/usr/libexec/nanokvm/hardware get_hdmi_version") != 0)
+        std::fprintf(stderr, "[hdmi] receiver identification failed\n");
+    if(nanokvm::read_small_file("/var/lib/nanokvm/device/hdmi_version", RW_Data, sizeof(RW_Data)) > 0){
         if(RW_Data[0] == 'u'){
             // 6911uxc; hardware publishes "ux"
             kvmv_cfg.hdmi_version = 1;
@@ -835,16 +840,37 @@ void get_hdmi_version()
     }
 }
 
+// Called after dropping the poll's locks. Follow the control lock order,
+// recheck the generation and keep raw EDID/sensor users out through settling.
+// No frame mutex is held while the receiver boots.
+static void recover_pcie(nanokvm::PcieRecovery &recovery, uint64_t now)
+{
+    if (!recovery.due(now)) return;
+    std::unique_lock<std::mutex> guard(hdmi_control_mutex, std::try_to_lock);
+    if (!guard || hdmi_maintenance_active || capture_stopped.load() ||
+        !__atomic_load_n(&hdmi_capture_enabled, __ATOMIC_ACQUIRE) ||
+        __atomic_load_n(&kvmv_cfg.try_exit_thread, __ATOMIC_ACQUIRE)) return;
+    auto access = receiver_access.read();
+    if (!access || access.generation != recovery.generation()) return;
+    const bool deep = recovery.begin(now);
+    const auto kind = nanokvm::receiver_kind(kvmv_cfg.hdmi_version);
+    std::fprintf(stderr, "[hdmi] persistent I2C errors, %s PCIe receiver reset\n", deep ? "deep" : "normal");
+    if (nanokvm_recover_pcie(nanokvm::receiver_settle_ms(kind), deep))
+        perror("PCIe HDMI recovery");
+    receiver_diagnostics_pending.store(true, std::memory_order_relaxed);
+}
+
 // A real edge retains permission for automatic mode detection across a paused
 // or failed read; a fallback read only updates the checked receiver snapshot.
 template<class Events>
-static bool service_hdmi_events(Events &events, uint64_t now,
+static bool service_hdmi_events(Events &events, uint64_t now, nanokvm::PcieRecovery *recovery,
     bool vi_refreshed = false, uint8_t vi_state = 0)
 {
     if (vi_refreshed && !capture_park.parked()) events.observe_vi(vi_state);
     const auto request = events.next(now, receiver_retry_pending.load(std::memory_order_relaxed));
     if (!request) return false;
-    const bool changed = poll_hdmi_receiver(request.edge, false, request.edge || request.resync);
+    const bool changed = poll_hdmi_receiver(request.edge, false, request.edge || request.resync, recovery);
+    if (recovery) recover_pcie(*recovery, vi_state_shared::monotonic_ms());
     events.completed(!receiver_retry_pending.load(std::memory_order_relaxed));
     return changed;
 }
@@ -856,8 +882,10 @@ void* vi_subsystem_detection(void *)
     get_hdmi_version();
     const auto receiver_kind = nanokvm::receiver_kind(kvmv_cfg.hdmi_version);
     char board[2] = {};
-    const bool source_detect = receiver_kind == nanokvm::ReceiverKind::D &&
-        nanokvm::read_small_file("/var/lib/nanokvm/device/hw", board, sizeof(board)) > 0 && board[0] != 'p';
+    const bool known_board = nanokvm::read_small_file("/var/lib/nanokvm/device/hw", board, sizeof(board)) > 0;
+    const bool source_detect = receiver_kind == nanokvm::ReceiverKind::D && known_board && board[0] != 'p';
+    nanokvm::PcieRecovery pcie_recovery;
+    auto *recovery = known_board && board[0] == 'p' ? &pcie_recovery : nullptr;
     nanokvm::HdmiEvents<> events;
     bool gpio_announced = false, previous_gpio_active = false;
     int previous_gpio_error = 0;
@@ -916,7 +944,7 @@ void* vi_subsystem_detection(void *)
                 // reset hdmi
                 reset_hdmi_for_detection();
             }
-            if (service_hdmi_events(events, now, vi_state_refreshed, last_vi_state_code)) auto_change_mode = 1;
+            if (service_hdmi_events(events, now, recovery, vi_state_refreshed, last_vi_state_code)) auto_change_mode = 1;
             break;
         }
         /* Mode 1 & 2 will disable API access to the image during detection,

@@ -231,11 +231,11 @@ void mark_warming()
 	needs_fresh = true;
 }
 
-std::function<void()> warmed(std::function<void()> done)
+std::function<void(bool)> warmed(std::function<void(bool)> done)
 {
-	return [done = std::move(done)] {
+	return [done = std::move(done)](bool ok) {
 		if (capture_ready_at != Clock::time_point{}) capture_ready_at = std::max(Clock::now() + warmup, receiver_waking_until);
-		if (done) done();
+		if (done) done(ok);
 	};
 }
 
@@ -316,7 +316,7 @@ void reconcile()
 	schedule_idle();
 }
 
-void enable_capture(std::function<void()> done = {})
+void enable_capture(std::function<void(bool)> done = {})
 {
 	switches++;
 	wake_receiver();
@@ -329,7 +329,7 @@ void enable_capture(std::function<void()> done = {})
 	schedule_idle();
 }
 
-void disable_capture(std::function<void()> done = {})
+void disable_capture(std::function<void(bool)> done = {})
 {
 	switches++;
 	vision::set_hdmi(false, std::move(done));
@@ -532,14 +532,18 @@ void add_routes(http::Router &router)
 		if (!system::failsafe::require_video(res)) return;
 		if (disabled()) return api::err(res, -2, "HDMI capture is disabled");
 		res.pending = true;
-		disable_capture([id = req.id] {
-			loop::after(1s, [id] {
-				auto answer = [id] {
+		disable_capture([id = req.id, order = switches + 1](bool stopped) {
+			loop::after(1s, [id, order, stopped] {
+				auto answer = [id, stopped](bool started) {
 					http::Response done;
-					api::ok(done);
+					if (!stopped) api::err(done, -1, "Failed to stop HDMI capture");
+					else if (!started) api::err(done, -1, "Failed to restart HDMI capture");
+					else api::ok(done);
 					http::complete(id, std::move(done));
 				};
-				if (disabled()) return answer();
+				// A failed stop may already have asserted reset. Restore capture
+				// unless another switch superseded this request.
+				if (disabled() || switches != order) return answer(false);
 				enable_capture(answer);
 			});
 		});

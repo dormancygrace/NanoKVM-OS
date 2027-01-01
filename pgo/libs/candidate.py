@@ -30,7 +30,8 @@ text = profile.read_text().replace(str(zsrc) + '/', '@ZLIB@/')
 if str(work) in text:
     raise SystemExit('unexpected build directory in profile')
 active = {name for (name, _), counts in read(profile).items() if any(counts)}
-for function in ('snprintf', 'free', 'SSL_read', 'EVP_CipherUpdate', 'compress2', 'uncompress'):
+for function in ('snprintf', 'free', 'SSL_read', 'EVP_CipherUpdate', 'compress2', 'inflate', 'vfscanf',
+                 '__floatscan'):
     if function not in active:
         raise SystemExit(f'no activity in {function}')
 

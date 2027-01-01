@@ -43,6 +43,7 @@ and 26 without a NanoKVM, and with one on a MacBook Air M5 with macOS 27.
      Terminal with the same menu as on Linux. It needs no administrator's
      password. macOS may ask whether the accessory may connect, and whether
      Terminal may open files on a removable volume: allow both.
+     Or install it with [Homebrew](#macos-with-homebrew) instead.
 3. The agent asks on the computer's screen whether to allow this NanoKVM.
    On Windows Server without Desktop Experience and on a Linux desktop
    without GTK 4 the question is a plain system message.
@@ -54,6 +55,21 @@ version. After a restart of the NanoKVM server the agent takes about half a
 minute to connect again; after the cable is plugged in, a second or two. When
 NanoKVM OS brings a newer agent, the page says so: run the setup again. The
 agent never updates itself.
+
+### macOS with Homebrew
+
+```sh
+brew install dormancygrace/nanokvm/nanokvm-agent
+brew services start nanokvm-agent
+```
+
+This installs the same program from the
+[tap of NanoKVM OS](https://github.com/dormancygrace/homebrew-nanokvm), and
+Homebrew starts it at the sign-in. Use either this or the setup from the
+NANOKVM disk, not both. To update it, run `brew upgrade nanokvm-agent` and then
+`brew services restart nanokvm-agent`; a new version reaches the tap within a day
+of its publication in the add-on feed. To remove it, run
+`brew services stop nanokvm-agent` and then `brew uninstall nanokvm-agent`.
 
 ### The setups on the command line
 
@@ -269,7 +285,9 @@ setups above. `build.sh VERSION OUTPUT` there builds it for Windows and Linux,
 `build-macos.sh VERSION OUTPUT` on a Mac for macOS (one program for both
 processors); `scripts/build-addon.py` puts them into the setups and the
 package. `addons/host-sensors/macos` has a Homebrew formula for the same
-program, made and tested with every build and not published yet.
+program, made and tested with every build. The
+[tap](https://github.com/dormancygrace/homebrew-nanokvm) publishes it from the
+signed package.
 
 ## Preparing a Windows release for WinGet
 

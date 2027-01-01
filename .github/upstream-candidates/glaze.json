@@ -1,0 +1,17 @@
+{
+  "component": "glaze",
+  "current": "9.1.0",
+  "candidate": "10.0.0",
+  "candidate_key": "10.0.0",
+  "status": "pending-review",
+  "upstream": "https://github.com/stephenberry/glaze/tags",
+  "source_path": "platform/sources.lock",
+  "strategy": "archive-pin",
+  "evidence": {
+    "archive": "https://github.com/stephenberry/glaze/archive/refs/tags/v10.0.0.tar.gz",
+    "sha256": "f97b9cded54ac8f3b25b77e8c338b16bb731332345a8ca8c456755df1286e77f"
+  },
+  "pin_files_updated": [
+    "platform/sources.lock"
+  ]
+}

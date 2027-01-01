@@ -27,8 +27,9 @@ cp "$here"/musl/*.S "$src/src/string/aarch64/"
         exit 0
     fi
     ./configure --target=aarch64 --prefix=/usr --disable-static --disable-wrapper
-    make -j"$(nproc)" lib/libc.so
-) >> "$out/musl.log"
+    [ -z "${NKOS_LIBS_PROFDATA:-}" ] || export CPPFLAGS="-fprofile-use=$NKOS_LIBS_PROFDATA -Wno-profile-instr-unprofiled -Wno-profile-instr-missing"
+    make -j"$(nproc)" ${CPPFLAGS:+CPPFLAGS="$CPPFLAGS"} lib/libc.so
+) >> "$out/musl.log" 2>&1
 [ "${2:-}" != --profile-archives ] || exit 0
 lib=$out/musl/ld-musl-aarch64.so.1
 llvm-strip --strip-unneeded "$src/lib/libc.so" -o "$lib"

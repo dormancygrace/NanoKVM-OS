@@ -6,7 +6,7 @@ export PATH="$C906_ROOT/bin:$LLVM_ROOT/bin:$PATH"
 sdk=$NK_OUT
 dest=$1
 work=$(mktemp -d)
-trap 'rm -rf "$work"' EXIT
+trap '[ -n "${KEEP:-}" ] && echo "kept $work" || rm -rf "$work"' EXIT
 python3 scripts/components.py "soc/$CHIP/components.toml" keys --relative musl openssl zlib qemu > "$work/keys"
 if [ "${2:-}" = --check ]; then
     python3 pgo/libs/candidate.py "$work" --check "$dest"

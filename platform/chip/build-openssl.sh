@@ -28,6 +28,7 @@ export PATH="$out/sdk:$PATH" CC=bb-clang CXX=cxx AR=llvm-ar RANLIB=llvm-ranlib
 export NM=llvm-nm STRIP=llvm-strip OBJCOPY=llvm-objcopy
 export CFLAGS="-O3 -fstack-protector-strong -fstack-clash-protection -Wformat -Werror=format-security -D_FORTIFY_SOURCE=2 -ffunction-sections -fdata-sections -Wa,--noexecstack"
 if [ "${3:-}" = --profile-archives ]; then CFLAGS+=" -fprofile-generate"; fi
+[ -z "${NKOS_LIBS_PROFDATA:-}" ] || CFLAGS+=" -fprofile-use=$NKOS_LIBS_PROFDATA -Wno-profile-instr-unprofiled -Wno-profile-instr-missing"
 export LDFLAGS="-Wl,--as-needed,-O1,-z,relro,-z,now"
 # Use the pinned source timestamp for the build date embedded in libcrypto.
 SOURCE_DATE_EPOCH=$(stat -c %Y VERSION.dat)
@@ -40,7 +41,7 @@ if [ "${3:-}" = --profile-archives ]; then
     make -j"$(nproc)" libcrypto.a libssl.a
     exit 0
 fi
-make -j"$(nproc)" build_sw > "$out/openssl.log"
+make -j"$(nproc)" build_sw > "$out/openssl.log" 2>&1
 
 # Keep the names and versions of both data and function symbols in sync.
 exports() {

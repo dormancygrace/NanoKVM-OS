@@ -64,6 +64,38 @@ static void session(SSL_CTX *ctx, const char *suite)
     SSL_free(server);
 }
 
+// Numbers printed and read back, and a whole compressible file, as configuration, logs and packages are.
+static void text(void)
+{
+    static unsigned char plain[1 << 20], packed[1 << 20], restored[1 << 20];
+    size_t used = 0;
+    for (int i = 0; used + 128 < sizeof plain; ++i) {
+        char line[128], word[16];
+        double value = i / 7.0, back;
+        unsigned long hex;
+        int number;
+        int n = snprintf(line, sizeof line, "%d %s %lx %.3f\n", i, i % 3 ? "move" : "click", i * 31L, value);
+        CHECK(n > 0 && (size_t)n < sizeof line);
+        if (i < 4096) {
+            CHECK(sscanf(line, "%d %15s %lx %lf", &number, word, &hex, &back) == 4);
+            CHECK(number == i && hex == (unsigned long)i * 31 && back > value - 0.001 && back < value + 0.001);
+            CHECK(strtol(line, NULL, 10) == i && strtoul(line, NULL, 10) == (unsigned long)i);
+        }
+        memcpy(plain + used, line, n);
+        used += n;
+    }
+    static const int levels[] = { 1, 6 };
+    for (int i = 0; i < 2; ++i) {
+        uLongf len = sizeof packed, size = sizeof restored;
+        CHECK(compress2(packed, &len, plain, used, levels[i]) == Z_OK);
+        for (int k = 0; k < 4; ++k) {
+            size = sizeof restored;
+            CHECK(uncompress(restored, &size, packed, len) == Z_OK && size == used);
+        }
+        CHECK(memcmp(plain, restored, used) == 0 && crc32(0, plain, used) == crc32(0, restored, used));
+    }
+}
+
 int main(int argc, char **argv)
 {
     SSL_CTX *ctx = SSL_CTX_new(TLS_method());
@@ -73,5 +105,6 @@ int main(int argc, char **argv)
     session(ctx, "TLS_AES_128_GCM_SHA256");
     session(ctx, "TLS_CHACHA20_POLY1305_SHA256");
     SSL_CTX_free(ctx);
+    text();
     return 0;
 }

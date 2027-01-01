@@ -855,6 +855,10 @@ a rollback on failure. The server can run without the USB gadget.
   to the 48 kHz of Opus by linear interpolation. While the source sends no
   audio the receiver gives no clock: the server starts no helper and the
   audio menu says that the computer is not sending sound over HDMI.
+  Each new helper has a new Opus encoder while the listener's decoder stays,
+  so its first packet is silent; otherwise a loud sound after another came
+  out at full scale for some 15 ms in Chromium. A source that stops is followed by
+  a packet of silence, or Chromium draws the last sound out.
   The audio menu offers HDMI independently of the USB gadget.
   **Settings → Computer → Sound → HDMI audio** turns it off
   (`/etc/nkos/hdmi_audio_disable`). HDMI uses a separate WebRTC connection

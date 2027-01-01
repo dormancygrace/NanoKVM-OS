@@ -152,8 +152,12 @@ static int host_rate_wait(struct host_audio *h) {
 //
 // --hdmi CARD RATE: the sound of the HDMI input (the Pro's receiver, an I2S clock master the capture follows). The
 // card takes any rate, so RATE is the one the receiver reports for the source; it is resampled the same way. The
-// server restarts the helper when the source changes its rate.
-enum { MIC_FRAMES = 4096 };
+// server restarts the helper when the source changes its rate. A source can stop its audio, and with it the clock of
+// the capture: after HDMI_STOPPED_MS without a period (20 ms) the sound has ended, and a packet of silence follows
+// it. Without one Chromium draws the last sound out for up to half a second. The helper then mostly ends by itself
+// (ALSA gives the next read up with an I/O error 110 ms or more after the last period), or the server ends it, as
+// the receiver reports the end 90 ms after the last sample at the earliest.
+enum { MIC_FRAMES = 4096, HDMI_STOPPED_MS = 60 };
 static const char *mic_name = "USB microphone";
 
 struct mic {
@@ -163,6 +167,8 @@ struct mic {
     unsigned int have;
     unsigned long long pos;          // read position in in[], 16.16 frames
     short raw[MIC_FRAMES * 2];
+    int hdmi;
+    int running;                     // HDMI: periods arrive, so their absence means that the source stopped
 };
 
 static struct pcm *mic_try(unsigned int card, unsigned int device, unsigned int channels, unsigned int rate) {
@@ -221,15 +227,20 @@ static int hdmi_open(struct mic *m, unsigned int card, unsigned int rate) {
     }
     m->channels = 2;
     m->rate = rate;
+    m->hdmi = 1;
     fprintf(stderr, "%s: 2 channels at %u Hz\n", mic_name, rate);
     return 0;
 }
 
-// Appends up to one period of frames to in[] as stereo.
+// Appends up to one period of frames to in[] as stereo. 1: the HDMI source stopped.
 static int mic_read(struct mic *m) {
     unsigned int want = m->rate / 50;
     if (want > MIC_FRAMES - m->have) want = MIC_FRAMES - m->have;
     for (;;) {
+        if (m->running && pcm_wait(m->pcm, HDMI_STOPPED_MS) == 0) {
+            m->running = 0;
+            return 1;
+        }
         int frames = pcm_readi(m->pcm, m->raw, want);
         if (frames == -EPIPE && pcm_prepare(m->pcm) == 0) continue;
         if (frames <= 0) {
@@ -242,11 +253,12 @@ static int mic_read(struct mic *m) {
             out[i * 2 + 1] = m->raw[i * m->channels + m->channels - 1];
         }
         m->have += (unsigned int)frames;
+        m->running = m->hdmi;
         return 0;
     }
 }
 
-// 960 stereo frames at 48 kHz.
+// 960 stereo frames at 48 kHz; silence when the HDMI source stopped.
 static int mic_fill(struct mic *m, short *out) {
     unsigned long long step = ((unsigned long long)m->rate << 16) / 48000;
     for (unsigned int i = 0; i < 960; i++) {
@@ -257,7 +269,12 @@ static int mic_fill(struct mic *m, short *out) {
             memmove(m->in, m->in + drop * 2, (m->have - drop) * 2 * sizeof(short));
             m->have -= drop;
             m->pos -= (unsigned long long)drop << 16;
-            if (mic_read(m) < 0) return -1;
+            int stopped = mic_read(m);
+            if (stopped < 0) return -1;
+            if (stopped) {
+                memset(out, 0, 960 * 2 * sizeof(*out));
+                return 0;
+            }
         }
         unsigned int at = (unsigned int)(m->pos >> 16);
         int frac = (int)(m->pos & 0xffff);
@@ -514,6 +531,10 @@ int main(int argc, char **argv) {
         goto done;
     }
     short buffer[960 * 2];
+    // A listener's decoder outlives this process and its encoder: the server starts a new one when the sound comes
+    // back. Opus codes the level of a packet against the one before, so the first sound of a new encoder came out
+    // up to ten times too loud after a loud one. A packet of silence first brings both to the same state.
+    int silent_start = !from_stdin && !benchmark;
     unsigned char packet[1275];
     for (;;) {
         size_t filled = 0;
@@ -571,6 +592,8 @@ int main(int argc, char **argv) {
             fprintf(stderr, "USB audio: volume control: %s\n", strerror(errno));
             goto done;
         }
+        if (silent_start) memset(buffer, 0, sizeof(buffer));
+        silent_start = 0;
         struct timespec before, after;
         if (benchmark) clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &before);
         int bytes = encoder_frame(encoder, buffer, packet, (int)sizeof(packet));

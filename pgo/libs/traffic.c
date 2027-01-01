@@ -98,6 +98,10 @@ static void text(void)
 
 int main(int argc, char **argv)
 {
+    if (argc == 2 && strcmp(argv[1], "text") == 0) {
+        text();
+        return 0;
+    }
     SSL_CTX *ctx = SSL_CTX_new(TLS_method());
     CHECK(argc == 3 && ctx && SSL_CTX_set_min_proto_version(ctx, TLS1_3_VERSION));
     CHECK(SSL_CTX_use_certificate_file(ctx, argv[1], SSL_FILETYPE_PEM));
@@ -105,6 +109,5 @@ int main(int argc, char **argv)
     session(ctx, "TLS_AES_128_GCM_SHA256");
     session(ctx, "TLS_CHACHA20_POLY1305_SHA256");
     SSL_CTX_free(ctx);
-    text();
     return 0;
 }

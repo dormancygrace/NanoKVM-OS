@@ -55,5 +55,7 @@ esac
 openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -subj /CN=localhost \
     -out "$work/cert" -keyout "$work/key"
 LLVM_PROFILE_FILE=$work/traffic.profraw "$qemu" "$work/traffic" "$work/cert" "$work/key"
-llvm-profdata merge --text "$work/traffic.profraw" -o "$work/traffic.txt"
+LLVM_PROFILE_FILE=$work/text.profraw "$qemu" "$work/traffic" text
+# The sessions decide what is hot; numbers and files only have to be known as used.
+llvm-profdata merge --text --weighted-input="30,$work/traffic.profraw" --weighted-input="1,$work/text.profraw" -o "$work/traffic.txt"
 python3 pgo/libs/candidate.py "$work" "$zsrc" "$dest"

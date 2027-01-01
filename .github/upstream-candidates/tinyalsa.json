@@ -1,0 +1,19 @@
+{
+  "component": "tinyalsa",
+  "current": "961babfe962e71d952ae734074cc89576b28a9e7",
+  "candidate": "0310596b6a50ac413fb8bfaa66385c4f01e8debb",
+  "candidate_key": "0310596b6a50ac413fb8bfaa66385c4f01e8debb",
+  "status": "pending-review",
+  "upstream": "https://github.com/tinyalsa/tinyalsa/compare/961babfe962e71d952ae734074cc89576b28a9e7...0310596b6a50ac413fb8bfaa66385c4f01e8debb",
+  "source_path": "platform/sources.lock",
+  "strategy": "git-pin",
+  "evidence": {
+    "commit": "0310596b6a50ac413fb8bfaa66385c4f01e8debb",
+    "objects": {
+      ".": "ebde89e4bb39803460c4ff734df0fb4764564286"
+    }
+  },
+  "pin_files_updated": [
+    "platform/sources.lock"
+  ]
+}

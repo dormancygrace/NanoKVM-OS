@@ -14,6 +14,7 @@
 #include "colour.h"
 
 #include <arm_neon.h>
+#include <dirent.h>
 #include <errno.h>
 #include <poll.h>
 #include <stdbool.h>
@@ -22,7 +23,7 @@
 #include <linux/videodev2.h>
 
 
-#define VIDEO_DEV "/dev/video0"
+#define CAPTURE_NODES "/sys/bus/platform/devices/2400000.video-capture/video4linux"
 #define INFO_DIR "/proc/lt6911_info/"
 #define NBUF 4
 #define MAX_WIDTH 4096
@@ -218,6 +219,31 @@ static void stop_capture(void)
 	cap.width = cap.height = 0;
 }
 
+/*
+ * The capture's video node by its device: its number depends on the order of
+ * registration, and the USB webcam or a USB camera may have /dev/video0.
+ */
+static int open_capture(void)
+{
+	char path[32];
+	struct dirent *d;
+	unsigned n;
+	char extra;
+	int fd = -1;
+	DIR *dir = opendir(CAPTURE_NODES);
+
+	if (!dir)
+		return -1;
+	while (fd < 0 && (d = readdir(dir))) {
+		if (sscanf(d->d_name, "video%u%c", &n, &extra) != 1)
+			continue;
+		snprintf(path, sizeof(path), "/dev/video%u", n);
+		fd = open(path, O_RDWR | O_NONBLOCK | O_CLOEXEC);
+	}
+	closedir(dir);
+	return fd;
+}
+
 static int start_capture(int width, int height)
 {
 	struct v4l2_format fmt = { .type = V4L2_BUF_TYPE_VIDEO_CAPTURE };
@@ -227,7 +253,7 @@ static int start_capture(int width, int height)
 	};
 	int type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
 
-	cap.fd = open(VIDEO_DEV, O_RDWR | O_NONBLOCK | O_CLOEXEC);
+	cap.fd = open_capture();
 	if (cap.fd < 0)
 		return -1;
 	fmt.fmt.pix.width = width;

@@ -572,8 +572,8 @@ The software JPEG decoder requires libjpeg-turbo's NEON routines on
 AArch64. This setting does not affect the JENC hardware encoder.
 
 - It follows the source's mode in `/proc/lt6911_info` (read only), sets
-  `/dev/video0` to it, and publishes it in `/run/nanokvm/width`, `height` and
-  `input_fps`, where the server reads it.
+  the capture's video node to it, and publishes it in
+  `/run/nanokvm/width`, `height` and `input_fps`, where the server reads it.
 - Without a signal it tells the server whether a cable is in the HDMI input,
   from the connector's presence pin (`hdmi_rx_status`), so a switched-off
   source is told apart from an empty input.
@@ -827,8 +827,10 @@ a rollback on failure. The server can run without the USB gadget.
 - `nkos-video` loads the HDMI capture drivers: `lt6911-manage` powers the
   LT6911UXC or LT6911D and reports the source's mode in `/proc/lt6911_info` (`width`,
   `height`, `fps`, `hdmi_rx_status`), and `open_vin_csi2` with
-  `open_vin_capture` give the CSI-2 stream as `/dev/video0` (YUYV 4:2:2;
-  2560x1440 runs at 60 frames per second). Boot preserves the installed EDID.
+  `open_vin_capture` give the CSI-2 stream as a V4L2 device (YUYV 4:2:2;
+  2560x1440 runs at 60 frames per second). Its number is not fixed: the USB
+  webcam can register first when it is on at boot. The library finds the node
+  by its device, `2400000.video-capture`. Boot preserves the installed EDID.
   Patch `0055` selects the receiver by silicon ID. Both variants use
   `/proc/lt6911_info/edid`. On the D the driver preserves and verifies the
   32-byte version page in the EDID erase sector and rejects separate writes

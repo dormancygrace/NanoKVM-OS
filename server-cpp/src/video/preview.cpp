@@ -169,6 +169,7 @@ struct Take : std::enable_shared_from_this<Take> {
 		case 0:
 			if (fresh_claim && hdmi::claim_fresh_frame()) {
 				fresh_claim = false;
+				attempt--;  // not a try that failed: next to a viewer there is only one
 				return try_read();
 			}
 			// Encoding a 640x360 picture takes tens of milliseconds: off the loop.

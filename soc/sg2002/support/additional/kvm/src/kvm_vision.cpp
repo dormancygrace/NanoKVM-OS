@@ -58,6 +58,7 @@
 #define hdmi_mode_path          "/etc/nkos/hdmi_mode"
 #define hdmi_signal_file_path   "/run/nanokvm/state"
 #define vi_state_publish_interval_ms 10000U
+#define vi_state_unreadable_interval_ms 3000U // the receiver does not answer: VI alone reports the signal
 #define vi_detection_active_poll_ms 10U
 #define vi_detection_idle_poll_ms 100U
 #define hdmi_mode_max_age_ms 1000U
@@ -130,6 +131,7 @@ static nanokvm::GeometryGate vi_geometry(default_vi_width, default_vi_height);
 uint8_t debug_en = 0;
 uint8_t last_vi_state_code = 0;
 uint32_t last_vi_state_refresh_ms = 0;
+static bool receiver_unreadable = false; // detector thread: refresh_vi_state() decides about the signal
 uint8_t hdmi_capture_enabled = 0;
 uint8_t hdmi_signal_active = 0;
 // A source on the HDMI input while there is no signal: 1 yes, 0 no, -1 unread.
@@ -779,8 +781,10 @@ static void retry_hdmi_identification(nanokvm::ReceiverAccess::Read &access,
         nanokvm::ReceiverSnapshot{nanokvm::ReceiverState::Ready});
 }
 
-/* A transient bus error is not a cable event. Three unsuccessful polls
- * withdraw the signal, retaining the last valid geometry for recovery. */
+/* A bus error is not a cable event: video does not pass through I2C. While
+ * the receiver cannot be read, the signal follows the frames VI receives. Three
+ * polls that find it not ready withdraw the signal. Both retain the last valid
+ * geometry for recovery. */
 static bool poll_hdmi_receiver(bool allow_auto_mode, bool initial = false,
     bool receiver_event = false, nanokvm::PcieRecovery *recovery = nullptr)
 {
@@ -795,6 +799,7 @@ static bool poll_hdmi_receiver(bool allow_auto_mode, bool initial = false,
     }
     if (access && kvmv_cfg.receiver.load() == nanokvm::ReceiverKind::Unknown) {
         retry_hdmi_identification(access, recovery);
+        receiver_unreadable = true;
         receiver_retry_pending.store(true, std::memory_order_relaxed);
         return false;
     }
@@ -822,10 +827,12 @@ static bool poll_hdmi_receiver(bool allow_auto_mode, bool initial = false,
                 sample.error, sample.cleanup_error);
         receiver_retry_pending.store(true, std::memory_order_relaxed);
         if (failed_polls < 3) ++failed_polls;
-        if (failed_polls >= 3) set_hdmi_detection_state(0);
+        receiver_unreadable = failed_polls >= 3 && sample.state == nanokvm::ReceiverState::IoError;
+        if (failed_polls >= 3 && !receiver_unreadable) set_hdmi_detection_state(0);
         return false;
     }
     failed_polls = 0;
+    receiver_unreadable = false;
     receiver_retry_pending.store(false, std::memory_order_relaxed);
     if (sample.state == nanokvm::ReceiverState::NoSignal) {
         set_hdmi_detection_state(0);
@@ -887,7 +894,7 @@ static void poll_hdmi_source(uint64_t now, bool supported)
 // No frame mutex is held while the receiver boots.
 static void recover_pcie(nanokvm::PcieRecovery &recovery, uint64_t now)
 {
-    if (!recovery.due(now)) return;
+    if (!recovery.due(now, last_vi_state_code == 1)) return;
     std::unique_lock<std::mutex> guard(hdmi_control_mutex, std::try_to_lock);
     if (!guard || hdmi_maintenance_active || capture_stopped.load() ||
         !__atomic_load_n(&hdmi_capture_enabled, __ATOMIC_ACQUIRE) ||
@@ -897,6 +904,7 @@ static void recover_pcie(nanokvm::PcieRecovery &recovery, uint64_t now)
     const bool deep = recovery.begin(now);
     const auto kind = kvmv_cfg.receiver.load();
     std::fprintf(stderr, "[hdmi] persistent I2C errors, %s PCIe receiver reset\n", deep ? "deep" : "normal");
+    set_hdmi_detection_state(0); // no frames, and no VI restart by a reader, until it is back
     if (nanokvm_recover_pcie(nanokvm::receiver_settle_ms(kind), deep, &kvmv_cfg.try_exit_thread) != 0) {
         if (errno == ECANCELED) return; // the server is stopping
         perror("PCIe HDMI recovery");
@@ -970,7 +978,8 @@ void* vi_subsystem_detection(void *)
         uint8_t try_res;
         uint8_t err_code;
         uint8_t vi_state_refreshed = 0;
-        uint8_t vi_state_due = vi_state_shared::monotonic_ms() - last_vi_state_refresh_ms >= vi_state_publish_interval_ms;
+        uint8_t vi_state_due = vi_state_shared::monotonic_ms() - last_vi_state_refresh_ms >=
+            (receiver_unreadable ? vi_state_unreadable_interval_ms : vi_state_publish_interval_ms);
         uint8_t manual_vi_init_now =
             (kvmv_cfg.hdmi_mode == 2 &&
              (get_new_hdmi_mode == 1 || kvmv_cfg.vi_detect_state == 0));

@@ -40,7 +40,7 @@ std::string hello(const std::string &t = token) { return message(0, 1, num(5, 2)
 
 struct Computer {
 	std::deque<std::string> sent;
-	std::string output, ended, path, report;
+	std::string output, ended, path, report, batch;
 	std::uint64_t credit = 0;
 	std::vector<std::pair<std::uint32_t, FileStatus>> done;
 	std::uint64_t resumed = 0;
@@ -67,6 +67,7 @@ struct Computer {
 		hooks.content_data = [this](std::uint32_t, std::string_view d) { content += d; };
 		hooks.content_ended = [this](std::uint32_t, bool whole) { content_whole = whole; };
 		hooks.sensors_report = [this](std::string_view json) { report = json; };
+		hooks.logs_batch = [this](std::string_view json) { batch = json; };
 		s = std::make_unique<Session>(token, *Key::from_seed(std::string(32, 'k')), settings, hooks, now);
 	}
 	bool give(const std::string &data) { return s->receive(data, now); }
@@ -342,6 +343,25 @@ void sensors()
 	CHECK(c.give(wire) && c.report.empty());
 }
 
+// The computer's log is asked for once the agent says that it can read it, and each question has one answer.
+void logs()
+{
+	Computer c;
+	c.open();
+	c.s->read_logs("one");
+	CHECK(c.next(0x4e04, 1) != "one" && !c.s->can_read_logs());
+	const std::string info = R"({"version":"1.4.0","displays":[],"nanokvm_agent":true,"nanokvm_logs":true})";
+	CHECK(c.give(0, 6, info) && c.s->can_read_logs() && c.next(0x4e04, 1) == "one");
+	CHECK(c.give(0, 6, info) && c.next(0x4e04, 1) != "one");
+	CHECK(c.give(0x4e04, 2, "{}") && c.batch == "{}");
+	CHECK(c.give(0x4e04, 2, "again") && c.batch == "{}");
+	c.s->read_logs("two");
+	CHECK(c.next(0x4e04, 1) == "two");
+	c.s->read_logs({});
+	CHECK(c.next(0x4e04, 3).empty());
+	CHECK(c.give(0x4e04, 2, "late") && c.batch == "{}");
+}
+
 // The agent removes itself only when it can and is asked to. Whatever ends the session then does not say that it is gone.
 void removal()
 {
@@ -493,6 +513,7 @@ int main()
 	terminal();
 	files();
 	sensors();
+	logs();
 	removal();
 	batches();
 	copied();

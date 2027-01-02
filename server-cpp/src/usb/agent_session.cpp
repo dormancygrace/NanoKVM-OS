@@ -57,7 +57,7 @@ Pkey private_key(std::string_view seed)
 struct Info {
 	std::string version;
 	std::vector<std::string> displays;
-	bool nanokvm_agent = false, nanokvm_remove = false, nanokvm_exchange = false;
+	bool nanokvm_agent = false, nanokvm_remove = false, nanokvm_exchange = false, nanokvm_logs = false;
 };
 
 // As the agent writes it (services/exchange.rs).
@@ -235,7 +235,7 @@ bool Session::receive(std::string_view data, Millis now)
 				break;
 			}
 			// Nothing asked for a picture; and a service or kind of a later version is passed over.
-			if (frame || (service > file && service != sensors && service != program && service != exchange)) {
+			if (frame || (service > file && service != sensors && service != program && service != exchange && service != logs)) {
 				at += envelope_size;
 				auto here = std::min<std::uint64_t>(size, input_.size() - at);
 				at += here;
@@ -317,6 +317,10 @@ bool Session::message(std::uint16_t service, std::uint16_t kind, std::string_vie
 		if (kind == 1 && settings_.sensors) hooks_.sensors_report(p);
 		return true;
 	case exchange: return exchange_message(kind, p);
+	case logs:
+		// One answer for a question.
+		if (kind == 2 && std::exchange(logs_asked_, false)) hooks_.logs_batch(p);
+		return true;
 	case program:
 		if (kind != 2) return true;
 		if (p.size() != 1 || u8(p, 0) < 1 || u8(p, 0) > 4) return false;
@@ -364,11 +368,13 @@ bool Session::session_message(std::uint16_t kind, std::string_view p)
 			return false;
 		registered();
 		if (info.version != version_ || info.nanokvm_agent != ours_ || info.nanokvm_remove != removable_ ||
-		    info.nanokvm_exchange != exchange_) {
+		    info.nanokvm_exchange != exchange_ || info.nanokvm_logs != logs_) {
 			version_ = info.version;
 			ours_ = info.nanokvm_agent;
 			removable_ = info.nanokvm_remove;
 			exchange_ = info.nanokvm_exchange;
+			const bool could = std::exchange(logs_, info.nanokvm_logs);
+			if (logs_ && !could && logs_request_) read_logs(logs_request_);
 			hooks_.changed();
 		}
 		return true;
@@ -383,6 +389,17 @@ void Session::send_config()
 	send(session, 5, std::string(R"({"terminal_enabled":)") + b(settings_.terminal) + R"(,"files_enabled":)" +
 	                     b(settings_.files) + R"(,"nanokvm_sensors":)" + b(settings_.sensors) +
 	                     R"(,"capture_display":"","clipboard_primary":true})");
+}
+
+void Session::read_logs(std::optional<std::string> request)
+{
+	// The reader remains active between a batch and the next question.
+	const bool reading = logs_request_.has_value();
+	logs_request_ = std::move(request);
+	if (over_ || !logs_) return;
+	if (logs_request_) send(logs, 1, *logs_request_);
+	else if (reading) send(logs, 3, {});
+	logs_asked_ = logs_request_.has_value();
 }
 
 bool Session::remove_agent()

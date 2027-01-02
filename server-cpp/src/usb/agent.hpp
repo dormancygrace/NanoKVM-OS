@@ -24,6 +24,7 @@
 #include "http/router.hpp"
 
 #include <functional>
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -37,6 +38,13 @@ void stop();
 // thread.
 void want_sensors(bool wanted);
 void on_sensors(std::function<void(std::string_view json)> report);
+// The computer's own log (system/computer_log.cpp): what to ask for next (Session::read_logs), and where the answers go, on
+// the loop thread. Any thread.
+void read_logs(std::optional<std::string> request);
+void on_logs(std::function<void(std::string_view json)> batch);
+// Whether the agent is there, and whether it can read the log.
+enum class Logs { absent, old, able };
+Logs logs_state();
 // For the live status: what the page may offer now.
 std::string status_json();
 

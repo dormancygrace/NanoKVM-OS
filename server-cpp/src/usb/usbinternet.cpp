@@ -409,7 +409,7 @@ int syslog_port(const Runtime &r)
 	ComputerLogFile in;
 	std::string data;
 	if (!read_file(r.computer_log, data).empty() || !json::read(in, data)) return 0;
-	return in.mode == "network" && in.usb && in.port > 0 && in.port <= 65535 ? in.port : 0;
+	return (in.mode == "network" || in.mode == "both") && in.usb && in.port > 0 && in.port <= 65535 ? in.port : 0;
 }
 
 std::string set_netboot_port(const Runtime &r, int port)

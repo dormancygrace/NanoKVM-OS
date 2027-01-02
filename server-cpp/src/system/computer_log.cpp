@@ -2,11 +2,13 @@
 
 #include "api/response.hpp"
 #include "auth/session.hpp"
+#include "common/fs.hpp"
 #include "common/log.hpp"
 #include "common/loop.hpp"
 #include "config/config.hpp"
 #include "network/util.hpp"
 #include "system/computer_log_core.hpp"
+#include "usb/agent.hpp"
 #include "usb/composition.hpp"
 
 #include <glaze/glaze.hpp>
@@ -38,6 +40,8 @@ namespace {
 
 constexpr const char *settings_file = "/etc/nkos/computer-log.json";
 constexpr const char *store_dir = "/run/nanokvm/computer-log";
+// Where the agent goes on in the computer's log. Lost with the records, when the NanoKVM restarts.
+constexpr const char *cursor_file = "/run/nanokvm/computer-log/cursor";
 
 std::int64_t now_ms()
 {
@@ -81,6 +85,14 @@ Counts counts;
 std::string trouble;      // why nothing is received although it is on
 bool listening = false;
 logs::Store *store = nullptr;  // never deleted once made
+
+// The agent's side.
+struct Agent {
+	std::string cursor, state;
+	std::int64_t sent = 0;     // ms, when the last batch came over the USB network
+	Clock::time_point next{};  // none sooner over that way
+} agent_side;
+std::mutex taking;  // one batch at a time: what it adds and its cursor go together
 
 struct Stream {
 	Fragments fragments;
@@ -250,6 +262,80 @@ std::string apply(const Settings &wanted)
 	return {};
 }
 
+// --- the agent ------------------------------------------------------------------------------------------------
+
+// What the agent is asked next; none while its log is not wanted. The caller holds mutex.
+std::optional<std::string> question()
+{
+	if (!asks_agent(settings)) return std::nullopt;
+	return std::format(R"({{"level":{},"after":"{}"}})", settings.level, agent_side.cursor);
+}
+
+void ask()
+{
+	std::optional<std::string> request;
+	{
+		std::lock_guard lock(mutex);
+		request = question();
+	}
+	usb::agent::read_logs(std::move(request));
+}
+
+// Keeps what the batch has. False when it is no batch.
+bool take(std::string_view body, bool journal, std::size_t &count)
+{
+	auto batch = journal ? parse_journal(body) : parse_batch(body);
+	if (!batch) return false;
+	std::lock_guard one(taking);
+	int level;
+	{
+		std::lock_guard lock(mutex);
+		// The answer to an earlier question, such as one that came again: its entries are in the log.
+		if (!asks_agent(settings) || batch->after != agent_side.cursor) return true;
+		agent_side.state = batch->state;
+		level = settings.level;
+	}
+	std::string lines;
+	Counts seen;
+	const auto now = now_ms();
+	if (batch->skipped) {
+		Record record;
+		record.received = now, record.via = "agent", record.skipped = batch->skipped;
+		lines += to_line(record);
+	}
+	for (auto &record : batch->entries) {
+		if (record.level > level) {
+			seen.unimportant++;
+			continue;
+		}
+		record.received = seen.lastAt = now;
+		seen.received++;
+		lines += to_line(record);
+	}
+	if (!lines.empty()) store->append(lines);
+	if (batch->cursor != batch->after && !config::atomic_write(cursor_file, batch->cursor, 0600))
+		log::warn("the computer's log: cannot write {}", cursor_file);
+	count = batch->entries.size();
+	std::lock_guard lock(mutex);
+	agent_side.cursor = batch->cursor;
+	counts.received += seen.received;
+	counts.unimportant += seen.unimportant;
+	if (seen.lastAt) counts.lastAt = seen.lastAt;
+	return true;
+}
+
+// The agent's answer, on the loop thread. The next question waits as long as 200 entries a second take, and a second when
+// there was nothing, so that no agent keeps the NanoKVM busy.
+void answered(std::string_view json)
+{
+	loop::blocking([body = std::string(json)] {
+		std::size_t count = 0;
+		if (!take(body, false, count)) log::debug("the computer's log: the agent sent no batch");
+		auto pause = std::chrono::milliseconds(count ? count * 5 : 1000);
+		loop::post([pause] { loop::after(pause, ask); });
+	});
+}
+
 // --- requests -------------------------------------------------------------------------------------------------
 
 struct Address {
@@ -263,6 +349,8 @@ struct Status {
 	bool usb = false, listening = false;
 	std::string error;
 	Counts counts;
+	// The agent: "waiting" (none is connected), "old" (it cannot read the log), "ok", "limited", "unavailable".
+	std::string agent;
 	std::vector<Address> addresses;  // the NanoKVM's, for the commands on the computer
 };
 
@@ -287,14 +375,18 @@ Status status()
 {
 	auto addresses = own_addresses();
 	std::lock_guard lock(mutex);
-	return {settings.mode, settings.level, settings.port, settings.senders, settings.usb, listening, trouble, counts, std::move(addresses)};
+	const auto able = usb::agent::logs_state();
+	const bool there = able == usb::agent::Logs::able || (agent_side.sent && now_ms() - agent_side.sent < 150'000);
+	std::string agent = !there ? able == usb::agent::Logs::old ? "old" : "waiting" : agent_side.state.empty() ? "ok" : agent_side.state;
+	return {settings.mode, settings.level, settings.port, settings.senders, settings.usb, listening, trouble, counts, std::move(agent),
+	        std::move(addresses)};
 }
 
 struct Shown {
 	std::uint64_t position = 0;
 	std::int64_t received = 0;
 	int level = -1;
-	std::string via, from, time, host, source, text;
+	std::string via, from, time, host, source, code, text;
 	bool cut = false;
 	std::uint32_t skipped = 0;
 };
@@ -346,12 +438,34 @@ Access access()
 	return {settings.port, settings.senders, settings.usb};
 }
 
+std::string wanted()
+{
+	// The agent of the user's session does it where there is one.
+	if (usb::agent::logs_state() == usb::agent::Logs::able) return {};
+	std::lock_guard lock(mutex);
+	return asks_agent(settings) ? std::format("logs {} {}\n", settings.level, agent_side.cursor) : std::string();
+}
+
+bool accept(std::string_view body, bool journal)
+{
+	{
+		std::lock_guard lock(mutex);
+		if (Clock::now() < agent_side.next) return false;
+		agent_side.next = Clock::now() + std::chrono::milliseconds(300);
+		agent_side.sent = now_ms();
+	}
+	std::size_t count = 0;
+	return take(body, journal, count);
+}
+
 void start()
 {
 	std::lock_guard changing(change);
 	::mkdir("/run/nanokvm", 0755);
 	::mkdir(store_dir, 0700);
 	store = new logs::Store(store_dir, "records", log_bytes);
+	if (auto cursor = fs::read_file(cursor_file); cursor && valid_cursor(*cursor)) agent_side.cursor = *cursor;
+	usb::agent::on_logs(answered);
 	std::ifstream file(settings_file, std::ios::binary);
 	if (!file) return;
 	std::string text{std::istreambuf_iterator<char>(file), {}};
@@ -366,6 +480,7 @@ void start()
 		settings = saved;
 		trouble = error;
 	}
+	ask();
 }
 
 void stop()
@@ -388,7 +503,7 @@ void add_routes(http::Router &router)
 			Answer answer{boot(), page.begin, page.end, page.more, {}};
 			for (auto &[position, r] : page.entries)
 				answer.entries.push_back({position, r.received, r.level, std::move(r.via), std::move(r.from), std::move(r.time),
-				                          std::move(r.host), std::move(r.source), std::move(r.text), r.cut, r.skipped});
+				                          std::move(r.host), std::move(r.source), std::move(r.code), std::move(r.text), r.cut, r.skipped});
 			api::ok(out, answer);
 		});
 	}, admin));
@@ -428,6 +543,7 @@ void add_routes(http::Router &router)
 				(void)apply(before);
 				return api::err(out, -2, "cannot write the settings");
 			}
+			ask();
 			// The filter of the USB network reads the port from the file.
 			auto usb_port = [](const Settings &s) { return listens(s) && s.usb ? s.port : 0; };
 			// After a failed refresh the setting is already saved. Retry even on an identical request.

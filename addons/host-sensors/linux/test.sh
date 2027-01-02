@@ -155,8 +155,8 @@ fi
 # between them. A curl of the test's own takes the reports.
 cat > "$tmp/bin/curl" <<EOF
 #!/bin/sh
-{ cat; echo; } >> "$tmp/posted"
-printf 204
+cat >> "$tmp/posted"
+printf '\n204'
 EOF
 chmod +x "$tmp/bin/curl"
 : > "$tmp/posted"
@@ -185,6 +185,72 @@ for part in '"name":"Processor load","kind":"load","value":50.0}' \
     esac
 done
 case "$second" in *usb0*|*docker0*) echo "an adapter that is not the computer's got into the report" >&2; fail=1 ;; esac
+# The computer's log, while the NanoKVM's answers ask for it: a journalctl of
+# the test's own has as many entries as the file "entries" says, and the
+# NanoKVM goes on after the last entry it got. A day's newest 500 come first,
+# 200 in a request; of too much at once the oldest are only counted.
+cat > "$tmp/bin/journalctl" <<EOF
+#!/bin/sh
+after=0
+last=
+for arg in "\$@"; do
+    case "\$arg" in
+        --after-cursor=*) after=\${arg##*;i=} ;;
+        1) last=1 ;;
+    esac
+done
+n=\$(cat "$tmp/entries")
+[ -n "\$last" ] && after=\$((n - 1))
+awk -v i="\$after" -v n="\$n" 'BEGIN { while (++i <= n) printf "{\"__CURSOR\":\"s=ab;i=%d\",\"MESSAGE\":\"entry \\\\n %d\"}\\n", i, i }'
+EOF
+cat > "$tmp/bin/curl" <<EOF
+#!/bin/sh
+for url in "\$@"; do :; done
+body=\$(cat)
+case "\$url" in
+    */api/host-logs)
+        cursor=\$(printf '%s\n' "\$body" | sed -n '\$s/.*"\(s=ab;i=[0-9]*\)".*/\1/p')
+        printf '%s %s %s\n' "\$(printf '%s\n' "\$body" | sed -n '1s/"cursor":"[^"]*",//p')" \
+            "\$(printf '%s\n' "\$body" | grep -c MESSAGE)" "\$cursor" >> "$tmp/logged"
+        printf '%s' "\$cursor" > "$tmp/cursor"
+        ;;
+esac
+[ -e "$tmp/stop" ] && { printf '\n204'; exit; }
+printf 'logs 4 %s\n\n200' "\$(cat "$tmp/cursor")"
+EOF
+chmod +x "$tmp/bin/journalctl"
+echo 700 > "$tmp/entries"
+: > "$tmp/cursor"
+: > "$tmp/logged"
+logged() {
+    tries=0
+    while [ "$(wc -l < "$tmp/logged")" -lt "$1" ] && [ "$tries" -lt 150 ]; do sleep 0.1; tries=$((tries + 1)); done
+}
+# shellcheck disable=SC2086
+PATH="$tmp/bin:$PATH" NANOKVM_SENSORS_SYS=$sys NANOKVM_SENSORS_PROC=$proc $shell "$here/nanokvm-sensors.sh" run \
+    --network http://127.0.0.1:9 --interval 1 > /dev/null 2>&1 &
+agent=$!
+logged 3
+echo 4000 > "$tmp/entries"
+logged 7
+: > "$tmp/stop"
+sleep 2
+echo 4001 > "$tmp/entries"
+sleep 2
+kill "$agent" 2>/dev/null
+wait "$agent" 2>/dev/null || true
+state=
+[ "$(id -u)" = 0 ] || state=limited
+cat > "$tmp/expected" <<EOF
+{"after":"","state":"$state","skipped":0} 200 s=ab;i=400
+{"after":"s=ab;i=400","state":"$state","skipped":0} 200 s=ab;i=600
+{"after":"s=ab;i=600","state":"$state","skipped":0} 100 s=ab;i=700
+{"after":"s=ab;i=700","state":"$state","skipped":0} 200 s=ab;i=900
+{"after":"s=ab;i=900","state":"$state","skipped":2600} 200 s=ab;i=3700
+{"after":"s=ab;i=3700","state":"$state","skipped":0} 200 s=ab;i=3900
+{"after":"s=ab;i=3900","state":"$state","skipped":0} 100 s=ab;i=4000
+EOF
+diff "$tmp/expected" "$tmp/logged" >&2 || { echo "the computer's log was not sent as expected" >&2; fail=1; }
 # The agents share the add-on's version.
 version=$(sed -n 's/^VERSION=//p' "$here/nanokvm-sensors.sh")
 grep -q "\"version\": \"$version\"" "$here/../addon.json" || { echo "VERSION=$version is not the add-on's" >&2; fail=1; }

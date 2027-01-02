@@ -118,6 +118,8 @@ public:
 		std::function<void(std::uint32_t id, bool whole)> content_ended = [](auto, auto) {};
 		// A report of the computer's sensors (usb/host_sensors_core.hpp).
 		std::function<void(std::string_view json)> sensors_report = [](auto) {};
+		// The answer to the last read_logs (system/computer_log_core.hpp).
+		std::function<void(std::string_view json)> logs_batch = [](auto) {};
 	};
 
 	Session(std::string token, Key key, Settings settings, Hooks hooks, Millis now);
@@ -145,6 +147,11 @@ public:
 	// False when it cannot.
 	bool remove_agent();
 	Removal removal() const { return removal_; }
+	// The agent can read the computer's own log.
+	bool can_read_logs() const { return logs_; }
+	// Asks for the next part of it, as {"level","after"}; the agent answers once there is some, or after half a minute.
+	// None ends the reading. Kept until the agent has said that it can.
+	void read_logs(std::optional<std::string> request);
 	System system() const { return system_; }
 	bool can_read_clipboard() const { return clipboard_flags_ & 1 && settings_.clipboard; }
 	bool can_write_clipboard() const { return clipboard_flags_ & 2 && settings_.clipboard; }
@@ -184,7 +191,7 @@ public:
 	void cancel_file(std::uint32_t id, bool keep = false);
 
 private:
-	enum Service : std::uint16_t { session = 0, video = 1, clipboard = 2, terminal = 3, file = 4, sensors = 0x4e01, program = 0x4e02, exchange = 0x4e03 };
+	enum Service : std::uint16_t { session = 0, video = 1, clipboard = 2, terminal = 3, file = 4, sensors = 0x4e01, program = 0x4e02, exchange = 0x4e03, logs = 0x4e04 };
 	struct Terminal {
 		Millis asked = 0;
 		bool opened = false, closing = false;
@@ -239,7 +246,9 @@ private:
 	std::string input_;
 	std::size_t searched_ = 0;
 	std::uint64_t skip_ = 0;  // the rest of a message nobody wants
-	bool open_ = false, over_ = false, connected_ = false, refused_ = false, ours_ = false, removable_ = false, exchange_ = false;
+	bool open_ = false, over_ = false, connected_ = false, refused_ = false, ours_ = false, removable_ = false, exchange_ = false,
+	     logs_ = false, logs_asked_ = false;
+	std::optional<std::string> logs_request_;
 	Removal removal_ = Removal::none;
 	std::string reason_, version_;
 	System system_ = System::unknown;

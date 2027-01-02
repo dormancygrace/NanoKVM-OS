@@ -45,8 +45,8 @@ int main()
 	// Nothing that a terminal or a page would act on.
 	same("<11>1 - a\x1b[31mb - - - - x\x1b]0;t\x07y\x01z\xff\xE2\x80\xAE", "syslog|3||ab||xyz\xEF\xBF\xBD");
 	Record lines;
-	lines.level = 3, lines.via = "syslog", lines.from = "192.0.2.1", lines.source = "app", lines.text = "one\n2027-01-01 two";
-	CHECK(to_text(lines) == "1970-01-01T00:00:00.000Z 192.0.2.1 syslog error app: one\n    2027-01-01 two\n");
+	lines.received = 1, lines.level = 3, lines.via = "syslog", lines.from = "192.0.2.1", lines.source = "app", lines.text = "one\n2027-01-01 two";
+	CHECK(to_text(lines) == "1970-01-01T00:00:00.001Z 192.0.2.1 syslog error app: one\n    2027-01-01 two\n");
 	same("<11>" + std::string(max_text - 1, 'x') + "\xD0\x9F", "syslog|3||||" + std::string(max_text - 1, 'x') + "|cut");
 	// Every beginning of a message is read without reading past it.
 	for (std::string_view whole : {"<11>1 2027-01-01T12:00:00Z s a 1 - [a k=\"v\\\"\"] m", "<13>Jan  1 12:00:00 s a[1]: m", "6.1,6,1,2,-,ncfrag=0/9;a\\x41"})
@@ -83,7 +83,7 @@ int main()
 	{
 		logs::Store store(root, "r", log_bytes);
 		for (int i = 0; i < 10; i++) {
-			Record r{i, i % 2 ? 3 : 6, "syslog", "10.0.0.2", "", "srv", i == 9 ? "b" : "a", i == 4 ? "\xD0\x9E\xD1\x88 \"\n" : "line", false, 0};
+			Record r{i, i % 2 ? 3 : 6, "syslog", "10.0.0.2", "", "srv", i == 9 ? "b" : "a", "", i == 4 ? "\xD0\x9E\xD1\x88 \"\n" : "line", false, 0};
 			store.append(to_line(r));
 		}
 		auto last = select(store, {.limit = 4});
@@ -103,8 +103,29 @@ int main()
 	s.usb = true;
 	CHECK(allowed(s, "10.1.1.100", true) && !allowed(s, "10.1.1.100", false));
 	CHECK(!allowed(Settings{"network"}, "192.168.1.9", false));
-	for (Settings bad : {Settings{"agent"}, Settings{"network", 8}, Settings{"network", 4, 0}, Settings{"network", 4, 514, {"host"}}, Settings{"network", 4, 514, {""}}})
+	for (Settings bad : {Settings{"usb"}, Settings{"network", 8}, Settings{"network", 4, 0}, Settings{"network", 4, 514, {"host"}}, Settings{"network", 4, 514, {""}}})
 		CHECK(!check(bad).empty());
+	Settings agent{"agent"}, both{"both"};
+	CHECK(check(agent).empty() && asks_agent(agent) && !listens(agent) && asks_agent(both) && listens(both) && !asks_agent(s));
+
+	// The agent's batches: a cursor that could leave its place in a shell or a request ends the batch.
+	auto batch = parse_batch(R"({"after":"","cursor":"S5:A7","state":"limited","skipped":3,"entries":[
+		{"t":1798799520500,"l":3,"s":"disk","h":"PC","c":"7","m":"bad\u001b[31m block\r\n"},{"t":-1,"l":9,"m":"no level","x":true},{"m":" "}]})");
+	CHECK(batch && batch->cursor == "S5:A7" && batch->state == "limited" && batch->skipped == 3 && batch->entries.size() == 2);
+	CHECK(batch->entries[0].time == "2027-01-01T10:32:00.500Z" && batch->entries[0].text == "bad block" && batch->entries[0].code == "7");
+	CHECK(batch->entries[1].level == -1 && batch->entries[1].time.empty() && batch->entries[1].cut);
+	CHECK(from_line(to_line(batch->entries[0]))->code == "7" && to_text(batch->entries[0]).ends_with("PC disk 7: bad block\n"));
+	for (const char *bad : {"", "[]", R"({"cursor":"a b"})", R"({"cursor":"a\nb"})", R"({"state":"<b>"})", R"({"entries":[{"m":1}]})"})
+		CHECK(!parse_batch(bad));
+	auto journal = parse_journal(R"({"after":"s=1;i=2"}
+{"__CURSOR":"s=1;i=3","__REALTIME_TIMESTAMP":"1798799520500000","PRIORITY":"4","SYSLOG_IDENTIFIER":"kernel","_HOSTNAME":"srv","MESSAGE":"text"}
+{"__CURSOR":"s=1;i=4","_COMM":"app","MESSAGE":[208,159,10],"EXTRA":{"a":[1]}}
+{"__CURSOR":"s=1;i=5","MESSAGE":null}
+)");
+	CHECK(journal && journal->after == "s=1;i=2" && journal->cursor == "s=1;i=5" && journal->entries.size() == 2);
+	CHECK(journal->entries[0].level == 4 && journal->entries[0].source == "kernel" && journal->entries[0].time == "2027-01-01T10:32:00.500Z");
+	CHECK(journal->entries[1].level == -1 && journal->entries[1].source == "app" && journal->entries[1].text == "\xD0\x9F");
+	CHECK(parse_journal(R"({"after":"s=1","cursor":""})")->cursor == "s=1" && parse_journal(R"({"after":"","cursor":"s=2"})")->cursor == "s=2" && !parse_journal("-- No entries --"));
 
 	// The port opens on the USB network only while the log is on and the computer is chosen.
 	nkos::usb::usbinternet::Runtime runtime;
@@ -115,6 +136,7 @@ int main()
 	};
 	CHECK(nkos::usb::usbinternet::syslog_port(runtime) == 0);
 	CHECK(port(R"({"mode":"network","level":4,"port":1514,"senders":["::1"],"usb":true})") == 1514);
+	CHECK(port(R"({"mode":"both","port":1514,"usb":true})") == 1514 && port(R"({"mode":"agent","port":1514,"usb":true})") == 0);
 	CHECK(port(R"({"mode":"network","port":1514,"usb":false})") == 0 && port(R"({"mode":"off","port":1514,"usb":true})") == 0 && port("{") == 0);
 	nkos::usb::usbinternet::HostInput input;
 	CHECK(input.chain(false).find("udp") == std::string::npos);

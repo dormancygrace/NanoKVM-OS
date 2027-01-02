@@ -181,11 +181,11 @@ int main(int argc, char **argv)
 		res.set_header("Referrer-Policy", "no-referrer");
 	});
 	// middleware.USBHostGate: on a connection that arrived over usb0 the managed computer reaches only the sensors
-	// agent's report and the serial console helper, unless it was given access to everything (usb.host_access).
+	// agent's report and log and the serial console helper, unless it was given access to everything (usb.host_access).
 	router.use([](http::Request &req, http::Response &res) {
 		auto ingress = http::ingress_interface(req);
 		if (!ingress || *ingress != "usb0") return;
-		if ((req.method == "POST" && req.path == "/api/host-sensors") ||
+		if ((req.method == "POST" && (req.path == "/api/host-sensors" || req.path == "/api/host-logs")) ||
 		    (req.method == "GET" && req.path == "/nanokvm-serial-console.sh"))
 			return;
 		struct stat st{};

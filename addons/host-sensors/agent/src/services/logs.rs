@@ -148,7 +148,7 @@ mod source {
     use std::{thread, time::Duration};
 
     #[derive(Default)]
-    pub struct Source;
+    pub struct Source {}
 
     impl Source {
         pub fn poll(&mut self, request: &Request, wait: Duration) -> Batch {

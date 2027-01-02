@@ -135,7 +135,7 @@ release.
 
 Add-ons are in a repository of their own, one for both channels and every
 Alpine branch: `https://dormancygrace.github.io/NanoKVM-OS/addons/riscv64/Packages.adb`.
-Installed versions read its copy at the earlier address, `addons/v3.24/riscv64/`.
+Versions up to 6.0.2 read its copy at the earlier address, `addons/v3.24/riscv64/`.
 Devices read it from `/etc/apk/repositories.d/nanokvm-addons.list`, a file of
 `nanokvm-base` (from 3.5.0), so the update channel, which rewrites the OS line
 of `/etc/apk/repositories`, leaves it alone. It holds the newest three releases

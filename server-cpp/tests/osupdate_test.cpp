@@ -27,7 +27,12 @@ int main()
 	                       stable + "\n" + beta, stable + "\nhttps://example.org/nanokvm", stable + "?v=1"})
 		CHECK(channel_line(bad, "", branch, channel) == -1 && !channel.available && branch.empty(), bad);
 
-	CHECK(channel_line(stable, pages + "addons/" + suffix, branch, channel) == 0 && channel.available);
+	// The add-on repository has one address without an Alpine branch, and an earlier one with it.
+	const std::string directory = nkos::soc::chip.system.package_directory.c_str();
+	for (const auto &addons : {"addons/" + suffix, "addons/" + directory + "/Packages.adb", "addons/" + directory})
+		CHECK(channel_line(stable, pages + addons, branch, channel) == 0 && channel.available && branch == "v3.24", addons);
+	for (const auto &addons : {std::string("addons/other/Packages.adb"), "addons/" + directory + "x/Packages.adb", "addons" + directory})
+		CHECK(channel_line(stable, pages + addons, branch, channel) == -1 && !channel.available, addons);
 	CHECK(channel_line(stable, beta, branch, channel) == -1 && !channel.available);
 	CHECK(channel_line("", stable, branch, channel) == -1 && !channel.available);
 

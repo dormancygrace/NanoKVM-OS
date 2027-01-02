@@ -965,7 +965,6 @@ void mcp_handler(http::Request &req, http::Response &res, std::uint64_t ticket)
 	caller.mode = control::Mode::agent;
 	caller.disabled = "the agent does not control the computer now (the AI control mode is not Agent): tell the user";
 	caller.host_switch = false;
-	caller.plain_schemas = true;
 	const tools::Permissions permissions = tools::current();
 	caller.allowed = [&permissions](const std::string &tool) { return permissions.allows(tools::Who::agent, tool); };
 	caller.admit = [&](const std::string &tool, const Value &arguments) -> std::string {

@@ -196,6 +196,33 @@ struct Tool {
 	Value input_schema;
 };
 
+// What a tool's top-level oneOf says, in words: the list carries plain schemas.
+const char *schema_rule(const std::string &name)
+{
+	if (name == "click_mouse")
+		return " Arguments: either mode \"absolute\" with x and y (button left or right), or mode \"relative\" without x and y to click "
+		       "where the pointer is.";
+	if (name == "move_mouse")
+		return " Arguments: either x and y (an absolute position), or mode \"relative\" with deltaX and/or deltaY and without x and y.";
+	return "";
+}
+
+// The tool as every client and model provider takes it: the combinators at the top of its input schema removed from
+// what is listed (Anthropic, OpenAI and the grammar converters of local model servers refuse the whole request over
+// them), their rule added to the description. tools/call validates against the full schema.
+void plain_schema(Tool &tool)
+{
+	Value v;
+	if (json::parse(tool.json, v) || !v.is_object()) return;
+	Value *schema = v.get("inputSchema");
+	if (!schema || !schema->is_object()) return;
+	bool changed = false;
+	for (const char *key : {"oneOf", "anyOf", "allOf", "not"}) changed = schema->erase(key) || changed;
+	if (!changed) return;
+	if (Value *d = v.get("description"); d && d->is_string()) d->str += schema_rule(tool.name);
+	tool.json = json::marshal(v);
+}
+
 const std::vector<Tool> &all_tools()
 {
 	static const std::vector<Tool> tools = [] {
@@ -212,6 +239,7 @@ const std::vector<Tool> &all_tools()
 			Value v;
 			(void)json::parse(t.json, v);
 			if (auto s = v.get("inputSchema")) t.input_schema = *s;
+			plain_schema(t);
 			out.push_back(std::move(t));
 		};
 		for (const auto &d : tool_defs) add(d);
@@ -219,32 +247,6 @@ const std::vector<Tool> &all_tools()
 		return out;
 	}();
 	return tools;
-}
-
-// What a tool's top-level oneOf says, in words, for a caller whose list carries plain schemas.
-const char *schema_rule(const std::string &name)
-{
-	if (name == "click_mouse")
-		return " Arguments: either mode \"absolute\" with x and y (button left or right), or mode \"relative\" without x and y to click "
-		       "where the pointer is.";
-	if (name == "move_mouse")
-		return " Arguments: either x and y (an absolute position), or mode \"relative\" with deltaX and/or deltaY and without x and y.";
-	return "";
-}
-
-// The tool as a model provider takes it: the combinators at the top of its input schema removed from what is
-// listed (tools/call validates against the full schema), their rule added to the description.
-void plain_schema(Tool &tool)
-{
-	Value v;
-	if (json::parse(tool.json, v) || !v.is_object()) return;
-	Value *schema = v.get("inputSchema");
-	if (!schema || !schema->is_object()) return;
-	bool changed = false;
-	for (const char *key : {"oneOf", "anyOf", "allOf", "not"}) changed = schema->erase(key) || changed;
-	if (!changed) return;
-	if (Value *d = v.get("description"); d && d->is_string()) d->str += schema_rule(tool.name);
-	tool.json = json::marshal(v);
 }
 
 // The tools that act on the computer or the device beyond its screen and input: an MCP client has them only with
@@ -298,7 +300,6 @@ std::vector<Tool> tool_set(const Caller &caller, bool text, const Devices &devic
 				lang->get("language")->set("enum", e);
 			}
 		}
-		if (caller.plain_schemas) plain_schema(copy);
 		out.push_back(std::move(copy));
 	}
 	return out;

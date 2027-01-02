@@ -91,7 +91,9 @@ export const ComputerLogPage = () => {
     latest.current = undefined;
     atEnd.current = true;
     const read = async () => {
-      if (pending) return;
+      // Keep the page still while reading older entries. The next poll at the
+      // end catches up from the same position or loads the latest page.
+      if (pending || (latest.current && !atEnd.current)) return;
       pending = true;
       try {
         const before = latest.current;
@@ -99,7 +101,7 @@ export const ComputerLogPage = () => {
         // More has come than one answer holds, or the NanoKVM has started anew: from the end again.
         const anew = before && rsp.code === 0 && (rsp.data.log !== before.id || rsp.data.more);
         if (anew) rsp = await getComputerLog(filter, controller.signal);
-        if (generation.current !== mine) return;
+        if (generation.current !== mine || (latest.current && !atEnd.current)) return;
         if (rsp.code !== 0) throw new Error(rsp.msg);
         setFailed(false);
         const { log: id, begin, end, more, entries } = rsp.data;
@@ -109,14 +111,14 @@ export const ComputerLogPage = () => {
           show({ id, begin, end, more, entries });
         } else if (end !== now.end) {
           const all = [...now.entries, ...entries];
-          const kept = atEnd.current ? all.slice(-maxEntries) : all;
+          const kept = all.slice(-maxEntries);
           const cut = kept.length < all.length;
           show({
             id,
             begin: cut ? kept[0].position : now.begin,
             end,
             more: cut || now.more,
-            entries: entries.length ? kept : now.entries
+            entries: kept
           });
         }
       } catch {
@@ -146,8 +148,11 @@ export const ComputerLogPage = () => {
         text: text || undefined
       });
       const now = latest.current;
-      if (generation.current !== mine || !now || now.id !== rsp.data?.log) return;
+      if (generation.current !== mine) return;
       if (rsp.code !== 0) throw new Error(rsp.msg);
+      // A refresh may have replaced the page while this request was in flight.
+      if (!now || now.id !== rsp.data.log || now.begin !== from.begin) return;
+      setFailed(false);
       heightBefore.current = viewer.current?.scrollHeight;
       show({
         ...now,
@@ -156,7 +161,7 @@ export const ComputerLogPage = () => {
         entries: [...rsp.data.entries, ...now.entries]
       });
     } catch {
-      setFailed(true);
+      if (generation.current === mine) setFailed(true);
     } finally {
       setLoadingOlder(false);
     }

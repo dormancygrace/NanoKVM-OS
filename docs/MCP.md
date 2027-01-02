@@ -16,6 +16,8 @@ Keep the key private. It can grant access to the screen, keyboard and mouse, as 
 
 ## USB camera picture
 
+`computer_log` reads the [computer's own log](COMPUTER-LOG.md), which may hold what a program should not have written there. It is off for MCP clients and for the ZeroClaw agent until an administrator allows it in **AI → Tools**.
+
 `camera_snapshot` takes one JPEG with a USB camera plugged into the NanoKVM. The camera shows the room around the computer, so MCP clients do not get this tool until an administrator allows it in **AI → Tools → USB camera**. The ZeroClaw agent asks in the chat before each picture unless the tool is set otherwise there.
 
 - With the camera's [watermark](VIDEO.md#watermark) on, the picture is the one the camera page shows: watermarked, at the size the camera is set to (at most 1920 × 1080), encoded at `quality` (20–99, default 80).

@@ -491,7 +491,6 @@ std::optional<Record> from_line(std::string_view text)
 
 Page select(const logs::Store &store, const Query &query)
 {
-	Page page;
 	std::uint64_t from = query.after.value_or(0);
 	std::string data = store.read(from);
 	// A position from before the NanoKVM's start is behind this log's end.
@@ -499,8 +498,13 @@ Page select(const logs::Store &store, const Query &query)
 		from = 0;
 		data = store.read(from);
 	}
-	page.end = from + data.size();
-	std::string_view rest = data;
+	return select(data, from, query);
+}
+
+Page select(std::string_view rest, std::uint64_t from, const Query &query)
+{
+	Page page;
+	page.end = from + rest.size();
 	if (query.before && *query.before < page.end) {
 		rest = rest.substr(0, *query.before > from ? static_cast<std::size_t>(*query.before - from) : 0);
 		page.end = from + rest.size();
@@ -528,6 +532,39 @@ Page select(const logs::Store &store, const Query &query)
 	page.begin = from + rest.size();
 	std::reverse(page.entries.begin(), page.entries.end());
 	return page;
+}
+
+std::uint64_t position_after(std::string_view lines, std::uint64_t from, std::int64_t ms)
+{
+	while (!lines.empty()) {
+		auto line = lines.substr(0, lines.find('\n'));
+		if (auto record = from_line(line); record && record->received > ms) break;
+		const auto size = std::min(lines.size(), line.size() + 1);
+		lines.remove_prefix(size);
+		from += size;
+	}
+	return from;
+}
+
+std::string masked_text(Page &page, std::size_t most)
+{
+	std::vector<std::string> texts;
+	std::size_t size = 0;
+	auto entry = page.entries.rbegin();
+	for (; entry != page.entries.rend(); ++entry) {
+		// Each by itself: one that looks like a secret hides no other.
+		auto text = logs::sanitize_tail(to_text(entry->record), false).content;
+		if (!text.ends_with('\n')) text += '\n';
+		if ((size += text.size()) > most) break;
+		texts.push_back(std::move(text));
+	}
+	if (entry != page.entries.rend()) {
+		page.more = true;
+		page.begin = entry == page.entries.rbegin() ? page.end : std::prev(entry)->position;
+	}
+	std::string out;
+	for (auto text = texts.rbegin(); text != texts.rend(); ++text) out += *text;
+	return out;
 }
 
 const char *level_name(int level)

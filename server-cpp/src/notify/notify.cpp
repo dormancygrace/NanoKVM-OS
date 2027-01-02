@@ -35,6 +35,7 @@ Service &service()
 		svc->record = [](const Event &e) {
 			auto vars = e.vars;
 			if (!e.recording.empty()) vars["recording"] = e.recording;
+			if (!e.crash.empty()) vars["crash"] = e.crash;
 			system::journal::add({0, e.time, e.kind, severity_name(e.severity), e.message, std::move(vars), e.details});
 		};
 		return svc;

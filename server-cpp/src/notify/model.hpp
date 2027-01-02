@@ -43,6 +43,7 @@ struct Event {
 	std::string details;
 	std::string image;
 	std::string recording;  // the id of the recording saved with it (video/saved_recordings.hpp), for the journal
+	std::string crash;      // the id of the crash in the computer's log (system/computer_log.hpp), for the journal
 	Clock::time_point time{};
 };
 

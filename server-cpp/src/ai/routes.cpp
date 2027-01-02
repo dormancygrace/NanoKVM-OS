@@ -23,6 +23,7 @@
 #include "network/network.hpp"
 #include "storage/storage.hpp"
 #include "notify/notify.hpp"
+#include "system/computer_log.hpp"
 #include "system/serial_console.hpp"
 #include "usb/host_sensors.hpp"
 #include "video/camera.hpp"
@@ -437,6 +438,7 @@ mcp::Devices &mcp_devices()
 			return mcp::Devices::Thumb::ok;
 		};
 		x.host_sensors = [](bool &on) { return usb::host_sensors_status(on); };
+		x.computer_log = system::computer_log::for_assistant;
 		x.thumb_width = video::screen_watch::thumb_width;
 		x.thumb_height = video::screen_watch::thumb_height;
 		x.set_capture = [](bool on) { return on_loop([on] { return video::hdmi::set_capture(on); }); };

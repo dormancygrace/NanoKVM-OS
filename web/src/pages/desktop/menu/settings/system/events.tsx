@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Alert, Button, Input, Select } from 'antd';
 import { useAtomValue } from 'jotai';
 import { useTranslation } from 'react-i18next';
+import { Link } from 'react-router-dom';
 
 import { formatDeviceTime } from '@/lib/date-time.ts';
 import { http } from '@/lib/http';
@@ -19,6 +20,8 @@ type Entry = {
   body: string;
   // The recording saved with a crash (Video > Recorder), or empty.
   recording?: string;
+  // The crash in the computer's log (Computer log), or empty.
+  crash?: string;
 };
 
 const tones = { info: 'neutral', warning: 'warning', critical: 'danger' } as const;
@@ -123,11 +126,20 @@ export const Events = ({ navigate }: { navigate: (tab: string) => void }) => {
               {entry.body && (
                 <span className="text-sm break-words whitespace-pre-wrap">{entry.body}</span>
               )}
-              {entry.recording && (
-                <div>
-                  <Button size="small" onClick={() => navigate('video-recorder')}>
-                    {t('recording')}
-                  </Button>
+              {(entry.recording || entry.crash) && (
+                <div className="flex flex-wrap gap-2">
+                  {entry.recording && (
+                    <Button size="small" onClick={() => navigate('video-recorder')}>
+                      {t('recording')}
+                    </Button>
+                  )}
+                  {entry.crash && (
+                    <Link to={`/computer-log?crash=${encodeURIComponent(entry.crash)}`}>
+                      <Button size="small" tabIndex={-1}>
+                        {t('computerLog')}
+                      </Button>
+                    </Link>
+                  )}
                 </div>
               )}
             </li>

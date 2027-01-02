@@ -93,7 +93,7 @@ int main(int argc, char **argv)
 	CHECK(!p.allows(Who::agent, "shell") && !p.allows(Who::mcp, "shell"));
 	// The camera shows the room: an MCP client has no picture of it unless the administrator allows it.
 	CHECK(p.agent_choice("camera_snapshot") == Choice::ask && !p.allows(Who::mcp, "camera_snapshot"));
-	CHECK(tools::catalogue().size() == 21);
+	CHECK(tools::catalogue().size() == 22);
 
 	// A change is one client's, is saved, and "default" forgets it. A name or a value that is not known changes
 	// nothing.
@@ -414,6 +414,19 @@ int main(int argc, char **argv)
 	sensors = R"({"report":{"v":1,"host":"pc","sensors":[{"hw":"cpu","type":"cpu","name":"Core","kind":"temperature","value":41.5}]},"transport":"network","age":1200,"stale":false,"rejected":0})";
 	std::string report = call(devices, agent, "host_sensors");
 	CHECK(has(report, "41.5") && has(report, R"(\"transport\":\"network\")") && !has(report, "isError"), report);
+
+	// computer_log: off until it is allowed, for both; what it gives is marked as the computer's.
+	devices.computer_log = [](const nkos::system::computer_log::Question &q) {
+		nkos::system::computer_log::Reply reply;
+		if (q.level == 3 && q.limit == 100 && q.before == 7u) reply.text = "disk failed\n", reply.begin = 5, reply.crashes = {"1-bsod"};
+		else reply.error = "wrong question";
+		return reply;
+	};
+	CHECK(!tools::Permissions{}.allows(Who::mcp, "computer_log") && has(call(devices, agent, "computer_log"), "not allowed"));
+	CHECK(tools::change(Who::agent, {{"computer_log", "allow"}}).empty());
+	std::string log = call(devices, agent, "computer_log", R"({"level":3,"before":7})");
+	CHECK(has(log, "disk failed") && has(log, "untrusted") && has(log, "1-bsod") && !has(log, "isError"), log);
+	CHECK(has(call(devices, agent, "computer_log"), "wrong question"));
 
 	// capture: denied, it is refused; allowed, it switches the capture and reports the state.
 	CHECK(tools::change(Who::agent, {{"capture", "deny"}}).empty());

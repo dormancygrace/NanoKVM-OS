@@ -1,10 +1,10 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Button, Input, Select } from 'antd';
 import clsx from 'clsx';
 import { useAtomValue } from 'jotai';
 import { DownloadIcon, SettingsIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 
 import {
   computerLogFile,
@@ -24,7 +24,15 @@ const interval = 2000;
 // As many entries as the page holds; older ones are loaded again when asked for.
 const maxEntries = 5000;
 
-type Log = { id: string; begin: number; end: number; more: boolean; entries: ComputerLogEntry[] };
+type Log = {
+  id: string;
+  begin: number;
+  end: number;
+  more: boolean;
+  entries: ComputerLogEntry[];
+  crashedAt: number;
+  saved: boolean;
+};
 
 const tone = (level: number) =>
   level < 0 || level === 5 || level === 6
@@ -42,10 +50,13 @@ const agentTime = (entry: ComputerLogEntry) =>
 
 // What the managed computer sent of its own log (docs/COMPUTER-LOG.md): the
 // newest at the end, older ones on request, new ones as they come. Everything
-// in it is the computer's text and is shown as text only.
+// in it is the computer's text and is shown as text only. With ?crash=ID it is
+// the log of a crash, which stays as it is, opened at the moment of the crash.
 export const ComputerLogPage = () => {
   const { t, i18n } = useTranslation('translation', { keyPrefix: 'computerLog' });
   const time = useAtomValue(timePreferencesAtom);
+  const [params] = useSearchParams();
+  const crash = params.get('crash') ?? undefined;
   const [status, setStatus] = useState<ComputerLogStatus>();
   const [log, setLog] = useState<Log>();
   const [failed, setFailed] = useState(false);
@@ -55,6 +66,7 @@ export const ComputerLogPage = () => {
   const [search, setSearch] = useState('');
   const [text, setText] = useState('');
   const viewer = useRef<HTMLDivElement>(null);
+  const moment = useRef<HTMLDivElement>(null);
   // At the end the list follows what comes; away from it the place stays.
   const atEnd = useRef(true);
   const lastTop = useRef(0);
@@ -91,10 +103,10 @@ export const ComputerLogPage = () => {
   useEffect(() => {
     const controller = new AbortController();
     const mine = ++generation.current;
-    const filter = { level, source, text: text || undefined };
+    const filter = { level, source, text: text || undefined, crash };
     let pending = false;
     latest.current = undefined;
-    atEnd.current = true;
+    atEnd.current = !crash;
     const read = async () => {
       if (pending) return;
       pending = true;
@@ -107,17 +119,17 @@ export const ComputerLogPage = () => {
         if (generation.current !== mine) return;
         if (rsp.code !== 0) throw new Error(rsp.msg);
         setFailed(false);
-        const { log: id, begin, end, more, entries } = rsp.data;
+        const { log: id, begin, end, more, entries, crashedAt, saved } = rsp.data;
         // Older ones may have been added while this was asked.
         const now = latest.current;
         if (!now || anew) {
-          show({ id, begin, end, more, entries });
+          show({ id, begin, end, more, entries, crashedAt, saved });
         } else if (end !== now.end) {
           const all = [...now.entries, ...entries];
           const kept = atEnd.current ? all.slice(-maxEntries) : all;
           const cut = kept.length < all.length;
           show({
-            id,
+            ...now,
             begin: cut ? kept[0].position : now.begin,
             end,
             more: cut || now.more,
@@ -131,12 +143,12 @@ export const ComputerLogPage = () => {
       }
     };
     void read();
-    const stop = pollWhileVisible(() => void read(), interval);
+    const stop = crash ? undefined : pollWhileVisible(() => void read(), interval);
     return () => {
       controller.abort();
-      stop();
+      stop?.();
     };
-  }, [level, source, text]);
+  }, [level, source, text, crash]);
 
   const older = async () => {
     const mine = generation.current;
@@ -148,7 +160,8 @@ export const ComputerLogPage = () => {
         before: from.begin,
         level,
         source,
-        text: text || undefined
+        text: text || undefined,
+        crash
       });
       const now = latest.current;
       if (generation.current !== mine || !now || now.id !== rsp.data?.log) return;
@@ -182,6 +195,9 @@ export const ComputerLogPage = () => {
   // list longer after it was scrolled to its end.
   const shown = !!log;
   useEffect(() => {
+    if (shown) moment.current?.scrollIntoView({ block: 'center' });
+  }, [shown, crash, level, source, text]);
+  useEffect(() => {
     const element = viewer.current;
     const content = element?.firstElementChild;
     if (!shown || !content) return;
@@ -202,6 +218,17 @@ export const ComputerLogPage = () => {
   const filtered = level < 7 || !!source || !!text;
   const settings = settingsPath('computer-log');
   const refused = status?.counts.refused ? status.counts.refusedFrom : '';
+
+  // Where the crash was among the entries: before the first that came after it.
+  const after = log?.entries.findIndex((entry) => entry.received > log.crashedAt) ?? -1;
+  const crashIndex = !crash || !log?.entries.length ? -1 : after < 0 ? log.entries.length : after;
+  const crashLine = (
+    <div ref={moment} className="text-danger my-1 flex items-center gap-3 px-1 font-sans text-xs">
+      <span className="bg-danger h-px flex-1" />
+      {t('crashHere')}
+      <span className="bg-danger h-px flex-1" />
+    </div>
+  );
 
   return (
     <div className="box-border flex h-full min-h-0 flex-col gap-3 p-4">
@@ -235,7 +262,7 @@ export const ComputerLogPage = () => {
           value={search}
           onChange={(event) => setSearch(event.target.value)}
         />
-        <Button icon={<DownloadIcon size={16} />} href={computerLogFile()} download>
+        <Button icon={<DownloadIcon size={16} />} href={computerLogFile(crash)} download>
           {t('download')}
         </Button>
         <Link to={settings}>
@@ -244,7 +271,17 @@ export const ComputerLogPage = () => {
       </div>
       {failed && <Alert type="error" showIcon title={t('failed')} />}
       {status?.error && <Alert type="error" showIcon title={status.error} />}
-      {status?.mode === 'off' && (
+      {crash && log && (
+        <Alert
+          type={log.saved || log.entries.length > 0 ? 'info' : 'warning'}
+          showIcon
+          title={t(log.saved ? 'crashSaved' : log.entries.length > 0 ? 'crashLive' : 'crashGone', {
+            time: formatDeviceTime(log.crashedAt, time, i18n.language, true)
+          })}
+          action={<Link to="/computer-log">{t('whole')}</Link>}
+        />
+      )}
+      {!crash && status?.mode === 'off' && (
         <Alert
           type="info"
           showIcon
@@ -252,7 +289,7 @@ export const ComputerLogPage = () => {
           action={<Link to={settings}>{t('openSettings')}</Link>}
         />
       )}
-      {status?.mode !== 'off' && refused && (
+      {!crash && status?.mode !== 'off' && refused && (
         <Alert
           type="warning"
           showIcon
@@ -289,53 +326,59 @@ export const ComputerLogPage = () => {
                 {filtered ? t('noMatch') : t('empty')}
               </p>
             )}
-            {log.entries.map((entry) => (
-              <div
-                key={entry.position}
-                className="hover:bg-tint/5 flex flex-wrap gap-x-3 px-1 [contain-intrinsic-size:auto_20px] [content-visibility:auto]"
-              >
-                <span
-                  className="text-fg-muted shrink-0 whitespace-nowrap"
-                  title={
-                    agentTime(entry)
-                      ? t('arrived', {
-                          time: formatDeviceTime(entry.received, time, i18n.language, true)
-                        })
-                      : entry.time && t('computerTime', { time: entry.time })
-                  }
-                >
-                  {formatDeviceTime(agentTime(entry) || entry.received, time, i18n.language, true)}
-                </span>
-                {entry.skipped > 0 ? (
-                  <span className="text-warning">
-                    {entry.via === 'agent'
-                      ? t('skippedAgent', { count: entry.skipped })
-                      : t('skipped', { count: entry.skipped, from: entry.from || '?' })}
+            {log.entries.map((entry, i) => (
+              <Fragment key={entry.position}>
+                {i === crashIndex && crashLine}
+                <div className="hover:bg-tint/5 flex flex-wrap gap-x-3 px-1 [contain-intrinsic-size:auto_20px] [content-visibility:auto]">
+                  <span
+                    className="text-fg-muted shrink-0 whitespace-nowrap"
+                    title={
+                      agentTime(entry)
+                        ? t('arrived', {
+                            time: formatDeviceTime(entry.received, time, i18n.language, true)
+                          })
+                        : entry.time && t('computerTime', { time: entry.time })
+                    }
+                  >
+                    {formatDeviceTime(
+                      agentTime(entry) || entry.received,
+                      time,
+                      i18n.language,
+                      true
+                    )}
                   </span>
-                ) : (
-                  <>
-                    <span className={clsx('w-20 shrink-0', tone(entry.level))}>
-                      {entry.level < 0 ? '–' : t(`levels.${entry.level}`)}
+                  {entry.skipped > 0 ? (
+                    <span className="text-warning">
+                      {entry.via === 'agent'
+                        ? t('skippedAgent', { count: entry.skipped })
+                        : t('skipped', { count: entry.skipped, from: entry.from || '?' })}
                     </span>
-                    <span
-                      className="text-info max-w-48 shrink-0 truncate md:w-32"
-                      title={[entry.via, entry.from, entry.host].filter(Boolean).join(' · ')}
-                    >
-                      {entry.source || entry.host || entry.from}
-                      {entry.code && ` ${entry.code}`}
-                    </span>
-                    <span className="min-w-60 flex-1 break-words whitespace-pre-wrap">
-                      {entry.text}
-                      {entry.cut && <span className="text-fg-muted"> … {t('cut')}</span>}
-                    </span>
-                  </>
-                )}
-              </div>
+                  ) : (
+                    <>
+                      <span className={clsx('w-20 shrink-0', tone(entry.level))}>
+                        {entry.level < 0 ? '–' : t(`levels.${entry.level}`)}
+                      </span>
+                      <span
+                        className="text-info max-w-48 shrink-0 truncate md:w-32"
+                        title={[entry.via, entry.from, entry.host].filter(Boolean).join(' · ')}
+                      >
+                        {entry.source || entry.host || entry.from}
+                        {entry.code && ` ${entry.code}`}
+                      </span>
+                      <span className="min-w-60 flex-1 break-words whitespace-pre-wrap">
+                        {entry.text}
+                        {entry.cut && <span className="text-fg-muted"> … {t('cut')}</span>}
+                      </span>
+                    </>
+                  )}
+                </div>
+              </Fragment>
             ))}
+            {crashIndex === log.entries.length && crashLine}
           </div>
         </div>
       )}
-      <p className="text-fg-muted m-0 text-xs">{t('kept')}</p>
+      {!crash && <p className="text-fg-muted m-0 text-xs">{t('kept')}</p>}
     </div>
   );
 };

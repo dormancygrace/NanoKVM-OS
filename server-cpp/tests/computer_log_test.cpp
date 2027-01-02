@@ -3,6 +3,7 @@
 
 #include "check.hpp"
 #include "system/computer_log_core.hpp"
+#include "system/computer_log_saved.hpp"
 #include "usb/usbinternet.hpp"
 
 #include <filesystem>
@@ -23,8 +24,71 @@ static std::string show(std::string_view datagram)
 
 static void same(std::string_view datagram, const std::string &want) { CHECK(show(datagram) == want, show(datagram) + " for " + want); }
 
+// Which records tell of a crash, which signs are one crash, and the file of it.
+static void crash_files()
+{
+	auto sign = [](const char *via, const char *source, const char *code, int level, const char *text) {
+		Record r;
+		r.via = via, r.source = source, r.code = code, r.level = level, r.text = text;
+		bool restarted = false;
+		std::string kind(crash_sign(r, restarted));
+		return kind + (restarted ? "+" : "");
+	};
+	CHECK(sign("agent", "Microsoft-Windows-Kernel-Power", "41", 2, "") == "restart+" && sign("agent", "EventLog", "6008", 3, "") == "restart+");
+	CHECK(sign("agent", "kernel", "", 2, "Kernel panic: why") == "panic+" && sign("agent", "kernel", "", 3, "Kernel panic: why") == "+");
+	CHECK(sign("netconsole", "kernel", "", 0, "Kernel panic - not syncing: why") == "panic");
+	CHECK(sign("syslog", "app", "", 0, "Kernel panic - not syncing").empty() && sign("syslog", "EventLog", "6008", 3, "").empty());
+
+	const Clock::time_point t{};
+	Crashes crashes;
+	CHECK(!crashes.heard(t) && !crashes.heard(t + 50s));
+	auto one = crashes.sign("bsod", false, 1000, t + 60s);
+	CHECK(one.first && one.id == "1000-bsod");
+	CHECK(!crashes.heard(t + 70s) && !crashes.sign("silent", false, 2000, t + 5min).first);
+	// The computer runs again after an hour and tells of it.
+	CHECK(crashes.heard(t + 1h) && !crashes.heard(t + 2h));
+	CHECK(crashes.sign("restart", true, 3000, t + 2h).id == one.id);
+	crashes.done(one.id);
+	auto two = crashes.sign("restart", true, 4000, t + 3h);
+	CHECK(two.first && two.id == "4000-restart" && !crashes.heard(t + 4h));
+
+	CHECK(crash_time("1000-bsod") == 1000 && !crash_time("1000-other") && !crash_time("-bsod") && !crash_time("../1-bsod") && !crash_time("1000"));
+	char dir[] = "/tmp/nkos-computer-log-XXXXXX";
+	CHECK(::mkdtemp(dir) != nullptr);
+	const Files files(std::string(dir) + "/files");
+	CHECK(files.list().empty() && !files.read("1-bsod"));
+	for (int i = 1; i <= 6; i++) CHECK(files.save(std::to_string(i) + "-bsod", "a\n").empty());
+	CHECK(files.list().size() == Files::kept && files.list()[0].id == "6-bsod" && files.list()[4].time == 2);
+	CHECK(files.add("6-bsod", "b\n").empty() && files.read("6-bsod") == "a\nb\n");
+	std::string much;
+	while (much.size() <= Files::max_more) much += std::string(999, 'x') + "\n";
+	CHECK(files.add("5-bsod", much).empty() && files.read("5-bsod")->size() == 2 + Files::max_more / 1000 * 1000);
+	CHECK(!files.add("1-bsod", "b\n").empty() && files.list().size() == Files::kept);
+	CHECK(files.remove("6-bsod") && !files.remove("6-bsod") && !files.remove("../x"));
+	std::ofstream(std::string(dir) + "/files/9-bsod.gz") << "broken";
+	CHECK(!files.read("9-bsod"));
+	std::filesystem::remove_all(dir);
+
+	// What the assistant reads.
+	std::string lines;
+	for (const char *text : {"first", "password=hunter2", "last\none"}) {
+		Record r;
+		r.received = static_cast<std::int64_t>(lines.size()) + 1, r.level = 3, r.via = "agent", r.source = "app", r.text = text;
+		lines += to_line(r);
+	}
+	auto page = select(lines, 100, {});
+	CHECK(page.begin == 100 && page.end == 100 + lines.size() && page.entries.size() == 3);
+	CHECK(position_after(lines, 100, 1) == page.entries[1].position && position_after(lines, 100, 1 << 20) == page.end);
+	const auto last = page.entries[2].position;
+	auto text = masked_text(page, 1000);
+	CHECK(text.contains("first") && !text.contains("hunter2") && text.ends_with("last\n    one\n") && !page.more, text);
+	text = masked_text(page, 70);
+	CHECK(text.ends_with("one\n") && !text.contains("first") && page.more && page.begin == last, text);
+}
+
 int main()
 {
+	crash_files();
 	same("<11>1 2027-01-01T12:00:00.5+03:00 srv app 12 - [a@1 k=\"]\\\"\"][b] \xEF\xBB\xBFtext [x]", "syslog|3|2027-01-01T12:00:00.5+03:00|srv|app|text [x]");
 	same("<3>1 2027-01-01T12:00:00Z srv kernel - - -  [   12.345678]  ? f+0x1", "syslog|3|2027-01-01T12:00:00Z|srv|kernel| ? f+0x1");
 	same("<11>1 - - - - - - text", "syslog|3||||text");

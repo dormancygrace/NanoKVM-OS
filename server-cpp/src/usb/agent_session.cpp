@@ -373,7 +373,8 @@ bool Session::session_message(std::uint16_t kind, std::string_view p)
 			ours_ = info.nanokvm_agent;
 			removable_ = info.nanokvm_remove;
 			exchange_ = info.nanokvm_exchange;
-			if (std::exchange(logs_, info.nanokvm_logs) != logs_ && logs_request_) read_logs(logs_request_);
+			const bool could = std::exchange(logs_, info.nanokvm_logs);
+			if (logs_ && !could && logs_request_) read_logs(logs_request_);
 			hooks_.changed();
 		}
 		return true;

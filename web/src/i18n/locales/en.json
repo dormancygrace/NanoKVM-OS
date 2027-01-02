@@ -4313,7 +4313,7 @@
       "about": "The computer’s own log, kept on NanoKVM: what it reported before a crash can be read while it is down.",
       "failed": "The settings could not be read.",
       "mode": "Receive the log",
-      "modeHint": "The agent sends the logs of Windows and Linux over the USB cable. Without it a computer sends by syslog and netconsole, a Linux kernel even while it crashes. Switching keeps what has been collected.",
+      "modeHint": "The agent sends the logs of Windows, Linux and macOS over the USB cable. Without it a computer sends by syslog and netconsole, a Linux kernel even while it crashes. Switching keeps what has been collected.",
       "modes": {
         "off": "Off",
         "agent": "Through the agent",
@@ -4333,9 +4333,9 @@
       },
       "agentHint": {
         "waiting": "The log comes as soon as the agent on the computer is connected.",
-        "old": "Run the setup of the agent on the computer again: this version is too old. On macOS it cannot send the log yet.",
+        "old": "Run the setup of the agent on the computer again: this version is too old.",
         "limited": "The user of the agent may not read all of the system’s log. On Linux, membership in the group “systemd-journal” allows it.",
-        "unavailable": "On Windows, run the setup of the agent again with its sensors part, which reads the log. On Linux the log is systemd’s."
+        "unavailable": "On Windows, run the setup of the agent again with its sensors part, which reads the log. On Linux the log is systemd’s. On a Mac the agent’s user has to be an administrator."
       },
       "bothHint": "Messages of a Linux computer that come both ways are in the log twice.",
       "counts": "Kept: {{received}} · below the level: {{unimportant}}",

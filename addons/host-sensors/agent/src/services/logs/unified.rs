@@ -1,0 +1,1048 @@
+//! The log of macOS, which `log` reads for administrators only. macOS notes
+//! many thousands of errors an hour that mean nothing to anybody, so only a
+//! part of them counts as such for the KVM (`level`). Beside it there are the
+//! reports that macOS writes about a kernel panic, after the restart, and
+//! about programs that crashed.
+
+use super::{
+    nothing,
+    queue::{Queue, MAX_WAITING},
+    Batch, Entry, Request, MAX_TEXT,
+};
+use crate::protocol::truncate_utf8;
+use serde::Deserialize;
+use std::{
+    collections::{HashMap, HashSet, VecDeque},
+    env, fs,
+    hash::{DefaultHasher, Hash, Hasher},
+    io::{self, BufRead, BufReader, Read},
+    path::{Path, PathBuf},
+    process::{Child, ChildStdout, Command, Stdio},
+    sync::{mpsc, Arc, Mutex},
+    thread,
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+};
+
+/// Microseconds since 1970.
+type Micros = i64;
+
+const DAY: Micros = 24 * 60 * 60 * 1_000_000;
+/// Of the last day, for a KVM that has nothing yet.
+const FIRST_ENTRIES: usize = 500;
+const MAX_LINE: u64 = 4 << 20;
+/// The pause before `log` is started again after it has ended: a user who is
+/// no administrator may become one.
+const RETRY: Duration = Duration::from_secs(60);
+/// How long `log stream` may take to say that it has begun.
+const BEGIN: Duration = Duration::from_secs(5);
+/// How often new reports are looked for.
+const REPORTS: Duration = Duration::from_secs(10);
+/// So many messages of one kind in this time; the next time says how many
+/// more there were.
+const REPEATS: u32 = 5;
+const REPEATS_TIME: Micros = 10 * 60 * 1_000_000;
+
+/// Where the KVM goes on: the last message and the last report it has.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+struct Place {
+    log: Micros,
+    reports: Micros,
+}
+
+impl Place {
+    fn parse(cursor: &str) -> Option<Self> {
+        let (log, reports) = cursor.strip_prefix('M')?.split_once(':')?;
+        let number = |text: &str| text.parse().ok().filter(|n: &Micros| *n >= 0);
+        Some(Self {
+            log: number(log)?,
+            reports: number(reports)?,
+        })
+    }
+
+    fn cursor(self) -> String {
+        format!("M{}:{}", self.log, self.reports)
+    }
+}
+
+pub struct Source {
+    stream: Option<Stream>,
+    /// The cursor that the KVM has of the stream.
+    cursor: String,
+    level: u8,
+    started: Option<Instant>,
+    program: PathBuf,
+    reports: Vec<PathBuf>,
+}
+
+impl Default for Source {
+    fn default() -> Self {
+        let mut reports = vec!["/Library/Logs/DiagnosticReports".into()];
+        if let Some(home) = env::var_os("HOME") {
+            reports.push(Path::new(&home).join("Library/Logs/DiagnosticReports"));
+        }
+        Self {
+            stream: None,
+            cursor: String::new(),
+            level: 0,
+            started: None,
+            program: "/usr/bin/log".into(),
+            reports,
+        }
+    }
+}
+
+impl Source {
+    pub fn poll(&mut self, request: &Request, wait: Duration) -> Batch {
+        if let Some(stream) = &self.stream {
+            if stream.queue.ended() {
+                self.stream = None;
+            } else if self.level != request.level || self.cursor != request.after {
+                self.stream = None;
+                self.started = None;
+            }
+        }
+        if self.stream.is_none() {
+            if self.started.is_some_and(|at| at.elapsed() < RETRY) {
+                thread::sleep(wait);
+                return nothing(request, "unavailable");
+            }
+            self.started = Some(Instant::now());
+            match Stream::start(request, &self.program, self.reports.clone()) {
+                Ok(stream) => self.stream = Some(stream),
+                Err(error) => {
+                    eprintln!("nanokvm-agent: no log: {error}");
+                    return nothing(request, "unavailable");
+                }
+            }
+            self.level = request.level;
+            self.cursor.clone_from(&request.after);
+        }
+        let mut batch = nothing(request, "");
+        if let Some(stream) = &self.stream {
+            if stream.queue.take(&mut batch, wait) {
+                self.cursor.clone_from(&batch.cursor);
+            } else if stream.queue.ended() {
+                batch.state = "unavailable".into();
+            }
+        }
+        batch
+    }
+}
+
+/// The programs that run for a stream; none starts after the end.
+#[derive(Default)]
+struct Children {
+    running: Vec<Child>,
+    ended: bool,
+}
+
+/// `log stream` with what was there before it.
+struct Stream {
+    queue: Queue,
+    children: Arc<Mutex<Children>>,
+}
+
+enum Line {
+    /// `log stream` has begun.
+    Begun,
+    Live(Message),
+    Past(Message),
+    PastEnded,
+    LiveEnded,
+}
+
+impl Stream {
+    fn start(request: &Request, program: &Path, reports: Vec<PathBuf>) -> io::Result<Self> {
+        let stream = Self {
+            queue: Queue::default(),
+            children: Arc::default(),
+        };
+        // Full, it makes `log` wait, which then drops messages by itself.
+        let (lines, received) = mpsc::sync_channel(4096);
+        let output = run(
+            &stream.children,
+            Command::new(program)
+                .args(["stream", "--style", "ndjson", "--predicate"])
+                .arg(predicate(request.level)),
+        )?;
+        let live = lines.clone();
+        thread::Builder::new().name("log".into()).spawn(move || {
+            read(output, &live, Line::Live);
+            let _ = live.send(Line::LiveEnded);
+        })?;
+        let known = Place::parse(&request.after);
+        let day_ago = now() - DAY;
+        let mut place = known.unwrap_or(Place {
+            log: day_ago,
+            reports: day_ago,
+        });
+        // `log show` takes some ten seconds for each day.
+        place.log = place.log.max(day_ago);
+        let reader = Reader {
+            level: request.level,
+            place,
+            first: known.is_none(),
+            program: program.to_owned(),
+            queue: stream.queue.clone(),
+            children: stream.children.clone(),
+            repeats: Repeats::default(),
+            reports: Reports {
+                directories: reports,
+                since: place.reports,
+                seen: HashSet::new(),
+            },
+            host: host(),
+        };
+        thread::Builder::new()
+            .name("log entries".into())
+            .spawn(move || {
+                let queue = reader.queue.clone();
+                reader.run(&received, lines);
+                queue.end();
+            })?;
+        Ok(stream)
+    }
+}
+
+impl Drop for Stream {
+    fn drop(&mut self) {
+        let mut children = self.children.lock().expect("the programs' lock");
+        children.ended = true;
+        for child in &mut children.running {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+    }
+}
+
+fn run(children: &Mutex<Children>, command: &mut Command) -> io::Result<ChildStdout> {
+    let mut children = children.lock().expect("the programs' lock");
+    if children.ended {
+        return Err(io::ErrorKind::Interrupted.into());
+    }
+    let mut child = command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()?;
+    let output = child.stdout.take().expect("the output is piped");
+    children.running.push(child);
+    Ok(output)
+}
+
+/// Reads the output of `log` to its end.
+fn read(output: ChildStdout, lines: &mpsc::SyncSender<Line>, kind: fn(Message) -> Line) {
+    let mut output = BufReader::new(output);
+    let mut line = Vec::new();
+    loop {
+        line.clear();
+        match (&mut output).take(MAX_LINE).read_until(b'\n', &mut line) {
+            Ok(read) if read > 0 => {}
+            _ => return,
+        }
+        // The first line of a stream says what it filters by, the last one of
+        // `log show` how many there were.
+        let line = match Message::parse(&line) {
+            Some(message) => kind(message),
+            None if line.starts_with(b"{") => continue,
+            None => Line::Begun,
+        };
+        if lines.send(line).is_err() {
+            return;
+        }
+    }
+}
+
+/// The stream has ended, or nobody wants it any more.
+struct Ended;
+
+struct Reader {
+    level: u8,
+    /// What the queue has so far.
+    place: Place,
+    /// The KVM has nothing yet.
+    first: bool,
+    program: PathBuf,
+    queue: Queue,
+    children: Arc<Mutex<Children>>,
+    repeats: Repeats,
+    reports: Reports,
+    host: String,
+}
+
+impl Reader {
+    fn run(mut self, received: &mpsc::Receiver<Line>, lines: mpsc::SyncSender<Line>) {
+        // The stream begins first: nothing falls between it and the past.
+        let mut live = VecDeque::new();
+        let begun = Instant::now();
+        loop {
+            match received.recv_timeout(BEGIN.saturating_sub(begun.elapsed())) {
+                Ok(Line::Live(message)) => live.push_back(message),
+                Ok(Line::LiveEnded) | Err(mpsc::RecvTimeoutError::Disconnected) => return,
+                Ok(_) | Err(mpsc::RecvTimeoutError::Timeout) => break,
+            }
+        }
+        if self.read_past(lines).is_err() {
+            return;
+        }
+        let Ok(shown) = self.take_past(received, &mut live) else {
+            return;
+        };
+        for message in live {
+            self.take_live(message, &shown);
+        }
+        self.follow(received, &shown);
+    }
+
+    /// Starts `log show` from the place on.
+    fn read_past(&self, lines: mpsc::SyncSender<Line>) -> io::Result<()> {
+        let output = run(
+            &self.children,
+            // It may have a day's log to read, so others go first.
+            Command::new("/usr/bin/nice")
+                .args(["-n", "10"])
+                .arg(&self.program)
+                .args(["show", "--style", "ndjson", "--start"])
+                .arg(format!("@{}", self.place.log / 1_000_000))
+                .arg("--predicate")
+                .arg(predicate(self.level)),
+        )?;
+        thread::Builder::new()
+            .name("log before".into())
+            .spawn(move || {
+                read(output, &lines, Line::Past);
+                let _ = lines.send(Line::PastEnded);
+            })?;
+        Ok(())
+    }
+
+    /// Queues what there was, and gives the keys of its messages: the stream
+    /// has some of them too.
+    fn take_past(
+        &mut self,
+        received: &mpsc::Receiver<Line>,
+        live: &mut VecDeque<Message>,
+    ) -> Result<HashSet<u64>, Ended> {
+        let most = if self.first {
+            FIRST_ENTRIES
+        } else {
+            MAX_WAITING
+        };
+        let mut shown = HashSet::new();
+        let mut found = VecDeque::new();
+        let mut skipped = 0;
+        loop {
+            match received.recv() {
+                Ok(Line::Past(message)) if message.time > self.place.log => {
+                    shown.insert(message.key());
+                    let time = message.time;
+                    if let Some(entry) = self.entry(message) {
+                        found.push_back((time, true, entry));
+                    }
+                    if found.len() > most {
+                        found.pop_front();
+                        skipped += 1;
+                    }
+                }
+                Ok(Line::Live(message)) => {
+                    live.push_back(message);
+                    if live.len() > MAX_WAITING {
+                        live.pop_front();
+                        skipped += 1;
+                    }
+                }
+                Ok(Line::PastEnded) => break,
+                Ok(Line::Begun | Line::Past(_)) => {}
+                Ok(Line::LiveEnded) | Err(_) => return Err(Ended),
+            }
+        }
+        for (time, entry) in self.reports.new_ones(self.level, &self.host) {
+            found.push_back((time, false, entry));
+        }
+        found.make_contiguous().sort_by_key(|(time, ..)| *time);
+        if !self.first {
+            self.queue.skip(skipped);
+        }
+        for (time, log, entry) in found {
+            self.push(time, log, entry);
+        }
+        Ok(shown)
+    }
+
+    fn follow(&mut self, received: &mpsc::Receiver<Line>, shown: &HashSet<u64>) {
+        let mut looked = Instant::now();
+        loop {
+            match received.recv_timeout(REPORTS.saturating_sub(looked.elapsed())) {
+                Ok(Line::Live(message)) => self.take_live(message, shown),
+                Ok(Line::LiveEnded) | Err(mpsc::RecvTimeoutError::Disconnected) => return,
+                Ok(_) | Err(mpsc::RecvTimeoutError::Timeout) => {}
+            }
+            if looked.elapsed() >= REPORTS {
+                looked = Instant::now();
+                for (time, entry) in self.reports.new_ones(self.level, &self.host) {
+                    self.push(time, false, entry);
+                }
+            }
+        }
+    }
+
+    fn take_live(&mut self, message: Message, shown: &HashSet<u64>) {
+        if shown.contains(&message.key()) {
+            return;
+        }
+        let time = message.time;
+        if let Some(entry) = self.entry(message) {
+            self.push(time, true, entry);
+        }
+    }
+
+    fn push(&mut self, time: Micros, log: bool, entry: Entry) {
+        let last = if log {
+            &mut self.place.log
+        } else {
+            &mut self.place.reports
+        };
+        *last = time.max(*last);
+        self.queue.push(self.place.cursor(), entry);
+    }
+
+    /// The entry of a message; none for one that the KVM does not want.
+    fn entry(&mut self, message: Message) -> Option<Entry> {
+        let level = message.level();
+        if level > self.level {
+            return None;
+        }
+        let more = self.repeats.pass(&message)?;
+        let mut text = message.text;
+        let text = {
+            text.truncate(text.trim_end().len());
+            text
+        };
+        if text.is_empty() {
+            return None;
+        }
+        let mut entry = entry(message.time, level, &message.process, &text, &self.host);
+        if more > 0 {
+            entry.m += &format!(" [and {more} more like this]");
+        }
+        Some(entry)
+    }
+}
+
+fn entry(time: Micros, level: u8, program: &str, text: &str, host: &str) -> Entry {
+    Entry {
+        t: time / 1000,
+        l: level as i8,
+        s: truncate_utf8(program, 128).to_owned(),
+        h: host.to_owned(),
+        c: String::new(),
+        m: truncate_utf8(text, MAX_TEXT).to_owned(),
+        x: text.len() > MAX_TEXT,
+    }
+}
+
+/// What `log` is asked for, which is all that `Message::level` can put at
+/// this level.
+fn predicate(level: u8) -> &'static str {
+    match level {
+        0..=3 => r#"process == "kernel" AND (messageType == error OR messageType == fault)"#,
+        4 => {
+            r#"process == "kernel" AND (messageType == error OR messageType == fault OR eventMessage CONTAINS "shutdown cause")"#
+        }
+        5 => {
+            r#"messageType == fault OR (process == "kernel" AND (messageType == error OR eventMessage CONTAINS "shutdown cause"))"#
+        }
+        _ => {
+            r#"messageType == fault OR messageType == error OR (process == "kernel" AND eventMessage CONTAINS "shutdown cause")"#
+        }
+    }
+}
+
+/// A message, from `log --style ndjson`.
+#[derive(Debug)]
+struct Message {
+    time: Micros,
+    fault: bool,
+    error: bool,
+    process: String,
+    subsystem: String,
+    /// Messages of one kind have it in common.
+    format: String,
+    thread: u64,
+    text: String,
+}
+
+impl Message {
+    fn parse(line: &[u8]) -> Option<Self> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Line {
+            timestamp: String,
+            #[serde(default)]
+            message_type: Option<String>,
+            #[serde(default)]
+            process_image_path: Option<String>,
+            #[serde(default)]
+            subsystem: Option<String>,
+            #[serde(default)]
+            format_string: Option<String>,
+            #[serde(default, rename = "threadID")]
+            thread: u64,
+            event_message: Option<String>,
+        }
+        let line: Line = serde_json::from_slice(line).ok()?;
+        let kind = line.message_type.unwrap_or_default();
+        let path = line.process_image_path.unwrap_or_default();
+        Some(Self {
+            time: time(&line.timestamp)?,
+            fault: kind == "Fault",
+            error: kind == "Error",
+            process: path.rsplit('/').next().unwrap_or_default().to_owned(),
+            subsystem: line.subsystem.unwrap_or_default(),
+            format: line.format_string.unwrap_or_default(),
+            thread: line.thread,
+            text: line.event_message?,
+        })
+    }
+
+    /// The level for the KVM. What programs of macOS call an error is mostly
+    /// of no concern, so theirs rank below those of the kernel. The sandbox
+    /// reports for the kernel whatever a program was not allowed to do.
+    fn level(&self) -> u8 {
+        let kernel = self.process == "kernel" && self.subsystem != "com.apple.sandbox.reporting";
+        match (kernel, self.fault, self.error) {
+            (true, true, _) | (true, _, true) => 3,
+            (true, false, false) => 4,
+            (false, true, _) => 5,
+            (false, false, true) => 6,
+            (false, false, false) => 7,
+        }
+    }
+
+    fn key(&self) -> u64 {
+        hash(&(self.time, self.thread, &self.text))
+    }
+}
+
+fn hash(value: &impl Hash) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    value.hash(&mut hasher);
+    hasher.finish()
+}
+
+/// Lets the first messages of a kind through, as one that comes all the time
+/// would push out everything else.
+#[derive(Default)]
+struct Repeats(HashMap<u64, (Micros, u32)>);
+
+impl Repeats {
+    /// How many were held back before this one; none when it is one of them.
+    fn pass(&mut self, message: &Message) -> Option<u32> {
+        let kind = if message.format.is_empty() || message.format == "%s" {
+            &message.text
+        } else {
+            &message.format
+        };
+        if self.0.len() >= 4096 {
+            self.0
+                .retain(|_, (since, _)| message.time - *since < REPEATS_TIME);
+            if self.0.len() >= 4096 {
+                self.0.clear();
+            }
+        }
+        let (since, count) = self
+            .0
+            .entry(hash(&(&message.process, kind)))
+            .or_insert((message.time, 0));
+        if message.time - *since >= REPEATS_TIME {
+            let more = count.saturating_sub(REPEATS);
+            (*since, *count) = (message.time, 1);
+            return Some(more);
+        }
+        *count = count.saturating_add(1);
+        (*count <= REPEATS).then_some(0)
+    }
+}
+
+/// The reports that macOS writes as files.
+struct Reports {
+    directories: Vec<PathBuf>,
+    /// Those from before do not count.
+    since: Micros,
+    seen: HashSet<PathBuf>,
+}
+
+impl Reports {
+    /// Those up to the level that were not seen yet, the oldest first.
+    fn new_ones(&mut self, wanted: u8, host: &str) -> Vec<(Micros, Entry)> {
+        let mut found = Vec::new();
+        for directory in &self.directories {
+            for file in fs::read_dir(directory).into_iter().flatten().flatten() {
+                let path = file.path();
+                let kind = path.extension().and_then(|kind| kind.to_str());
+                if !matches!(kind, Some("ips" | "panic")) || self.seen.contains(&path) {
+                    continue;
+                }
+                let Some(time) = file
+                    .metadata()
+                    .and_then(|data| data.modified())
+                    .ok()
+                    .map(micros)
+                else {
+                    continue;
+                };
+                // One that is being written is read the next time.
+                if time > now() - 1_000_000 && time <= now() {
+                    continue;
+                }
+                self.seen.insert(path.clone());
+                if time <= self.since {
+                    continue;
+                }
+                let mut text = Vec::new();
+                let read = fs::File::open(&path)
+                    .and_then(|file| file.take(MAX_LINE).read_to_end(&mut text));
+                if read.is_err() {
+                    continue;
+                }
+                let text = String::from_utf8_lossy(&text);
+                match report(&text, kind == Some("panic")) {
+                    Some((level, program, text)) if level <= wanted => {
+                        found.push((time, entry(time, level, &program, &text, host)));
+                    }
+                    _ => {}
+                }
+            }
+        }
+        found.sort_by_key(|(time, _)| *time);
+        found
+    }
+}
+
+/// The level, program and text of a report about a panic or a crash: a line
+/// of JSON about the report and then the report, also in JSON. None for a
+/// report about something else.
+fn report(text: &str, panic: bool) -> Option<(u8, String, String)> {
+    let (head, body) = text.split_once('\n').unwrap_or((text, ""));
+    let head: serde_json::Value = serde_json::from_str(head).unwrap_or_default();
+    let parsed: serde_json::Value = serde_json::from_str(body).unwrap_or_default();
+    let field = |value: &serde_json::Value, name: &str| {
+        value
+            .get(name)
+            .and_then(|value| value.as_str())
+            .unwrap_or_default()
+            .trim()
+            .to_owned()
+    };
+    let kind = field(&head, "bug_type");
+    if panic || kind == "210" {
+        let message = ["panicString", "macOSPanicString"]
+            .iter()
+            .map(|name| field(&parsed, name))
+            .find(|message| !message.is_empty())
+            .unwrap_or_else(|| if head.is_null() { text } else { body }.trim().to_owned());
+        return Some((2, "kernel".into(), format!("Kernel panic: {message}")));
+    }
+    // 309 is a crash, 109 the same in the text of macOS 11.
+    if kind != "309" && kind != "109" {
+        return None;
+    }
+    let program = field(&head, "app_name");
+    let mut message = format!("{program} {} crashed", field(&head, "app_version"));
+    let exception = &parsed["exception"];
+    let termination = &parsed["termination"];
+    for detail in [
+        field(exception, "type"),
+        field(exception, "signal"),
+        field(exception, "subtype"),
+        field(termination, "indicator"),
+    ] {
+        if !detail.is_empty() {
+            message += &format!(", {detail}");
+        }
+    }
+    for said in parsed["asi"].as_object().into_iter().flatten() {
+        for line in said.1.as_array().into_iter().flatten() {
+            message += &format!("\n{}", line.as_str().unwrap_or_default().trim());
+        }
+    }
+    Some((3, program, message))
+}
+
+/// "2027-01-02 01:04:01.829499+0000"
+fn time(text: &str) -> Option<Micros> {
+    let number = |from: usize, to: usize| -> Option<i64> {
+        let digits = text.get(from..to)?;
+        digits
+            .bytes()
+            .all(|c| c.is_ascii_digit())
+            .then(|| digits.parse().ok())?
+    };
+    let zone = text.len().checked_sub(5).filter(|at| *at >= 19)?;
+    let (year, month, day) = (number(0, 4)?, number(5, 7)?, number(8, 10)?);
+    let seconds = number(11, 13)? * 3600 + number(14, 16)? * 60 + number(17, 19)?;
+    let fraction = match text.get(19..zone)?.strip_prefix('.') {
+        Some(digits) if digits.bytes().all(|c| c.is_ascii_digit()) => {
+            format!("{digits:0<6}").get(..6)?.parse().ok()?
+        }
+        Some(_) => return None,
+        None => 0,
+    };
+    let offset = number(zone + 1, zone + 3)? * 3600 + number(zone + 3, zone + 5)? * 60;
+    let offset = match text.as_bytes()[zone] {
+        b'+' => offset,
+        b'-' => -offset,
+        _ => return None,
+    };
+    if !(1..=12).contains(&month) {
+        return None;
+    }
+    // The days since 1970, with March as a year's first month.
+    let (y, m) = if month > 2 {
+        (year, month - 3)
+    } else {
+        (year - 1, month + 9)
+    };
+    let days = y * 365 + y / 4 - y / 100 + y / 400 + (m * 153 + 2) / 5 + day - 1 - 719_468;
+    Some((days * 86400 + seconds - offset) * 1_000_000 + fraction)
+}
+
+fn micros(time: SystemTime) -> Micros {
+    time.duration_since(UNIX_EPOCH)
+        .map_or(0, |since| since.as_micros() as Micros)
+}
+
+fn now() -> Micros {
+    micros(SystemTime::now())
+}
+
+fn host() -> String {
+    let mut name = [0u8; 256];
+    // SAFETY: at most the size of the buffer is written.
+    if unsafe { libc::gethostname(name.as_mut_ptr().cast(), name.len()) } != 0 {
+        return String::new();
+    }
+    let end = name
+        .iter()
+        .position(|byte| *byte == 0)
+        .unwrap_or(name.len());
+    let name = String::from_utf8_lossy(&name[..end]);
+    truncate_utf8(name.trim_end_matches(".local"), 128).to_owned()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+
+    fn line(time: &str, kind: &str, process: &str, text: &str) -> String {
+        format!(
+            r#"{{"messageType":"{kind}","formatString":"{text}","subsystem":"","threadID":7,"processImagePath":"\/x\/{process}","timestamp":"{time}","eventMessage":"{text}\n"}}"#
+        )
+    }
+
+    /// As `log` writes a time.
+    fn stamp(at: Micros) -> String {
+        let (days, second) = (at.div_euclid(DAY), at.rem_euclid(DAY) / 1_000_000);
+        // Backwards from the day's number: the tests need no calendar.
+        let (mut y, mut left) = (1970, days);
+        let leap = |y: i64| y % 4 == 0 && (y % 100 != 0 || y % 400 == 0);
+        while left >= 365 + i64::from(leap(y)) {
+            left -= 365 + i64::from(leap(y));
+            y += 1;
+        }
+        let months = [
+            31,
+            28 + i64::from(leap(y)),
+            31,
+            30,
+            31,
+            30,
+            31,
+            31,
+            30,
+            31,
+            30,
+            31,
+        ];
+        let mut m = 0;
+        while left >= months[m] {
+            left -= months[m];
+            m += 1;
+        }
+        format!(
+            "{y:04}-{:02}-{:02} {:02}:{:02}:{:02}.{:06}+0000",
+            m + 1,
+            left + 1,
+            second / 3600,
+            second / 60 % 60,
+            second % 60,
+            at.rem_euclid(1_000_000)
+        )
+    }
+
+    #[test]
+    fn reads_the_time_of_a_message() {
+        assert_eq!(
+            time("2027-01-02 01:04:01.829499+0000"),
+            Some(1_798_851_841_829_499)
+        );
+        assert_eq!(
+            time("2027-01-02 04:34:01.8+0330"),
+            Some(1_798_851_841_800_000)
+        );
+        assert_eq!(
+            time("2024-02-29 00:00:00-0100"),
+            Some(1_709_168_400_000_000)
+        );
+        for at in [0, 951_782_400_000_001, 1_798_851_841_829_499] {
+            assert_eq!(time(&stamp(at)), Some(at));
+        }
+        for bad in [
+            "",
+            "2027-01-02",
+            "2027-13-02 01:04:01+0000",
+            "2027-01-02 01:04:01.x+0000",
+            "é027-01-02 01:04:01+0000",
+        ] {
+            assert_eq!(time(bad), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn ranks_what_macos_calls_an_error() {
+        let level = |kind, process, subsystem: &str| {
+            let mut message =
+                Message::parse(line(&stamp(0), kind, process, "text").as_bytes()).unwrap();
+            message.subsystem = subsystem.into();
+            message.level()
+        };
+        assert_eq!(level("Error", "kernel", ""), 3);
+        assert_eq!(level("Default", "kernel", ""), 4);
+        assert_eq!(level("Error", "kernel", "com.apple.sandbox.reporting"), 6);
+        assert_eq!(level("Fault", "homed", ""), 5);
+        assert_eq!(level("Error", "dasd", "com.apple.libsqlite3"), 6);
+        assert!(Message::parse(br#"{"count":18910,"finished":1}"#).is_none());
+    }
+
+    #[test]
+    fn holds_repeats_back_and_counts_them() {
+        let mut repeats = Repeats::default();
+        let mut pass = |at, text| {
+            let line = line(&stamp(at), "Error", "kernel", text);
+            repeats.pass(&Message::parse(line.as_bytes()).unwrap())
+        };
+        let passed = (0..20).filter(|at| pass(*at, "again").is_some()).count();
+        assert_eq!(passed, REPEATS as usize);
+        assert_eq!(pass(20, "another"), Some(0));
+        assert_eq!(pass(REPEATS_TIME, "again"), Some(15));
+        assert_eq!(pass(REPEATS_TIME + 1, "again"), Some(0));
+    }
+
+    #[test]
+    fn reads_reports_of_panics_and_crashes() {
+        let (level, program, text) = report(
+            "{\"bug_type\":\"210\",\"timestamp\":\"x\"}\n{\"panicString\":\"panic(cpu 0): why\\n\"}",
+            false,
+        )
+        .unwrap();
+        assert_eq!((level, program.as_str()), (2, "kernel"));
+        assert_eq!(text, "Kernel panic: panic(cpu 0): why");
+        assert_eq!(
+            report("panic(cpu 1): old", true).unwrap().2,
+            "Kernel panic: panic(cpu 1): old"
+        );
+        let crash = "{\"app_name\":\"App\",\"app_version\":\"1.2\",\"bug_type\":\"309\"}\n{\"exception\":{\"type\":\"EXC_CRASH\",\"signal\":\"SIGABRT\"},\"termination\":{\"indicator\":\"Abort trap: 6\"},\"asi\":{\"libsystem_c.dylib\":[\"abort() called\"]}}";
+        let (level, program, text) = report(crash, false).unwrap();
+        assert_eq!((level, program.as_str()), (3, "App"));
+        assert_eq!(
+            text,
+            "App 1.2 crashed, EXC_CRASH, SIGABRT, Abort trap: 6\nabort() called"
+        );
+        assert!(report("{\"bug_type\":\"298\"}\n{}", false).is_none());
+        assert!(report("", false).is_none());
+    }
+
+    #[test]
+    fn a_place_goes_into_the_cursor_and_back() {
+        let place = Place { log: 5, reports: 7 };
+        assert_eq!(place.cursor(), "M5:7");
+        assert_eq!(Place::parse("M5:7"), Some(place));
+        for other in ["", "S5:A7", "M5", "M5:x", "M-5:7", "s=1;i=2"] {
+            assert_eq!(Place::parse(other), None);
+        }
+    }
+
+    /// A `log` of the test's own: `show` has what `past` holds, the stream
+    /// repeats its last message and goes on with what `live` holds.
+    #[test]
+    fn goes_from_the_past_to_what_comes() {
+        let directory = env::temp_dir().join(format!("nanokvm-log-{}", std::process::id()));
+        fs::create_dir_all(directory.join("reports")).unwrap();
+        let at = now() - 60_000_000;
+        let lines = |from: i64, to: i64| -> String {
+            (from..to)
+                .map(|n| line(&stamp(at + n), "Error", "kernel", &format!("line {n}")) + "\n")
+                .collect()
+        };
+        fs::write(
+            directory.join("past"),
+            lines(0, 600) + "{\"count\":600,\"finished\":1}\n",
+        )
+        .unwrap();
+        fs::write(directory.join("live"), lines(599, 602)).unwrap();
+        let program = directory.join("log");
+        fs::write(
+            &program,
+            "#!/bin/sh\ncd \"${0%/*}\"\n[ \"$1\" = show ] && { echo \"$5\" >> asked; exec cat past; }\necho Filtering\ncat live\nexec sleep 30\n",
+        )
+        .unwrap();
+        fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+        let report = directory.join("reports/App.ips");
+        fs::write(&report, "{\"app_name\":\"App\",\"bug_type\":\"309\"}\n{}").unwrap();
+        let written = UNIX_EPOCH + Duration::from_micros((at + 1_000) as u64);
+        fs::File::open(&report)
+            .unwrap()
+            .set_modified(written)
+            .unwrap();
+
+        let source = || Source {
+            program: program.clone(),
+            reports: vec![directory.join("reports")],
+            ..Source::default()
+        };
+        // Until there are so many.
+        let ask = |source: &mut Source, after: &str, count: usize| {
+            let mut request = Request {
+                level: 4,
+                after: after.into(),
+            };
+            let (mut entries, mut skipped) = (Vec::new(), 0);
+            for _ in 0..20 {
+                let batch = source.poll(&request, Duration::from_secs(1));
+                assert_eq!(
+                    (batch.after.as_str(), batch.state.as_str()),
+                    (request.after.as_str(), "")
+                );
+                request.after = batch.cursor;
+                skipped += batch.skipped;
+                entries.extend(batch.entries.into_iter().map(|entry| entry.m));
+                if entries.len() >= count {
+                    break;
+                }
+            }
+            assert_eq!(entries.len(), count);
+            (request.after, entries, skipped)
+        };
+        let mut first = source();
+        let (cursor, entries, skipped) = ask(&mut first, "", 503);
+        assert_eq!((entries[0].as_str(), skipped), ("line 100", 0));
+        assert_eq!(
+            entries[499..],
+            ["line 599", "App  crashed", "line 600", "line 601"]
+        );
+        assert_eq!(
+            cursor,
+            Place {
+                log: at + 601,
+                reports: at + 1_000
+            }
+            .cursor()
+        );
+        // Another session goes on after the place, without the report.
+        let place = Place {
+            log: at + 597,
+            reports: at + 1_000,
+        }
+        .cursor();
+        let (_, entries, _) = ask(&mut source(), &place, 4);
+        assert_eq!(entries, ["line 598", "line 599", "line 600", "line 601"]);
+        let asked = fs::read_to_string(directory.join("asked")).unwrap();
+        assert_eq!(
+            asked.lines().last(),
+            Some(format!("@{}", at / 1_000_000).as_str())
+        );
+
+        // Who is no administrator gets nothing.
+        fs::write(&program, "#!/bin/sh\necho no >&2\nexit 77\n").unwrap();
+        let batch = source().poll(
+            &Request {
+                level: 4,
+                after: String::new(),
+            },
+            Duration::from_secs(5),
+        );
+        assert_eq!(
+            (batch.state.as_str(), batch.entries.len()),
+            ("unavailable", 0)
+        );
+        fs::remove_dir_all(&directory).unwrap();
+    }
+
+    /// The real one, which a fresh macOS fills by itself.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn reads_the_log_of_this_computer() {
+        let mut request = Request {
+            level: 6,
+            after: String::new(),
+        };
+        let mut source = Source::default();
+        let begun = Instant::now();
+        let first = loop {
+            let batch = source.poll(&request, Duration::from_secs(2));
+            assert_eq!(batch.state, "");
+            if !batch.entries.is_empty() {
+                break batch;
+            }
+            assert!(begun.elapsed() < Duration::from_secs(120));
+        };
+        assert!(first
+            .entries
+            .iter()
+            .all(|entry| entry.l <= 6 && !entry.s.is_empty()));
+        // Another session goes on without repeating or losing any.
+        request.after = first.cursor;
+        let next = source.poll(&request, Duration::from_secs(30));
+        let mut other = Source::default();
+        let again = loop {
+            let batch = other.poll(&request, Duration::from_secs(2));
+            if !batch.entries.is_empty() {
+                break batch;
+            }
+            assert!(begun.elapsed() < Duration::from_secs(240));
+        };
+        assert!(!next.entries.is_empty());
+        assert_eq!(next.entries[0].t, again.entries[0].t);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn tells_of_a_program_that_crashed() {
+        let begun = Instant::now();
+        let started = now() / 1000;
+        let status = Command::new("/bin/sh")
+            .args(["-c", "kill -ABRT $$"])
+            .status();
+        assert!(!status.unwrap().success());
+        let mut source = Source::default();
+        let mut request = Request {
+            level: 3,
+            after: String::new(),
+        };
+        loop {
+            let batch = source.poll(&request, Duration::from_secs(2));
+            let crash = batch
+                .entries
+                .iter()
+                .find(|entry| entry.m.contains(" crashed"));
+            if let Some(entry) = crash.filter(|entry| entry.t >= started) {
+                eprintln!("{entry:?}");
+                assert!(entry.l == 3 && entry.m.contains("SIGABRT"), "{entry:?}");
+                break;
+            }
+            request.after = batch.cursor;
+            assert!(begun.elapsed() < Duration::from_secs(120));
+        }
+    }
+}

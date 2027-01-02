@@ -1,5 +1,5 @@
 //! The computer's own log for the KVM: systemd's journal on Linux, the System
-//! and Application logs on Windows. The KVM asks for one batch after another,
+//! and Application logs on Windows, a part of the log of macOS (`unified`). The KVM asks for one batch after another,
 //! each time with the place after which to go on, so nothing is read unless
 //! it asks, and what it has not taken is read again after a break.
 //!
@@ -15,15 +15,20 @@ use std::{
     time::{Duration, Instant},
 };
 
-/// Whether this program can read the computer's log.
-pub const AVAILABLE: bool = cfg!(any(target_os = "linux", windows));
+#[cfg(unix)]
+mod queue;
+#[cfg(any(target_os = "macos", all(test, unix)))]
+mod unified;
+#[cfg(target_os = "macos")]
+use unified as source;
 
 /// The entries of one batch.
-#[cfg(not(target_os = "macos"))]
 const MAX_ENTRIES: usize = 200;
 /// Its size as JSON, which has to fit one message of the protocol.
-#[cfg(not(target_os = "macos"))]
 const MAX_BATCH: usize = 56 << 10;
+/// The text of one entry; the KVM keeps no more.
+#[cfg(unix)]
+const MAX_TEXT: usize = 8 << 10;
 /// How long a question waits for entries before it is answered with none,
 /// and how long the first one does: the KVM then knows how the log is.
 const WAIT: Duration = Duration::from_secs(30);
@@ -142,49 +147,24 @@ fn nothing(request: &Request, state: &str) -> Batch {
     }
 }
 
-#[cfg(target_os = "macos")]
-mod source {
-    use super::{nothing, Batch, Request};
-    use std::{thread, time::Duration};
-
-    #[derive(Default)]
-    pub struct Source {}
-
-    impl Source {
-        pub fn poll(&mut self, request: &Request, wait: Duration) -> Batch {
-            thread::sleep(wait);
-            nothing(request, "unavailable")
-        }
-    }
-}
-
 #[cfg(target_os = "linux")]
 mod source {
-    use super::{nothing, Batch, Entry, Request, MAX_BATCH, MAX_ENTRIES};
+    use super::{nothing, queue::Queue, Batch, Entry, Request, MAX_TEXT};
     use crate::protocol::truncate_utf8;
     use std::{
-        collections::VecDeque,
         fs,
         io::{self, BufRead, BufReader, Read},
         os::unix::process::CommandExt,
         process::{Child, ChildStdout, Command, Stdio},
-        sync::{Arc, Condvar, Mutex},
         thread,
         time::{Duration, Instant, SystemTime, UNIX_EPOCH},
     };
 
-    /// The text of one entry; the KVM keeps no more.
-    pub(super) const MAX_TEXT: usize = 8 << 10;
-    /// What waits for the KVM. Of more, the oldest are left out: what
-    /// happened last says most about a crash.
-    const MAX_WAITING: usize = 2000;
     /// How much of the past the first question gets.
     const FIRST_ENTRIES: &str = "--lines=500";
     const FIRST_AGE: Duration = Duration::from_secs(24 * 60 * 60);
     /// A longer line is read past.
     const MAX_LINE: u64 = 4 << 20;
-    /// Entries that come together go together.
-    const GATHER: Duration = Duration::from_millis(200);
     /// The pause before journalctl is started again after it has ended.
     const RETRY: Duration = Duration::from_secs(5);
 
@@ -202,7 +182,7 @@ mod source {
     impl Source {
         pub fn poll(&mut self, request: &Request, wait: Duration) -> Batch {
             if let Some(stream) = &self.stream {
-                if stream.ended() {
+                if stream.queue.ended() {
                     if !stream.any && !stream.cursor.is_empty() {
                         self.unknown = stream.cursor.clone();
                         self.started = None;
@@ -231,7 +211,10 @@ mod source {
             let mut batch = nothing(request, "");
             if let Some(stream) = &mut self.stream {
                 batch.state = stream.state.into();
-                stream.take(&mut batch, wait);
+                if stream.queue.take(&mut batch, wait) {
+                    stream.cursor.clone_from(&batch.cursor);
+                    stream.any = true;
+                }
             }
             batch
         }
@@ -252,17 +235,10 @@ mod source {
         closed
     }
 
-    #[derive(Default)]
-    struct Waiting {
-        entries: VecDeque<(String, Entry)>,
-        skipped: u32,
-        ended: bool,
-    }
-
     /// journalctl as it follows the journal.
     struct Stream {
         child: Child,
-        waiting: Arc<(Mutex<Waiting>, Condvar)>,
+        queue: Queue,
         level: u8,
         /// Of the last entry that was given away.
         cursor: String,
@@ -303,8 +279,8 @@ mod source {
             }
             let mut child = command.spawn()?;
             let output = child.stdout.take().expect("the output is piped");
-            let waiting = Arc::<(Mutex<Waiting>, Condvar)>::default();
-            let filled = waiting.clone();
+            let queue = Queue::default();
+            let filled = queue.clone();
             let oldest = if first {
                 now() - FIRST_AGE.as_millis() as i64
             } else {
@@ -315,7 +291,7 @@ mod source {
                 .spawn(move || fill(output, &filled, oldest));
             let stream = Self {
                 child,
-                waiting,
+                queue,
                 level: request.level,
                 cursor: request.after.clone(),
                 any: false,
@@ -326,41 +302,6 @@ mod source {
                 },
             };
             reader.map(|_| stream)
-        }
-
-        fn ended(&self) -> bool {
-            let waiting = self.waiting.0.lock().expect("the entries' lock");
-            waiting.ended && waiting.entries.is_empty()
-        }
-
-        fn take(&mut self, batch: &mut Batch, wait: Duration) {
-            let (entries, added) = &*self.waiting;
-            let waiting = entries.lock().expect("the entries' lock");
-            let (waiting, _) = added
-                .wait_timeout_while(waiting, wait, |w| w.entries.is_empty() && !w.ended)
-                .expect("the entries' lock");
-            if waiting.entries.is_empty() {
-                return;
-            }
-            drop(waiting);
-            thread::sleep(GATHER);
-            let mut waiting = entries.lock().expect("the entries' lock");
-            let mut size = 0;
-            while batch.entries.len() < MAX_ENTRIES {
-                let Some((_, entry)) = waiting.entries.front() else {
-                    break;
-                };
-                size += serde_json::to_string(entry).map_or(0, |json| json.len() + 1);
-                if size > MAX_BATCH && !batch.entries.is_empty() {
-                    break;
-                }
-                let (cursor, entry) = waiting.entries.pop_front().expect("looked at");
-                self.cursor = cursor;
-                batch.entries.push(entry);
-            }
-            batch.skipped = std::mem::take(&mut waiting.skipped);
-            batch.cursor = self.cursor.clone();
-            self.any = true;
         }
     }
 
@@ -380,8 +321,7 @@ mod source {
     }
 
     /// Reads journalctl's output to its end.
-    fn fill(output: ChildStdout, filled: &(Mutex<Waiting>, Condvar), oldest: i64) {
-        let (waiting, added) = filled;
+    fn fill(output: ChildStdout, queue: &Queue, oldest: i64) {
         let mut output = BufReader::new(output);
         let mut line = Vec::new();
         loop {
@@ -397,16 +337,9 @@ mod source {
             if entry.t < oldest {
                 continue;
             }
-            let mut waiting = waiting.lock().expect("the entries' lock");
-            if waiting.entries.len() >= MAX_WAITING {
-                waiting.entries.pop_front();
-                waiting.skipped = waiting.skipped.saturating_add(1);
-            }
-            waiting.entries.push_back((cursor, entry));
-            added.notify_one();
+            queue.push(cursor, entry);
         }
-        waiting.lock().expect("the entries' lock").ended = true;
-        added.notify_one();
+        queue.end();
     }
 
     /// An entry of `journalctl --output=json` and its cursor.
@@ -555,7 +488,6 @@ mod tests {
     #[cfg(target_os = "linux")]
     #[test]
     fn reads_an_entry_of_the_journal() {
-        use source::MAX_TEXT;
         let (cursor, entry) = source::entry(
             br#"{"__CURSOR":"s=1;i=2","__REALTIME_TIMESTAMP":"1798799520500123","PRIORITY":"3",
             "SYSLOG_IDENTIFIER":"kernel","_HOSTNAME":"srv","MESSAGE":[208,159,255]}"#,

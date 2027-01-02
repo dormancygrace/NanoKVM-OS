@@ -105,7 +105,7 @@ pub fn service_reply(reply: &ServiceReply) -> io::Result<Message> {
                 "nanokvm_agent": true,
                 "nanokvm_remove": removable,
                 "nanokvm_exchange": true,
-                "nanokvm_logs": logs::AVAILABLE,
+                "nanokvm_logs": true,
             });
             Ok(Message::new(
                 SESSION_SERVICE,

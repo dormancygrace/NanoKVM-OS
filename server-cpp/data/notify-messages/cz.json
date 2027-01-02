@@ -54,6 +54,8 @@
   "action.computer-files": { "title": "Soubory odeslány do počítače", "body": "{actor}: do počítače odesláno {files}." },
   "action.computer-files-taken": { "title": "Soubory převzaty z počítače", "body": "{actor}: z počítače převzato {files}." },
   "action.computer-agent-remove": { "title": "Odebrání agenta z počítače", "body": "{actor}: vyžádáno odebrání NanoKVM OS Agent z počítače." },
+  "computer.panic": { "title": "Kernel panic na počítači", "body": "Počítač ohlásil havárii systému." },
+  "computer.restart": { "title": "Počítač se nečekaně vypnul", "body": "Počítač po restartu ohlásil, že nebyl řádně vypnut." },
   "journal.dropped": { "title": "Nezaznamenané události", "body": "Vynecháno událostí: {count} – více, než deník za minutu přijme." },
   "watchdog.agent-silent": { "title": "Agent senzorů mlčí", "body": "Agent senzorů počítače nic neposlal {minutes} min, ale počítač v síti USB odpovídá: agent byl zastaven. Nic nebylo provedeno." },
   "watchdog.host-silent": { "title": "Počítač neodpovídá", "body": "Agent senzorů nic neposlal {minutes} min a počítač v síti USB neodpovídá. Nic nebylo stisknuto: hlídač je nastaven jen na upozornění." },

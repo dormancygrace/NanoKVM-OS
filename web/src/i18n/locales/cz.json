@@ -2860,6 +2860,7 @@
           "screen_state": "Stav obrazovky",
           "wait_for_screen": "Čekání na obrazovku",
           "host_sensors": "Senzory hostitele",
+          "computer_log": "Protokol počítače",
           "capture": "Zachytávání obrazovky",
           "serial_console": "Sériová konzole",
           "notify_user": "Oznámení uživateli",
@@ -2883,6 +2884,7 @@
           "screen_state": "Rozliší plochu, obrazovku se stop chybou, textovou konzoli, prázdnou obrazovku a obrazovku firmwaru, bez obrázku.",
           "wait_for_screen": "Čeká, až se obrazovka změní nebo se přestane měnit, místo opakovaných snímků.",
           "host_sensors": "Teploty, ventilátory a zatížení z agenta senzorů v počítači.",
+          "computer_log": "Čte vlastní protokol počítače, který přišel do NanoKVM, i z doby havárie. Záznamy, které vypadají jako hesla nebo klíče, jsou skryté.",
           "capture": "Zapne nebo vypne zachytávání obrazovky. Vypnutí ukončí video všem, kdo se dívají.",
           "serial_console": "Píše do textové konzole počítače přes USB sériový port a čte odpověď. Je-li konzole přihlášená, spouští tím příkazy v počítači.",
           "notify_user": "Pošle vám oznámení vašimi kanály (Nastavení > Oznámení), například když skončí dlouhá úloha.",
@@ -3136,7 +3138,8 @@
         "settings": "Nastavení",
         "system": "NanoKVM",
         "journal": "Protokol"
-      }
+      },
+      "computerLog": "Protokol počítače"
     },
     "files": {
       "menu": "Soubory",
@@ -3562,7 +3565,23 @@
       "copy": "Kopírovat",
       "copied": "Zkopírováno",
       "security": "Protokol mohou číst jen správci.",
-      "networkSecurity": "syslog a netconsole nejsou šifrované ani podepsané: používejte je v síti, které důvěřujete."
+      "networkSecurity": "syslog a netconsole nejsou šifrované ani podepsané: používejte je v síti, které důvěřujete.",
+      "saving": "Uložit při havárii počítače",
+      "savingHint": "Kopie se uloží na kartu při modré obrazovce nebo kernel panic, když hlídač zjistí, že počítač neodpovídá, nebo když počítač po restartu ohlásí, že nebyl řádně vypnut. Uchovává se 5 nejnovějších.",
+      "cannotDetect": "Modrá obrazovka a kernel panic se na obrazovce zatím nerozpoznají: nainstalujte a zapněte rozpoznávání textu.",
+      "openScreenText": "Otevřít",
+      "notSaved": "Poslední havárie nebyla uložena: {{reason}}",
+      "saved": "Uloženo při haváriích",
+      "savedHint": "Tyto kopie jsou na kartě a zůstanou i po restartu. Přidá se k nim to, co počítač o havárii zapíše po svém opětovném spuštění.",
+      "crashes": {
+        "bsod": "Modrá obrazovka",
+        "panic": "Kernel panic",
+        "silent": "Počítač neodpovídal",
+        "restart": "Neočekávané vypnutí"
+      },
+      "download": "Stáhnout",
+      "delete": "Smazat",
+      "deleteConfirm": "Smazat tuto kopii?"
     }
   },
   "picoclaw": {
@@ -3658,6 +3677,7 @@
       "screenState": "Zjišťování, co je na obrazovce",
       "waitScreen": "Čekání na obrazovku",
       "hostSensors": "Čtení senzorů hostitele",
+      "computerLog": "Čtení protokolu počítače",
       "capture": "Používání zachytávání obrazovky: {{action}}",
       "serialSend": "Psaní do konzole",
       "serialRead": "Čtení konzole",
@@ -4548,6 +4568,12 @@
     "computerTime": "Čas počítače: {{time}}",
     "arrived": "Přišlo do NanoKVM: {{time}}",
     "cut": "[zkráceno]",
-    "kept": "Nejnovější 2 MiB zůstávají v paměti do restartu NanoKVM. Uveden je čas příchodu na NanoKVM, u záznamů od agenta čas počítače."
+    "kept": "Nejnovější 2 MiB zůstávají v paměti do restartu NanoKVM. Uveden je čas příchodu na NanoKVM, u záznamů od agenta čas počítače.",
+    "crashSaved": "Protokol uložený při havárii {{time}}.",
+    "crashLive": "Protokol kolem havárie {{time}}.",
+    "crashEarlier": "K havárii došlo dříve než u zobrazených záznamů.",
+    "crashGone": "Protokol z doby havárie {{time}} už není k dispozici a uložená kopie neexistuje.",
+    "whole": "Zobrazit celý protokol",
+    "crashHere": "Okamžik havárie"
   }
 }

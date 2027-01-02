@@ -157,7 +157,7 @@ const logLines: [number, string, string][] = [
   [0, 'kernel', 'Kernel panic - not syncing: Attempted to kill init! exitcode=0x00000007']
 ];
 const logStart = Date.now() - 60000;
-function computerLog({ after, level = 7, source, text = '' }: Body) {
+function computerLog({ after, level = 7, source, text = '', crash }: Body) {
   const entries = logLines.map(([level, source, text], i) => ({
     position: i * 100,
     received: logStart + i * 4200,
@@ -179,7 +179,15 @@ function computerLog({ after, level = 7, source, text = '' }: Body) {
       entry.text.toLowerCase().includes(String(text).toLowerCase())
   );
   const end = entries.length * 100;
-  return { log: 'demo', begin: 0, end, more: false, entries: after === undefined ? shown : [] };
+  return {
+    log: 'demo',
+    begin: 0,
+    end,
+    more: false,
+    entries: after === undefined ? shown : [],
+    crashedAt: crash ? parseInt(String(crash)) : 0,
+    saved: !!crash
+  };
 }
 
 function handle(path: string, body: Body) {

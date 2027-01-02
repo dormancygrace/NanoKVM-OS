@@ -12,6 +12,16 @@ export type ComputerLogSettings = {
   senders: string[];
   // the computer over the USB network may send
   usb: boolean;
+  // the log is saved when the computer crashes
+  save: boolean;
+};
+
+// The log as it was at a crash, saved on the card.
+export type SavedComputerLog = {
+  id: string;
+  kind: 'bsod' | 'panic' | 'silent' | 'restart';
+  time: number;
+  bytes: number;
 };
 
 export type ComputerLogStatus = ComputerLogSettings & {
@@ -27,6 +37,11 @@ export type ComputerLogStatus = ComputerLogSettings & {
   };
   // old: it cannot read the log; limited: it may not read all of it
   agent: 'waiting' | 'old' | 'ok' | 'limited' | 'unavailable';
+  // a crash on the screen is recognized
+  canDetect: boolean;
+  // why the last crash was not saved
+  saveError: string;
+  saved: SavedComputerLog[];
   addresses: { interface: string; address: string; mac: string }[];
 };
 
@@ -56,6 +71,9 @@ export type ComputerLogPage = {
   end: number;
   more: boolean;
   entries: ComputerLogEntry[];
+  // of a crash: when it was, and whether these are from its file
+  crashedAt: number;
+  saved: boolean;
 };
 
 export type ComputerLogQuery = {
@@ -64,6 +82,8 @@ export type ComputerLogQuery = {
   level?: number;
   source?: string;
   text?: string;
+  // the id of a crash: the log as it was then
+  crash?: string;
 };
 
 export function getComputerLog(params: ComputerLogQuery, signal?: AbortSignal) {
@@ -76,8 +96,13 @@ export function getComputerLog(params: ComputerLogQuery, signal?: AbortSignal) {
   });
 }
 
-// The whole log as a text file.
-export const computerLogFile = () => `${getBaseUrl('http')}/api/computer-log/file`;
+// The whole log as a text file, or the one saved at a crash.
+export const computerLogFile = (crash?: string) =>
+  `${getBaseUrl('http')}/api/computer-log/file${crash ? `?crash=${encodeURIComponent(crash)}` : ''}`;
+
+export function deleteSavedComputerLog(id: string) {
+  return http.post<ComputerLogStatus>('/api/computer-log/saved/delete', { id });
+}
 
 export function getComputerLogSettings() {
   return http.request<ComputerLogStatus>({

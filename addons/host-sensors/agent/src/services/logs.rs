@@ -75,6 +75,10 @@ struct Entry {
     /// The text was longer.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     x: bool,
+    /// Written after the KVM's first question, so a crash that it tells of is
+    /// news. Not said of the journal, which tells of none.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    n: bool,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
@@ -370,6 +374,7 @@ mod source {
             c: String::new(),
             m: truncate_utf8(&message, MAX_TEXT).to_owned(),
             x: cut,
+            n: false,
         };
         Some((cursor, entry))
     }

@@ -573,7 +573,8 @@ watchdog::Power live_power()
 }
 
 // notify.Emit's journal entry (the channels and their repeat suppression come with the notifications family).
-void emit(const std::string &severity, const std::string &message, const std::map<std::string, std::string> &vars)
+void emit(const std::string &severity, const std::string &message, const std::map<std::string, std::string> &vars,
+          const std::string &crash = {})
 {
 	{
 		std::lock_guard lock(watchdog_mutex);
@@ -586,6 +587,7 @@ void emit(const std::string &severity, const std::string &message, const std::ma
 	                                     : nkos::notify::Severity::info;
 	e.message = message;
 	for (const auto &[k, v] : vars) e.vars[k] = v;
+	e.crash = crash;
 	nkos::notify::emit(std::move(e));
 }
 
@@ -634,6 +636,7 @@ void step_watchdog()
 		return;
 	}
 	std::string message = "watchdog.host-silent", error;
+	const auto crash = system::computer_log::crashed("silent");
 	auto power = live_power();
 	if (config.action == watchdog::reset) message = "watchdog.reset", error = power.reset_host();
 	else if (config.action == watchdog::cycle) message = "watchdog.cycle", error = power.cycle_host();
@@ -642,7 +645,7 @@ void step_watchdog()
 		vars["error"] = error;
 		message = "watchdog.failed";
 	}
-	emit("critical", message, vars);
+	emit("critical", message, vars, crash);
 }
 
 // --- the page ---

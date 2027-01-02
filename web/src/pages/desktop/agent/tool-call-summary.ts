@@ -24,6 +24,8 @@ export function summarizeToolCall(call: GatewayToolCall, t: TFunction): string {
       return t('picoclaw.tool.waitScreen');
     case 'host_sensors':
       return t('picoclaw.tool.hostSensors');
+    case 'computer_log':
+      return t('picoclaw.tool.computerLog');
     case 'capture':
       return t('picoclaw.tool.capture', { action: code(String(input.action ?? '')) });
     case 'serial_console': {

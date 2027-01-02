@@ -22,6 +22,7 @@
 #include "ai/json.hpp"
 #include "http/router.hpp"
 #include "input/control.hpp"
+#include "system/computer_log.hpp"
 
 #include <chrono>
 #include <functional>
@@ -120,6 +121,8 @@ struct Devices {
 	int thumb_width = 0, thumb_height = 0;
 	// host_sensors: the sensors' status JSON; on false when the feature is off. Unset leaves the tool out.
 	std::function<std::string(bool &on)> host_sensors;
+	// computer_log: the computer's own log (system/computer_log.hpp), secrets hidden. Unset leaves the tool out.
+	std::function<system::computer_log::Reply(const system::computer_log::Question &)> computer_log;
 	// capture: switches the HDMI capture on or off, "" or the error. Unset leaves the tool out.
 	std::function<std::string(bool on)> set_capture;
 	// serial_console: one exchange on the gadget's serial port (system/serial_console.hpp): state "ok", "busy",

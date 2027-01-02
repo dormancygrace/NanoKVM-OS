@@ -108,19 +108,24 @@ impl fmt::Display for Point {
 struct Place {
     log: Point,
     reports: Point,
+    /// When the KVM asked first. What was there before is no news; 0 when the
+    /// clock was set back since.
+    asked: Micros,
 }
 
 impl Place {
     fn parse(cursor: &str) -> Option<Self> {
-        let (log, reports) = cursor.strip_prefix('M')?.split_once(':')?;
-        Some(Self {
-            log: Point::parse(log)?,
-            reports: Point::parse(reports)?,
-        })
+        let mut parts = cursor.strip_prefix('M')?.split(':');
+        let place = Self {
+            log: Point::parse(parts.next()?)?,
+            reports: Point::parse(parts.next()?)?,
+            asked: parts.next().map_or(Some(0), |asked| asked.parse().ok())?,
+        };
+        parts.next().is_none().then_some(place)
     }
 
     fn cursor(&self) -> String {
-        format!("M{}:{}", self.log, self.reports)
+        format!("M{}:{}:{}", self.log, self.reports, self.asked)
     }
 }
 
@@ -252,6 +257,7 @@ impl Stream {
         let mut place = known.unwrap_or(Place {
             log: Point::new(day_ago),
             reports: Point::new(day_ago),
+            asked: started,
         });
         // `log show` takes some ten seconds for each day.
         if place.log.time < day_ago {
@@ -550,12 +556,14 @@ impl Reader {
             // comes until the old time would be missing after a break.
             if time < self.place.log.time - CLOCK_BACK {
                 self.place.log = Point::new(time);
+                self.place.asked = 0;
             }
             self.push(time, Kind::Message, key, entry);
         }
     }
 
-    fn push(&mut self, time: Micros, kind: Kind, key: u64, entry: Entry) {
+    fn push(&mut self, time: Micros, kind: Kind, key: u64, mut entry: Entry) {
+        entry.n = time > self.place.asked;
         match kind {
             Kind::Message => self.place.log.add(time, key),
             Kind::Report => self.place.reports.add(time, key),
@@ -595,6 +603,7 @@ fn entry(time: Micros, level: u8, program: &str, text: &str, host: &str) -> Entr
         c: String::new(),
         m: truncate_utf8(text, MAX_TEXT).to_owned(),
         x: text.len() > MAX_TEXT,
+        n: false,
     }
 }
 
@@ -1056,8 +1065,16 @@ mod tests {
         let mut place = Place {
             log: Point::new(5),
             reports: Point::new(7),
+            asked: 9,
         };
-        assert_eq!(place.cursor(), "M5:7");
+        assert_eq!(place.cursor(), "M5:7:9");
+        let (log, reports) = (place.log.clone(), place.reports.clone());
+        let before = Place {
+            log,
+            reports,
+            asked: 0,
+        };
+        assert_eq!(Place::parse("M5:7"), Some(before));
         for key in 0..30 {
             place.log.add(6, key);
             place.reports.add(8, u64::from(u32::MAX) - key);
@@ -1069,7 +1086,9 @@ mod tests {
             after: place.cursor(),
         };
         assert!(request.is_valid());
-        for other in ["", "S5:A7", "M5", "M5:x", "M-5:7", "M5+x:7", "s=1;i=2"] {
+        for other in [
+            "", "S5:A7", "M5", "M5:x", "M-5:7", "M5+x:7", "M5:7:x", "M5:7:9:1", "s=1;i=2",
+        ] {
             assert_eq!(Place::parse(other), None);
         }
     }
@@ -1163,6 +1182,7 @@ mod tests {
         let mut place = Place {
             log: Point::new(at + 598),
             reports: Point::new(at + 1_001),
+            asked: 0,
         };
         place.log.sent.clear();
         let entries = texts(ask(&mut made.source(), &place.cursor(), 4));
@@ -1203,7 +1223,11 @@ mod tests {
             }
             // Each place within the same time, too.
             let (log, reports) = (Point::new(at + 198), Point::new(at + 999));
-            let mut place = Place { log, reports };
+            let mut place = Place {
+                log,
+                reports,
+                asked: 0,
+            };
             for n in 198..202 {
                 let text = format!("{n} {}\n", "x".repeat(size));
                 let time = at + 198;
@@ -1217,6 +1241,34 @@ mod tests {
                 assert_eq!(rest, all[n as usize + 1..]);
             }
         }
+    }
+
+    /// Of more batches than one, and of a session that goes on from the first.
+    #[test]
+    fn tells_what_was_there_from_what_is_new() {
+        let at = now() - 60_000_000;
+        let say = |time, text: &str| line(&stamp(time), "Error", "kernel", text) + "\n";
+        let past: String = (0..250).map(|n| say(at + n, &format!("old {n}"))).collect();
+        let live = say(now() + 5_000_000, "new");
+        let made = Made::new("new", &past, &live);
+        made.report("old.ips", at + 1_000);
+        let mut source = made.source();
+        let mut request = Request {
+            level: 4,
+            after: String::new(),
+        };
+        let mut news = Vec::new();
+        let mut count = 0;
+        while count < 252 {
+            let batch = source.poll(&request, Duration::from_secs(1));
+            assert!(!batch.entries.is_empty());
+            count += batch.entries.len();
+            request.after = batch.cursor;
+            let new = batch.entries.into_iter().filter(|entry| entry.n);
+            news.extend(new.map(|entry| entry.m));
+            source = made.source();
+        }
+        assert_eq!(news, ["new"]);
     }
 
     #[test]

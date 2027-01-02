@@ -86,11 +86,46 @@ If a Linux computer sends by both rsyslog and netconsole, the kernel's messages 
 
 Windows and macOS do not send their logs by syslog. A program that sends syslog over UDP can do it for them.
 
+## When the computer crashes
+
+Turn on **Save when the computer crashes** in the same settings. The NanoKVM then writes a copy of the log to its card at
+each of these:
+
+| Sign | Needs |
+| --- | --- |
+| a blue screen or a kernel panic on the screen | text recognition, installed and on in **AI > Text recognition** |
+| the [host watchdog](HOST-SENSORS.md#host-watchdog) finds that the computer does not respond | the watchdog, with the computer sensors over the USB network |
+| Windows notes after its restart that it was not shut down (events 41 and 6008), or macOS has the report of a kernel panic | the agent |
+| a Linux kernel sends its panic | netconsole |
+
+- Signs within ten minutes are one crash, and so is what the computer writes about it after its restart. The first sign
+  gives the crash its time and name.
+- The copy is made five seconds after the sign. When the agent is back after the restart, what has come since is added
+  once, two minutes later and up to 512 KiB, unless the NanoKVM's server has restarted in between. What the agent sends
+  in the first 45 seconds does not count as its return.
+- The newest 5 copies are kept, compressed, in `/var/lib/nanokvm/computer-logs`. None is made when less than 32 MiB would
+  stay free. The settings page lists them, to open, download or delete.
+- Switching **Save when the computer crashes** or the log off also stops a copy or an addition that is still to come, even
+  if it is switched on again at once. A copy has all that is in memory, also from before the switching on.
+- What the agent finds in the computer's log at the first question is for reading only. A crash that it tells of may be
+  old, so it makes no event and no copy.
+
+The [event log](EVENTS.md) opens the computer's log at the moment of a crash: the saved copy, or without one what is
+still in memory, up to a quarter of an hour after the crash. What the computer itself tells of a crash is an event too,
+also while nothing is saved. The event has no text of the log.
+
+## For the assistant
+
+The assistant and [MCP clients](MCP.md) can read the log with the tool `computer_log`, once an administrator allows it
+in **AI > Tools**. It is off at first for both. Entries that look like passwords or keys are hidden from it, as in the
+NanoKVM's own logs, and its search does not find them; that cannot find every secret. The tool marks the text as the computer's, which is not to be followed.
+The tool lists saved copies in `crashes`. If the selected copy is gone, the tool reports it as unavailable.
+
 ## What is kept
 
 - The newest 2 MiB, in the NanoKVM's memory (`/run/nanokvm/computer-log`), apart from the NanoKVM's own logs. When it
   is full, the oldest quarter goes. A restart of the NanoKVM clears it; a restart of its server does not. Nothing is
-  written to storage. The log is not in the diagnostics archive, nor in a backup of the settings.
+  written to storage but the copies at a crash. The log is not in the diagnostics archive, nor in a backup of the settings.
 - Messages from the chosen level up, **Warning** at first. Less important ones are dropped as they arrive, and the page
   shows how many. Messages without a level are always kept.
 - Up to 8 KiB of a message. A longer one is cut and marked.
@@ -115,7 +150,7 @@ Windows and macOS do not send their logs by syslog. A program that sends syslog 
   the cable is accepted only then, even from an address in the list.
 - Neither syslog nor netconsole is encrypted or signed. Someone in the same network can read the messages, and can send
   some under the computer's address. Use them in a network you trust, or over USB.
-- Logs can contain passwords and other secrets that a program wrote there. They are shown as they came.
+- Logs can contain passwords and other secrets that a program wrote there. They are shown, and saved at a crash, as they came.
 
 ## For programs
 
@@ -123,9 +158,10 @@ The settings are in `/etc/nkos/computer-log.json`. The routes need an administra
 
 | Route | |
 | --- | --- |
-| `GET /api/computer-log` | entries, the newest 500 by default. `before` and `after` take the `begin` and `end` of an earlier answer, `limit` at most 1000, `level` 0 (emergency) to 7 (debug), `source` a program, `text` a part of the text. `log` changes when the NanoKVM has restarted: positions begin again |
-| `GET /api/computer-log/file` | the whole log as text, times in UTC |
-| `GET`, `POST /api/computer-log/settings` | `mode` (`off`, `agent`, `network`, `both`), `level`, `port`, `senders`, `usb`; `POST` takes all of them. `agent` in the answer: `waiting`, `old`, `ok`, `limited` or `unavailable` |
+| `GET /api/computer-log` | Returns the newest 500 entries by default. Use the previous `begin` for `before` or the previous `end` for `after`. Filters include `level` from 0 (emergency) to 7 (debug), `source` for a program and `text` for a substring. The maximum `limit` is 1000. Set `crash` to a crash ID to read its log. The response field `saved` indicates a saved copy. Start paging again when `log` changes, for example after a restart or when switching between memory and a saved copy. |
+| `GET /api/computer-log/file` | Downloads the whole log as text with times in UTC. With `crash`, downloads the saved copy or the same range in memory as on the crash page. |
+| `POST /api/computer-log/saved/delete` | deletes the copy with this `id` |
+| `GET`, `POST /api/computer-log/settings` | `mode` (`off`, `agent`, `network`, `both`), `level`, `port`, `senders`, `usb`, `save`; `POST` takes all of them. `saved` in the answer lists the copies. `agent` in the answer: `waiting`, `old`, `ok`, `limited` or `unavailable` |
 
 How the agent sends the log is in [NanoKVM OS Agent](COMPUTER-AGENT.md#inside), and over the USB network in [Computer
 sensors](HOST-SENSORS.md#what-the-nanokvm-accepts).

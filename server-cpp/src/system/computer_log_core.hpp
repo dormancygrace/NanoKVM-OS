@@ -32,6 +32,7 @@ struct Record {
 	std::string text;
 	bool cut = false;           // the text was longer
 	std::uint32_t skipped = 0;  // no text: so many messages of this sender were dropped here
+	bool is_new = false;        // of the agent: written after the first question to it; not kept in the log
 };
 
 // A datagram: syslog (RFC 5424, RFC 3164 and what rsyslog, journald's forwarders and BusyBox make of it), netconsole's
@@ -47,7 +48,7 @@ struct Batch {
 	std::vector<Record> entries;
 };
 inline constexpr std::size_t max_batch = 300;
-// {"after","cursor","state","skipped","entries":[{"t","l","s","h","c","m","x"}]} of NanoKVM OS Agent and of the sensors
+// {"after","cursor","state","skipped","entries":[{"t","l","s","h","c","m","x","n"}]} of NanoKVM OS Agent and of the sensors
 // agent for Windows.
 std::optional<Batch> parse_batch(std::string_view json);
 // The same as the sensors agent for Linux sends it, which is a shell script: a line with {"after","state","skipped"}, then
@@ -100,6 +101,7 @@ struct Query {
 	std::size_t limit = 500;
 	int level = 7;  // records up to this level, and those without one
 	std::string source, text;
+	bool masked = false;  // what masked_text hides is not searched: an answer would tell of it
 };
 struct Entry {
 	std::uint64_t position = 0;
@@ -112,10 +114,17 @@ struct Page {
 };
 // The newest records before or after a position that match.
 Page select(const logs::Store &store, const Query &query);
+// The same of lines, the first of which is at the position from.
+Page select(std::string_view lines, std::uint64_t from, const Query &query);
+// The position of the first of these lines that came after a time.
+std::uint64_t position_after(std::string_view lines, std::uint64_t from, std::int64_t ms);
 
 // A record as a line of text for a file.
 std::string to_text(const Record &record);
 const char *level_name(int level);
+// The newest entries of a page that fit into so many bytes, with those hidden that may hold a secret. The page then begins
+// with the first of them.
+std::string masked_text(Page &page, std::size_t most);
 
 // Case folded for a search: Latin, Greek and Cyrillic letters.
 std::string folded(std::string_view text);
@@ -127,6 +136,7 @@ struct Settings {
 	int port = 514;
 	std::vector<std::string> senders;  // addresses and networks; nobody else is heard
 	bool usb = false;          // the computer on the USB network, whatever its address
+	bool save = false;         // the log is saved when the computer crashes
 };
 bool listens(const Settings &settings);
 bool asks_agent(const Settings &settings);

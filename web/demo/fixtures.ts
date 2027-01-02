@@ -299,6 +299,12 @@ const settings: Record<string, object> = {
     listening: true,
     error: '',
     counts: { received: 6, unimportant: 12, refused: 0, refusedFrom: '', lastAt: 0 },
+    save: true,
+    canDetect: true,
+    saveError: '',
+    saved: [
+      { id: `${Date.now() - 40000}-panic`, kind: 'panic', time: Date.now() - 40000, bytes: 41230 }
+    ],
     addresses: [
       { interface: 'eth0', address: '192.0.2.10', mac: '02:00:5e:00:53:10' },
       { interface: 'usb0', address: '10.213.77.1', mac: '02:00:5e:00:53:11' }

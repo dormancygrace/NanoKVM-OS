@@ -1,24 +1,31 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Alert, Button, Input, InputNumber, Select, Switch } from 'antd';
+import { Alert, Button, Input, InputNumber, Popconfirm, Select, Switch } from 'antd';
+import { useAtomValue } from 'jotai';
 import { CopyIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 
 import {
+  computerLogFile,
+  deleteSavedComputerLog,
   getComputerLogSettings,
   setComputerLogSettings,
   type ComputerLogMode,
   type ComputerLogSettings,
-  type ComputerLogStatus
+  type ComputerLogStatus,
+  type SavedComputerLog
 } from '@/api/computer-log.ts';
 import { writeClipboardText } from '@/lib/clipboard.ts';
 import { netconsoleCommands, rsyslogCommands, type LogTarget } from '@/lib/computer-log.ts';
+import { formatDeviceTime } from '@/lib/date-time.ts';
 import { showRequestError } from '@/lib/show-request-error.ts';
 import { pollWhileVisible } from '@/lib/visible-poll.ts';
+import { timePreferencesAtom } from '@/hooks/useDeviceTime.ts';
 import { PageLoading } from '@/components/ui/page-loading.tsx';
 import {
   Fold,
   IconButton,
+  Panel,
   SettingRow,
   SettingsSection,
   StatusBadge
@@ -56,6 +63,46 @@ const Commands = ({ text, title }: { text: string; title: string }) => {
       <pre className="border-line bg-shade/30 m-0 overflow-x-auto rounded-lg border p-3 font-mono text-xs leading-5">
         {text}
       </pre>
+    </div>
+  );
+};
+
+const SavedRow = ({
+  saved,
+  busy,
+  onDelete
+}: {
+  saved: SavedComputerLog;
+  busy: boolean;
+  onDelete: () => void;
+}) => {
+  const { t, i18n } = useTranslation('translation', { keyPrefix: 'settings.computerLog' });
+  const time = useAtomValue(timePreferencesAtom);
+  return (
+    <div className="border-line flex flex-wrap items-center justify-between gap-3 border-b px-4 py-3 last:border-b-0">
+      <div className="min-w-0">
+        <div className="text-fg-strong text-sm">{t(`crashes.${saved.kind}`)}</div>
+        <div className="text-fg-muted text-xs">
+          {formatDeviceTime(saved.time, time, i18n.language, true)} ·{' '}
+          {Math.ceil(saved.bytes / 1024)} KiB
+        </div>
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <Link to={`/computer-log?crash=${saved.id}`}>{t('open')}</Link>
+        <Button href={computerLogFile(saved.id)} download>
+          {t('download')}
+        </Button>
+        <Popconfirm
+          title={t('deleteConfirm')}
+          okText={t('delete')}
+          okButtonProps={{ danger: true }}
+          onConfirm={onDelete}
+        >
+          <Button danger loading={busy}>
+            {t('delete')}
+          </Button>
+        </Popconfirm>
+      </div>
     </div>
   );
 };
@@ -100,19 +147,11 @@ export const ComputerLogSettingsPage = () => {
   if (!status)
     return failed ? <Alert type="error" showIcon title={t('failed')} /> : <PageLoading />;
 
-  const save = async (change: Partial<ComputerLogSettings>) => {
-    const { mode, level, usb } = status;
+  const send = async (request: ReturnType<typeof setComputerLogSettings>) => {
     generation.current++;
     setSaving(true);
     try {
-      const rsp = await setComputerLogSettings({
-        mode,
-        level,
-        usb,
-        port: status.port,
-        senders: status.senders,
-        ...change
-      });
+      const rsp = await request;
       if (rsp.code === 0) setStatus(rsp.data);
       else showRequestError(rsp);
     } catch (error) {
@@ -121,6 +160,11 @@ export const ComputerLogSettingsPage = () => {
       generation.current++;
       setSaving(false);
     }
+  };
+
+  const save = (change: Partial<ComputerLogSettings>) => {
+    const { mode, level, port, senders, usb, save } = status;
+    return send(setComputerLogSettings({ mode, level, port, senders, usb, save, ...change }));
   };
 
   const on = status.mode !== 'off';
@@ -168,6 +212,25 @@ export const ComputerLogSettingsPage = () => {
             />
           </SettingRow>
         )}
+        {on && (
+          <SettingRow label={t('saving')} htmlFor="computer-log-save" description={t('savingHint')}>
+            <Switch
+              id="computer-log-save"
+              checked={status.save}
+              disabled={saving}
+              onChange={(value) => void save({ save: value })}
+            />
+          </SettingRow>
+        )}
+        {on && status.save && !status.canDetect && (
+          <p className="text-fg-muted m-0 text-xs">
+            {t('cannotDetect')}{' '}
+            <Link to={settingsPath('ai-screen-text')}>{t('openScreenText')}</Link>
+          </p>
+        )}
+        {status.saveError && (
+          <Alert type="error" showIcon title={t('notSaved', { reason: status.saveError })} />
+        )}
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
           {byAgent && (
             <StatusBadge tone={agentTone[status.agent]}>{t(`agent.${status.agent}`)}</StatusBadge>
@@ -193,6 +256,21 @@ export const ComputerLogSettingsPage = () => {
         {status.mode === 'both' && <p className="text-fg-muted m-0 text-xs">{t('bothHint')}</p>}
         {status.error && <Alert type="error" showIcon title={status.error} />}
       </SettingsSection>
+
+      {status.saved.length > 0 && (
+        <SettingsSection title={t('saved')} description={t('savedHint')}>
+          <Panel flush>
+            {status.saved.map((saved) => (
+              <SavedRow
+                key={saved.id}
+                saved={saved}
+                busy={saving}
+                onDelete={() => void send(deleteSavedComputerLog(saved.id))}
+              />
+            ))}
+          </Panel>
+        </SettingsSection>
+      )}
 
       {byNetwork && (
         <SettingsSection title={t('reception')}>

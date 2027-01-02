@@ -14,6 +14,10 @@ NanoKVM requires `Authorization: Bearer <key>` on every request. Each client sen
 
 Keep the key private. It can grant access to the screen, keyboard and mouse, as well as the optional host-control tools. Keep filled-in examples out of version control. The NanoKVM MCP key is separate from the API key that a model provider such as Z.ai issues to the client.
 
+## Computer's log
+
+`computer_log` reads the [computer's own log](COMPUTER-LOG.md), which may hold what a program should not have written there. It is off for MCP clients and for the ZeroClaw agent until an administrator allows it in **AI → Tools**. Lines that look like they hold a secret are hidden, and a search does not find them.
+
 ## USB camera picture
 
 `camera_snapshot` takes one JPEG with a USB camera plugged into the NanoKVM. The camera shows the room around the computer, so MCP clients do not get this tool until an administrator allows it in **AI → Tools → USB camera**. The ZeroClaw agent asks in the chat before each picture unless the tool is set otherwise there.

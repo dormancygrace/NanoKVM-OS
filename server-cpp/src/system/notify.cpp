@@ -21,6 +21,7 @@ struct JournalEntryJson {
 	std::uint64_t seq;
 	std::string time, kind, severity, title, body;
 	std::string recording;  // the id of the recording saved with a crash, or empty
+	std::string crash;      // the id of the crash in the computer's log, or empty
 };
 
 } // namespace
@@ -48,9 +49,12 @@ void add_routes(http::Router &router)
 		std::vector<JournalEntryJson> entries;
 		for (const auto &e : journal::entries(limit)) {
 			auto [title, body] = describe(lang, e);
-			auto recording = e.vars.find("recording");
+			auto value = [&](const char *name) {
+				auto found = e.vars.find(name);
+				return found == e.vars.end() ? std::string() : found->second;
+			};
 			entries.push_back({e.seq, rfc3339nano(e.time), e.kind, e.severity, title, body,
-			                   recording == e.vars.end() ? "" : recording->second});
+			                   value("recording"), value("crash")});
 		}
 		std::string list;
 		(void)glz::write_json(entries, list);

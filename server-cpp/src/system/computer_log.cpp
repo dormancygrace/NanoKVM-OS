@@ -8,8 +8,11 @@
 #include "config/config.hpp"
 #include "network/util.hpp"
 #include "system/computer_log_core.hpp"
+#include "system/computer_log_saved.hpp"
+#include "system/journal.hpp"
 #include "usb/agent.hpp"
 #include "usb/composition.hpp"
+#include "video/screen_watch.hpp"
 
 #include <glaze/glaze.hpp>
 
@@ -94,6 +97,115 @@ struct Agent {
 } agent_side;
 std::mutex taking;  // one batch at a time: what it adds and its cursor go together
 
+// --- crashes --------------------------------------------------------------------------------------------------
+
+std::mutex crashing;
+Crashes crashes;
+const Files files("/var/lib/nanokvm/computer-logs");
+std::mutex saving;             // one file at a time
+std::string save_error;        // under mutex
+// Counts how often saving was switched off: what was to be saved before that is not. Changes under mutex.
+std::atomic<unsigned> period = 0;
+struct {
+	std::string id;
+	unsigned period = 0;
+	std::uint64_t end = 0;     // of the log that the file has
+} last_saved;                  // under saving
+struct {
+	std::string id;
+	unsigned period = 0;
+} to_save;                     // under crashing: the crash that is saved or about to be
+
+// The log of a crash soon after it, and what the computer wrote of it itself once that has come too.
+constexpr std::chrono::seconds save_delay{5}, more_delay{120};
+
+void later(std::chrono::milliseconds delay, std::function<void()> work)
+{
+	loop::post([delay, work = std::move(work)]() mutable {
+		loop::after(delay, [work = std::move(work)]() mutable { loop::blocking(std::move(work)); });
+	});
+}
+
+// asked: the period at the sign of the crash.
+void save(const std::string &id, unsigned asked)
+{
+	std::string error;
+	{
+		std::lock_guard one(saving);
+		// One file for each crash, also when saving was switched off and on again after it.
+		if (last_saved.id == id) return;
+		std::uint64_t from = 0;
+		const std::string lines = store->read(from);
+		// After the reading: then nothing that came after the switch is in it.
+		if (asked != period) return;
+		error = files.save(id, lines);
+		if (error.empty()) last_saved = {id, asked, from + lines.size()};
+	}
+	if (!error.empty()) log::error("the computer's log of the crash {} is not saved: {}", id, error);
+	std::lock_guard lock(mutex);
+	save_error = error;
+}
+
+// Adds what has come since to the file of the crash, unless that has been deleted meanwhile.
+void save_more(const std::string &id)
+{
+	{
+		std::lock_guard lock(crashing);
+		crashes.done(id);
+	}
+	std::string error;
+	{
+		std::lock_guard one(saving);
+		if (last_saved.id != id || !files.read(id)) return;
+		const std::string lines = store->read(last_saved.end);
+		if (last_saved.period != period) return;
+		error = files.add(id, lines);
+	}
+	if (error.empty()) return;
+	if (!error.empty()) log::error("the computer's log of the crash {} is not saved: {}", id, error);
+	std::lock_guard lock(mutex);
+	save_error = error;
+}
+
+// A sign of a crash; the caller holds neither lock. first: of its crash.
+Crashes::Sign note_crash(std::string_view kind, bool restarted)
+{
+	bool saves;
+	unsigned asked;
+	{
+		std::lock_guard lock(mutex);
+		if (!store || settings.mode == "off") return {};
+		saves = settings.save;
+		asked = period;
+	}
+	Crashes::Sign sign;
+	{
+		std::lock_guard lock(crashing);
+		sign = crashes.sign(kind, restarted, now_ms(), Clock::now());
+		// Once; a later sign of it counts when saving was off at the earlier one.
+		saves = saves && (to_save.id != sign.id || to_save.period != asked);
+		if (saves) to_save = {sign.id, asked};
+	}
+	if (saves) later(save_delay, [id = sign.id, asked] { save(id, asked); });
+	// The computer runs again already.
+	if (sign.first && restarted) later(more_delay, [id = sign.id] { save_more(id); });
+	return sign;
+}
+
+// What the computer itself tells of a crash goes to the event log, unless it is known.
+void tell_crash(std::string_view kind, bool restarted)
+{
+	const auto sign = note_crash(kind, restarted);
+	if (!sign.first) return;
+	journal::Entry entry;
+	entry.kind = "power";
+	entry.severity = kind == "panic" ? "critical" : "warning";
+	entry.message = kind == "panic" ? "computer.panic" : "computer.restart";
+	entry.vars = {{"crash", sign.id}};
+	// Without the text, which stays in the computer's log: events are kept on the card.
+	journal::add(std::move(entry));
+}
+
 struct Stream {
 	Fragments fragments;
 	Limiter limiter;
@@ -114,6 +226,7 @@ void receive(int fd, Stream &stream)
 	const unsigned usb = ::if_nametoindex("usb0");
 	std::string lines;
 	Counts seen;
+	std::string_view crash;  // the kind
 	auto keep = [&](const std::string &from, const std::string &message) {
 		auto record = parse(message);
 		if (!record) return;
@@ -125,6 +238,8 @@ void receive(int fd, Stream &stream)
 		record->received = seen.lastAt = now_ms();
 		seen.received++;
 		lines += to_line(*record);
+		bool restarted;
+		if (crash.empty()) crash = crash_sign(*record, restarted);
 	};
 	auto note = [&](const std::string &from, std::uint32_t skipped) {
 		Record record;
@@ -180,6 +295,7 @@ void receive(int fd, Stream &stream)
 		untold += memory[SK_MEMINFO_DROPS] - std::exchange(lost, memory[SK_MEMINFO_DROPS]);
 	if (untold && ours) note("", std::exchange(untold, 0));
 	if (!lines.empty()) store->append(lines);
+	if (!crash.empty()) tell_crash(crash, false);
 	std::lock_guard lock(mutex);
 	counts.received += seen.received;
 	counts.unimportant += seen.unimportant;
@@ -250,6 +366,7 @@ std::string apply(const Settings &wanted)
 	if (reopen || !on) receiver.reset();
 	{
 		std::lock_guard lock(mutex);
+		if (settings.save && settings.mode != "off" && (!wanted.save || wanted.mode == "off")) period++;
 		settings = wanted;
 		listening = on;
 		trouble.clear();
@@ -287,6 +404,10 @@ bool take(std::string_view body, bool journal, std::size_t &count)
 	auto batch = journal ? parse_journal(body) : parse_batch(body);
 	if (!batch) return false;
 	std::lock_guard one(taking);
+	{
+		std::lock_guard lock(crashing);
+		if (crashes.heard(Clock::now())) later(more_delay, [id = crashes.id()] { save_more(id); });
+	}
 	int level;
 	{
 		std::lock_guard lock(mutex);
@@ -297,6 +418,7 @@ bool take(std::string_view body, bool journal, std::size_t &count)
 	}
 	std::string lines;
 	Counts seen;
+	std::string_view crash;  // the kind
 	const auto now = now_ms();
 	if (batch->skipped) {
 		Record record;
@@ -311,8 +433,12 @@ bool take(std::string_view body, bool journal, std::size_t &count)
 		record.received = seen.lastAt = now;
 		seen.received++;
 		lines += to_line(record);
+		// What was there at the first question may be old.
+		bool restarted;
+		if (crash.empty() && record.is_new) crash = crash_sign(record, restarted);
 	}
 	if (!lines.empty()) store->append(lines);
+	if (!crash.empty()) tell_crash(crash, true);
 	if (batch->cursor != batch->after && !config::atomic_write(cursor_file, batch->cursor, 0600))
 		log::warn("the computer's log: cannot write {}", cursor_file);
 	count = batch->entries.size();
@@ -352,6 +478,9 @@ struct Status {
 	// The agent: "waiting" (none is connected), "old" (it cannot read the log), "ok", "limited", "unavailable".
 	std::string agent;
 	std::vector<Address> addresses;  // the NanoKVM's, for the commands on the computer
+	bool save = false, canDetect = false;  // canDetect: a crash on the screen is recognized
+	std::string saveError;
+	std::vector<Saved> saved;
 };
 
 std::vector<Address> own_addresses()
@@ -374,12 +503,14 @@ std::vector<Address> own_addresses()
 Status status()
 {
 	auto addresses = own_addresses();
+	auto saved = files.list();
+	const bool detects = video::screen_watch::available();
 	std::lock_guard lock(mutex);
 	const auto able = usb::agent::logs_state();
 	const bool there = able == usb::agent::Logs::able || (agent_side.sent && now_ms() - agent_side.sent < 150'000);
 	std::string agent = !there ? able == usb::agent::Logs::old ? "old" : "waiting" : agent_side.state.empty() ? "ok" : agent_side.state;
 	return {settings.mode, settings.level, settings.port, settings.senders, settings.usb, listening, trouble, counts, std::move(agent),
-	        std::move(addresses)};
+	        std::move(addresses), settings.save, detects, save_error, std::move(saved)};
 }
 
 struct Shown {
@@ -391,10 +522,14 @@ struct Shown {
 	std::uint32_t skipped = 0;
 };
 struct Answer {
-	std::string log;  // another one: the NanoKVM has started anew, and positions begin again
+	// Another one: positions begin again, as the NanoKVM has started anew, or the log of the crash has been saved.
+	std::string log;
 	std::uint64_t begin = 0, end = 0;
 	bool more = false;
 	std::vector<Shown> entries;
+	// Of a crash: when it was, and whether these are from its file.
+	std::int64_t crashedAt = 0;
+	bool saved = false;
 };
 
 const std::string &boot()
@@ -411,6 +546,40 @@ bool number(const std::string &text, std::uint64_t &out)
 {
 	auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), out);
 	return error == std::errc{} && end == text.data() + text.size();
+}
+
+// Of a crash that has no file, the log shows so much after it.
+constexpr std::int64_t after_crash_ms = 15 * 60 * 1000;
+
+// The log of a crash, and the position of its first line: of the file, or what is still in memory.
+std::string crash_lines(const std::string &id, std::uint64_t &from, bool &saved)
+{
+	from = 0;
+	auto file = files.read(id);
+	saved = file.has_value();
+	if (file) return std::move(*file);
+	std::string lines = store->read(from);
+	lines.resize(static_cast<std::size_t>(position_after(lines, from, crash_time(id).value_or(0) + after_crash_ms) - from));
+	return lines;
+}
+
+Page select_crash(const std::string &id, const Query &query, bool &saved)
+{
+	std::uint64_t from;
+	const std::string lines = crash_lines(id, from, saved);
+	return select(lines, from, query);
+}
+
+std::string as_text(std::string_view lines)
+{
+	std::string text;
+	text.reserve(lines.size());
+	while (!lines.empty()) {
+		auto line = lines.substr(0, lines.find('\n'));
+		lines.remove_prefix(std::min(lines.size(), line.size() + 1));
+		if (auto record = from_line(line)) text += to_text(*record);
+	}
+	return text;
 }
 
 bool read_query(const http::Request &req, Query &query)
@@ -458,6 +627,40 @@ bool accept(std::string_view body, bool journal)
 	return take(body, journal, count);
 }
 
+std::string crashed(std::string_view kind) { return note_crash(kind, false).id; }
+
+bool saves_crashes()
+{
+	std::lock_guard lock(mutex);
+	return settings.mode != "off" && settings.save;
+}
+
+Reply for_assistant(const Question &question)
+{
+	{
+		std::lock_guard lock(mutex);
+		if (!store || settings.mode == "off") return {.error = "the computer's log is off (Settings > Computer > Computer log)"};
+	}
+	if (!question.crash.empty() && !crash_time(question.crash)) return {.error = "no such crash"};
+	Query query;
+	query.level = question.level, query.limit = question.limit, query.before = question.before;
+	query.source = question.source, query.text = question.text, query.masked = true;
+	Page page;
+	if (question.crash.empty()) {
+		page = select(*store, query);
+	} else {
+		// The tool lists saved copies. Its page positions belong to that file even if it has since gone.
+		auto file = files.read(question.crash);
+		if (!file) return {.error = "the saved computer log is no longer available"};
+		page = select(*file, 0, query);
+	}
+	Reply reply;
+	reply.text = masked_text(page, 48 * 1024);
+	reply.begin = page.begin, reply.more = page.more;
+	for (auto &file : files.list()) reply.crashes.push_back(std::move(file.id));
+	return reply;
+}
+
 void start()
 {
 	std::lock_guard changing(change);
@@ -497,10 +700,13 @@ void add_routes(http::Router &router)
 	router.add("GET", "/api/computer-log", auth::guarded([](http::Request &req, http::Response &res) {
 		res.set_header("Cache-Control", "no-store");
 		Query query;
-		if (!read_query(req, query)) return res.json(400, R"({"code":-1,"msg":"invalid log query"})");
-		http::defer(req, res, [query](http::Response &out) {
-			auto page = select(*store, query);
-			Answer answer{boot(), page.begin, page.end, page.more, {}};
+		const std::string crash = req.query_value("crash");
+		const auto crashed_at = crash_time(crash);
+		if (!read_query(req, query) || (!crash.empty() && !crashed_at)) return res.json(400, R"({"code":-1,"msg":"invalid log query"})");
+		http::defer(req, res, [query, crash, crashed_at](http::Response &out) {
+			bool saved = false;
+			auto page = crash.empty() ? select(*store, query) : select_crash(crash, query, saved);
+			Answer answer{boot() + (saved ? "-" + crash : ""), page.begin, page.end, page.more, {}, crashed_at.value_or(0), saved};
 			for (auto &[position, r] : page.entries)
 				answer.entries.push_back({position, r.received, r.level, std::move(r.via), std::move(r.from), std::move(r.time),
 				                          std::move(r.host), std::move(r.source), std::move(r.code), std::move(r.text), r.cut, r.skipped});
@@ -510,16 +716,22 @@ void add_routes(http::Router &router)
 	router.add("GET", "/api/computer-log/file", auth::guarded([](http::Request &req, http::Response &res) {
 		res.set_header("Cache-Control", "no-store");
 		res.set_header("Content-Disposition", "attachment; filename=\"computer-log.txt\"");
-		http::defer(req, res, [](http::Response &out) {
+		const std::string crash = req.query_value("crash");
+		if (!crash.empty() && !crash_time(crash)) return res.json(400, R"({"code":-1,"msg":"no such crash"})");
+		http::defer(req, res, [crash](http::Response &out) {
 			std::uint64_t from = 0;
-			std::string data = store->read(from), text;
-			text.reserve(data.size());
-			for (std::string_view rest = data; !rest.empty();) {
-				auto line = rest.substr(0, rest.find('\n'));
-				rest.remove_prefix(std::min(rest.size(), line.size() + 1));
-				if (auto record = from_line(line)) text += to_text(*record);
-			}
-			out.text(200, text);
+			bool saved = false;
+			out.text(200, as_text(crash.empty() ? store->read(from) : crash_lines(crash, from, saved)));
+		});
+	}, admin));
+	router.add("POST", "/api/computer-log/saved/delete", auth::guarded([](http::Request &req, http::Response &res) {
+		Saved which;
+		if (glz::read<glz::opts{.error_on_unknown_keys = false}>(which, req.body) || !crash_time(which.id))
+			return api::err(res, -1, "no such crash");
+		http::defer(req, res, [id = which.id](http::Response &out) {
+			std::lock_guard one(saving);
+			if (!files.remove(id)) return api::err(out, -2, "the saved log cannot be deleted");
+			api::ok(out, status());
 		});
 	}, admin));
 	router.add("GET", "/api/computer-log/settings", auth::guarded([](http::Request &req, http::Response &res) {

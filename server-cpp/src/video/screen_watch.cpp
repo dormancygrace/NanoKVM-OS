@@ -7,6 +7,7 @@
 #include "input/attention.hpp"
 #include "notify/gostd.hpp"
 #include "notify/notify.hpp"
+#include "system/computer_log.hpp"
 #include "video/hdmi.hpp"
 #include "video/recorder.hpp"
 #include "video/screen_text.hpp"
@@ -360,13 +361,27 @@ void classify_now(std::function<void(std::optional<Verdict>, std::string)> done,
 void start()
 {
 	if (watch) return;
-	// A crash is looked for when a channel takes it or the recorder saves its recording.
-	static constexpr auto wanted = [](std::string_view kind) { return notify::wants(kind) || recorder::saves_crashes(); };
+	// A crash is looked for when a channel takes it, or the recorder or the computer's log is saved then.
+	static constexpr auto wanted = [](std::string_view kind) {
+		return notify::wants(kind) || recorder::saves_crashes() || system::computer_log::saves_crashes();
+	};
 	hdmi::add_keep_capture([] { return wanted(notify::kind_screen) && available(); });
 	Hooks hooks;
 	hooks.wants = wanted;
-	hooks.save = recorder::save_crash;
-	hooks.emit = notify::emit;
+	// The crash on the screen, which is saved before it is told of, and maybe more than once.
+	static std::string crash;
+	hooks.save = [](std::string_view message, Clock::time_point since) {
+		static std::optional<Clock::time_point> saved;
+		if (saved != since) {
+			saved = since;
+			crash = system::computer_log::crashed(message == "screen.bsod" ? "bsod" : "panic");
+		}
+		return recorder::save_crash(message, since);
+	};
+	hooks.emit = [](notify::Event e) {
+		e.crash = crash;
+		notify::emit(std::move(e));
+	};
 	hooks.available = available;
 	hooks.thumb = thumb;
 	hooks.classify = classify;

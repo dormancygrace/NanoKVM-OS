@@ -34,7 +34,9 @@
       "change3": "Systemets root-lösenord (SSH-lösenord)",
       "change4": "För att återställa lösenordet, håll in BOOT-knappen på NanoKVM."
     },
-    "placeholderCurrentPassword": "Nuvarande lösenord"
+    "placeholderCurrentPassword": "Nuvarande lösenord",
+    "invalidCurrentPassword": "Det aktuella lösenordet är felaktigt",
+    "cancelAndLogout": "Avbryt och logga ut"
   },
   "wifi": {
     "title": "Wi-Fi",
@@ -96,10 +98,18 @@
       "updateFailed": "Skärmen kan inte uppdateras just nu",
       "videoError": "Videovisningsfel",
       "noHdmi": "Ingen HDMI-signal upptäcktes",
-      "unavailable": "Skärmen kan inte visas just nu"
+      "unavailable": "Skärmen kan inte visas just nu",
+      "restart": "Starta om enheten"
     },
     "codec": "Kodek",
-    "retryJoin": "Försök igen"
+    "retryJoin": "Försök igen",
+    "delay": {
+      "network": "Nätverk"
+    },
+    "recoveryReports": "Kraschrapporter",
+    "recoveryTitle": "Återställningsläge för video",
+    "recoveryRetry": "Försök med videon igen",
+    "encoderError": "Fel i videokodaren"
   },
   "keyboard": {
     "more": "Tangentbordsalternativ",
@@ -156,7 +166,14 @@
     },
     "sequences": {
       "title": "Tangentsekvenser",
-      "sent": "Skickat"
+      "sent": "Skickat",
+      "failed": "Tangentsekvensen misslyckades"
+    },
+    "mediaKeys": {
+      "keys": {
+        "MediaStop": "Stoppa",
+        "BrowserBack": "Tillbaka"
+      }
     }
   },
   "mouse": {
@@ -224,6 +241,13 @@
       "tf3": "Sätt in TF-kortet i en kortläsare och anslut till din dator.",
       "tf4": "Kopiera avbildningsfilen till /data på TF-kortet.",
       "tf5": "Sätt in TF-kortet i NanoKVM."
+    },
+    "remote": {
+      "username": "Användarnamn",
+      "password": "Lösenord"
+    },
+    "netboot": {
+      "update": "Sök efter uppdateringar"
     }
   },
   "script": {
@@ -255,7 +279,9 @@
     "flowControlHard": "Hårdvara",
     "dataBits": "Databitar",
     "stopBits": "Stoppbitar",
-    "usbSerial": "Seriell USB-konsol"
+    "usbSerial": "Seriell USB-konsol",
+    "cancel": "Avbryt",
+    "passwordRetry": "Försök igen"
   },
   "wol": {
     "title": "Wake-on-LAN",
@@ -332,9 +358,13 @@
       "credits": {
         "button": "Medverkande",
         "title": "Medverkande",
-        "close": "Stäng"
+        "close": "Stäng",
+        "pause": "Pausa"
       },
-      "documentation": "Dokumentation"
+      "documentation": "Dokumentation",
+      "licenses": {
+        "web": "Webbgränssnitt"
+      }
     },
     "appearance": {
       "title": "Utseende",
@@ -381,8 +411,17 @@
       "deviceDesc": "Sparas på enheten och visas för alla som öppnar den.",
       "saved": "Sparat",
       "branding": {
-        "upload": "Ladda upp"
-      }
+        "upload": "Ladda upp",
+        "restoreDefault": "Återställ standardvärdet"
+      },
+      "bannerStyle": {
+        "default": "Standard"
+      },
+      "buttonColor": {
+        "restoreDefault": "Återställ standardvärdet"
+      },
+      "available": "Tillgänglig",
+      "unavailable": "Inte tillgänglig"
     },
     "hostLedStatus": {
       "groupLabel": "Fjärrdatorns ström- och disklysdioder",
@@ -415,7 +454,24 @@
         "300": "5 min",
         "600": "10 min",
         "1800": "30 min",
-        "3600": "1 timme"
+        "3600": "1 timme",
+        "edit": "Redigera",
+        "editor": {
+          "pages": "Sidor",
+          "add": "Lägg till",
+          "remove": "Ta bort",
+          "cancel": "Avbryt",
+          "save": "Spara",
+          "type": {
+            "image": "Bild"
+          },
+          "field": {
+            "page": "Sida"
+          },
+          "state": {
+            "stream": "Strömning"
+          }
+        }
       },
       "mouseJiggler": {
         "title": "Musvickare",
@@ -445,6 +501,16 @@
         "title": "ATX-strömstyrning",
         "unavailable": "Det här kortet har ingen känd ATX-anslutning.",
         "failed": "ATX-inställningen kunde inte ändras"
+      },
+      "display": {
+        "codeSave": "Spara"
+      },
+      "saver": {
+        "show": {
+          "address": "Adress"
+        },
+        "colour": "Färg",
+        "brightness": "Ljusstyrka"
       }
     },
     "network": {
@@ -468,7 +534,8 @@
         "hidden": "Dolt nätverk",
         "security": "Säkerhet",
         "open": "Öppet nätverk",
-        "loading": "Laddar..."
+        "loading": "Laddar...",
+        "disconnectButton": "Koppla från"
       },
       "tls": {
         "description": "Aktivera HTTPS-protokoll",
@@ -479,7 +546,9 @@
         }
       },
       "ipv6": {
-        "cancel": "Avbryt"
+        "cancel": "Avbryt",
+        "address": "Adress",
+        "save": "Spara"
       },
       "ethernet": {
         "title": "Ethernet IPv4",
@@ -519,7 +588,8 @@
           "bypassed": "använder Wi-Fi",
           "loadFailed": "Det gick inte att läsa gateway-kontrollen.",
           "saveFailed": "Det gick inte att spara gateway-kontrollen."
-        }
+        },
+        "retry": "Försök igen"
       },
       "dns": {
         "title": "DNS",
@@ -586,6 +656,21 @@
         "invalidDns": "Ange upp till tre IPv4-adresser, t.ex. 1.1.1.1.",
         "reconnect": "Anslutna enheter får de nya inställningarna inom 5 minuter, eller direkt när de ansluter igen.",
         "stationsCount": "Anslutna enheter: {{count}}"
+      },
+      "webrtc": {
+        "modeDefault": "Standard",
+        "turnPassword": "Lösenord",
+        "save": "Spara"
+      },
+      "trial": {
+        "close": "Stäng"
+      },
+      "acme": {
+        "check": "Sök efter uppdateringar",
+        "remove": "Ta bort certifikatet"
+      },
+      "tailscaleCertificate": {
+        "remove": "Ta bort certifikatet"
       }
     },
     "tailscale": {
@@ -640,7 +725,11 @@
         "deviceOwner": "Enhetens ägare",
         "rename": "Byt namn",
         "resetPassword": "Återställ lösenord",
-        "delete": "Ta bort"
+        "delete": "Ta bort",
+        "passwordUpdated": "Lösenordet har uppdaterats"
+      },
+      "apiTokens": {
+        "name": "Namn"
       }
     },
     "security": {
@@ -667,14 +756,19 @@
         "check": "Sök efter uppdateringar",
         "install": "Installera uppdateringar",
         "confirm": "Vill du installera dessa paketuppdateringar? Video och styrning kan avbrytas en kort stund.",
-        "log": "Uppdateringslogg"
+        "log": "Uppdateringslogg",
+        "reboot": "Starta om enheten"
       },
       "title": "Uppdateringar",
       "components": {
         "names": {
           "app": "Program",
-          "kernel": "Kärna"
-        }
+          "kernel": "Kärna",
+          "web": "Webbgränssnitt",
+          "modules": "Kärnmoduler",
+          "hostSensors": "Datorsensorer"
+        },
+        "kernel": "Aktuell kärna"
       },
       "status": {
         "checking": "Söker efter uppdateringar…",
@@ -705,9 +799,12 @@
         "overview": "Status",
         "title": "Diagnostik",
         "refresh": "Uppdatera",
-        "application": "Program"
+        "application": "Program",
+        "kernel": "Aktuell kärna",
+        "modules": "Kärnmoduler"
       },
-      "device": "Enhet"
+      "device": "Enhet",
+      "performance": "Prestanda"
     },
     "usb": {
       "internet": {
@@ -720,7 +817,10 @@
       "apply": "Verkställ",
       "cancel": "Förkasta ändringar",
       "identity": {
-        "title": "USB-identitet"
+        "title": "USB-identitet",
+        "fields": {
+          "serialNumber": "Serienummer"
+        }
       },
       "userDisk": {
         "title": "Användardisk",
@@ -760,7 +860,14 @@
         },
         "keyboard": {
           "title": "Tangentbord"
+        },
+        "audio": {
+          "title": "USB-ljud"
         }
+      },
+      "reload": "Uppdatera status",
+      "host": {
+        "unnamed": "Namnlös enhet"
       }
     },
     "netbird": {
@@ -774,8 +881,15 @@
       "okBtn": "Ja",
       "cancelBtn": "Nej",
       "error": {
-        "installFailed": "Installationen misslyckades"
-      }
+        "installFailed": "Installationen misslyckades",
+        "refreshButton": "Uppdatera status",
+        "restartFailed": "Omstarten misslyckades",
+        "stopFailed": "Stoppet misslyckades",
+        "requestFailed": "Begäran misslyckades",
+        "startFailed": "Starten misslyckades",
+        "uninstallFailed": "Avinstallationen misslyckades"
+      },
+      "disconnect": "Koppla från"
     },
     "rustdesk": {
       "stopped": "Stoppad",
@@ -786,7 +900,8 @@
       "newPassword": "Nytt lösenord",
       "advanced": "Avancerade inställningar",
       "saved": "Inställningarna har sparats",
-      "unknownVersion": "Okänd"
+      "unknownVersion": "Okänd",
+      "passwordUpdated": "Lösenordet har uppdaterats"
     },
     "extensions": {
       "title": "Tillägg"
@@ -798,11 +913,44 @@
       "screenText": {
         "enabled": "Textigenkänning",
         "enabledDescription": "När den är på läser en knapp ovanför skärmen texten på den, och MCP och ZeroClaw kan också läsa den. Av kan ingen av dem.",
-        "switchFailed": "Inställningen kunde inte sparas"
+        "switchFailed": "Inställningen kunde inte sparas",
+        "remove": "Ta bort"
+      },
+      "picoclaw": {
+        "model": "Modell"
+      },
+      "tools": {
+        "readAgain": "Läs igen",
+        "groups": {
+          "input": {
+            "title": "Tangentbord och mus"
+          },
+          "media": {
+            "title": "Virtuell disk"
+          },
+          "console": {
+            "title": "Seriekonsol"
+          },
+          "camera": {
+            "title": "USB-kamera"
+          }
+        },
+        "names": {
+          "virtual_media": "Virtuell disk",
+          "serial_console": "Seriekonsol"
+        }
       }
     },
     "schedule": {
-      "cancel": "Avbryt"
+      "cancel": "Avbryt",
+      "save": "Spara",
+      "name": "Namn",
+      "edit": "Redigera",
+      "delete": "Radera",
+      "enabled": "Aktiverad",
+      "mode": {
+        "daily": "Varje dag"
+      }
     },
     "notifications": {
       "title": "Aviseringar",
@@ -976,16 +1124,33 @@
       }
     },
     "files": {
-      "menu": "Filer"
+      "menu": "Filer",
+      "manage": {
+        "copy": "Kopiera",
+        "rename": "Byt namn"
+      },
+      "card": {
+        "copies": {
+          "save": "Spara",
+          "day": "Varje dag"
+        }
+      }
     },
     "hostSensors": {
-      "cancel": "Avbryt"
+      "cancel": "Avbryt",
+      "save": "Spara",
+      "title": "Datorsensorer"
     },
     "netServices": {
       "rtsp": {
         "port": "Port",
         "save": "Spara",
-        "newPassword": "Nytt lösenord"
+        "newPassword": "Nytt lösenord",
+        "show": "Visa lösenord",
+        "hide": "Dölj lösenord",
+        "copy": "Kopiera adress",
+        "streaming": "Strömning",
+        "cameraLink": "USB-kamera"
       },
       "snmp": {
         "save": "Spara"
@@ -995,8 +1160,70 @@
         "usbDevice": "Enhet",
         "serialPort": "Port",
         "save": "Spara",
-        "newPassword": "Nytt lösenord"
+        "newPassword": "Nytt lösenord",
+        "connection": "Anslutning",
+        "password": "Lösenord"
+      },
+      "enabled": "Aktiverad",
+      "start": "Starta",
+      "replace": "Ersätt",
+      "vnc": {
+        "save": "Spara",
+        "address": "Adress",
+        "password": "Lösenord",
+        "username": "Användarnamn",
+        "copyAddress": "Kopiera adress",
+        "show": "Visa lösenord",
+        "hide": "Dölj lösenord",
+        "noPicture": "Ingen bild"
+      },
+      "lldp": {
+        "unnamed": "Namnlös enhet"
       }
+    },
+    "bmc": {
+      "password": "Lösenord",
+      "save": "Spara",
+      "username": "Användarnamn",
+      "solStatus": "Seriekonsol"
+    },
+    "hidBackend": {
+      "apply": "Verkställ",
+      "baud": "Baudhastighet",
+      "cancel": "Kasta ändringar"
+    },
+    "kvmSwitch": {
+      "apply": "Verkställ",
+      "keys": {
+        "record": "Spela in"
+      },
+      "menu": "KVM-omkopplare",
+      "baud": "Baudhastighet",
+      "cancel": "Kasta ändringar"
+    },
+    "externalSignIn": {
+      "save": "Spara",
+      "copy": "Kopiera"
+    },
+    "computerAgent": {
+      "connection": "Anslutning"
+    },
+    "zerotier": {
+      "error": {
+        "restartFailed": "Omstarten misslyckades",
+        "stopFailed": "Stoppet misslyckades",
+        "requestFailed": "Begäran misslyckades",
+        "startFailed": "Starten misslyckades",
+        "uninstallFailed": "Avinstallationen misslyckades"
+      }
+    },
+    "serialPorts": {
+      "owners": {
+        "kvmSwitch": "KVM-omkopplare"
+      }
+    },
+    "input": {
+      "title": "Tangentbord och mus"
     }
   },
   "picoclaw": {
@@ -1159,7 +1386,8 @@
   },
   "error": {
     "title": "Vi stötte på ett problem",
-    "refresh": "Uppdatera"
+    "refresh": "Uppdatera",
+    "retry": "Försök igen"
   },
   "fullscreen": {
     "toggle": "Växla fullskärm"
@@ -1171,7 +1399,10 @@
   "audio": {
     "listen": "Lyssna",
     "resume": "Återuppta ljud",
-    "volume": "Volym"
+    "volume": "Volym",
+    "receiving": "Ljudpaket mottagna",
+    "waiting": "Väntar på ljud",
+    "title": "USB-ljud"
   },
   "camera": {
     "title": "Kamera",
@@ -1208,15 +1439,22 @@
     "setFromBrowser": "Använd tiden från den här webbläsaren",
     "setFromBrowserHint": "För ett nätverk utan NTP. Tiden sparas även i enhetens klocka.",
     "clockSet": "Enhetens tid har ställts in",
-    "clockFailed": "Det gick inte att ställa in enhetens tid."
+    "clockFailed": "Det gick inte att ställa in enhetens tid.",
+    "servers": "NTP-servrar",
+    "saved": "Datum- och tidsinställningarna har sparats"
   },
   "recorder": {
     "title": "Videoinspelning",
     "start": "Starta inspelning",
-    "stop": "Stoppa inspelning"
+    "stop": "Stoppa inspelning",
+    "saved": "Inspelningen har sparats",
+    "captureDisabled": "Aktivera bildfångst för att spela in video",
+    "noVideo": "Vänta på videobilden innan du spelar in"
   },
   "screenshot": {
-    "take": "Ta skärmbild"
+    "take": "Ta skärmbild",
+    "captureDisabled": "Aktivera bildfångst för att ta en skärmbild",
+    "failed": "Skärmbilden kunde inte sparas"
   },
   "vpn": {
     "rename": "Byt namn",
@@ -1232,10 +1470,19 @@
       "error": "Fel",
       "connecting": "Ansluter",
       "connected": "Ansluten",
-      "idle": "Inaktiv"
+      "idle": "Inaktiv",
+      "authenticating": "Autentiserar",
+      "waiting": "Väntar på motparten"
     },
     "confirm": "Ja",
-    "cancel": "Nej"
+    "cancel": "Nej",
+    "cancelRename": "Avbryt namnbytet",
+    "openvpnImport": "Importera OpenVPN-filer",
+    "openvpnEmpty": "Inga OpenVPN-profiler",
+    "credentialsRequired": "Inloggningsuppgifter krävs",
+    "empty": "Inga WireGuard-profiler",
+    "handshake": "Handskakning",
+    "routeAllowedIPs": "Dirigera tillåtna IP-adresser"
   },
   "overview": {
     "title": "Översikt",
@@ -1249,7 +1496,10 @@
       "powerStatus": "Strömstatus",
       "poweredOn": "På",
       "poweredOff": "Av",
-      "unknown": "Okänd"
+      "unknown": "Okänd",
+      "model": "Modell",
+      "processor": "Processor",
+      "serial": "Serienummer"
     },
     "screen": {
       "title": "Fjärrkonsol",
@@ -1305,7 +1555,18 @@
       "reconnecting": "Ansluter igen"
     },
     "device": "Enhet",
-    "connected": "Ansluten"
+    "connected": "Ansluten",
+    "ups": {
+      "model": "Modell"
+    },
+    "live": "Uppdateras medan sidan är öppen",
+    "sessions": "Videosessioner",
+    "available": "Tillgängligt RAM",
+    "unavailable": "Inte monterad eller inte tillgänglig",
+    "timeService": "Tidstjänst",
+    "ntpServers": "NTP-servrar",
+    "handshake": "Senaste handskakning",
+    "noVpn": "Inget VPN är installerat"
   },
   "videoSettings": {
     "image": "Bild",
@@ -1324,7 +1585,42 @@
     "output": "Kodad ström",
     "monitor": "HDMI-skärm",
     "portrait": "Stående skärm",
-    "retry": "Försök igen"
+    "retry": "Försök igen",
+    "automatic": "Automatisk",
+    "watermark": {
+      "bold": "Fetstil",
+      "logoRemove": "Ta bort",
+      "preview": "Förhandsvisning",
+      "background": "Bakgrund"
+    },
+    "fpsOverride": "Bildfrekvens för strömmen",
+    "invalid": "Vissa valda alternativ är inte tillgängliga",
+    "reason": {
+      "receiver": "stöds inte av den här HDMI-mottagaren",
+      "browser": "webbläsaren kan inte spela upp det",
+      "codec": "inte tillgängligt med den här transporten",
+      "transport": "inte tillgängligt med den här transporten",
+      "portrait": "saknar stöd i den här porträttprofilen",
+      "range": "utanför intervallet"
+    },
+    "mjpegChroma": "JPEG-färgsampling",
+    "powerCycleTitle": "En fysisk av- och påslagning krävs",
+    "powerCycleWrite": "Skriv EDID",
+    "directSmooth": "Jämn bild",
+    "directImmediate": "Lägsta fördröjning",
+    "pending": "Ändringarna har inte tillämpats",
+    "applied": "Videoinställningarna har tillämpats",
+    "sameAsInput": "Samma som indata",
+    "streamResolution": "Strömmens upplösning",
+    "current": "Aktuell video",
+    "advanced": "Avancerat och återställning",
+    "resolution": "Upplösning",
+    "identity": {
+      "serial": "Serienummer"
+    },
+    "recorder": {
+      "waiting": "Ingen bild"
+    }
   },
   "capture": {
     "start": "Aktivera bildinsamling",
@@ -1332,7 +1628,10 @@
     "off": "Bildinsamling inaktiverad"
   },
   "screenText": {
-    "language": "Språk"
+    "language": "Språk",
+    "cancel": "Avbryt",
+    "copy": "Kopiera",
+    "again": "Läs igen"
   },
   "media": {
     "title": "Virtuella medier",
@@ -1342,5 +1641,36 @@
     "offHint": "Datorn får tillgång till enheterna från den här enheten när den virtuella disken aktiveras i USB-inställningarna.",
     "setup": "USB-inställningar",
     "notSetUp": "inte konfigurerat"
+  },
+  "recheck": {
+    "password": "Lösenord",
+    "close": "Stäng"
+  },
+  "sshKeys": {
+    "remove": "Ta bort"
+  },
+  "firewall": {
+    "ruleEnabled": "Aktiverad",
+    "disabled": "Inaktiverad",
+    "edit": "Redigera",
+    "apply": "Verkställ"
+  },
+  "managementPorts": {
+    "apply": "Verkställ"
+  },
+  "computer": {
+    "copy": "Kopiera",
+    "close": "Stäng",
+    "transfer": {
+      "cancel": "Avbryt"
+    },
+    "copiedFiles": {
+      "download": "Hämta"
+    }
+  },
+  "inputConnection": {
+    "idle": "Styrkanalen är inaktiv",
+    "connecting": "Ansluter till styrkanalen",
+    "connected": "Styrkanalen är ansluten"
   }
 }

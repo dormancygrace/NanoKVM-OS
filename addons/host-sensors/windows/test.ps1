@@ -52,7 +52,7 @@ function Wait-Event([string] $Text, [string] $After, [scriptblock] $Read) {
             [Math]::Abs($entry.t - [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()) -gt 120000) { throw "The event came as $($entry | ConvertTo-Json -Compress)" }
         return $After
     }
-    throw "The event '$Text' did not come"
+    throw "The event '$Text' did not come, the last answer: $($batch | ConvertTo-Json -Compress -Depth 3)"
 }
 function Write-TestEvent([string] $Text, [string] $Type = 'WARNING') {
     $null = Invoke-Program 'eventcreate.exe' '/L', 'APPLICATION', '/T', $Type, '/ID', '900', '/SO', 'nkos-test', '/D', "`"$Text`""

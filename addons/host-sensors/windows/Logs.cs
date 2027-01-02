@@ -110,7 +110,7 @@ namespace NanoKvmSensors
                 });
             }
 
-            private static string Query(int level, string also)
+            private static string Query(int level, string also = null)
             {
                 // Critical, error, warning, then information (4, and 0 of the
                 // programs that give none) and verbose.
@@ -119,7 +119,7 @@ namespace NanoKvmSensors
                 if (level >= 4) levels += " or Level=3";
                 if (level >= 6) levels += " or Level=4 or Level=0";
                 if (level >= 7) levels += " or Level=5";
-                return "*[System[(" + levels + ") and " + also + "]]";
+                return "*[System[(" + levels + ")" + (also != null ? " and " + also : "") + "]]";
             }
 
             private static EventLogReader Backwards(string channel, string query)
@@ -135,13 +135,17 @@ namespace NanoKvmSensors
                 Match place = CursorForm.Match(after);
                 var found = new List<Entry>();
                 var newest = new long[Channels.Length];
+                var end = new EventBookmark[Channels.Length];
                 int most = place.Success ? MaxWaiting : FirstEntries;
                 uint left = 0;
                 for (int c = 0; c < Channels.Length; c++)
                 {
                     using (EventLogReader reader = Backwards(Channels[c], "*"))
                     using (EventRecord last = reader.ReadEvent())
+                    {
                         newest[c] = last != null ? last.RecordId ?? 0 : 0;
+                        end[c] = last != null ? last.Bookmark : null;
+                    }
                     long from = place.Success ? long.Parse(place.Groups[c + 1].Value, CultureInfo.InvariantCulture) : -1;
                     // Another computer's cursor, or a log that was cleared.
                     if (from > newest[c]) from = -1;
@@ -178,8 +182,11 @@ namespace NanoKvmSensors
                 for (int c = 0; c < Channels.Length; c++)
                 {
                     int channel = c;
-                    var query = new EventLogQuery(Channels[c], PathType.LogName, Query(level, "EventRecordID>" + newest[c]));
-                    var watcher = new EventLogWatcher(query, null, true);
+                    // What is to come has no number yet that a query could
+                    // go by: the place is given as a bookmark. An empty log
+                    // has none, and is read from its beginning.
+                    var query = new EventLogQuery(Channels[c], PathType.LogName, Query(level));
+                    var watcher = new EventLogWatcher(query, end[c], end[c] == null);
                     watcher.EventRecordWritten += (s, e) => Arrived(watcher, channel, e);
                     watchers.Add(watcher);
                     watcher.Enabled = true;

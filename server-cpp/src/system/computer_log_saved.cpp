@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <charconv>
 #include <dirent.h>
+#include <filesystem>
 #include <format>
 #include <iterator>
 #include <sys/stat.h>
@@ -126,6 +127,8 @@ std::vector<Saved> Files::list() const
 std::string Files::save(const std::string &id, std::string_view lines) const
 {
 	if (!crash_time(id)) return "no such crash";
+	std::error_code ignored;
+	std::filesystem::create_directories(std::filesystem::path(dir).parent_path(), ignored);
 	::mkdir(dir.c_str(), 0700);
 	const std::string data = compress(lines);
 	struct statvfs fs{};

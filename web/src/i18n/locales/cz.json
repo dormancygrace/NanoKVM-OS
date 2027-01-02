@@ -4571,6 +4571,7 @@
     "kept": "Nejnovější 2 MiB zůstávají v paměti do restartu NanoKVM. Uveden je čas příchodu na NanoKVM, u záznamů od agenta čas počítače.",
     "crashSaved": "Protokol uložený při havárii {{time}}.",
     "crashLive": "Protokol kolem havárie {{time}}.",
+    "crashEarlier": "K havárii došlo dříve než u zobrazených záznamů.",
     "crashGone": "Protokol z doby havárie {{time}} už není k dispozici a uložená kopie neexistuje.",
     "whole": "Zobrazit celý protokol",
     "crashHere": "Okamžik havárie"

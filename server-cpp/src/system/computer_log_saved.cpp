@@ -4,6 +4,7 @@
 #include "config/config.hpp"
 
 #include <algorithm>
+#include <cerrno>
 #include <charconv>
 #include <dirent.h>
 #include <filesystem>
@@ -156,7 +157,7 @@ std::optional<std::string> Files::read(const std::string &id) const
 
 bool Files::remove(const std::string &id) const
 {
-	return crash_time(id) && ::unlink((dir + "/" + id + std::string(suffix)).c_str()) == 0;
+	return crash_time(id) && (::unlink((dir + "/" + id + std::string(suffix)).c_str()) == 0 || errno == ENOENT);
 }
 
 } // namespace nkos::system::computer_log

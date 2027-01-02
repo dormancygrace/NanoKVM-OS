@@ -65,7 +65,9 @@ static void crash_files()
 	while (much.size() <= Files::max_more) much += std::string(999, 'x') + "\n";
 	CHECK(files.add("5-bsod", much).empty() && files.read("5-bsod")->size() == 2 + Files::max_more / 1000 * 1000);
 	CHECK(!files.add("1-bsod", "b\n").empty() && files.list().size() == Files::kept);
-	CHECK(files.remove("6-bsod") && !files.remove("6-bsod") && !files.remove("../x"));
+	CHECK(files.remove("6-bsod") && files.remove("6-bsod") && !files.remove("../x"));
+	std::filesystem::create_directory(std::string(dir) + "/files/8-bsod.gz");
+	CHECK(!files.remove("8-bsod"));
 	std::ofstream(std::string(dir) + "/files/9-bsod.gz") << "broken";
 	CHECK(!files.read("9-bsod"));
 	std::filesystem::remove_all(dir);
@@ -93,6 +95,8 @@ static void crash_files()
 	CHECK(found("hunter", false) == 1 && found("abcdef", false) == 1 && found("app", false) == 4);
 	CHECK(found("hunter", true) == 0 && found("password", true) == 0 && found("token", true) == 0 && found("abcdef", true) == 0);
 	CHECK(found("visible", true) == 1 && found("after", true) == 1 && found("FIRST", true) == 1 && found("app", true) == 3 && found("", true) == 4);
+	auto from = [&](const char *words, bool masked) { return select(lines, 0, {.source = "app", .text = words, .masked = masked}).entries.size(); };
+	CHECK(from("", false) == 4 && from("", true) == 3 && from("visible", true) == 1 && from("token", true) == 0);
 }
 
 int main()

@@ -294,7 +294,7 @@ struct AgentEntry {
 	std::int64_t t = 0;
 	int l = -1;
 	std::string s, h, c, m;
-	bool x = false;
+	bool x = false, n = false;
 };
 struct AgentBatch {
 	std::string after, cursor, state;
@@ -347,7 +347,7 @@ std::optional<Batch> parse_batch(std::string_view json)
 		Record r;
 		r.level = e.l >= 0 && e.l <= 7 ? e.l : -1;
 		r.time = date(e.t);
-		r.source = std::move(e.s), r.host = std::move(e.h), r.code = std::move(e.c), r.text = std::move(e.m), r.cut = e.x;
+		r.source = std::move(e.s), r.host = std::move(e.h), r.code = std::move(e.c), r.text = std::move(e.m), r.cut = e.x, r.is_new = e.n;
 		add(batch, std::move(r));
 	}
 	return usable(batch) ? std::optional(std::move(batch)) : std::nullopt;
@@ -551,8 +551,11 @@ Page select(std::string_view rest, std::uint64_t from, const Query &query)
 		auto start = rest.size() < 2 ? 0 : rest.rfind('\n', rest.size() - 2) + 1;  // npos + 1 is 0
 		std::string_view line = rest.substr(start);
 		auto record = from_line(line.substr(0, line.find('\n')));
-		bool match = record && record->level <= query.level && (query.source.empty() || record->source == query.source) &&
-		             (words.empty() || (has(*record, words) && (!query.masked || has(unmasked(*record), words))));
+		auto matches = [&](const Record &r) {
+			return (query.source.empty() || r.source == query.source) && (words.empty() || has(r, words));
+		};
+		bool match = record && record->level <= query.level && matches(*record) &&
+		             (!query.masked || (query.source.empty() && words.empty()) || matches(unmasked(*record)));
 		if (match) {
 			if (page.entries.size() >= query.limit || bytes >= max_answer) {
 				page.more = true;

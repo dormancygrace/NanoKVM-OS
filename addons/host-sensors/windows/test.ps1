@@ -41,14 +41,14 @@ function Get-Log([string] $After) {
     } finally { $pipe.Dispose() }
 }
 # Reads on from the place until the event of this text is there, and gives the place after it.
-function Wait-Event([string] $Text, [string] $After, [scriptblock] $Read) {
+function Wait-Event([string] $Text, [string] $After, [scriptblock] $Read, [bool] $New = $true) {
     for ($end = (Get-Date).AddSeconds(60); (Get-Date) -lt $end; Start-Sleep -Milliseconds 400) {
         $batch = & $Read $After
         if ($batch.after -ne $After -or $batch.state) { throw "Not the answer to $After : $($batch | ConvertTo-Json -Compress -Depth 3)" }
         $After = $batch.cursor
         $entry = $batch.entries | Where-Object { $_.m -eq $Text }
         if (-not $entry) { continue }
-        if (@($entry).Count -ne 1 -or $entry.l -ne 4 -or $entry.c -ne '900' -or $entry.s -ne 'nkos-test' -or
+        if (@($entry).Count -ne 1 -or $entry.l -ne 4 -or $entry.c -ne '900' -or $entry.s -ne 'nkos-test' -or [bool] $entry.n -ne $New -or
             [Math]::Abs($entry.t - [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()) -gt 120000) { throw "The event came as $($entry | ConvertTo-Json -Compress)" }
         return $After
     }
@@ -93,7 +93,13 @@ if (Get-Process explorer -ErrorAction SilentlyContinue) {
 
 # The event logs: what there was, what comes, and nothing twice.
 Write-TestEvent 'the first "one"'.Replace('"', "'")
-$place = Wait-Event "the first 'one'" '' { param($after) Get-Log $after }
+$place = Wait-Event "the first 'one'" '' { param($after) Get-Log $after } $false
+# What was there at the first question is not new to a later session either.
+$begun = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+$first = Get-Log ''
+$null = Get-Log 'S1:A1'
+$rest = Get-Log $first.cursor
+if (@($first.entries) + @($rest.entries) | Where-Object { $_.n -and $_.t -lt $begun }) { throw 'An old event came as a new one' }
 Write-TestEvent 'not wanted' 'INFORMATION'
 Write-TestEvent 'the second'
 $all = Get-Log $place

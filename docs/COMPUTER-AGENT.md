@@ -282,7 +282,8 @@ its own removal, the exchange of files and long texts, and the computer's log:
   without any: `{"after","cursor","state","skipped","entries"}`, at most 200
   entries and 56 KiB. `state` is empty, `limited` or `unavailable`. An entry has
   `t` (ms), `l` (level), `s` (program), `h` (host), `c` (the event's number),
-  `m` (text) and `x` when it was cut. The next question carries the new cursor,
+  `m` (text), `x` when it was cut and, on Windows and macOS, `n` when it was
+  written after the first question: only those can tell of a new crash. The next question carries the new cursor,
   so nothing is lost when an answer is. Kind 3 ends it. On Windows
   `nanokvm-sensors.exe` reads the event logs; the agent asks it over the named
   pipe `nanokvm-logs`. On macOS the agent runs `log stream` and `log show`.

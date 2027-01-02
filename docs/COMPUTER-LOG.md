@@ -105,10 +105,14 @@ each of these:
   in the first 45 seconds does not count as its return.
 - The newest 5 copies are kept, compressed, in `/var/lib/nanokvm/computer-logs`. None is made when less than 32 MiB would
   stay free. The settings page lists them, to open, download or delete.
+- Switching **Save when the computer crashes** or the log off also stops a copy or an addition that is still to come, even
+  if it is switched on again at once. A copy has all that is in memory, also from before the switching on.
+- What the agent finds in the computer's log at the first question is for reading only. A crash that it tells of may be
+  old, so it makes no event and no copy.
 
 The [event log](EVENTS.md) opens the computer's log at the moment of a crash: the saved copy, or without one what is
 still in memory, up to a quarter of an hour after the crash. What the computer itself tells of a crash is an event too,
-also while nothing is saved.
+also while nothing is saved. The event has no text of the log.
 
 ## For the assistant
 

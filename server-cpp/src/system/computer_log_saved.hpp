@@ -66,6 +66,7 @@ public:
 	// Adds lines to a file that is there.
 	std::string add(const std::string &id, std::string_view lines) const;
 	std::optional<std::string> read(const std::string &id) const;
+	// False when the file is still there.
 	bool remove(const std::string &id) const;
 
 private:

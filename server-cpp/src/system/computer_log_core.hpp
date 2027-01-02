@@ -32,6 +32,7 @@ struct Record {
 	std::string text;
 	bool cut = false;           // the text was longer
 	std::uint32_t skipped = 0;  // no text: so many messages of this sender were dropped here
+	bool is_new = false;        // of the agent: written after the first question to it; not kept in the log
 };
 
 // A datagram: syslog (RFC 5424, RFC 3164 and what rsyslog, journald's forwarders and BusyBox make of it), netconsole's
@@ -47,7 +48,7 @@ struct Batch {
 	std::vector<Record> entries;
 };
 inline constexpr std::size_t max_batch = 300;
-// {"after","cursor","state","skipped","entries":[{"t","l","s","h","c","m","x"}]} of NanoKVM OS Agent and of the sensors
+// {"after","cursor","state","skipped","entries":[{"t","l","s","h","c","m","x","n"}]} of NanoKVM OS Agent and of the sensors
 // agent for Windows.
 std::optional<Batch> parse_batch(std::string_view json);
 // The same as the sensors agent for Linux sends it, which is a shell script: a line with {"after","state","skipped"}, then

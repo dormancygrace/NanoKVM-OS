@@ -32,7 +32,13 @@ type Log = {
   entries: ComputerLogEntry[];
   crashedAt: number;
   saved: boolean;
+  // counts what was asked for anew, such as with another filter
+  load: number;
 };
+
+// Whether the entries go back to the crash.
+const reaches = (log: Pick<Log, 'entries' | 'more' | 'crashedAt'>) =>
+  !log.more || log.entries.some((entry) => entry.received <= log.crashedAt);
 
 const tone = (level: number) =>
   level < 0 || level === 5 || level === 6
@@ -61,6 +67,7 @@ export const ComputerLogPage = () => {
   const [log, setLog] = useState<Log>();
   const [failed, setFailed] = useState(false);
   const [loadingOlder, setLoadingOlder] = useState(false);
+  const [reload, setReload] = useState(0);
   const [level, setLevel] = useState(7);
   const [source, setSource] = useState<string>();
   const [search, setSearch] = useState('');
@@ -121,11 +128,24 @@ export const ComputerLogPage = () => {
         if (generation.current !== mine || (latest.current && !atEnd.current)) return;
         if (rsp.code !== 0) throw new Error(rsp.msg);
         setFailed(false);
-        const { log: id, begin, end, more, entries, crashedAt, saved } = rsp.data;
+        const { log: id, end, entries, crashedAt, saved } = rsp.data;
+        let { begin, more } = rsp.data;
         // Older ones may have been added while this was asked.
         const now = latest.current;
         if (!now || anew) {
-          show({ id, begin, end, more, entries, crashedAt, saved });
+          // Much may have come after a crash: back to its moment.
+          while (crash && entries.length < maxEntries && !reaches({ entries, more, crashedAt })) {
+            const older = await getComputerLog({ ...filter, before: begin }, controller.signal);
+            if (generation.current !== mine) return;
+            if (older.code !== 0) throw new Error(older.msg);
+            if (older.data.log !== id) {
+              setReload((count) => count + 1);
+              return;
+            }
+            entries.unshift(...older.data.entries);
+            ({ begin, more } = older.data);
+          }
+          show({ id, begin, end, more, entries, crashedAt, saved, load: mine });
         } else if (end !== now.end) {
           const all = [...now.entries, ...entries];
           const kept = all.slice(-maxEntries);
@@ -150,7 +170,7 @@ export const ComputerLogPage = () => {
       controller.abort();
       stop?.();
     };
-  }, [level, source, text, crash]);
+  }, [level, source, text, crash, reload]);
 
   const older = async () => {
     const mine = generation.current;
@@ -169,7 +189,12 @@ export const ComputerLogPage = () => {
       if (generation.current !== mine) return;
       if (rsp.code !== 0) throw new Error(rsp.msg);
       // A refresh may have replaced the page while this request was in flight.
-      if (!now || now.id !== rsp.data.log || now.begin !== from.begin) return;
+      if (!now || now.id !== from.id || now.begin !== from.begin) return;
+      // The log of the crash has been saved meanwhile, or the NanoKVM has started anew: other positions.
+      if (now.id !== rsp.data.log) {
+        setReload((count) => count + 1);
+        return;
+      }
       setFailed(false);
       heightBefore.current = viewer.current?.scrollHeight;
       show({
@@ -199,9 +224,10 @@ export const ComputerLogPage = () => {
   // Lines take their real height only once they are drawn, which makes the
   // list longer after it was scrolled to its end.
   const shown = !!log;
+  const reached = !!log && reaches(log);
   useEffect(() => {
-    if (shown) moment.current?.scrollIntoView({ block: 'center' });
-  }, [shown, crash, level, source, text]);
+    if (reached) moment.current?.scrollIntoView({ block: 'center' });
+  }, [log?.load, reached]);
   useEffect(() => {
     const element = viewer.current;
     const content = element?.firstElementChild;
@@ -221,12 +247,15 @@ export const ComputerLogPage = () => {
   }, [log, source]);
 
   const filtered = level < 7 || !!source || !!text;
+  // Neither a copy nor anything in memory.
+  const gone = !!crash && !!log && !log.saved && !log.entries.length && !filtered;
   const settings = settingsPath('computer-log');
   const refused = status?.counts.refused ? status.counts.refusedFrom : '';
 
   // Where the crash was among the entries: before the first that came after it.
   const after = log?.entries.findIndex((entry) => entry.received > log.crashedAt) ?? -1;
-  const crashIndex = !crash || !log?.entries.length ? -1 : after < 0 ? log.entries.length : after;
+  const crashIndex =
+    !crash || !reached || !log.entries.length ? -1 : after < 0 ? log.entries.length : after;
   const crashLine = (
     <div ref={moment} className="text-danger my-1 flex items-center gap-3 px-1 font-sans text-xs">
       <span className="bg-danger h-px flex-1" />
@@ -267,7 +296,12 @@ export const ComputerLogPage = () => {
           value={search}
           onChange={(event) => setSearch(event.target.value)}
         />
-        <Button icon={<DownloadIcon size={16} />} href={computerLogFile(crash)} download>
+        <Button
+          icon={<DownloadIcon size={16} />}
+          href={computerLogFile(crash)}
+          download
+          disabled={gone}
+        >
           {t('download')}
         </Button>
         <Link to={settings}>
@@ -324,6 +358,9 @@ export const ComputerLogPage = () => {
                 <Button size="small" loading={loadingOlder} onClick={() => void older()}>
                   {t('older')}
                 </Button>
+                {crash && !reached && (
+                  <p className="text-danger m-0 pt-2 font-sans text-xs">{t('crashEarlier')}</p>
+                )}
               </div>
             )}
             {log.entries.length === 0 && (

@@ -20,11 +20,13 @@ namespace NanoKvmSensors
     internal static partial class Program
     {
         // Answers each question with the events after a place in the logs, the
-        // cursor: the numbers of the last event of each, as "S120:A77".
+        // cursor: the numbers of the last event of each, as "S120:A77". While
+        // some of what there was at the first question has not been sent yet,
+        // it has the numbers at which that ends too: "S120:A77:H500:300".
         private sealed class LogReader
         {
             private static readonly string[] Channels = { "System", "Application" };
-            private static readonly Regex CursorForm = new Regex("^S([0-9]{1,18}):A([0-9]{1,18})$", RegexOptions.CultureInvariant);
+            private static readonly Regex CursorForm = new Regex("^S([0-9]{1,18}):A([0-9]{1,18})(?::H([0-9]{1,18}):([0-9]{1,18}))?$", RegexOptions.CultureInvariant);
             // One answer, and its size in the protocol's message of 64 KiB.
             private const int MaxEntries = 200, MaxBytes = 56 << 10;
             private const int MaxText = 8 << 10;
@@ -44,6 +46,8 @@ namespace NanoKvmSensors
             private readonly object sync = new object();
             private readonly Queue<Entry> waiting = new Queue<Entry>();
             private readonly long[] cursor = new long[Channels.Length];
+            // Events up to these were there at the first question.
+            private readonly long[] history = new long[Channels.Length];
             private List<EventLogWatcher> watchers;
             private uint skipped;
             private int level;
@@ -84,12 +88,18 @@ namespace NanoKvmSensors
                     empty = batch.Count == 0;
                     lastAfter = after;
                     lastEmpty = empty;
-                    lastCursor = state.Length > 0 ? after : "S" + cursor[0] + ":A" + cursor[1];
+                    lastCursor = state.Length > 0 ? after : Place();
                     string text = "{\"after\":" + Quote(after) + ",\"cursor\":" + Quote(lastCursor) + ",\"state\":\"" + state + "\",\"skipped\":" +
                                   (empty ? 0 : skipped) + ",\"entries\":[" + string.Join(",", batch.OrderBy(e => e.Time).Select(e => e.Json)) + "]}";
                     if (!empty) skipped = 0;
                     return text;
                 }
+            }
+
+            private string Place()
+            {
+                string place = "S" + cursor[0] + ":A" + cursor[1];
+                return cursor[0] < history[0] || cursor[1] < history[1] ? place + ":H" + history[0] + ":" + history[1] : place;
             }
 
             public void Stop()
@@ -149,6 +159,8 @@ namespace NanoKvmSensors
                     long from = place.Success ? long.Parse(place.Groups[c + 1].Value, CultureInfo.InvariantCulture) : -1;
                     // Another computer's cursor, or a log that was cleared.
                     if (from > newest[c]) from = -1;
+                    Group until = place.Groups[c + 3];
+                    history[c] = from < 0 ? newest[c] : until.Success ? long.Parse(until.Value, CultureInfo.InvariantCulture) : 0;
                     string range = (from >= 0 ? "EventRecordID>" + from : LastDay) + " and EventRecordID<=" + newest[c];
                     int count = 0;
                     using (EventLogReader reader = Backwards(Channels[c], Query(level, range)))
@@ -157,7 +169,7 @@ namespace NanoKvmSensors
                         {
                             using (record)
                             {
-                                if (count++ < most) found.Add(Describe(c, record));
+                                if (count++ < most) found.Add(Describe(c, record, (record.RecordId ?? 0) > history[c]));
                                 else if (place.Success) left++;
                                 else break;
                             }
@@ -210,7 +222,7 @@ namespace NanoKvmSensors
                 Entry entry;
                 using (args.EventRecord)
                 {
-                    try { entry = Describe(channel, args.EventRecord); }
+                    try { entry = Describe(channel, args.EventRecord, true); }
                     catch (Exception) { return; }
                 }
                 lock (sync)
@@ -221,7 +233,8 @@ namespace NanoKvmSensors
                 }
             }
 
-            private static Entry Describe(int channel, EventRecord record)
+            // isNew: it was written after the NanoKVM's first question.
+            private static Entry Describe(int channel, EventRecord record, bool isNew)
             {
                 DateTime time = (record.TimeCreated ?? DateTime.UtcNow).ToUniversalTime();
                 int severity;
@@ -248,7 +261,7 @@ namespace NanoKvmSensors
                 {
                     Channel = channel, Id = record.RecordId ?? 0, Time = time,
                     Json = "{\"t\":" + ms + ",\"l\":" + severity + ",\"s\":" + Quote(record.ProviderName) + ",\"h\":" + Quote(record.MachineName) +
-                           ",\"c\":\"" + record.Id + "\",\"m\":" + Quote(text) + (cut ? ",\"x\":true}" : "}")
+                           ",\"c\":\"" + record.Id + "\",\"m\":" + Quote(text) + (cut ? ",\"x\":true" : "") + (isNew ? ",\"n\":true}" : "}")
                 };
             }
 

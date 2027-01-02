@@ -159,10 +159,6 @@ struct Caller {
 	std::function<bool(const std::string &tool)> allowed;
 	// Whether the host control tools also need the MCP's own switch (allowHostControl of mcp.json).
 	bool host_switch = true;
-	// The tools are listed with schemas a model provider takes as they are: no oneOf, anyOf, allOf or not at the
-	// top of a tool's input schema (Anthropic and OpenAI refuse those), the rule said in the description instead.
-	// The arguments are still validated against the full schema.
-	bool plain_schemas = false;
 	// A tool call that passed its checks is about to run: "" to let it, else the refusal the tool answers (the
 	// caller may wait here, for its user's confirmation). Unset: it runs.
 	std::function<std::string(const std::string &tool, const json::Value &arguments)> admit;

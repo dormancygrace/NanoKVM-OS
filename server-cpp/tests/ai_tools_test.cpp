@@ -215,13 +215,15 @@ int main(int argc, char **argv)
 	// (screen_text needs the reader, the media keys the USB profile: this fixture has neither)
 	CHECK(!has(list, R"("name":"screen_text")") && !has(list, R"("name":"press_media_key")"));
 
-	// A model provider refuses a tool whose input schema has oneOf at its top: the agent's list has none (the rule
-	// is in the description), the MCP clients' list is as the Go server wrote it, and the call is validated against
-	// the full schema either way.
-	agent.plain_schemas = true;
-	std::string plain = mcp::serve_local(R"({"jsonrpc":"2.0","id":1,"method":"tools/list"})", devices, agent).body;
-	CHECK(has(list, R"("oneOf")") && !has(plain, R"("oneOf")") && !has(plain, R"("not":)") && has(plain, "either mode"), plain);
-	CHECK(has(plain, R"("name":"click_mouse")") && has(plain, R"("x":{"type":"number")"), plain);
+	// A model provider, or a local model server's grammar converter, refuses a request over a tool whose input schema
+	// has a combinator: neither the agent's list nor an MCP client's has one (the rule is in the description), and the
+	// call is still validated against the full schema.
+	std::string client_list = mcp::serve_local(R"({"jsonrpc":"2.0","id":1,"method":"tools/list"})", devices, mcp::Caller{}).body;
+	for (const std::string *l : {&list, &client_list}) {
+		for (const char *key : {R"("oneOf":)", R"("anyOf":)", R"("allOf":)", R"("not":)"}) CHECK(!has(*l, key), *l);
+		CHECK(has(*l, R"("name":"click_mouse")") && has(*l, R"("name":"move_mouse")") && has(*l, R"("x":{"type":"number")"), *l);
+		CHECK(has(*l, "either mode") && has(*l, "either x and y"), *l);
+	}
 	CHECK(has(call(devices, agent, "click_mouse", R"({"x":0.5,"y":0.5})"), "validating") && hid.reports.empty());
 
 	// A screenshot is the caller's own capture; the caller is told, with the picture.

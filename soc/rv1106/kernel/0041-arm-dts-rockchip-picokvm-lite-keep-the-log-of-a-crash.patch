@@ -1,0 +1,38 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 24 Dec 2026 19:00:00 +0000
+Subject: [PATCH] arm: dts: rockchip: picokvm-lite: keep the log of a crash
+
+A region of the memory for ramoops, as on the other NanoKVM OS boards.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01VK6fRA4dUprkc9fcDQ77r7
+---
+ .../dts/rockchip/rv1106g3-luckfox-picokvm-lite.dts   | 12 ++++++++++++
+ 1 file changed, 12 insertions(+)
+
+diff --git a/arch/arm/boot/dts/rockchip/rv1106g3-luckfox-picokvm-lite.dts b/arch/arm/boot/dts/rockchip/rv1106g3-luckfox-picokvm-lite.dts
+index d33702b..6a0219c 100644
+--- a/arch/arm/boot/dts/rockchip/rv1106g3-luckfox-picokvm-lite.dts
++++ b/arch/arm/boot/dts/rockchip/rv1106g3-luckfox-picokvm-lite.dts
+@@ -45,6 +45,18 @@ linux,cma {
+ 			reusable;
+ 			linux,cma-default;
+ 		};
++
++		/*
++		 * The kernel log of a crash, which a reset leaves in place. Above
++		 * what the boot loader loads, below its relocated copy at the top.
++		 */
++		ramoops@e000000 {
++			compatible = "ramoops";
++			reg = <0x0e000000 0x20000>;
++			record-size = <0x8000>;
++			console-size = <0x8000>;
++			ecc-size = <16>;
++		};
+ 	};
+ 
+ 	/*
+-- 
+

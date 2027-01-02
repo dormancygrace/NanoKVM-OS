@@ -1,0 +1,65 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 23:45:05 +0000
+Subject: [PATCH] lib: gunzip: let hardware decompress
+
+gunzip() asks gunzip_hw() first, which a driver for a decompression
+engine provides, and decompresses itself when there is none or it fails.
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01VK6fRBA8QpT971MxqMuXPw
+---
+ include/gzip.h | 14 ++++++++++++++
+ lib/gunzip.c   |  8 ++++++++
+ 2 files changed, 22 insertions(+)
+
+diff --git a/include/gzip.h b/include/gzip.h
+index fe8e21dc..77746100 100644
+--- a/include/gzip.h
++++ b/include/gzip.h
+@@ -34,6 +34,20 @@ int gzip_parse_header(const unsigned char *src, unsigned long len);
+  */
+ int gunzip(void *dst, int dstlen, unsigned char *src, unsigned long *lenp);
+ 
++/**
++ * gunzip_hw() - Decompress gzipped data with hardware, if there is any
++ *
++ * gunzip() tries this first. The weak default has no hardware. One that
++ * fails may have written to @dst, and must leave @lenp alone.
++ *
++ * @dst: Destination for uncompressed data
++ * @dstlen: Size of destination buffer
++ * @src: Source data to decompress, with a valid gzip header
++ * @lenp: On entry the length of @src, on success the uncompressed size
++ * Return: 0 if OK, -ve for gunzip() to decompress with the CPU
++ */
++int gunzip_hw(void *dst, int dstlen, unsigned char *src, unsigned long *lenp);
++
+ /**
+  * zunzip() - Uncompress blocks compressed with zlib without headers
+  *
+diff --git a/lib/gunzip.c b/lib/gunzip.c
+index b30cbfc3..79664dcc 100644
+--- a/lib/gunzip.c
++++ b/lib/gunzip.c
+@@ -74,12 +74,20 @@ __rcode int gzip_parse_header(const unsigned char *src, unsigned long len)
+ 	return i;
+ }
+ 
++__weak int gunzip_hw(void *dst, int dstlen, unsigned char *src,
++		     unsigned long *lenp)
++{
++	return -ENOSYS;
++}
++
+ __rcode int gunzip(void *dst, int dstlen, unsigned char *src, unsigned long *lenp)
+ {
+ 	int offset = gzip_parse_header(src, *lenp);
+ 
+ 	if (offset < 0)
+ 		return offset;
++	if (!gunzip_hw(dst, dstlen, src, lenp))
++		return 0;
+ 
+ 	return zunzip(dst, dstlen, src, lenp, 1, offset);
+ }

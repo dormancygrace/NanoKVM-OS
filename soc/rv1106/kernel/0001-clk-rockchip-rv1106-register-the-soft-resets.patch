@@ -1,0 +1,320 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 16:19:59 +0000
+Subject: [PATCH] clk: rockchip: rv1106: register the soft resets
+
+The CRU blocks of the RV1106 each have soft reset registers at 0xa00.
+Register them as one reset controller that counts lines from the PMU
+block's PMUSOFTRST_CON00, as Rockchip's 5.10 tree does, and add the IDs.
+dwmac-rk needs the reset of the integrated Ethernet PHY.
+---
+ drivers/clk/rockchip/clk-rv1106.c             |   7 +
+ .../dt-bindings/reset/rockchip,rv1106-cru.h   | 281 ++++++++++++++++++
+ 2 files changed, 288 insertions(+)
+ create mode 100644 include/dt-bindings/reset/rockchip,rv1106-cru.h
+
+diff --git a/drivers/clk/rockchip/clk-rv1106.c b/drivers/clk/rockchip/clk-rv1106.c
+index 3f26573e6..53d357d3c 100644
+--- a/drivers/clk/rockchip/clk-rv1106.c
++++ b/drivers/clk/rockchip/clk-rv1106.c
+@@ -1077,6 +1077,13 @@ static int __init clk_rv1106_probe(struct platform_device *pdev)
+ 					ARRAY_SIZE(rv1106_grf_clk_branches));
+ 	}
+ 
++	/*
++	 * The soft reset registers of every CRU block follow the PMU block's
++	 * at 0xa00. The last one is SUBDDRSOFTRST_CON00, 0x1f000 above it.
++	 */
++	rockchip_register_softrst(np, 0x1f000 / 4 + 1, reg_base + 0xa00,
++				  ROCKCHIP_SOFTRST_HIWORD_MASK);
++
+ 	rockchip_register_restart_notifier(ctx, RV1106_GLB_SRST_FST, NULL);
+ 
+ 	rockchip_clk_of_add_provider(np, ctx);
+diff --git a/include/dt-bindings/reset/rockchip,rv1106-cru.h b/include/dt-bindings/reset/rockchip,rv1106-cru.h
+new file mode 100644
+index 000000000..5c89bb613
+--- /dev/null
++++ b/include/dt-bindings/reset/rockchip,rv1106-cru.h
+@@ -0,0 +1,281 @@
++/* SPDX-License-Identifier: (GPL-2.0-only OR MIT) */
++/*
++ * Copyright (c) 2022 Rockchip Electronics Co. Ltd.
++ * Author: Elaine Zhang <zhangqing@rock-chips.com>
++ *
++ * Reset lines of the RV1106 CRU. An ID is the bit's position counted from
++ * PMUSOFTRST_CON00 at offset 0xa00: 16 lines for each 32-bit register.
++ */
++
++#ifndef _DT_BINDINGS_RESET_ROCKCHIP_RV1106_CRU_H
++#define _DT_BINDINGS_RESET_ROCKCHIP_RV1106_CRU_H
++
++/* PMUSOFTRST_CON00, offset 0xA00 */
++#define SRST_P_I2C1		3
++#define SRST_I2C1		4
++#define SRST_H_PMU_BIU		6
++#define SRST_P_PMU_BIU		7
++#define SRST_H_PMU_SRAM		8
++#define SRST_PMU_MCU		9
++#define SRST_PMU_MCU_PWRUP	10
++#define SRST_PMU_MCU_CPU	11
++#define SRST_T_PMU_MCU_CPU	12
++/* PMUSOFTRST_CON01, offset 0xA04 */
++#define SRST_P_PMU_GPIO0	18
++#define SRST_PMU_GPIO0		19
++#define SRST_PVTM_PMU		20
++#define SRST_P_PVTM_PMU		21
++#define SRST_DDR_FAIL_SAFE	31
++/* PMUSOFTRST_CON02, offset 0xA08 */
++#define SRST_P_PMU_HP_TIMER	32
++#define SRST_PMU_HP_TIMER	33
++#define SRST_PMU_32K_HP_TIMER	34
++#define SRST_P_PMU_IOC		35
++#define SRST_P_PMU_CRU		36
++#define SRST_P_PMU_GRF		37
++#define SRST_P_PMU_SGRF		38
++#define SRST_P_PMU_SGRF_REMAP	39
++#define SRST_P_PMU_WDT		40
++#define SRST_T_PMU_WDT		41
++#define SRST_P_PMU_MAILBOX	42
++#define SRST_WRITE_ENABLE	48
++/* SOFTRST_CON02, offset 0x10A08 */
++#define SRST_REF_PVTPLL_0	262183
++#define SRST_REF_PVTPLL_1	262184
++#define SRST_P_CRU		262186
++#define SRST_P_CRU_BIU		262187
++/* PERISOFTRST_CON00, offset 0x12A00 */
++#define SRST_P_PERI_BIU		294916
++#define SRST_A_PERI_BIU		294917
++#define SRST_H_PERI_BIU		294918
++#define SRST_H_BOOTROM		294919
++#define SRST_P_TIMER		294920
++#define SRST_TIMER0		294921
++#define SRST_TIMER1		294922
++#define SRST_TIMER2		294923
++#define SRST_TIMER3		294924
++#define SRST_TIMER4		294925
++#define SRST_TIMER5		294926
++#define SRST_P_STIMER		294927
++/* PERISOFTRST_CON01, offset 0x12A04 */
++#define SRST_STIMER0		294928
++#define SRST_STIMER1		294929
++#define SRST_P_WDT_NS		294930
++#define SRST_T_WDT_NS		294931
++#define SRST_P_WDT_S		294932
++#define SRST_T_WDT_S		294933
++#define SRST_P_I2C0		294934
++#define SRST_I2C0		294935
++#define SRST_P_I2C2		294938
++#define SRST_I2C2		294939
++#define SRST_P_I2C3		294940
++#define SRST_I2C3		294941
++#define SRST_P_I2C4		294942
++#define SRST_I2C4		294943
++/* PERISOFTRST_CON02, offset 0x12A08 */
++#define SRST_P_GPIO4		294944
++#define SRST_GPIO4		294945
++#define SRST_P_PERI_IOC		294946
++#define SRST_P_UART2		294947
++#define SRST_S_UART2		294950
++#define SRST_P_UART3		294951
++#define SRST_S_UART3		294954
++#define SRST_P_UART4		294955
++#define SRST_S_UART4		294958
++#define SRST_P_UART5		294959
++/* PERISOFTRST_CON03, offset 0x12A0C */
++#define SRST_S_UART5		294962
++#define SRST_P_SARADC		294963
++#define SRST_SARADC		294964
++#define SRST_SARADC_PHY		294965
++#define SRST_P_SPI1		294966
++#define SRST_SPI1		294967
++#define SRST_H_TRNG_NS		294969
++#define SRST_H_TRNG_S		294970
++#define SRST_CORE_CRYPTO	294971
++#define SRST_PKA_CRYPTO		294972
++#define SRST_A_CRYPTO		294973
++#define SRST_H_CRYPTO		294974
++#define SRST_P_PWM1_PERI	294975
++/* PERISOFTRST_CON04, offset 0x12A10 */
++#define SRST_PWM1_PERI		294976
++#define SRST_P_PWM2_PERI	294978
++#define SRST_PWM2_PERI		294979
++#define SRST_P_PERI_GRF		294981
++#define SRST_P_PERI_CRU		294982
++#define SRST_A_USBOTG		294983
++#define SRST_A_BUS_BIU		294986
++#define SRST_H_EMMC		294989
++#define SRST_H_SFC		294990
++/* PERISOFTRST_CON05, offset 0x12A14 */
++#define SRST_S_SFC		294992
++#define SRST_P_USBPHY		294993
++#define SRST_USBPHY_POR		294994
++#define SRST_USBPHY_OTG		294995
++#define SRST_A_DMAC		295000
++#define SRST_A_DECOM		295001
++#define SRST_P_DECOM		295002
++#define SRST_D_DECOM		295003
++#define SRST_P_PERI_SGRF	295004
++#define SRST_H_SAI		295005
++#define SRST_M_SAI		295006
++#define SRST_M_I2S0_8CH_TX	295007
++/* PERISOFTRST_CON06, offset 0x12A18 */
++#define SRST_H_I2S0		295008
++#define SRST_M_DSM		295009
++#define SRST_P_DSM		295010
++#define SRST_P_ACODEC		295011
++#define SRST_M_I2S0_8CH_RX	295014
++#define SRST_P_DFT2APB		295015
++#define SRST_H_IVE		295017
++#define SRST_A_IVE		295018
++#define SRST_P_UART0		295019
++#define SRST_S_UART0		295022
++#define SRST_P_UART1		295023
++/* PERISOFTRST_CON07, offset 0x12A1C */
++#define SRST_S_UART1		295026
++#define SRST_P_PWM0_PERI	295027
++#define SRST_PWM0_PERI		295028
++/* VISOFTRST_CON00, offset 0x14A00 */
++#define SRST_H_VI_BIU		327684
++#define SRST_A_VI_BIU		327685
++#define SRST_P_VI_BIU		327686
++#define SRST_CORE_ISP3P2	327689
++#define SRST_D_VICAP		327690
++#define SRST_P_VICAP		327691
++#define SRST_A_VICAP		327692
++#define SRST_H_VICAP		327693
++#define SRST_VICAP_I0		327694
++#define SRST_VICAP_I1		327695
++/* VISOFTRST_CON01, offset 0x14A04 */
++#define SRST_VICAP_RX0		327696
++#define SRST_VICAP_RX1		327697
++#define SRST_VICAP_ISP0		327698
++#define SRST_P_CSIHOST0		327700
++#define SRST_P_CSIHOST1		327702
++#define SRST_H_SDMMC		327708
++#define SRST_SDMMC_DETN_FLT	327709
++#define SRST_P_MIPICSIPHY	327710
++#define SRST_P_GPIO3		327711
++/* VISOFTRST_CON02, offset 0x14A08 */
++#define SRST_GPIO3		327712
++#define SRST_P_VI_IOC		327713
++#define SRST_P_VI_GRF		327714
++#define SRST_P_VI_SGRF		327715
++#define SRST_P_VI_CRU		327716
++#define SRST_P_VI_RTC_TEST	327717
++#define SRST_P_VI_RTC_NIU	327719
++/* NPUSOFTRST_CON00, offset 0x16A00 */
++#define SRST_H_NPU_BIU		360451
++#define SRST_A_NPU_BIU		360452
++#define SRST_P_NPU_BIU		360453
++#define SRST_P_NPU_CRU		360454
++#define SRST_P_NPU_SGRF		360455
++#define SRST_P_NPU_GRF		360456
++#define SRST_H_RKNN		360457
++#define SRST_A_RKNN		360458
++/* CORESOFTRST_CON00, offset 0x18A00 */
++#define SRST_NCOREPORESET	393217
++#define SRST_NCORESET		393218
++#define SRST_NDBGRESET		393219
++#define SRST_NL2RESET		393220
++#define SRST_A_M_CORE_BIU	393221
++#define SRST_P_DBG		393222
++#define SRST_POT_DBG		393223
++#define SRST_NT_DBG		393224
++#define SRST_P_CORE_GRF		393227
++#define SRST_H_CPU_BIU		393228
++#define SRST_P_CPU_BIU		393229
++#define SRST_PVTM_CORE		393230
++#define SRST_P_PVTM_CORE	393231
++/* CORESOFTRST_CON01, offset 0x18A04 */
++#define SRST_REF_PVTPLL_CORE	393232
++#define SRST_CORE_MCU		393233
++#define SRST_CORE_MCU_PWRUP	393234
++#define SRST_CORE_MCU_CPU	393235
++#define SRST_T_CORE_MCU_CPU	393236
++#define SRST_MCU_BIU		393237
++#define SRST_P_MAILBOX		393240
++#define SRST_P_INTMUX		393241
++#define SRST_P_CORE_CRU		393242
++#define SRST_P_CORE_SGRF	393243
++#define SRST_H_CACHE		393244
++/* VEPUSOFTRST_CON00, offset 0x1AA00 */
++#define SRST_H_VEPU_BIU		425988
++#define SRST_A_VEPU_BIU		425989
++#define SRST_A_VEPU_COM_BIU	425990
++#define SRST_P_VEPU_BIU		425991
++#define SRST_H_VEPU		425992
++#define SRST_A_VEPU		425993
++#define SRST_CORE_VEPU		425994
++#define SRST_H_VEPU_PP		425995
++#define SRST_A_VEPU_PP		425996
++#define SRST_CORE_VEPU_DVBM	425997
++#define SRST_P_VICAP_VEPU	425998
++#define SRST_P_GPIO1		425999
++/* VEPUSOFTRST_CON01, offset 0x1AA04 */
++#define SRST_GPIO1		426000
++#define SRST_P_VEPU_IOC		426001
++#define SRST_P_SPI0		426002
++#define SRST_SPI0		426003
++#define SRST_P_VEPU_CRU		426005
++#define SRST_P_VEPU_SGRF	426006
++#define SRST_P_VEPU_GRF		426007
++#define SRST_UART_DETN_FLT	426008
++/* VOSOFTRST_CON00, offset 0x1CA00 */
++#define SRST_A_VO_BIU		458755
++#define SRST_H_VO_BIU		458756
++#define SRST_H_RGA2E		458759
++#define SRST_A_RGA2E		458760
++#define SRST_CORE_RGA2E		458761
++#define SRST_P_VO_GRF		458762
++#define SRST_A_VOP_BIU		458764
++#define SRST_H_VOP		458765
++#define SRST_D_VOP		458766
++#define SRST_A_VOP		458767
++/* VOSOFTRST_CON01, offset 0x1CA04 */
++#define SRST_P_MAC_BIU		458774
++#define SRST_A_MAC_BIU		458775
++#define SRST_A_MAC		458776
++#define SRST_P_VO_SGRF		458780
++#define SRST_P_VO_CRU		458781
++#define SRST_H_SDIO		458783
++/* VOSOFTRST_CON02, offset 0x1CA08 */
++#define SRST_P_TSADC		458784
++#define SRST_TSADC		458785
++#define SRST_P_OTPC_NS		458787
++#define SRST_SBPI_OTPC_NS	458789
++#define SRST_USER_OTPC_NS	458790
++#define SRST_P_OTPC_S		458791
++#define SRST_SBPI_OTPC_S	458793
++#define SRST_USER_OTPC_S	458794
++#define SRST_OTPC_ARB		458795
++#define SRST_MACPHY		458797
++#define SRST_P_OTP_MASK		458798
++#define SRST_PMC_OTP		458799
++/* VOSOFTRST_CON03, offset 0x1CA0C */
++#define SRST_P_GPIO2		458800
++#define SRST_GPIO2		458801
++#define SRST_P_VO_IOC		458802
++/* DDRSOFTRST_CON00, offset 0x1EA00 */
++#define SRST_P_DDR_BIU		491522
++#define SRST_P_DDRC		491525
++#define SRST_P_DDRMON		491527
++#define SRST_TIMER_DDRMON	491528
++#define SRST_P_DFICTRL		491531
++#define SRST_A_SYS_SHRM		491533
++#define SRST_A_SHRM_NIU		491534
++#define SRST_P_DDR_GRF		491535
++/* DDRSOFTRST_CON01, offset 0x1EA04 */
++#define SRST_P_DDR_CRU		491536
++#define SRST_P_DDR_HWLP		491538
++#define SRST_P_DDRPHY		491539
++/* SUBDDRSOFTRST_CON00, offset 0x1FA00 */
++#define SRST_MSCH_BIU		507904
++#define SRST_A_DDRC		507905
++#define SRST_CORE_DDRC		507907
++#define SRST_DDRMON		507908
++#define SRST_DFICTRL		507909
++#define SRST_DDR_PHY		507910
++
++#endif

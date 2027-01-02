@@ -1,0 +1,194 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 20:00:00 +0000
+Subject: [PATCH] board: rockchip: add the Luckfox PicoKVM Lite
+
+An RV1106G3 with 256 MiB that boots from its microSD card, console on
+UART2. The device tree is the one of the Linux patches, which the build
+copies here: this adds what U-Boot needs on top.
+---
+ arch/arm/dts/rv1106-u-boot.dtsi               | 123 ++++++++++++++++++
+ .../rv1106g3-luckfox-picokvm-lite-u-boot.dtsi |   8 ++
+ configs/picokvm-lite-rv1106_defconfig         |  28 ++++
+ 3 files changed, 159 insertions(+)
+ create mode 100644 arch/arm/dts/rv1106-u-boot.dtsi
+ create mode 100644 arch/arm/dts/rv1106g3-luckfox-picokvm-lite-u-boot.dtsi
+ create mode 100644 configs/picokvm-lite-rv1106_defconfig
+
+diff --git a/arch/arm/dts/rv1106-u-boot.dtsi b/arch/arm/dts/rv1106-u-boot.dtsi
+new file mode 100644
+index 00000000..a940e0af
+--- /dev/null
++++ b/arch/arm/dts/rv1106-u-boot.dtsi
+@@ -0,0 +1,123 @@
++// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
++
++#include "rockchip-u-boot.dtsi"
++
++/ {
++	aliases {
++		mmc0 = &emmc;
++		mmc1 = &sdmmc;
++	};
++
++	chosen {
++		u-boot,spl-boot-order = "same-as-spl", &sdmmc, &emmc;
++	};
++
++	dmc {
++		compatible = "rockchip,rv1106-dmc";
++		bootph-all;
++	};
++};
++
++&cru {
++	bootph-all;
++};
++
++&grf {
++	bootph-all;
++};
++
++&gpio0_ioc {
++	bootph-all;
++};
++
++&gpio1_ioc {
++	bootph-all;
++};
++
++&gpio2_ioc {
++	bootph-all;
++};
++
++&gpio3_ioc {
++	bootph-all;
++};
++
++&gpio4_ioc {
++	bootph-all;
++};
++
++&gpio0 {
++	bootph-all;
++};
++
++&gpio1 {
++	bootph-all;
++};
++
++&gpio2 {
++	bootph-all;
++};
++
++&gpio3 {
++	bootph-all;
++};
++
++&gpio4 {
++	bootph-all;
++};
++
++&pcfg_pull_none {
++	bootph-all;
++};
++
++&pcfg_pull_up {
++	bootph-all;
++};
++
++&pcfg_pull_up_drv_level_2 {
++	bootph-pre-ram;
++	bootph-some-ram;
++};
++
++&pinctrl {
++	bootph-all;
++};
++
++&sdmmc {
++	bootph-pre-ram;
++	bootph-some-ram;
++	u-boot,spl-fifo-mode;
++};
++
++&sdmmc0_bus4 {
++	bootph-pre-ram;
++	bootph-some-ram;
++};
++
++&sdmmc0_clk {
++	bootph-pre-ram;
++	bootph-some-ram;
++};
++
++&sdmmc0_cmd {
++	bootph-pre-ram;
++	bootph-some-ram;
++};
++
++&sdmmc0_det {
++	bootph-pre-ram;
++	bootph-some-ram;
++};
++
++&uart2 {
++	bootph-all;
++	clock-frequency = <24000000>;
++};
++
++&uart2m1_xfer {
++	bootph-all;
++};
++
++&xin24m {
++	bootph-all;
++};
+diff --git a/arch/arm/dts/rv1106g3-luckfox-picokvm-lite-u-boot.dtsi b/arch/arm/dts/rv1106g3-luckfox-picokvm-lite-u-boot.dtsi
+new file mode 100644
+index 00000000..2ad3b933
+--- /dev/null
++++ b/arch/arm/dts/rv1106g3-luckfox-picokvm-lite-u-boot.dtsi
+@@ -0,0 +1,8 @@
++// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
++
++#include "rv1106-u-boot.dtsi"
++
++&vcc_3v3 {
++	bootph-pre-ram;
++	bootph-some-ram;
++};
+diff --git a/configs/picokvm-lite-rv1106_defconfig b/configs/picokvm-lite-rv1106_defconfig
+new file mode 100644
+index 00000000..11f96f5b
+--- /dev/null
++++ b/configs/picokvm-lite-rv1106_defconfig
+@@ -0,0 +1,28 @@
++CONFIG_ARM=y
++CONFIG_SKIP_LOWLEVEL_INIT=y
++CONFIG_COUNTER_FREQUENCY=24000000
++CONFIG_ARCH_ROCKCHIP=y
++CONFIG_DEFAULT_DEVICE_TREE="rv1106g3-luckfox-picokvm-lite"
++CONFIG_ROCKCHIP_RV1106=y
++CONFIG_SYS_LOAD_ADDR=0x02008000
++CONFIG_DEBUG_UART_BASE=0xff4c0000
++CONFIG_DEBUG_UART_CLOCK=24000000
++CONFIG_DEBUG_UART=y
++CONFIG_DEFAULT_FDT_FILE="rv1106g3-luckfox-picokvm-lite.dtb"
++# CONFIG_DISPLAY_CPUINFO is not set
++CONFIG_DISPLAY_BOARDINFO_LATE=y
++CONFIG_SPL_NO_BSS_LIMIT=y
++# CONFIG_SPL_RAW_IMAGE_SUPPORT is not set
++CONFIG_CMD_GPT=y
++# CONFIG_EFI_LOADER is not set
++CONFIG_NO_NET=y
++CONFIG_CMD_MMC=y
++CONFIG_OF_SPL_REMOVE_PROPS="clock-names interrupt-parent assigned-clocks assigned-clock-rates assigned-clock-parents"
++CONFIG_ROCKCHIP_GPIO=y
++CONFIG_MMC_DW=y
++CONFIG_MMC_DW_ROCKCHIP=y
++CONFIG_BAUDRATE=115200
++CONFIG_DEBUG_UART_SHIFT=2
++CONFIG_SYS_NS16550_MEM32=y
++CONFIG_SYSRESET=y
++CONFIG_ERRNO_STR=y

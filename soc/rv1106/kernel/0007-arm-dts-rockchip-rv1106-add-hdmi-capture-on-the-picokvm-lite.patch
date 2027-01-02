@@ -1,0 +1,184 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 16:50:56 +0000
+Subject: [PATCH] ARM: dts: rockchip: rv1106: add HDMI capture on the PicoKVM
+ Lite
+
+The CSI-2 D-PHY, the CSI-2 host and the VICAP of the RV1106, and the
+board's TC358743 on four data lanes.
+---
+ arch/arm/boot/dts/rockchip/rv1106.dtsi        | 62 +++++++++++++++++++
+ .../rv1106g3-luckfox-picokvm-lite.dts         | 52 ++++++++++++++--
+ 2 files changed, 109 insertions(+), 5 deletions(-)
+
+diff --git a/arch/arm/boot/dts/rockchip/rv1106.dtsi b/arch/arm/boot/dts/rockchip/rv1106.dtsi
+index eee10856a..156240be6 100644
+--- a/arch/arm/boot/dts/rockchip/rv1106.dtsi
++++ b/arch/arm/boot/dts/rockchip/rv1106.dtsi
+@@ -317,6 +317,18 @@ u2phy_otg: otg-port {
+ 		};
+ 	};
+ 
++	csi_dphy: phy@ff3e8000 {
++		compatible = "rockchip,rv1106-csi-dphy";
++		reg = <0xff3e8000 0x8000>;
++		clocks = <&cru PCLK_MIPICSIPHY>;
++		clock-names = "pclk";
++		#phy-cells = <0>;
++		resets = <&cru SRST_P_MIPICSIPHY>;
++		reset-names = "apb";
++		rockchip,grf = <&grf>;
++		status = "disabled";
++	};
++
+ 	dmac: dma-controller@ff420000 {
+ 		compatible = "arm,pl330", "arm,primecell";
+ 		reg = <0xff420000 0x4000>;
+@@ -575,6 +587,56 @@ sdio: mmc@ff9a0000 {
+ 		status = "disabled";
+ 	};
+ 
++	vicap: video-capture@ffa10000 {
++		compatible = "rockchip,rv1106-vicap";
++		reg = <0xffa10000 0x10000>;
++		interrupts = <GIC_SPI 106 IRQ_TYPE_LEVEL_HIGH>;
++		clocks = <&cru ACLK_VICAP>, <&cru HCLK_VICAP>,
++			 <&cru DCLK_VICAP>, <&cru PCLK_VICAP>,
++			 <&cru I0CLK_VICAP>, <&cru RX0PCLK_VICAP>;
++		clock-names = "aclk", "hclk", "dclk", "pclk", "iclk", "rxclk";
++		resets = <&cru SRST_A_VICAP>, <&cru SRST_H_VICAP>,
++			 <&cru SRST_D_VICAP>, <&cru SRST_P_VICAP>,
++			 <&cru SRST_VICAP_I0>, <&cru SRST_VICAP_RX0>;
++		reset-names = "arst", "hrst", "drst", "prst", "irst", "rxrst";
++		rockchip,grf = <&grf>;
++		status = "disabled";
++
++		ports {
++			#address-cells = <1>;
++			#size-cells = <0>;
++
++			vicap_mipi: port@1 {
++				reg = <1>;
++			};
++		};
++	};
++
++	csi: csi@ffa20000 {
++		compatible = "rockchip,rv1106-mipi-csi2", "rockchip,rk3568-mipi-csi2";
++		reg = <0xffa20000 0x10000>;
++		interrupts = <GIC_SPI 99 IRQ_TYPE_LEVEL_HIGH>,
++			     <GIC_SPI 100 IRQ_TYPE_LEVEL_HIGH>;
++		interrupt-names = "err1", "err2";
++		clocks = <&cru PCLK_CSIHOST0>;
++		phys = <&csi_dphy>;
++		resets = <&cru SRST_P_CSIHOST0>;
++		status = "disabled";
++
++		ports {
++			#address-cells = <1>;
++			#size-cells = <0>;
++
++			csi_in: port@0 {
++				reg = <0>;
++			};
++
++			csi_out: port@1 {
++				reg = <1>;
++			};
++		};
++	};
++
+ 	gmac: ethernet@ffa80000 {
+ 		compatible = "rockchip,rv1106-gmac", "snps,dwmac-4.20a";
+ 		reg = <0xffa80000 0x10000>;
+diff --git a/arch/arm/boot/dts/rockchip/rv1106g3-luckfox-picokvm-lite.dts b/arch/arm/boot/dts/rockchip/rv1106g3-luckfox-picokvm-lite.dts
+index d22377fe9..f2053e4fe 100644
+--- a/arch/arm/boot/dts/rockchip/rv1106g3-luckfox-picokvm-lite.dts
++++ b/arch/arm/boot/dts/rockchip/rv1106g3-luckfox-picokvm-lite.dts
+@@ -12,6 +12,7 @@
+ /dts-v1/;
+ 
+ #include <dt-bindings/leds/common.h>
++#include <dt-bindings/media/video-interfaces.h>
+ #include "rv1106.dtsi"
+ 
+ / {
+@@ -84,6 +85,28 @@ vcc_3v3: regulator-vcc-3v3 {
+ 	};
+ };
+ 
++&csi {
++	status = "okay";
++};
++
++&csi_dphy {
++	status = "okay";
++};
++
++&csi_in {
++	csi_input: endpoint {
++		bus-type = <MEDIA_BUS_TYPE_CSI2_DPHY>;
++		data-lanes = <1 2 3 4>;
++		remote-endpoint = <&hdmi_rx_out>;
++	};
++};
++
++&csi_out {
++	csi_output: endpoint {
++		remote-endpoint = <&vicap_mipi_input>;
++	};
++};
++
+ &gmac {
+ 	status = "okay";
+ };
+@@ -100,9 +123,9 @@ &i2c4 {
+ 	status = "okay";
+ 
+ 	/*
+-	 * Off until the CSI-2 receiver has a node for the endpoint: the driver
+-	 * does not probe without one. Luckfox's tree gives the bridge four
+-	 * data lanes and the D-PHY two.
++	 * The interrupt line has the wrong pull resistor on this board, so
++	 * the driver polls. Four data lanes carry 1920x1080 at 60 Hz; Luckfox's
++	 * tree gives the bridge four and its D-PHY node two.
+ 	 */
+ 	hdmi_rx: hdmi-bridge@f {
+ 		compatible = "toshiba,tc358743";
+@@ -111,8 +134,17 @@ hdmi_rx: hdmi-bridge@f {
+ 		clock-names = "refclk";
+ 		pinctrl-names = "default";
+ 		pinctrl-0 = <&mipi_refclk_out0>;
+-		reset-gpios = <&gpio3 RK_PC5 GPIO_ACTIVE_HIGH>;
+-		status = "disabled";
++		reset-gpios = <&gpio3 RK_PC5 GPIO_ACTIVE_LOW>;
++
++		port {
++			hdmi_rx_out: endpoint {
++				clock-lanes = <0>;
++				clock-noncontinuous;
++				data-lanes = <1 2 3 4>;
++				link-frequencies = /bits/ 64 <297000000>;
++				remote-endpoint = <&csi_input>;
++			};
++		};
+ 	};
+ 
+ 	touchscreen@15 {
+@@ -177,6 +209,16 @@ &usbdrd_dwc3 {
+ 	status = "okay";
+ };
+ 
++&vicap {
++	status = "okay";
++};
++
++&vicap_mipi {
++	vicap_mipi_input: endpoint {
++		remote-endpoint = <&csi_output>;
++	};
++};
++
+ &wdt {
+ 	status = "okay";
+ };

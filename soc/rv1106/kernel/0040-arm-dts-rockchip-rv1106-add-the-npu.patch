@@ -1,0 +1,51 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 23:57:36 +0000
+Subject: [PATCH] ARM: dts: rockchip: rv1106: add the NPU
+
+Describe the NPU and enable it on the Luckfox PicoKVM Lite.
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01VK6fRBA8QpT971MxqMuXPw
+---
+ arch/arm/boot/dts/rockchip/rv1106.dtsi                | 11 +++++++++++
+ .../dts/rockchip/rv1106g3-luckfox-picokvm-lite.dts    |  4 ++++
+ 2 files changed, 15 insertions(+)
+
+diff --git a/arch/arm/boot/dts/rockchip/rv1106.dtsi b/arch/arm/boot/dts/rockchip/rv1106.dtsi
+index bd37c7b1f..ce5ddbdda 100644
+--- a/arch/arm/boot/dts/rockchip/rv1106.dtsi
++++ b/arch/arm/boot/dts/rockchip/rv1106.dtsi
+@@ -748,6 +748,17 @@ wdt: watchdog@ff5a0000 {
+ 		status = "disabled";
+ 	};
+ 
++	npu: npu@ff660000 {
++		compatible = "rockchip,rv1106-rknn-core";
++		reg = <0xff660000 0x10000>;
++		interrupts = <GIC_SPI 109 IRQ_TYPE_LEVEL_HIGH>;
++		clocks = <&cru ACLK_RKNN>, <&cru HCLK_RKNN>;
++		clock-names = "aclk", "hclk";
++		resets = <&cru SRST_A_RKNN>, <&cru SRST_H_RKNN>;
++		reset-names = "srst_a", "srst_h";
++		status = "disabled";
++	};
++
+ 	rga: rga@ff980000 {
+ 		compatible = "rockchip,rv1106-rga";
+ 		reg = <0xff980000 0x1000>;
+diff --git a/arch/arm/boot/dts/rockchip/rv1106g3-luckfox-picokvm-lite.dts b/arch/arm/boot/dts/rockchip/rv1106g3-luckfox-picokvm-lite.dts
+index d3b2842fd..d33702b0a 100644
+--- a/arch/arm/boot/dts/rockchip/rv1106g3-luckfox-picokvm-lite.dts
++++ b/arch/arm/boot/dts/rockchip/rv1106g3-luckfox-picokvm-lite.dts
+@@ -196,6 +196,10 @@ &i2s0_8ch {
+ 	status = "okay";
+ };
+ 
++&npu {
++	status = "okay";
++};
++
+ &pinctrl {
+ 	touchscreen {
+ 		touch_pins: touch-pins {

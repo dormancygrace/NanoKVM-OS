@@ -1,0 +1,167 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 23:40:54 +0000
+Subject: [PATCH] media: rockchip: vepu540c: add RGB input
+
+The encoder reads 24 and 32 bit RGB and converts it itself. The raw
+formats RGB24, BGR24 and the four 32 bit ones without alpha are added.
+The YCbCr it makes is the one the raw format names: BT.709 or else
+BT.601, full range or else limited, with the weights of Rockchip's MPP.
+A JPEG is full range BT.601, as JFIF has it, where MPP makes a limited
+range one.
+
+For the six formats the driver's H.265 registers equal MPP's in 18 cases;
+MPP's encoder test converts to full range BT.601 only, so the other three
+sets of weights were compared with MPP's table, not with its registers.
+Which byte the encoder takes for which colour follows MPP's table of
+formats.
+
+Not tested on hardware.
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01VK6fRBA8QpT971MxqMuXPw
+---
+ .../rockchip/vepu540c/rockchip-vepu540c.c     | 79 ++++++++++++++++++-
+ 1 file changed, 75 insertions(+), 4 deletions(-)
+
+diff --git a/drivers/media/platform/rockchip/vepu540c/rockchip-vepu540c.c b/drivers/media/platform/rockchip/vepu540c/rockchip-vepu540c.c
+index 4f099ceb9..5509b5814 100644
+--- a/drivers/media/platform/rockchip/vepu540c/rockchip-vepu540c.c
++++ b/drivers/media/platform/rockchip/vepu540c/rockchip-vepu540c.c
+@@ -107,6 +107,14 @@
+ #define VEPU_ENC_RSL		0x0310
+ #define VEPU_SRC_FILL		0x0314
+ #define VEPU_SRC_FMT		0x0318
++/*
++ * RGB to YCbCr: the weights of blue, green and red for luma and for each
++ * chroma, signed and in 1/256, then what is added to the three
++ */
++#define VEPU_SRC_UDFY		0x031c
++#define VEPU_SRC_UDF(r, g, b)	((((r) & 0x1ff) << 18) | \
++				 (((g) & 0x1ff) << 9) | ((b) & 0x1ff))
++#define VEPU_SRC_UDFO(y, u, v)	(((y) << 16) | ((u) << 8) | (v))
+ /* What the encoder does to a raw frame before it codes it */
+ #define VEPU_SRC_PROC		0x032c
+ #define VEPU_SRC_PROC_MIRROR	BIT(26)
+@@ -210,8 +218,13 @@
+ #define VEPU_JPEG_ENC_RSL	0x0440
+ #define VEPU_JPEG_SRC_FILL	0x0444
+ #define VEPU_JPEG_SRC_FMT	0x0448
++/* Exchange alpha with the colours, and red with blue (or U with V) */
++#define VEPU_JPEG_SRC_FMT_SWAP	GENMASK(1, 0)
++#define VEPU_SRC_FMT_ALPHA_SWAP	1
++#define VEPU_SRC_FMT_RB_SWAP	2
+ #define VEPU_JPEG_SRC_FMT_CFMT	GENMASK(5, 2)
+ #define VEPU_JPEG_SRC_FMT_OUT	BIT(7)
++#define VEPU_JPEG_SRC_UDFY	0x044c
+ #define VEPU_JPEG_SRC_PROC	0x045c
+ #define VEPU_JPEG_SRC_STRD0	0x0464
+ #define VEPU_JPEG_SRC_STRD1	0x0468
+@@ -298,6 +311,9 @@
+ #define VEPU_ST_JPEG_LEN	0x4064
+ #define VEPU_DBG_CNT_CLR	0x5300
+ 
++/* Blue, green, red and alpha bytes in this order; red, green and blue */
++#define VEPU_CFMT_BGRA8888	0
++#define VEPU_CFMT_BGR888	1
+ #define VEPU_CFMT_YUV422SP	4
+ #define VEPU_CFMT_YUV420SP	6
+ #define VEPU_CFMT_YUYV422	8
+@@ -365,6 +381,9 @@ struct vepu_fmt {
+ 	u32 fourcc;
+ 	u8 cfmt;
+ 	bool semi_planar;
++	/* RGB, which the encoder converts, and the exchanges it needs */
++	bool rgb;
++	u8 swap;
+ };
+ 
+ static const struct vepu_fmt vepu_src_fmts[] = {
+@@ -372,6 +391,34 @@ static const struct vepu_fmt vepu_src_fmts[] = {
+ 	{ V4L2_PIX_FMT_YUYV, VEPU_CFMT_YUYV422, false },
+ 	{ V4L2_PIX_FMT_NV12, VEPU_CFMT_YUV420SP, true },
+ 	{ V4L2_PIX_FMT_NV16, VEPU_CFMT_YUV422SP, true },
++	{ V4L2_PIX_FMT_XBGR32, VEPU_CFMT_BGRA8888, false, true },
++	{ V4L2_PIX_FMT_XRGB32, VEPU_CFMT_BGRA8888, false, true,
++	  VEPU_SRC_FMT_ALPHA_SWAP | VEPU_SRC_FMT_RB_SWAP },
++	{ V4L2_PIX_FMT_RGBX32, VEPU_CFMT_BGRA8888, false, true,
++	  VEPU_SRC_FMT_RB_SWAP },
++	{ V4L2_PIX_FMT_BGRX32, VEPU_CFMT_BGRA8888, false, true,
++	  VEPU_SRC_FMT_ALPHA_SWAP },
++	{ V4L2_PIX_FMT_RGB24, VEPU_CFMT_BGR888, false, true },
++	{ V4L2_PIX_FMT_BGR24, VEPU_CFMT_BGR888, false, true,
++	  VEPU_SRC_FMT_RB_SWAP },
++};
++
++/* From full range RGB, as Rockchip's MPP converts */
++struct vepu_csc {
++	u32 y, u, v, offset;
++};
++
++static const struct vepu_csc vepu_csc[2][2] = {
++	/* BT.601: limited and full range */
++	{ { VEPU_SRC_UDF(66, 129, 25), VEPU_SRC_UDF(-38, -74, 112),
++	    VEPU_SRC_UDF(112, -94, -18), VEPU_SRC_UDFO(16, 128, 128) },
++	  { VEPU_SRC_UDF(77, 150, 29), VEPU_SRC_UDF(-43, -85, 128),
++	    VEPU_SRC_UDF(128, -107, -21), VEPU_SRC_UDFO(0, 128, 128) } },
++	/* BT.709 */
++	{ { VEPU_SRC_UDF(47, 157, 16), VEPU_SRC_UDF(-26, -87, 112),
++	    VEPU_SRC_UDF(112, -102, -10), VEPU_SRC_UDFO(16, 128, 128) },
++	  { VEPU_SRC_UDF(54, 183, 18), VEPU_SRC_UDF(-29, -99, 128),
++	    VEPU_SRC_UDF(128, -116, -12), VEPU_SRC_UDFO(0, 128, 128) } },
+ };
+ 
+ struct vepu_dev {
+@@ -1050,6 +1097,32 @@ static u32 vepu_src_proc(const struct vepu_ctx *ctx)
+ 	       FIELD_PREP(VEPU_SRC_PROC_ROT, rotate);
+ }
+ 
++/*
++ * The format of the raw frames. RGB becomes the YCbCr the raw format names:
++ * BT.709 or else BT.601, full range or else limited. A JPEG is full range
++ * BT.601, as JFIF has it.
++ */
++static void vepu_src_fmt_regs(const struct vepu_ctx *ctx, u32 fmt_reg,
++			      u32 csc_reg)
++{
++	struct vepu_dev *vepu = ctx->vepu;
++	bool jpeg = fmt_reg == VEPU_JPEG_SRC_FMT;
++	bool bt709 = !jpeg && ctx->src.ycbcr_enc == V4L2_YCBCR_ENC_709;
++	bool full = jpeg ||
++		    ctx->src.quantization == V4L2_QUANTIZATION_FULL_RANGE;
++	const struct vepu_csc *csc = &vepu_csc[bt709][full];
++
++	writel_relaxed(FIELD_PREP(VEPU_JPEG_SRC_FMT_SWAP, ctx->fmt->swap) |
++		       FIELD_PREP(VEPU_JPEG_SRC_FMT_CFMT, ctx->fmt->cfmt) |
++		       VEPU_JPEG_SRC_FMT_OUT, vepu->regs + fmt_reg);
++	if (!ctx->fmt->rgb)
++		return;
++	writel_relaxed(csc->y, vepu->regs + csc_reg);
++	writel_relaxed(csc->u, vepu->regs + csc_reg + 4);
++	writel_relaxed(csc->v, vepu->regs + csc_reg + 8);
++	writel_relaxed(csc->offset, vepu->regs + csc_reg + 12);
++}
++
+ /* On-screen display */
+ 
+ /*
+@@ -1449,8 +1522,7 @@ static void vepu_video_frame_regs(struct vepu_ctx *ctx,
+ 	writel_relaxed((ALIGN(width, align) - width) |
+ 		       (ALIGN(height, align) - height) << 16,
+ 		       vepu->regs + VEPU_SRC_FILL);
+-	writel_relaxed(FIELD_PREP(VEPU_JPEG_SRC_FMT_CFMT, ctx->fmt->cfmt) |
+-		       VEPU_JPEG_SRC_FMT_OUT, vepu->regs + VEPU_SRC_FMT);
++	vepu_src_fmt_regs(ctx, VEPU_SRC_FMT, VEPU_SRC_UDFY);
+ 	writel_relaxed(vepu_src_proc(ctx), vepu->regs + VEPU_SRC_PROC);
+ 	writel_relaxed(plane->bytesperline, vepu->regs + VEPU_SRC_STRD0);
+ 	writel_relaxed(ctx->fmt->semi_planar ? plane->bytesperline :
+@@ -1817,8 +1889,7 @@ static u32 vepu_jpeg_run(struct vepu_ctx *ctx, struct vb2_v4l2_buffer *src,
+ 	writel_relaxed((ALIGN(width, 8) - width) |
+ 		       (ALIGN(height, 8) - height) << 16,
+ 		       vepu->regs + VEPU_JPEG_SRC_FILL);
+-	writel_relaxed(FIELD_PREP(VEPU_JPEG_SRC_FMT_CFMT, ctx->fmt->cfmt) |
+-		       VEPU_JPEG_SRC_FMT_OUT, vepu->regs + VEPU_JPEG_SRC_FMT);
++	vepu_src_fmt_regs(ctx, VEPU_JPEG_SRC_FMT, VEPU_JPEG_SRC_UDFY);
+ 	writel_relaxed(vepu_src_proc(ctx), vepu->regs + VEPU_JPEG_SRC_PROC);
+ 	writel_relaxed(plane->bytesperline, vepu->regs + VEPU_JPEG_SRC_STRD0);
+ 	writel_relaxed(ctx->fmt->semi_planar ? plane->bytesperline :

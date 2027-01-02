@@ -1,0 +1,56 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 21:31:08 +0000
+Subject: [PATCH] ARM: dts: rockchip: rv1106: add the TRNG and the caches
+
+Add the true random number generator, and describe the caches of the
+Cortex-A7 as the datasheet gives them: 32 KiB each for instructions and
+data, and a unified second level of 128 KiB.
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01VK6fRBA8QpT971MxqMuXPw
+---
+ arch/arm/boot/dts/rockchip/rv1106.dtsi | 23 +++++++++++++++++++++++
+ 1 file changed, 23 insertions(+)
+
+diff --git a/arch/arm/boot/dts/rockchip/rv1106.dtsi b/arch/arm/boot/dts/rockchip/rv1106.dtsi
+index 26cadf20e..8f72b4b47 100644
+--- a/arch/arm/boot/dts/rockchip/rv1106.dtsi
++++ b/arch/arm/boot/dts/rockchip/rv1106.dtsi
+@@ -63,6 +63,22 @@ cpu0: cpu@0 {
+ 			compatible = "arm,cortex-a7";
+ 			reg = <0x0>;
+ 			clocks = <&cru ARMCLK>;
++			d-cache-line-size = <64>;
++			d-cache-sets = <128>;
++			d-cache-size = <0x8000>;
++			i-cache-line-size = <64>;
++			i-cache-sets = <256>;
++			i-cache-size = <0x8000>;
++			next-level-cache = <&l2>;
++		};
++
++		l2: l2-cache {
++			compatible = "cache";
++			cache-level = <2>;
++			cache-line-size = <64>;
++			cache-sets = <256>;
++			cache-size = <0x20000>;
++			cache-unified;
+ 		};
+ 	};
+ 
+@@ -347,6 +363,13 @@ dmac: dma-controller@ff420000 {
+ 		arm,pl330-periph-burst;
+ 	};
+ 
++	rng: rng@ff448000 {
++		compatible = "rockchip,rv1106-rng";
++		reg = <0xff448000 0x200>;
++		interrupts = <GIC_SPI 17 IRQ_TYPE_LEVEL_HIGH>;
++		clocks = <&cru HCLK_TRNG_NS>;
++		resets = <&cru SRST_H_TRNG_NS>;
++	};
+ 
+ 	i2c2: i2c@ff450000 {
+ 		compatible = "rockchip,rv1106-i2c", "rockchip,rk3399-i2c";

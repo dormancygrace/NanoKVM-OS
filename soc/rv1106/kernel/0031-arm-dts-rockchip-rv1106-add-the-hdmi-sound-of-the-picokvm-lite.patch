@@ -1,0 +1,118 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 23:00:05 +0000
+Subject: [PATCH] ARM: dts: rockchip: rv1106: add the HDMI sound of the PicoKVM
+ Lite
+
+The TC358743 sends the HDMI sound over I2S to the SoC's controller and
+drives both clocks. A sound card of the controller and a receiver
+without controls, which stands for the bridge, as in Luckfox's tree.
+
+The controller's node gets its own compatible in place of the RV1126's,
+its resets, and the property for the one pair of clock pins.
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01VK6fRBA8QpT971MxqMuXPw
+---
+ .../arm/boot/dts/rockchip/rv1106-pinctrl.dtsi | 12 +++++++
+ arch/arm/boot/dts/rockchip/rv1106.dtsi        |  6 +++-
+ .../rv1106g3-luckfox-picokvm-lite.dts         | 33 +++++++++++++++++++
+ 3 files changed, 50 insertions(+), 1 deletion(-)
+
+diff --git a/arch/arm/boot/dts/rockchip/rv1106-pinctrl.dtsi b/arch/arm/boot/dts/rockchip/rv1106-pinctrl.dtsi
+index 289634f5a..42800cb95 100644
+--- a/arch/arm/boot/dts/rockchip/rv1106-pinctrl.dtsi
++++ b/arch/arm/boot/dts/rockchip/rv1106-pinctrl.dtsi
+@@ -275,6 +275,18 @@ i2c4m2_xfer: i2c4m2-xfer {
+ 	};
+ 
+ 	i2s0 {
++		/* The clocks and the first input: a receiver that is the master */
++		/omit-if-no-ref/
++		i2s0_rx_pins: i2s0-rx-pins {
++			rockchip,pins =
++				/* i2s0_lrck */
++				<2 RK_PA1 2 &pcfg_pull_none>,
++				/* i2s0_sclk */
++				<2 RK_PA0 2 &pcfg_pull_none>,
++				/* i2s0_sdi0 */
++				<2 RK_PA5 2 &pcfg_pull_none>;
++		};
++
+ 		/omit-if-no-ref/
+ 		i2s0_pins: i2s0-pins {
+ 			rockchip,pins =
+diff --git a/arch/arm/boot/dts/rockchip/rv1106.dtsi b/arch/arm/boot/dts/rockchip/rv1106.dtsi
+index 1bd9e7331..bd37c7b1f 100644
+--- a/arch/arm/boot/dts/rockchip/rv1106.dtsi
++++ b/arch/arm/boot/dts/rockchip/rv1106.dtsi
+@@ -936,13 +936,17 @@ sfc: spi@ffac0000 {
+ 	};
+ 
+ 	i2s0_8ch: i2s@ffae0000 {
+-		compatible = "rockchip,rv1106-i2s-tdm", "rockchip,rv1126-i2s-tdm";
++		compatible = "rockchip,rv1106-i2s-tdm";
+ 		reg = <0xffae0000 0x1000>;
+ 		interrupts = <GIC_SPI 80 IRQ_TYPE_LEVEL_HIGH>;
+ 		clocks = <&cru MCLK_I2S0_8CH_TX>, <&cru MCLK_I2S0_8CH_RX>, <&cru HCLK_I2S0>;
+ 		clock-names = "mclk_tx", "mclk_rx", "hclk";
+ 		dmas = <&dmac 22>, <&dmac 21>;
+ 		dma-names = "tx", "rx";
++		resets = <&cru SRST_M_I2S0_8CH_TX>, <&cru SRST_M_I2S0_8CH_RX>;
++		reset-names = "tx-m", "rx-m";
++		/* One pair of clock pins serves both directions */
++		rockchip,trcm-sync-tx-only;
+ 		#sound-dai-cells = <0>;
+ 		status = "disabled";
+ 	};
+diff --git a/arch/arm/boot/dts/rockchip/rv1106g3-luckfox-picokvm-lite.dts b/arch/arm/boot/dts/rockchip/rv1106g3-luckfox-picokvm-lite.dts
+index 9b61f1c68..d3b2842fd 100644
+--- a/arch/arm/boot/dts/rockchip/rv1106g3-luckfox-picokvm-lite.dts
++++ b/arch/arm/boot/dts/rockchip/rv1106g3-luckfox-picokvm-lite.dts
+@@ -47,6 +47,33 @@ linux,cma {
+ 		};
+ 	};
+ 
++	/*
++	 * The HDMI sound: the bridge sends it over I2S and drives both clocks.
++	 * It has no sound driver, so a receiver without controls stands for it.
++	 */
++	hdmi_sound: audio-codec {
++		compatible = "linux,spdif-dir";
++		#sound-dai-cells = <0>;
++	};
++
++	sound {
++		compatible = "simple-audio-card";
++		simple-audio-card,name = "Toshiba TC358743";
++		simple-audio-card,format = "i2s";
++		simple-audio-card,bitclock-master = <&sound_codec>;
++		simple-audio-card,frame-master = <&sound_codec>;
++
++		simple-audio-card,cpu {
++			sound-dai = <&i2s0_8ch>;
++			dai-tdm-slot-num = <2>;
++			dai-tdm-slot-width = <32>;
++		};
++
++		sound_codec: simple-audio-card,codec {
++			sound-dai = <&hdmi_sound>;
++		};
++	};
++
+ 	leds {
+ 		compatible = "gpio-leds";
+ 
+@@ -163,6 +190,12 @@ touchscreen@15 {
+ 	};
+ };
+ 
++&i2s0_8ch {
++	pinctrl-names = "default";
++	pinctrl-0 = <&i2s0_rx_pins>;
++	status = "okay";
++};
++
+ &pinctrl {
+ 	touchscreen {
+ 		touch_pins: touch-pins {

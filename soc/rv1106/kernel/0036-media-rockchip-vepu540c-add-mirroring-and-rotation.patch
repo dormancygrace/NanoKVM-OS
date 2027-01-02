@@ -1,0 +1,343 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 23:39:11 +0000
+Subject: [PATCH] media: rockchip: vepu540c: add mirroring and rotation
+
+The encoder mirrors a raw frame and turns it by quarters before it codes
+it. V4L2_CID_HFLIP, V4L2_CID_VFLIP and V4L2_CID_ROTATE set that. A quarter
+turn exchanges the sides of the coded picture, so the rotation changes
+only while no buffers are allocated, and the limit on the width of a
+video picture then applies to the height of the raw one.
+
+With mirroring, a picture upside down and each of the three turns, the
+driver's H.265 registers and parameter sets equal those of Rockchip's MPP
+in 20 cases. MPP does not mirror JPEG; the driver writes the same bit of
+the JPEG register for it.
+
+Not tested on hardware: that 90 is a turn clockwise, and which way a
+picture that is both mirrored and turned by a quarter comes out, are to
+be seen.
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01VK6fRBA8QpT971MxqMuXPw
+---
+ .../rockchip/vepu540c/rockchip-vepu540c.c     | 122 ++++++++++++++----
+ 1 file changed, 95 insertions(+), 27 deletions(-)
+
+diff --git a/drivers/media/platform/rockchip/vepu540c/rockchip-vepu540c.c b/drivers/media/platform/rockchip/vepu540c/rockchip-vepu540c.c
+index 7e07d4cb1..4f099ceb9 100644
+--- a/drivers/media/platform/rockchip/vepu540c/rockchip-vepu540c.c
++++ b/drivers/media/platform/rockchip/vepu540c/rockchip-vepu540c.c
+@@ -107,6 +107,11 @@
+ #define VEPU_ENC_RSL		0x0310
+ #define VEPU_SRC_FILL		0x0314
+ #define VEPU_SRC_FMT		0x0318
++/* What the encoder does to a raw frame before it codes it */
++#define VEPU_SRC_PROC		0x032c
++#define VEPU_SRC_PROC_MIRROR	BIT(26)
++/* Quarter turns */
++#define VEPU_SRC_PROC_ROT	GENMASK(28, 27)
+ #define VEPU_SRC_STRD0		0x0334
+ #define VEPU_SRC_STRD1		0x0338
+ #define VEPU_RC_CFG		0x0350
+@@ -207,6 +212,7 @@
+ #define VEPU_JPEG_SRC_FMT	0x0448
+ #define VEPU_JPEG_SRC_FMT_CFMT	GENMASK(5, 2)
+ #define VEPU_JPEG_SRC_FMT_OUT	BIT(7)
++#define VEPU_JPEG_SRC_PROC	0x045c
+ #define VEPU_JPEG_SRC_STRD0	0x0464
+ #define VEPU_JPEG_SRC_STRD1	0x0468
+ #define VEPU_JPEG_BASE_CFG	0x047c
+@@ -469,6 +475,14 @@ struct vepu_ctx {
+ 	struct vepu_osd osd[VEPU_OSD_REGIONS];
+ 	struct vepu_roi roi[VEPU_ROI_REGIONS];
+ 	unsigned int rois;
++	/*
++	 * The coded picture: the raw one, with its sides exchanged when the
++	 * encoder turns it by a quarter
++	 */
++	u32 width, height;
++	bool hflip, vflip;
++	/* Quarter turns clockwise */
++	u8 rotate;
+ };
+ 
+ static inline struct vepu_ctx *file_to_ctx(struct file *file)
+@@ -690,7 +704,7 @@ static u8 vepu_h264_level(u32 mbs, u32 mbs_per_sec)
+  */
+ static u32 vepu_h264_header(struct vepu_ctx *ctx, u8 *buf)
+ {
+-	u32 width = ctx->src.width, height = ctx->src.height;
++	u32 width = ctx->width, height = ctx->height;
+ 	u32 mb_w = DIV_ROUND_UP(width, 16), mb_h = DIV_ROUND_UP(height, 16);
+ 	u32 num = ctx->timeperframe.numerator;
+ 	u32 den = ctx->timeperframe.denominator;
+@@ -853,7 +867,7 @@ static void vepu_hevc_dpb(struct vepu_bits *b)
+  */
+ static u32 vepu_hevc_header(struct vepu_ctx *ctx, u8 *buf)
+ {
+-	u32 width = ALIGN(ctx->src.width, 8), height = ALIGN(ctx->src.height, 8);
++	u32 width = ALIGN(ctx->width, 8), height = ALIGN(ctx->height, 8);
+ 	u32 num = ctx->timeperframe.numerator;
+ 	u32 den = ctx->timeperframe.denominator;
+ 	struct vepu_bits b = { };
+@@ -888,12 +902,12 @@ static u32 vepu_hevc_header(struct vepu_ctx *ctx, u8 *buf)
+ 	vepu_put_ue(&b, 1);			/* chroma_format_idc: 4:2:0 */
+ 	vepu_put_ue(&b, width);
+ 	vepu_put_ue(&b, height);
+-	if (width != ctx->src.width || height != ctx->src.height) {
++	if (width != ctx->width || height != ctx->height) {
+ 		vepu_put_bits(&b, 1, 1);	/* conformance_window_flag */
+ 		vepu_put_ue(&b, 0);
+-		vepu_put_ue(&b, (width - ctx->src.width) / 2);
++		vepu_put_ue(&b, (width - ctx->width) / 2);
+ 		vepu_put_ue(&b, 0);
+-		vepu_put_ue(&b, (height - ctx->src.height) / 2);
++		vepu_put_ue(&b, (height - ctx->height) / 2);
+ 	} else {
+ 		vepu_put_bits(&b, 0, 1);
+ 	}
+@@ -1024,6 +1038,18 @@ static void vepu_reset(struct vepu_dev *vepu)
+ 	writel(0, vepu->regs + VEPU_INT_MSK);
+ }
+ 
++/*
++ * Mirroring and turning. A picture turned upside down is one turned by a
++ * half and mirrored.
++ */
++static u32 vepu_src_proc(const struct vepu_ctx *ctx)
++{
++	u32 rotate = (ctx->rotate + (ctx->vflip ? 2 : 0)) % 4;
++
++	return (ctx->hflip != ctx->vflip ? VEPU_SRC_PROC_MIRROR : 0) |
++	       FIELD_PREP(VEPU_SRC_PROC_ROT, rotate);
++}
++
+ /* On-screen display */
+ 
+ /*
+@@ -1049,8 +1075,8 @@ static void vepu_osd_regs(struct vepu_ctx *ctx, u32 base, u32 other)
+ 		const struct vepu_osd *osd = &ctx->osd[i];
+ 		const struct v4l2_rect *r = &osd->rect;
+ 
+-		if (!osd->pixels || r->left + r->width > ctx->src.width ||
+-		    r->top + r->height > ctx->src.height)
++		if (!osd->pixels || r->left + r->width > ctx->width ||
++		    r->top + r->height > ctx->height)
+ 			continue;
+ 		reg = base + i * VEPU_OSD_REGION_SIZE;
+ 		writel_relaxed(VEPU_OSD_CFG_EN |
+@@ -1099,8 +1125,8 @@ static void vepu_roi_regs(struct vepu_ctx *ctx)
+ 		const struct v4l2_rect *r = &roi->rect;
+ 		void __iomem *regs = vepu->regs + VEPU_ROI(n);
+ 
+-		if (r->left + r->width > ctx->src.width ||
+-		    r->top + r->height > ctx->src.height)
++		if (r->left + r->width > ctx->width ||
++		    r->top + r->height > ctx->height)
+ 			continue;
+ 		writel_relaxed(FIELD_PREP(VEPU_ROI_X, ALIGN(r->left, 16) / 16) |
+ 			       FIELD_PREP(VEPU_ROI_Y, ALIGN(r->top, 16) / 16),
+@@ -1157,8 +1183,8 @@ static int vepu_video_alloc_refs(struct vepu_ctx *ctx)
+ {
+ 	struct vepu_video *v = &ctx->video;
+ 	struct device *dev = ctx->vepu->dev;
+-	u32 width = ALIGN(ctx->src.width, 64);
+-	u32 height = ALIGN(ctx->src.height, 64);
++	u32 width = ALIGN(ctx->width, 64);
++	u32 height = ALIGN(ctx->height, 64);
+ 	unsigned int i;
+ 
+ 	v->body_offset = ALIGN(width * height / 64, SZ_8K);
+@@ -1298,8 +1324,8 @@ static void vepu_video_rate_regs(struct vepu_ctx *ctx, u32 qp, u32 block,
+ 	struct vepu_dev *vepu = ctx->vepu;
+ 	struct vepu_video *v = &ctx->video;
+ 	const struct vepu_qp *set = vepu_qp(ctx);
+-	u32 mb_w = DIV_ROUND_UP(ctx->src.width, block);
+-	u32 mb_h = DIV_ROUND_UP(ctx->src.height, block);
++	u32 mb_w = DIV_ROUND_UP(ctx->width, block);
++	u32 mb_h = DIV_ROUND_UP(ctx->height, block);
+ 	u32 qp_min = min(set->min, set->max), qp_max = set->max;
+ 	u32 limits, mb_bits;
+ 	s32 row_bits, thd;
+@@ -1370,7 +1396,7 @@ static void vepu_video_frame_regs(struct vepu_ctx *ctx,
+ 	struct vepu_dev *vepu = ctx->vepu;
+ 	struct vepu_video *v = &ctx->video;
+ 	const struct v4l2_plane_pix_format *plane = &ctx->src.plane_fmt[0];
+-	u32 width = ctx->src.width, height = ctx->src.height;
++	u32 width = ctx->width, height = ctx->height;
+ 	struct vepu_ref *cur = &v->refs[v->cur];
+ 	/* An IDR frame predicts from nothing: any valid address will do */
+ 	struct vepu_ref *ref = &v->refs[v->idr ? v->cur : !v->cur];
+@@ -1381,7 +1407,7 @@ static void vepu_video_frame_regs(struct vepu_ctx *ctx,
+ 	dst_addr = vb2_dma_contig_plane_dma_addr(&dst->vb2_buf, 0);
+ 	chroma_addr = src_addr;
+ 	if (ctx->fmt->semi_planar)
+-		chroma_addr += plane->bytesperline * height;
++		chroma_addr += plane->bytesperline * ctx->src.height;
+ 
+ 	for (reg = VEPU_INT_EN; reg <= VEPU_CTL_END; reg += 4)
+ 		writel_relaxed(0, vepu->regs + reg);
+@@ -1425,6 +1451,7 @@ static void vepu_video_frame_regs(struct vepu_ctx *ctx,
+ 		       vepu->regs + VEPU_SRC_FILL);
+ 	writel_relaxed(FIELD_PREP(VEPU_JPEG_SRC_FMT_CFMT, ctx->fmt->cfmt) |
+ 		       VEPU_JPEG_SRC_FMT_OUT, vepu->regs + VEPU_SRC_FMT);
++	writel_relaxed(vepu_src_proc(ctx), vepu->regs + VEPU_SRC_PROC);
+ 	writel_relaxed(plane->bytesperline, vepu->regs + VEPU_SRC_STRD0);
+ 	writel_relaxed(ctx->fmt->semi_planar ? plane->bytesperline :
+ 		       plane->bytesperline / 2, vepu->regs + VEPU_SRC_STRD1);
+@@ -1494,7 +1521,7 @@ static u32 vepu_h264_run(struct vepu_ctx *ctx, struct vb2_v4l2_buffer *src,
+ 
+ 	writel_relaxed(VEPU_ME_RNGE_DEF, vepu->regs + VEPU_ME_RNGE);
+ 	writel_relaxed(VEPU_ME_CFG_DEF, vepu->regs + VEPU_ME_CFG);
+-	writel_relaxed(vepu_h264_me_cache(ctx->src.width),
++	writel_relaxed(vepu_h264_me_cache(ctx->width),
+ 		       vepu->regs + VEPU_ME_CACH);
+ 	writel_relaxed(VEPU_RDO_CFG_DEF, vepu->regs + VEPU_RDO_CFG);
+ 	writel_relaxed(VEPU_IPRD_CSTS_DEF, vepu->regs + VEPU_IPRD_CSTS);
+@@ -1579,8 +1606,8 @@ static u32 vepu_hevc_run(struct vepu_ctx *ctx, struct vb2_v4l2_buffer *src,
+ {
+ 	struct vepu_dev *vepu = ctx->vepu;
+ 	struct vepu_video *v = &ctx->video;
+-	u32 ctbs = DIV_ROUND_UP(ctx->src.width, VEPU_HEVC_CTB) *
+-		   DIV_ROUND_UP(ctx->src.height, VEPU_HEVC_CTB);
++	u32 ctbs = DIV_ROUND_UP(ctx->width, VEPU_HEVC_CTB) *
++		   DIV_ROUND_UP(ctx->height, VEPU_HEVC_CTB);
+ 	u32 hdr_len = 0, qp;
+ 	unsigned int i;
+ 
+@@ -1602,7 +1629,7 @@ static u32 vepu_hevc_run(struct vepu_ctx *ctx, struct vb2_v4l2_buffer *src,
+ 
+ 	writel_relaxed(VEPU_ME_RNGE_HEVC_DEF, vepu->regs + VEPU_ME_RNGE);
+ 	writel_relaxed(VEPU_ME_CFG_DEF, vepu->regs + VEPU_ME_CFG);
+-	writel_relaxed(vepu_hevc_me_cache(ctx->src.width),
++	writel_relaxed(vepu_hevc_me_cache(ctx->width),
+ 		       vepu->regs + VEPU_ME_CACH);
+ 	writel_relaxed(VEPU_RDO_CFG_HEVC_DEF, vepu->regs + VEPU_RDO_CFG);
+ 	writel_relaxed(VEPU_HEVC_SAO_CFG_DEF, vepu->regs + VEPU_HEVC_SAO_CFG);
+@@ -1750,7 +1777,7 @@ static u32 vepu_jpeg_run(struct vepu_ctx *ctx, struct vb2_v4l2_buffer *src,
+ 	struct vepu_dev *vepu = ctx->vepu;
+ 	const struct v4l2_plane_pix_format *plane = &ctx->src.plane_fmt[0];
+ 	u8 luma[V4L2_JPEG_PIXELS_IN_BLOCK], chroma[V4L2_JPEG_PIXELS_IN_BLOCK];
+-	u32 width = ctx->src.width, height = ctx->src.height;
++	u32 width = ctx->width, height = ctx->height;
+ 	dma_addr_t src_addr, dst_addr, chroma_addr;
+ 	u32 hdr_len, reg;
+ 
+@@ -1762,7 +1789,7 @@ static u32 vepu_jpeg_run(struct vepu_ctx *ctx, struct vb2_v4l2_buffer *src,
+ 	dst_addr = vb2_dma_contig_plane_dma_addr(&dst->vb2_buf, 0);
+ 	chroma_addr = src_addr;
+ 	if (ctx->fmt->semi_planar)
+-		chroma_addr += plane->bytesperline * height;
++		chroma_addr += plane->bytesperline * ctx->src.height;
+ 
+ 	/* Rockchip's driver writes every register of a frame, zeros included */
+ 	for (reg = VEPU_INT_EN; reg <= VEPU_CTL_END; reg += 4)
+@@ -1792,6 +1819,7 @@ static u32 vepu_jpeg_run(struct vepu_ctx *ctx, struct vb2_v4l2_buffer *src,
+ 		       vepu->regs + VEPU_JPEG_SRC_FILL);
+ 	writel_relaxed(FIELD_PREP(VEPU_JPEG_SRC_FMT_CFMT, ctx->fmt->cfmt) |
+ 		       VEPU_JPEG_SRC_FMT_OUT, vepu->regs + VEPU_JPEG_SRC_FMT);
++	writel_relaxed(vepu_src_proc(ctx), vepu->regs + VEPU_JPEG_SRC_PROC);
+ 	writel_relaxed(plane->bytesperline, vepu->regs + VEPU_JPEG_SRC_STRD0);
+ 	writel_relaxed(ctx->fmt->semi_planar ? plane->bytesperline :
+ 		       plane->bytesperline / 2,
+@@ -1893,8 +1921,10 @@ static void vepu_fill_dst(struct vepu_ctx *ctx, u32 sizeimage)
+ 	struct v4l2_pix_format_mplane *dst = &ctx->dst;
+ 	u32 size = vepu_dst_min_size(ctx);
+ 
+-	dst->width = ctx->src.width;
+-	dst->height = ctx->src.height;
++	ctx->width = ctx->rotate & 1 ? ctx->src.height : ctx->src.width;
++	ctx->height = ctx->rotate & 1 ? ctx->src.width : ctx->src.height;
++	dst->width = ctx->width;
++	dst->height = ctx->height;
+ 	dst->field = V4L2_FIELD_NONE;
+ 	dst->num_planes = 1;
+ 	dst->colorspace = ctx->src.colorspace;
+@@ -1908,15 +1938,20 @@ static void vepu_fill_dst(struct vepu_ctx *ctx, u32 sizeimage)
+ static void vepu_try_src(struct vepu_ctx *ctx,
+ 			 struct v4l2_pix_format_mplane *pix)
+ {
+-	u32 max_width = vepu_is_video(ctx) ? VEPU_VIDEO_MAX_WIDTH :
+-			VEPU_MAX_SIZE;
++	u32 max_width = VEPU_MAX_SIZE, max_height = VEPU_MAX_SIZE;
++
++	/* The limit is on the width of the coded picture */
++	if (vepu_is_video(ctx) && (ctx->rotate & 1))
++		max_height = VEPU_VIDEO_MAX_WIDTH;
++	else if (vepu_is_video(ctx))
++		max_width = VEPU_VIDEO_MAX_WIDTH;
+ 
+ 	if (!vepu_find_fmt(pix->pixelformat))
+ 		pix->pixelformat = vepu_src_fmts[0].fourcc;
+ 	pix->width = clamp(round_down(pix->width, 2), VEPU_MIN_SIZE,
+ 			   max_width);
+ 	pix->height = clamp(round_down(pix->height, 2), VEPU_MIN_SIZE,
+-			    VEPU_MAX_SIZE);
++			    max_height);
+ 	pix->field = V4L2_FIELD_NONE;
+ 	if (pix->colorspace == V4L2_COLORSPACE_DEFAULT)
+ 		pix->colorspace = V4L2_COLORSPACE_SRGB;
+@@ -2348,6 +2383,25 @@ static void vepu_roi_set(struct vepu_ctx *ctx, const u32 *words, u32 count)
+ 	spin_unlock_irqrestore(&ctx->vepu->irqlock, flags);
+ }
+ 
++/*
++ * A quarter turn exchanges the sides of the coded picture, which the
++ * buffers of the coded frames and the reference frames are made for.
++ */
++static int vepu_set_rotate(struct vepu_ctx *ctx, u32 rotate)
++{
++	struct v4l2_m2m_ctx *m2m = ctx->fh.m2m_ctx;
++
++	if (rotate == ctx->rotate)
++		return 0;
++	if (vb2_is_busy(v4l2_m2m_get_src_vq(m2m)) ||
++	    vb2_is_busy(v4l2_m2m_get_dst_vq(m2m)))
++		return -EBUSY;
++	ctx->rotate = rotate;
++	vepu_try_src(ctx, &ctx->src);
++	vepu_fill_dst(ctx, ctx->dst.plane_fmt[0].sizeimage);
++	return 0;
++}
++
+ static int vepu_try_ctrl(struct v4l2_ctrl *ctrl)
+ {
+ 	const u32 *words = ctrl->p_new.p_u32;
+@@ -2383,6 +2437,14 @@ static int vepu_s_ctrl(struct v4l2_ctrl *ctrl)
+ 	case V4L2_CID_VEPU540C_ROI:
+ 		vepu_roi_set(ctx, ctrl->p_new.p_u32, ctrl->new_elems);
+ 		break;
++	case V4L2_CID_HFLIP:
++		ctx->hflip = ctrl->val;
++		break;
++	case V4L2_CID_VFLIP:
++		ctx->vflip = ctrl->val;
++		break;
++	case V4L2_CID_ROTATE:
++		return vepu_set_rotate(ctx, ctrl->val / 90);
+ 	case V4L2_CID_JPEG_COMPRESSION_QUALITY:
+ 		ctx->quality = ctrl->val;
+ 		break;
+@@ -2484,7 +2546,7 @@ static int vepu_open(struct file *file)
+ 	ctx->fmt = vepu_find_fmt(ctx->src.pixelformat);
+ 	vepu_fill_dst(ctx, 0);
+ 
+-	v4l2_ctrl_handler_init(&ctx->ctrls, 16 + VEPU_OSD_REGIONS);
++	v4l2_ctrl_handler_init(&ctx->ctrls, 19 + VEPU_OSD_REGIONS);
+ 	v4l2_ctrl_new_std(&ctx->ctrls, &vepu_ctrl_ops,
+ 			  V4L2_CID_JPEG_COMPRESSION_QUALITY, 1, 100, 1,
+ 			  ctx->quality);
+@@ -2529,6 +2591,12 @@ static int vepu_open(struct file *file)
+ 		v4l2_ctrl_new_custom(&ctx->ctrls, &osd, NULL);
+ 	}
+ 	v4l2_ctrl_new_custom(&ctx->ctrls, &roi, NULL);
++	v4l2_ctrl_new_std(&ctx->ctrls, &vepu_ctrl_ops, V4L2_CID_HFLIP,
++			  0, 1, 1, 0);
++	v4l2_ctrl_new_std(&ctx->ctrls, &vepu_ctrl_ops, V4L2_CID_VFLIP,
++			  0, 1, 1, 0);
++	v4l2_ctrl_new_std(&ctx->ctrls, &vepu_ctrl_ops, V4L2_CID_ROTATE,
++			  0, 270, 90, 0);
+ 	ret = ctx->ctrls.error;
+ 	if (ret)
+ 		goto err_ctrls;

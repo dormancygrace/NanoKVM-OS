@@ -1,0 +1,28 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 18:00:58 +0000
+Subject: [PATCH] ARM: dts: rockchip: picokvm-lite: wait for the root device
+
+The card is probed after the kernel looks for the root file system that
+the boot loader names.
+---
+ arch/arm/boot/dts/rockchip/rv1106g3-luckfox-picokvm-lite.dts | 5 +++++
+ 1 file changed, 5 insertions(+)
+
+diff --git a/arch/arm/boot/dts/rockchip/rv1106g3-luckfox-picokvm-lite.dts b/arch/arm/boot/dts/rockchip/rv1106g3-luckfox-picokvm-lite.dts
+index db96a90c0..72729d66b 100644
+--- a/arch/arm/boot/dts/rockchip/rv1106g3-luckfox-picokvm-lite.dts
++++ b/arch/arm/boot/dts/rockchip/rv1106g3-luckfox-picokvm-lite.dts
+@@ -19,7 +19,12 @@ / {
+ 	model = "Luckfox PicoKVM Lite";
+ 	compatible = "luckfox,picokvm-lite", "rockchip,rv1106g3", "rockchip,rv1106";
+ 
++	/*
++	 * Luckfox's U-Boot adds the partitions of the card (blkdevparts) and
++	 * the root device from its environment.
++	 */
+ 	chosen {
++		bootargs = "rootwait";
+ 		stdout-path = "serial2:115200n8";
+ 	};
+ 

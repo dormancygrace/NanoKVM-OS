@@ -1,0 +1,85 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 22:39:17 +0000
+Subject: [PATCH] dt-bindings: nvmem: rockchip,otp: add the RV1106
+
+The controller of the RV1106 and RV1103 is the RK3568's with six clocks
+and six resets.
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01VK6fRBA8QpT971MxqMuXPw
+---
+ .../bindings/nvmem/rockchip,otp.yaml          | 38 +++++++++++++++++--
+ 1 file changed, 34 insertions(+), 4 deletions(-)
+
+diff --git a/Documentation/devicetree/bindings/nvmem/rockchip,otp.yaml b/Documentation/devicetree/bindings/nvmem/rockchip,otp.yaml
+index 7e4d5e1c4..a9478df9b 100644
+--- a/Documentation/devicetree/bindings/nvmem/rockchip,otp.yaml
++++ b/Documentation/devicetree/bindings/nvmem/rockchip,otp.yaml
+@@ -19,25 +19,26 @@ properties:
+       - rockchip,rk3568-otp
+       - rockchip,rk3576-otp
+       - rockchip,rk3588-otp
++      - rockchip,rv1106-otp
+ 
+   reg:
+     maxItems: 1
+ 
+   clocks:
+     minItems: 3
+-    maxItems: 4
++    maxItems: 6
+ 
+   clock-names:
+     minItems: 3
+-    maxItems: 4
++    maxItems: 6
+ 
+   resets:
+     minItems: 1
+-    maxItems: 4
++    maxItems: 6
+ 
+   reset-names:
+     minItems: 1
+-    maxItems: 4
++    maxItems: 6
+ 
+ required:
+   - compatible
+@@ -125,6 +126,35 @@ allOf:
+             - const: phy
+             - const: sbpi
+ 
++  - if:
++      properties:
++        compatible:
++          contains:
++            enum:
++              - rockchip,rv1106-otp
++    then:
++      properties:
++        clocks:
++          minItems: 6
++        clock-names:
++          items:
++            - const: otp
++            - const: apb_pclk
++            - const: phy
++            - const: sbpi
++            - const: arb
++            - const: pmc
++        resets:
++          minItems: 6
++        reset-names:
++          items:
++            - const: otp
++            - const: apb
++            - const: phy
++            - const: sbpi
++            - const: arb
++            - const: pmc
++
+   - if:
+       properties:
+         compatible:

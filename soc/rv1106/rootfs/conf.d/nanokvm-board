@@ -1,0 +1,3 @@
+# The unique number of the chip, from its one-time programmable memory, for
+# identity (the host name and the MAC address of Ethernet).
+export NANOKVM_ID_UID=/sys/bus/nvmem/devices/rockchip-otp0/cells/id@a,0

@@ -1,0 +1,54 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 22:48:46 +0000
+Subject: [PATCH] ARM: dts: rockchip: rv1106: add the RGA2
+
+And enable it on the PicoKVM Lite, which scales its video streams with
+it.
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01VK6fRBA8QpT971MxqMuXPw
+---
+ arch/arm/boot/dts/rockchip/rv1106.dtsi              | 13 +++++++++++++
+ .../dts/rockchip/rv1106g3-luckfox-picokvm-lite.dts  |  4 ++++
+ 2 files changed, 17 insertions(+)
+
+diff --git a/arch/arm/boot/dts/rockchip/rv1106.dtsi b/arch/arm/boot/dts/rockchip/rv1106.dtsi
+index fb7df5f66..1bd9e7331 100644
+--- a/arch/arm/boot/dts/rockchip/rv1106.dtsi
++++ b/arch/arm/boot/dts/rockchip/rv1106.dtsi
+@@ -748,6 +748,19 @@ wdt: watchdog@ff5a0000 {
+ 		status = "disabled";
+ 	};
+ 
++	rga: rga@ff980000 {
++		compatible = "rockchip,rv1106-rga";
++		reg = <0xff980000 0x1000>;
++		interrupts = <GIC_SPI 87 IRQ_TYPE_LEVEL_HIGH>;
++		clocks = <&cru ACLK_RGA2E>, <&cru HCLK_RGA2E>,
++			 <&cru CLK_CORE_RGA2E>;
++		clock-names = "aclk", "hclk", "sclk";
++		resets = <&cru SRST_CORE_RGA2E>, <&cru SRST_A_RGA2E>,
++			 <&cru SRST_H_RGA2E>;
++		reset-names = "core", "axi", "ahb";
++		status = "disabled";
++	};
++
+ 	sdio: mmc@ff9a0000 {
+ 		compatible = "rockchip,rv1106-dw-mshc", "rockchip,rk3288-dw-mshc";
+ 		reg = <0xff9a0000 0x4000>;
+diff --git a/arch/arm/boot/dts/rockchip/rv1106g3-luckfox-picokvm-lite.dts b/arch/arm/boot/dts/rockchip/rv1106g3-luckfox-picokvm-lite.dts
+index 51b69b396..9b61f1c68 100644
+--- a/arch/arm/boot/dts/rockchip/rv1106g3-luckfox-picokvm-lite.dts
++++ b/arch/arm/boot/dts/rockchip/rv1106g3-luckfox-picokvm-lite.dts
+@@ -172,6 +172,10 @@ touch_pins: touch-pins {
+ 	};
+ };
+ 
++&rga {
++	status = "okay";
++};
++
+ &rtc {
+ 	status = "okay";
+ };

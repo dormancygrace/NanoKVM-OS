@@ -1,0 +1,12 @@
+name: Luckfox PicoKVM Lite
+soc: rv1106
+# Its colour panel has no driver yet.
+screen: oled
+usb_port_power: none
+atx_by_default: false
+boards:
+  picokvm-lite:
+    version: Lite
+    monitor: pcie
+    # The lines of the Ext board are not known yet.
+    atx:

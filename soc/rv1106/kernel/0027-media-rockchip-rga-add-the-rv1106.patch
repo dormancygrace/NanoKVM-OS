@@ -1,0 +1,251 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 22:48:46 +0000
+Subject: [PATCH] media: rockchip: rga: add the RV1106
+
+The RGA2 of the RV1106 and RV1103 has the registers of the others, no
+MMU and four more input formats: packed YUV 4:2:2, as the SoC's video
+capture delivers it.
+
+Without the MMU the driver takes contiguous buffers and writes their bus
+addresses, as it does for the RGA3. The system control register gets the
+bits Rockchip's driver sets for every RGA2: clock gating, the reset
+protection and the two that turn off read and write optimisations.
+
+Not run on hardware yet.
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01VK6fRBA8QpT971MxqMuXPw
+---
+ drivers/media/platform/rockchip/rga/rga-hw.c | 112 +++++++++++++++++--
+ drivers/media/platform/rockchip/rga/rga-hw.h |  14 ++-
+ drivers/media/platform/rockchip/rga/rga.c    |   4 +
+ drivers/media/platform/rockchip/rga/rga.h    |   2 +
+ 4 files changed, 121 insertions(+), 11 deletions(-)
+
+diff --git a/drivers/media/platform/rockchip/rga/rga-hw.c b/drivers/media/platform/rockchip/rga/rga-hw.c
+index c4a88b35f..2745015c9 100644
+--- a/drivers/media/platform/rockchip/rga/rga-hw.c
++++ b/drivers/media/platform/rockchip/rga/rga-hw.c
+@@ -418,14 +418,17 @@ static void rga_cmd_set(struct rga_ctx *ctx,
+ {
+ 	struct rockchip_rga *rga = ctx->rga;
+ 
+-	rga_cmd_set_src_addr(ctx, src->dma_desc_pa);
+-	/*
+-	 * Due to hardware bug,
+-	 * src1 mmu also should be configured when using alpha blending.
+-	 */
+-	rga_cmd_set_src1_addr(ctx, dst->dma_desc_pa);
+-
+-	rga_cmd_set_dst_addr(ctx, dst->dma_desc_pa);
++	/* Without the MMU the plane addresses below are bus addresses. */
++	if (rga_has_internal_iommu(rga)) {
++		rga_cmd_set_src_addr(ctx, src->dma_desc_pa);
++		/*
++		 * Due to hardware bug,
++		 * src1 mmu also should be configured when using alpha blending.
++		 */
++		rga_cmd_set_src1_addr(ctx, dst->dma_desc_pa);
++
++		rga_cmd_set_dst_addr(ctx, dst->dma_desc_pa);
++	}
+ 
+ 	rga_cmd_set_src_info(ctx, &src->dma_addrs);
+ 	rga_cmd_set_dst_info(ctx, &dst->dma_addrs);
+@@ -454,7 +457,7 @@ static void rga_hw_start(struct rockchip_rga *rga,
+ 
+ 	rga_write(rga, RGA_SYS_CTRL, 0x00);
+ 
+-	rga_write(rga, RGA_SYS_CTRL, 0x22);
++	rga_write(rga, RGA_SYS_CTRL, rga->hw->sys_ctrl);
+ 
+ 	rga_write(rga, RGA_INT, 0x600);
+ 
+@@ -579,6 +582,49 @@ static void *rga_adjust_and_map_format(struct rga_ctx *ctx,
+ 	return &formats[0];
+ }
+ 
++/*
++ * What the RGA2 of the RV1106 reads in addition: the packed formats, as its
++ * video capture delivers them. It does not write them.
++ */
++static struct rga_fmt packed_formats[] = {
++	{
++		.fourcc = V4L2_PIX_FMT_UYVY,
++		.color_swap = RGA_COLOR_NONE_SWAP,
++		.hw_format = RGA_COLOR_FMT_YUV422_PACKED,
++	},
++	{
++		.fourcc = V4L2_PIX_FMT_YUYV,
++		.color_swap = RGA_COLOR_RB_SWAP,
++		.hw_format = RGA_COLOR_FMT_YUV422_PACKED,
++	},
++	{
++		.fourcc = V4L2_PIX_FMT_VYUY,
++		.color_swap = RGA_COLOR_UV_SWAP,
++		.hw_format = RGA_COLOR_FMT_YUV422_PACKED,
++	},
++	{
++		.fourcc = V4L2_PIX_FMT_YVYU,
++		.color_swap = RGA_COLOR_UV_SWAP | RGA_COLOR_RB_SWAP,
++		.hw_format = RGA_COLOR_FMT_YUV422_PACKED,
++	},
++};
++
++static void *rga_packed_adjust_and_map_format(struct rga_ctx *ctx,
++					      struct v4l2_pix_format_mplane *format,
++					      bool is_output)
++{
++	unsigned int i;
++
++	if (format && is_output) {
++		for (i = 0; i < ARRAY_SIZE(packed_formats); i++) {
++			if (packed_formats[i].fourcc == format->pixelformat)
++				return &packed_formats[i];
++		}
++	}
++
++	return rga_adjust_and_map_format(ctx, format, is_output);
++}
++
+ static int rga_enum_format(struct v4l2_fmtdesc *f)
+ {
+ 	if (f->index >= ARRAY_SIZE(formats))
+@@ -588,9 +634,25 @@ static int rga_enum_format(struct v4l2_fmtdesc *f)
+ 	return 0;
+ }
+ 
++static int rga_packed_enum_format(struct v4l2_fmtdesc *f)
++{
++	unsigned int index = f->index;
++
++	if (index < ARRAY_SIZE(formats))
++		return rga_enum_format(f);
++
++	index -= ARRAY_SIZE(formats);
++	if (!V4L2_TYPE_IS_OUTPUT(f->type) || index >= ARRAY_SIZE(packed_formats))
++		return -EINVAL;
++
++	f->pixelformat = packed_formats[index].fourcc;
++	return 0;
++}
++
+ const struct rga_hw rga2_hw = {
+ 	.card_type = "rga2",
+ 	.has_internal_iommu = true,
++	.sys_ctrl = RGA_SYS_CTRL_CMD_MODE | RGA_SYS_CTRL_AUTO_RST,
+ 	.cmdbuf_size = RGA_CMDBUF_SIZE,
+ 	.min_width = MIN_WIDTH,
+ 	.max_width = MAX_WIDTH,
+@@ -609,3 +671,35 @@ const struct rga_hw rga2_hw = {
+ 	.adjust_and_map_format = rga_adjust_and_map_format,
+ 	.enum_format = rga_enum_format,
+ };
++
++/*
++ * The RGA2 of the RV1106 and RV1103: no MMU, so it works on contiguous
++ * buffers by their bus addresses, and it reads the packed YUV 4:2:2 formats.
++ * The bits in the system control register are those Rockchip's driver sets
++ * for every RGA2.
++ */
++const struct rga_hw rv1106_rga2_hw = {
++	.card_type = "rga2",
++	.has_internal_iommu = false,
++	.sys_ctrl = RGA_SYS_CTRL_CMD_MODE | RGA_SYS_CTRL_AUTO_RST |
++		    RGA_SYS_CTRL_AUTO_CKG | RGA_SYS_CTRL_RST_PROTECT |
++		    RGA_SYS_CTRL_DST_WR_OPT_DIS |
++		    RGA_SYS_CTRL_SRC0YUV420SP_RD_OPT_DIS,
++	.cmdbuf_size = RGA_CMDBUF_SIZE,
++	.min_width = MIN_WIDTH,
++	.max_width = MAX_WIDTH,
++	.min_height = MIN_HEIGHT,
++	.max_height = MAX_HEIGHT,
++	.max_scaling_factor = MAX_SCALING_FACTOR,
++	.stride_alignment = 4,
++	.features = RGA_FEATURE_FLIP
++		  | RGA_FEATURE_ROTATE
++		  | RGA_FEATURE_BG_COLOR,
++
++	.setup_cmdbuf = rga_hw_setup_cmdbuf,
++	.start = rga_hw_start,
++	.handle_irq = rga_handle_irq,
++	.get_version = rga_get_version,
++	.adjust_and_map_format = rga_packed_adjust_and_map_format,
++	.enum_format = rga_packed_enum_format,
++};
+diff --git a/drivers/media/platform/rockchip/rga/rga-hw.h b/drivers/media/platform/rockchip/rga/rga-hw.h
+index 14ffa5ebd..154157005 100644
+--- a/drivers/media/platform/rockchip/rga/rga-hw.h
++++ b/drivers/media/platform/rockchip/rga/rga-hw.h
+@@ -28,6 +28,14 @@
+ #define RGA_MMU_CTRL0 0x0014
+ #define RGA_VERSION_INFO 0x0028
+ 
++/* RGA_SYS_CTRL */
++#define RGA_SYS_CTRL_CMD_MODE BIT(1)
++#define RGA_SYS_CTRL_AUTO_CKG BIT(2)
++#define RGA_SYS_CTRL_AUTO_RST BIT(5)
++#define RGA_SYS_CTRL_RST_PROTECT BIT(6)
++#define RGA_SYS_CTRL_DST_WR_OPT_DIS BIT(11)
++#define RGA_SYS_CTRL_SRC0YUV420SP_RD_OPT_DIS BIT(12)
++
+ #define RGA_MODE_BASE_REG 0x0100
+ #define RGA_MODE_MAX_REG 0x017C
+ 
+@@ -84,6 +92,8 @@
+ #define RGA_COLOR_FMT_BGR565 4
+ #define RGA_COLOR_FMT_ABGR1555 5
+ #define RGA_COLOR_FMT_ABGR4444 6
++/* Y and C in one plane, two bytes a pixel: not in every RGA2 */
++#define RGA_COLOR_FMT_YUV422_PACKED 7
+ #define RGA_COLOR_FMT_YUV422SP 8
+ #define RGA_COLOR_FMT_YUV422P 9
+ #define RGA_COLOR_FMT_YUV420SP 10
+@@ -96,9 +106,9 @@
+ #define RGA_COLOR_FMT_MASK 15
+ 
+ #define RGA_COLOR_FMT_IS_YUV(fmt) \
+-	(((fmt) >= RGA_COLOR_FMT_YUV422SP) && ((fmt) < RGA_COLOR_FMT_CP_1BPP))
++	(((fmt) >= RGA_COLOR_FMT_YUV422_PACKED) && ((fmt) < RGA_COLOR_FMT_CP_1BPP))
+ #define RGA_COLOR_FMT_IS_RGB(fmt) \
+-	((fmt) < RGA_COLOR_FMT_YUV422SP)
++	((fmt) < RGA_COLOR_FMT_YUV422_PACKED)
+ 
+ #define RGA_COLOR_NONE_SWAP 0
+ #define RGA_COLOR_RB_SWAP 1
+diff --git a/drivers/media/platform/rockchip/rga/rga.c b/drivers/media/platform/rockchip/rga/rga.c
+index 24ce13b4b..70e0dbfbb 100644
+--- a/drivers/media/platform/rockchip/rga/rga.c
++++ b/drivers/media/platform/rockchip/rga/rga.c
+@@ -914,6 +914,10 @@ static const struct of_device_id rockchip_rga_match[] = {
+ 		.compatible = "rockchip,rk3399-rga",
+ 		.data = &rga2_hw,
+ 	},
++	{
++		.compatible = "rockchip,rv1106-rga",
++		.data = &rv1106_rga2_hw,
++	},
+ 	{
+ 		.compatible = "rockchip,rk3588-rga3",
+ 		.data = &rga3_hw,
+diff --git a/drivers/media/platform/rockchip/rga/rga.h b/drivers/media/platform/rockchip/rga/rga.h
+index 7bcdf36c1..b8747b903 100644
+--- a/drivers/media/platform/rockchip/rga/rga.h
++++ b/drivers/media/platform/rockchip/rga/rga.h
+@@ -146,6 +146,7 @@ static inline void rga_mod(struct rockchip_rga *rga, u32 reg, u32 val, u32 mask)
+ struct rga_hw {
+ 	const char *card_type;
+ 	bool has_internal_iommu;
++	u32 sys_ctrl;
+ 	size_t cmdbuf_size;
+ 	u32 min_width, min_height;
+ 	u32 max_width, max_height;
+@@ -170,6 +171,7 @@ static inline bool rga_has_internal_iommu(const struct rockchip_rga *rga)
+ }
+ 
+ extern const struct rga_hw rga2_hw;
++extern const struct rga_hw rv1106_rga2_hw;
+ extern const struct rga_hw rga3_hw;
+ 
+ #endif

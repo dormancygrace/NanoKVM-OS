@@ -1,0 +1,52 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 17:41:24 +0000
+Subject: [PATCH] ARM: dts: rockchip: rv1106: add the video encoder
+
+And turn it on for the PicoKVM Lite.
+---
+ arch/arm/boot/dts/rockchip/rv1106.dtsi            | 15 +++++++++++++++
+ .../rockchip/rv1106g3-luckfox-picokvm-lite.dts    |  4 ++++
+ 2 files changed, 19 insertions(+)
+
+diff --git a/arch/arm/boot/dts/rockchip/rv1106.dtsi b/arch/arm/boot/dts/rockchip/rv1106.dtsi
+index 156240be6..26cadf20e 100644
+--- a/arch/arm/boot/dts/rockchip/rv1106.dtsi
++++ b/arch/arm/boot/dts/rockchip/rv1106.dtsi
+@@ -637,6 +637,21 @@ csi_out: port@1 {
+ 		};
+ 	};
+ 
++	vepu: video-codec@ffa50000 {
++		compatible = "rockchip,rv1106-vepu540c";
++		reg = <0xffa50000 0x6000>;
++		interrupts = <GIC_SPI 107 IRQ_TYPE_LEVEL_HIGH>;
++		clocks = <&cru ACLK_VEPU>, <&cru HCLK_VEPU>,
++			 <&cru CLK_CORE_VEPU>;
++		clock-names = "aclk", "hclk", "core";
++		assigned-clocks = <&cru ACLK_VEPU_ROOT>, <&cru CLK_CORE_VEPU>;
++		assigned-clock-rates = <300000000>, <400000000>;
++		resets = <&cru SRST_A_VEPU>, <&cru SRST_H_VEPU>,
++			 <&cru SRST_CORE_VEPU>;
++		reset-names = "axi", "ahb", "core";
++		status = "disabled";
++	};
++
+ 	gmac: ethernet@ffa80000 {
+ 		compatible = "rockchip,rv1106-gmac", "snps,dwmac-4.20a";
+ 		reg = <0xffa80000 0x10000>;
+diff --git a/arch/arm/boot/dts/rockchip/rv1106g3-luckfox-picokvm-lite.dts b/arch/arm/boot/dts/rockchip/rv1106g3-luckfox-picokvm-lite.dts
+index f2053e4fe..db96a90c0 100644
+--- a/arch/arm/boot/dts/rockchip/rv1106g3-luckfox-picokvm-lite.dts
++++ b/arch/arm/boot/dts/rockchip/rv1106g3-luckfox-picokvm-lite.dts
+@@ -209,6 +209,10 @@ &usbdrd_dwc3 {
+ 	status = "okay";
+ };
+ 
++&vepu {
++	status = "okay";
++};
++
+ &vicap {
+ 	status = "okay";
+ };

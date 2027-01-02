@@ -1,0 +1,827 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 23:16:51 +0000
+Subject: [PATCH] media: rockchip: vepu540c: add H.265
+
+Encode H.265 next to H.264 and JPEG: Main profile, coding tree blocks of
+32 by 32, sample adaptive offset, one reference, an IDR frame followed
+by P frames, up to 3072 pixels wide.
+
+The driver writes the VPS, SPS and PPS in front of every IDR frame and
+the hardware writes the slices, headers and reference picture sets
+included, from the syntax elements in its registers. The references,
+the group of pictures and the rate control are those of the H.264 path,
+with the rate counted per coding tree block. Each reference gets a
+buffer for its motion vectors: the stream does not use temporal motion
+vector prediction, but the encoder is given the addresses all the same.
+
+The parameter sets and the registers of a frame are those the vepu540c
+HAL of Rockchip's MPP library produces with its default configuration
+for the RK3528, which has the same encoder, except for the level, which
+MPP leaves at 4 and the driver takes from the size, the frame rate and
+the bitrate. The tuning tables that do not depend on the stream are kept
+as the register values.
+
+The H.265 quantisers have controls of their own; the bitrate, the group
+of pictures and the key frame controls serve both codecs.
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01VK6fRBA8QpT971MxqMuXPw
+---
+ .../media/platform/rockchip/vepu540c/Kconfig  |   2 +-
+ .../vepu540c/rockchip-vepu540c-hevc.h         | 158 +++++++
+ .../rockchip/vepu540c/rockchip-vepu540c.c     | 432 +++++++++++++++++-
+ 3 files changed, 585 insertions(+), 7 deletions(-)
+ create mode 100644 drivers/media/platform/rockchip/vepu540c/rockchip-vepu540c-hevc.h
+
+diff --git a/drivers/media/platform/rockchip/vepu540c/Kconfig b/drivers/media/platform/rockchip/vepu540c/Kconfig
+index 93350de97..2b4d74381 100644
+--- a/drivers/media/platform/rockchip/vepu540c/Kconfig
++++ b/drivers/media/platform/rockchip/vepu540c/Kconfig
+@@ -9,7 +9,7 @@ config VIDEO_ROCKCHIP_VEPU540C
+ 	select VIDEOBUF2_DMA_CONTIG
+ 	help
+ 	  Support for the VEPU540C video encoder of the Rockchip RV1106 and
+-	  RV1103. The driver encodes JPEG and H.264.
++	  RV1103. The driver encodes JPEG, H.264 and H.265.
+ 
+ 	  To compile this driver as a module, choose M here: the module
+ 	  will be called rockchip-vepu540c.
+diff --git a/drivers/media/platform/rockchip/vepu540c/rockchip-vepu540c-hevc.h b/drivers/media/platform/rockchip/vepu540c/rockchip-vepu540c-hevc.h
+new file mode 100644
+index 000000000..6ba9defc7
+--- /dev/null
++++ b/drivers/media/platform/rockchip/vepu540c/rockchip-vepu540c-hevc.h
+@@ -0,0 +1,158 @@
++/* SPDX-License-Identifier: GPL-2.0 */
++/*
++ * Rockchip VEPU540C video encoder: the settings of the H.265 path that do
++ * not depend on the stream
++ *
++ * These are the values that the vepu540c HAL of Rockchip's MPP library
++ * programs by default, as the registers hold them: an I frame's, and the
++ * registers that a P frame has different.
++ */
++
++#ifndef ROCKCHIP_VEPU540C_HEVC_H
++#define ROCKCHIP_VEPU540C_HEVC_H
++
++#include <linux/types.h>
++
++#define VEPU_HEVC_AQ		0x1040
++/* Adaptive quantisation thresholds and steps, chroma weights */
++static const u32 vepu_hevc_aq[] = {
++	0x00000000, 0x00000000, 0x05050303, 0x0f080808,
++	0x1919140f, 0x3b3a3938, 0x3f3e3d3c, 0x03020100,
++	0x08070705, 0x00000000, 0x00000000, 0x00000000,
++	0x00000000, 0x00000000, 0x00000000, 0x00000406,
++};
++
++#define VEPU_HEVC_WEIGHTS	0x1700
++/* Intra prediction, motion search and mode decision weights, lambdas */
++static const u32 vepu_hevc_weights[] = {
++	0x00000000, 0x00000000, 0x00000000, 0x00000000,
++	0x00000000, 0x00000000, 0x00000000, 0x00000000,
++	0x00000000, 0x00000000, 0x00000000, 0x00000000,
++	0x00000000, 0x00000000, 0x00000000, 0x00000000,
++	0x00000000, 0x00000000, 0x00000000, 0x00000000,
++	0x00000000, 0x00000000, 0x00000000, 0x00000000,
++	0x00003c23, 0x02005008, 0x00000010, 0x14100c08,
++	0x00000021, 0x00100008, 0x00c02004, 0x00806040,
++	0x00000000, 0x00000000, 0x00000000, 0x00000000,
++	0x00000000, 0x00000000, 0x00000000, 0x00000000,
++	0x00000000, 0x00000000, 0x00000000, 0x00000000,
++	0x00000000, 0x00000000, 0x00000000, 0x00000000,
++	0x00000000, 0x00000000, 0x00000000, 0x00000000,
++	0x00000000, 0x00000000, 0x00000000, 0x00000000,
++	0x00000000, 0x00000000, 0x00000000, 0x00000000,
++	0x00000000, 0x00000000, 0x00000000, 0x00000000,
++	0x0000000b, 0x00000000, 0x00000000, 0x00000000,
++	0x00000000, 0x00000000, 0x00000000, 0x00000000,
++	0x00000000, 0x00000000, 0x00000000, 0x00000000,
++	0x00000000, 0x00000000, 0x00000000, 0x00000000,
++	0x00000000, 0x00000000, 0x00000000, 0x00000000,
++	0x00000000, 0x00000000, 0x00000000, 0x00000000,
++	0x00000000, 0x00000000, 0x00000000, 0x00000000,
++	0x00000000, 0x00000000, 0x00000000, 0x00000000,
++	0x00000000, 0x00000000, 0x00000000, 0x00000000,
++	0x00000000, 0x00000000, 0x00000000, 0x00000000,
++	0x00000000, 0x00000000, 0x00000000, 0x00000000,
++	0x00000000, 0x00000000, 0x00000000, 0x00000000,
++	0x00000000, 0x00000000, 0x00000000, 0x00000000,
++	0x00000000, 0x00000000, 0x00000000, 0x00000000,
++	0x00000000, 0x00000000, 0x00000000, 0x00000000,
++	0x00000000, 0x00000000, 0x00000000, 0x00000000,
++	0x00000049, 0x0000005c, 0x00000074, 0x00000092,
++	0x000000b8, 0x000000e8, 0x00000124, 0x00000170,
++	0x000001cf, 0x00000248, 0x000002df, 0x0000039f,
++	0x0000048f, 0x000005bf, 0x0000073d, 0x0000091f,
++	0x00000b7e, 0x00000e7a, 0x0000123d, 0x000016fb,
++	0x00001cf4, 0x0000247b, 0x00002df6, 0x000039e9,
++	0x000048f6, 0x00005bed, 0x000073d1, 0x000091ec,
++	0x0000b7d9, 0x0000e7a2, 0x000123d7, 0x00016fb2,
++	0x0001cf44, 0x000247ae, 0x0002df64, 0x00039e89,
++	0x00048f5c, 0x0005bec8, 0x00073d12, 0x00091eb8,
++	0x000b7d90, 0x000e7a23, 0x00123d71, 0x0016fb20,
++	0x001cf446, 0x00247ae1, 0x002df640, 0x0039e88c,
++	0x0048f5c3, 0x005bec81, 0x0073d119, 0x0091eb85,
++};
++
++#define VEPU_HEVC_RDO		0x2000
++/* Mode decision thresholds */
++static const u32 vepu_hevc_rdo[] = {
++	0x00000000, 0x00000000, 0x00000000, 0x00000000,
++	0x0808011c, 0x00000009, 0x00180000, 0x00400030,
++	0x00200010, 0x00600030, 0x00180030, 0x00300060,
++	0x03010301, 0x04010401, 0x03000300, 0x00000301,
++	0x09060906, 0x08060b06, 0x14061409, 0x00001007,
++	0x00060009, 0x00213151, 0x00000000, 0x00000000,
++	0x000a0005, 0x0048000f, 0x10101014, 0x00000010,
++	0x000a0001, 0x0019000f, 0x10101014, 0x00000010,
++	0x00280014, 0x00000048, 0x10101010, 0x00280014,
++	0x00000048, 0x10101010, 0x00280014, 0x00000048,
++	0x1314191b, 0x00280014, 0x00000048, 0x1014191b,
++	0x04010401, 0x04010401, 0x08081010, 0x00000000,
++	0x06030305, 0x00000a07, 0x12131214, 0x120e0906,
++	0x00051111, 0x06030305, 0x00000705, 0x12131214,
++	0x120e0906, 0x00051111, 0x00000000, 0x00000000,
++	0x0054431c, 0x00192303, 0x00181400, 0x00180604,
++};
++
++/* What a P frame has different */
++static const struct {
++	u16 reg;
++	u32 val;
++} vepu_hevc_inter[] = {
++	{ 0x1058, 0x3f3f3e3c },
++	{ 0x105c, 0x04030200 },
++	{ 0x1060, 0x0a090806 },
++	{ 0x1900, 0x00000070 },
++	{ 0x1904, 0x00000089 },
++	{ 0x1908, 0x000000b0 },
++	{ 0x190c, 0x000000e0 },
++	{ 0x1910, 0x00000112 },
++	{ 0x1914, 0x00000160 },
++	{ 0x1918, 0x000001c0 },
++	{ 0x191c, 0x00000224 },
++	{ 0x1920, 0x000002c0 },
++	{ 0x1924, 0x00000380 },
++	{ 0x1928, 0x00000448 },
++	{ 0x192c, 0x00000580 },
++	{ 0x1930, 0x00000700 },
++	{ 0x1934, 0x00000890 },
++	{ 0x1938, 0x00000b00 },
++	{ 0x193c, 0x00000e00 },
++	{ 0x1940, 0x00001120 },
++	{ 0x1944, 0x00001600 },
++	{ 0x1948, 0x00001c00 },
++	{ 0x194c, 0x00002240 },
++	{ 0x1950, 0x00002c00 },
++	{ 0x1954, 0x00003800 },
++	{ 0x1958, 0x00004480 },
++	{ 0x195c, 0x00005800 },
++	{ 0x1960, 0x00007000 },
++	{ 0x1964, 0x00008900 },
++	{ 0x1968, 0x0000b000 },
++	{ 0x196c, 0x0000e000 },
++	{ 0x1970, 0x00011200 },
++	{ 0x1974, 0x00016000 },
++	{ 0x1978, 0x0001c000 },
++	{ 0x197c, 0x00022400 },
++	{ 0x1980, 0x0002c000 },
++	{ 0x1984, 0x00038000 },
++	{ 0x1988, 0x00044800 },
++	{ 0x198c, 0x00058000 },
++	{ 0x1990, 0x00070000 },
++	{ 0x1994, 0x00089000 },
++	{ 0x1998, 0x000b0000 },
++	{ 0x199c, 0x000e0000 },
++	{ 0x19a0, 0x00112000 },
++	{ 0x19a4, 0x00160000 },
++	{ 0x19a8, 0x001c0000 },
++	{ 0x19ac, 0x00224000 },
++	{ 0x19b0, 0x002c0000 },
++	{ 0x19b4, 0x00380000 },
++	{ 0x19b8, 0x00448000 },
++	{ 0x19bc, 0x00580000 },
++	{ 0x19c0, 0x00700000 },
++	{ 0x19c4, 0x00890000 },
++	{ 0x19c8, 0x00b00000 },
++	{ 0x19cc, 0x00e00000 },
++};
++
++#endif
+diff --git a/drivers/media/platform/rockchip/vepu540c/rockchip-vepu540c.c b/drivers/media/platform/rockchip/vepu540c/rockchip-vepu540c.c
+index 65c419a17..6f066ae2f 100644
+--- a/drivers/media/platform/rockchip/vepu540c/rockchip-vepu540c.c
++++ b/drivers/media/platform/rockchip/vepu540c/rockchip-vepu540c.c
+@@ -1,6 +1,6 @@
+ // SPDX-License-Identifier: GPL-2.0
+ /*
+- * Rockchip VEPU540C video encoder: JPEG and H.264
++ * Rockchip VEPU540C video encoder: JPEG, H.264 and H.265
+  *
+  * The register layout follows the vepu540c HAL of Rockchip's MPP library
+  * and the mpp_rkvenc2 driver of Rockchip's 5.10 kernel.
+@@ -30,6 +30,7 @@
+ #include <media/videobuf2-dma-contig.h>
+ 
+ #include "rockchip-vepu540c-h264.h"
++#include "rockchip-vepu540c-hevc.h"
+ 
+ #define VEPU_NAME		"rockchip-vepu540c"
+ 
+@@ -63,6 +64,8 @@
+ #define VEPU_FUNC_EN		0x0054
+ /* Clock gating, reset by hardware, motion vectors kept for the next frame */
+ #define VEPU_FUNC_EN_VIDEO	GENMASK(2, 0)
++/* Clock gates of the H.265 mode decision: all set, the clocks stop when idle */
++#define VEPU_RDO_CKG		0x0058
+ /* The last control register that a frame programs */
+ #define VEPU_CTL_END		0x0120
+ 
+@@ -77,6 +80,9 @@
+ /* The reference frame */
+ #define VEPU_ADR_RFPR_H		0x0294
+ #define VEPU_ADR_RFPR_B		0x0298
++/* The motion vectors of both, for the temporal prediction of H.265 */
++#define VEPU_ADR_CMVW		0x029c
++#define VEPU_ADR_CMVR		0x02a0
+ /* Their downscaled copies for the coarse motion search */
+ #define VEPU_ADR_DSPW		0x02a4
+ #define VEPU_ADR_DSPR		0x02a8
+@@ -90,10 +96,14 @@
+ #define VEPU_ADR_RFPT_B		0x02d8
+ #define VEPU_ADR_RFPB_B		0x02dc
+ #define VEPU_ENC_PIC		0x0300
++#define VEPU_ENC_PIC_STND_HEVC	1
+ #define VEPU_ENC_PIC_STND_NONE	2
+ #define VEPU_ENC_PIC_CUR_REF	BIT(2)
+ #define VEPU_ENC_PIC_START_CODE	BIT(4)
+ #define VEPU_ENC_PIC_QP		GENMASK(13, 8)
++/* H.265: the pictures of the reference picture set, log2 of the CTU count */
++#define VEPU_ENC_PIC_NUM_POC	GENMASK(18, 14)
++#define VEPU_ENC_PIC_LOG2_CTUS	GENMASK(23, 19)
+ #define VEPU_ENC_RSL		0x0310
+ #define VEPU_SRC_FILL		0x0314
+ #define VEPU_SRC_FMT		0x0318
+@@ -113,15 +123,20 @@
+ #define VEPU_ME_RNGE		0x0370
+ /* Search 48 pixels to either side, 28 up and 30 down */
+ #define VEPU_ME_RNGE_DEF	0x0000ccef
++/* H.265: the same, from the frame before */
++#define VEPU_ME_RNGE_HEVC_DEF	0x0001ccef
+ #define VEPU_ME_CFG		0x0374
+ #define VEPU_ME_CFG_DEF		0x00f20048
+ #define VEPU_ME_CACH		0x0378
+ #define VEPU_ME_CACH_SIZE	GENMASK(9, 0)
+ #define VEPU_ME_CACH_HEIGHT	GENMASK(15, 11)
+ #define VEPU_ME_CACH_LINE_W	GENMASK(27, 18)
++#define VEPU_ME_CACH_PREFETCH	BIT(28)
+ #define VEPU_RDO_CFG		0x03a0
+ /* What MPP turns on for the High profile with CABAC and flat scaling lists */
+ #define VEPU_RDO_CFG_DEF	0x3000a010
++/* What MPP turns on for the Main profile with flat scaling lists */
++#define VEPU_RDO_CFG_HEVC_DEF	0x3cf00490
+ #define VEPU_IPRD_CSTS		0x03a4
+ #define VEPU_IPRD_CSTS_DEF	0x00000100
+ /* The syntax elements of the slice header, which the hardware writes */
+@@ -147,7 +162,38 @@
+ #define VEPU_SYNT_SLI1		0x03c0
+ #define VEPU_SYNT_SLI1_IDR_ID	GENMASK(15, 0)
+ #define VEPU_SYNT_SLI1_POC_LSB	GENMASK(31, 16)
+-/* The registers of the H.264 path end where the JPEG ones do */
++/* The same registers hold the syntax elements of H.265 */
++#define VEPU_HEVC_NAL_TYPE	GENMASK(5, 0)
++#define VEPU_HEVC_SPS_SAO	BIT(0)
++#define VEPU_HEVC_SPS_MAX_POC	GENMASK(19, 16)
++#define VEPU_HEVC_SPS_STRONG_INTRA	BIT(20)
++#define VEPU_HEVC_PPS_CABAC_INIT	BIT(6)
++#define VEPU_HEVC_PPS_INIT_QP	GENMASK(12, 7)
++#define VEPU_HEVC_PPS_CU_QP_DELTA	BIT(13)
++#define VEPU_HEVC_PPS_LISTS_MOD	BIT(17)
++#define VEPU_HEVC_PPS_LF_TILES	BIT(21)
++#define VEPU_HEVC_SLI0_CABAC_INIT	BIT(0)
++#define VEPU_HEVC_SLI0_MERGE_UP	BIT(2)
++#define VEPU_HEVC_SLI0_MERGE_LEFT	BIT(3)
++#define VEPU_HEVC_SLI0_NUM_REF_OVRD	BIT(10)
++#define VEPU_HEVC_SLI0_SAO_CHROMA	BIT(11)
++#define VEPU_HEVC_SLI0_SAO_LUMA	BIT(12)
++#define VEPU_HEVC_SLI0_PIC_OUTPUT	BIT(14)
++#define VEPU_HEVC_SLI0_TYPE	GENMASK(16, 15)
++#define VEPU_HEVC_SLI0_TYPE_P	1
++#define VEPU_HEVC_SLI0_TYPE_I	2
++#define VEPU_HEVC_SLI1_QP	GENMASK(21, 16)
++#define VEPU_HEVC_SLI1_MAX_MERGE	GENMASK(23, 22)
++#define VEPU_HEVC_SLI1_COL_L0	BIT(26)
++#define VEPU_HEVC_SLI2		0x03c4
++#define VEPU_HEVC_SLI2_POC_LSB	GENMASK(15, 0)
++/* The reference picture set of the slice: pictures before this one */
++#define VEPU_HEVC_REFM1		0x03cc
++#define VEPU_HEVC_REFM1_USED	GENMASK(3, 0)
++#define VEPU_HEVC_REFM1_NUM_NEG	GENMASK(9, 5)
++#define VEPU_HEVC_SAO_CFG	0x03e0
++#define VEPU_HEVC_SAO_CFG_DEF	5
++/* The registers of the video path end where the JPEG ones do */
+ 
+ #define VEPU_JPEG_ADR_BSBT	0x0400
+ #define VEPU_JPEG_ADR_BSBB	0x0404
+@@ -203,6 +249,16 @@
+ #define VEPU_H264_NAL_IDR	5
+ #define VEPU_H264_NAL_SPS	7
+ #define VEPU_H264_NAL_PPS	8
++#define VEPU_HEVC_INIT_QP	26
++/* log2_max_pic_order_cnt_lsb minus 4 */
++#define VEPU_HEVC_LOG2_MAX_POC	12
++/* The coding tree blocks of this encoder are 32 by 32 */
++#define VEPU_HEVC_CTB		32
++#define VEPU_HEVC_NAL_TRAIL_R	1
++#define VEPU_HEVC_NAL_IDR_W_RADL	19
++#define VEPU_HEVC_NAL_VPS	32
++#define VEPU_HEVC_NAL_SPS	33
++#define VEPU_HEVC_NAL_PPS	34
+ #define VEPU_DEF_WIDTH		1920
+ #define VEPU_DEF_HEIGHT		1080
+ #define VEPU_HDR_MAX		1024
+@@ -243,12 +299,14 @@ struct vepu_dev {
+ 	struct delayed_work timeout;
+ };
+ 
+-/* A reconstructed frame and its downscaled copy */
++/* A reconstructed frame, its downscaled copy and, for H.265, its vectors */
+ struct vepu_ref {
+ 	void *pixels;
+ 	dma_addr_t pixels_dma;
+ 	void *thumb;
+ 	dma_addr_t thumb_dma;
++	void *colmv;
++	dma_addr_t colmv_dma;
+ };
+ 
+ /* The quantisers a codec's controls ask for */
+@@ -264,6 +322,7 @@ struct vepu_video {
+ 	struct vepu_ref refs[2];
+ 	size_t pixels_size;
+ 	size_t thumb_size;
++	size_t colmv_size;
+ 	u32 body_offset;
+ 	/* The reference of the frame being encoded is the other one */
+ 	unsigned int cur;
+@@ -272,6 +331,7 @@ struct vepu_video {
+ 	u32 bitrate;
+ 	bool rc_enable;
+ 	struct vepu_qp h264_qp;
++	struct vepu_qp hevc_qp;
+ 	bool force_idr;
+ 
+ 	/* Since the last IDR frame */
+@@ -309,7 +369,8 @@ static bool vepu_is_video(struct vepu_ctx *ctx)
+ 
+ static const struct vepu_qp *vepu_qp(struct vepu_ctx *ctx)
+ {
+-	return &ctx->video.h264_qp;
++	return ctx->dst.pixelformat == V4L2_PIX_FMT_HEVC ?
++	       &ctx->video.hevc_qp : &ctx->video.h264_qp;
+ }
+ 
+ static const struct vepu_fmt *vepu_find_fmt(u32 fourcc)
+@@ -601,6 +662,206 @@ static u32 vepu_h264_header(struct vepu_ctx *ctx, u8 *buf)
+ 	return p - buf;
+ }
+ 
++/* H.265 parameter sets */
++
++static u8 *vepu_hevc_nal(u8 *p, u8 type, struct vepu_bits *b)
++{
++	/* Layer 0, temporal layer 0 */
++	return vepu_put_nal(p, type << 9 | 1, 2, b);
++}
++
++/*
++ * Table A.8, main tier: the lowest level a stream of this size and rate
++ * fits, as general_level_idc. No side of a picture may exceed the square
++ * root of eight times the luma picture size of the level.
++ */
++static u8 vepu_hevc_level(u32 width, u32 height, u64 samples_per_sec,
++			  u32 bitrate)
++{
++	static const struct {
++		u8 level;
++		u32 samples;
++		u32 samples_per_sec;
++		u32 bitrate;
++	} levels[] = {
++		{ 30, 36864, 552960, 128000 },
++		{ 60, 122880, 3686400, 1500000 },
++		{ 63, 245760, 7372800, 3000000 },
++		{ 90, 552960, 16588800, 6000000 },
++		{ 93, 983040, 33177600, 10000000 },
++		{ 120, 2228224, 66846720, 12000000 },
++		{ 123, 2228224, 133693440, 20000000 },
++		{ 150, 8912896, 267386880, 25000000 },
++		{ 153, 8912896, 534773760, 40000000 },
++	};
++	unsigned int i;
++
++	for (i = 0; i < ARRAY_SIZE(levels) - 1; i++)
++		if (width * height <= levels[i].samples &&
++		    (u64)width * width <= 8ULL * levels[i].samples &&
++		    (u64)height * height <= 8ULL * levels[i].samples &&
++		    samples_per_sec <= levels[i].samples_per_sec &&
++		    bitrate <= levels[i].bitrate)
++			break;
++	return levels[i].level;
++}
++
++/* profile_tier_level() of a stream with one temporal layer */
++static void vepu_hevc_profile(struct vepu_bits *b, u8 level)
++{
++	vepu_put_bits(b, 1, 8);			/* main tier, Main profile */
++	/* What decodes Main and what decodes Main 10 can decode this */
++	vepu_put_bits(b, 0x60000000, 32);
++	vepu_put_bits(b, 1, 1);			/* progressive_source_flag */
++	vepu_put_bits(b, 0, 1);			/* interlaced_source_flag */
++	vepu_put_bits(b, 0, 1);			/* non_packed_constraint_flag */
++	vepu_put_bits(b, 0, 1);			/* frame_only_constraint_flag */
++	vepu_put_bits(b, 0, 32);		/* reserved, 44 bits */
++	vepu_put_bits(b, 0, 12);
++	vepu_put_bits(b, level, 8);
++}
++
++/* The frames a decoder has to keep, the reordering and the latency */
++static void vepu_hevc_dpb(struct vepu_bits *b)
++{
++	vepu_put_bits(b, 1, 1);			/* the three that follow */
++	vepu_put_ue(b, 2);			/* max_dec_pic_buffering_minus1 */
++	vepu_put_ue(b, 0);			/* max_num_reorder_pics */
++	vepu_put_ue(b, 0);			/* max_latency_increase_plus1 */
++}
++
++/*
++ * The parameter sets, as MPP writes them for this encoder: Main profile,
++ * coding tree blocks of 32 down to coding blocks of 8, transforms of 4 to
++ * 16, sample adaptive offset, no temporal motion vector prediction, and the
++ * reference picture set in the slice header. The hardware writes slice
++ * headers that go with these.
++ */
++static u32 vepu_hevc_header(struct vepu_ctx *ctx, u8 *buf)
++{
++	u32 width = ALIGN(ctx->src.width, 8), height = ALIGN(ctx->src.height, 8);
++	u32 num = ctx->timeperframe.numerator;
++	u32 den = ctx->timeperframe.denominator;
++	struct vepu_bits b = { };
++	u8 *p = buf;
++	u8 level;
++
++	level = vepu_hevc_level(width, height,
++				DIV_ROUND_UP_ULL((u64)width * height * den,
++						 num),
++				ctx->video.rc_enable ? ctx->video.bitrate : 0);
++
++	vepu_put_bits(&b, 0, 4);		/* vps_video_parameter_set_id */
++	vepu_put_bits(&b, 3, 2);		/* base layer: internal, there */
++	vepu_put_bits(&b, 0, 6);		/* vps_max_layers_minus1 */
++	vepu_put_bits(&b, 0, 3);		/* vps_max_sub_layers_minus1 */
++	vepu_put_bits(&b, 1, 1);		/* vps_temporal_id_nesting_flag */
++	vepu_put_bits(&b, 0xffff, 16);
++	vepu_hevc_profile(&b, level);
++	vepu_hevc_dpb(&b);
++	vepu_put_bits(&b, 0, 6);		/* vps_max_layer_id */
++	vepu_put_ue(&b, 0);			/* vps_num_layer_sets_minus1 */
++	vepu_put_bits(&b, 0, 1);		/* timing: the SPS has it */
++	vepu_put_bits(&b, 0, 1);		/* vps_extension_flag */
++	p = vepu_hevc_nal(p, VEPU_HEVC_NAL_VPS, &b);
++
++	memset(&b, 0, sizeof(b));
++	vepu_put_bits(&b, 0, 4);		/* sps_video_parameter_set_id */
++	vepu_put_bits(&b, 0, 3);		/* sps_max_sub_layers_minus1 */
++	vepu_put_bits(&b, 1, 1);		/* sps_temporal_id_nesting_flag */
++	vepu_hevc_profile(&b, level);
++	vepu_put_ue(&b, 0);			/* sps_seq_parameter_set_id */
++	vepu_put_ue(&b, 1);			/* chroma_format_idc: 4:2:0 */
++	vepu_put_ue(&b, width);
++	vepu_put_ue(&b, height);
++	if (width != ctx->src.width || height != ctx->src.height) {
++		vepu_put_bits(&b, 1, 1);	/* conformance_window_flag */
++		vepu_put_ue(&b, 0);
++		vepu_put_ue(&b, (width - ctx->src.width) / 2);
++		vepu_put_ue(&b, 0);
++		vepu_put_ue(&b, (height - ctx->src.height) / 2);
++	} else {
++		vepu_put_bits(&b, 0, 1);
++	}
++	vepu_put_ue(&b, 0);			/* bit_depth_luma_minus8 */
++	vepu_put_ue(&b, 0);			/* bit_depth_chroma_minus8 */
++	vepu_put_ue(&b, VEPU_HEVC_LOG2_MAX_POC);
++	vepu_hevc_dpb(&b);
++	vepu_put_ue(&b, 0);			/* coding blocks from 8 */
++	vepu_put_ue(&b, ilog2(VEPU_HEVC_CTB) - 3);	/* to the tree block */
++	vepu_put_ue(&b, 0);			/* transform blocks from 4 */
++	vepu_put_ue(&b, 2);			/* to 16 */
++	vepu_put_ue(&b, 0);			/* transform depth, inter */
++	vepu_put_ue(&b, 0);			/* transform depth, intra */
++	vepu_put_bits(&b, 0, 1);		/* scaling_list_enabled_flag */
++	vepu_put_bits(&b, 0, 1);		/* amp_enabled_flag */
++	vepu_put_bits(&b, 1, 1);		/* sample adaptive offset */
++	vepu_put_bits(&b, 0, 1);		/* pcm_enabled_flag */
++	vepu_put_ue(&b, 0);			/* num_short_term_ref_pic_sets */
++	vepu_put_bits(&b, 0, 1);		/* long term references */
++	vepu_put_bits(&b, 0, 1);		/* sps_temporal_mvp_enabled_flag */
++	vepu_put_bits(&b, 1, 1);		/* strong intra smoothing */
++	vepu_put_bits(&b, 1, 1);		/* vui_parameters_present_flag */
++	vepu_put_bits(&b, 0, 1);		/* aspect ratio */
++	vepu_put_bits(&b, 0, 1);		/* overscan */
++	vepu_put_bits(&b, 1, 1);		/* video_signal_type_present_flag */
++	vepu_put_bits(&b, 5, 3);		/* video_format: unspecified */
++	vepu_put_bits(&b, ctx->src.quantization == V4L2_QUANTIZATION_FULL_RANGE,
++		      1);
++	vepu_put_bits(&b, 0, 1);		/* colour description */
++	vepu_put_bits(&b, 0, 1);		/* chroma location */
++	vepu_put_bits(&b, 0, 1);		/* neutral_chroma_indication_flag */
++	vepu_put_bits(&b, 0, 1);		/* field_seq_flag */
++	vepu_put_bits(&b, 0, 1);		/* frame_field_info_present_flag */
++	vepu_put_bits(&b, 0, 1);		/* default display window */
++	vepu_put_bits(&b, 1, 1);		/* vui_timing_info_present_flag */
++	vepu_put_bits(&b, num, 32);		/* num_units_in_tick */
++	vepu_put_bits(&b, den, 32);		/* time_scale */
++	vepu_put_bits(&b, 0, 1);		/* POC proportional to timing */
++	vepu_put_bits(&b, 0, 1);		/* HRD */
++	vepu_put_bits(&b, 0, 1);		/* bitstream_restriction_flag */
++	vepu_put_bits(&b, 0, 1);		/* sps_extension_present_flag */
++	p = vepu_hevc_nal(p, VEPU_HEVC_NAL_SPS, &b);
++
++	memset(&b, 0, sizeof(b));
++	vepu_put_ue(&b, 0);			/* pps_pic_parameter_set_id */
++	vepu_put_ue(&b, 0);			/* pps_seq_parameter_set_id */
++	vepu_put_bits(&b, 0, 1);		/* dependent slice segments */
++	vepu_put_bits(&b, 0, 1);		/* output_flag_present_flag */
++	vepu_put_bits(&b, 0, 3);		/* num_extra_slice_header_bits */
++	vepu_put_bits(&b, 0, 1);		/* sign_data_hiding_enabled_flag */
++	vepu_put_bits(&b, 1, 1);		/* cabac_init_present_flag */
++	vepu_put_ue(&b, 0);			/* num_ref_idx_l0_default_active */
++	vepu_put_ue(&b, 0);			/* num_ref_idx_l1_default_active */
++	vepu_put_se(&b, VEPU_HEVC_INIT_QP - 26);
++	vepu_put_bits(&b, 0, 1);		/* constrained_intra_pred_flag */
++	vepu_put_bits(&b, 0, 1);		/* transform_skip_enabled_flag */
++	vepu_put_bits(&b, 1, 1);		/* cu_qp_delta_enabled_flag */
++	vepu_put_ue(&b, 0);			/* diff_cu_qp_delta_depth */
++	vepu_put_se(&b, 0);			/* pps_cb_qp_offset */
++	vepu_put_se(&b, 0);			/* pps_cr_qp_offset */
++	vepu_put_bits(&b, 0, 1);		/* chroma QP offsets in slices */
++	vepu_put_bits(&b, 0, 1);		/* weighted_pred_flag */
++	vepu_put_bits(&b, 0, 1);		/* weighted_bipred_flag */
++	vepu_put_bits(&b, 0, 1);		/* transquant_bypass_enabled_flag */
++	vepu_put_bits(&b, 0, 1);		/* tiles_enabled_flag */
++	vepu_put_bits(&b, 0, 1);		/* entropy_coding_sync_enabled_flag */
++	vepu_put_bits(&b, 0, 1);		/* loop filter across slices */
++	vepu_put_bits(&b, 1, 1);		/* deblocking filter control */
++	vepu_put_bits(&b, 0, 1);		/* override in the slices */
++	vepu_put_bits(&b, 0, 1);		/* deblocking filter disabled */
++	vepu_put_se(&b, 0);			/* pps_beta_offset_div2 */
++	vepu_put_se(&b, 0);			/* pps_tc_offset_div2 */
++	vepu_put_bits(&b, 0, 1);		/* scaling list data */
++	vepu_put_bits(&b, 1, 1);		/* lists_modification_present_flag */
++	vepu_put_ue(&b, 0);			/* log2_parallel_merge_level_minus2 */
++	vepu_put_bits(&b, 0, 1);		/* slice header extension */
++	vepu_put_bits(&b, 0, 1);		/* pps_extension_present_flag */
++	p = vepu_hevc_nal(p, VEPU_HEVC_NAL_PPS, &b);
++
++	return p - buf;
++}
++
+ /* Hardware */
+ 
+ /*
+@@ -668,6 +929,10 @@ static void vepu_video_free_refs(struct vepu_ctx *ctx)
+ 			dma_free_attrs(dev, v->thumb_size, ref->thumb,
+ 				       ref->thumb_dma,
+ 				       DMA_ATTR_NO_KERNEL_MAPPING);
++		if (ref->colmv)
++			dma_free_attrs(dev, v->colmv_size, ref->colmv,
++				       ref->colmv_dma,
++				       DMA_ATTR_NO_KERNEL_MAPPING);
+ 		memset(ref, 0, sizeof(*ref));
+ 	}
+ }
+@@ -688,6 +953,8 @@ static int vepu_video_alloc_refs(struct vepu_ctx *ctx)
+ 	v->body_offset = ALIGN(width * height / 64, SZ_8K);
+ 	v->pixels_size = v->body_offset + width * height * 3 / 2;
+ 	v->thumb_size = ALIGN(width / 64 * (height / 64) * 256, SZ_8K);
++	v->colmv_size = ctx->dst.pixelformat == V4L2_PIX_FMT_HEVC ?
++			ALIGN(width / 64 * (height / 64) * 64, 256) * 16 : 0;
+ 
+ 	for (i = 0; i < ARRAY_SIZE(v->refs); i++) {
+ 		struct vepu_ref *ref = &v->refs[i];
+@@ -698,7 +965,13 @@ static int vepu_video_alloc_refs(struct vepu_ctx *ctx)
+ 		ref->thumb = dma_alloc_attrs(dev, v->thumb_size,
+ 					     &ref->thumb_dma, GFP_KERNEL,
+ 					     DMA_ATTR_NO_KERNEL_MAPPING);
+-		if (!ref->pixels || !ref->thumb) {
++		if (v->colmv_size)
++			ref->colmv = dma_alloc_attrs(dev, v->colmv_size,
++						     &ref->colmv_dma,
++						     GFP_KERNEL,
++						     DMA_ATTR_NO_KERNEL_MAPPING);
++		if (!ref->pixels || !ref->thumb ||
++		    (v->colmv_size && !ref->colmv)) {
+ 			vepu_video_free_refs(ctx);
+ 			return -ENOMEM;
+ 		}
+@@ -920,6 +1193,8 @@ static void vepu_video_frame_regs(struct vepu_ctx *ctx,
+ 	writel_relaxed(ref->pixels_dma, vepu->regs + VEPU_ADR_RFPR_H);
+ 	writel_relaxed(ref->pixels_dma + v->body_offset,
+ 		       vepu->regs + VEPU_ADR_RFPR_B);
++	writel_relaxed(cur->colmv_dma, vepu->regs + VEPU_ADR_CMVW);
++	writel_relaxed(ref->colmv_dma, vepu->regs + VEPU_ADR_CMVR);
+ 	writel_relaxed(cur->thumb_dma, vepu->regs + VEPU_ADR_DSPW);
+ 	writel_relaxed(ref->thumb_dma, vepu->regs + VEPU_ADR_DSPR);
+ 	writel_relaxed(dst_addr + vb2_plane_size(&dst->vb2_buf, 0) - 1,
+@@ -1056,6 +1331,122 @@ static u32 vepu_h264_run(struct vepu_ctx *ctx, struct vb2_v4l2_buffer *src,
+ 	return hdr_len;
+ }
+ 
++/* H.265 */
++
++/* The window of the reference that the coarse motion search keeps */
++static u32 vepu_hevc_me_cache(u32 width)
++{
++	/*
++	 * The search range of VEPU_ME_RNGE_HEVC_DEF and a tree block, in
++	 * rows of 2 and columns of 8
++	 */
++	const u32 rows = 35, columns = 13, block = 4, ram = 1796;
++	u32 line_w = DIV_ROUND_UP(ALIGN(width, 8), VEPU_HEVC_CTB);
++	u32 height = block, rest = rows;
++
++	while (ram > (height - block) * line_w + rest * columns &&
++	       height < round_up(rows, 4)) {
++		height += block;
++		rest = rest > 2 * block ? rest - block : block;
++	}
++	if (ram < (height - block) * line_w + rest * columns)
++		height -= block;
++
++	return FIELD_PREP(VEPU_ME_CACH_SIZE,
++			  ((height - block) * line_w + block * columns) / 4) |
++	       FIELD_PREP(VEPU_ME_CACH_HEIGHT, height / 2) |
++	       FIELD_PREP(VEPU_ME_CACH_LINE_W, line_w) |
++	       VEPU_ME_CACH_PREFETCH;
++}
++
++/* Returns the length of what the driver wrote in front of the slice */
++static u32 vepu_hevc_run(struct vepu_ctx *ctx, struct vb2_v4l2_buffer *src,
++			 struct vb2_v4l2_buffer *dst)
++{
++	struct vepu_dev *vepu = ctx->vepu;
++	struct vepu_video *v = &ctx->video;
++	u32 ctbs = DIV_ROUND_UP(ctx->src.width, VEPU_HEVC_CTB) *
++		   DIV_ROUND_UP(ctx->src.height, VEPU_HEVC_CTB);
++	u32 hdr_len = 0, qp;
++	unsigned int i;
++
++	if (vepu_video_next(ctx))
++		hdr_len = vepu_hevc_header(ctx,
++					   vb2_plane_vaddr(&dst->vb2_buf, 0));
++	qp = vepu_video_frame_qp(ctx);
++	/* A whole number of the smallest coding blocks */
++	vepu_video_frame_regs(ctx, src, dst, hdr_len, 8);
++	writel_relaxed(~0, vepu->regs + VEPU_RDO_CKG);
++
++	writel_relaxed(VEPU_ENC_PIC_STND_HEVC | VEPU_ENC_PIC_CUR_REF |
++		       VEPU_ENC_PIC_START_CODE |
++		       FIELD_PREP(VEPU_ENC_PIC_QP, qp) |
++		       FIELD_PREP(VEPU_ENC_PIC_NUM_POC, !v->idr) |
++		       FIELD_PREP(VEPU_ENC_PIC_LOG2_CTUS,
++				  order_base_2(ctbs)),
++		       vepu->regs + VEPU_ENC_PIC);
++
++	writel_relaxed(VEPU_ME_RNGE_HEVC_DEF, vepu->regs + VEPU_ME_RNGE);
++	writel_relaxed(VEPU_ME_CFG_DEF, vepu->regs + VEPU_ME_CFG);
++	writel_relaxed(vepu_hevc_me_cache(ctx->src.width),
++		       vepu->regs + VEPU_ME_CACH);
++	writel_relaxed(VEPU_RDO_CFG_HEVC_DEF, vepu->regs + VEPU_RDO_CFG);
++	writel_relaxed(VEPU_HEVC_SAO_CFG_DEF, vepu->regs + VEPU_HEVC_SAO_CFG);
++
++	writel_relaxed(FIELD_PREP(VEPU_HEVC_NAL_TYPE, v->idr ?
++				  VEPU_HEVC_NAL_IDR_W_RADL :
++				  VEPU_HEVC_NAL_TRAIL_R),
++		       vepu->regs + VEPU_SYNT_NAL);
++	writel_relaxed(VEPU_HEVC_SPS_SAO |
++		       FIELD_PREP(VEPU_HEVC_SPS_MAX_POC,
++				  VEPU_HEVC_LOG2_MAX_POC) |
++		       VEPU_HEVC_SPS_STRONG_INTRA, vepu->regs + VEPU_SYNT_SPS);
++	writel_relaxed(VEPU_HEVC_PPS_CABAC_INIT |
++		       FIELD_PREP(VEPU_HEVC_PPS_INIT_QP, VEPU_HEVC_INIT_QP) |
++		       VEPU_HEVC_PPS_CU_QP_DELTA | VEPU_HEVC_PPS_LISTS_MOD |
++		       VEPU_HEVC_PPS_LF_TILES, vepu->regs + VEPU_SYNT_PPS);
++	/*
++	 * MPP has the slice of an I frame say how many references are
++	 * active, which no decoder reads there, and that of a P frame not.
++	 */
++	writel_relaxed(VEPU_HEVC_SLI0_CABAC_INIT | VEPU_HEVC_SLI0_MERGE_UP |
++		       VEPU_HEVC_SLI0_MERGE_LEFT |
++		       (v->idr ? VEPU_HEVC_SLI0_NUM_REF_OVRD : 0) |
++		       VEPU_HEVC_SLI0_SAO_CHROMA | VEPU_HEVC_SLI0_SAO_LUMA |
++		       VEPU_HEVC_SLI0_PIC_OUTPUT |
++		       FIELD_PREP(VEPU_HEVC_SLI0_TYPE, v->idr ?
++				  VEPU_HEVC_SLI0_TYPE_I :
++				  VEPU_HEVC_SLI0_TYPE_P),
++		       vepu->regs + VEPU_SYNT_SLI0);
++	writel_relaxed(FIELD_PREP(VEPU_HEVC_SLI1_QP, qp) |
++		       FIELD_PREP(VEPU_HEVC_SLI1_MAX_MERGE, 2) |
++		       VEPU_HEVC_SLI1_COL_L0, vepu->regs + VEPU_SYNT_SLI1);
++	/*
++	 * Every frame is a reference and predicts from the one before it:
++	 * the picture order count goes up by one, modulo 65536.
++	 */
++	writel_relaxed(FIELD_PREP(VEPU_HEVC_SLI2_POC_LSB, v->gop_pos),
++		       vepu->regs + VEPU_HEVC_SLI2);
++	if (!v->idr)
++		writel_relaxed(FIELD_PREP(VEPU_HEVC_REFM1_USED, 1) |
++			       FIELD_PREP(VEPU_HEVC_REFM1_NUM_NEG, 1),
++			       vepu->regs + VEPU_HEVC_REFM1);
++
++	vepu_video_rate_regs(ctx, qp, VEPU_HEVC_CTB, 2);
++	vepu_write_table(vepu, VEPU_HEVC_AQ, vepu_hevc_aq,
++			 ARRAY_SIZE(vepu_hevc_aq));
++	vepu_write_table(vepu, VEPU_HEVC_WEIGHTS, vepu_hevc_weights,
++			 ARRAY_SIZE(vepu_hevc_weights));
++	vepu_write_table(vepu, VEPU_HEVC_RDO, vepu_hevc_rdo,
++			 ARRAY_SIZE(vepu_hevc_rdo));
++	if (!v->idr)
++		for (i = 0; i < ARRAY_SIZE(vepu_hevc_inter); i++)
++			writel_relaxed(vepu_hevc_inter[i].val,
++				       vepu->regs + vepu_hevc_inter[i].reg);
++
++	return hdr_len;
++}
++
+ static void vepu_job_finish(struct vepu_dev *vepu, enum vb2_buffer_state state,
+ 			    u32 length)
+ {
+@@ -1220,6 +1611,9 @@ static void vepu_device_run(void *priv)
+ 	if (ctx->dst.pixelformat == V4L2_PIX_FMT_H264) {
+ 		vepu->hdr_len = vepu_h264_run(ctx, src, dst);
+ 		vepu->len_reg = VEPU_ST_BS_LEN;
++	} else if (ctx->dst.pixelformat == V4L2_PIX_FMT_HEVC) {
++		vepu->hdr_len = vepu_hevc_run(ctx, src, dst);
++		vepu->len_reg = VEPU_ST_BS_LEN;
+ 	} else {
+ 		vepu->hdr_len = vepu_jpeg_run(ctx, src, dst);
+ 		vepu->len_reg = VEPU_ST_JPEG_LEN;
+@@ -1249,6 +1643,7 @@ static const struct v4l2_m2m_ops vepu_m2m_ops = {
+ static const u32 vepu_dst_fmts[] = {
+ 	V4L2_PIX_FMT_JPEG,
+ 	V4L2_PIX_FMT_H264,
++	V4L2_PIX_FMT_HEVC,
+ };
+ 
+ static bool vepu_is_dst_fmt(u32 fourcc)
+@@ -1653,6 +2048,18 @@ static int vepu_s_ctrl(struct v4l2_ctrl *ctrl)
+ 	case V4L2_CID_MPEG_VIDEO_H264_MAX_QP:
+ 		ctx->video.h264_qp.max = ctrl->val;
+ 		break;
++	case V4L2_CID_MPEG_VIDEO_HEVC_I_FRAME_QP:
++		ctx->video.hevc_qp.i = ctrl->val;
++		break;
++	case V4L2_CID_MPEG_VIDEO_HEVC_P_FRAME_QP:
++		ctx->video.hevc_qp.p = ctrl->val;
++		break;
++	case V4L2_CID_MPEG_VIDEO_HEVC_MIN_QP:
++		ctx->video.hevc_qp.min = ctrl->val;
++		break;
++	case V4L2_CID_MPEG_VIDEO_HEVC_MAX_QP:
++		ctx->video.hevc_qp.max = ctrl->val;
++		break;
+ 	case V4L2_CID_MPEG_VIDEO_FORCE_KEY_FRAME:
+ 		ctx->video.force_idr = true;
+ 		break;
+@@ -1685,7 +2092,7 @@ static int vepu_open(struct file *file)
+ 	ctx->fmt = vepu_find_fmt(ctx->src.pixelformat);
+ 	vepu_fill_dst(ctx, 0);
+ 
+-	v4l2_ctrl_handler_init(&ctx->ctrls, 10);
++	v4l2_ctrl_handler_init(&ctx->ctrls, 15);
+ 	v4l2_ctrl_new_std(&ctx->ctrls, &vepu_ctrl_ops,
+ 			  V4L2_CID_JPEG_COMPRESSION_QUALITY, 1, 100, 1,
+ 			  ctx->quality);
+@@ -1711,6 +2118,19 @@ static int vepu_open(struct file *file)
+ 			       V4L2_MPEG_VIDEO_H264_PROFILE_HIGH,
+ 			       ~BIT(V4L2_MPEG_VIDEO_H264_PROFILE_HIGH),
+ 			       V4L2_MPEG_VIDEO_H264_PROFILE_HIGH);
++	v4l2_ctrl_new_std(&ctx->ctrls, &vepu_ctrl_ops,
++			  V4L2_CID_MPEG_VIDEO_HEVC_I_FRAME_QP, 1, 51, 1, 26);
++	v4l2_ctrl_new_std(&ctx->ctrls, &vepu_ctrl_ops,
++			  V4L2_CID_MPEG_VIDEO_HEVC_P_FRAME_QP, 1, 51, 1, 28);
++	v4l2_ctrl_new_std(&ctx->ctrls, &vepu_ctrl_ops,
++			  V4L2_CID_MPEG_VIDEO_HEVC_MIN_QP, 1, 51, 1, 10);
++	v4l2_ctrl_new_std(&ctx->ctrls, &vepu_ctrl_ops,
++			  V4L2_CID_MPEG_VIDEO_HEVC_MAX_QP, 1, 51, 1, 48);
++	v4l2_ctrl_new_std_menu(&ctx->ctrls, &vepu_ctrl_ops,
++			       V4L2_CID_MPEG_VIDEO_HEVC_PROFILE,
++			       V4L2_MPEG_VIDEO_HEVC_PROFILE_MAIN,
++			       ~BIT(V4L2_MPEG_VIDEO_HEVC_PROFILE_MAIN),
++			       V4L2_MPEG_VIDEO_HEVC_PROFILE_MAIN);
+ 	ret = ctx->ctrls.error;
+ 	if (ret)
+ 		goto err_ctrls;

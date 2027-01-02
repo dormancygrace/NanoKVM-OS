@@ -1,0 +1,550 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 22:39:18 +0000
+Subject: [PATCH] rtc: add a driver for the Rockchip RV1106
+
+The RV1106 and RV1103 have a real time clock with one alarm, which
+counts on a 32 kHz oscillator of its own. The driver sets and reads the
+time and the alarm, and a few seconds after it starts it measures the
+oscillator against the 24 MHz crystal and programs the block's hourly,
+daily and monthly corrections.
+
+The register layout and the sequences follow Rockchip's driver in their
+Linux 5.10 tree.
+
+Not run on hardware yet.
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01VK6fRBA8QpT971MxqMuXPw
+---
+ drivers/rtc/Kconfig      |  12 +
+ drivers/rtc/Makefile     |   1 +
+ drivers/rtc/rtc-rv1106.c | 484 +++++++++++++++++++++++++++++++++++++++
+ 3 files changed, 497 insertions(+)
+ create mode 100644 drivers/rtc/rtc-rv1106.c
+
+diff --git a/drivers/rtc/Kconfig b/drivers/rtc/Kconfig
+index 73ec9230e..515ec07db 100644
+--- a/drivers/rtc/Kconfig
++++ b/drivers/rtc/Kconfig
+@@ -1031,6 +1031,18 @@ config RTC_DRV_PCF85063
+ 	  This driver can also be built as a module. If so, the module
+ 	  will be called rtc-pcf85063.
+ 
++config RTC_DRV_RV1106
++	tristate "Rockchip RV1106 RTC"
++	depends on ARCH_ROCKCHIP || COMPILE_TEST
++	depends on HAS_IOMEM && OF
++	select MFD_SYSCON
++	help
++	  If you say yes here you get support for the real time clock
++	  inside the Rockchip RV1106 and RV1103.
++
++	  This driver can also be built as a module. If so, the module
++	  will be called rtc-rv1106.
++
+ config RTC_DRV_RV3029C2
+ 	tristate "Micro Crystal RV3029/3049"
+ 	depends on RTC_I2C_AND_SPI
+diff --git a/drivers/rtc/Makefile b/drivers/rtc/Makefile
+index 46f1a0fc2..8d352af68 100644
+--- a/drivers/rtc/Makefile
++++ b/drivers/rtc/Makefile
+@@ -153,6 +153,7 @@ obj-$(CONFIG_RTC_DRV_RS5C313)	+= rtc-rs5c313.o
+ obj-$(CONFIG_RTC_DRV_RS5C348)	+= rtc-rs5c348.o
+ obj-$(CONFIG_RTC_DRV_RS5C372)	+= rtc-rs5c372.o
+ obj-$(CONFIG_RTC_DRV_RTD119X)	+= rtc-rtd119x.o
++obj-$(CONFIG_RTC_DRV_RV1106)	+= rtc-rv1106.o
+ obj-$(CONFIG_RTC_DRV_RV3028)	+= rtc-rv3028.o
+ obj-$(CONFIG_RTC_DRV_RV3029C2)	+= rtc-rv3029c2.o
+ obj-$(CONFIG_RTC_DRV_RV3032)	+= rtc-rv3032.o
+diff --git a/drivers/rtc/rtc-rv1106.c b/drivers/rtc/rtc-rv1106.c
+new file mode 100644
+index 000000000..3f6cda522
+--- /dev/null
++++ b/drivers/rtc/rtc-rv1106.c
+@@ -0,0 +1,484 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/*
++ * Real time clock of the Rockchip RV1106 and RV1103
++ *
++ * The clock counts on a 32 kHz oscillator of its own, which drifts with
++ * temperature and voltage. The block can measure that oscillator against
++ * the 24 MHz crystal and correct the count once an hour, once a day and
++ * once a month; the driver sets that up a few seconds after it starts.
++ *
++ * The register layout and the sequences follow Rockchip's driver in their
++ * Linux 5.10 tree (drivers/rtc/rtc-rockchip.c).
++ */
++
++#include <linux/bcd.h>
++#include <linux/bits.h>
++#include <linux/clk.h>
++#include <linux/interrupt.h>
++#include <linux/io.h>
++#include <linux/iopoll.h>
++#include <linux/math64.h>
++#include <linux/mfd/syscon.h>
++#include <linux/module.h>
++#include <linux/of.h>
++#include <linux/platform_device.h>
++#include <linux/pm_wakeirq.h>
++#include <linux/regmap.h>
++#include <linux/rtc.h>
++#include <linux/workqueue.h>
++
++#define RV1106_RTC_SET_SECONDS		0x00
++#define RV1106_RTC_ALARM_SECONDS	0x20
++#define RV1106_RTC_CTRL			0x3c
++#define RV1106_RTC_CTRL_START		BIT(0)
++#define RV1106_RTC_CTRL_COMP_EN		BIT(2)
++#define RV1106_RTC_CTRL_READSEL		BIT(7)
++#define RV1106_RTC_STATUS0		0x40
++#define RV1106_RTC_STATUS0_ALARM	BIT(4)
++#define RV1106_RTC_STATUS1		0x44
++#define RV1106_RTC_STATUS1_RUNNING	BIT(0)
++#define RV1106_RTC_INT0_EN		0x48
++#define RV1106_RTC_INT0_ALARM		BIT(7)
++#define RV1106_RTC_COMP_H		0x58
++#define RV1106_RTC_COMP_D		0x5c
++#define RV1106_RTC_COMP_M		0x60
++#define RV1106_RTC_COMP_ADD		BIT(7)
++#define RV1106_RTC_COMP_NONE		0x1
++#define RV1106_RTC_LDO_CTRL		0x6c
++#define RV1106_RTC_LDO_XO_EN		BIT(0)
++#define RV1106_RTC_VPTAT_TRIM		0x78
++#define RV1106_RTC_POR_SEL1		BIT(4)
++#define RV1106_RTC_CLK32K_EN		BIT(5)
++#define RV1106_RTC_ANALOG_EN		0x7c
++#define RV1106_RTC_POR_SEL0		BIT(1)
++#define RV1106_RTC_CLK_OUT_EN		BIT(5)
++#define RV1106_RTC_CLK32K_TEST		0x80
++#define RV1106_RTC_CLK32K_TEST_EN	BIT(0)
++#define RV1106_RTC_TEST_ST		0x84
++#define RV1106_RTC_TEST_START		BIT(0)
++#define RV1106_RTC_TEST_DONE		BIT(2)
++#define RV1106_RTC_TEST_LEN		0x88
++#define RV1106_RTC_CNT_0		0x8c
++
++/* Every write carries this key in its upper bits. */
++#define RV1106_RTC_WRITE_KEY		0xc4522900
++
++#define RV1106_RTC_NUM_TIME_REGS	8
++#define RV1106_RTC_NUM_ALARM_REGS	7
++
++/* The measurement runs over this many periods of the oscillator, plus one. */
++#define RV1106_RTC_TEST_PERIODS		1
++#define RV1106_RTC_REF_HZ		24000000
++
++#define RV1106_RTC_TIMEOUT_US		3000000
++
++/* In the VI block of the GRF: lets the clock domain talk to the bus. */
++#define RV1106_VI_GRF_MISC_CON0		0x50000
++#define RV1106_RTC_CLAMP_EN		BIT(6)
++
++struct rv1106_rtc {
++	void __iomem *base;
++	struct rtc_device *rtc;
++	struct regmap *grf;
++	struct clk_bulk_data *clks;
++	int num_clks;
++	struct delayed_work trim_work;
++};
++
++static void rv1106_rtc_write(struct rv1106_rtc *rtc, u32 reg, u32 val)
++{
++	writel(val | RV1106_RTC_WRITE_KEY, rtc->base + reg);
++}
++
++static void rv1106_rtc_update(struct rv1106_rtc *rtc, u32 reg, u32 mask,
++			      u32 set)
++{
++	u32 val = readl(rtc->base + reg);
++
++	rv1106_rtc_write(rtc, reg, (val & ~mask) | set);
++}
++
++static void rv1106_rtc_get(struct rv1106_rtc *rtc, u32 reg, u32 *val, int n)
++{
++	int i;
++
++	for (i = 0; i < n; i++)
++		val[i] = readl(rtc->base + reg + i * 4);
++}
++
++static void rv1106_rtc_to_tm(const u32 *data, struct rtc_time *tm)
++{
++	tm->tm_sec = bcd2bin(data[0] & 0x7f);
++	tm->tm_min = bcd2bin(data[1] & 0x7f);
++	tm->tm_hour = bcd2bin(data[2] & 0x3f);
++	tm->tm_mday = bcd2bin(data[3] & 0x3f);
++	tm->tm_mon = bcd2bin(data[4] & 0x1f) - 1;
++	/* Two registers of two digits each: the years since 2000. */
++	tm->tm_year = bcd2bin(data[6] & 0xff) * 100 +
++		      bcd2bin(data[5] & 0xff) + 100;
++}
++
++static void rv1106_rtc_from_tm(const struct rtc_time *tm, u32 *data)
++{
++	int year = tm->tm_year - 100;
++
++	data[0] = bin2bcd(tm->tm_sec);
++	data[1] = bin2bcd(tm->tm_min);
++	data[2] = bin2bcd(tm->tm_hour);
++	data[3] = bin2bcd(tm->tm_mday);
++	data[4] = bin2bcd(tm->tm_mon + 1);
++	data[5] = bin2bcd(year % 100);
++	data[6] = bin2bcd(year / 100);
++}
++
++static int rv1106_rtc_read_time(struct device *dev, struct rtc_time *tm)
++{
++	struct rv1106_rtc *rtc = dev_get_drvdata(dev);
++	u32 data[RV1106_RTC_NUM_TIME_REGS];
++	int i;
++
++	/* The registers follow the counter only after three reads. */
++	for (i = 0; i < 3; i++)
++		rv1106_rtc_get(rtc, RV1106_RTC_SET_SECONDS, data,
++			       RV1106_RTC_NUM_TIME_REGS);
++
++	rv1106_rtc_to_tm(data, tm);
++	tm->tm_wday = bcd2bin(data[7] & 0x7);
++
++	return 0;
++}
++
++static int rv1106_rtc_set_time(struct device *dev, struct rtc_time *tm)
++{
++	struct rv1106_rtc *rtc = dev_get_drvdata(dev);
++	u32 data[RV1106_RTC_NUM_TIME_REGS], status;
++	int i, ret;
++
++	rv1106_rtc_from_tm(tm, data);
++	data[7] = bin2bcd(tm->tm_wday);
++
++	/* The counter stands still while it is set. */
++	rv1106_rtc_update(rtc, RV1106_RTC_CTRL, RV1106_RTC_CTRL_START, 0);
++	ret = readl_poll_timeout(rtc->base + RV1106_RTC_STATUS1, status,
++				 !(status & RV1106_RTC_STATUS1_RUNNING),
++				 100, RV1106_RTC_TIMEOUT_US);
++	if (ret)
++		dev_warn(dev, "the clock did not stop\n");
++
++	for (i = 0; i < RV1106_RTC_NUM_TIME_REGS; i++)
++		rv1106_rtc_write(rtc, RV1106_RTC_SET_SECONDS + i * 4, data[i]);
++
++	rv1106_rtc_update(rtc, RV1106_RTC_CTRL,
++			  RV1106_RTC_CTRL_READSEL | RV1106_RTC_CTRL_START,
++			  RV1106_RTC_CTRL_READSEL | RV1106_RTC_CTRL_START);
++	ret = readl_poll_timeout(rtc->base + RV1106_RTC_STATUS1, status,
++				 status & RV1106_RTC_STATUS1_RUNNING,
++				 100, RV1106_RTC_TIMEOUT_US);
++	if (ret)
++		dev_err(dev, "the clock did not start\n");
++
++	return ret;
++}
++
++static int rv1106_rtc_read_alarm(struct device *dev, struct rtc_wkalrm *alrm)
++{
++	struct rv1106_rtc *rtc = dev_get_drvdata(dev);
++	u32 data[RV1106_RTC_NUM_ALARM_REGS];
++
++	rv1106_rtc_get(rtc, RV1106_RTC_ALARM_SECONDS, data,
++		       RV1106_RTC_NUM_ALARM_REGS);
++	rv1106_rtc_to_tm(data, &alrm->time);
++	alrm->enabled = !!(readl(rtc->base + RV1106_RTC_INT0_EN) &
++			   RV1106_RTC_INT0_ALARM);
++
++	return 0;
++}
++
++static int rv1106_rtc_alarm_irq_enable(struct device *dev, unsigned int enabled)
++{
++	struct rv1106_rtc *rtc = dev_get_drvdata(dev);
++
++	if (!enabled) {
++		rv1106_rtc_write(rtc, RV1106_RTC_INT0_EN, 0);
++		return 0;
++	}
++
++	/* Drop what is pending, then let all of the alarm's fields match. */
++	rv1106_rtc_write(rtc, RV1106_RTC_STATUS0, 0xff);
++	rv1106_rtc_write(rtc, RV1106_RTC_STATUS0, 0);
++	rv1106_rtc_write(rtc, RV1106_RTC_INT0_EN, 0xff);
++
++	return 0;
++}
++
++static int rv1106_rtc_set_alarm(struct device *dev, struct rtc_wkalrm *alrm)
++{
++	struct rv1106_rtc *rtc = dev_get_drvdata(dev);
++	u32 data[RV1106_RTC_NUM_ALARM_REGS];
++	int i;
++
++	rv1106_rtc_alarm_irq_enable(dev, 0);
++
++	rv1106_rtc_from_tm(&alrm->time, data);
++	for (i = 0; i < RV1106_RTC_NUM_ALARM_REGS; i++)
++		rv1106_rtc_write(rtc, RV1106_RTC_ALARM_SECONDS + i * 4,
++				 data[i]);
++
++	return rv1106_rtc_alarm_irq_enable(dev, alrm->enabled);
++}
++
++static irqreturn_t rv1106_rtc_irq(int irq, void *data)
++{
++	struct rv1106_rtc *rtc = data;
++	u32 status = readl(rtc->base + RV1106_RTC_STATUS0);
++
++	rv1106_rtc_write(rtc, RV1106_RTC_STATUS0, status);
++	if (status & RV1106_RTC_STATUS0_ALARM)
++		rtc_update_irq(rtc->rtc, 1, RTC_IRQF | RTC_AF);
++
++	return IRQ_HANDLED;
++}
++
++static const struct rtc_class_ops rv1106_rtc_ops = {
++	.read_time = rv1106_rtc_read_time,
++	.set_time = rv1106_rtc_set_time,
++	.read_alarm = rv1106_rtc_read_alarm,
++	.set_alarm = rv1106_rtc_set_alarm,
++	.alarm_irq_enable = rv1106_rtc_alarm_irq_enable,
++};
++
++static void rv1106_rtc_set_comp(struct rv1106_rtc *rtc, u32 reg, int ticks,
++				bool add)
++{
++	if (ticks > 1)
++		rv1106_rtc_write(rtc, reg, bin2bcd(ticks - 1) |
++					   (add ? RV1106_RTC_COMP_ADD : 0));
++	else
++		rv1106_rtc_write(rtc, reg, RV1106_RTC_COMP_NONE);
++}
++
++/*
++ * Count the 24 MHz crystal over two periods of the 32 kHz oscillator and
++ * turn the error into the three corrections: so many 32 kHz ticks added
++ * or dropped in the last minute of each hour, of each day and of each
++ * month. The arithmetic is Rockchip's.
++ */
++static void rv1106_rtc_trim(struct work_struct *work)
++{
++	struct rv1106_rtc *rtc = container_of(work, struct rv1106_rtc,
++					      trim_work.work);
++	u32 ref = RV1106_RTC_REF_HZ * (RV1106_RTC_TEST_PERIODS + 1);
++	int c_hour, c_day, c_mon, d_day, d_mon;
++	u32 count[4], counts, done, tcamp;
++	bool add;
++	u64 camp;
++
++	rv1106_rtc_update(rtc, RV1106_RTC_CLK32K_TEST,
++			  RV1106_RTC_CLK32K_TEST_EN, RV1106_RTC_CLK32K_TEST_EN);
++	rv1106_rtc_write(rtc, RV1106_RTC_TEST_LEN, RV1106_RTC_TEST_PERIODS);
++	rv1106_rtc_update(rtc, RV1106_RTC_TEST_ST, RV1106_RTC_TEST_START,
++			  RV1106_RTC_TEST_START);
++
++	if (readl_poll_timeout(rtc->base + RV1106_RTC_TEST_ST, done,
++			       done & RV1106_RTC_TEST_DONE, 20000,
++			       RV1106_RTC_TIMEOUT_US)) {
++		dev_warn(rtc->rtc->dev.parent,
++			 "the oscillator could not be measured\n");
++		return;
++	}
++
++	rv1106_rtc_get(rtc, RV1106_RTC_CNT_0, count, 4);
++	counts = (count[0] & 0xff) | (count[1] & 0xff) << 8 |
++		 (count[2] & 0xff) << 16 | (count[3] & 0xff) << 24;
++
++	add = counts <= ref;
++	camp = 36ULL * 32768 * (add ? ref - counts : counts - ref);
++	tcamp = div_u64(camp, ref / 100);
++
++	c_hour = DIV_ROUND_CLOSEST(tcamp, 32768);
++	c_day = DIV_ROUND_CLOSEST(24 * tcamp, 32768);
++	c_mon = DIV_ROUND_CLOSEST(30 * 24 * tcamp, 32768);
++
++	rv1106_rtc_set_comp(rtc, RV1106_RTC_COMP_H, c_hour, add);
++
++	if (c_day > c_hour * 23) {
++		d_day = c_day - c_hour * 23;
++		add = true;
++	} else {
++		d_day = c_hour * 24 - c_day;
++		add = false;
++	}
++	rv1106_rtc_set_comp(rtc, RV1106_RTC_COMP_D, d_day, add);
++
++	if (c_mon > 29 * c_day + 23 * c_hour) {
++		d_mon = c_mon - 29 * c_day - 23 * c_hour;
++		add = true;
++	} else {
++		d_mon = 29 * c_day + 23 * c_hour - c_mon;
++		add = false;
++	}
++	/* Rockchip's driver corrects the month from one tick on. */
++	if (d_mon)
++		rv1106_rtc_write(rtc, RV1106_RTC_COMP_M, bin2bcd(d_mon - 1) |
++				 (add ? RV1106_RTC_COMP_ADD : 0));
++	else
++		rv1106_rtc_write(rtc, RV1106_RTC_COMP_M, RV1106_RTC_COMP_NONE);
++
++	rv1106_rtc_update(rtc, RV1106_RTC_CTRL, RV1106_RTC_CTRL_COMP_EN,
++			  RV1106_RTC_CTRL_COMP_EN);
++}
++
++static void rv1106_rtc_trim_start(struct rv1106_rtc *rtc)
++{
++	if (!(readl(rtc->base + RV1106_RTC_CTRL) & RV1106_RTC_CTRL_COMP_EN))
++		queue_delayed_work(system_long_wq, &rtc->trim_work,
++				   msecs_to_jiffies(5000));
++}
++
++static void rv1106_rtc_clamp(struct rv1106_rtc *rtc, bool on)
++{
++	regmap_write(rtc->grf, RV1106_VI_GRF_MISC_CON0,
++		     RV1106_RTC_CLAMP_EN << 16 |
++		     (on ? RV1106_RTC_CLAMP_EN : 0));
++}
++
++static void rv1106_rtc_stop_work(void *data)
++{
++	struct rv1106_rtc *rtc = data;
++
++	cancel_delayed_work_sync(&rtc->trim_work);
++}
++
++static int rv1106_rtc_probe(struct platform_device *pdev)
++{
++	struct device *dev = &pdev->dev;
++	struct rv1106_rtc *rtc;
++	struct rtc_time tm;
++	int irq, ret;
++
++	rtc = devm_kzalloc(dev, sizeof(*rtc), GFP_KERNEL);
++	if (!rtc)
++		return -ENOMEM;
++	platform_set_drvdata(pdev, rtc);
++
++	rtc->base = devm_platform_ioremap_resource(pdev, 0);
++	if (IS_ERR(rtc->base))
++		return PTR_ERR(rtc->base);
++
++	rtc->grf = syscon_regmap_lookup_by_phandle(dev->of_node, "rockchip,grf");
++	if (IS_ERR(rtc->grf))
++		return dev_err_probe(dev, PTR_ERR(rtc->grf), "no GRF\n");
++
++	irq = platform_get_irq(pdev, 0);
++	if (irq < 0)
++		return irq;
++
++	rtc->num_clks = devm_clk_bulk_get_all_enabled(dev, &rtc->clks);
++	if (rtc->num_clks < 0)
++		return dev_err_probe(dev, rtc->num_clks, "no clocks\n");
++
++	rv1106_rtc_clamp(rtc, true);
++
++	/* The oscillator and its supply, then the counter. */
++	rv1106_rtc_update(rtc, RV1106_RTC_VPTAT_TRIM,
++			  RV1106_RTC_POR_SEL1 | RV1106_RTC_CLK32K_EN,
++			  RV1106_RTC_POR_SEL1 | RV1106_RTC_CLK32K_EN);
++	rv1106_rtc_update(rtc, RV1106_RTC_ANALOG_EN, RV1106_RTC_POR_SEL0, 0);
++	rv1106_rtc_update(rtc, RV1106_RTC_LDO_CTRL, RV1106_RTC_LDO_XO_EN,
++			  RV1106_RTC_LDO_XO_EN);
++	rv1106_rtc_update(rtc, RV1106_RTC_ANALOG_EN, RV1106_RTC_CLK_OUT_EN,
++			  RV1106_RTC_CLK_OUT_EN);
++	rv1106_rtc_update(rtc, RV1106_RTC_CTRL,
++			  RV1106_RTC_CTRL_START | RV1106_RTC_CTRL_READSEL,
++			  RV1106_RTC_CTRL_START | RV1106_RTC_CTRL_READSEL);
++	rv1106_rtc_write(rtc, RV1106_RTC_STATUS0, 0xff);
++	rv1106_rtc_write(rtc, RV1106_RTC_STATUS0, 0);
++
++	rtc->rtc = devm_rtc_allocate_device(dev);
++	if (IS_ERR(rtc->rtc))
++		return PTR_ERR(rtc->rtc);
++
++	rtc->rtc->ops = &rv1106_rtc_ops;
++	rtc->rtc->range_min = RTC_TIMESTAMP_BEGIN_2000;
++	rtc->rtc->range_max = RTC_TIMESTAMP_END_2099;
++
++	/* A clock that lost its supply holds no date: give it one. */
++	rv1106_rtc_read_time(dev, &tm);
++	if (rtc_valid_tm(&tm)) {
++		rtc_time64_to_tm(RTC_TIMESTAMP_BEGIN_2000, &tm);
++		rv1106_rtc_set_time(dev, &tm);
++	}
++
++	ret = devm_request_threaded_irq(dev, irq, NULL, rv1106_rtc_irq,
++					IRQF_ONESHOT, dev_name(dev), rtc);
++	if (ret)
++		return ret;
++
++	ret = devm_device_init_wakeup(dev);
++	if (ret)
++		return ret;
++	ret = devm_pm_set_wake_irq(dev, irq);
++	if (ret)
++		return ret;
++
++	INIT_DELAYED_WORK(&rtc->trim_work, rv1106_rtc_trim);
++	ret = devm_add_action_or_reset(dev, rv1106_rtc_stop_work, rtc);
++	if (ret)
++		return ret;
++
++	ret = devm_rtc_register_device(rtc->rtc);
++	if (ret)
++		return ret;
++
++	rv1106_rtc_trim_start(rtc);
++
++	return 0;
++}
++
++static int rv1106_rtc_suspend(struct device *dev)
++{
++	struct rv1106_rtc *rtc = dev_get_drvdata(dev);
++
++	cancel_delayed_work_sync(&rtc->trim_work);
++	rv1106_rtc_clamp(rtc, false);
++	clk_bulk_disable_unprepare(rtc->num_clks, rtc->clks);
++
++	return 0;
++}
++
++static int rv1106_rtc_resume(struct device *dev)
++{
++	struct rv1106_rtc *rtc = dev_get_drvdata(dev);
++	int ret;
++
++	rv1106_rtc_clamp(rtc, true);
++	ret = clk_bulk_prepare_enable(rtc->num_clks, rtc->clks);
++	if (ret)
++		return ret;
++
++	rv1106_rtc_trim_start(rtc);
++
++	return 0;
++}
++
++static DEFINE_SIMPLE_DEV_PM_OPS(rv1106_rtc_pm_ops, rv1106_rtc_suspend,
++				rv1106_rtc_resume);
++
++static const struct of_device_id rv1106_rtc_of_match[] = {
++	{ .compatible = "rockchip,rv1106-rtc" },
++	{ }
++};
++MODULE_DEVICE_TABLE(of, rv1106_rtc_of_match);
++
++static struct platform_driver rv1106_rtc_driver = {
++	.probe = rv1106_rtc_probe,
++	.driver = {
++		.name = "rv1106-rtc",
++		.pm = pm_sleep_ptr(&rv1106_rtc_pm_ops),
++		.of_match_table = rv1106_rtc_of_match,
++	},
++};
++module_platform_driver(rv1106_rtc_driver);
++
++MODULE_DESCRIPTION("Rockchip RV1106 real time clock");
++MODULE_LICENSE("GPL");

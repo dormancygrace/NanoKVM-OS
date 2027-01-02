@@ -1,0 +1,26 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 23:00:04 +0000
+Subject: [PATCH] ASoC: dt-bindings: rockchip,i2s-tdm: add the RV1106
+
+The I2S/TDM controller of the RV1106 and RV1103. Like the RK3588's it
+needs no register outside its own for the shared clock pins.
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01VK6fRBA8QpT971MxqMuXPw
+---
+ Documentation/devicetree/bindings/sound/rockchip,i2s-tdm.yaml | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/Documentation/devicetree/bindings/sound/rockchip,i2s-tdm.yaml b/Documentation/devicetree/bindings/sound/rockchip,i2s-tdm.yaml
+index 9435f3954..a7e8d7a3c 100644
+--- a/Documentation/devicetree/bindings/sound/rockchip,i2s-tdm.yaml
++++ b/Documentation/devicetree/bindings/sound/rockchip,i2s-tdm.yaml
+@@ -25,6 +25,7 @@ properties:
+       - rockchip,rk3308-i2s-tdm
+       - rockchip,rk3568-i2s-tdm
+       - rockchip,rk3588-i2s-tdm
++      - rockchip,rv1106-i2s-tdm
+       - rockchip,rv1126-i2s-tdm
+ 
+   reg:

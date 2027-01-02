@@ -757,7 +757,10 @@ wanted_logs() {
 *}
     LOG_CURSOR=${LOG_LEVEL#* }
     LOG_LEVEL=${LOG_LEVEL%% *}
-    # Another system of this computer has another kind of cursor.
+    # Echo the requested place even after a change of OS. Only a journal
+    # cursor can tell journalctl where to start.
+    case "$LOG_CURSOR" in *[![:graph:]]*|*'"'*|*'\'*) LOG_LEVEL=; return 1 ;; esac
+    LOG_AFTER=$LOG_CURSOR
     case "$LOG_CURSOR" in *[!0-9a-z=\;]*) LOG_CURSOR= ;; s=*\;i=*) ;; *) LOG_CURSOR= ;; esac
 }
 
@@ -824,7 +827,7 @@ send_logs() {
         [ -n "$_lines$_due" ] || return 0
         LOG_SENT=$_now
         post /api/host-logs application/x-ndjson <<EOF || return 0
-{"after":"$LOG_CURSOR","cursor":"$_end","state":"$LOG_STATE","skipped":$_skipped}${_lines:+
+{"after":"$LOG_AFTER","cursor":"$_end","state":"$LOG_STATE","skipped":$_skipped}${_lines:+
 $_lines}
 EOF
         wanted_logs

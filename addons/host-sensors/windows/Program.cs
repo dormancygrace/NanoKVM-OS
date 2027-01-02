@@ -771,11 +771,12 @@ them the report is marked as limited.";
                 if (o.Transport != "network")
                 {
                     serialError = Serial(report);
-                    if (serialError == null) return;
+                    if (serialError == null) { logSender.Stop(); return; }
                     if (o.Transport == "serial") { State(serialError); return; }
                 }
                 string networkError = Post(report);
                 if (networkError == null) return;
+                logSender.Stop();
                 State(o.Transport == "network" ? networkError : serialError + "; " + networkError);
             }
 

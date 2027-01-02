@@ -172,8 +172,13 @@ namespace NanoKvmSensors
                     found.RemoveRange(most, found.Count - most);
                 }
                 found.Reverse();
-                foreach (Entry e in found)
+                // The clocks can go back. Within each channel send in record
+                // order, so a batch cannot acknowledge an event still waiting.
+                // Read orders the events of the batch by time for display.
+                var byChannel = found.GroupBy(e => e.Channel).ToDictionary(g => g.Key, g => new Queue<Entry>(g.OrderBy(e => e.Id)));
+                foreach (Entry slot in found)
                 {
+                    Entry e = byChannel[slot.Channel].Dequeue();
                     cursor[e.Channel] = Math.Min(cursor[e.Channel], e.Id - 1);
                     waiting.Enqueue(e);
                 }
@@ -363,7 +368,7 @@ namespace NanoKvmSensors
             private readonly object sync = new object();
             private string url;
             private bool found, running, wanted;
-            private int level;
+            private int level, subscription;
             private string after;
 
             public LogSender(LogReader logs) { this.logs = logs; }
@@ -372,9 +377,11 @@ namespace NanoKvmSensors
             {
                 lock (sync)
                 {
+                    // The log replies carry a newer cursor than a simultaneous sensor report.
+                    if (running && wanted && url == address && found == wasFound && answer.StartsWith("logs ", StringComparison.Ordinal)) return;
+                    subscription++;
                     url = address;
                     found = wasFound;
-                    if (running && wanted) return; // it goes by its own answers
                     if (!Take(answer) || running) return;
                     running = true;
                     new Thread(Run) { IsBackground = true, Name = "log sender" }.Start();
@@ -398,25 +405,30 @@ namespace NanoKvmSensors
                 {
                     string to, from;
                     bool own;
-                    int up;
+                    int up, current;
                     lock (sync)
                     {
-                        if (!wanted) { running = false; break; }
+                        if (!wanted) { logs.Stop(); running = false; return; }
+                        current = subscription;
                         to = url; own = found; from = after; up = level;
                     }
                     bool empty;
                     string batch = logs.Read(up, from, out empty);
-                    string error = null;
+                    lock (sync) if (!wanted || current != subscription) continue;
                     if (!empty || DateTime.UtcNow - sent > Silence)
                     {
                         string answer;
-                        error = Sender.Request(to, own, "/api/host-logs", batch, out answer);
+                        string error = Sender.Request(to, own, "/api/host-logs", batch, out answer);
                         sent = DateTime.UtcNow;
-                        if (error == null) lock (sync) Take(answer);
+                        lock (sync)
+                        {
+                            // A late reply cannot restart a stopped or superseded subscription.
+                            if (!wanted || current != subscription) continue;
+                            if (error != null || !Take(answer)) { wanted = false; continue; }
+                        }
                     }
-                    Thread.Sleep(error == null ? 1000 : 5000);
+                    Thread.Sleep(1000);
                 }
-                logs.Stop();
             }
         }
     }

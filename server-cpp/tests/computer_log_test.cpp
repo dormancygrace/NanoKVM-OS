@@ -83,6 +83,7 @@ static void crash_files()
 	CHECK(page.begin == 100 && page.end == 100 + lines.size() && page.entries.size() == 3);
 	CHECK(position_after(lines, 100, 1) == page.entries[1].position && position_after(lines, 100, 1 << 20) == page.end);
 	const auto last = page.entries[2].position;
+	CHECK(select(lines, 100, {.after = last}).entries.size() == 1 && select(lines, 100, {.after = page.end}).entries.empty());
 	auto text = masked_text(page, 1000);
 	CHECK(text.contains("first") && !text.contains("hunter2") && text.ends_with("last\n    one\n") && !page.more, text);
 	text = masked_text(page, 70);

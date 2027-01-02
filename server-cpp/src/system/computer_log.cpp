@@ -645,8 +645,15 @@ Reply for_assistant(const Question &question)
 	Query query;
 	query.level = question.level, query.limit = question.limit, query.before = question.before;
 	query.source = question.source, query.text = question.text, query.masked = true;
-	bool saved = false;
-	auto page = question.crash.empty() ? select(*store, query) : select_crash(question.crash, query, saved);
+	Page page;
+	if (question.crash.empty()) {
+		page = select(*store, query);
+	} else {
+		// The tool lists saved copies. Its page positions belong to that file even if it has since gone.
+		auto file = files.read(question.crash);
+		if (!file) return {.error = "the saved computer log is no longer available"};
+		page = select(*file, 0, query);
+	}
 	Reply reply;
 	reply.text = masked_text(page, 48 * 1024);
 	reply.begin = page.begin, reply.more = page.more;

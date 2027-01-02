@@ -119,6 +119,7 @@ also while nothing is saved. The event has no text of the log.
 The assistant and [MCP clients](MCP.md) can read the log with the tool `computer_log`, once an administrator allows it
 in **AI > Tools**. It is off at first for both. Entries that look like passwords or keys are hidden from it, as in the
 NanoKVM's own logs, and its search does not find them; that cannot find every secret. The tool marks the text as the computer's, which is not to be followed.
+The tool lists saved copies in `crashes`. If the selected copy is gone, the tool reports it as unavailable.
 
 ## What is kept
 
@@ -157,8 +158,8 @@ The settings are in `/etc/nkos/computer-log.json`. The routes need an administra
 
 | Route | |
 | --- | --- |
-| `GET /api/computer-log` | entries, the newest 500 by default. `before` and `after` take the `begin` and `end` of an earlier answer, `limit` at most 1000, `level` 0 (emergency) to 7 (debug), `source` a program, `text` a part of the text. `log` changes when the NanoKVM has restarted: positions begin again. With `crash`, the id of a crash, the log as it was then; `saved` in the answer tells whether it is a copy |
-| `GET /api/computer-log/file` | the whole log as text, times in UTC; with `crash` its copy |
+| `GET /api/computer-log` | Returns the newest 500 entries by default. Use the previous `begin` for `before` or the previous `end` for `after`. Filters include `level` from 0 (emergency) to 7 (debug), `source` for a program and `text` for a substring. The maximum `limit` is 1000. Set `crash` to a crash ID to read its log. The response field `saved` indicates a saved copy. Start paging again when `log` changes, for example after a restart or when switching between memory and a saved copy. |
+| `GET /api/computer-log/file` | Downloads the whole log as text with times in UTC. With `crash`, downloads the saved copy or the same range in memory as on the crash page. |
 | `POST /api/computer-log/saved/delete` | deletes the copy with this `id` |
 | `GET`, `POST /api/computer-log/settings` | `mode` (`off`, `agent`, `network`, `both`), `level`, `port`, `senders`, `usb`, `save`; `POST` takes all of them. `saved` in the answer lists the copies. `agent` in the answer: `waiting`, `old`, `ok`, `limited` or `unavailable` |
 

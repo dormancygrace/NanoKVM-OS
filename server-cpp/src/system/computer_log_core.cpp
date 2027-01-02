@@ -540,6 +540,11 @@ Page select(std::string_view rest, std::uint64_t from, const Query &query)
 {
 	Page page;
 	page.end = from + rest.size();
+	// A crash log comes as a whole, unlike a store read from the requested position.
+	if (query.after && *query.after > from && *query.after <= page.end) {
+		rest.remove_prefix(static_cast<std::size_t>(*query.after - from));
+		from = *query.after;
+	}
 	if (query.before && *query.before < page.end) {
 		rest = rest.substr(0, *query.before > from ? static_cast<std::size_t>(*query.before - from) : 0);
 		page.end = from + rest.size();

@@ -13,7 +13,7 @@ use crate::protocol::truncate_utf8;
 use serde::Deserialize;
 use std::{
     collections::{HashMap, HashSet, VecDeque},
-    env, fs,
+    env, fmt, fs,
     hash::{DefaultHasher, Hash, Hasher},
     io::{self, BufRead, BufReader, Read},
     path::{Path, PathBuf},
@@ -30,9 +30,12 @@ const DAY: Micros = 24 * 60 * 60 * 1_000_000;
 /// Of the last day, for a KVM that has nothing yet.
 const FIRST_ENTRIES: usize = 500;
 const MAX_LINE: u64 = 4 << 20;
-/// The pause before `log` is started again after it has ended: a user who is
-/// no administrator may become one.
-const RETRY: Duration = Duration::from_secs(60);
+/// The pause before `log` is started again after it has ended or failed: a user
+/// who is no administrator may become one. It doubles each time.
+const RETRY: Duration = Duration::from_secs(30);
+const MAX_RETRY: Duration = Duration::from_secs(300);
+/// What `log stream` has may be so much older than its start.
+const OVERLAP: Micros = 10 * 1_000_000;
 /// How long `log stream` may take to say that it has begun.
 const BEGIN: Duration = Duration::from_secs(5);
 /// How often new reports are looked for.
@@ -42,24 +45,77 @@ const REPORTS: Duration = Duration::from_secs(10);
 const REPEATS: u32 = 5;
 const REPEATS_TIME: Micros = 10 * 60 * 1_000_000;
 
+/// Up to where the KVM has the messages, or the reports. Several may have the
+/// same time, in any order, so those of that time are named by their keys.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+struct Point {
+    time: Micros,
+    sent: Vec<u32>,
+}
+
+impl Point {
+    /// Of more with one time the first ones would come again: the cursor has
+    /// no room for them.
+    const MOST: usize = 20;
+
+    fn new(time: Micros) -> Self {
+        Self {
+            time,
+            sent: Vec::new(),
+        }
+    }
+
+    fn has(&self, time: Micros, key: u64) -> bool {
+        time < self.time || (time == self.time && self.sent.contains(&short(key)))
+    }
+
+    fn add(&mut self, time: Micros, key: u64) {
+        if time > self.time {
+            *self = Self::new(time);
+        }
+        if time == self.time {
+            if self.sent.len() == Self::MOST {
+                self.sent.remove(0);
+            }
+            self.sent.push(short(key));
+        }
+    }
+
+    fn parse(text: &str) -> Option<Self> {
+        let mut parts = text.split('+');
+        let time = parts.next()?.parse().ok().filter(|time| *time >= 0)?;
+        let sent = parts.map(|key| u32::from_str_radix(key, 16).ok());
+        Some(Self {
+            time,
+            sent: sent.collect::<Option<_>>()?,
+        })
+    }
+}
+
+impl fmt::Display for Point {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}", self.time)?;
+        self.sent.iter().try_for_each(|key| write!(f, "+{key:x}"))
+    }
+}
+
 /// Where the KVM goes on: the last message and the last report it has.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 struct Place {
-    log: Micros,
-    reports: Micros,
+    log: Point,
+    reports: Point,
 }
 
 impl Place {
     fn parse(cursor: &str) -> Option<Self> {
         let (log, reports) = cursor.strip_prefix('M')?.split_once(':')?;
-        let number = |text: &str| text.parse().ok().filter(|n: &Micros| *n >= 0);
         Some(Self {
-            log: number(log)?,
-            reports: number(reports)?,
+            log: Point::parse(log)?,
+            reports: Point::parse(reports)?,
         })
     }
 
-    fn cursor(self) -> String {
+    fn cursor(&self) -> String {
         format!("M{}:{}", self.log, self.reports)
     }
 }
@@ -70,6 +126,9 @@ pub struct Source {
     cursor: String,
     level: u8,
     started: Option<Instant>,
+    /// After an end: when to start again, and the pause after the next end.
+    again: Option<Instant>,
+    pause: Duration,
     program: PathBuf,
     reports: Vec<PathBuf>,
 }
@@ -85,6 +144,8 @@ impl Default for Source {
             cursor: String::new(),
             level: 0,
             started: None,
+            again: None,
+            pause: RETRY,
             program: "/usr/bin/log".into(),
             reports,
         }
@@ -93,16 +154,13 @@ impl Default for Source {
 
 impl Source {
     pub fn poll(&mut self, request: &Request, wait: Duration) -> Batch {
-        if let Some(stream) = &self.stream {
-            if stream.queue.ended() {
-                self.stream = None;
-            } else if self.level != request.level || self.cursor != request.after {
-                self.stream = None;
-                self.started = None;
-            }
+        let other = self.level != request.level || self.cursor != request.after;
+        if self.stream.is_some() && other {
+            self.stream = None;
+            self.again = None;
         }
         if self.stream.is_none() {
-            if self.started.is_some_and(|at| at.elapsed() < RETRY) {
+            if self.again.is_some_and(|at| at > Instant::now()) {
                 thread::sleep(wait);
                 return nothing(request, "unavailable");
             }
@@ -111,6 +169,7 @@ impl Source {
                 Ok(stream) => self.stream = Some(stream),
                 Err(error) => {
                     eprintln!("nanokvm-agent: no log: {error}");
+                    self.ended();
                     return nothing(request, "unavailable");
                 }
             }
@@ -123,9 +182,20 @@ impl Source {
                 self.cursor.clone_from(&batch.cursor);
             } else if stream.queue.ended() {
                 batch.state = "unavailable".into();
+                self.ended();
             }
         }
         batch
+    }
+
+    fn ended(&mut self) {
+        self.stream = None;
+        // One that ran for long is no failure again.
+        if self.started.is_some_and(|at| at.elapsed() > MAX_RETRY) {
+            self.pause = RETRY;
+        }
+        self.again = Some(Instant::now() + self.pause);
+        self.pause = MAX_RETRY.min(self.pause * 2);
     }
 }
 
@@ -147,7 +217,8 @@ enum Line {
     Begun,
     Live(Message),
     Past(Message),
-    PastEnded,
+    /// Whether `log show` has shown all of it.
+    PastEnded(bool),
     LiveEnded,
 }
 
@@ -157,9 +228,10 @@ impl Stream {
             queue: Queue::default(),
             children: Arc::default(),
         };
+        let started = now();
         // Full, it makes `log` wait, which then drops messages by itself.
         let (lines, received) = mpsc::sync_channel(4096);
-        let output = run(
+        let (_, output) = run(
             &stream.children,
             Command::new(program)
                 .args(["stream", "--style", "ndjson", "--predicate"])
@@ -172,23 +244,28 @@ impl Stream {
         })?;
         let known = Place::parse(&request.after);
         let day_ago = now() - DAY;
+        let first = known.is_none();
         let mut place = known.unwrap_or(Place {
-            log: day_ago,
-            reports: day_ago,
+            log: Point::new(day_ago),
+            reports: Point::new(day_ago),
         });
         // `log show` takes some ten seconds for each day.
-        place.log = place.log.max(day_ago);
+        if place.log.time < day_ago {
+            place.log = Point::new(day_ago);
+        }
+        let since = place.reports.clone();
         let reader = Reader {
             level: request.level,
+            started,
             place,
-            first: known.is_none(),
+            first,
             program: program.to_owned(),
             queue: stream.queue.clone(),
             children: stream.children.clone(),
             repeats: Repeats::default(),
             reports: Reports {
                 directories: reports,
-                since: place.reports,
+                since,
                 seen: HashSet::new(),
             },
             host: host(),
@@ -215,7 +292,7 @@ impl Drop for Stream {
     }
 }
 
-fn run(children: &Mutex<Children>, command: &mut Command) -> io::Result<ChildStdout> {
+fn run(children: &Mutex<Children>, command: &mut Command) -> io::Result<(u32, ChildStdout)> {
     let mut children = children.lock().expect("the programs' lock");
     if children.ended {
         return Err(io::ErrorKind::Interrupted.into());
@@ -226,8 +303,34 @@ fn run(children: &Mutex<Children>, command: &mut Command) -> io::Result<ChildStd
         .stderr(Stdio::null())
         .spawn()?;
     let output = child.stdout.take().expect("the output is piped");
+    let id = child.id();
     children.running.push(child);
-    Ok(output)
+    Ok((id, output))
+}
+
+/// Waits for a program that has closed its output. False when it failed, or
+/// when the stream ends first, which ends the program too.
+fn succeeded(children: &Mutex<Children>, id: u32) -> bool {
+    loop {
+        {
+            let mut children = children.lock().expect("the programs' lock");
+            let Some(at) = children.running.iter().position(|child| child.id() == id) else {
+                return false;
+            };
+            if children.ended {
+                return false;
+            }
+            match children.running[at].try_wait() {
+                Ok(None) => {}
+                Ok(Some(_)) => {
+                    let ended = children.running.remove(at).wait();
+                    return ended.is_ok_and(|status| status.success());
+                }
+                Err(_) => return false,
+            }
+        }
+        thread::sleep(Duration::from_millis(20));
+    }
 }
 
 /// Reads the output of `log` to its end.
@@ -253,11 +356,41 @@ fn read(output: ChildStdout, lines: &mpsc::SyncSender<Line>, kind: fn(Message) -
     }
 }
 
+enum Kind {
+    Message,
+    Report,
+}
+
+/// The messages that both the past and the stream have.
+#[derive(Default)]
+struct Overlap {
+    keys: HashSet<u64>,
+    newest: Micros,
+}
+
+impl Overlap {
+    fn add(&mut self, time: Micros, key: u64) {
+        self.keys.insert(key);
+        self.newest = time.max(self.newest);
+    }
+
+    /// Whether the past had this message of the stream. Nothing stays here
+    /// once the stream is beyond it.
+    fn has(&mut self, time: Micros, key: u64) -> bool {
+        if !self.keys.is_empty() && time > self.newest + OVERLAP {
+            self.keys = HashSet::new();
+        }
+        self.keys.contains(&key)
+    }
+}
+
 /// The stream has ended, or nobody wants it any more.
 struct Ended;
 
 struct Reader {
     level: u8,
+    /// When the stream was started.
+    started: Micros,
     /// What the queue has so far.
     place: Place,
     /// The KVM has nothing yet.
@@ -285,124 +418,133 @@ impl Reader {
         if self.read_past(lines).is_err() {
             return;
         }
-        let Ok(shown) = self.take_past(received, &mut live) else {
+        let Ok(mut shown) = self.take_past(received, &mut live) else {
             return;
         };
         for message in live {
-            self.take_live(message, &shown);
+            self.take_live(message, &mut shown);
         }
-        self.follow(received, &shown);
+        self.follow(received, shown);
     }
 
     /// Starts `log show` from the place on.
     fn read_past(&self, lines: mpsc::SyncSender<Line>) -> io::Result<()> {
-        let output = run(
+        let (id, output) = run(
             &self.children,
             // It may have a day's log to read, so others go first.
             Command::new("/usr/bin/nice")
                 .args(["-n", "10"])
                 .arg(&self.program)
                 .args(["show", "--style", "ndjson", "--start"])
-                .arg(format!("@{}", self.place.log / 1_000_000))
+                .arg(format!("@{}", self.place.log.time / 1_000_000))
                 .arg("--predicate")
                 .arg(predicate(self.level)),
         )?;
+        let children = self.children.clone();
         thread::Builder::new()
             .name("log before".into())
             .spawn(move || {
                 read(output, &lines, Line::Past);
-                let _ = lines.send(Line::PastEnded);
+                let _ = lines.send(Line::PastEnded(succeeded(&children, id)));
             })?;
         Ok(())
     }
 
-    /// Queues what there was, and gives the keys of its messages: the stream
-    /// has some of them too.
+    /// Queues what there was, once all of it has come, and gives those of its
+    /// messages that the stream may have too.
     fn take_past(
         &mut self,
         received: &mpsc::Receiver<Line>,
         live: &mut VecDeque<Message>,
-    ) -> Result<HashSet<u64>, Ended> {
+    ) -> Result<Overlap, Ended> {
         let most = if self.first {
             FIRST_ENTRIES
         } else {
             MAX_WAITING
         };
-        let mut shown = HashSet::new();
+        let mut shown = Overlap::default();
         let mut found = VecDeque::new();
         let mut skipped = 0;
+        // Of the stream, without room here: the past may have them.
+        let mut dropped = Vec::new();
         loop {
             match received.recv() {
-                Ok(Line::Past(message)) if message.time > self.place.log => {
-                    shown.insert(message.key());
-                    let time = message.time;
+                Ok(Line::Past(message)) => {
+                    let (time, key) = (message.time, message.key());
+                    if self.place.log.has(time, key) {
+                        continue;
+                    }
+                    if time >= self.started - OVERLAP && message.level() <= self.level {
+                        shown.add(time, key);
+                    }
                     if let Some(entry) = self.entry(message) {
-                        found.push_back((time, true, entry));
+                        found.push_back((time, Kind::Message, key, entry));
                     }
                     if found.len() > most {
                         found.pop_front();
-                        skipped += 1;
+                        skipped += u32::from(!self.first);
                     }
                 }
                 Ok(Line::Live(message)) => {
                     live.push_back(message);
                     if live.len() > MAX_WAITING {
-                        live.pop_front();
-                        skipped += 1;
+                        dropped.extend(live.pop_front().map(|message| message.key()));
                     }
                 }
-                Ok(Line::PastEnded) => break,
-                Ok(Line::Begun | Line::Past(_)) => {}
+                Ok(Line::PastEnded(true)) => break,
+                Ok(Line::Begun) => {}
+                Ok(Line::PastEnded(false)) => {
+                    eprintln!("nanokvm-agent: the log cannot be read");
+                    return Err(Ended);
+                }
                 Ok(Line::LiveEnded) | Err(_) => return Err(Ended),
             }
         }
-        for (time, entry) in self.reports.new_ones(self.level, &self.host) {
-            found.push_back((time, false, entry));
+        for (time, key, entry) in self.reports.new_ones(self.level, &self.host) {
+            found.push_back((time, Kind::Report, key, entry));
         }
         found.make_contiguous().sort_by_key(|(time, ..)| *time);
-        if !self.first {
-            self.queue.skip(skipped);
-        }
-        for (time, log, entry) in found {
-            self.push(time, log, entry);
+        dropped.retain(|key| !shown.keys.contains(key));
+        self.queue
+            .skip(skipped + u32::try_from(dropped.len()).unwrap_or(u32::MAX / 2));
+        for (time, kind, key, entry) in found {
+            self.push(time, kind, key, entry);
         }
         Ok(shown)
     }
 
-    fn follow(&mut self, received: &mpsc::Receiver<Line>, shown: &HashSet<u64>) {
+    fn follow(&mut self, received: &mpsc::Receiver<Line>, mut shown: Overlap) {
         let mut looked = Instant::now();
         loop {
             match received.recv_timeout(REPORTS.saturating_sub(looked.elapsed())) {
-                Ok(Line::Live(message)) => self.take_live(message, shown),
+                Ok(Line::Live(message)) => self.take_live(message, &mut shown),
                 Ok(Line::LiveEnded) | Err(mpsc::RecvTimeoutError::Disconnected) => return,
                 Ok(_) | Err(mpsc::RecvTimeoutError::Timeout) => {}
             }
             if looked.elapsed() >= REPORTS {
                 looked = Instant::now();
-                for (time, entry) in self.reports.new_ones(self.level, &self.host) {
-                    self.push(time, false, entry);
+                for (time, key, entry) in self.reports.new_ones(self.level, &self.host) {
+                    self.push(time, Kind::Report, key, entry);
                 }
             }
         }
     }
 
-    fn take_live(&mut self, message: Message, shown: &HashSet<u64>) {
-        if shown.contains(&message.key()) {
+    fn take_live(&mut self, message: Message, shown: &mut Overlap) {
+        let (time, key) = (message.time, message.key());
+        if shown.has(time, key) {
             return;
         }
-        let time = message.time;
         if let Some(entry) = self.entry(message) {
-            self.push(time, true, entry);
+            self.push(time, Kind::Message, key, entry);
         }
     }
 
-    fn push(&mut self, time: Micros, log: bool, entry: Entry) {
-        let last = if log {
-            &mut self.place.log
-        } else {
-            &mut self.place.reports
-        };
-        *last = time.max(*last);
+    fn push(&mut self, time: Micros, kind: Kind, key: u64, entry: Entry) {
+        match kind {
+            Kind::Message => self.place.log.add(time, key),
+            Kind::Report => self.place.reports.add(time, key),
+        }
         self.queue.push(self.place.cursor(), entry);
     }
 
@@ -520,8 +662,27 @@ impl Message {
     }
 
     fn key(&self) -> u64 {
-        hash(&(self.time, self.thread, &self.text))
+        key(&[
+            &self.time.to_le_bytes(),
+            &self.thread.to_le_bytes(),
+            self.text.as_bytes(),
+        ])
     }
+}
+
+/// FNV-1a: a cursor has to mean the same to every version of the agent.
+fn key(parts: &[&[u8]]) -> u64 {
+    parts
+        .iter()
+        .copied()
+        .flatten()
+        .fold(0xcbf2_9ce4_8422_2325, |hash, byte| {
+            (hash ^ u64::from(*byte)).wrapping_mul(0x0100_0000_01b3)
+        })
+}
+
+fn short(key: u64) -> u32 {
+    (key ^ (key >> 32)) as u32
 }
 
 fn hash(value: &impl Hash) -> u64 {
@@ -568,13 +729,13 @@ impl Repeats {
 struct Reports {
     directories: Vec<PathBuf>,
     /// Those from before do not count.
-    since: Micros,
+    since: Point,
     seen: HashSet<PathBuf>,
 }
 
 impl Reports {
     /// Those up to the level that were not seen yet, the oldest first.
-    fn new_ones(&mut self, wanted: u8, host: &str) -> Vec<(Micros, Entry)> {
+    fn new_ones(&mut self, wanted: u8, host: &str) -> Vec<(Micros, u64, Entry)> {
         let mut found = Vec::new();
         for directory in &self.directories {
             for file in fs::read_dir(directory).into_iter().flatten().flatten() {
@@ -595,8 +756,9 @@ impl Reports {
                 if time > now() - 1_000_000 && time <= now() {
                     continue;
                 }
-                self.seen.insert(path.clone());
-                if time <= self.since {
+                let key = key(&[path.as_os_str().as_encoded_bytes()]);
+                if self.since.has(time, key) {
+                    self.seen.insert(path);
                     continue;
                 }
                 let mut text = Vec::new();
@@ -606,15 +768,17 @@ impl Reports {
                     continue;
                 }
                 let text = String::from_utf8_lossy(&text);
-                match report(&text, kind == Some("panic")) {
+                let report = report(&text, kind == Some("panic"));
+                self.seen.insert(path);
+                match report {
                     Some((level, program, text)) if level <= wanted => {
-                        found.push((time, entry(time, level, &program, &text, host)));
+                        found.push((time, key, entry(time, level, &program, &text, host)));
                     }
                     _ => {}
                 }
             }
         }
-        found.sort_by_key(|(time, _)| *time);
+        found.sort_by_key(|(time, key, _)| (*time, *key));
         found
     }
 }
@@ -865,118 +1029,232 @@ mod tests {
 
     #[test]
     fn a_place_goes_into_the_cursor_and_back() {
-        let place = Place { log: 5, reports: 7 };
+        let mut place = Place {
+            log: Point::new(5),
+            reports: Point::new(7),
+        };
         assert_eq!(place.cursor(), "M5:7");
-        assert_eq!(Place::parse("M5:7"), Some(place));
-        for other in ["", "S5:A7", "M5", "M5:x", "M-5:7", "s=1;i=2"] {
+        for key in 0..30 {
+            place.log.add(6, key);
+            place.reports.add(8, u64::from(u32::MAX) - key);
+        }
+        assert!(place.log.has(6, 29) && !place.log.has(6, 9) && place.log.has(5, 99));
+        assert_eq!(Place::parse(&place.cursor()), Some(place.clone()));
+        let request = Request {
+            level: 4,
+            after: place.cursor(),
+        };
+        assert!(request.is_valid());
+        for other in ["", "S5:A7", "M5", "M5:x", "M-5:7", "M5+x:7", "s=1;i=2"] {
             assert_eq!(Place::parse(other), None);
         }
     }
 
-    /// A `log` of the test's own: `show` has what `past` holds, the stream
-    /// repeats its last message and goes on with what `live` holds.
+    /// A `log` of the test's own, in a directory with what it shows: `show`
+    /// has what `past` holds, and ends with what `status` holds; the stream
+    /// goes on with what `live` holds.
+    struct Made(PathBuf);
+
+    impl Made {
+        fn new(name: &str, past: &str, live: &str) -> Self {
+            let made = Self(env::temp_dir().join(format!("nanokvm-{name}-{}", std::process::id())));
+            fs::create_dir_all(made.0.join("reports")).unwrap();
+            fs::write(made.0.join("past"), past).unwrap();
+            fs::write(made.0.join("live"), live).unwrap();
+            fs::write(made.0.join("status"), "0").unwrap();
+            let program = made.0.join("log");
+            fs::write(&program, "#!/bin/sh\ncd \"${0%/*}\"\n[ \"$1\" = show ] && { echo \"$5\" >> asked; cat past; exit $(cat status); }\necho Filtering\ncat live\nexec sleep 30\n").unwrap();
+            fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+            made
+        }
+
+        fn report(&self, name: &str, written: Micros) {
+            let report = self.0.join("reports").join(name);
+            let text = format!("{{\"app_name\":\"{name}\",\"bug_type\":\"309\"}}\n{{}}");
+            fs::write(&report, text).unwrap();
+            let written = UNIX_EPOCH + Duration::from_micros(written as u64);
+            let file = fs::File::open(&report).unwrap();
+            file.set_modified(written).unwrap();
+        }
+
+        fn source(&self) -> Source {
+            Source {
+                program: self.0.join("log"),
+                reports: vec![self.0.join("reports")],
+                ..Source::default()
+            }
+        }
+    }
+
+    impl Drop for Made {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    /// The batches until there are so many entries: each with its cursor.
+    fn ask(source: &mut Source, after: &str, count: usize) -> Vec<(String, Vec<String>)> {
+        let mut request = Request {
+            level: 4,
+            after: after.into(),
+        };
+        let mut batches: Vec<(String, Vec<String>)> = Vec::new();
+        for _ in 0..20 {
+            let batch = source.poll(&request, Duration::from_secs(1));
+            assert_eq!(batch.after, request.after);
+            assert_eq!((batch.state.as_str(), batch.skipped), ("", 0));
+            request.after.clone_from(&batch.cursor);
+            let texts = batch.entries.into_iter().map(|entry| entry.m);
+            batches.push((batch.cursor, texts.collect()));
+            if batches.iter().map(|(_, texts)| texts.len()).sum::<usize>() >= count {
+                break;
+            }
+        }
+        batches
+    }
+
+    fn texts(batches: Vec<(String, Vec<String>)>) -> Vec<String> {
+        batches.into_iter().flat_map(|(_, texts)| texts).collect()
+    }
+
     #[test]
     fn goes_from_the_past_to_what_comes() {
-        let directory = env::temp_dir().join(format!("nanokvm-log-{}", std::process::id()));
-        fs::create_dir_all(directory.join("reports")).unwrap();
-        let at = now() - 60_000_000;
+        let at = now() - 5_000_000;
         let lines = |from: i64, to: i64| -> String {
             (from..to)
                 .map(|n| line(&stamp(at + n), "Error", "kernel", &format!("line {n}")) + "\n")
                 .collect()
         };
-        fs::write(
-            directory.join("past"),
-            lines(0, 600) + "{\"count\":600,\"finished\":1}\n",
-        )
-        .unwrap();
-        fs::write(directory.join("live"), lines(599, 602)).unwrap();
-        let program = directory.join("log");
-        fs::write(
-            &program,
-            "#!/bin/sh\ncd \"${0%/*}\"\n[ \"$1\" = show ] && { echo \"$5\" >> asked; exec cat past; }\necho Filtering\ncat live\nexec sleep 30\n",
-        )
-        .unwrap();
-        fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
-        let report = directory.join("reports/App.ips");
-        fs::write(&report, "{\"app_name\":\"App\",\"bug_type\":\"309\"}\n{}").unwrap();
-        let written = UNIX_EPOCH + Duration::from_micros((at + 1_000) as u64);
-        fs::File::open(&report)
-            .unwrap()
-            .set_modified(written)
-            .unwrap();
+        let past = lines(0, 600) + "{\"count\":600,\"finished\":1}\n";
+        // The stream repeats the last message of the past.
+        let made = Made::new("log", &past, &lines(599, 602));
+        made.report("App", at + 1_000);
+        fs::rename(made.0.join("reports/App"), made.0.join("reports/App.ips")).unwrap();
 
-        let source = || Source {
-            program: program.clone(),
-            reports: vec![directory.join("reports")],
-            ..Source::default()
+        let entries = texts(ask(&mut made.source(), "", 503));
+        assert_eq!((entries.len(), entries[0].as_str()), (503, "line 100"));
+        let end = ["line 599", "App  crashed", "line 600", "line 601"];
+        assert_eq!(entries[499..], end);
+        // Another session goes on after the place, without the report.
+        let mut place = Place {
+            log: Point::new(at + 598),
+            reports: Point::new(at + 1_001),
         };
-        // Until there are so many.
-        let ask = |source: &mut Source, after: &str, count: usize| {
-            let mut request = Request {
-                level: 4,
-                after: after.into(),
-            };
-            let (mut entries, mut skipped) = (Vec::new(), 0);
-            for _ in 0..20 {
-                let batch = source.poll(&request, Duration::from_secs(1));
-                assert_eq!(
-                    (batch.after.as_str(), batch.state.as_str()),
-                    (request.after.as_str(), "")
-                );
-                request.after = batch.cursor;
-                skipped += batch.skipped;
-                entries.extend(batch.entries.into_iter().map(|entry| entry.m));
-                if entries.len() >= count {
-                    break;
+        place.log.sent.clear();
+        let entries = texts(ask(&mut made.source(), &place.cursor(), 4));
+        assert_eq!(entries, ["line 598", "line 599", "line 600", "line 601"]);
+        let asked = fs::read_to_string(made.0.join("asked")).unwrap();
+        let second = format!("@{}", at / 1_000_000);
+        assert_eq!(asked.lines().last(), Some(second.as_str()));
+    }
+
+    /// Messages and reports of one time, at the end of a batch by the number
+    /// of entries and by their size: another session has all that one has.
+    #[test]
+    fn loses_and_repeats_none_of_one_time() {
+        let at = now() - 60_000_000;
+        for (name, size) in [("count", 1), ("bytes", 1000)] {
+            // The last four have one time.
+            let past: String = (0..202)
+                .map(|n| {
+                    let text = format!("{n} {}", "x".repeat(size));
+                    line(&stamp(at + n.min(198)), "Error", "kernel", &text) + "\n"
+                })
+                .collect();
+            let made = Made::new(name, &past, "");
+            for n in 0..3 {
+                made.report(&format!("{n}.ips"), at + 1_000);
+            }
+            let batches = ask(&mut made.source(), "", 205);
+            let all = texts(batches.clone());
+            assert_eq!(all.len(), 205);
+            assert_eq!(all.iter().collect::<HashSet<_>>().len(), 205);
+            let mut had = 0;
+            for (cursor, texts_then) in &batches {
+                had += texts_then.len();
+                if had < 205 && had > 150 {
+                    let rest = texts(ask(&mut made.source(), cursor, 205 - had));
+                    assert_eq!(rest, all[had..], "{name} after {had}");
                 }
             }
-            assert_eq!(entries.len(), count);
-            (request.after, entries, skipped)
-        };
-        let mut first = source();
-        let (cursor, entries, skipped) = ask(&mut first, "", 503);
-        assert_eq!((entries[0].as_str(), skipped), ("line 100", 0));
-        assert_eq!(
-            entries[499..],
-            ["line 599", "App  crashed", "line 600", "line 601"]
-        );
-        assert_eq!(
-            cursor,
-            Place {
-                log: at + 601,
-                reports: at + 1_000
+            // Each place within the same time, too.
+            let (log, reports) = (Point::new(at + 198), Point::new(at + 999));
+            let mut place = Place { log, reports };
+            for n in 198..202 {
+                let text = format!("{n} {}\n", "x".repeat(size));
+                let time = at + 198;
+                let bytes = [
+                    &time.to_le_bytes()[..],
+                    &7u64.to_le_bytes(),
+                    text.as_bytes(),
+                ];
+                place.log.add(time, key(&bytes));
+                let rest = texts(ask(&mut made.source(), &place.cursor(), 204 - n as usize));
+                assert_eq!(rest, all[n as usize + 1..]);
             }
-            .cursor()
-        );
-        // Another session goes on after the place, without the report.
-        let place = Place {
-            log: at + 597,
-            reports: at + 1_000,
         }
-        .cursor();
-        let (_, entries, _) = ask(&mut source(), &place, 4);
-        assert_eq!(entries, ["line 598", "line 599", "line 600", "line 601"]);
-        let asked = fs::read_to_string(directory.join("asked")).unwrap();
+    }
+
+    #[test]
+    fn says_when_the_past_cannot_be_read() {
+        let at = now() - 60_000_000;
+        let past = line(&stamp(at), "Error", "kernel", "before") + "\n";
+        let live = line(&stamp(at + 1), "Error", "kernel", "after") + "\n";
+        let made = Made::new("status", &past, &live);
+        fs::write(made.0.join("status"), "1").unwrap();
+        let mut source = made.source();
+        let request = Request {
+            level: 4,
+            after: format!("M{}:0", at - 1),
+        };
+        for _ in 0..2 {
+            let batch = source.poll(&request, Duration::from_millis(1500));
+            assert_eq!(
+                (batch.state.as_str(), batch.entries.len()),
+                ("unavailable", 0)
+            );
+            assert_eq!(batch.cursor, request.after);
+        }
+        assert_eq!(source.pause, 2 * RETRY);
+        // Once it can be, nothing is missing.
+        fs::write(made.0.join("status"), "0").unwrap();
+        source.again = None;
         assert_eq!(
-            asked.lines().last(),
-            Some(format!("@{}", at / 1_000_000).as_str())
+            texts(ask(&mut source, &request.after, 2)),
+            ["before", "after"]
         );
+        let children = source.stream.as_ref().unwrap().children.lock().unwrap();
+        assert_eq!(children.running.len(), 1);
+        drop(children);
+        // A program that closes its output and stays does not hold the end up.
+        let log = fs::read_to_string(made.0.join("log")).unwrap();
+        fs::write(
+            made.0.join("log"),
+            log.replace("cat past;", "exec >&-; sleep 30;"),
+        )
+        .unwrap();
+        let mut source = made.source();
+        assert_eq!(source.poll(&request, Duration::from_millis(300)).state, "");
+        let ending = Instant::now();
+        drop(source);
+        assert!(ending.elapsed() < Duration::from_secs(5));
 
         // Who is no administrator gets nothing.
-        fs::write(&program, "#!/bin/sh\necho no >&2\nexit 77\n").unwrap();
-        let batch = source().poll(
-            &Request {
-                level: 4,
-                after: String::new(),
-            },
-            Duration::from_secs(5),
-        );
+        fs::write(made.0.join("log"), "#!/bin/sh\necho no >&2\nexit 77\n").unwrap();
+        let batch = made.source().poll(&request, Duration::from_secs(5));
         assert_eq!(
             (batch.state.as_str(), batch.entries.len()),
             ("unavailable", 0)
         );
-        fs::remove_dir_all(&directory).unwrap();
+    }
+
+    #[test]
+    fn keeps_only_the_overlap() {
+        let mut shown = Overlap::default();
+        shown.add(1, 1);
+        shown.add(2, 2);
+        assert!(shown.has(1, 1) && shown.has(2, 2) && !shown.has(3, 3));
+        assert!(!shown.has(3 + OVERLAP, 3) && shown.keys.is_empty());
     }
 
     /// The real one, which a fresh macOS fills by itself.

@@ -393,10 +393,12 @@ void Session::send_config()
 
 void Session::read_logs(std::optional<std::string> request)
 {
+	// The reader remains active between a batch and the next question.
+	const bool reading = logs_request_.has_value();
 	logs_request_ = std::move(request);
 	if (over_ || !logs_) return;
 	if (logs_request_) send(logs, 1, *logs_request_);
-	else if (logs_asked_) send(logs, 3, {});
+	else if (reading) send(logs, 3, {});
 	logs_asked_ = logs_request_.has_value();
 }
 

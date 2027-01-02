@@ -23,8 +23,16 @@ import {
   SettingsSection,
   StatusBadge
 } from '@/components/ui/settings.tsx';
+import { settingsPath } from '@/pages/overview/paths.ts';
 
-const modes: ComputerLogMode[] = ['off', 'network'];
+const modes: ComputerLogMode[] = ['off', 'agent', 'network', 'both'];
+const agentTone = {
+  ok: 'success',
+  waiting: 'neutral',
+  limited: 'warning',
+  old: 'warning',
+  unavailable: 'danger'
+} as const;
 const senderList = (text: string) => text.split(/[\s,;]+/).filter(Boolean);
 
 const Commands = ({ text, title }: { text: string; title: string }) => {
@@ -116,6 +124,8 @@ export const ComputerLogSettingsPage = () => {
   };
 
   const on = status.mode !== 'off';
+  const byAgent = status.mode === 'agent' || status.mode === 'both';
+  const byNetwork = status.mode === 'network' || status.mode === 'both';
   const { counts } = status;
   const addresses = status.addresses.filter((item) => item.interface !== 'usb0' || status.usb);
   // The one this page was opened at is the likeliest to reach from the computer too.
@@ -159,7 +169,10 @@ export const ComputerLogSettingsPage = () => {
           </SettingRow>
         )}
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
-          {on && (
+          {byAgent && (
+            <StatusBadge tone={agentTone[status.agent]}>{t(`agent.${status.agent}`)}</StatusBadge>
+          )}
+          {byNetwork && (
             <StatusBadge tone={status.listening ? 'success' : 'danger'}>
               {t(status.listening ? 'listening' : 'notListening')}
             </StatusBadge>
@@ -171,10 +184,17 @@ export const ComputerLogSettingsPage = () => {
           )}
           <Link to="/computer-log">{t('open')}</Link>
         </div>
+        {byAgent && status.agent !== 'ok' && (
+          <p className="text-fg-muted m-0 text-xs">
+            {t(`agentHint.${status.agent}`)}{' '}
+            <Link to={settingsPath('computer-agent')}>NanoKVM OS Agent</Link>
+          </p>
+        )}
+        {status.mode === 'both' && <p className="text-fg-muted m-0 text-xs">{t('bothHint')}</p>}
         {status.error && <Alert type="error" showIcon title={status.error} />}
       </SettingsSection>
 
-      {on && (
+      {byNetwork && (
         <SettingsSection title={t('reception')}>
           <SettingRow label={t('senders')} stacked description={t('sendersHint')}>
             <div className="space-y-2">
@@ -247,7 +267,7 @@ export const ComputerLogSettingsPage = () => {
         </SettingsSection>
       )}
 
-      {on && logTarget && (
+      {byNetwork && logTarget && (
         <SettingsSection title={t('setup')} description={t('setupHint')}>
           <SettingRow label={t('address')} htmlFor="computer-log-address">
             <Select
@@ -276,7 +296,10 @@ export const ComputerLogSettingsPage = () => {
           <p className="text-fg-muted m-0 text-xs">{t('otherSystems')}</p>
         </SettingsSection>
       )}
-      <p className="text-fg-muted m-0 text-xs">{t('security')}</p>
+      <p className="text-fg-muted m-0 text-xs">
+        {t('security')}
+        {byNetwork && ` ${t('networkSecurity')}`}
+      </p>
     </div>
   );
 };

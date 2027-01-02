@@ -8,7 +8,7 @@ use crate::protocol::{
     ControlRecord, ExchangeReply, NotApproved, Registration, ServiceReply, SessionSettings,
     TerminalReply, UsbRx,
 };
-use crate::services::{clipboard, exchange, file_transfer, sensors, terminal};
+use crate::services::{clipboard, exchange, file_transfer, logs, sensors, terminal};
 use crate::supervisor::removal;
 use std::{
     error::Error,
@@ -171,6 +171,8 @@ pub struct ControlLink<'a> {
     /// Notices what somebody at the computer copies.
     clipboard_watch: clipboard::Watch,
     exchange: Option<exchange::Exchange>,
+    /// Reads the computer's log while the KVM asks for it.
+    logs: Option<logs::Logs>,
     /// The agent can remove itself from this computer.
     removable: bool,
 }
@@ -197,6 +199,7 @@ impl<'a> ControlLink<'a> {
             clipboard_retry: clipboard::Retry::default(),
             clipboard_watch: clipboard::Watch::default(),
             exchange: None,
+            logs: None,
             removable: removal::available(),
         }
     }
@@ -224,12 +227,13 @@ impl<'a> ControlLink<'a> {
     }
 
     /// Ends everything the KVM reaches through the link: the shells, the
-    /// sensors, and the file service of the reader. The reader runs on, and
+    /// sensors, the log, and the file service of the reader. The reader runs on, and
     /// the USB link stays open, so the writer can send session.close.
     pub fn end_services(&mut self) {
         self.terminals.set_shell(false, &mut Vec::new());
         self.sensors.stop();
         self.exchange = None;
+        self.logs = None;
         self.reader.refused.store(true, Ordering::Relaxed);
     }
 
@@ -348,6 +352,15 @@ impl<'a> ControlLink<'a> {
                         })
                         .handle(request, self.files_allowed);
                 }
+            }
+            ControlRecord::Logs(None) => self.logs = None,
+            ControlRecord::Logs(Some(request)) => {
+                let replier = worker.replier();
+                self.logs
+                    .get_or_insert_with(|| {
+                        logs::Logs::new(move |batch| replier.reply(ServiceReply::Logs(batch)))
+                    })
+                    .read(request);
             }
             ControlRecord::RemoveAgent => {
                 if self.removable {

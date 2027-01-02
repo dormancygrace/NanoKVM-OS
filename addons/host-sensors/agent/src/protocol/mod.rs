@@ -3,7 +3,7 @@
 //! carries them (`usb`). It is version 5 of the open IP-KVM OS Services
 //! protocol, so another KVM that speaks it can serve this agent, and the
 //! NanoKVM serves another program that does. Services of the NanoKVM's own,
-//! the sensors and the agent's removal, are added to it: see
+//! such as the sensors and the agent's removal, are added to it: see
 //! docs/COMPUTER-AGENT.md.
 
 pub mod codec;
@@ -14,6 +14,7 @@ pub use codec::truncate_utf8;
 pub use identity::Fingerprint;
 pub use usb::{attached_interfaces, find_and_negotiate, Transmit, UsbRx};
 
+use crate::services::logs;
 use std::{fmt, time::Duration};
 
 /// The version the sender reports in session.info: that of the package it
@@ -101,6 +102,13 @@ const EXCHANGE_OPEN: u16 = 18;
 const EXCHANGE_CREDIT: u16 = 19;
 const EXCHANGE_STOP: u16 = 20;
 const EXCHANGE_PAUSE: u16 = 21;
+
+/// The computer's own log (see `services::logs`). The KVM asks for it only
+/// when session.info says `nanokvm_logs`. Each question has one answer.
+const LOGS_SERVICE: u16 = 0x4e04;
+const LOGS_READ: u16 = 1;
+const LOGS_BATCH: u16 = 2;
+const LOGS_STOP: u16 = 3;
 
 /// Every message starts with service, kind and payload length.
 const ENVELOPE_LEN: usize = 8;
@@ -429,6 +437,8 @@ pub enum ServiceReply {
     Sensors(String),
     Exchange(ExchangeReply),
     Removal(RemovalStatus),
+    /// A part of the computer's log, as JSON.
+    Logs(String),
 }
 
 /// A service registering itself with the KVM, or withdrawing. A service
@@ -493,6 +503,8 @@ pub enum ControlRecord {
     },
     File(FileRecord),
     Exchange(ExchangeRequest),
+    /// The next part of the computer's log, or none any more.
+    Logs(Option<logs::Request>),
     /// An administrator of the KVM removes the agent from this computer.
     RemoveAgent,
 }

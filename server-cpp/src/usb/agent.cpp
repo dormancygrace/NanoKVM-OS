@@ -18,6 +18,7 @@
 #include <openssl/rand.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cerrno>
 #include <charconv>
 #include <chrono>
@@ -56,7 +57,9 @@ struct Stored {
 };
 
 Settings settings;
-std::function<void(std::string_view)> sensors_report = [](auto) {};
+std::function<void(std::string_view)> sensors_report = [](auto) {}, logs_batch = [](auto) {};
+std::optional<std::string> logs_request;
+std::atomic<Logs> logs_able = Logs::absent;
 std::optional<Key> key;
 bool stopping = false;
 
@@ -172,7 +175,9 @@ struct Link : std::enable_shared_from_this<Link> {
 		hooks.content_data = content_data;
 		hooks.content_ended = content_ended;
 		hooks.sensors_report = [](std::string_view json) { sensors_report(json); };
+		hooks.logs_batch = [](std::string_view json) { logs_batch(json); };
 		session = std::make_unique<Session>(token, *key, settings, std::move(hooks), now_ms());
+		session->read_logs(logs_request);
 	}
 
 	void send(std::string message)
@@ -318,7 +323,9 @@ void tick()
 		connect();
 	}
 	if (link) link->tick();
-	if (auto *s = session()) {
+	auto *s = session();
+	logs_able = !s || s->version().empty() ? Logs::absent : s->can_read_logs() ? Logs::able : Logs::old;
+	if (s) {
 		approval = removal_unconfirmed = false;
 		last_end.clear();
 		if (!logged_connection && !s->version().empty()) {
@@ -989,6 +996,21 @@ void on_sensors(std::function<void(std::string_view)> report)
 {
 	loop::post([report = std::move(report)] { sensors_report = report; });
 }
+
+void read_logs(std::optional<std::string> request)
+{
+	loop::post([request = std::move(request)] {
+		logs_request = request;
+		if (link && link->session) link->session->read_logs(logs_request);
+	});
+}
+
+void on_logs(std::function<void(std::string_view)> batch)
+{
+	loop::post([batch = std::move(batch)] { logs_batch = batch; });
+}
+
+Logs logs_state() { return logs_able; }
 
 std::string status_json()
 {

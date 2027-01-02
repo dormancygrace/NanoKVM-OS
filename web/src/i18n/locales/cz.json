@@ -3510,15 +3510,31 @@
       "about": "Vlastní protokol počítače uložený v NanoKVM: co počítač ohlásil před havárií, lze číst, i když neběží.",
       "failed": "Nastavení se nepodařilo načíst.",
       "mode": "Přijímat protokol",
-      "modeHint": "Při přepnutí zůstane to, co se už shromáždilo.",
+      "modeHint": "Agent posílá protokoly Windows a Linuxu po kabelu USB. Bez něj je počítač posílá přes syslog a netconsole, jádro Linuxu i během havárie. Při přepnutí zůstane to, co se už shromáždilo.",
       "modes": {
         "off": "Vypnuto",
-        "network": "Bez agenta"
+        "agent": "Přes agenta",
+        "network": "Bez agenta",
+        "both": "Oběma způsoby"
       },
       "level": "Uchovávat",
       "levelHint": "Méně důležité zprávy se zahodí hned při příchodu. Zprávy bez úrovně se uchovají vždy.",
       "listening": "Přijímá se",
       "notListening": "Nepřijímá se",
+      "agent": {
+        "waiting": "Čeká se na agenta",
+        "old": "Agent neumí posílat protokol",
+        "ok": "Agent posílá protokol",
+        "limited": "Agent posílá část protokolu",
+        "unavailable": "Agent nemůže číst protokol"
+      },
+      "agentHint": {
+        "waiting": "Protokol začne přicházet, jakmile se agent na počítači připojí.",
+        "old": "Spusťte na počítači znovu instalátor agenta: tato verze je příliš stará. Na macOS agent protokol zatím neposílá.",
+        "limited": "Uživatel agenta nesmí číst celý systémový protokol. V Linuxu to umožní členství ve skupině „systemd-journal“.",
+        "unavailable": "Ve Windows spusťte znovu instalátor agenta a nainstalujte senzory: tato část čte protokol. V Linuxu se čte protokol systemd."
+      },
+      "bothHint": "Zprávy počítače s Linuxem, které přijdou oběma způsoby, budou v protokolu dvakrát.",
       "counts": "Uloženo: {{received}} · pod úrovní: {{unimportant}}",
       "open": "Otevřít protokol",
       "reception": "Příjem přes syslog a netconsole",
@@ -3543,7 +3559,8 @@
       "otherSystems": "Windows a macOS samy takto své protokoly neposílají. Umí to program, který podporuje syslog přes UDP.",
       "copy": "Kopírovat",
       "copied": "Zkopírováno",
-      "security": "Protokol mohou číst jen správci. syslog a netconsole nejsou šifrované ani podepsané: používejte je v síti, které důvěřujete."
+      "security": "Protokol mohou číst jen správci.",
+      "networkSecurity": "syslog a netconsole nejsou šifrované ani podepsané: používejte je v síti, které důvěřujete."
     }
   },
   "picoclaw": {
@@ -4525,8 +4542,10 @@
     "off": "Protokol počítače je vypnutý.",
     "refused": "{{address}} posílá protokol, ale není v seznamu odesílatelů.",
     "skipped": "Vynechané zprávy od {{from}}: {{count}}, bylo jich příliš mnoho najednou",
+    "skippedAgent": "Počet vynechaných záznamů: {{count}}, počítač zapisuje rychleji, než se stíhají posílat",
     "computerTime": "Čas počítače: {{time}}",
+    "arrived": "Přišlo do NanoKVM: {{time}}",
     "cut": "[zkráceno]",
-    "kept": "Nejnovější 2 MiB zůstávají v paměti do restartu NanoKVM. Uveden je čas příchodu na NanoKVM."
+    "kept": "Nejnovější 2 MiB zůstávají v paměti do restartu NanoKVM. Uveden je čas příchodu na NanoKVM, u záznamů od agenta čas počítače."
   }
 }

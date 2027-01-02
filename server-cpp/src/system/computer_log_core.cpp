@@ -1,5 +1,6 @@
 #include "system/computer_log_core.hpp"
 
+#include "common/json_read.hpp"
 #include "common/text.hpp"
 #include "network/util.hpp"
 #include "system/log_sanitize.hpp"
@@ -227,7 +228,7 @@ void parse_extended(std::string_view s, const Header &h, Record &r)
 
 void clean(Record &r)
 {
-	for (auto *field : {&r.time, &r.host, &r.source}) {
+	for (auto *field : {&r.time, &r.host, &r.source, &r.code}) {
 		*field = logs::plain_text(*field);
 		std::erase_if(*field, [](char c) { return c == '\n' || c == '\t'; });
 		*field = head(*field, max_name);
@@ -244,7 +245,7 @@ void clean(Record &r)
 struct Line {
 	std::int64_t t = 0;
 	std::optional<int> l;
-	std::optional<std::string> v, a, c, h, s, m;
+	std::optional<std::string> v, a, c, h, s, e, m;
 	std::optional<bool> x;
 	std::optional<std::uint32_t> n;
 };
@@ -274,6 +275,117 @@ std::optional<Record> parse(std::string_view datagram)
 	clean(r);
 	if (r.text.empty()) return std::nullopt;
 	return r;
+}
+
+namespace {
+
+// A date in ms as text, in UTC; "" for one that no computer means.
+std::string date(std::int64_t ms)
+{
+	if (ms <= 0 || ms > 253402300799999) return {};
+	std::time_t seconds = static_cast<std::time_t>(ms / 1000);
+	std::tm t{};
+	::gmtime_r(&seconds, &t);
+	return std::format("{:04}-{:02}-{:02}T{:02}:{:02}:{:02}.{:03}Z", t.tm_year + 1900, t.tm_mon + 1, t.tm_mday, t.tm_hour, t.tm_min,
+	                   t.tm_sec, ms % 1000);
+}
+
+struct AgentEntry {
+	std::int64_t t = 0;
+	int l = -1;
+	std::string s, h, c, m;
+	bool x = false;
+};
+struct AgentBatch {
+	std::string after, cursor, state;
+	std::uint32_t skipped = 0;
+	std::vector<AgentEntry> entries;
+};
+
+bool usable(const Batch &batch)
+{
+	return valid_cursor(batch.after) && valid_cursor(batch.cursor) && batch.entries.size() <= max_batch &&
+	       (batch.state.empty() || batch.state == "limited" || batch.state == "unavailable");
+}
+
+void add(Batch &batch, Record &&r)
+{
+	r.via = "agent";
+	bool cut = r.cut;
+	clean(r);
+	r.cut = r.cut || cut;
+	if (!r.text.empty()) batch.entries.push_back(std::move(r));
+}
+
+// A field of journald: text, the bytes as numbers when they are no text, or several values, of which the first counts.
+std::string journal_field(std::string_view json)
+{
+	std::string text;
+	std::vector<std::uint8_t> bytes;
+	std::vector<std::string> several;
+	constexpr glz::opts opts{.null_terminated = false};
+	if (json.starts_with('"')) return glz::read<opts>(text, json) ? "" : text;
+	if (!json.starts_with('[')) return {};
+	if (!glz::read<opts>(bytes, json)) return std::string(bytes.begin(), bytes.end());
+	return glz::read<opts>(several, json) || several.empty() ? "" : several.front();
+}
+
+} // namespace
+
+bool valid_cursor(std::string_view cursor)
+{
+	return cursor.size() <= 512 && std::ranges::all_of(cursor, [](char c) { return c > ' ' && c < 0x7F && c != '"' && c != '\\'; });
+}
+
+std::optional<Batch> parse_batch(std::string_view json)
+{
+	AgentBatch in;
+	if (!json::read_bounded(in, json)) return std::nullopt;
+	Batch batch{in.after, in.cursor, in.state, in.skipped, {}};
+	if (in.entries.size() > max_batch) return std::nullopt;
+	for (auto &e : in.entries) {
+		Record r;
+		r.level = e.l >= 0 && e.l <= 7 ? e.l : -1;
+		r.time = date(e.t);
+		r.source = std::move(e.s), r.host = std::move(e.h), r.code = std::move(e.c), r.text = std::move(e.m), r.cut = e.x;
+		add(batch, std::move(r));
+	}
+	return usable(batch) ? std::optional(std::move(batch)) : std::nullopt;
+}
+
+std::optional<Batch> parse_journal(std::string_view lines)
+{
+	auto next = [&] {
+		auto line = lines.substr(0, lines.find('\n'));
+		lines.remove_prefix(std::min(lines.size(), line.size() + 1));
+		return line;
+	};
+	AgentBatch head;
+	if (!json::read_bounded(head, next())) return std::nullopt;
+	// Without entries the next question goes on where the journal ended.
+	Batch batch{head.after, head.cursor.empty() ? head.after : head.cursor, head.state, head.skipped, {}};
+	for (std::size_t count = 0; !lines.empty(); count++) {
+		if (count >= max_batch) return std::nullopt;
+		std::map<std::string, glz::raw_json> fields;
+		if (!json::read_bounded(fields, next())) return std::nullopt;
+		auto field = [&](const char *name) {
+			auto it = fields.find(name);
+			return it == fields.end() ? std::string() : journal_field(it->second.str);
+		};
+		batch.cursor = field("__CURSOR");
+		Record r;
+		if (auto priority = field("PRIORITY"); priority.size() == 1 && priority[0] >= '0' && priority[0] <= '7') r.level = priority[0] - '0';
+		std::string at = field("__REALTIME_TIMESTAMP");
+		std::int64_t microseconds = 0;
+		std::from_chars(at.data(), at.data() + at.size(), microseconds);
+		r.time = date(microseconds / 1000);
+		r.source = field("SYSLOG_IDENTIFIER");
+		if (r.source.empty()) r.source = field("_COMM");
+		r.host = field("_HOSTNAME");
+		r.text = field("MESSAGE");
+		add(batch, std::move(r));
+	}
+	return usable(batch) ? std::optional(std::move(batch)) : std::nullopt;
 }
 
 std::vector<std::string> Fragments::add(const std::string &from, std::string_view datagram, Clock::time_point now)
@@ -362,7 +474,7 @@ std::string to_line(const Record &r)
 {
 	auto text = [](const std::string &s) { return s.empty() ? std::nullopt : std::optional(s); };
 	Line line{r.received, r.level < 0 ? std::nullopt : std::optional(r.level), text(r.via), text(r.from), text(r.time), text(r.host),
-	          text(r.source), text(r.text), r.cut ? std::optional(true) : std::nullopt,
+	          text(r.source), text(r.code), text(r.text), r.cut ? std::optional(true) : std::nullopt,
 	          r.skipped ? std::optional(r.skipped) : std::nullopt};
 	std::string json;
 	(void)glz::write<glz::opts{.skip_null_members = true}>(line, json);
@@ -374,7 +486,7 @@ std::optional<Record> from_line(std::string_view text)
 	Line line;
 	if (glz::read<glz::opts{.null_terminated = false, .error_on_unknown_keys = false}>(line, text)) return std::nullopt;
 	return Record{line.t, line.l.value_or(-1), line.v.value_or(""), line.a.value_or(""), line.c.value_or(""), line.h.value_or(""),
-	              line.s.value_or(""), line.m.value_or(""), line.x.value_or(false), line.n.value_or(0)};
+	              line.s.value_or(""), line.e.value_or(""), line.m.value_or(""), line.x.value_or(false), line.n.value_or(0)};
 }
 
 Page select(const logs::Store &store, const Query &query)
@@ -426,16 +538,13 @@ const char *level_name(int level)
 
 std::string to_text(const Record &r)
 {
-	std::time_t seconds = static_cast<std::time_t>(r.received / 1000);
-	std::tm t{};
-	::gmtime_r(&seconds, &t);
-	std::string out = std::format("{:04}-{:02}-{:02}T{:02}:{:02}:{:02}.{:03}Z {} {} ", t.tm_year + 1900, t.tm_mon + 1, t.tm_mday,
-	                              t.tm_hour, t.tm_min, t.tm_sec, r.received % 1000, r.from, r.via);
+	std::string out = (r.received > 0 ? date(r.received) : "-") + " " + (r.from.empty() ? "-" : r.from) + " " + r.via + " ";
 	if (r.skipped) return out + std::format("- [{} messages skipped]\n", r.skipped);
 	out += level_name(r.level);
 	if (!r.time.empty()) out += " [" + r.time + "]";
 	if (!r.host.empty()) out += " " + r.host;
 	if (!r.source.empty()) out += " " + r.source;
+	if (!r.code.empty()) out += " " + r.code;
 	out += ": ";
 	// A message cannot pass a line of its own off as another entry.
 	for (char c : r.text) out += c == '\n' ? std::string("\n    ") : std::string(1, c);
@@ -465,11 +574,12 @@ std::string folded(std::string_view s)
 	return out;
 }
 
-bool listens(const Settings &settings) { return settings.mode == "network"; }
+bool listens(const Settings &settings) { return settings.mode == "network" || settings.mode == "both"; }
+bool asks_agent(const Settings &settings) { return settings.mode == "agent" || settings.mode == "both"; }
 
 std::string check(const Settings &s)
 {
-	if (s.mode != "off" && s.mode != "network") return "unknown mode";
+	if (s.mode != "off" && s.mode != "agent" && s.mode != "network" && s.mode != "both") return "unknown mode";
 	if (s.level < 0 || s.level > 7) return "unknown level";
 	if (s.port < 1 || s.port > 65535) return "the port must be 1-65535";
 	if (s.senders.size() > max_senders) return "at most 16 senders";

@@ -8,6 +8,7 @@
 #include "common/loop.hpp"
 #include "config/config.hpp"
 #include "system/atx.hpp"
+#include "system/computer_log.hpp"
 #include "system/gpio.hpp"
 #include "system/hardware.hpp"
 #include "system/journal.hpp"
@@ -74,9 +75,17 @@ const std::string interface = "usb0";
 const std::string console_disk = "/kvmapp/system/share/serial-console/nanokvm-serial-console.img";
 const std::string helper_lun_file = "/sys/kernel/config/usb_gadget/g0/functions/mass_storage.disk0/lun.1/file";
 const std::string addon_settings_checked = "/var/lib/nanokvm/device/addon-settings-checked";
-constexpr const char *ingest_path = "/api/host-sensors";
+constexpr const char *ingest_path = "/api/host-sensors", *logs_path = "/api/host-logs";
 
 sensors::Store store;
+
+// What the agent is to send of the computer's log, if anything; an agent that cannot read it needs only the status.
+void answer_with_logs(http::Response &res)
+{
+	if (auto logs = system::computer_log::wanted(); !logs.empty()) return res.text(200, logs);
+	res.status = 204;
+	res.done = true;
+}
 
 sensors::Nanos monotonic_now()
 {
@@ -836,8 +845,19 @@ void add_host_sensors_routes(http::Router &router)
 		sensors::From from{req.peer, watchdog_link()};
 		std::string_view body = std::string_view(req.body).substr(0, sensors::max_report_bytes + 1);
 		if (auto e = store.accept(body, "network", from, monotonic_now()); !e.empty()) return res.text(400, e);
-		res.status = 204;
-		res.done = true;
+		answer_with_logs(res);
+	});
+	// The computer's own log from the same agent, as the answer to its last request asked for.
+	router.add("POST", logs_path, [](http::Request &req, http::Response &res) {
+		if (sensors::read_mode(mode_file) != "network" || !sensors::from_network(req.peer, usb_networks()))
+			return res.text(403, "the computer's log is taken from the sensors agent on the USB network only");
+		const bool journal = req.header("content-type").starts_with("application/x-ndjson");
+		if (!journal && !req.header("content-type").starts_with("application/json")) return res.text(415, "application/json is required");
+		if (system::computer_log::wanted().empty()) return answer_with_logs(res);
+		http::defer(req, res, [body = std::move(req.body), journal](http::Response &out) {
+			if (!system::computer_log::accept(body, journal)) return out.text(400, "not a log, or too soon");
+			answer_with_logs(out);
+		});
 	});
 	// Public, like the console helper: the agents are part of the firmware.
 	// /nanokvm-sensors.exe and .sh are the addresses of earlier versions.

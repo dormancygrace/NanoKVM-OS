@@ -29,6 +29,35 @@ function Get-Report {
     } finally { $pipe.Dispose() }
 }
 
+# A question about the event logs, as the user's part asks it.
+function Get-Log([string] $After) {
+    $pipe = [IO.Pipes.NamedPipeClientStream]::new('.', 'nanokvm-logs', [IO.Pipes.PipeAccessRights]::ReadWrite,
+        [IO.Pipes.PipeOptions]::None, [Security.Principal.TokenImpersonationLevel]::Identification, [IO.HandleInheritability]::None)
+    try {
+        $pipe.Connect(60000)
+        $question = [Text.Encoding]::ASCII.GetBytes("{`"level`":4,`"after`":`"$After`"}`n")
+        $pipe.Write($question, 0, $question.Length)
+        [IO.StreamReader]::new($pipe).ReadToEnd() | ConvertFrom-Json
+    } finally { $pipe.Dispose() }
+}
+# Reads on from the place until the event of this text is there, and gives the place after it.
+function Wait-Event([string] $Text, [string] $After, [scriptblock] $Read) {
+    for ($end = (Get-Date).AddSeconds(60); (Get-Date) -lt $end; Start-Sleep -Milliseconds 400) {
+        $batch = & $Read $After
+        if ($batch.after -ne $After -or $batch.state) { throw "Not the answer to $After : $($batch | ConvertTo-Json -Compress -Depth 3)" }
+        $After = $batch.cursor
+        $entry = $batch.entries | Where-Object { $_.m -eq $Text }
+        if (-not $entry) { continue }
+        if (@($entry).Count -ne 1 -or $entry.l -ne 4 -or $entry.c -ne '900' -or $entry.s -ne 'nkos-test' -or
+            [Math]::Abs($entry.t - [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()) -gt 120000) { throw "The event came as $($entry | ConvertTo-Json -Compress)" }
+        return $After
+    }
+    throw "The event '$Text' did not come"
+}
+function Write-TestEvent([string] $Text, [string] $Type = 'WARNING') {
+    $null = Invoke-Program 'eventcreate.exe' '/L', 'APPLICATION', '/T', $Type, '/ID', '900', '/SO', 'nkos-test', '/D', "`"$Text`""
+}
+
 $pawnio = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\PawnIO'
 $hadDriver = Test-Path $pawnio
 $version = Invoke-Program $Setup '--version'
@@ -60,6 +89,45 @@ if (-not $report.sensors.Count) { throw 'The report has no readings' }
 if (Get-Process explorer -ErrorAction SilentlyContinue) {
     Wait-For "The start of the user's part" { Get-Process nanokvm-agent -ErrorAction SilentlyContinue }
     Write-Output "the user's part runs"
+}
+
+# The event logs: what there was, what comes, and nothing twice.
+Write-TestEvent 'the first "one"'.Replace('"', "'")
+$place = Wait-Event "the first 'one'" '' { param($after) Get-Log $after }
+Write-TestEvent 'not wanted' 'INFORMATION'
+Write-TestEvent 'the second'
+$all = Get-Log $place
+$place = Wait-Event 'the second' $place { param($after) Get-Log $after }
+if ($all.entries | Where-Object { $_.m -match 'first|not wanted' }) { throw 'An event came that was not asked for' }
+if ((Get-Log 'S999999999999:A999999999999').entries.Count -lt 2) { throw 'After the log was cleared it does not start again' }
+Write-Output "event logs: read up to $place"
+
+# The same over the USB network, where the answers ask for it.
+$listener = [Net.HttpListener]::new()
+$listener.Prefixes.Add('http://127.0.0.1:8099/')
+$listener.Start()
+$sender = Start-Process (Join-Path $folder 'nanokvm-sensors.exe') 'run', '--network', 'http://127.0.0.1:8099' -PassThru -WindowStyle Hidden
+try {
+    Write-TestEvent 'the third'
+    $null = Wait-Event 'the third' $place {
+        param($after)
+        for ($end = (Get-Date).AddSeconds(90); ;) {
+            $waiting = $listener.GetContextAsync()
+            if (-not $waiting.Wait([Math]::Max(1, [int] ($end - (Get-Date)).TotalMilliseconds))) { throw 'No request with the event log' }
+            $context = $waiting.Result
+            $body = [IO.StreamReader]::new($context.Request.InputStream, [Text.Encoding]::UTF8).ReadToEnd() | ConvertFrom-Json
+            $isLog = $context.Request.Url.AbsolutePath -eq '/api/host-logs'
+            $next = if ($isLog) { $body.cursor } else { $after }
+            $answer = [Text.Encoding]::ASCII.GetBytes("logs 4 $next`n")
+            $context.Response.OutputStream.Write($answer, 0, $answer.Length)
+            $context.Response.Close()
+            if ($isLog) { return $body }
+        }
+    }
+    Write-Output 'event logs: sent over the network'
+} finally {
+    Stop-Process $sender -ErrorAction SilentlyContinue
+    $listener.Close()
 }
 
 # Again over the installed one, while it runs: an update. The task of a build

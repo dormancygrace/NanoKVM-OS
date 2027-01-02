@@ -290,7 +290,8 @@ const settings: Record<string, object> = {
     providers: []
   },
   '/api/computer-log/settings': {
-    mode: 'network',
+    mode: 'both',
+    agent: 'ok',
     level: 6,
     port: 514,
     senders: ['192.0.2.20'],

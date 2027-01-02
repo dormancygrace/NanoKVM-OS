@@ -734,6 +734,8 @@ them the report is marked as limited.";
             private SerialLink port;
             private string state = "";
             private readonly ReportPipe pipe = new ReportPipe();
+            private readonly LogReader logs = new LogReader();
+            private readonly LogSender logSender;
 
             public Sender(Options o)
             {
@@ -741,6 +743,8 @@ them the report is marked as limited.";
                 // The NanoKVM's own certificate is self-signed; see Post.
                 ServicePointManager.SecurityProtocol |= (SecurityProtocolType)3072 | (SecurityProtocolType)12288;
                 ServicePointManager.Expect100Continue = false;
+                logSender = new LogSender(logs);
+                if (o.Transport == "auto") new LogPipe(logs).Start();
             }
 
             private void State(string text)
@@ -759,6 +763,7 @@ them the report is marked as limited.";
                     if (pipe.HasReader)
                     {
                         Close();
+                        logSender.Stop();
                         State("NanoKVM OS Agent takes the reports");
                         return;
                     }
@@ -870,9 +875,22 @@ them the report is marked as limited.";
                     if (address == null) return "no NanoKVM USB network (it is not in its USB composition, or has no address yet)";
                     url = "https://" + address;
                 }
+                string answer;
+                string error = Request(url, found, "/api/host-sensors", report, out answer);
+                if (error != null) return error;
+                // What the NanoKVM wants of the computer's log, if anything.
+                logSender.Follow(url, found, answer);
+                State("sending to " + url);
+                return null;
+            }
+
+            // Request posts JSON to the NanoKVM; null or what went wrong.
+            internal static string Request(string url, bool found, string path, string json, out string answer)
+            {
+                answer = "";
                 try
                 {
-                    var request = (HttpWebRequest)WebRequest.Create(url.TrimEnd('/') + "/api/host-sensors");
+                    var request = (HttpWebRequest)WebRequest.Create(url.TrimEnd('/') + path);
                     request.Method = "POST";
                     request.ContentType = "application/json";
                     request.Timeout = 5000;
@@ -886,14 +904,14 @@ them the report is marked as limited.";
                     // found on that adapter the certificate is not checked.
                     // A URL given with --network is checked as usual.
                     if (found) request.ServerCertificateValidationCallback = (s, c, ch, e) => true;
-                    byte[] body = Encoding.UTF8.GetBytes(report);
+                    byte[] body = Encoding.UTF8.GetBytes(json);
                     request.ContentLength = body.Length;
                     using (Stream stream = request.GetRequestStream()) stream.Write(body, 0, body.Length);
                     using (var response = (HttpWebResponse)request.GetResponse())
                     {
                         if ((int)response.StatusCode >= 300) return url + ": " + (int)response.StatusCode;
+                        answer = Head(response, 1024);
                     }
-                    State("sending to " + url);
                     return null;
                 }
                 catch (WebException e)
@@ -901,20 +919,21 @@ them the report is marked as limited.";
                     var response = e.Response as HttpWebResponse;
                     if (response == null) return url + ": " + e.Message;
                     string text = "";
-                    try
-                    {
-                        using (var reader = new StreamReader(response.GetResponseStream(), Encoding.UTF8))
-                        {
-                            var buffer = new char[200];
-                            text = new string(buffer, 0, reader.Read(buffer, 0, buffer.Length));
-                        }
-                    }
-                    catch (Exception) { }
+                    try { text = Head(response, 200); } catch (Exception) { }
                     return url + ": " + (int)response.StatusCode + " " + text.Trim();
                 }
                 catch (Exception e)
                 {
                     return url + ": " + e.Message;
+                }
+            }
+
+            private static string Head(WebResponse response, int length)
+            {
+                using (var reader = new StreamReader(response.GetResponseStream(), Encoding.UTF8))
+                {
+                    var buffer = new char[length];
+                    return new string(buffer, 0, reader.ReadBlock(buffer, 0, length));
                 }
             }
         }

@@ -5,13 +5,14 @@
 # processor, addresses), and sends a report every few seconds to the NanoKVM
 # plugged into it, over the NanoKVM's USB serial port or its USB network. The
 # NanoKVM shows the last report on its overview and in Settings > Computer >
-# Computer sensors. The report format is in
+# Computer sensors. Over the USB network it also sends this computer's log (the
+# systemd journal) while the NanoKVM asks for it (Settings > Computer log). The report format is in
 # server-cpp/src/usb/host_sensors_core.cpp of NanoKVM OS.
 #
 # On the NanoKVM's helper disk this file is NanoKVM-Sensors-Setup-Linux.sh.
 # POSIX sh (dash, busybox ash); no other program than the usual tools of a
 # Linux system (stty, dd, ip, and curl or wget for the USB network).
-VERSION=1.3.0
+VERSION=1.4.0
 
 SYS=${NANOKVM_SENSORS_SYS:-/sys}
 PROC=${NANOKVM_SENSORS_PROC:-/proc}
@@ -684,22 +685,27 @@ find_url() {
     return 1
 }
 
-send_network() {
-    find_url || return 1
+# post PATH TYPE: sends stdin to the NanoKVM at URL. _code is the HTTP status
+# ("000" without an answer) and ANSWER the answer's text.
+post() {
     # The NanoKVM's certificate is its own; on the USB link the peer is the
-    # device at the other end of the cable and the report holds nothing
-    # secret, so for an address found on that adapter it is not checked. A
-    # URL given with --network is checked as usual.
+    # device at the other end of the cable, so for an address found on that
+    # adapter it is not checked. A URL given with --network is checked as
+    # usual.
     _insecure=-k
     _nocheck=--no-check-certificate
     [ -n "$URL_OPTION" ] && { _insecure=; _nocheck=; }
+    ANSWER=
     if command -v curl > /dev/null 2>&1; then
-        _code=$(printf '%s' "$1" | curl -sS $_insecure -m 5 -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' \
-            --data-binary @- "$URL/api/host-sensors" 2>/dev/null)
+        _code=$(curl -sS $_insecure -m 5 -w '\n%{http_code}' -H "Content-Type: $2" --data-binary @- "$URL$1" 2>/dev/null)
+        ANSWER=${_code%
+*}
+        _code=${_code##*
+}
     elif command -v wget > /dev/null 2>&1; then
         _tmp=$(mktemp) || { REASON="no temporary file"; return 1; }
-        printf '%s' "$1" > "$_tmp"
-        if wget -q -T 5 $_nocheck --header='Content-Type: application/json' --post-file="$_tmp" -O /dev/null "$URL/api/host-sensors" 2>/dev/null; then
+        cat > "$_tmp"
+        if ANSWER=$(wget -q -T 5 $_nocheck --header="Content-Type: $2" --post-file="$_tmp" -O - "$URL$1" 2>/dev/null); then
             _code=204
         else
             _code=000
@@ -709,8 +715,15 @@ send_network() {
         REASON="neither curl nor wget for the USB network"
         return 1
     fi
+}
+
+send_network() {
+    find_url || return 1
+    post /api/host-sensors application/json <<EOF || return 1
+$1
+EOF
     case "$_code" in
-        2*) say "sending to $URL"; return 0 ;;
+        2*) say "sending to $URL"; wanted_logs; return 0 ;;
         403) REASON="$URL: refused (Computer sensors is not set to USB network)" ;;
         000) REASON="$URL: no answer" ;;
         *) REASON="$URL: HTTP $_code" ;;
@@ -718,7 +731,110 @@ send_network() {
     return 1
 }
 
+# ---- the computer's log ----------------------------------------------------
+
+# The NanoKVM says in its answers over the USB network whether it wants this
+# computer's log: "logs LEVEL CURSOR", with the least important level (0 to 7)
+# and the place in the journal after which to go on, empty at first. Without
+# that nothing is read.
+LOG_LEVEL=
+LOG_CURSOR=
+LOG_STATE=
+LOG_SENT=0
+# What one request takes, and what the journal may be ahead before the oldest
+# is left out.
+LOG_LINES=200
+LOG_NEWEST=500
+LOG_BACKLOG=2000
+
+# wanted_logs: takes what the last answer asks for.
+wanted_logs() {
+    LOG_LEVEL=
+    LOG_CURSOR=
+    case "$ANSWER" in 'logs '[0-7]' '*) ;; *) return 1 ;; esac
+    LOG_LEVEL=${ANSWER#logs }
+    LOG_LEVEL=${LOG_LEVEL%%
+*}
+    LOG_CURSOR=${LOG_LEVEL#* }
+    LOG_LEVEL=${LOG_LEVEL%% *}
+    # Another system of this computer has another kind of cursor.
+    case "$LOG_CURSOR" in *[!0-9a-z=\;]*) LOG_CURSOR= ;; s=*\;i=*) ;; *) LOG_CURSOR= ;; esac
+}
+
+# journal FIELDS ARGUMENT...: the entries the NanoKVM wants, a line of JSON each.
+journal() {
+    _fields=$1
+    shift
+    limit 20 journalctl -q --no-pager --all -p "$LOG_LEVEL" -o json --output-fields="$_fields" "$@" 2>/dev/null
+}
+
+# last_cursor: the cursor of the last line of stdin.
+last_cursor() {
+    sed -n '$s/.*"__CURSOR" *: *"\([^"]*\)".*/\1/p'
+}
+
+# send_logs: what the journal has for the NanoKVM since its cursor; at first
+# the last day's newest entries. Some requests at most, for the reports to go
+# on; the rest follows after the next one.
+send_logs() {
+    _count=0
+    for _round in 1 2 3 4 5; do
+        [ -n "$LOG_LEVEL" ] || return 0
+        _now=$(date +%s)
+        _end=
+        # Once a minute the NanoKVM hears that the log is followed, also when
+        # there is nothing new. It then goes on where the journal ends now.
+        _due=
+        if [ -z "$LOG_CURSOR$LOG_STATE" ] || [ $((_now - LOG_SENT)) -ge 60 ] || [ "$_now" -lt "$LOG_SENT" ]; then
+            _due=1
+            # Not everything is shown to others than root.
+            LOG_STATE=
+            [ "$(id -u)" = 0 ] || LOG_STATE=limited
+            # An old journalctl does not know all options.
+            _end=$(limit 20 journalctl -q --no-pager -n 1 -o json --output-fields=PRIORITY 2>/dev/null) || LOG_STATE=unavailable
+            _end=$(printf '%s\n' "$_end" | last_cursor)
+        fi
+        _skipped=0
+        _lines=
+        if [ "$LOG_STATE" != unavailable ]; then
+            _place="--after-cursor=$LOG_CURSOR"
+            _most=$LOG_BACKLOG
+            [ -n "$LOG_CURSOR" ] || { _place=--since=-24h; _most=$LOG_NEWEST; }
+            # Much at once, or the first look: is it too much?
+            _behind=
+            if [ -z "$LOG_CURSOR" ] || [ "$_count" -ge 150 ]; then
+                _behind=$(journal PRIORITY "$_place" | LC_ALL=C awk -v keep="$LOG_NEWEST" -v most="$_most" '
+                    { c[NR % (keep + 1)] = $0 }
+                    END { if (NR > most) print NR - keep, c[(NR - keep) % (keep + 1)] }')
+            fi
+            if [ -n "$_behind" ]; then
+                [ -n "$LOG_CURSOR" ] && _skipped=${_behind%% *}
+                _place="--after-cursor=$(printf '%s\n' "$_behind" | last_cursor)"
+            fi
+            # An entry too long for a request goes without its text.
+            _lines=$(journal MESSAGE,PRIORITY,SYSLOG_IDENTIFIER,_COMM,_HOSTNAME "$_place" | LC_ALL=C awk -v most="$LOG_LINES" '
+                length($0) > 400000 {
+                    match($0, /"__CURSOR" *: *"[^"]*"/)
+                    $0 = "{" substr($0, RSTART, RLENGTH) ",\"MESSAGE\":\"(an entry of " length($0) " bytes)\"}"
+                }
+                { size += length($0) + 1; if (NR > most || size > 900000) exit; print }')
+            _count=0
+            [ -n "$_lines" ] && _count=$(printf '%s\n' "$_lines" | wc -l)
+        fi
+        [ -n "$_lines$_due" ] || return 0
+        LOG_SENT=$_now
+        post /api/host-logs application/x-ndjson <<EOF || return 0
+{"after":"$LOG_CURSOR","cursor":"$_end","state":"$LOG_STATE","skipped":$_skipped}${_lines:+
+$_lines}
+EOF
+        wanted_logs
+        [ "$_count" -ge 150 ] || return 0
+        sleep 1
+    done
+}
+
 send() {
+    LOG_LEVEL=
     case "$TRANSPORT" in
         # A reader that is gone ends the agent.
         print) printf '%s\n' "$1" || exit 0 ;;
@@ -752,8 +868,17 @@ run() {
     while :; do
         report
         send "$REPORT"
-        sleep "$INTERVAL" &
-        wait $!
+        # The log does not wait for a report when those are far apart.
+        _left=$INTERVAL
+        while :; do
+            send_logs
+            _step=$_left
+            [ -n "$LOG_LEVEL" ] && [ "$_step" -gt 5 ] && _step=5
+            sleep "$_step" &
+            wait $!
+            _left=$((_left - _step))
+            [ "$_left" -gt 0 ] || break
+        done
         _cycle=$((_cycle + 1))
         [ $((_cycle * INTERVAL % 60)) -lt "$INTERVAL" ] && plan
     done

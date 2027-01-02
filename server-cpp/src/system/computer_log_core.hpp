@@ -24,10 +24,11 @@ inline constexpr std::size_t max_text = 8 * 1024;
 struct Record {
 	std::int64_t received = 0;  // ms, the NanoKVM's clock
 	int level = -1;             // 0 (emergency) to 7 (debug) as in syslog; -1: the sender did not say
-	std::string via;            // "syslog" or "netconsole"
-	std::string from;           // the sender's address
+	std::string via;            // "syslog", "netconsole" or "agent"
+	std::string from;           // the sender's address; the agent has none
 	std::string time;           // the computer's time as it was sent: a date, or the kernel's seconds since its start
 	std::string host, source;   // the computer's name and the program, as sent
+	std::string code;           // the event's number in Windows
 	std::string text;
 	bool cut = false;           // the text was longer
 	std::uint32_t skipped = 0;  // no text: so many messages of this sender were dropped here
@@ -36,6 +37,23 @@ struct Record {
 // A datagram: syslog (RFC 5424, RFC 3164 and what rsyslog, journald's forwarders and BusyBox make of it), netconsole's
 // extended format, or plain text, which is what netconsole sends otherwise. None when there is no text in it.
 std::optional<Record> parse(std::string_view datagram);
+
+// What the agent on the computer sends for one request. Its cursor is the place in the computer's own log after which it
+// goes on; only the agent can read it.
+struct Batch {
+	std::string after, cursor;  // of the request that it answers, and for the next one; the same when there is nothing new
+	std::string state;          // "", "limited": the user may not read the whole log, or "unavailable"
+	std::uint32_t skipped = 0;  // the computer wrote more than could be sent: so many older ones were left out
+	std::vector<Record> entries;
+};
+inline constexpr std::size_t max_batch = 300;
+// {"after","cursor","state","skipped","entries":[{"t","l","s","h","c","m","x"}]} of NanoKVM OS Agent and of the sensors
+// agent for Windows.
+std::optional<Batch> parse_batch(std::string_view json);
+// The same as the sensors agent for Linux sends it, which is a shell script: a line with {"after","state","skipped"}, then
+// lines of "journalctl -o json".
+std::optional<Batch> parse_journal(std::string_view lines);
+bool valid_cursor(std::string_view cursor);
 
 // Netconsole sends a long message in several datagrams ("ncfrag=offset/total" in the header).
 class Fragments {
@@ -103,13 +121,15 @@ const char *level_name(int level);
 std::string folded(std::string_view text);
 
 struct Settings {
-	std::string mode = "off";  // or "network": syslog and netconsole
+	// Or "agent": the computer's own log through the agent there; "network": syslog and netconsole; "both".
+	std::string mode = "off";
 	int level = 4;             // the least important level that is kept
 	int port = 514;
 	std::vector<std::string> senders;  // addresses and networks; nobody else is heard
 	bool usb = false;          // the computer on the USB network, whatever its address
 };
 bool listens(const Settings &settings);
+bool asks_agent(const Settings &settings);
 // "" or what is wrong.
 std::string check(const Settings &settings);
 bool allowed(const Settings &settings, const std::string &address, bool usb);

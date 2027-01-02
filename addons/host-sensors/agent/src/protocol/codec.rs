@@ -105,6 +105,7 @@ pub fn service_reply(reply: &ServiceReply) -> io::Result<Message> {
                 "nanokvm_agent": true,
                 "nanokvm_remove": removable,
                 "nanokvm_exchange": true,
+                "nanokvm_logs": logs::AVAILABLE,
             });
             Ok(Message::new(
                 SESSION_SERVICE,
@@ -134,6 +135,16 @@ pub fn service_reply(reply: &ServiceReply) -> io::Result<Message> {
             AGENT_REMOVAL_STATUS,
             vec![*status as u8],
         )),
+        ServiceReply::Logs(batch) => {
+            if batch.len() > MAX_CONTROL_PAYLOAD {
+                return Err(invalid(format!("invalid log size: {}", batch.len())));
+            }
+            Ok(Message::new(
+                LOGS_SERVICE,
+                LOGS_BATCH,
+                batch.as_bytes().to_vec(),
+            ))
+        }
     }
 }
 
@@ -353,6 +364,15 @@ pub fn decode(message: &Message) -> io::Result<Option<ControlRecord>> {
             }
             ControlRecord::RemoveAgent
         }
+        (LOGS_SERVICE, LOGS_READ) => {
+            let request: logs::Request = serde_json::from_slice(payload)
+                .map_err(|error| invalid(format!("invalid logs.read: {error}")))?;
+            if !request.is_valid() {
+                return Err(invalid("invalid logs.read"));
+            }
+            ControlRecord::Logs(Some(request))
+        }
+        (LOGS_SERVICE, LOGS_STOP) => ControlRecord::Logs(None),
         _ => return Ok(None),
     };
     Ok(Some(record))
@@ -790,6 +810,28 @@ mod tests {
         assert_eq!(
             (declined.service, declined.kind, declined.payload),
             (AGENT_SERVICE, AGENT_REMOVAL_STATUS, vec![3])
+        );
+    }
+
+    #[test]
+    fn the_log_is_asked_for_and_answered() {
+        let read = |payload: &str| record(LOGS_SERVICE, LOGS_READ, payload.as_bytes());
+        assert_eq!(
+            read(r#"{"level":4,"after":"s=1;i=2"}"#).unwrap(),
+            Some(ControlRecord::Logs(Some(logs::Request {
+                level: 4,
+                after: "s=1;i=2".into(),
+            })))
+        );
+        assert!(read(r#"{"level":4,"after":"a b"}"#).is_err());
+        assert!(read(r#"{"level":9,"after":""}"#).is_err());
+        assert!(read("").is_err());
+        let stop = record(LOGS_SERVICE, LOGS_STOP, &[]).unwrap();
+        assert_eq!(stop, Some(ControlRecord::Logs(None)));
+        let batch = service_reply(&ServiceReply::Logs("{}".into())).unwrap();
+        assert_eq!(
+            (batch.service, batch.kind, batch.payload),
+            (LOGS_SERVICE, LOGS_BATCH, b"{}".to_vec())
         );
     }
 

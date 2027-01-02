@@ -35,6 +35,11 @@ const tone = (level: number) =>
         ? 'text-warning'
         : 'text-fg-muted opacity-70';
 
+// The agent sends what was there before too, each with the date the computer
+// wrote it at, so that is the time to show.
+const agentTime = (entry: ComputerLogEntry) =>
+  entry.via === 'agent' ? Date.parse(entry.time) || 0 : 0;
+
 // What the managed computer sent of its own log (docs/COMPUTER-LOG.md): the
 // newest at the end, older ones on request, new ones as they come. Everything
 // in it is the computer's text and is shown as text only.
@@ -291,13 +296,21 @@ export const ComputerLogPage = () => {
               >
                 <span
                   className="text-fg-muted shrink-0 whitespace-nowrap"
-                  title={entry.time && t('computerTime', { time: entry.time })}
+                  title={
+                    agentTime(entry)
+                      ? t('arrived', {
+                          time: formatDeviceTime(entry.received, time, i18n.language, true)
+                        })
+                      : entry.time && t('computerTime', { time: entry.time })
+                  }
                 >
-                  {formatDeviceTime(entry.received, time, i18n.language, true)}
+                  {formatDeviceTime(agentTime(entry) || entry.received, time, i18n.language, true)}
                 </span>
                 {entry.skipped > 0 ? (
                   <span className="text-warning">
-                    {t('skipped', { count: entry.skipped, from: entry.from || '?' })}
+                    {entry.via === 'agent'
+                      ? t('skippedAgent', { count: entry.skipped })
+                      : t('skipped', { count: entry.skipped, from: entry.from || '?' })}
                   </span>
                 ) : (
                   <>
@@ -309,6 +322,7 @@ export const ComputerLogPage = () => {
                       title={[entry.via, entry.from, entry.host].filter(Boolean).join(' · ')}
                     >
                       {entry.source || entry.host || entry.from}
+                      {entry.code && ` ${entry.code}`}
                     </span>
                     <span className="min-w-60 flex-1 break-words whitespace-pre-wrap">
                       {entry.text}

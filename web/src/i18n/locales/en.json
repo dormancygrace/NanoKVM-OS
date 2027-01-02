@@ -4313,15 +4313,31 @@
       "about": "The computer’s own log, kept on NanoKVM: what it reported before a crash can be read while it is down.",
       "failed": "The settings could not be read.",
       "mode": "Receive the log",
-      "modeHint": "Switching keeps what has been collected.",
+      "modeHint": "The agent sends the logs of Windows and Linux over the USB cable. Without it a computer sends by syslog and netconsole, a Linux kernel even while it crashes. Switching keeps what has been collected.",
       "modes": {
         "off": "Off",
-        "network": "Without the agent"
+        "agent": "Through the agent",
+        "network": "Without the agent",
+        "both": "Both ways"
       },
       "level": "Keep",
       "levelHint": "Less important messages are dropped as they arrive. Messages without a level are always kept.",
       "listening": "Receiving",
       "notListening": "Not receiving",
+      "agent": {
+        "waiting": "Waiting for the agent",
+        "old": "The agent cannot send the log",
+        "ok": "The agent sends the log",
+        "limited": "The agent sends a part of the log",
+        "unavailable": "The agent cannot read the log"
+      },
+      "agentHint": {
+        "waiting": "The log comes as soon as the agent on the computer is connected.",
+        "old": "Run the setup of the agent on the computer again: this version is too old. On macOS it cannot send the log yet.",
+        "limited": "The user of the agent may not read all of the system’s log. On Linux, membership in the group “systemd-journal” allows it.",
+        "unavailable": "On Windows, run the setup of the agent again with its sensors part, which reads the log. On Linux the log is systemd’s."
+      },
+      "bothHint": "Messages of a Linux computer that come both ways are in the log twice.",
       "counts": "Kept: {{received}} · below the level: {{unimportant}}",
       "open": "Open the log",
       "reception": "Reception by syslog and netconsole",
@@ -4346,7 +4362,8 @@
       "otherSystems": "Windows and macOS cannot send their logs this way by themselves. A program that speaks syslog over UDP can.",
       "copy": "Copy",
       "copied": "Copied",
-      "security": "Only administrators can read the log. syslog and netconsole are neither encrypted nor signed: use them in a network you trust."
+      "security": "Only administrators can read the log.",
+      "networkSecurity": "syslog and netconsole are neither encrypted nor signed: use them in a network you trust."
     }
   },
   "picoclaw": {
@@ -4803,8 +4820,10 @@
     "off": "The computer’s log is off.",
     "refused": "{{address}} sends its log, but is not in the list of senders.",
     "skipped": "{{count}} messages of {{from}} were skipped: too many at once",
+    "skippedAgent": "{{count}} entries were skipped: the computer writes faster than they can be sent",
     "computerTime": "The computer’s time: {{time}}",
+    "arrived": "Arrived at NanoKVM: {{time}}",
     "cut": "[cut]",
-    "kept": "The newest 2 MiB are kept in memory until NanoKVM restarts. Times are of their arrival at NanoKVM."
+    "kept": "The newest 2 MiB are kept in memory until NanoKVM restarts. Times are of their arrival at NanoKVM, and for entries from the agent those of the computer."
   }
 }

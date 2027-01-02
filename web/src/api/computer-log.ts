@@ -1,7 +1,7 @@
 import { http } from '@/lib/http.ts';
 import { getBaseUrl } from '@/lib/service.ts';
 
-export type ComputerLogMode = 'off' | 'network';
+export type ComputerLogMode = 'off' | 'agent' | 'network' | 'both';
 
 export type ComputerLogSettings = {
   mode: ComputerLogMode;
@@ -25,6 +25,8 @@ export type ComputerLogStatus = ComputerLogSettings & {
     refusedFrom: string;
     lastAt: number;
   };
+  // old: it cannot read the log; limited: it may not read all of it
+  agent: 'waiting' | 'old' | 'ok' | 'limited' | 'unavailable';
   addresses: { interface: string; address: string; mac: string }[];
 };
 
@@ -39,6 +41,8 @@ export type ComputerLogEntry = {
   time: string;
   host: string;
   source: string;
+  // the event's number on Windows
+  code: string;
   text: string;
   cut: boolean;
   // no text: so many messages were dropped here

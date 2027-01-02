@@ -2,13 +2,15 @@
 
 NanoKVM OS Agent is a small program on the computer the NanoKVM is plugged into.
 It shares that computer's clipboard with the remote console, takes files,
-opens a terminal and sends the computer's [sensors](HOST-SENSORS.md).
+opens a terminal, and sends the computer's [sensors](HOST-SENSORS.md) and, when
+asked, its [log](COMPUTER-LOG.md).
 Everything goes over the USB cable; the computer needs no network.
 
 | Part | Windows 11 and Windows Server 2022 and 2025, x64 (Windows 10 from version 1809, not tested) | Linux, x86-64 and ARM64 | macOS, Apple silicon and Intel |
 | --- | --- | --- | --- |
 | Clipboard, files, terminal | for each user who signs in | for the desktop user who installs it (X11 or Wayland) | for the user who installs it |
 | Sensors | a task of the system, before anyone signs in | with the desktop agent, or alone as a system service | with the agent; [no temperatures or fans](HOST-SENSORS.md#macos) |
+| The computer's log, when [turned on](COMPUTER-LOG.md#through-the-agent) | the System and Application event logs, with the sensors part | the systemd journal | no |
 | Login console on the USB serial port | no | the [console helper](USB-COMPOSITION.md#linux-host-setup-the-console-helper), in the same setup | no |
 
 The setups are not signed with a certificate of Microsoft or Apple. Windows
@@ -228,8 +230,8 @@ on Windows, so no driver is installed there.
 
 The protocol is version 5 of
 [IP-KVM OS Services](https://github.com/jetkvm/os-services/blob/main/PROTOCOL.md),
-published by JetKVM. NanoKVM OS Agent adds three services to it, the sensors,
-its own removal, and the exchange of files and long texts:
+published by JetKVM. NanoKVM OS Agent adds four services to it, the sensors,
+its own removal, the exchange of files and long texts, and the computer's log:
 
 - `session.info` carries `"nanokvm_agent": true`, which is how the NanoKVM
   tells it from another program.
@@ -253,6 +255,17 @@ its own removal, and the exchange of files and long texts:
   with a key first (17); the agent answers how much of a file it has (3) and
   when the batch is in the clipboard (4). All kinds are in
   `addons/host-sensors/agent/src/protocol/mod.rs`.
+- `"nanokvm_logs": true` in `session.info` stands for service `0x4e04`. The
+  NanoKVM asks with kind 1, `{"level":4,"after":"CURSOR"}`: the least important
+  level and the place in the log to go on from, empty at first. The agent
+  answers once with kind 2, as soon as it has entries and after 30 seconds
+  without any: `{"after","cursor","state","skipped","entries"}`, at most 200
+  entries and 56 KiB. `state` is empty, `limited` or `unavailable`. An entry has
+  `t` (ms), `l` (level), `s` (program), `h` (host), `c` (the event's number),
+  `m` (text) and `x` when it was cut. The next question carries the new cursor,
+  so nothing is lost when an answer is. Kind 3 ends it. On Windows
+  `nanokvm-sensors.exe` reads the event logs; the agent asks it over the named
+  pipe `nanokvm-logs`.
 
 A program that speaks the protocol without those services, such as JetKVM's own
 on a Mac, gives the buttons for the clipboard, files and terminal; the page then

@@ -76,6 +76,11 @@ struct Video {
 	// (asked with the supply on), and whether it still has the monitor (with the supply off).
 	bool (*receiver_signal)() = nullptr;
 	bool (*monitor_present)() = nullptr;
+	// Switches the HDMI output, for a board that repeats its input on one and where the modes of a display there reach the
+	// computer. Powers the receiver; unless the output is so already, the computer then loses the monitor for some seconds
+	// and reads the modes anew. Device thread, takes those seconds; false: not switched.
+	// nullptr: no such output.
+	bool (*hdmi_output)(bool on) = nullptr;
 };
 
 // The recognizer of screen text and pictures.

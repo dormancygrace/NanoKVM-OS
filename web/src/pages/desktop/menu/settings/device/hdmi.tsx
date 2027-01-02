@@ -17,6 +17,8 @@ export const Hdmi = () => {
   const [isPcie, setIsPcie] = useState(false);
   const [receiverSleeps, setReceiverSleeps] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
+  const [output, setOutput] = useState<boolean>();
+  const [isOutputLoading, setIsOutputLoading] = useState(false);
   const [idleTimeout, setIdleTimeout] = useState(0);
   const [idleTimeoutInput, setIdleTimeoutInput] = useState<number | null>(0);
   const [isIdleTimeoutLoading, setIsIdleTimeoutLoading] = useState(false);
@@ -50,6 +52,7 @@ export const Hdmi = () => {
         setIdleTimeout(timeout);
         setIdleTimeoutInput(timeout);
         setReceiverSleeps(rsp.data.receiverSleeps === true);
+        setOutput(rsp.data.output);
       }
     } catch (err) {
       showRequestError(err);
@@ -87,6 +90,20 @@ export const Hdmi = () => {
       .finally(() => {
         setIsIdleTimeoutLoading(false);
       });
+  }
+
+  async function updateOutput(enabled: boolean) {
+    setIsOutputLoading(true);
+
+    try {
+      const rsp = await api.setHdmiOutput(enabled);
+      if (rsp.code === 0) setOutput(enabled);
+      else showRequestError(rsp);
+    } catch (err) {
+      showRequestError(err);
+    } finally {
+      setIsOutputLoading(false);
+    }
   }
 
   async function setHdmiState() {
@@ -141,6 +158,22 @@ export const Hdmi = () => {
           onPressEnter={updateIdleTimeout}
         />
       </SettingRow>
+
+      {output !== undefined && (
+        <SettingRow
+          label={t('settings.device.hdmi.output')}
+          description={t('settings.device.hdmi.outputDescription')}
+          htmlFor="device-hdmi-output"
+        >
+          <Switch
+            id="device-hdmi-output"
+            aria-describedby="device-hdmi-output-description"
+            checked={output}
+            loading={isOutputLoading}
+            onChange={updateOutput}
+          />
+        </SettingRow>
+      )}
     </div>
   );
 };

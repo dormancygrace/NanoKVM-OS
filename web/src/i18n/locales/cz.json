@@ -1122,7 +1122,9 @@
         "description": "Povolit výstup HDMI/monitor",
         "idleTimeoutTitle": "Časový limit nečinnosti zachytávání",
         "idleTimeoutDescription": "Zastavit zachytávání HDMI po uplynutí doby bez aktivních prohlížečů",
-        "minutes": "min"
+        "minutes": "min",
+        "output": "Výstup HDMI",
+        "outputDescription": "Displej připojený k výstupu HDMI omezuje režimy, které může počítač zvolit. Po vypnutí výstupu se bere v úvahu pouze profil monitoru NanoKVM. Displej může i nadále zobrazovat obraz nebo hlásit nepodporovaný signál, takže takto obraz neskryjete. Při přepnutí se monitor na několik sekund odpojí od počítače."
       },
       "reboot": "Restartovat",
       "rebootDesc": "Opravdu chcete NanoKVM restartovat?",

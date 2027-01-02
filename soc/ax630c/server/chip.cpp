@@ -5,11 +5,13 @@
 #include "device/identity.hpp"
 #include "video/screen.hpp"
 
+#include <chrono>
 #include <cstdlib>
 #include <fcntl.h>
 #include <filesystem>
 #include <string_view>
 #include <sys/stat.h>
+#include <thread>
 #include <unistd.h>
 
 namespace nkos::soc {
@@ -52,17 +54,23 @@ std::string hdmi_receiver()
 	return "";
 }
 
-// The LT6911's rail alone. Never the splitter's (hdmi_power): powered up with the receiver off, it shows the computer no
-// monitor.
-bool receiver_power(bool on)
+namespace {
+
+bool switch_receiver_file(const char *name, bool on)
 {
 	const std::string_view state = on ? "on" : "off";
-	int fd = ::open("/proc/lt6911_info/power", O_WRONLY | O_CLOEXEC);
+	int fd = ::open((std::string("/proc/lt6911_info/") + name).c_str(), O_WRONLY | O_CLOEXEC);
 	if (fd < 0) return false;
 	bool ok = ::write(fd, state.data(), state.size()) == static_cast<ssize_t>(state.size());
 	::close(fd);
 	return ok;
 }
+
+} // namespace
+
+// The LT6911's rail alone. Never the splitter's (hdmi_power): powered up with the receiver off, it shows the computer no
+// monitor.
+bool receiver_power(bool on) { return switch_receiver_file("power", on); }
 
 bool receiver_signal()
 {
@@ -72,6 +80,28 @@ bool receiver_signal()
 
 // The splitter drops the computer's hot-plug line about 4 s after the picture ends, and this pin with it.
 bool monitor_present() { return !fs::read_file("/proc/lt6911_info/hdmi_rx_status").value_or("").starts_with("extract"); }
+
+// The splitter joins the EDID of a display on HDMI OUT with ours while the output is on. The computer reads the result
+// again when the splitter restarts. It restarts with the receiver on (receiver_power), after the 3 s it was tested with.
+bool hdmi_output(bool on)
+{
+	auto state = [](const char *file) {
+		return text::trim_space(fs::read_file(std::string("/proc/lt6911_info/") + file).value_or(""));
+	};
+	if (!receiver_power(true)) return false;
+	const auto previous = state("loopout_power");
+	// A server that ended during the restart left the splitter without power.
+	if (previous == (on ? "on" : "off") && state("hdmi_power") == "on") return true;
+	if (!switch_receiver_file("loopout_power", on)) return false;
+	if (switch_receiver_file("hdmi_power", false)) {
+		std::this_thread::sleep_for(std::chrono::seconds(3));
+		if (switch_receiver_file("hdmi_power", true)) return true;
+	}
+	// A failed restart did not apply the new EDID. Restore the previous choice if known and try to leave the splitter on.
+	if (previous == "on" || previous == "off") switch_receiver_file("loopout_power", previous == "on");
+	switch_receiver_file("hdmi_power", true);
+	return false;
+}
 
 // COMM_ABORT_STATUS, which U-Boot passes on the command line. No bit is a power-on, but a loader that does not read
 // the register passes the same: unknown. A restart of the stock system shows as a watchdog reset (bringup/init.c).

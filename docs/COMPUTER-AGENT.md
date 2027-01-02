@@ -53,8 +53,9 @@ and 26 without a NanoKVM, and with one on a MacBook Air M5 with macOS 27.
 The page then shows **Connected**, the computer's system and the agent's
 version. After a restart of the NanoKVM server the agent takes about half a
 minute to connect again; after the cable is plugged in, a second or two. When
-NanoKVM OS brings a newer agent, the page says so: run the setup again. The
-agent never updates itself.
+NanoKVM OS brings a newer agent, the page says so. Update it using the same
+method you used to install it. Run the setup again or follow the
+[Homebrew instructions](#macos-with-homebrew). The agent never updates itself.
 
 ### macOS with Homebrew
 
@@ -63,12 +64,14 @@ brew install dormancygrace/nanokvm/nanokvm-agent
 brew services start nanokvm-agent
 ```
 
-This installs the same program from the
-[tap of NanoKVM OS](https://github.com/dormancygrace/homebrew-nanokvm), and
-Homebrew starts it at the sign-in. Use either this or the setup from the
-NANOKVM disk, not both. To update it, run `brew upgrade nanokvm-agent` and then
-`brew services restart nanokvm-agent`; a new version reaches the tap within a day
-of its publication in the add-on feed. To remove it, run
+The [NanoKVM OS tap](https://github.com/dormancygrace/homebrew-nanokvm)
+packages the same agent as the NANOKVM disk. Choose one installation method
+to avoid running two copies. Homebrew starts the agent when you sign in and
+writes its log to `$(brew --prefix)/var/log/nanokvm-agent.log`.
+
+The tap checks the add-on feed daily and tests each new version before
+publishing it. To update the Homebrew installation, run `brew upgrade nanokvm-agent` and then
+`brew services restart nanokvm-agent`. To remove it, run
 `brew services stop nanokvm-agent` and then `brew uninstall nanokvm-agent`.
 
 ### The setups on the command line
@@ -87,9 +90,10 @@ tasks: **NanoKVM Sensors** runs as SYSTEM from the start of Windows, and
 **NanoKVM OS Agent** runs at the sign-in of each user with that user's rights and
 no more. On Linux the agent is in `~/.local/share/nanokvm-agent`, started by
 the systemd user unit `nanokvm-agent.service` (without systemd, by the
-desktop's autostart). On macOS it is in
-`~/Library/Application Support/nanokvm-agent`, started at the user's sign-in by
-the launch agent `io.github.dormancygrace.nanokvm-agent`, and writes to
+desktop's autostart). On macOS the setup from the NANOKVM disk installs the
+agent in `~/Library/Application Support/nanokvm-agent`. The launch agent
+`io.github.dormancygrace.nanokvm-agent` starts it when the user signs in.
+This installation writes its log to
 `~/Library/Logs/NanoKVM OS Agent/service.log`. Removing it keeps the list of
 the NanoKVMs the user allowed, so that an update by hand does not ask again;
 `nanokvm-agent --forget-kvm FINGERPRINT`, run from the agent's directory,

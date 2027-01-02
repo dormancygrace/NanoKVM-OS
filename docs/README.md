@@ -50,6 +50,7 @@ For Lite, Cube and PCIe (SG2002), start with the installation guides below. For 
 - [MCP client setup and configurations](MCP.md)
 - [Computer sensors](HOST-SENSORS.md)
 - [NanoKVM OS Agent: clipboard, files, terminal and sensors of the computer](COMPUTER-AGENT.md)
+- [Computer log: syslog and netconsole from the computer](COMPUTER-LOG.md)
 - [CH9329 keyboard and mouse](CH9329.md)
 - [KVM switches: TESmart, key sequences, buttons](KVM-SWITCHES.md)
 - [XH-HK4401 KVM switch](XH-HK4401.md)

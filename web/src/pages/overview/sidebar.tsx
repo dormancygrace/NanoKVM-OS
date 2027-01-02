@@ -10,6 +10,7 @@ import {
   FolderOpenIcon,
   InfoIcon,
   LayoutDashboardIcon,
+  LogsIcon,
   MonitorIcon,
   MonitorUpIcon,
   PanelLeftCloseIcon,
@@ -74,7 +75,7 @@ export const Sidebar = ({
   // where the settings go back to: the page that was open before them
   back: string;
   active?: string;
-  view: 'overview' | 'status' | 'settings' | 'screen' | 'agent' | 'media' | 'terminal';
+  view: 'overview' | 'status' | 'settings' | 'screen' | 'agent' | 'media' | 'terminal' | 'log';
   // what the open terminal is attached to (shell, usb, serial), if the
   // address names it
   terminal?: string;
@@ -434,6 +435,8 @@ export const Sidebar = ({
                 t('settings.files.menu'),
                 active === 'files'
               )}
+            {scenarios.log &&
+              link('/computer-log', <LogsIcon size={18} />, t('computerLog.title'), view === 'log')}
             {admin &&
               link(
                 settingsPath('system-events'),

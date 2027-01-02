@@ -147,6 +147,40 @@ const branding = {
 };
 const names = computers.map((c) => c.host);
 type Body = Record<string, unknown>;
+// What a Linux computer sent before its disk failed: level, program, text.
+const logLines: [number, string, string][] = [
+  [6, 'systemd', 'Started nginx.service - A high performance web server.'],
+  [5, 'sudo', 'admin : TTY=pts/0 ; PWD=/home/admin ; USER=root ; COMMAND=/usr/bin/apt upgrade'],
+  [4, 'kernel', 'nvme nvme0: I/O 128 QID 3 timeout, aborting'],
+  [4, 'smartd', 'Device: /dev/nvme0, Critical Warning (0x04): reliability degraded'],
+  [3, 'kernel', 'EXT4-fs error (device nvme0n1p2): ext4_find_entry:1446: inode #131073'],
+  [0, 'kernel', 'Kernel panic - not syncing: Attempted to kill init! exitcode=0x00000007']
+];
+const logStart = Date.now() - 60000;
+function computerLog({ after, level = 7, source, text = '' }: Body) {
+  const entries = logLines.map(([level, source, text], i) => ({
+    position: i * 100,
+    received: logStart + i * 4200,
+    level,
+    via: source === 'kernel' ? 'netconsole' : 'syslog',
+    from: '192.0.2.20',
+    time: '',
+    host: 'server',
+    source,
+    text,
+    cut: false,
+    skipped: 0
+  }));
+  const shown = entries.filter(
+    (entry) =>
+      entry.level <= Number(level) &&
+      (!source || entry.source === source) &&
+      entry.text.toLowerCase().includes(String(text).toLowerCase())
+  );
+  const end = entries.length * 100;
+  return { log: 'demo', begin: 0, end, more: false, entries: after === undefined ? shown : [] };
+}
+
 function handle(path: string, body: Body) {
   const fixture = setting(path, body);
   if (fixture !== undefined) return fixture;
@@ -203,6 +237,8 @@ function handle(path: string, body: Body) {
       return { state: 'notInstall', ip: '', name: '' };
     case '/api/extensions/tailscale/certificate':
       return { state: 'notInstall', domain: '', stored: false, running: false };
+    case '/api/computer-log':
+      return computerLog(body);
     case '/api/vm/journal':
       return { entries: [] };
     case '/api/download/image/enabled':
@@ -351,7 +387,7 @@ function handle(path: string, body: Body) {
 
 // The demo has no transport. Unknown operations never fall through to the network.
 let signedIn = false;
-async function request({ url, data }: { url: string; data?: Body }) {
+async function request({ url, data, params }: { url: string; data?: Body; params?: Body }) {
   if (url === '/api/auth/login') {
     signedIn = data?.username === 'admin' && data?.password === 'admin';
     return { code: signedIn ? 0 : -2, data: null };
@@ -362,7 +398,10 @@ async function request({ url, data }: { url: string; data?: Body }) {
     return { code: 0, data: null };
   }
   if (!signedIn && url !== '/api/branding') return { code: -2, data: null };
-  const value = handle(url.split('?')[0], data ?? {});
+  const value = handle(
+    url.split('?')[0],
+    data ?? (url === '/api/computer-log' ? params : undefined) ?? {}
+  );
 
   if (value instanceof Blob) return value;
   return value === undefined

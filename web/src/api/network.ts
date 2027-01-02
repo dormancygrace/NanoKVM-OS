@@ -454,6 +454,8 @@ export type FirewallServiceRule = {
   destination: string;
   port: number;
   family: 4 | 6;
+  // those of its own, when it does not follow the list of the automatic rules
+  sources: string[];
 };
 
 export function getFirewallServices() {

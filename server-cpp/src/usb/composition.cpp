@@ -242,6 +242,12 @@ void set_network_flag(http::Request &req, http::Response &res, const std::string
 
 std::string state_json() { return live_json(live()); }
 
+std::string refresh_network()
+{
+	std::lock_guard lock(storage::gadget_mutex());
+	return apply_usb_network();
+}
+
 // EnableRemoteAccessUSB: RustDesk turned on switches USB to its preset.
 std::string enable_remote_access_usb(bool with_audio)
 {

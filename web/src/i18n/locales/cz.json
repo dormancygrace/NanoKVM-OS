@@ -3507,6 +3507,45 @@
       "checkProvider": "Ověřit poskytovatele",
       "providerFound": "Poskytovatel odpovídá. Zda jsou ID a tajný klíč klienta správné, ukáže první přihlášení.",
       "providerNotFound": "S tímto nastavením poskytovatel nefunguje."
+    },
+    "computerLog": {
+      "about": "Vlastní protokol počítače uložený v NanoKVM: co počítač ohlásil před havárií, lze číst, i když neběží.",
+      "failed": "Nastavení se nepodařilo načíst.",
+      "mode": "Přijímat protokol",
+      "modeHint": "Při přepnutí zůstane to, co se už shromáždilo.",
+      "modes": {
+        "off": "Vypnuto",
+        "network": "Bez agenta"
+      },
+      "level": "Uchovávat",
+      "levelHint": "Méně důležité zprávy se zahodí hned při příchodu. Zprávy bez úrovně se uchovají vždy.",
+      "listening": "Přijímá se",
+      "notListening": "Nepřijímá se",
+      "counts": "Uloženo: {{received}} · pod úrovní: {{unimportant}}",
+      "open": "Otevřít protokol",
+      "reception": "Příjem přes syslog a netconsole",
+      "senders": "Kdo smí posílat",
+      "sendersHint": "Adresy nebo sítě, každá na vlastním řádku, nejvýše 16. Od ostatních se nic nepřijme, a je-li seznam prázdný, od nikoho.",
+      "usb": "Počítač přes USB",
+      "usbHint": "Otevře port počítači v síti USB, ať má jakoukoli adresu.",
+      "port": "Port UDP",
+      "portHint": "Stejný pro syslog i netconsole.",
+      "save": "Uložit",
+      "nobody": "Zatím nesmí posílat nikdo: přidejte adresu počítače nebo jej povolte přes USB.",
+      "refused": "{{address}} není v seznamu, počet ignorovaných zpráv: {{count}}.",
+      "allow": "Přidat",
+      "setup": "Na počítači",
+      "setupHint": "Příkazy pro Linux podle nastavení výše. Spusťte je v terminálu počítače.",
+      "address": "Adresa NanoKVM",
+      "rsyslog": "Systémový protokol (rsyslog)",
+      "rsyslogHint": "Vyžaduje balíček rsyslog. Poslední řádek odešle zkušební zprávu.",
+      "netconsole": "Zprávy jádra (netconsole)",
+      "netconsoleHint": "Posílá je samo jádro, i při havárii. Jdou přes kabelovou síť nebo síť USB, společnou s NanoKVM, a jen ty, které jádro vypisuje na svou konzoli. Pokud zkušební zpráva nedorazí, povolte více příkazem „sudo dmesg -n 5“.",
+      "netconsoleAddress": "Tato adresa není v kabelové síti ani v síti USB. Vyberte výše jinou.",
+      "otherSystems": "Windows a macOS samy takto své protokoly neposílají. Umí to program, který podporuje syslog přes UDP.",
+      "copy": "Kopírovat",
+      "copied": "Zkopírováno",
+      "security": "Protokol mohou číst jen správci. syslog a netconsole nejsou šifrované ani podepsané: používejte je v síti, které důvěřujete."
     }
   },
   "picoclaw": {
@@ -4457,6 +4496,39 @@
     }
   },
   "firewall": {
-    "services": {}
+    "services": {
+      "computer-log": "Protokol počítače"
+    }
+  },
+  "computerLog": {
+    "title": "Protokol počítače",
+    "level": "Úroveň",
+    "allLevels": "Všechny úrovně",
+    "atLeast": "{{level}} a důležitější",
+    "levels": {
+      "0": "Havárie",
+      "1": "Poplach",
+      "2": "Kritické",
+      "3": "Chyba",
+      "4": "Varování",
+      "5": "Oznámení",
+      "6": "Informace",
+      "7": "Ladění"
+    },
+    "source": "Program",
+    "allSources": "Všechny programy",
+    "search": "Hledat",
+    "download": "Stáhnout",
+    "openSettings": "Nastavení",
+    "older": "Načíst starší",
+    "empty": "Zatím nic nepřišlo.",
+    "noMatch": "Žádný záznam neodpovídá.",
+    "failed": "Protokol počítače se nepodařilo načíst.",
+    "off": "Protokol počítače je vypnutý.",
+    "refused": "{{address}} posílá protokol, ale není v seznamu odesílatelů.",
+    "skipped": "Vynechané zprávy od {{from}}: {{count}}, bylo jich příliš mnoho najednou",
+    "computerTime": "Čas počítače: {{time}}",
+    "cut": "[zkráceno]",
+    "kept": "Nejnovější 2 MiB zůstávají v paměti do restartu NanoKVM. Uveden je čas příchodu na NanoKVM."
   }
 }

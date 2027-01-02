@@ -60,6 +60,9 @@ import { Wol } from './wol';
 const loadAdminItems = () => import('./admin-items.ts');
 const Image = lazy(() => loadAdminItems().then((module) => ({ default: module.Image })));
 const Agent = lazy(() => loadAdminItems().then((module) => ({ default: module.Agent })));
+const ComputerLog = lazy(() =>
+  loadAdminItems().then((module) => ({ default: module.ComputerLog }))
+);
 const Script = lazy(() => loadAdminItems().then((module) => ({ default: module.Script })));
 const ScreenText = lazy(() => loadAdminItems().then((module) => ({ default: module.ScreenText })));
 const Terminal = lazy(() => loadAdminItems().then((module) => ({ default: module.Terminal })));
@@ -335,6 +338,7 @@ export const Menu = () => {
       isAdmin
         ? [
             ...(isEnabled('terminal') ? [lazy('terminal', <Terminal />)] : []),
+            ...(isEnabled('computer-log') ? [lazy('computer-log', <ComputerLog />, null)] : []),
             ...(isEnabled('script') ? [lazy('script', <Script />)] : []),
             ...(agentStatus?.installed === true && isEnabled('picoclaw')
               ? [lazy('picoclaw', <Agent tooltipPlacement={tooltipPlacement} />)]

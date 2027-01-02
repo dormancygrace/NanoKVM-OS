@@ -1,0 +1,332 @@
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Alert, Button, Input, Select } from 'antd';
+import clsx from 'clsx';
+import { useAtomValue } from 'jotai';
+import { DownloadIcon, SettingsIcon } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
+import { Link } from 'react-router-dom';
+
+import {
+  computerLogFile,
+  getComputerLog,
+  getComputerLogSettings,
+  type ComputerLogEntry,
+  type ComputerLogStatus
+} from '@/api/computer-log.ts';
+import { formatDeviceTime } from '@/lib/date-time.ts';
+import { pollWhileVisible } from '@/lib/visible-poll.ts';
+import { timePreferencesAtom } from '@/hooks/useDeviceTime.ts';
+import { Head } from '@/components/head.tsx';
+import { PageLoading } from '@/components/ui/page-loading.tsx';
+import { settingsPath } from '@/pages/overview/paths.ts';
+
+const interval = 2000;
+// As many entries as the page holds; older ones are loaded again when asked for.
+const maxEntries = 5000;
+
+type Log = { id: string; begin: number; end: number; more: boolean; entries: ComputerLogEntry[] };
+
+const tone = (level: number) =>
+  level < 0 || level === 5 || level === 6
+    ? 'text-fg-muted'
+    : level <= 3
+      ? 'text-danger'
+      : level === 4
+        ? 'text-warning'
+        : 'text-fg-muted opacity-70';
+
+// What the managed computer sent of its own log (docs/COMPUTER-LOG.md): the
+// newest at the end, older ones on request, new ones as they come. Everything
+// in it is the computer's text and is shown as text only.
+export const ComputerLogPage = () => {
+  const { t, i18n } = useTranslation('translation', { keyPrefix: 'computerLog' });
+  const time = useAtomValue(timePreferencesAtom);
+  const [status, setStatus] = useState<ComputerLogStatus>();
+  const [log, setLog] = useState<Log>();
+  const [failed, setFailed] = useState(false);
+  const [loadingOlder, setLoadingOlder] = useState(false);
+  const [level, setLevel] = useState(7);
+  const [source, setSource] = useState<string>();
+  const [search, setSearch] = useState('');
+  const [text, setText] = useState('');
+  const viewer = useRef<HTMLDivElement>(null);
+  // At the end the list follows what comes; away from it the place stays.
+  const atEnd = useRef(true);
+  const lastTop = useRef(0);
+  const heightBefore = useRef<number>(undefined);
+  const latest = useRef<Log>(undefined);
+  const generation = useRef(0);
+
+  const show = (next: Log) => {
+    latest.current = next;
+    setLog(next);
+  };
+
+  useEffect(() => {
+    const timer = setTimeout(() => setText(search.trim()), 300);
+    return () => clearTimeout(timer);
+  }, [search]);
+
+  useEffect(() => {
+    let active = true;
+    const read = () =>
+      getComputerLogSettings()
+        .then((rsp) => {
+          if (active && rsp.code === 0) setStatus(rsp.data);
+        })
+        .catch(() => {});
+    void read();
+    const stop = pollWhileVisible(() => void read(), 10000);
+    return () => {
+      active = false;
+      stop();
+    };
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const mine = ++generation.current;
+    const filter = { level, source, text: text || undefined };
+    let pending = false;
+    latest.current = undefined;
+    atEnd.current = true;
+    const read = async () => {
+      // Keep the page still while reading older entries. The next poll at the
+      // end catches up from the same position or loads the latest page.
+      if (pending || (latest.current && !atEnd.current)) return;
+      pending = true;
+      try {
+        const before = latest.current;
+        let rsp = await getComputerLog({ ...filter, after: before?.end }, controller.signal);
+        // More has come than one answer holds, or the NanoKVM has started anew: from the end again.
+        const anew = before && rsp.code === 0 && (rsp.data.log !== before.id || rsp.data.more);
+        if (anew) rsp = await getComputerLog(filter, controller.signal);
+        if (generation.current !== mine || (latest.current && !atEnd.current)) return;
+        if (rsp.code !== 0) throw new Error(rsp.msg);
+        setFailed(false);
+        const { log: id, begin, end, more, entries } = rsp.data;
+        // Older ones may have been added while this was asked.
+        const now = latest.current;
+        if (!now || anew) {
+          show({ id, begin, end, more, entries });
+        } else if (end !== now.end) {
+          const all = [...now.entries, ...entries];
+          const kept = all.slice(-maxEntries);
+          const cut = kept.length < all.length;
+          show({
+            id,
+            begin: cut ? kept[0].position : now.begin,
+            end,
+            more: cut || now.more,
+            entries: kept
+          });
+        }
+      } catch {
+        if (generation.current === mine && !controller.signal.aborted) setFailed(true);
+      } finally {
+        pending = false;
+      }
+    };
+    void read();
+    const stop = pollWhileVisible(() => void read(), interval);
+    return () => {
+      controller.abort();
+      stop();
+    };
+  }, [level, source, text]);
+
+  const older = async () => {
+    const mine = generation.current;
+    const from = latest.current;
+    if (!from || loadingOlder) return;
+    setLoadingOlder(true);
+    try {
+      const rsp = await getComputerLog({
+        before: from.begin,
+        level,
+        source,
+        text: text || undefined
+      });
+      const now = latest.current;
+      if (generation.current !== mine) return;
+      if (rsp.code !== 0) throw new Error(rsp.msg);
+      // A refresh may have replaced the page while this request was in flight.
+      if (!now || now.id !== rsp.data.log || now.begin !== from.begin) return;
+      setFailed(false);
+      heightBefore.current = viewer.current?.scrollHeight;
+      show({
+        ...now,
+        begin: rsp.data.begin,
+        more: rsp.data.more,
+        entries: [...rsp.data.entries, ...now.entries]
+      });
+    } catch {
+      if (generation.current === mine) setFailed(true);
+    } finally {
+      setLoadingOlder(false);
+    }
+  };
+
+  useLayoutEffect(() => {
+    const element = viewer.current;
+    if (!element) return;
+    if (heightBefore.current !== undefined) {
+      element.scrollTop += element.scrollHeight - heightBefore.current;
+      heightBefore.current = undefined;
+    } else if (atEnd.current) {
+      element.scrollTop = element.scrollHeight;
+    }
+  }, [log]);
+
+  // Lines take their real height only once they are drawn, which makes the
+  // list longer after it was scrolled to its end.
+  const shown = !!log;
+  useEffect(() => {
+    const element = viewer.current;
+    const content = element?.firstElementChild;
+    if (!shown || !content) return;
+    const observer = new ResizeObserver(() => {
+      if (atEnd.current) element.scrollTop = element.scrollHeight;
+    });
+    observer.observe(content);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [shown]);
+
+  const sources = useMemo(() => {
+    const found = new Set(log?.entries.map((entry) => entry.source).filter(Boolean));
+    if (source) found.add(source);
+    return [...found].sort((a, b) => a.localeCompare(b));
+  }, [log, source]);
+
+  const filtered = level < 7 || !!source || !!text;
+  const settings = settingsPath('computer-log');
+  const refused = status?.counts.refused ? status.counts.refusedFrom : '';
+
+  return (
+    <div className="box-border flex h-full min-h-0 flex-col gap-3 p-4">
+      <Head title={t('title')} />
+      <div className="flex flex-wrap items-center gap-2">
+        <Select
+          className="min-w-36 flex-1 md:max-w-56"
+          aria-label={t('level')}
+          value={level}
+          onChange={setLevel}
+          options={[7, 6, 5, 4, 3, 2].map((value) => ({
+            value,
+            label: value === 7 ? t('allLevels') : t('atLeast', { level: t(`levels.${value}`) })
+          }))}
+        />
+        <Select
+          className="min-w-36 flex-1 md:max-w-56"
+          aria-label={t('source')}
+          allowClear
+          showSearch
+          placeholder={t('allSources')}
+          value={source}
+          onChange={setSource}
+          options={sources.map((value) => ({ value, label: value }))}
+        />
+        <Input
+          className="min-w-48 flex-[2]"
+          allowClear
+          aria-label={t('search')}
+          placeholder={t('search')}
+          value={search}
+          onChange={(event) => setSearch(event.target.value)}
+        />
+        <Button icon={<DownloadIcon size={16} />} href={computerLogFile()} download>
+          {t('download')}
+        </Button>
+        <Link to={settings}>
+          <Button aria-label={t('openSettings')} icon={<SettingsIcon size={16} />} />
+        </Link>
+      </div>
+      {failed && <Alert type="error" showIcon title={t('failed')} />}
+      {status?.error && <Alert type="error" showIcon title={status.error} />}
+      {status?.mode === 'off' && (
+        <Alert
+          type="info"
+          showIcon
+          title={t('off')}
+          action={<Link to={settings}>{t('openSettings')}</Link>}
+        />
+      )}
+      {status?.mode !== 'off' && refused && (
+        <Alert
+          type="warning"
+          showIcon
+          title={t('refused', { address: refused })}
+          action={<Link to={settings}>{t('openSettings')}</Link>}
+        />
+      )}
+      {!log && !failed && <PageLoading />}
+      {log && (
+        <div
+          ref={viewer}
+          role="log"
+          tabIndex={0}
+          aria-label={t('title')}
+          className="border-line bg-shade/30 min-h-0 flex-1 overflow-auto rounded-lg border p-2 font-mono text-xs leading-5 focus-visible:outline-2 focus-visible:outline-blue-400"
+          onScroll={(event) => {
+            const { scrollHeight, scrollTop, clientHeight } = event.currentTarget;
+            // Only who goes up leaves the end: the list may have grown.
+            if (scrollHeight - scrollTop - clientHeight < 24) atEnd.current = true;
+            else if (scrollTop < lastTop.current) atEnd.current = false;
+            lastTop.current = scrollTop;
+          }}
+        >
+          <div>
+            {log.more && (
+              <div className="pb-2 text-center">
+                <Button size="small" loading={loadingOlder} onClick={() => void older()}>
+                  {t('older')}
+                </Button>
+              </div>
+            )}
+            {log.entries.length === 0 && (
+              <p className="text-fg-muted m-0 p-4 text-center font-sans text-sm">
+                {filtered ? t('noMatch') : t('empty')}
+              </p>
+            )}
+            {log.entries.map((entry) => (
+              <div
+                key={entry.position}
+                className="hover:bg-tint/5 flex flex-wrap gap-x-3 px-1 [contain-intrinsic-size:auto_20px] [content-visibility:auto]"
+              >
+                <span
+                  className="text-fg-muted shrink-0 whitespace-nowrap"
+                  title={entry.time && t('computerTime', { time: entry.time })}
+                >
+                  {formatDeviceTime(entry.received, time, i18n.language, true)}
+                </span>
+                {entry.skipped > 0 ? (
+                  <span className="text-warning">
+                    {t('skipped', { count: entry.skipped, from: entry.from || '?' })}
+                  </span>
+                ) : (
+                  <>
+                    <span className={clsx('w-20 shrink-0', tone(entry.level))}>
+                      {entry.level < 0 ? '–' : t(`levels.${entry.level}`)}
+                    </span>
+                    <span
+                      className="text-info max-w-48 shrink-0 truncate md:w-32"
+                      title={[entry.via, entry.from, entry.host].filter(Boolean).join(' · ')}
+                    >
+                      {entry.source || entry.host || entry.from}
+                    </span>
+                    <span className="min-w-60 flex-1 break-words whitespace-pre-wrap">
+                      {entry.text}
+                      {entry.cut && <span className="text-fg-muted"> … {t('cut')}</span>}
+                    </span>
+                  </>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+      <p className="text-fg-muted m-0 text-xs">{t('kept')}</p>
+    </div>
+  );
+};

@@ -3,6 +3,7 @@
 The web interface (Settings → System → Diagnostics) shows three logs: the
 system log (syslog), the kernel log and the application log of the
 NanoKVM server, of the current boot and of earlier ones that were saved.
+The log of the computer it manages is apart from them: see [Computer log](COMPUTER-LOG.md).
 
 **The logs are in RAM, at most 2 MiB in all.** A restart of the device clears them; a restart of the server does not.
 

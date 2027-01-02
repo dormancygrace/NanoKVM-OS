@@ -5,6 +5,7 @@
 #include "config/config.hpp"
 #include "http/server.hpp"
 #include "network/util.hpp"
+#include "system/computer_log.hpp"
 
 #include <charconv>
 #include <set>
@@ -24,6 +25,7 @@ struct Ports {
 	const config::Config &web = config::get();
 	const config::Port staged = http::staged_web_ports();
 	int rtsp = 0, vnc = 0, ipmi = 0;
+	const system::computer_log::Access computer_log = system::computer_log::access();
 };
 
 // The port of a service's settings file ({"enabled","port"}); 0 when it is off.
@@ -67,6 +69,7 @@ std::string identify(std::string_view owners, const std::string &protocol, int p
 			if (protocol == "tcp" && port == ports.rtsp) return "rtsp";
 			if (protocol == "tcp" && port == ports.vnc) return "vnc";
 			if (protocol == "udp" && port == ports.ipmi) return "ipmi";
+			if (protocol == "udp" && port == ports.computer_log.port) return "computer-log";
 			if (protocol == "udp" && port == 1900) return "ssdp";
 			continue;
 		}
@@ -109,10 +112,17 @@ std::optional<std::vector<FirewallListener>> firewall_listeners()
 			std::getline(fields, owners);
 			auto service = identify(owners, proto, port, ports);
 			if (service.empty()) continue;
+			std::vector<std::string> sources;
+			if (service == "computer-log") {
+				sources = ports.computer_log.senders;
+				if (ports.computer_log.usb) sources.emplace_back("usb0");
+				if (sources.empty()) continue;  // nobody is heard
+			}
 			const int bind_family = destination.find(':') != std::string::npos ? 6 : destination.empty() ? family : 4;
-			found.insert({service, proto, destination, port, bind_family});
-			if (family == 6 && destination.empty() && line.find(" v6only:0") != std::string::npos)
-				found.insert({service, proto, "", port, 4});
+			found.insert({service, proto, destination, port, bind_family, sources});
+			// ss does not say it of UDP, as the kernels have no CONFIG_INET_UDP_DIAG: then it takes both, as the server's do.
+			if (family == 6 && destination.empty() && line.find(" v6only:1") == std::string::npos)
+				found.insert({service, proto, "", port, 4, sources});
 		}
 	}
 	return std::vector<FirewallListener>(found.begin(), found.end());

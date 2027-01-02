@@ -52,6 +52,10 @@ listener removes its allowance on the next successful check. The kernel also
 expires permissions after ten seconds if the checks stop. Manual Filter Rules
 are evaluated first and can deny an otherwise allowed connection.
 
+The [computer log](COMPUTER-LOG.md) has a list of senders of its own. While it is
+received, its UDP port is allowed to those senders only, also when the source
+list here is empty.
+
 Open **Active rules** to read the filter and packet counters currently loaded in the kernel.
 
 The NanoKVM server loads the filter when it starts, before it opens the Web UI.

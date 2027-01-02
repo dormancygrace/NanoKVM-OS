@@ -489,6 +489,41 @@ std::optional<Record> from_line(std::string_view text)
 	              line.s.value_or(""), line.e.value_or(""), line.m.value_or(""), line.x.value_or(false), line.n.value_or(0)};
 }
 
+namespace {
+
+// words: folded.
+bool has(const Record &record, std::string_view words)
+{
+	return folded(record.text).contains(words) || folded(record.host + "\n" + record.source + "\n" + record.from).contains(words);
+}
+
+// The record without the lines that masked_text hides.
+Record unmasked(const Record &record)
+{
+	const std::string text = to_text(record), masked = logs::sanitize_tail(text, false).content;
+	Record out;
+	std::string_view before = text, after = masked;
+	auto next = [](std::string_view &rest) {
+		auto line = rest.substr(0, rest.find('\n'));
+		rest.remove_prefix(std::min(rest.size(), line.size() + 1));
+		return line;
+	};
+	// It hides whole lines, and of a long text leaves out the first ones.
+	if (std::ranges::count(before.substr(0, before.size() - 1), '\n') !=
+	    std::ranges::count(after.ends_with('\n') ? after.substr(0, after.size() - 1) : after, '\n'))
+		return out;
+	std::string_view rest = record.text;
+	for (bool first = true; !before.empty(); first = false) {
+		const auto line = next(rest);
+		if (next(before) != next(after)) continue;
+		if (first) out.host = record.host, out.source = record.source, out.from = record.from;
+		out.text.append(line) += '\n';
+	}
+	return out;
+}
+
+} // namespace
+
 Page select(const logs::Store &store, const Query &query)
 {
 	std::uint64_t from = query.after.value_or(0);
@@ -517,8 +552,7 @@ Page select(std::string_view rest, std::uint64_t from, const Query &query)
 		std::string_view line = rest.substr(start);
 		auto record = from_line(line.substr(0, line.find('\n')));
 		bool match = record && record->level <= query.level && (query.source.empty() || record->source == query.source) &&
-		             (words.empty() || folded(record->text).find(words) != std::string::npos ||
-		              folded(record->host + "\n" + record->source + "\n" + record->from).find(words) != std::string::npos);
+		             (words.empty() || (has(*record, words) && (!query.masked || has(unmasked(*record), words))));
 		if (match) {
 			if (page.entries.size() >= query.limit || bytes >= max_answer) {
 				page.more = true;

@@ -603,7 +603,7 @@ Reply for_assistant(const Question &question)
 	if (!question.crash.empty() && !crash_time(question.crash)) return {.error = "no such crash"};
 	Query query;
 	query.level = question.level, query.limit = question.limit, query.before = question.before;
-	query.source = question.source, query.text = question.text;
+	query.source = question.source, query.text = question.text, query.masked = true;
 	bool saved = false;
 	auto page = question.crash.empty() ? select(*store, query) : select_crash(question.crash, query, saved);
 	Reply reply;

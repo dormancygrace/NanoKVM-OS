@@ -42,9 +42,10 @@ static void crash_files()
 	const Clock::time_point t{};
 	Crashes crashes;
 	CHECK(!crashes.heard(t) && !crashes.heard(t + 50s));
+	// An agent that had been quiet for long was there at the crash.
 	auto one = crashes.sign("bsod", false, 1000, t + 60s);
 	CHECK(one.first && one.id == "1000-bsod");
-	CHECK(!crashes.heard(t + 70s) && !crashes.sign("silent", false, 2000, t + 5min).first);
+	CHECK(!crashes.heard(t + 90s) && !crashes.sign("silent", false, 2000, t + 5min).first);
 	// The computer runs again after an hour and tells of it.
 	CHECK(crashes.heard(t + 1h) && !crashes.heard(t + 2h));
 	CHECK(crashes.sign("restart", true, 3000, t + 2h).id == one.id);
@@ -84,6 +85,14 @@ static void crash_files()
 	CHECK(text.contains("first") && !text.contains("hunter2") && text.ends_with("last\n    one\n") && !page.more, text);
 	text = masked_text(page, 70);
 	CHECK(text.ends_with("one\n") && !text.contains("first") && page.more && page.begin == last, text);
+	// What is hidden cannot be found out by searching for it either.
+	Record mixed;
+	mixed.received = 9, mixed.level = 3, mixed.via = "agent", mixed.source = "app", mixed.text = "visible\ntoken: abcdef\nAfter";
+	lines += to_line(mixed);
+	auto found = [&](const char *words, bool masked) { return select(lines, 0, {.text = words, .masked = masked}).entries.size(); };
+	CHECK(found("hunter", false) == 1 && found("abcdef", false) == 1 && found("app", false) == 4);
+	CHECK(found("hunter", true) == 0 && found("password", true) == 0 && found("token", true) == 0 && found("abcdef", true) == 0);
+	CHECK(found("visible", true) == 1 && found("after", true) == 1 && found("FIRST", true) == 1 && found("app", true) == 3 && found("", true) == 4);
 }
 
 int main()

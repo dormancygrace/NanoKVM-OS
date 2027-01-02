@@ -4847,7 +4847,7 @@
     "kept": "The newest 2 MiB are kept in memory until NanoKVM restarts. Times are of their arrival at NanoKVM, and for entries from the agent those of the computer.",
     "crashSaved": "The log saved at the crash of {{time}}.",
     "crashLive": "The log around the crash of {{time}}.",
-    "crashGone": "The log of the crash of {{time}} is not there any more: it was not saved.",
+    "crashGone": "The log of the crash of {{time}} is not there any more: there is no saved copy.",
     "whole": "Show the whole log",
     "crashHere": "The crash"
   }

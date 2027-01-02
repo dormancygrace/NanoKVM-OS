@@ -101,7 +101,8 @@ each of these:
 - Signs within ten minutes are one crash, and so is what the computer writes about it after its restart. The first sign
   gives the crash its time and name.
 - The copy is made five seconds after the sign. When the agent is back after the restart, what has come since is added
-  once, two minutes later and up to 512 KiB, unless the NanoKVM's server has restarted in between.
+  once, two minutes later and up to 512 KiB, unless the NanoKVM's server has restarted in between. What the agent sends
+  in the first 45 seconds does not count as its return.
 - The newest 5 copies are kept, compressed, in `/var/lib/nanokvm/computer-logs`. None is made when less than 32 MiB would
   stay free. The settings page lists them, to open, download or delete.
 
@@ -113,7 +114,7 @@ also while nothing is saved.
 
 The assistant and [MCP clients](MCP.md) can read the log with the tool `computer_log`, once an administrator allows it
 in **AI > Tools**. It is off at first for both. Entries that look like passwords or keys are hidden from it, as in the
-NanoKVM's own logs; that cannot find every secret. The tool marks the text as the computer's, which is not to be followed.
+NanoKVM's own logs, and its search does not find them; that cannot find every secret. The tool marks the text as the computer's, which is not to be followed.
 
 ## What is kept
 

@@ -23,8 +23,9 @@ using namespace std::chrono_literals;
 
 // Signs of one crash come within this time; those the computer writes after its restart belong to it however late.
 constexpr auto together = 10min;
-// The agent sends at least every few seconds.
-constexpr auto silence = 30s;
+// What the agent sends so soon after a sign of a crash may be from before it, or the sign was wrong. An agent without
+// news sends every 30 seconds, so one that runs is heard soon after this time too.
+constexpr auto settles = 45s;
 constexpr std::string_view suffix = ".gz";
 
 std::string compress(std::string_view data)
@@ -84,9 +85,7 @@ Crashes::Sign Crashes::sign(std::string_view kind, bool restarted, std::int64_t 
 
 bool Crashes::heard(Clock::time_point now)
 {
-	const bool away = heard_at && now - *heard_at > silence;
-	heard_at = now;
-	return away && last && last->open && !std::exchange(last->back, true);
+	return last && last->open && now - last->at > settles && !std::exchange(last->back, true);
 }
 
 void Crashes::done(const std::string &id)

@@ -100,6 +100,7 @@ struct Query {
 	std::size_t limit = 500;
 	int level = 7;  // records up to this level, and those without one
 	std::string source, text;
+	bool masked = false;  // what masked_text hides is not searched: an answer would tell of it
 };
 struct Entry {
 	std::uint64_t position = 0;

@@ -29,7 +29,7 @@ public:
 		bool first = false;
 	};
 	Sign sign(std::string_view kind, bool restarted, std::int64_t ms, Clock::time_point now);
-	// The agent has sent something. True when it is back after a crash, once for each: the computer has started again.
+	// The agent has sent something. True once for each crash: the computer runs again.
 	bool heard(Clock::time_point now);
 	std::string id() const { return last ? last->id : ""; }
 	// Nothing more belongs to the crash.
@@ -42,7 +42,6 @@ private:
 		bool open = true, back = false;
 	};
 	std::optional<Crash> last;
-	std::optional<Clock::time_point> heard_at;
 };
 
 struct Saved {

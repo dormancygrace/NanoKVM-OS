@@ -36,6 +36,8 @@ const RETRY: Duration = Duration::from_secs(30);
 const MAX_RETRY: Duration = Duration::from_secs(300);
 /// What `log stream` has may be so much older than its start.
 const OVERLAP: Micros = 10 * 1_000_000;
+/// Messages come out of order by less than this.
+const CLOCK_BACK: Micros = 60 * 1_000_000;
 /// How long `log stream` may take to say that it has begun.
 const BEGIN: Duration = Duration::from_secs(5);
 /// How often new reports are looked for.
@@ -536,6 +538,11 @@ impl Reader {
             return;
         }
         if let Some(entry) = self.entry(message) {
+            // The clock was set back: the place goes back with it, or what
+            // comes until the old time would be missing after a break.
+            if time < self.place.log.time - CLOCK_BACK {
+                self.place.log = Point::new(time);
+            }
             self.push(time, Kind::Message, key, entry);
         }
     }
@@ -1193,6 +1200,18 @@ mod tests {
                 assert_eq!(rest, all[n as usize + 1..]);
             }
         }
+    }
+
+    #[test]
+    fn follows_a_clock_that_is_set_back() {
+        let at = now() - 600_000_000;
+        let say = |time, text| line(&stamp(time), "Error", "kernel", text) + "\n";
+        let live = say(at + 300_000_000, "before") + &say(at, "set back") + &say(at + 1, "after");
+        let made = Made::new("clock", "", &live);
+        let batches = ask(&mut made.source(), "", 3);
+        let cursor = batches.last().unwrap().0.clone();
+        assert_eq!(texts(batches), ["before", "set back", "after"]);
+        assert_eq!(Place::parse(&cursor).unwrap().log.time, at + 1);
     }
 
     #[test]

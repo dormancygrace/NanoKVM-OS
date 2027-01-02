@@ -1331,83 +1331,57 @@ mod tests {
         assert!(!shown.has(3 + OVERLAP, 3) && shown.keys.is_empty());
     }
 
-    /// The real one, which a fresh macOS fills by itself.
+    /// Use the native log tools, with enough reports for a second batch.
+    /// A runner need not crash a program or produce errors during this test.
     #[cfg(target_os = "macos")]
     #[test]
-    fn reads_the_log_of_this_computer() {
+    fn reads_crash_reports_and_resumes_with_the_native_log() {
+        let made = Made::new("native", "", "");
+        let dir = made.0.join("reports");
+        let start = SystemTime::now() - Duration::from_secs(3600);
+        for n in 0..=super::super::MAX_ENTRIES {
+            let path = dir.join(format!("{n}.ips"));
+            let head = format!(r#"{{"app_name":"App","app_version":"{n}","bug_type":"309"}}"#);
+            fs::write(&path, head + "\n" + r#"{"exception":{"signal":"SIGABRT"}}"#).unwrap();
+            fs::File::open(path)
+                .unwrap()
+                .set_modified(start + Duration::from_secs(n as u64))
+                .unwrap();
+        }
+        let native = || Source {
+            reports: vec![dir.clone()],
+            ..Source::default()
+        };
+        let mut source = native();
+        // The reports precede any messages from the host.
         let mut request = Request {
             level: 6,
-            after: String::new(),
+            after: format!("M{}:0", now() - 5_000_000),
         };
-        let mut source = Source::default();
-        let begun = Instant::now();
-        let first = loop {
-            let batch = source.poll(&request, Duration::from_secs(2));
+        let read = |source: &mut Source, request: &Request| {
+            let batch = source.poll(request, Duration::from_secs(30));
             assert_eq!(batch.state, "");
-            if !batch.entries.is_empty() {
-                break batch;
-            }
-            assert!(begun.elapsed() < Duration::from_secs(120));
-        };
-        assert!(first
-            .entries
-            .iter()
-            .all(|entry| entry.l <= 6 && !entry.s.is_empty()));
-        // Another session goes on without repeating or losing any.
-        request.after = first.cursor;
-        let next = source.poll(&request, Duration::from_secs(30));
-        let mut other = Source::default();
-        let again = loop {
-            let batch = other.poll(&request, Duration::from_secs(2));
-            if !batch.entries.is_empty() {
-                break batch;
-            }
-            assert!(begun.elapsed() < Duration::from_secs(240));
-        };
-        assert!(!next.entries.is_empty());
-        assert_eq!(next.entries[0].t, again.entries[0].t);
-    }
-
-    #[cfg(target_os = "macos")]
-    #[test]
-    fn tells_of_a_program_that_crashed() {
-        let begun = Instant::now();
-        let started = now() / 1000;
-        let status = Command::new("/bin/sh")
-            .args(["-c", "kill -ABRT $$"])
-            .status();
-        assert!(!status.unwrap().success());
-        let mut source = Source::default();
-        let mut request = Request {
-            level: 3,
-            after: String::new(),
-        };
-        loop {
-            let batch = source.poll(&request, Duration::from_secs(2));
-            let crash = batch
+            assert_eq!(batch.skipped, 0);
+            assert!(!batch.entries.is_empty());
+            assert!(batch
                 .entries
                 .iter()
-                .find(|entry| entry.t >= started && entry.m.contains(" crashed"));
-            if let Some(entry) = crash {
-                eprintln!("{entry:?}");
-                assert!(entry.l == 3 && entry.m.contains("SIGABRT"), "{entry:?}");
-                break;
-            }
-            for entry in &batch.entries {
-                eprintln!("{} {}", entry.t, entry.m);
-            }
-            assert_eq!(batch.state, "");
-            request.after = batch.cursor;
-            if begun.elapsed() > Duration::from_secs(120) {
-                for directory in &source.reports {
-                    let files = fs::read_dir(directory).into_iter().flatten().flatten();
-                    let files: Vec<_> = files
-                        .map(|file| (file.file_name(), file.metadata().map(|m| m.modified())))
-                        .collect();
-                    eprintln!("{}: {files:?}", directory.display());
-                }
-                panic!("no report of the crash at {started}");
-            }
+                .all(|e| e.l <= request.level as i8 && !e.s.is_empty()));
+            batch
+        };
+        let check = |entry: &Entry, n: usize| {
+            assert_eq!((entry.l, entry.s.as_str()), (3, "App"));
+            assert_eq!(entry.m, format!("App {n} crashed, SIGABRT"));
+        };
+        let first = read(&mut source, &request);
+        for (n, entry) in first.entries.iter().enumerate() {
+            check(entry, n);
         }
+        request.after = first.cursor;
+        let next = read(&mut source, &request);
+        let again = read(&mut native(), &request);
+        check(&next.entries[0], first.entries.len());
+        check(&again.entries[0], first.entries.len());
+        assert_eq!(next.entries[0].t, again.entries[0].t);
     }
 }

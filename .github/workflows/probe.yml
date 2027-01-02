@@ -1,0 +1,57 @@
+name: macOS log probe
+on:
+  push:
+    branches: [claude/macos-log-probe]
+permissions: {}
+jobs:
+  probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26-intel, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - name: Look
+        run: |
+          set -u
+          sw_vers; id; groups
+          P='messageType == error OR messageType == fault'
+          t() { local s=$SECONDS; "$@"; echo "  [$((SECONDS-s)) s, rc $?]" >&2; }
+          echo "== show, 1 day"
+          t /usr/bin/log show --last 1d --style ndjson --predicate "$P" > e.json 2> err; tail -c 300 err; wc e.json; head -n 2 e.json; tail -n 1 e.json
+          grep -c '"messageType":"Fault"' e.json || true
+          echo "== by process and subsystem"
+          python3 - <<'PY'
+          import json, collections
+          c = collections.Counter(); f = collections.Counter(); k = []
+          for l in open('e.json'):
+              try: d = json.loads(l)
+              except ValueError: print('not JSON:', l[:200]); continue
+              if 'eventMessage' not in d: print('other', l[:300]); continue
+              key = (d['messageType'], d['processImagePath'].split('/')[-1], d['subsystem'])
+              c[key] += 1
+              if d['messageType'] == 'Fault': f[key] += 1; k.append(d['eventMessage'][:160])
+          for a, n in c.most_common(25): print(n, a)
+          print('faults'); [print(n, a) for a, n in f.most_common(15)]
+          [print(' ', x) for x in k[:12]]
+          PY
+          echo "== kernel"
+          /usr/bin/log show --last 1h --style ndjson --predicate 'process == "kernel" AND NOT (messageType == info OR messageType == debug)' > k.json 2>/dev/null; wc k.json; cut -c1-500 k.json | tail -n 3
+          echo "== start with a zone"
+          T=$(date -u -v-5M '+%Y-%m-%d %H:%M:%S+0000')
+          t /usr/bin/log show --start "$T" --style ndjson --predicate "$P" | wc
+          t /usr/bin/log show --start "@$(date -v-5M +%s)" --style ndjson --predicate "$P" | wc
+          echo "== stream"
+          /usr/bin/log stream --style ndjson --level default --predicate "$P" > s.json 2> serr & L=$!
+          sleep 2; logger -p user.err 'probe one'; swift -e 'import os; Logger(subsystem:"test.probe",category:"c").fault("probe two")' 2>/dev/null || true
+          sleep 25; ps -o %cpu,rss,command -p $L; kill $L; cat serr; wc s.json; head -n 3 s.json | cut -c1-900; grep probe s.json | cut -c1-900
+          echo "== reports"
+          ls -ld /Library/Logs/DiagnosticReports; ls -le /Library/Logs/DiagnosticReports | head
+          echo "== a user who is no administrator"
+          sudo sysadminctl -addUser probe -password "$(uuidgen)" 2>&1 | tail -n 2
+          sudo -u probe id
+          cd /tmp
+          sudo -u probe /usr/bin/log show --last 5m --style ndjson --predicate "$P" 2>&1 | head -n 3 | cut -c1-300
+          sudo -u probe sh -c '/usr/bin/log stream --style ndjson --timeout 5' 2>&1 | head -n 3 | cut -c1-300
+          sudo -u probe ls /Library/Logs/DiagnosticReports 2>&1 | head -n 3

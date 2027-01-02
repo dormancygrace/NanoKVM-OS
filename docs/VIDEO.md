@@ -76,7 +76,7 @@ After either replug the tool waits up to 6 s for the source to return and prints
 
 On a NanoKVM Pro the HDMI splitter joins the EDID of a display on the HDMI output with the profile, so the computer gets only the modes both take: with a 60 Hz television there, a 50 Hz profile offers no 50 Hz mode (reported for an LT6911D Desk with a Sony KDL-32V4240). Unplug the display, or turn off **Settings → Video → HDMI output** (`/etc/nkos/hdmi_output_disable`, `POST /api/vm/hdmi/output` with `{"enabled": false}`, administrators). Switching it restarts the splitter: the computer loses the monitor for a few seconds and reads the modes anew.
 
-With the output off the display can still get a signal, in a mode it may not support, so the switch does not hide the picture. In the same report the television kept showing 1280×720 at 50 Hz with the output off and lost it only when the HDMI input was unplugged and plugged in again. After that the source, a Google TV Streamer, sent no picture for at least 20 s and had to be woken with its remote. Whether it also sleeps after this with the output on was not tested.
+With the output off the display can still get a signal, in a mode it may not support, so the switch does not hide the picture. In the same report the television kept showing 1280×720 at 50 Hz with the output off. After the HDMI input was unplugged and plugged in again, the capture came back by itself with the output on and off.
 
 ### Portrait
 

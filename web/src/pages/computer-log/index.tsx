@@ -52,6 +52,7 @@ export const ComputerLogPage = () => {
   const viewer = useRef<HTMLDivElement>(null);
   // At the end the list follows what comes; away from it the place stays.
   const atEnd = useRef(true);
+  const lastTop = useRef(0);
   const heightBefore = useRef<number>(undefined);
   const latest = useRef<Log>(undefined);
   const generation = useRef(0);
@@ -172,6 +173,21 @@ export const ComputerLogPage = () => {
     }
   }, [log]);
 
+  // Lines take their real height only once they are drawn, which makes the
+  // list longer after it was scrolled to its end.
+  const shown = !!log;
+  useEffect(() => {
+    const element = viewer.current;
+    const content = element?.firstElementChild;
+    if (!shown || !content) return;
+    const observer = new ResizeObserver(() => {
+      if (atEnd.current) element.scrollTop = element.scrollHeight;
+    });
+    observer.observe(content);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [shown]);
+
   const sources = useMemo(() => {
     const found = new Set(log?.entries.map((entry) => entry.source).filter(Boolean));
     if (source) found.add(source);
@@ -249,55 +265,60 @@ export const ComputerLogPage = () => {
           className="border-line bg-shade/30 min-h-0 flex-1 overflow-auto rounded-lg border p-2 font-mono text-xs leading-5 focus-visible:outline-2 focus-visible:outline-blue-400"
           onScroll={(event) => {
             const { scrollHeight, scrollTop, clientHeight } = event.currentTarget;
-            atEnd.current = scrollHeight - scrollTop - clientHeight < 24;
+            // Only who goes up leaves the end: the list may have grown.
+            if (scrollHeight - scrollTop - clientHeight < 24) atEnd.current = true;
+            else if (scrollTop < lastTop.current) atEnd.current = false;
+            lastTop.current = scrollTop;
           }}
         >
-          {log.more && (
-            <div className="pb-2 text-center">
-              <Button size="small" loading={loadingOlder} onClick={() => void older()}>
-                {t('older')}
-              </Button>
-            </div>
-          )}
-          {log.entries.length === 0 && (
-            <p className="text-fg-muted m-0 p-4 text-center font-sans text-sm">
-              {filtered ? t('noMatch') : t('empty')}
-            </p>
-          )}
-          {log.entries.map((entry) => (
-            <div
-              key={entry.position}
-              className="hover:bg-tint/5 flex flex-wrap gap-x-3 px-1 [contain-intrinsic-size:auto_20px] [content-visibility:auto]"
-            >
-              <span
-                className="text-fg-muted shrink-0 whitespace-nowrap"
-                title={entry.time && t('computerTime', { time: entry.time })}
+          <div>
+            {log.more && (
+              <div className="pb-2 text-center">
+                <Button size="small" loading={loadingOlder} onClick={() => void older()}>
+                  {t('older')}
+                </Button>
+              </div>
+            )}
+            {log.entries.length === 0 && (
+              <p className="text-fg-muted m-0 p-4 text-center font-sans text-sm">
+                {filtered ? t('noMatch') : t('empty')}
+              </p>
+            )}
+            {log.entries.map((entry) => (
+              <div
+                key={entry.position}
+                className="hover:bg-tint/5 flex flex-wrap gap-x-3 px-1 [contain-intrinsic-size:auto_20px] [content-visibility:auto]"
               >
-                {formatDeviceTime(entry.received, time, i18n.language, true)}
-              </span>
-              {entry.skipped > 0 ? (
-                <span className="text-warning">
-                  {t('skipped', { count: entry.skipped, from: entry.from || '?' })}
+                <span
+                  className="text-fg-muted shrink-0 whitespace-nowrap"
+                  title={entry.time && t('computerTime', { time: entry.time })}
+                >
+                  {formatDeviceTime(entry.received, time, i18n.language, true)}
                 </span>
-              ) : (
-                <>
-                  <span className={clsx('w-20 shrink-0', tone(entry.level))}>
-                    {entry.level < 0 ? '–' : t(`levels.${entry.level}`)}
+                {entry.skipped > 0 ? (
+                  <span className="text-warning">
+                    {t('skipped', { count: entry.skipped, from: entry.from || '?' })}
                   </span>
-                  <span
-                    className="text-info max-w-48 shrink-0 truncate md:w-32"
-                    title={[entry.via, entry.from, entry.host].filter(Boolean).join(' · ')}
-                  >
-                    {entry.source || entry.host || entry.from}
-                  </span>
-                  <span className="min-w-60 flex-1 break-words whitespace-pre-wrap">
-                    {entry.text}
-                    {entry.cut && <span className="text-fg-muted"> … {t('cut')}</span>}
-                  </span>
-                </>
-              )}
-            </div>
-          ))}
+                ) : (
+                  <>
+                    <span className={clsx('w-20 shrink-0', tone(entry.level))}>
+                      {entry.level < 0 ? '–' : t(`levels.${entry.level}`)}
+                    </span>
+                    <span
+                      className="text-info max-w-48 shrink-0 truncate md:w-32"
+                      title={[entry.via, entry.from, entry.host].filter(Boolean).join(' · ')}
+                    >
+                      {entry.source || entry.host || entry.from}
+                    </span>
+                    <span className="min-w-60 flex-1 break-words whitespace-pre-wrap">
+                      {entry.text}
+                      {entry.cut && <span className="text-fg-muted"> … {t('cut')}</span>}
+                    </span>
+                  </>
+                )}
+              </div>
+            ))}
+          </div>
         </div>
       )}
       <p className="text-fg-muted m-0 text-xs">{t('kept')}</p>

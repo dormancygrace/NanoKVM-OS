@@ -267,7 +267,11 @@ export const ComputerLogSettingsPage = () => {
           </Fold>
           <Fold title={t('netconsole')}>
             <p className="text-fg-muted m-0 text-xs">{t('netconsoleHint')}</p>
-            <Commands title="netconsole" text={netconsoleCommands(logTarget)} />
+            {logTarget.mac ? (
+              <Commands title="netconsole" text={netconsoleCommands(logTarget)} />
+            ) : (
+              <p className="text-warning m-0 text-xs">{t('netconsoleAddress')}</p>
+            )}
           </Fold>
           <p className="text-fg-muted m-0 text-xs">{t('otherSystems')}</p>
         </SettingsSection>

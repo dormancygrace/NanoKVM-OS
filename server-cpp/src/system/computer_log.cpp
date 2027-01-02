@@ -20,6 +20,7 @@
 #include <format>
 #include <fstream>
 #include <iterator>
+#include <linux/sock_diag.h>
 #include <memory>
 #include <mutex>
 #include <net/if.h>
@@ -121,10 +122,11 @@ void receive(int fd, Stream &stream)
 		lines += to_line(record);
 	};
 	const auto at = Clock::now();
+	bool ours = false;
 	auto &[fragments, limiter, lost, untold, buffer] = stream;
 	for (int i = 0; i < 256; i++) {
 		sockaddr_in6 peer{};
-		alignas(cmsghdr) std::array<char, CMSG_SPACE(sizeof(in6_pktinfo)) + CMSG_SPACE(sizeof(std::uint32_t))> control;
+		alignas(cmsghdr) std::array<char, CMSG_SPACE(sizeof(in6_pktinfo))> control;
 		iovec data{buffer.data(), buffer.size()};
 		msghdr message{};
 		message.msg_name = &peer;
@@ -137,23 +139,20 @@ void receive(int fd, Stream &stream)
 		if (n < 0 && errno == EINTR) continue;
 		if (n < 0) break;
 		unsigned interface = 0;
-		std::uint32_t dropped = lost;
 		for (auto *c = CMSG_FIRSTHDR(&message); c; c = CMSG_NXTHDR(&message, c)) {
 			if (c->cmsg_level == IPPROTO_IPV6 && c->cmsg_type == IPV6_PKTINFO)
 				interface = reinterpret_cast<const in6_pktinfo *>(CMSG_DATA(c))->ipi6_ifindex;
-			if (c->cmsg_level == SOL_SOCKET && c->cmsg_type == SO_RXQ_OVFL) std::memcpy(&dropped, CMSG_DATA(c), sizeof dropped);
 		}
 		network::Addr address;
 		address.kind = 6;
 		std::copy_n(peer.sin6_addr.s6_addr, address.b.size(), address.b.begin());
 		const std::string from = address.unmap().str();
-		// The kernel does not say whose they were.
-		if (dropped != lost) untold += dropped - std::exchange(lost, dropped);
 		if (!allowed(now, from, usb != 0 && interface == usb)) {
 			seen.refused++;
 			seen.refusedFrom = from;
 			continue;
 		}
+		ours = true;
 		std::uint32_t skipped = 0;
 		if (!limiter.pass(from, at, skipped)) continue;
 		if (skipped) note(from, skipped);
@@ -161,8 +160,13 @@ void receive(int fd, Stream &stream)
 	}
 	for (const auto &[from, whole] : fragments.expired(at)) keep(from, whole);
 	for (const auto &[from, skipped] : limiter.dropped(at)) note(from, skipped);
-	// A flood of strangers alone is not worth a line.
-	if (untold && seen.received) note("", std::exchange(untold, 0));
+	// What did not fit the socket, asked here and not taken from the next message: after a crash none comes. The kernel
+	// does not say whose they were, and a flood of strangers alone is not worth a line.
+	std::array<std::uint32_t, SK_MEMINFO_VARS> memory{};
+	socklen_t size = sizeof memory;
+	if (::getsockopt(fd, SOL_SOCKET, SO_MEMINFO, memory.data(), &size) == 0 && size > SK_MEMINFO_DROPS * sizeof memory[0])
+		untold += memory[SK_MEMINFO_DROPS] - std::exchange(lost, memory[SK_MEMINFO_DROPS]);
+	if (untold && ours) note("", std::exchange(untold, 0));
 	if (!lines.empty()) store->append(lines);
 	std::lock_guard lock(mutex);
 	counts.received += seen.received;
@@ -203,7 +207,6 @@ std::string open_port(Receiver &r, int port)
 	::setsockopt(r.fd, IPPROTO_IPV6, IPV6_RECVPKTINFO, &one, sizeof one);
 	// A crash arrives at once.
 	::setsockopt(r.fd, SOL_SOCKET, SO_RCVBUFFORCE, &size, sizeof size);
-	::setsockopt(r.fd, SOL_SOCKET, SO_RXQ_OVFL, &one, sizeof one);
 	sockaddr_in6 a{};
 	a.sin6_family = AF_INET6;
 	a.sin6_port = htons(static_cast<std::uint16_t>(port));

@@ -38,8 +38,9 @@ runs any more. It sends Ethernet frames straight to the NanoKVM's MAC address:
 
 - The computer and the NanoKVM must be in the same network, or connected by the USB network.
 - Most Wi-Fi cards cannot do it.
-- It sends what the kernel prints on its console. `dmesg -n 5` lets warnings through, `dmesg -n 8` everything. During
-  a panic the kernel prints everything by itself.
+- It sends what the kernel prints on its console. `dmesg -n 5` lets warnings through, `dmesg -n 8` everything, until the
+  computer restarts. Where the level is lower than 4, as `dmesg -n 1` sets it, the page's test message does not arrive
+  either. During a panic the kernel prints everything by itself.
 - The page's commands use the extended format (`+`), which carries levels. The plain format is understood too; its
   messages have no level.
 

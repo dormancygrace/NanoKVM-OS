@@ -10,7 +10,7 @@ Everything goes over the USB cable; the computer needs no network.
 | --- | --- | --- | --- |
 | Clipboard, files, terminal | for each user who signs in | for the desktop user who installs it (X11 or Wayland) | for the user who installs it |
 | Sensors | a task of the system, before anyone signs in | with the desktop agent, or alone as a system service | with the agent; [no temperatures or fans](HOST-SENSORS.md#macos) |
-| The computer's log, when [turned on](COMPUTER-LOG.md#through-the-agent) | the System and Application event logs, with the sensors part | the systemd journal | no |
+| The computer's log, when [turned on](COMPUTER-LOG.md#through-the-agent) | the System and Application event logs, with the sensors part | the systemd journal | a part of the unified log, for an administrator |
 | Login console on the USB serial port | no | the [console helper](USB-COMPOSITION.md#linux-host-setup-the-console-helper), in the same setup | no |
 
 The setups are not signed with a certificate of Microsoft or Apple. Windows
@@ -285,7 +285,7 @@ its own removal, the exchange of files and long texts, and the computer's log:
   `m` (text) and `x` when it was cut. The next question carries the new cursor,
   so nothing is lost when an answer is. Kind 3 ends it. On Windows
   `nanokvm-sensors.exe` reads the event logs; the agent asks it over the named
-  pipe `nanokvm-logs`.
+  pipe `nanokvm-logs`. On macOS the agent runs `log stream` and `log show`.
 
 A program that speaks the protocol without those services, such as JetKVM's own
 on a Mac, gives the buttons for the clipboard, files and terminal; the page then

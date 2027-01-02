@@ -3512,7 +3512,7 @@
       "about": "Vlastní protokol počítače uložený v NanoKVM: co počítač ohlásil před havárií, lze číst, i když neběží.",
       "failed": "Nastavení se nepodařilo načíst.",
       "mode": "Přijímat protokol",
-      "modeHint": "Agent posílá protokoly Windows a Linuxu po kabelu USB. Bez něj je počítač posílá přes syslog a netconsole, jádro Linuxu i během havárie. Při přepnutí zůstane to, co se už shromáždilo.",
+      "modeHint": "Agent posílá protokoly Windows, Linuxu a macOS po kabelu USB. Bez něj je počítač posílá přes syslog a netconsole, jádro Linuxu i během havárie. Při přepnutí zůstane to, co se už shromáždilo.",
       "modes": {
         "off": "Vypnuto",
         "agent": "Přes agenta",
@@ -3532,9 +3532,9 @@
       },
       "agentHint": {
         "waiting": "Protokol začne přicházet, jakmile se agent na počítači připojí.",
-        "old": "Spusťte na počítači znovu instalátor agenta: tato verze je příliš stará. Na macOS agent protokol zatím neposílá.",
+        "old": "Spusťte na počítači znovu instalátor agenta: tato verze je příliš stará.",
         "limited": "Uživatel agenta nesmí číst celý systémový protokol. V Linuxu to umožní členství ve skupině „systemd-journal“.",
-        "unavailable": "Ve Windows spusťte znovu instalátor agenta a nainstalujte senzory: tato část čte protokol. V Linuxu se čte protokol systemd."
+        "unavailable": "Ve Windows spusťte znovu instalátor agenta a nainstalujte senzory: tato část čte protokol. V Linuxu se čte protokol systemd. Na Macu musí být uživatel agenta správcem."
       },
       "bothHint": "Zprávy počítače s Linuxem, které přijdou oběma způsoby, budou v protokolu dvakrát.",
       "counts": "Uloženo: {{received}} · pod úrovní: {{unimportant}}",

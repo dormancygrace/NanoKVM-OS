@@ -8,7 +8,7 @@ It is off until you turn it on in **Settings > Computer > Computer log**.
 | Mode | The log comes from |
 | --- | --- |
 | Off | nowhere; no port is open. What was collected before stays |
-| Through the agent | [NanoKVM OS Agent](COMPUTER-AGENT.md) on the computer: the logs of Windows, or the systemd journal of Linux. macOS cannot send its log yet |
+| Through the agent | [NanoKVM OS Agent](COMPUTER-AGENT.md) on the computer: the logs of Windows, the systemd journal of Linux, or a part of the log of macOS |
 | Without the agent | syslog and netconsole over the network, which Linux and many other systems can send |
 | Both ways | both. The agent tells more of the system; netconsole still sends when it crashes. What a Linux computer sends both ways is in the log twice |
 
@@ -25,13 +25,26 @@ its setup on the computer again when the page asks for it. Nothing else has to b
 | --- | --- | --- |
 | Windows | the event logs **System** and **Application**, with the program, the event's number and its text in the system's language. The **Security** log is never read | the sensors part of the agent, so that part has to be installed |
 | Linux | the systemd journal, the kernel's messages among them | the agent, as the user of the desktop. Who is not in the group `systemd-journal` (or `adm`, `wheel`) gives a part of it only, and the page says so |
+| macOS | the unified log, ranked as below, and the reports of kernel panics and crashed programs | the agent, as its user, who has to be an administrator of the Mac. For others the page says that the agent cannot read the log |
 
 The log goes over the agent's USB connection while a user is signed in to the desktop. When [Computer
 sensors](HOST-SENSORS.md) are set to **USB network**, the sensors agent, a service of the system, sends it over that
 network when the other connection is not there: on a server, and before anyone signs in. The USB serial port does not
 carry the log.
 
+macOS writes thousands of errors an hour that are of no concern, and knows no warnings. So the agent ranks its entries
+by where they come from, and sends the first five of a kind in ten minutes with the number of the others:
+
+| Level | macOS |
+| --- | --- |
+| Critical | the report of a kernel panic, which macOS writes after the restart |
+| Error | the kernel's errors and faults, and reports of crashed programs |
+| Warning | why the computer was last shut down, as the kernel tells it |
+| Notice | faults of other programs |
+| Info, debug | errors of other programs, and what the sandbox did not allow |
+
 - At first, and after a restart of the NanoKVM, come the entries of the last day, 500 at most.
+- From macOS come entries of the last day only, also after a longer break; reports come from the whole break.
 - While the connection is away the computer keeps its log, and the agent goes on where it stopped.
 - If the computer writes more than can be sent, the oldest waiting entries are left out, and the log says how many.
 - The agent cannot send the last moments before a crash. On Linux netconsole does, so choose **Both ways**; what the

@@ -473,11 +473,17 @@ impl Reader {
             match received.recv() {
                 Ok(Line::Past(message)) => {
                     let (time, key) = (message.time, message.key());
+                    // A recent entry already sent can arrive again on the live
+                    // stream too. Keep it in the overlap before skipping it.
+                    // Leave a clock reset for take_live to handle.
+                    if time >= self.started - OVERLAP
+                        && time >= self.place.log.time - CLOCK_BACK
+                        && message.level() <= self.level
+                    {
+                        shown.add(time, key);
+                    }
                     if self.place.log.has(time, key) {
                         continue;
-                    }
-                    if time >= self.started - OVERLAP && message.level() <= self.level {
-                        shown.add(time, key);
                     }
                     if let Some(entry) = self.entry(message) {
                         found.push_back((time, Kind::Message, key, entry));
@@ -1245,18 +1251,25 @@ mod tests {
         let children = source.stream.as_ref().unwrap().children.lock().unwrap();
         assert_eq!(children.running.len(), 1);
         drop(children);
-        // A program that closes its output and stays does not hold the end up.
-        let log = fs::read_to_string(made.0.join("log")).unwrap();
-        fs::write(
-            made.0.join("log"),
-            log.replace("cat past;", "exec >&-; sleep 30;"),
+        // Closing stdout does not mean a child has exited. Dropping the
+        // stream reaps that child even if it is still running.
+        let stream = Stream {
+            queue: Queue::default(),
+            children: Arc::default(),
+        };
+        let children = stream.children.clone();
+        let (_, mut output) = run(
+            &children,
+            Command::new("/bin/sh").args(["-c", "exec >&-; exec sleep 30"]),
         )
         .unwrap();
-        let mut source = made.source();
-        assert_eq!(source.poll(&request, Duration::from_millis(300)).state, "");
-        let ending = Instant::now();
-        drop(source);
-        assert!(ending.elapsed() < Duration::from_secs(5));
+        assert_eq!(output.read(&mut [0]).unwrap(), 0);
+        drop(stream);
+        let mut programs = children.lock().unwrap();
+        assert!(programs.ended);
+        let status = programs.running[0].try_wait().unwrap().unwrap();
+        assert!(!status.success());
+        drop(programs);
 
         // Who is no administrator gets nothing.
         fs::write(made.0.join("log"), "#!/bin/sh\necho no >&2\nexit 77\n").unwrap();

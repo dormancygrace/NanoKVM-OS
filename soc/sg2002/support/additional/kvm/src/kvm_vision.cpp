@@ -58,6 +58,7 @@
 #define hdmi_mode_path          "/etc/nkos/hdmi_mode"
 #define hdmi_signal_file_path   "/run/nanokvm/state"
 #define vi_state_publish_interval_ms 10000U
+#define vi_state_unreadable_interval_ms 3000U // the receiver does not answer: VI alone reports the signal
 #define vi_detection_active_poll_ms 10U
 #define vi_detection_idle_poll_ms 100U
 #define hdmi_mode_max_age_ms 1000U
@@ -130,6 +131,7 @@ static nanokvm::GeometryGate vi_geometry(default_vi_width, default_vi_height);
 uint8_t debug_en = 0;
 uint8_t last_vi_state_code = 0;
 uint32_t last_vi_state_refresh_ms = 0;
+static bool receiver_unreadable = false; // detector thread: refresh_vi_state() decides about the signal
 uint8_t hdmi_capture_enabled = 0;
 uint8_t hdmi_signal_active = 0;
 // A source on the HDMI input while there is no signal: 1 yes, 0 no, -1 unread.
@@ -764,23 +766,33 @@ static int identify_hdmi_receiver()
     return error;
 }
 
+// The retry deadlines are absolute. The 32-bit VI timestamp wraps after 49 days.
+static uint64_t capture_monotonic_ms()
+{
+    timespec time{};
+    clock_gettime(CLOCK_MONOTONIC, &time);
+    return static_cast<uint64_t>(time.tv_sec) * 1000 + time.tv_nsec / 1000000;
+}
+
 static nanokvm::IdentifyPace identify_pace; // detector thread
 
 static void retry_hdmi_identification(nanokvm::ReceiverAccess::Read &access,
     nanokvm::PcieRecovery *recovery)
 {
-    if (!identify_pace.due(access.generation, vi_state_shared::monotonic_ms())) return;
+    if (!identify_pace.due(access.generation, capture_monotonic_ms())) return;
     access.release_device();
     const int error = identify_hdmi_receiver();
-    if (error) identify_pace.failed(vi_state_shared::monotonic_ms());
+    if (error) identify_pace.failed(capture_monotonic_ms());
     else vi_restart_pending.store(true);
     if (recovery) recovery->observe(access.generation, error ?
         nanokvm::ReceiverSnapshot{nanokvm::ReceiverState::IoError, 0, 0, error} :
         nanokvm::ReceiverSnapshot{nanokvm::ReceiverState::Ready});
 }
 
-/* A transient bus error is not a cable event. Three unsuccessful polls
- * withdraw the signal, retaining the last valid geometry for recovery. */
+/* A bus error is not a cable event: video does not pass through I2C. While
+ * the receiver cannot be read, the signal follows the frames VI receives. Three
+ * polls that find it not ready withdraw the signal. Both retain the last valid
+ * geometry for recovery. */
 static bool poll_hdmi_receiver(bool allow_auto_mode, bool initial = false,
     bool receiver_event = false, nanokvm::PcieRecovery *recovery = nullptr)
 {
@@ -795,13 +807,14 @@ static bool poll_hdmi_receiver(bool allow_auto_mode, bool initial = false,
     }
     if (access && kvmv_cfg.receiver.load() == nanokvm::ReceiverKind::Unknown) {
         retry_hdmi_identification(access, recovery);
+        receiver_unreadable = true;
         receiver_retry_pending.store(true, std::memory_order_relaxed);
         return false;
     }
-    static unsigned failed_polls = 0;
+    static unsigned failed_polls = 0, settling_polls = 0;
     static uint64_t observed_generation = 0;
     if (observed_generation != access.generation) {
-        failed_polls = 0;
+        failed_polls = settling_polls = 0;
         observed_generation = access.generation;
     }
     const auto kind = kvmv_cfg.receiver.load();
@@ -822,10 +835,16 @@ static bool poll_hdmi_receiver(bool allow_auto_mode, bool initial = false,
                 sample.error, sample.cleanup_error);
         receiver_retry_pending.store(true, std::memory_order_relaxed);
         if (failed_polls < 3) ++failed_polls;
-        if (failed_polls >= 3) set_hdmi_detection_state(0);
+        // A transfer error tells us nothing about lock. Only three consecutive
+        // not-ready replies can overrule the picture VI is still receiving.
+        if (sample.state == nanokvm::ReceiverState::IoError) settling_polls = 0;
+        else if (settling_polls < 3) ++settling_polls;
+        receiver_unreadable = failed_polls >= 3 && settling_polls < 3;
+        if (settling_polls >= 3) set_hdmi_detection_state(0);
         return false;
     }
-    failed_polls = 0;
+    failed_polls = settling_polls = 0;
+    receiver_unreadable = false;
     receiver_retry_pending.store(false, std::memory_order_relaxed);
     if (sample.state == nanokvm::ReceiverState::NoSignal) {
         set_hdmi_detection_state(0);
@@ -887,7 +906,7 @@ static void poll_hdmi_source(uint64_t now, bool supported)
 // No frame mutex is held while the receiver boots.
 static void recover_pcie(nanokvm::PcieRecovery &recovery, uint64_t now)
 {
-    if (!recovery.due(now)) return;
+    if (!recovery.due(now, last_vi_state_code == 1)) return;
     std::unique_lock<std::mutex> guard(hdmi_control_mutex, std::try_to_lock);
     if (!guard || hdmi_maintenance_active || capture_stopped.load() ||
         !__atomic_load_n(&hdmi_capture_enabled, __ATOMIC_ACQUIRE) ||
@@ -897,6 +916,7 @@ static void recover_pcie(nanokvm::PcieRecovery &recovery, uint64_t now)
     const bool deep = recovery.begin(now);
     const auto kind = kvmv_cfg.receiver.load();
     std::fprintf(stderr, "[hdmi] persistent I2C errors, %s PCIe receiver reset\n", deep ? "deep" : "normal");
+    set_hdmi_detection_state(0); // no frames, and no VI restart by a reader, until it is back
     if (nanokvm_recover_pcie(nanokvm::receiver_settle_ms(kind), deep, &kvmv_cfg.try_exit_thread) != 0) {
         if (errno == ECANCELED) return; // the server is stopping
         perror("PCIe HDMI recovery");
@@ -916,7 +936,7 @@ static bool service_hdmi_events(Events &events, uint64_t now, nanokvm::PcieRecov
     const auto request = events.next(now, receiver_retry_pending.load(std::memory_order_relaxed));
     if (!request) return false;
     const bool changed = poll_hdmi_receiver(request.edge, false, request.edge || request.resync, recovery);
-    if (recovery) recover_pcie(*recovery, vi_state_shared::monotonic_ms());
+    if (recovery) recover_pcie(*recovery, capture_monotonic_ms());
     events.completed(!receiver_retry_pending.load(std::memory_order_relaxed));
     return changed;
 }
@@ -970,7 +990,8 @@ void* vi_subsystem_detection(void *)
         uint8_t try_res;
         uint8_t err_code;
         uint8_t vi_state_refreshed = 0;
-        uint8_t vi_state_due = vi_state_shared::monotonic_ms() - last_vi_state_refresh_ms >= vi_state_publish_interval_ms;
+        uint8_t vi_state_due = vi_state_shared::monotonic_ms() - last_vi_state_refresh_ms >=
+            (receiver_unreadable ? vi_state_unreadable_interval_ms : vi_state_publish_interval_ms);
         uint8_t manual_vi_init_now =
             (kvmv_cfg.hdmi_mode == 2 &&
              (get_new_hdmi_mode == 1 || kvmv_cfg.vi_detect_state == 0));
@@ -1151,12 +1172,6 @@ static bool mjpeg_resolution_limited = false;
 // Keep MJPEG's own VPSS output ahead of the server's 30 fps reader at every
 // video resolution, reducing waits that pause the Go video capture worker.
 static constexpr int mjpeg_next_to_video_fps = 33;
-static uint64_t mjpeg_monotonic_ms()
-{
-    timespec time{};
-    clock_gettime(CLOCK_MONOTONIC, &time);
-    return static_cast<uint64_t>(time.tv_sec) * 1000 + time.tv_nsec / 1000000;
-}
 // Callers hold vi_mutex.
 static bool mjpeg_422_requested()
 {
@@ -1222,7 +1237,7 @@ uint8_t get_mjpeg_chroma_status()
 {
     pthread_mutex_lock(&vi_mutex);
     uint8_t state = 0;
-    const uint64_t now = mjpeg_monotonic_ms();
+    const uint64_t now = capture_monotonic_ms();
     const bool video = mjpeg_video_reader_active(now);
     const bool capture_420 = mmf_vi_yuv420_active() != 0;
     if (cam->jpeg_422_open() && mjpeg_422_requested() && !capture_420
@@ -1716,7 +1731,7 @@ static void submit_next_video_frame(int vi_ch, int width, int height)
 	const bool jpeg_apart = mmf_vi_chn_direct(vi_ch) && cam->has_output(true);
 	const int fps = kvm_venc.kvm_venc_cfg.output_fps;
 	if (!nanokvm::presubmit_next_video_frame((long)width * height * fps, nanokvm::fast_pixel_rate, fps,
-			mjpeg_jpeg_reader_active(mjpeg_monotonic_ms()), jpeg_apart)) return;
+			mjpeg_jpeg_reader_active(capture_monotonic_ms()), jpeg_apart)) return;
 	int len = 0, w = 0, h = 0, format = 0;
 	if (mmf_vi_frame_try_pop_native(vi_ch, 5, &len, &w, &h, &format) != 0) return;
 	note_submission(vi_ch);
@@ -1958,7 +1973,7 @@ static int kvmv_read_img_locked(uint16_t _width, uint16_t _height, uint8_t _type
             pthread_mutex_unlock(&vi_mutex);
             return IMG_MJPEG_INPUT_BLOCKED;
         }
-        const uint64_t capture_now = mjpeg_monotonic_ms();
+        const uint64_t capture_now = capture_monotonic_ms();
         const auto requested_output = screenshot
             ? nanokvm::screenshot_size(geometry.width, geometry.height, _width, _height)
             : nanokvm::stream_size(geometry.width, geometry.height, _width, _height);

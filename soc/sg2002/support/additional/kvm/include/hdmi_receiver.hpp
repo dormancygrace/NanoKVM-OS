@@ -24,18 +24,18 @@ struct ReceiverSnapshot {
 class PcieRecovery {
     unsigned failures_ = 0;
     uint64_t generation_ = 0, next_cycle_ = 0;
-    bool deep_ = false;
+    bool deep_ = false, tried_ = false;
 public:
     void observe(uint64_t generation, const ReceiverSnapshot &sample) {
         if (generation != generation_) {
             generation_ = generation;
             failures_ = 0;
-            deep_ = false;
+            deep_ = tried_ = false;
         }
         if (sample.state != ReceiverState::IoError) {
             failures_ = 0;
             if (sample.state == ReceiverState::Ready || sample.state == ReceiverState::NoSignal)
-                deep_ = false;
+                deep_ = tried_ = false;
             return;
         }
         switch (sample.error) {
@@ -46,12 +46,17 @@ public:
         }
     }
     void skip() { failures_ = 0; }
-    bool due(uint64_t now) const { return failures_ >= 3 && (deep_ || now >= next_cycle_); }
+    // video: the input still delivers frames. A reset interrupts them, so one
+    // cycle that did not bring the bus back is not repeated meanwhile.
+    bool due(uint64_t now, bool video) const {
+        return failures_ >= 3 && (deep_ || (now >= next_cycle_ && !(video && tried_)));
+    }
     uint64_t generation() const { return generation_; }
     bool begin(uint64_t now) {
         const bool deep = deep_;
         failures_ = 0;
         deep_ = !deep;
+        tried_ |= deep;
         next_cycle_ = now + 60000;
         return deep;
     }

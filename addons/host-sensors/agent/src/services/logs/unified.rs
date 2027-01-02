@@ -42,6 +42,8 @@ const CLOCK_BACK: Micros = 60 * 1_000_000;
 const BEGIN: Duration = Duration::from_secs(5);
 /// How often new reports are looked for.
 const REPORTS: Duration = Duration::from_secs(10);
+/// A report that is not whole is looked at again until it is so old.
+const REPORT_WRITTEN: Micros = 60 * 1_000_000;
 /// So many messages of one kind in this time; the next time says how many
 /// more there were.
 const REPEATS: u32 = 5;
@@ -781,6 +783,9 @@ impl Reports {
                     continue;
                 }
                 let text = String::from_utf8_lossy(&text);
+                if time > now() - REPORT_WRITTEN && !is_whole(&text) {
+                    continue;
+                }
                 let report = report(&text, kind == Some("panic"));
                 self.seen.insert(path);
                 match report {
@@ -794,6 +799,12 @@ impl Reports {
         found.sort_by_key(|(time, key, _)| (*time, *key));
         found
     }
+}
+
+/// Whether the report has its second part to the end.
+fn is_whole(text: &str) -> bool {
+    text.split_once('\n')
+        .is_some_and(|(_, body)| serde_json::from_str::<serde::de::IgnoredAny>(body).is_ok())
 }
 
 /// The level, program and text of a report about a panic or a crash: a line
@@ -1209,6 +1220,37 @@ mod tests {
     }
 
     #[test]
+    fn waits_for_the_rest_of_a_report() {
+        let made = Made::new("part", "", "");
+        let path = made.0.join("reports/App.ips");
+        let whole =
+            "{\"app_name\":\"App\",\"bug_type\":\"309\"}\n{\"exception\":{\"signal\":\"SIGABRT\"}}";
+        let mut reports = Reports {
+            directories: vec![made.0.join("reports")],
+            since: Point::new(0),
+            seen: HashSet::new(),
+        };
+        let mut look = |text: &str, age: u64| -> Vec<String> {
+            fs::write(&path, text).unwrap();
+            let file = fs::File::open(&path).unwrap();
+            file.set_modified(std::time::SystemTime::now() - Duration::from_secs(age))
+                .unwrap();
+            let found = reports.new_ones(4, "mac").into_iter();
+            found.map(|(_, _, entry)| entry.m).collect()
+        };
+        assert!(look("", 2).is_empty() && look(&whole[..60], 2).is_empty());
+        assert_eq!(look(whole, 2), ["App  crashed, SIGABRT"]);
+        assert!(look(whole, 2).is_empty());
+        // One that stays so says what it has.
+        reports.seen.clear();
+        fs::write(&path, &whole[..60]).unwrap();
+        let file = fs::File::open(&path).unwrap();
+        file.set_modified(std::time::SystemTime::now() - Duration::from_secs(90))
+            .unwrap();
+        assert_eq!(reports.new_ones(4, "mac").len(), 1);
+    }
+
+    #[test]
     fn follows_a_clock_that_is_set_back() {
         let at = now() - 600_000_000;
         let say = |time, text| line(&stamp(time), "Error", "kernel", text) + "\n";
@@ -1345,14 +1387,27 @@ mod tests {
             let crash = batch
                 .entries
                 .iter()
-                .find(|entry| entry.m.contains(" crashed"));
-            if let Some(entry) = crash.filter(|entry| entry.t >= started) {
+                .find(|entry| entry.t >= started && entry.m.contains(" crashed"));
+            if let Some(entry) = crash {
                 eprintln!("{entry:?}");
                 assert!(entry.l == 3 && entry.m.contains("SIGABRT"), "{entry:?}");
                 break;
             }
+            for entry in &batch.entries {
+                eprintln!("{} {}", entry.t, entry.m);
+            }
+            assert_eq!(batch.state, "");
             request.after = batch.cursor;
-            assert!(begun.elapsed() < Duration::from_secs(120));
+            if begun.elapsed() > Duration::from_secs(120) {
+                for directory in &source.reports {
+                    let files = fs::read_dir(directory).into_iter().flatten().flatten();
+                    let files: Vec<_> = files
+                        .map(|file| (file.file_name(), file.metadata().map(|m| m.modified())))
+                        .collect();
+                    eprintln!("{}: {files:?}", directory.display());
+                }
+                panic!("no report of the crash at {started}");
+            }
         }
     }
 }

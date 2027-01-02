@@ -77,7 +77,8 @@ export const ComputerLogPage = () => {
   // At the end the list follows what comes; away from it the place stays.
   const atEnd = useRef(true);
   const lastTop = useRef(0);
-  const heightBefore = useRef<number>(undefined);
+  const place = useRef<{ row: Element; top: number }>(undefined);
+  const frame = useRef(0);
   const latest = useRef<Log>(undefined);
   const generation = useRef(0);
 
@@ -196,7 +197,10 @@ export const ComputerLogPage = () => {
         return;
       }
       setFailed(false);
-      heightBefore.current = viewer.current?.scrollHeight;
+      const edge = viewer.current?.getBoundingClientRect().top ?? 0;
+      const rows = [...(viewer.current?.querySelectorAll('[data-entry]') ?? [])];
+      const row = rows.find((one) => one.getBoundingClientRect().bottom > edge);
+      place.current = row && { row, top: row.getBoundingClientRect().top };
       show({
         ...now,
         begin: rsp.data.begin,
@@ -213,9 +217,17 @@ export const ComputerLogPage = () => {
   useLayoutEffect(() => {
     const element = viewer.current;
     if (!element) return;
-    if (heightBefore.current !== undefined) {
-      element.scrollTop += element.scrollHeight - heightBefore.current;
-      heightBefore.current = undefined;
+    if (place.current) {
+      // What was at the top stays there. New lines take their real height in
+      // the next frames, and some browsers keep the place too, so look again.
+      const { row, top } = place.current;
+      place.current = undefined;
+      let frames = 5;
+      const keep = () => {
+        element.scrollTop += row.getBoundingClientRect().top - top;
+        if (frames-- > 0) frame.current = requestAnimationFrame(keep);
+      };
+      keep();
     } else if (atEnd.current) {
       element.scrollTop = element.scrollHeight;
     }
@@ -226,7 +238,9 @@ export const ComputerLogPage = () => {
   const shown = !!log;
   const reached = !!log && reaches(log);
   useEffect(() => {
-    if (reached) moment.current?.scrollIntoView({ block: 'center' });
+    if (!reached || !moment.current) return;
+    cancelAnimationFrame(frame.current);
+    moment.current.scrollIntoView({ block: 'center' });
   }, [log?.load, reached]);
   useEffect(() => {
     const element = viewer.current;
@@ -371,7 +385,10 @@ export const ComputerLogPage = () => {
             {log.entries.map((entry, i) => (
               <Fragment key={entry.position}>
                 {i === crashIndex && crashLine}
-                <div className="hover:bg-tint/5 flex flex-wrap gap-x-3 px-1 [contain-intrinsic-size:auto_20px] [content-visibility:auto]">
+                <div
+                  data-entry
+                  className="hover:bg-tint/5 flex flex-wrap gap-x-3 px-1 [contain-intrinsic-size:auto_20px] [content-visibility:auto]"
+                >
                   <span
                     className="text-fg-muted shrink-0 whitespace-nowrap"
                     title={

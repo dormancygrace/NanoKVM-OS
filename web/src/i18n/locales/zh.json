@@ -15,7 +15,8 @@
     "listen": "收听",
     "resume": "恢复音频",
     "volume": "音量",
-    "failed": "音频不可用。请检查 USB 连接后重试。"
+    "failed": "音频不可用。请检查 USB 连接后重试。",
+    "noHdmiSound": "计算机未通过 HDMI 输出声音。请选择 NanoKVM 作为其音频输出设备。"
   },
   "camera": {
     "title": "摄像头",
@@ -26,13 +27,66 @@
     "codec": "编解码器",
     "resolution": "分辨率",
     "microphone": "麦克风",
-    "controls": "画面"
+    "controls": "画面",
+    "none": "未连接摄像头",
+    "noneHint": "在主机模式下，将 USB 摄像头连接至 USB 端口（“设置” > “USB”）。",
+    "waiting": "等待摄像头",
+    "refused": "此浏览器无法播放该摄像头的 H.264 码流。请选择较小的尺寸或使用 MJPEG 格式。",
+    "mirror": "镜像",
+    "connecting": "连接中",
+    "audioFailed": "麦克风没有声音。请重新开启后再试一次。",
+    "settings": "摄像头设置",
+    "micGain": "麦克风灵敏度",
+    "micMuted": "摄像头的麦克风已静音",
+    "zoomIn": "放大",
+    "zoomOut": "缩小",
+    "up": "上",
+    "down": "下",
+    "left": "左",
+    "right": "右",
+    "resetView": "重置显示",
+    "fps": "每秒帧数",
+    "reset": "恢复默认设置",
+    "failed": "相机没有响应。请再试一次。",
+    "watermark": {
+      "title": "水印",
+      "description": "设备在摄像头画面中叠加显示的文本块和图像——这些内容会出现在实时画面（RTSP流）以及供AI工具分析的图像中。这是摄像头自带的水印，与“设置 > 视频”菜单中的水印相互独立。",
+      "note": "在开启状态下，摄像头的画面会经过该设备的视频硬件进行处理：摄像头需输出最高 1920 × 1080 分辨率的 MJPEG 格式视频，而观看端接收到的则是 H.264 格式视频。计算机屏幕的画面则不受影响。"
+    }
   },
   "webcam": {
-    "camera": "摄像头"
+    "camera": "摄像头",
+    "title": "网络摄像头",
+    "send": "发送此浏览器的摄像头和麦克风",
+    "defaultCamera": "默认摄像头",
+    "cameraNumber": "摄像头 {{number}}",
+    "streaming": "计算机正在使用摄像头：{{format}} {{width}}x{{height}}，{{fps}} fps",
+    "idle": "准备就绪。当计算机上的应用程序调用摄像头时，摄像头便会开启。",
+    "connecting": "正在连接至网络摄像头",
+    "hint": "计算机识别出了一个名为“NanoKVM Camera”的USB摄像头以及一个“NanoKVM”麦克风。摄像头画面显示为灰色，麦克风则没有声音；与此同时，浏览器端也未发送任何数据。",
+    "errors": {
+      "insecure": "浏览器仅允许在 HTTPS 页面上使用摄像头。请通过 HTTPS 访问 NanoKVM。",
+      "denied": "浏览器已阻止摄像头。请针对此网站进行授权，并重新开启开关。",
+      "camera": "无法打开摄像头。请选择其他摄像头，或关闭正在使用该摄像头的应用程序。",
+      "connection": "网络摄像头连接中断。正在重新连接。",
+      "taken": "另一个浏览器正在发送其摄像头画面。",
+      "h264": "此浏览器无法进行 H.264 编码，因此电脑端显示为灰色。请在应用程序中选择 MJPEG。"
+    }
   },
   "microphone": {
-    "microphone": "麦克风"
+    "microphone": "麦克风",
+    "defaultMicrophone": "默认麦克风",
+    "microphoneNumber": "麦克风 {{number}}",
+    "streaming": "电脑正在通过麦克风进行录音",
+    "idle": "准备就绪。当计算机上的应用程序进行录音时，麦克风会自动开启。",
+    "connecting": "正在连接麦克风",
+    "errors": {
+      "insecure": "浏览器仅允许在 HTTPS 页面上使用麦克风。请通过 HTTPS 访问 NanoKVM。",
+      "denied": "浏览器已阻止麦克风。请针对此网站进行授权，并重新开启开关。",
+      "microphone": "无法打开麦克风。请选择其他麦克风。",
+      "connection": "麦克风连接中断。正在重新连接。",
+      "taken": "另一个浏览器目前正在发送其麦克风。"
+    }
   },
   "inputConnection": {
     "idle": "控制通道空闲",
@@ -194,7 +248,14 @@
       "powerStatus": "电源状态",
       "poweredOn": "已开机",
       "poweredOff": "已关机",
-      "unknown": "未知"
+      "unknown": "未知",
+      "model": "型号",
+      "board": "品牌",
+      "firmware": "固件",
+      "processor": "处理器",
+      "cores": "{{cores}} 核， {{threads}} 线程",
+      "addresses": "IP 地址",
+      "serial": "序列号"
     },
     "screen": {
       "title": "远程控制台",
@@ -213,7 +274,11 @@
     },
     "popOut": "在独立窗口中打开",
     "collapse": "收起导航栏",
-    "expand": "展开导航栏"
+    "expand": "展开导航栏",
+    "backToWork": "概览与控制台",
+    "kvm": {
+      "open": "打开控制台"
+    }
   },
   "dashboard": {
     "title": "仪表盘",
@@ -1106,7 +1171,7 @@
         "input": "输入",
         "output": "输出",
         "fps": "实测 fps",
-        "usb": "USB gadget",
+        "usb": "USB设备（gadget）",
         "binding": "控制器绑定",
         "selected": "已选功能",
         "firewall": "nftables",

@@ -2044,7 +2044,9 @@
         "description": "Enable HDMI/monitor output",
         "idleTimeoutTitle": "Capture idle timeout",
         "idleTimeoutDescription": "Stop HDMI capture after there are no active viewers for",
-        "minutes": "min"
+        "minutes": "min",
+        "output": "HDMI output",
+        "outputDescription": "A display on the HDMI output limits the modes the computer can choose. Off: only the NanoKVM's monitor profile counts. The display can still get a picture or report an unsupported signal, so this does not hide the screen. Switching disconnects the monitor from the computer for a few seconds."
       },
       "reboot": "Reboot",
       "rebootDesc": "Are you sure you want to reboot NanoKVM?",

@@ -6,6 +6,8 @@
 // (/etc/nkos/hdmi_idle_timeout, minutes, 0 = never; without the file soc::chip.video.idle_timeout) the capture stops
 // altogether until demand comes back. An administrator can turn HDMI capture off (/etc/nkos/hdmi_disable). While the
 // capture is off or stopped, the receiver has no power where the chip can cut it (soc::chip.video.receiver_power).
+// An administrator can also switch the HDMI output off where the board has one (/etc/nkos/hdmi_output_disable,
+// soc::chip.video.hdmi_output).
 // Loop thread only.
 
 #include "http/router.hpp"
@@ -104,7 +106,7 @@ void receiver_powered();
 // The JSON of GET /api/vm/hdmi.
 std::string state_json();
 
-// GET /api/vm/hdmi, POST /api/vm/hdmi/{reset,enable,disable,timeout}.
+// GET /api/vm/hdmi, POST /api/vm/hdmi/{reset,enable,disable,output,timeout}.
 void add_routes(http::Router &router);
 
 } // namespace nkos::video::hdmi

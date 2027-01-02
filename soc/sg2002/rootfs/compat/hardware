@@ -24,25 +24,6 @@ board_profile() {
     esac
 }
 
-# The stock targeted SMBus-read probe. No response is a normal negative
-# result; a failed `i2cdetect` is an I2C error and stops the detection.
-responds() {
-    result=$(i2cdetect -ry 4 "$1" "$1") || die "I2C4 probe failed at $1"
-    case " $result " in
-        *[[:space:]]"${1#0x}"[[:space:]]*) return 0 ;;
-    esac
-    return 1
-}
-detect_hdmi() {
-    if responds 0x2c; then
-        hdmi=c
-    elif responds 0x2b; then
-        if responds 0x44; then hdmi=ux; else hdmi=d; fi
-    else
-        die "HDMI receiver not identified; keeping previous configuration"
-    fi
-}
-
 # read_file NAME: the first line of the device record NAME, or nothing.
 read_file() {
     value=
@@ -77,10 +58,16 @@ cached_model() {
         return 0
     fi
     read_file hdmi_uid
-    [ "$value" = "$chip" ]
+    [ "$value" = "$chip" ] && return 0
+    # Never expose the previous board's register protocol if this probe fails.
+    rm -f "$NANOKVM_DEVICE_DIR/hdmi_version" || die "Cannot discard stale receiver model"
+    return 1
 }
 probe_and_publish() {
-    detect_hdmi
+    option=--probe-receiver
+    if [ "${1:-}" = start ] && [ "$board" = pcie ]; then option=--probe-pcie-start; fi
+    hdmi=$(/usr/sbin/nanokvm_update_edid "$option") || exit "$?"
+    case "$hdmi" in c|ux|d) ;; *) die "Invalid receiver model" ;; esac
     publish hdmi_version "$hdmi"
     [ -z "$chip" ] || publish hdmi_uid "$chip"
 }
@@ -98,7 +85,7 @@ case "${1:-}" in
         publish hw "$board"
         publish board-profile "$declared_board"
         if [ "$1" != start ] || ! cached_model; then
-            probe_and_publish
+            probe_and_publish "$1"
         fi
         echo "NanoKVM OS: board=$board HDMI=$hdmi"
         ;;

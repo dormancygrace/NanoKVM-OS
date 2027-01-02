@@ -709,11 +709,16 @@ void add_routes(http::Router &router)
 			ask();
 			// The filter of the USB network reads the port from the file.
 			auto usb_port = [](const Settings &s) { return listens(s) && s.usb ? s.port : 0; };
-			if (usb_port(wanted) != usb_port(before))
+			// After a failed refresh the setting is already saved. Retry even on an identical request.
+			static bool retry_usb = false;  // protected by change
+			if (retry_usb || usb_port(wanted) != usb_port(before)) {
 				if (auto error = usb::refresh_network(); !error.empty()) {
+					retry_usb = true;
 					log::error("the computer's log over USB: {}", error);
 					return api::err(out, -3, "the USB network could not be set up for it");
 				}
+				retry_usb = false;
+			}
 			api::ok(out, status());
 		});
 	}, admin));

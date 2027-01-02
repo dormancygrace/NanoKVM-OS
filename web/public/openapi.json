@@ -347,7 +347,11 @@
                             },
                             "idleTimeout": {
                               "type": "integer",
-                              "description": "Seconds without viewers until capture stops, 0 for never"
+                              "description": "Minutes without viewers until capture stops, 0 for never"
+                            },
+                            "output": {
+                              "type": "boolean",
+                              "description": "The HDMI output is on; only on a NanoKVM Pro"
                             }
                           }
                         }

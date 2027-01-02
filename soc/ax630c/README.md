@@ -887,6 +887,15 @@ a rollback on failure. The server can run without the USB gadget.
   is off: the splitter then shows the computer no monitor. An EDID change
   powers the receiver for ten seconds, in which the computer reads it.
   A stopping server switches it on: an older one started next cannot.
+- The splitter joins the EDID of a display on HDMI OUT with the receiver's.
+  **Settings → Video → HDMI output** switches the output
+  (`/proc/lt6911_info/loopout_power`), then cycles `hdmi_power` with the
+  receiver on, so that the computer reads the EDID again. The driver turns
+  the output on at boot, so the server switches it off at its start when
+  `/etc/nkos/hdmi_output_disable` exists. A stopping server leaves the output
+  as it is, so after a return to a version without the switch it stays off
+  until the board restarts. The display can still get a signal with the
+  output off.
 - `nanokvm-app` is the service of the SG2002: its supervisor restarts the
   server, keeps the last exits for the video recovery page, and the first
   start writes the same default video settings. Direct and WebRTC are

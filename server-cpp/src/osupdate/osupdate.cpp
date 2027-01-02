@@ -977,6 +977,16 @@ namespace {
 
 constexpr std::string_view pages = "https://dormancygrace.github.io/NanoKVM-OS/";
 
+// The rest of an official line, "/ARCH" or "/ARCH/Packages.adb", names the packages of this chip.
+bool own_packages(std::string_view rest)
+{
+	const std::string arch = std::string("/") + soc::chip.system.package_directory.c_str();
+	if (!has_prefix(rest, arch)) return false;
+	rest.remove_prefix(arch.size());
+	if (has_prefix(rest, "/Packages.adb")) rest.remove_prefix(13);
+	return rest.empty() || rest == "/";
+}
+
 bool official_feed(std::string_view line, std::string_view path, std::string &branch)
 {
 	if (!line.starts_with(pages)) return false;
@@ -994,11 +1004,19 @@ bool official_feed(std::string_view line, std::string_view path, std::string &br
 	if (i == start) return false;
 	branch = std::string(line.substr(0, i));
 	line.remove_prefix(i);
-	const std::string arch = std::string("/") + soc::chip.system.package_directory.c_str();
-	if (!has_prefix(line, arch)) return false;
-	line.remove_prefix(arch.size());
-	if (has_prefix(line, "/Packages.adb")) line.remove_prefix(13);
-	return line.empty() || line == "/";
+	return own_packages(line);
+}
+
+// The add-on repository is one for every Alpine branch. Its earlier address, which an SG2002 up to 6.0.2 reads, names one.
+bool addon_feed(std::string_view line)
+{
+	std::string branch;
+	if (official_feed(line, "addons/", branch)) return true;
+	if (!line.starts_with(pages)) return false;
+	line.remove_prefix(pages.size());
+	if (!line.starts_with("addons/")) return false;
+	line.remove_prefix(6);
+	return own_packages(line);
 }
 
 } // namespace
@@ -1015,8 +1033,8 @@ int channel_line(const std::string &data, const std::string &lists, std::string 
 	for (std::size_t i = 0; i < lines.size(); i++) {
 		std::string line = trim_space(lines[i]);
 		if (line.empty() || has_prefix(line, "#")) continue;
+		if (addon_feed(line)) continue;
 		std::string b;
-		if (official_feed(line, "addons/", b)) continue;
 		bool beta = official_feed(line, "beta/alpine/", b) || official_feed(line, "testing/alpine/", b);
 		if (!beta && !official_feed(line, "stable/alpine/", b)) {
 			if (gostr::to_lower_ascii(line).find("nanokvm") != std::string::npos) {

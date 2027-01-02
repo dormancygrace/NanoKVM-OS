@@ -21,6 +21,7 @@
 #include <fcntl.h>
 #include <fstream>
 #include <map>
+#include <optional>
 #include <sys/stat.h>
 #include <unistd.h>
 #include <utility>
@@ -34,6 +35,7 @@ using Clock = std::chrono::steady_clock;
 using namespace std::chrono_literals;
 
 constexpr const char *disable_file = "/etc/nkos/hdmi_disable";
+constexpr const char *output_disable_file = "/etc/nkos/hdmi_output_disable";
 constexpr const char *idle_timeout_file = "/etc/nkos/hdmi_idle_timeout";
 constexpr int max_idle_timeout_minutes = 7 * 24 * 60;
 constexpr auto warmup = 1s;
@@ -231,11 +233,11 @@ void mark_warming()
 	needs_fresh = true;
 }
 
-std::function<void()> warmed(std::function<void()> done)
+std::function<void(bool)> warmed(std::function<void(bool)> done)
 {
-	return [done = std::move(done)] {
+	return [done = std::move(done)](bool ok) {
 		if (capture_ready_at != Clock::time_point{}) capture_ready_at = std::max(Clock::now() + warmup, receiver_waking_until);
-		if (done) done();
+		if (done) done(ok);
 	};
 }
 
@@ -316,7 +318,7 @@ void reconcile()
 	schedule_idle();
 }
 
-void enable_capture(std::function<void()> done = {})
+void enable_capture(std::function<void(bool)> done = {})
 {
 	switches++;
 	wake_receiver();
@@ -329,7 +331,7 @@ void enable_capture(std::function<void()> done = {})
 	schedule_idle();
 }
 
-void disable_capture(std::function<void()> done = {})
+void disable_capture(std::function<void(bool)> done = {})
 {
 	switches++;
 	vision::set_hdmi(false, std::move(done));
@@ -347,7 +349,35 @@ struct HdmiState {
 	bool signal = false;
 	int idleTimeout = 0;
 	bool receiverSleeps = false;  // the receiver has no power while the capture is off or stopped
+	std::optional<bool> output;   // the HDMI output is on; left out without one that can be switched
 };
+
+bool output_enabled()
+{
+	struct stat st{};
+	return ::stat(output_disable_file, &st) != 0;
+}
+
+// "" or why the choice is not saved.
+std::string save_output(bool on)
+{
+	if (on) {
+		if (::unlink(output_disable_file) == 0 || errno == ENOENT) return {};
+	} else if (int fd = ::open(output_disable_file, O_CREAT | O_RDONLY | O_CLOEXEC, 0644); fd >= 0) {
+		::close(fd);
+		return {};
+	}
+	return std::string("the HDMI output was switched, but the setting could not be saved: ") + std::strerror(errno);
+}
+
+// Device thread. The restarted splitter needs the receiver until the computer has the monitor again.
+bool switch_output(bool on)
+{
+	bool ok = soc::chip.video.hdmi_output(on);
+	if (!ok) log::error("failed to switch the HDMI output {}", on ? "on" : "off");
+	receiver_powered();
+	return ok;
+}
 
 } // namespace
 
@@ -362,8 +392,9 @@ bool disabled()
 void start()
 {
 	system::oled::publish_viewers(viewer_total);
-	// The device may have just booted.
-	loop::device(receiver_powered);
+	// The device may have just booted, with the output on.
+	if (soc::chip.video.hdmi_output) loop::device([on = output_enabled()] { switch_output(on); });
+	else loop::device(receiver_powered);
 	if (disabled()) disable_capture();
 	else enable_capture();
 	set_viewers("legacy", 0);
@@ -517,6 +548,7 @@ std::string state_json()
 	s.signal = s.enabled && vision::hdmi_signal_active();
 	s.idleTimeout = idle_timeout_minutes();
 	s.receiverSleeps = receiver_sleeps();
+	if (soc::chip.video.hdmi_output) s.output = output_enabled();
 	std::string out;
 	(void)glz::write_json(s, out);
 	return out;
@@ -532,14 +564,18 @@ void add_routes(http::Router &router)
 		if (!system::failsafe::require_video(res)) return;
 		if (disabled()) return api::err(res, -2, "HDMI capture is disabled");
 		res.pending = true;
-		disable_capture([id = req.id] {
-			loop::after(1s, [id] {
-				auto answer = [id] {
+		disable_capture([id = req.id, order = switches + 1](bool stopped) {
+			loop::after(1s, [id, order, stopped] {
+				auto answer = [id, stopped](bool started) {
 					http::Response done;
-					api::ok(done);
+					if (!stopped) api::err(done, -1, "Failed to stop HDMI capture");
+					else if (!started) api::err(done, -1, "Failed to restart HDMI capture");
+					else api::ok(done);
 					http::complete(id, std::move(done));
 				};
-				if (disabled()) return answer();
+				// A failed stop may already have asserted reset. Restore capture
+				// unless another switch superseded this request.
+				if (disabled() || switches != order) return answer(true);
 				enable_capture(answer);
 			});
 		});
@@ -552,6 +588,26 @@ void add_routes(http::Router &router)
 	router.add("POST", "/api/vm/hdmi/disable", auth::guarded([](http::Request &, http::Response &res) {
 		if (auto e = set_capture(false); !e.empty()) return api::err(res, -1, e);
 		api::ok(res);
+	}, {{"admin"}}));
+	router.add("POST", "/api/vm/hdmi/output", auth::guarded([](http::Request &req, http::Response &res) {
+		if (!soc::chip.video.hdmi_output) return api::err(res, -2, "this device has no HDMI output to switch");
+		bool ok = true;
+		auto params = api::Params::bind(req);
+		auto enabled = params ? params->boolean("enabled", ok) : std::nullopt;
+		if (!enabled || !ok) return api::err(res, -1, "invalid arguments");
+		res.pending = true;
+		// The restart of the splitter is no lost monitor: a watch under way ends, switch_output starts it anew.
+		receiver_order++;
+		loop::device([id = req.id, on = *enabled] {
+			bool switched = switch_output(on);
+			loop::post([id, on, switched] {
+				http::Response done;
+				auto error = switched ? save_output(on) : std::string("the HDMI output could not be switched");
+				if (error.empty()) api::ok(done);
+				else api::err(done, -3, error);
+				http::complete(id, std::move(done));
+			});
+		});
 	}, {{"admin"}}));
 	router.add("POST", "/api/vm/hdmi/timeout", auth::guarded([](http::Request &req, http::Response &res) {
 		bool ok = true;

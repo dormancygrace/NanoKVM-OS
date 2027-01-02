@@ -111,7 +111,7 @@ const video = {
   codec: 'h264',
   transport: 'direct'
 };
-const hdmi = { enabled: true, signal: true, viewerCount: 1, idleTimeout: 0 };
+const hdmi = { enabled: true, signal: true, viewerCount: 1, idleTimeout: 0, output: true };
 const files = ['alpine-standard.iso', 'debian-netinst.iso', 'rescue.img'];
 let file = '';
 let cdrom = 1;
@@ -331,6 +331,9 @@ function handle(path: string, body: Body) {
     case '/api/vm/hdmi/enable':
     case '/api/vm/hdmi/disable':
       hdmi.enabled = path.endsWith('enable');
+      return hdmi;
+    case '/api/vm/hdmi/output':
+      hdmi.output = body.enabled === true;
       return hdmi;
     case '/api/vm/screen/preview':
       return new Blob([renderToStaticMarkup(<Display />)], { type: 'image/svg+xml' });

@@ -19,6 +19,67 @@ struct ReceiverSnapshot {
     int error = 0, cleanup_error = 0;
 };
 
+// Owned by the detector thread. Keep the rate limit even if a manual
+// capture switch changes the generation or a flapping bus briefly recovers.
+class PcieRecovery {
+    unsigned failures_ = 0;
+    uint64_t generation_ = 0, next_cycle_ = 0;
+    bool deep_ = false, tried_ = false;
+public:
+    void observe(uint64_t generation, const ReceiverSnapshot &sample) {
+        if (generation != generation_) {
+            generation_ = generation;
+            failures_ = 0;
+            deep_ = tried_ = false;
+        }
+        if (sample.state != ReceiverState::IoError) {
+            failures_ = 0;
+            if (sample.state == ReceiverState::Ready || sample.state == ReceiverState::NoSignal)
+                deep_ = tried_ = false;
+            return;
+        }
+        switch (sample.error) {
+        case EAGAIN: case ETIMEDOUT: case EREMOTEIO: case ENXIO: case EIO:
+            if (failures_ < 3) ++failures_;
+            break;
+        default: failures_ = 0;
+        }
+    }
+    void skip() { failures_ = 0; }
+    // video: the input still delivers frames. A reset interrupts them, so one
+    // cycle that did not bring the bus back is not repeated meanwhile.
+    bool due(uint64_t now, bool video) const {
+        return failures_ >= 3 && (deep_ || (now >= next_cycle_ && !(video && tried_)));
+    }
+    uint64_t generation() const { return generation_; }
+    bool begin(uint64_t now) {
+        const bool deep = deep_;
+        failures_ = 0;
+        deep_ = !deep;
+        tried_ |= deep;
+        next_cycle_ = now + 60000;
+        return deep;
+    }
+};
+
+// Paces the probes of an unidentified receiver. Each one starts a shell and
+// the EDID tool: the first ones follow at the detector's own pace, enough for
+// both PCIe resets, later ones every 10 s. Owned by the detector thread.
+class IdentifyPace {
+    unsigned failures_ = 0;
+    uint64_t generation_ = 0, next_ = 0;
+public:
+    bool due(uint64_t generation, uint64_t now) {
+        if (generation != generation_) { generation_ = generation; restart(); }
+        return failures_ < 6 || now >= next_;
+    }
+    void failed(uint64_t now) {
+        if (failures_ < 6) ++failures_;
+        next_ = now + 10000;
+    }
+    void restart() { failures_ = 0; }
+};
+
 class ReceiverFileLock {
     int fd_;
 public:

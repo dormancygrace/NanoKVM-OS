@@ -16,11 +16,14 @@ static inline unsigned nanokvm_receiver_settle_ms(char model)
     default: return NANOKVM_RECEIVER_C_SETTLE_MS;
     }
 }
-static inline int nanokvm_receiver_wait_ready_for(char model)
+static inline int nanokvm_receiver_wait_ms(unsigned ms)
 {
-    const unsigned ms = nanokvm_receiver_settle_ms(model);
     struct timespec remaining = {(time_t)(ms / 1000U), (long)(ms % 1000U) * 1000000L};
     while (nanosleep(&remaining, &remaining) < 0)
         if (errno != EINTR) return -1;
     return 0;
+}
+static inline int nanokvm_receiver_wait_ready_for(char model)
+{
+    return nanokvm_receiver_wait_ms(nanokvm_receiver_settle_ms(model));
 }

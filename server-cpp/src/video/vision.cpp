@@ -197,18 +197,20 @@ struct Paused {
 
 } // namespace
 
-void set_hdmi(bool enable, std::function<void()> done)
+void set_hdmi(bool enable, std::function<void(bool)> done)
 {
 	if (!initialized || !worker) {
-		if (done) done();
+		if (done) done(false);
 		return;
 	}
 	loop::device([enable, done = std::move(done)] {
+		bool ok;
 		{
 			Paused paused;
-			if (kvmv_hdmi_control(enable ? 1 : 0) < 0) log::error("failed to set hdmi to {}", enable);
+			ok = kvmv_hdmi_control(enable ? 1 : 0) == 0;
+			if (!ok) log::error("failed to set hdmi to {}", enable);
 		}
-		if (done) loop::post(done);
+		if (done) loop::post([done, ok] { done(ok); });
 	});
 }
 

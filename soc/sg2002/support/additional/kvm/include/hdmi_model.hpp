@@ -4,11 +4,6 @@
 
 namespace nanokvm {
 enum class ReceiverKind { C, UXC, D, Unknown };
-inline ReceiverKind receiver_kind(unsigned board_model)
-{
-    return board_model == 1 ? ReceiverKind::UXC :
-        board_model == 3 ? ReceiverKind::D : ReceiverKind::C;
-}
 inline const char *receiver_name(ReceiverKind kind)
 {
     switch (kind) {
